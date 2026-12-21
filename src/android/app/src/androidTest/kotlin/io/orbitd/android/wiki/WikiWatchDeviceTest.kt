@@ -330,20 +330,16 @@ class WikiWatchDeviceTest {
         capture("plan-drag-saved")
     }
 
-    /** Wiki settings from the home's gear: the review mode is written as the owner picks it, and spot checks — greyed
-     * outside Automatic — become available once the mode is Automatic. */
-    @Test fun settingsWriteTheReviewModeAndSpotChecksAsPicked() = journey("settings", { "orbit://wiki/${it.string("space")}" }) { _, _ ->
+    /** Wiki settings from the home's gear: the review mode is written as the owner picks it, with no separate spot-check switch. */
+    @Test fun settingsWriteTheReviewModeAsPicked() = journey("settings", { "orbit://wiki/${it.string("space")}" }) { _, _ ->
         press("wiki-bar-settings")
         awaitTag("wiki-settings-page")
-        compose.onNodeWithTag("wiki-settings-spot-checks").assertIsNotEnabled()
+        compose.onAllNodesWithTag("wiki-settings-spot-checks").assertCountEquals(0)
         capture("settings-tiered")
         press("wiki-settings-mode:automatic")
         compose.waitUntil(15_000) { http("/__stats").getValue("space").jsonObject.getValue("settings").jsonObject.string("reviewMode") == "automatic" }
         val patch = requests("PATCH", "/api/wiki/spaces/${http("/__ids").string("space")}").single().getValue("body").jsonObject
         assertEquals(setOf("reviewMode"), patch.keys)
-        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("wiki-settings-spot-checks") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        press("wiki-settings-spot-checks")
-        compose.waitUntil(15_000) { http("/__stats").getValue("space").jsonObject.getValue("settings").jsonObject["automaticSpotChecks"]?.jsonPrimitive?.boolean == true }
         capture("settings-automatic")
     }
 

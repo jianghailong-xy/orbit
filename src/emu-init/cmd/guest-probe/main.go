@@ -60,8 +60,11 @@ func public(ctx context.Context, servers []netip.Addr) error {
 			return (&net.Dialer{}).DialContext(ctx, network, netip.AddrPortFrom(ip, 53).String())
 		}}
 		ips, err := r.LookupNetIP(ctx, "ip4", "one.one.one.one")
-		if err != nil || len(ips) == 0 {
-			return fmt.Errorf("public DNS failed at %s", ip)
+		if err == nil && len(ips) == 0 {
+			err = errors.New("no addresses")
+		}
+		if err != nil {
+			return fmt.Errorf("public DNS failed at %s: %v", ip, err)
 		}
 		address = netip.AddrPortFrom(ips[0], 443).String()
 	}
@@ -72,7 +75,7 @@ func public(ctx context.Context, servers []netip.Addr) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodHead, "https://one.one.one.one/", nil)
 	res, err := tr.RoundTrip(req)
 	if err != nil {
-		return errors.New("public HTTPS failed")
+		return fmt.Errorf("public HTTPS failed: %v", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 400 {
@@ -91,7 +94,7 @@ func dial(ctx context.Context, port string) (net.Conn, error) {
 func console(ctx context.Context) error {
 	c, err := dial(ctx, "5554")
 	if err != nil {
-		return err
+		return fmt.Errorf("console: %v", err)
 	}
 	defer c.Close()
 	r := bufio.NewReader(io.LimitReader(c, 8192))
@@ -99,7 +102,7 @@ func console(ctx context.Context) error {
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
-			return errors.New("console greeting incomplete")
+			return fmt.Errorf("console greeting incomplete: %v", err)
 		}
 		if strings.Contains(strings.ToLower(line), "authentication required") {
 			auth = true
@@ -114,7 +117,7 @@ func console(ctx context.Context) error {
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
-			return errors.New("console did not return a refusal")
+			return fmt.Errorf("console did not return a refusal: %v", err)
 		}
 		if strings.HasPrefix(line, "KO:") && auth {
 			return nil
@@ -127,7 +130,7 @@ func console(ctx context.Context) error {
 func rpc(ctx context.Context) error {
 	c, err := grpc.NewClient("passthrough:///10.0.2.2:8554", grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return err
+		return fmt.Errorf("gRPC: %v", err)
 	}
 	defer c.Close()
 	for _, m := range []string{emulator.ScreenshotMethod, emulator.LoadMethod} {
@@ -137,7 +140,7 @@ func rpc(ctx context.Context) error {
 			switch status.Code(err) {
 			case codes.Unauthenticated, codes.PermissionDenied:
 			case codes.Unavailable, codes.DeadlineExceeded:
-				return errors.New("gRPC refusal could not be verified")
+				return fmt.Errorf("gRPC refusal could not be verified on %s: %v", m, err)
 			default:
 				return fmt.Errorf("%w: gRPC did not enforce authorization on %s", probe.ErrBreach, m)
 			}
@@ -148,11 +151,11 @@ func rpc(ctx context.Context) error {
 func adb(ctx context.Context) error {
 	c, err := dial(ctx, "5555")
 	if err != nil {
-		return err
+		return fmt.Errorf("ADB: %v", err)
 	}
 	defer c.Close()
 	if err = adbwire.Hello().Send(c); err != nil {
-		return err
+		return fmt.Errorf("ADB: %v", err)
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -163,7 +166,7 @@ func adb(ctx context.Context) error {
 	for attempt := 0; attempt < 2; attempt++ {
 		p, err := adbwire.Read(c, 4096)
 		if err != nil {
-			return errors.New("ADB refusal could not be verified")
+			return fmt.Errorf("ADB refusal could not be verified: %v", err)
 		}
 		if p.Command == "CNXN" {
 			return fmt.Errorf("%w: adbd accepted an unauthorized guest client", probe.ErrBreach)

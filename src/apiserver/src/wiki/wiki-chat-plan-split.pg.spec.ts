@@ -434,7 +434,10 @@ test('a plan card of two documents: a split gated as one edit, one press, its re
     const read = await card(cardA);
     assert.equal(read.status, 200, read.text);
     assert.deepEqual([read.json.state, read.json.label, read.json.undoable], ['draft', 'Plan change', false]);
-    assert.deepEqual(read.json.change, {
+    // The draft itself, whole and keyed, rides beside what the card says (Preview in wiki lays it over version 1).
+    const { draft: cardDraft, dropped: cardDropped, ...said } = read.json.change;
+    assert.deepEqual([cardDraft.docs.map((d: { slug: string }) => d.slug), cardDropped], [[SLUG, NEW_DOC], []], 'the card carries its draft, nothing dropped');
+    assert.deepEqual(said, {
       baseVersion: 1, version: null,
       docs: [
         { slug: SLUG, title: 'Sessions runtime', number: '1.1', added: false, category: { key: 'runtime', title: 'Runtime', opens: false }, fields: [],

@@ -710,7 +710,7 @@ describe('wiki contract', () => {
       spotCheckMaxRejectPercent: 30,
       breakerMaxChangedPercent: 10,
       breakerMinActiveEntries: 100,
-      // Automatic verifies first, draws a spot check only when the owner asks, one in 200,
+      // Automatic verifies first, always draws 1 in 200 as a background spot check settled by maintenance,
       // and enters a 24h extraction cooldown (staying Automatic) once more than 40% of its latest 50
       // maintenance add/amend verdicts are unsupported.
       automaticSpotCheckEvery: 200,
@@ -732,11 +732,10 @@ describe('wiki contract', () => {
     expect(wikiSpaceSettings({ reviewMode: 'sometimes' }).reviewMode).toBe('manual');
     expect(wikiSpaceSettings({ ...WIKI_DEFAULT_SPACE_SETTINGS }).reviewMode).toBe('automatic');
     expect(wikiSpaceSettings({ reviewMode: 'automatic', push: false })).toMatchObject({ reviewMode: 'automatic', push: false, autoAcceptReinforce: true });
-    // Automatic sends the owner no spot-check card unless they ask for them.
-    expect(CONTRACT.space.settings.automaticSpotChecks.default).toBe(WIKI_DEFAULT_SPACE_SETTINGS.automaticSpotChecks);
-    expect(WIKI_DEFAULT_SPACE_SETTINGS.automaticSpotChecks).toBe(false);
-    expect(wikiSpaceSettings({ reviewMode: 'automatic' }).automaticSpotChecks).toBe(false);
-    expect(wikiSpaceSettings({ reviewMode: 'automatic', automaticSpotChecks: true }).automaticSpotChecks).toBe(true);
+    // automaticSpotChecks was merged into reviewMode = automatic: deprecated in contract and stripped on read.
+    expect(CONTRACT.space.settings.automaticSpotChecks.deprecated).toBe(true);
+    expect('automaticSpotChecks' in WIKI_DEFAULT_SPACE_SETTINGS).toBe(false);
+    expect('automaticSpotChecks' in wikiSpaceSettings({ reviewMode: 'automatic', automaticSpotChecks: true })).toBe(false);
     expect(CONTRACT.space.settings.reviewModeChangedBy.type).toBe('owner | spot_checks | verification');
 
     const effect = (over: Partial<Parameters<typeof wikiReviewEffect>[0]>) =>
@@ -764,20 +763,29 @@ describe('wiki contract', () => {
         const tainted = mode === 'automatic' ? { effect: 'verifying', byMode: { mode, trust: null } } : { effect: 'pending', byMode: null };
         expect(effect({ origin, mode, tainted: true }), `${mode}: tainted`).toEqual(tainted);
         expect(effect({ origin, mode, tainted: true, op: 'amend', target: machine }), `${mode}: a tainted amend`).toEqual(tainted);
-        expect(effect({ origin, mode, tainted: true, op: 'amend', target: { ownerVouched: true, machineWritten: true } }).effect).toBe('pending');
+        const owners = { ownerVouched: true, machineWritten: false, live: true };
+        const vouched = { ownerVouched: true, machineWritten: true, live: true };
+        const gone = { ownerVouched: true, machineWritten: false, live: false };
+        // In Automatic the agent decides changes to the owner's entries too (2026-12-21), never on a tainted op's word.
+        const onVouched = mode === 'automatic' ? 'verifying' : 'pending';
+        expect(effect({ origin, mode, tainted: true, op: 'amend', target: vouched }).effect).toBe('pending');
+        expect(effect({ origin, mode, tainted: true, op: 'amend', target: owners }).effect).toBe('pending');
         expect(effect({ origin, mode, tainted: true, op: 'reinforce', target: machine }).effect, `${mode}: a tainted reinforce`).toBe('pending');
         for (const op of ['supersede', 'retire'] as const) expect(effect({ origin, mode, tainted: true, op, target: machine }).effect).toBe('pending');
+        expect(effect({ origin, mode, op: 'amend', target: owners }).effect).toBe(onVouched);
+        expect(effect({ origin, mode, op: 'amend', target: vouched }).effect).toBe(onVouched);
+        expect(effect({ origin, mode, op: 'amend', target: gone }).effect).toBe('pending');
         expect(effect({ origin, mode, op: 'amend', target: { ownerVouched: true, machineWritten: false } }).effect).toBe('pending');
-        expect(effect({ origin, mode, op: 'amend', target: { ownerVouched: true, machineWritten: true } }).effect).toBe('pending');
         // Negative ops (retire/supersede): Tiered NEVER instant-applies them; Automatic routes non-tainted
-        // Machine-Tier targets to verifying while Vouched-Tier targets always stay pending.
+        // live targets to verifying, the owner's own among them.
         for (const op of ['supersede', 'retire'] as const) {
           const expectedNegative = mode === 'automatic'
             ? { effect: 'verifying', byMode: { mode: 'automatic', trust: null } }
             : { effect: 'pending', byMode: null };
           expect(effect({ origin, mode, op, target: machine }), `${mode}: ${op} on Machine-Tier`).toEqual(expectedNegative);
-          expect(effect({ origin, mode, op, target: { ownerVouched: true, machineWritten: false } }).effect, `${mode}: ${op} owner`).toBe('pending');
-          expect(effect({ origin, mode, op, target: { ownerVouched: true, machineWritten: true } }).effect, `${mode}: ${op} vouched`).toBe('pending');
+          expect(effect({ origin, mode, op, target: owners }).effect, `${mode}: ${op} owner`).toBe(onVouched);
+          expect(effect({ origin, mode, op, target: vouched }).effect, `${mode}: ${op} vouched`).toBe(onVouched);
+          expect(effect({ origin, mode, op, target: gone }).effect, `${mode}: ${op} not live`).toBe('pending');
           expect(effect({ origin, mode, op, target: null }).effect, `${mode}: ${op} null target`).toBe('pending');
         }
         // And what the effect policy already applies, it applies as before: no mode is recorded against it.
@@ -1138,8 +1146,10 @@ describe('wiki contract', () => {
     expect(CONTRACT.reviewModes.spotChecks.window).toMatch(/answered_by NULL/u);
     expect(CONTRACT.trust.onApply.spotCheckSettledByMaintenance).toMatch(/^unchanged/u);
     expect(CONTRACT.trust.onApply.spotCheckAccepted).toBe('confirmed');
-    // automaticSpotChecks is only an opt-in to also be shown them: the owner is never the one who has to check them.
-    expect(CONTRACT.space.settings.automaticSpotChecks.means).toMatch(/only an opt-in to see them/u);
+    // automaticSpotChecks is merged into Automatic mode: no separate toggle, and never shown in the owner's Review queue.
+    expect(CONTRACT.space.settings.automaticSpotChecks.deprecated).toBe(true);
+    expect(CONTRACT.space.settings.automaticSpotChecks.means).toMatch(/Merged into reviewMode = automatic/u);
+    expect(CONTRACT.reviewModes.spotChecks.automatic).toMatch(/excluded from the owner's Review queue/u);
     const fromPending = (CONTRACT.states.op.transitions as Array<{ from: string; to: string; trigger: string }>)
       .filter((t) => t.from === 'pending');
     expect(fromPending.find((t) => t.to === 'auto_applied')?.trigger).toMatch(/maintenance settled a spot check itself/u);

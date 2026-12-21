@@ -29,6 +29,11 @@ internal fun decodeAttachmentImage(open: () -> InputStream, maxDimension: Int = 
             inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
         })
     } ?: error("Couldn't read this image.")
+    return upright(bitmap, orientation)
+}
+
+/** [bitmap] turned upright as its EXIF [orientation] says, the same bitmap when it needs no turn. */
+internal fun upright(bitmap: Bitmap, orientation: Int): Bitmap {
     val transform = when (orientation) {
         2 -> floatArrayOf(-1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
         3 -> floatArrayOf(-1f, 0f, 0f, 0f, -1f, 0f, 0f, 0f, 1f)

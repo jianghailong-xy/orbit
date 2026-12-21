@@ -1,0 +1,69 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Homepage: sandboxes are billed per minute</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.45 -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; color: #1f2329; }
+  .board { width: 1600px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 26px; max-width: 1450px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; display: flex; gap: 8px; align-items: center; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .rec { background: #e7f0ff; color: #2563eb; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .tag { background: #eceef2; color: #555; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .page { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 4px 40px 30px; }
+  .where { font-size: 12px; color: #8f959e; margin: 18px 0 0; }
+  /* .home-points as built: 3 columns, 32px gap, 14px/1.5 text-2, bold title block in text-1 weight 500 */
+  .points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 32px; margin-top: 14px; color: #646a73; font-size: 14px; line-height: 1.5; }
+  .points b { display: block; margin-bottom: 4px; color: #1f2329; font-weight: 500; }
+  .points p { margin: 0; }
+  .points p.dim { opacity: .38; }
+  /* .home-aside as built */
+  .aside { max-width: 760px; margin-top: 18px; color: #8f959e; font-size: 13.5px; }
+  code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  mark { background: #fff1b8; color: inherit; border-radius: 3px; padding: 0 2px; }
+  del { color: #c0392b; text-decoration-thickness: 1.5px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .pair .lab { font-size: 12px; font-weight: 600; color: #555; margin: 14px 0 0; }
+  .note { color: #666; font-size: 12.5px; margin: 10px 2px 0; max-width: 1450px; }
+</style></head>
+<body><div class="board">
+  <h1>Homepage: say that sandboxes are billed per minute</h1>
+  <p class="lede">Two places on the homepage describe sandboxes: the "Sandboxes: elastic compute on demand." point under Orbit Cloud, and the small print under the plans. Neither says how finely a sandbox is billed. Sandbox usage is already metered per millisecond of each core (<code>sandbox-usage.ts</code>), so "per minute" is a safe promise. Additions are highlighted; nothing else on the page changes.</p>
+
+  <h2><span class="num">1</span> Orbit Cloud section, the Sandboxes point <span class="tag">as built</span></h2>
+  <div class="page"><p class="where">orbitd.io › Orbit Cloud · below the Cloud Machine / Sandboxes / Drive diagram</p>
+    <div class="points">
+      <p class="dim"><b>Cloud Machine: your cloud dev environment.</b>A cloud-based development environment for your agents: repositories, tools and sign-ins stay on a persistent volume, sleeping when idle and waking on any message, task or schedule, even with your laptop closed.</p>
+      <p><b>Sandboxes: elastic compute on demand.</b>Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux, Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and return them as soon as the job is done.</p>
+      <p class="dim"><b>Drive: shared files that stay put.</b>Drop in specs from the web or your phone and pick up the reports and builds your agents write, mounted at <code>~/Drive</code> on your cloud machine and kept after sandboxes stop.</p>
+    </div>
+  </div>
+
+  <h2><span class="num">2</span> Option A: one closing sentence <span class="rec">Recommended</span></h2>
+  <div class="page"><p class="where">The title stays; the body ends on the billing rule, which also answers "what does a stopped one cost".</p>
+    <div class="points">
+      <p class="dim"><b>Cloud Machine: your cloud dev environment.</b>A cloud-based development environment for your agents: repositories, tools and sign-ins stay on a persistent volume, sleeping when idle and waking on any message, task or schedule, even with your laptop closed.</p>
+      <p><b>Sandboxes: elastic compute on demand.</b>Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux, Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and return them as soon as the job is done. <mark>Billed per minute while running, nothing once stopped.</mark></p>
+      <p class="dim"><b>Drive: shared files that stay put.</b>Drop in specs from the web or your phone and pick up the reports and builds your agents write, mounted at <code>~/Drive</code> on your cloud machine and kept after sandboxes stop.</p>
+    </div>
+  </div>
+
+  <h2><span class="num">3</span> Option B: in the title <span class="tag">alternative</span></h2>
+  <div class="page"><p class="where">Louder: read by anyone skimming the bold titles, but the title grows past the other two.</p>
+    <div class="points">
+      <p class="dim"><b>Cloud Machine: your cloud dev environment.</b>A cloud-based development environment for your agents: repositories, tools and sign-ins stay on a persistent volume, sleeping when idle and waking on any message, task or schedule, even with your laptop closed.</p>
+      <p><b>Sandboxes: elastic compute, <mark>billed per minute</mark>.</b>Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux, Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and return them as soon as the job is done.</p>
+      <p class="dim"><b>Drive: shared files that stay put.</b>Drop in specs from the web or your phone and pick up the reports and builds your agents write, mounted at <code>~/Drive</code> on your cloud machine and kept after sandboxes stop.</p>
+    </div>
+  </div>
+
+  <h2><span class="num">4</span> Pricing small print, with either option</h2>
+  <div class="page"><p class="where">orbitd.io › Pricing · the line under the three plans</p>
+    <div class="pair">
+      <div><p class="lab">As built</p><p class="aside">Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, <del>metered while running</del>; stopped sandboxes cost $0), off by default until you set a monthly spend cap.</p></div>
+      <div><p class="lab">Proposed</p><p class="aside">Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, <mark>billed per minute while running</mark>; stopped sandboxes cost $0), off by default until you set a monthly spend cap.</p></div>
+    </div>
+  </div>
+  <p class="note">The plan cards keep their "core-h / mo" rows: the allowance is still counted in core-hours, and per-minute billing only says a 3-minute run uses 3 minutes of it.</p>
+</div></body></html>

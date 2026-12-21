@@ -1,3 +1,4 @@
+import { addEventImageSizes } from '../attachments/event-image-sizes';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -10465,6 +10466,9 @@ export class RunnerApiController {
           e.payload.authoredByOrbit = true;
         }
       }
+      // The stored pixel size of each image a message or reply shows (2335), so a client reserves its space before the
+      // bytes arrive (attachments/event-image-sizes.ts). One read, only for a batch naming an attachment.
+      await addEventImageSizes(tx, session.ownerId, durable);
       // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
       markFreeModelFailures(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first
