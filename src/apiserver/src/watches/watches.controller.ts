@@ -15,7 +15,7 @@ export class WatchesController {
   /** A one-shot watch over an explicit set of sessions or tasks, evaluated before it is returned. */
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateWatchDto) {
-    return this.watches.create(user.userId, dto);
+    return this.watches.create(user.ownerId, dto);
   }
 
   /**
@@ -36,54 +36,54 @@ export class WatchesController {
       if (following !== 'true' || state !== undefined || needsAttention !== undefined) {
         throw new BadRequestException('following is true, alone: it is the union of the other reads');
       }
-      return this.watches.listFollowing(user.userId);
+      return this.watches.listFollowing(user.ownerId);
     }
-    if (needsAttention === undefined) return this.watches.list(user.userId, state);
+    if (needsAttention === undefined) return this.watches.list(user.ownerId, state);
     if (needsAttention !== 'true') {
       throw new BadRequestException('needsAttention is true or left out: there is no read of the watches nobody has to look at');
     }
-    return this.watches.listNeedingAttention(user.userId, state);
+    return this.watches.listNeedingAttention(user.ownerId, state);
   }
 
   /** The account's deliveries in one state, dead letters unless `?state=` names another: the operations entry. */
   @Get('deliveries')
   listDeliveries(@CurrentUser() user: AuthUser, @Query('state') state?: string) {
-    return this.watches.listDeliveries(user.userId, state);
+    return this.watches.listDeliveries(user.ownerId, state);
   }
 
   /** Redrive a dead letter: back to PENDING for the delivery worker, unless its code says it may not be. */
   @Post('deliveries/:id/retry')
   @HttpCode(HttpStatus.OK)
   retryDelivery(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.watches.retryDelivery(user.userId, id);
+    return this.watches.retryDelivery(user.ownerId, id);
   }
 
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.watches.get(user.userId, id);
+    return this.watches.get(user.ownerId, id);
   }
 
   /** Edit the condition or the deadline of a live watch. Its targets and action stay as created. */
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateWatchDto) {
-    return this.watches.update(user.userId, id, dto);
+    return this.watches.update(user.ownerId, id, dto);
   }
 
   @Post(':id/pause')
   @HttpCode(HttpStatus.OK)
   pause(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.watches.pause(user.userId, id);
+    return this.watches.pause(user.ownerId, id);
   }
 
   @Post(':id/resume')
   @HttpCode(HttpStatus.OK)
   resume(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.watches.resume(user.userId, id);
+    return this.watches.resume(user.ownerId, id);
   }
 
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)
   cancel(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.watches.cancel(user.userId, id);
+    return this.watches.cancel(user.ownerId, id);
   }
 }
