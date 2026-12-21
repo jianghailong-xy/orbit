@@ -87,6 +87,7 @@ import {
   type SessionComposerProps,
 } from './WorkspaceView';
 import { wikiChatReviewPath, type WikiDraftCardHost } from './WikiDraftCard';
+import { WikiPlanDraftsWaiting } from './WikiPlanPreview';
 import { approvalRememberOffered } from '../lib/dshRuntime';
 import { composerDraftAfterSend, isCurrentWorkUnavailable } from '../lib/composerSendState';
 import { materializeReferences, type ReferenceMap } from '../lib/composerRefs';
@@ -186,7 +187,7 @@ import { useApprovalDecisions } from '../lib/approvalDecisions';
 import { sessionResumeBlockedReasonOf, sessionSendBlockedMessage, sessionSendDispositionOf } from '../lib/sessionCapabilities';
 import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import { wikiDocSectionPath } from '../lib/wikiDocs';
-import { wikiPlanDocPath, wikiPlanPath } from '../lib/wikiPlan';
+import { wikiPlanDocPath, wikiPlanPath, wikiPlanPreviewPath } from '../lib/wikiPlan';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import { firstOpenableWorkspace } from '../lib/workspaceOrder';
 
@@ -1997,6 +1998,7 @@ export function WikiChatSession({
         openReview: (changesetId, seq) => navigate(wikiChatReviewPath(space.slug, changesetId, seq)),
         openSettings: () => navigate(wikiSettingsPath(space.slug)),
         openPlan: (docSlug) => navigate(docSlug ? wikiPlanDocPath(space.slug, docSlug) : wikiPlanPath(space.slug)),
+        previewPlan: (draftId) => navigate(wikiPlanPreviewPath(space.slug, draftId)),
         send: async (text) => placed(await sendWikiChatTurn(sessionId, text, undefined), { content: text, images: [] }),
         focus: focusCard,
       },
@@ -2098,6 +2100,7 @@ export function WikiChatSession({
         </div>
       ) : (
         <div className="wk-chat-composer">
+          {wikiCards?.previewPlan && <WikiPlanDraftsWaiting cards={cards} onReview={wikiCards.previewPlan} />}
           <PendingTray rows={pendingTrayRows} note={engine === AgentProvider.CURSOR ? CURSOR_QUEUE_NOTE : null} />
           {failed && (
             <div className="wk-chat-failed" role="alert">
