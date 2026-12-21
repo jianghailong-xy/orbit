@@ -44,3 +44,18 @@ Shots are rendered into the live homepage, using its real stylesheet, by `captur
 
 1. Should the nav bar get a **Wiki** link (next to Download · Docs · Pricing)? The board leaves the nav bar as it is.
 2. Should the Wiki also become a scene in the hero's pinned picture? The board leaves the hero as it is.
+
+## Alternative C: the value as a diagram (`alt3/`)
+
+The owner felt that A and B, like the original, don't say what the Wiki is worth. C leads with the value, "Agents that
+don't start from zero.", and draws it as a flow:
+
+1. Sessions on different engines and machines do the work, and each one learns something.
+2. Those lessons are written down, as they go, in one wiki per codebase. It is checked after every commit to main,
+   and an entry whose code changed is held back.
+3. Every new session starts with those lessons, whatever engine it runs on.
+
+The three points name what CLAUDE.md and AGENTS.md files don't give you: nobody has to write it, one memory serves
+every engine, and it doesn't go stale. The claims follow `WIKI_ANCHORS_NOTE` and `WIKI_WARN_ANCHOR_CHANGED` in
+`src/web/src/lib/wiki.ts`, and the push at session start in `docs/wiki-design.md` §0.4. Building it needs the
+`.hw-` rules in its `<style>` block (about 50 lines) moved into HomePage.css.
