@@ -1,6 +1,12 @@
 package io.orbitd.android.tasks
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.taskprojects.SharePanelCopy
+import io.orbitd.android.taskprojects.ShareRootKind
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -40,6 +46,37 @@ class TaskCopyParityTest {
     @Test fun judgmentWords() = assertIn(TaskJudgmentCopy, swift("${kit}TaskJudgment.swift"))
     @Test fun ownerConfirmationWords() = assertIn(OwnerConfirmationCopy, swift("${kit}OwnerConfirmation.swift"))
     @Test fun runHandoffWords() = assertIn(TaskRunHandoff, swift("${kit}TaskRunHandoff.swift"))
-    @Test fun shareWords() = assertIn(SharePanelCopy, swift("${kit}SharePanel.swift"))
+    @Test fun shareWords() {
+        val swiftSource = swift("${kit}SharePanel.swift")
+        for (lang in listOf(UiLanguage.EN, UiLanguage.ZH_HANS)) {
+            val l10n = OrbitL10n(lang)
+            assertEquals(l10n.t(Settings.shareOnlyYou), SharePanelCopy.onlyYou(l10n))
+            assertEquals(l10n.t(Settings.sharedLinksCopyLinkTitle), SharePanelCopy.copyLink(l10n))
+            assertEquals(l10n.t(Settings.shareMenuAction), SharePanelCopy.share(l10n))
+            assertEquals(l10n.t(Settings.shareLiveLink), SharePanelCopy.liveLink(l10n))
+            assertEquals(l10n.t(Settings.shareCopyAsMarkdown), SharePanelCopy.copyAsMarkdown(l10n))
+            assertEquals(l10n.t(Settings.sharedLinksLinkCopied), SharePanelCopy.linkCopied(l10n))
+            assertEquals(l10n.t(Settings.shareMarkdownCopied), SharePanelCopy.markdownCopied(l10n))
+            assertEquals(l10n.t(Common.done), SharePanelCopy.done(l10n))
+            assertEquals(l10n.t(Settings.shareTitleTask), SharePanelCopy.title(ShareRootKind.TASK, l10n))
+            assertEquals(l10n.t(Settings.shareTitleProject), SharePanelCopy.title(ShareRootKind.PROJECT, l10n))
+            assertEquals(l10n.t(Settings.shareTitleWiki), SharePanelCopy.title(ShareRootKind.WIKI, l10n))
+        }
+        for (key in listOf(
+            "OrbitL10n.Settings.shareOnlyYou",
+            "OrbitL10n.Settings.sharedLinksCopyLinkTitle",
+            "OrbitL10n.Settings.shareMenuAction",
+            "OrbitL10n.Settings.shareLiveLink",
+            "OrbitL10n.Settings.shareCopyAsMarkdown",
+            "OrbitL10n.Settings.sharedLinksLinkCopied",
+            "OrbitL10n.Settings.shareMarkdownCopied",
+            "OrbitL10n.Common.done",
+            "OrbitL10n.Settings.shareTitleTask",
+            "OrbitL10n.Settings.shareTitleProject",
+            "OrbitL10n.Settings.shareTitleWiki",
+        )) {
+            assertTrue("SharePanel.swift no longer references $key", swiftSource.contains(key))
+        }
+    }
     @Test fun markdownWords() = assertIn(TaskMarkdown, swift("${kit}ShareMarkdown.swift"))
 }

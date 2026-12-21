@@ -1,6 +1,9 @@
 package io.orbitd.android.reader
 
 import io.orbitd.android.core.cards.BgJob
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,7 +44,8 @@ class JobCardCopyParityTest {
         has(card, "JobCard.tsx", "const OPEN_LINES = ${BgJob.OPEN_LINES};")
         assertEquals(5_000L, BgJob.TAIL_PACE_MS); assertEquals(30_000L, BgJob.TAIL_RETRY_MS)
         assertEquals("Cancel", BgJob.cancel) // Popconfirm's own default cancelText
-        has(File(root, "src/web/src/components/ui/Popconfirm.tsx").readText(), "Popconfirm.tsx", "cancelText = '${BgJob.cancel}'")
+        assertEquals(BgJob.cancel, OrbitL10n(UiLanguage.EN).t(Common.cancel))
+        has(File(root, "src/web/src/components/ui/Popconfirm.tsx").readText(), "Popconfirm.tsx", "cancelText ?? t('common.cancel')")
     }
 
     @Test fun everyKilledLineIsTheWebs() {
