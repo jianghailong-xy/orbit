@@ -18,7 +18,22 @@ export type AuthCredential =
   | { kind: 'FEISHU'; appId: string; openId: string; messageId?: string };
 
 export interface AuthUser {
+  /**
+   * The signed-in user, or for IMPERSONATION the account viewed. Being replaced by `ownerId` and `actorId`
+   * (docs/team-design.md §3.1).
+   */
   userId: string;
+  /**
+   * The account the request acts in, which every owner filter reads (docs/team-design.md §3.1). Until accounts
+   * exist (§9 phase 2) it is the signed-in user's own id; for IMPERSONATION it is the account being viewed.
+   */
+  ownerId: string;
+  /**
+   * The person making the request, which every write and decision records (docs/team-design.md §3.1): the
+   * signed-in user for LOGIN and PAT, the administrator for IMPERSONATION, and the app's account for FEISHU,
+   * where every `openId` still acts as the app's owner (§8.2).
+   */
+  actorId: string;
   email: string;
   /** Set by JwtAuthGuard. Optional, so code that reads only `userId` is unaffected. */
   credential?: AuthCredential;

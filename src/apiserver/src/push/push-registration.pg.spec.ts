@@ -24,8 +24,8 @@ test('real registrations: migration preservation, rotation, account transfer, co
     email: `push-${n}-${randomUUID()}@example.invalid`, name: `Push ${n}`, passwordHash: 'test-only',
   } })));
   t.after(async () => { await db.user.deleteMany({ where: { id: { in: users.map((u) => u.id) } } }); });
-  const owner = { userId: users[0].id, email: users[0].email };
-  const nextOwner = { userId: users[1].id, email: users[1].email };
+  const owner = { userId: users[0].id, ownerId: users[0].id, actorId: users[0].id, email: users[0].email };
+  const nextOwner = { userId: users[1].id, ownerId: users[1].id, actorId: users[1].id, email: users[1].email };
   const ctrl = new PushController(db as any);
   const registration = { platform: 'android', token: 'fcm-old', bundleId: 'io.orbitd.android', installationId: randomUUID() };
 
@@ -81,7 +81,8 @@ test('real registrations: migration preservation, rotation, account transfer, co
   });
 
   await t.test('a failure after removing the old token rolls the whole rotation back', async () => {
-    await assert.rejects(ctrl.register({ userId: randomUUID(), email: 'gone@example.invalid' },
+    const gone = randomUUID();
+    await assert.rejects(ctrl.register({ userId: gone, ownerId: gone, actorId: gone, email: 'gone@example.invalid' },
       { ...registration, token: 'fcm-failed-rotation' }), (e: any) => e.code === 'P2003');
     assert.equal(await db.deviceToken.count({ where: { id: activeKey } }), 1);
     assert.equal(await db.deviceToken.count({ where: { token: 'fcm-failed-rotation' } }), 0);

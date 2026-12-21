@@ -39,7 +39,7 @@ suite('a profile photo is one row per user, replaced whole, and gone with its us
     data: { id: userId, email: `${userId}@avatar.invalid`, name: 'avatar owner', passwordHash: 'x' },
   });
   const users = new UsersController(db as never);
-  const caller = { userId, email: `${userId}@avatar.invalid` };
+  const caller = { userId, ownerId: userId, actorId: userId, email: `${userId}@avatar.invalid` };
 
   const bare = await users.me(caller);
   assert.equal(bare?.avatarUpdatedAt, null);

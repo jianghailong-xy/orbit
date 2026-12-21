@@ -82,6 +82,8 @@ export class JwtAuthGuard implements CanActivate {
       if (!grant) throw new UnauthorizedException('invalid token');
       const user: AuthUser = {
         userId: grant.userId,
+        ownerId: grant.userId,
+        actorId: grant.userId,
         email: grant.email,
         credential: {
           kind: 'PAT',
@@ -116,6 +118,9 @@ export class JwtAuthGuard implements CanActivate {
       }
       const user: AuthUser = {
         userId: viewing.userId,
+        // The account being viewed, by the administrator viewing it.
+        ownerId: viewing.userId,
+        actorId: viewing.administratorId,
         email: viewing.email,
         credential: { kind: 'IMPERSONATION', administratorId: viewing.administratorId, expiresAt: viewing.expiresAt },
       };
@@ -136,7 +141,7 @@ export class JwtAuthGuard implements CanActivate {
     if (this.disabled?.has(payload.sub)) throw new UnauthorizedException('account disabled');
     // The login session is read from the token, not looked up: an access token outlives its session.
     const credential: AuthCredential = { kind: 'LOGIN', ...(payload.sid ? { loginSessionId: payload.sid } : {}) };
-    const user: AuthUser = { userId: payload.sub, email: payload.email, credential };
+    const user: AuthUser = { userId: payload.sub, ownerId: payload.sub, actorId: payload.sub, email: payload.email, credential };
     req.user = user;
     return true;
   }

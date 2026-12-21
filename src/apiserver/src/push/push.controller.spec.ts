@@ -5,7 +5,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { RegisterDeviceTokenDto, UnregisterDeviceTokenDto } from './dto';
 import type { AuthUser } from '../common/current-user.decorator';
 
-const user: AuthUser = { userId: 'u1', email: 'a@b.c' };
+const user: AuthUser = { userId: 'u1', ownerId: 'u1', actorId: 'u1', email: 'a@b.c' };
 
 function makePrisma() {
   const calls: { upsert: any[]; deleteMany: any[] } = { upsert: [], deleteMany: [] };

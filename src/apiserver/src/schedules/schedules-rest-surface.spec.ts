@@ -104,7 +104,7 @@ test('(b) Create, Allow and Decline are closed to tokens and refuse an acting se
     assert.deepEqual(patDeclaration(reflector, fn, SchedulesController), { kind: 'FORBIDDEN', reason: 'OWNER_INTERACTIVE' });
   }
   // A request carrying an acting session is that session, whatever credential carried it.
-  const user = { userId: '00000000-0000-7000-8000-000000000001', email: 'x', credential: { kind: 'LOGIN' as const } };
+  const user = { userId: '00000000-0000-7000-8000-000000000001', ownerId: '00000000-0000-7000-8000-000000000001', actorId: '00000000-0000-7000-8000-000000000001', email: 'x', credential: { kind: 'LOGIN' as const } };
   const sessionId = '00000000-0000-7000-8000-000000000002';
   assert.deepEqual(scheduleActorOf(user, { headers: { 'x-orbit-session-id': sessionId } }), {
     kind: 'SESSION', ownerId: user.userId, sessionId,

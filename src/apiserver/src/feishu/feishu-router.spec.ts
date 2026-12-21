@@ -48,7 +48,7 @@ test("the router acts as the account the app belongs to, with a FEISHU credentia
   const decision = await router.route({ appId: 'cli_a', eventId: 'ev-1', eventType: 'im.message.receive_v1', payload: message('p2p') });
   assert.deepEqual(decision, {
     route: 'DIRECT_MESSAGE',
-    actor: { userId: 'user-a', credential: { kind: 'FEISHU', appId: 'cli_a', openId: 'ou_sender', messageId: 'om_1' } },
+    actor: { userId: 'user-a', ownerId: 'user-a', actorId: 'user-a', credential: { kind: 'FEISHU', appId: 'cli_a', openId: 'ou_sender', messageId: 'om_1' } },
   });
   assert.equal(await router.route({ appId: 'cli_gone', eventId: 'ev-2', eventType: 'im.message.receive_v1', payload: message('p2p') }), null);
   assert.ok(logged.length === 3 && logged.every((line) => !line.includes('secret words')));

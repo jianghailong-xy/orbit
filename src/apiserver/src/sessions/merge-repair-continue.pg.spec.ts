@@ -240,7 +240,7 @@ test('S2 the merge repair door hands the next step to the same repair session on
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
   });
-  const owner = (w: World) => ({ userId: w.ownerId, email: 'owner@merge-repair.invalid' });
+  const owner = (w: World) => ({ userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: 'owner@merge-repair.invalid' });
 
   await t.test('S2 a repair session waiting for input is reused and gets one message with the current conflicts and its repair branch and worktree', async () => {
     const w = await world(db, 'waiting');

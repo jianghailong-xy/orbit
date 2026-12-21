@@ -89,8 +89,8 @@ async function ownerFromMintedCredential() {
     query: {},
   };
   await new JwtAuthGuard(jwt, {} as never).canActivate(httpContext(request));
-  assert.deepEqual(request.user, { userId: OWNER, email: 'owner@example.test', credential: { kind: 'LOGIN' } });
-  return request.user as { userId: string; email: string };
+  assert.deepEqual(request.user, { userId: OWNER, ownerId: OWNER, actorId: OWNER, email: 'owner@example.test', credential: { kind: 'LOGIN' } });
+  return request.user as { userId: string; ownerId: string; actorId: string; email: string };
 }
 
 /** The ordinary opaque runner credential an agent already holds, through the real runner guard. */

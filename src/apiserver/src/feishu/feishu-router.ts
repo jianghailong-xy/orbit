@@ -8,9 +8,15 @@ import { FEISHU_OPEN_REPLIES } from './feishu-open-limits';
 import { FeishuOutbound } from './feishu-outbound';
 import { credentialsOf, FEISHU_OWNER_REPLIES, FeishuOwnerService, type FeishuTextMessage } from './feishu-owner.service';
 
-/** Who a Feishu event acts as (docs/feishu-bot-design.md §7.2): always the account its app belongs to. */
+/**
+ * Who a Feishu event acts as (docs/feishu-bot-design.md §7.2): always the account its app belongs to. Its `ownerId`
+ * and `actorId` are AuthUser's (docs/team-design.md §3.1); both are that account until an `openId` maps to a
+ * member (§8.2).
+ */
 export interface FeishuActor {
   userId: string;
+  ownerId: string;
+  actorId: string;
   credential: Extract<AuthCredential, { kind: 'FEISHU' }>;
 }
 
@@ -181,6 +187,8 @@ export class FeishuRouter {
     const { route, openId, messageId } = classify(event.eventType, event.payload);
     const actor: FeishuActor = {
       userId: app.ownerId,
+      ownerId: app.ownerId,
+      actorId: app.ownerId,
       credential: { kind: 'FEISHU', appId: event.appId, openId, ...(messageId ? { messageId } : {}) },
     };
     this.logger.log(`feishu event ${event.eventId} of app ${event.appId} routed as ${route} for account ${app.ownerId}`);

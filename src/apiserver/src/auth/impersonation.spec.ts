@@ -108,6 +108,8 @@ test('the token reads as the account viewed, its credential naming the administr
   const expiresAt = issued.expiresAt.getTime() / 1000;
   assert.deepEqual(answer.user, {
     userId: USER,
+    ownerId: USER,
+    actorId: ADMIN,
     email: EMAIL,
     credential: { kind: 'IMPERSONATION', administratorId: ADMIN, expiresAt },
   });
@@ -157,7 +159,7 @@ test('a login reads and writes as before', async () => {
   for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
     const answer = await present(token, method, Routes, 'write');
     assert.equal(answer.status, 200, `${method}: ${JSON.stringify(answer.body)}`);
-    assert.deepEqual(answer.user, { userId: USER, email: EMAIL, credential: { kind: 'LOGIN' } });
+    assert.deepEqual(answer.user, { userId: USER, ownerId: USER, actorId: USER, email: EMAIL, credential: { kind: 'LOGIN' } });
   }
 });
 

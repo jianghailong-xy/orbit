@@ -171,7 +171,7 @@ test('each turn says which client sent it, on the events page and the SSE, and n
     sessions, prisma as unknown as PrismaService, realtime as never, {} as never, {} as never, {} as never,
   );
 
-  const login: AuthUser = { userId: ownerId, email: 'owner@x.invalid', credential: { kind: 'LOGIN' } };
+  const login: AuthUser = { userId: ownerId, ownerId: ownerId, actorId: ownerId, email: 'owner@x.invalid', credential: { kind: 'LOGIN' } };
 
   /** `POST /sessions/:id/turns` as Express hands it the credential, the body and the two headers. */
   async function ownerSend(

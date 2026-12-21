@@ -587,7 +587,7 @@ test('one task segment collects the DONE, integration_retry, the owner rerun, th
         { kind: 'SESSION', sessionId: w.coordinatorSessionId },
       );
       await stack.ownerRetry.retryIntegration(
-        { userId: w.ownerId, email: `${w.ownerId}@landing.invalid` }, w.projectId, task.taskId,
+        { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@landing.invalid` }, w.projectId, task.taskId,
         { reason: REASON },
       );
       const third = await claimLanding(stack, w, 'lease-3');
@@ -596,7 +596,7 @@ test('one task segment collects the DONE, integration_retry, the owner rerun, th
 
       // `integration_skip_merge_check` — the generation whose merge check did not run.
       const skipped = await stack.ownerRetry.skipIntegrationMergeCheck(
-        { userId: w.ownerId, email: `${w.ownerId}@landing.invalid` },
+        { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId, email: `${w.ownerId}@landing.invalid` },
         w.projectId, task.taskId,
         { reason: 'the check cannot run on this machine' },
       ) as IntegrationSkipChecked;

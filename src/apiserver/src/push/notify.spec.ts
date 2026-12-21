@@ -97,7 +97,7 @@ test(`the controller sends for the caller's own account, trims, and holds each t
   const calls: Array<{ ownerId: string; input: unknown }> = [];
   const push = { notifyOwner: async (ownerId: string, input: unknown) => (calls.push({ ownerId, input }), { delivered: false, reason: 'PUSH_NOT_CONFIGURED' }) };
   const controller = new NotifyController(push as never);
-  const as = (tokenId: string) => ({ userId: 'owner', email: 'o@example.invalid', credential: { kind: 'PAT' as const, tokenId, scopes: ['notify'], workspaceIds: [] } });
+  const as = (tokenId: string) => ({ userId: 'owner', ownerId: 'owner', actorId: 'owner', email: 'o@example.invalid', credential: { kind: 'PAT' as const, tokenId, scopes: ['notify'], workspaceIds: [] } });
 
   await controller.send(as('t-1'), { title: '  Disk  ', message: ' full ' });
   assert.deepEqual(calls[0], { ownerId: 'owner', input: { title: 'Disk', message: 'full', priority: 'normal' } });
