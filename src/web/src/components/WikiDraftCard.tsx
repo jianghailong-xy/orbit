@@ -18,7 +18,8 @@ import { Textarea } from './ui/Textarea';
 import { wikiChatDraftQuery, wikiSpacesQuery } from '../lib/queries';
 import { wikiEntryPath } from '../lib/wiki';
 import { wikiDocSectionPath } from '../lib/wikiDocs';
-import { wikiPlanDocPath, wikiPlanPath } from '../lib/wikiPlan';
+import { wikiPlanDocPath, wikiPlanPath, wikiPlanPreviewPath } from '../lib/wikiPlan';
+import { useWikiPlanPreview, WikiPlanOutline } from './WikiPlanPreview';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import {
   WIKI_CHAT_ACTION_PRESS,
@@ -71,6 +72,8 @@ export interface WikiDraftCardHost {
   openSettings: () => void;
   /** The plan page — at a plan card's document, when it names one. */
   openPlan: (docSlug?: string) => void;
+  /** Preview in wiki (board wiki-plan-change-diff ③): the plan page with a plan card's draft laid over it. */
+  previewPlan?: (draftId: string) => void;
   /** The owner's next message in this chat: Redo sends the contract's sentence (`chat.drafts.states.changed`). */
   send: (text: string) => Promise<void>;
   /** The card the round button or Activity opened the chat at: it scrolls itself into view. */
@@ -111,6 +114,7 @@ export function useWikiChatSessionCards(sessionId: string | null, spaceId: strin
       openReview: (changesetId, seq) => beside(wikiChatReviewPath(slug, changesetId, seq)),
       openSettings: () => navigate(wikiSettingsPath(slug)),
       openPlan: (docSlug) => beside(docSlug ? wikiPlanDocPath(slug, docSlug) : wikiPlanPath(slug)),
+      previewPlan: (draftId) => beside(wikiPlanPreviewPath(slug, draftId)),
       send: async (text) => {
         await sendWikiChatTurn(sessionId, text, undefined);
       },
@@ -151,6 +155,11 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
   const qc = useQueryClient();
   const look = wikiChatCardLook(view);
   const face = wikiChatCardFace(view);
+  // A plan card whose change carries its draft draws counts and an outline instead of a row per section (board
+  // wiki-plan-change-diff ②), and opens Preview in wiki instead of the plan.
+  const planPreview = useWikiPlanPreview(host.spaceId, view);
+  const [allChanges, setAllChanges] = useState(false);
+  const previewing = planPreview !== null && (view.state === 'draft' || view.state === 'changed') && !!host.previewPlan;
   const result = wikiChatResultLook(view);
   const open = view.state === 'draft' || view.state === 'changed';
   const [busy, setBusy] = useState<WikiChatAction | null>(null);
@@ -215,7 +224,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
     }
     if (action === 'settings') return host.openSettings();
     // A plan card opens its first document on the plan page (C17: a card may change several).
-    if (action === 'open_in_plan') return host.openPlan(view.change?.docs[0]?.slug);
+    if (action === 'open_in_plan') return previewing ? host.previewPlan!(view.id) : host.openPlan(view.change?.docs[0]?.slug);
     setBusy(action);
     try {
       if (action === 'redo') await host.send(WIKI_CHAT_REDO_MESSAGE);
@@ -272,8 +281,9 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
                 ))}
               </div>
             )}
+            {planPreview && <WikiPlanOutline preview={planPreview} expanded={allChanges} />}
             <div className="wk-draft-kv">
-              {face.rows.map((row) => (
+              {(planPreview ? face.rows.filter((row) => row.label === 'Why') : face.rows).map((row) => (
                 <FaceRow key={`${row.label}:${row.value}`} label={row.label}>
                   {row.value}
                 </FaceRow>
@@ -332,9 +342,14 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
                 disabled={busy !== null && busy !== action}
                 onClick={() => void act(action)}
               >
-                {wikiChatActionLabel(action)}
+                {action === 'open_in_plan' && previewing ? 'Preview in wiki' : wikiChatActionLabel(action)}
               </Button>
             ))}
+            {planPreview && open && (
+              <Button size="small" variant="link" aria-expanded={allChanges} onClick={() => setAllChanges((shown) => !shown)}>
+                {allChanges ? 'Hide changes' : 'Show all changes'}
+              </Button>
+            )}
           </div>
         )}
         {failed && (

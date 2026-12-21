@@ -253,11 +253,13 @@ plan 卡（§6 第三行，一张卡可改几篇）：
 
 | 显示 | 条件 | 动作 |
 |---|---|---|
-| `Draft · Plan change` | 刚起草；卡面先写移节（`3.1 §3 … → new document 3.5`），再逐篇写改动和新的 covers，Rewrites 每篇一个（图 42 ③） | Apply & rebuild · Open in Plan · Discard |
+| `Draft · Plan change` | 刚起草；卡面先写移节（`3.1 §3 … → new document 3.5`），再逐篇写改动和新的 covers，Rewrites 每篇一个（图 42 ③）。卡的 change 带着 draft 时，改成计数加整篇新顺序的大纲（图 wiki-plan-change-diff ②，见下） | Apply & rebuild · Open in Plan（带 draft 时为 Preview in wiki）· Discard · Show all changes |
 | `Changed since this draft` | plan 在起草之后又存过版本（草稿或确认版） | Redo · Discard |
 | `Applied · Confirmed by you` | 已按，plan 还停在这张卡按出的版本 | Undo · Open in Plan |
 | `Applied · Confirmed by you`，下一行 `The plan has changed since, so this can no longer be undone.` | 已按，plan 之后又动过 | Open in Plan |
 | `Undone` | 已撤：plan 回到按之前的内容（新的一版，已确认），重建写过的节放回去 | — |
+
+**在 wiki 里看改动（docs/mocks/wiki-plan-change-diff ② ③ ④）。** 卡的 change 带上 `draft`（整份改后的文档和它开的类别）时，卡面不再逐节列 Covers：只写计数（`+8 sections · −1 section · ~3 changed · 6 renumbered · Document: 5 fields`）和每篇按新顺序的大纲，删掉的节留在原处划掉，连着没动的节折成一行（`3 unchanged, were §3–§5`）；Show all changes 就地展开前后对比。Preview in wiki 打开 plan 页 `?preview=<card>`：把草稿叠在起草时那一版上，文档字段和 covers 逐句对比，一条置顶栏放 `‹ Change n of m ›`、Drop、Keep、Discard、Apply & rebuild（有丢弃时为 Apply kept & rebuild）和 Close，键盘 N / P / Esc。每一处改动（`wikiPlanChangeIds`：文档字段一处，每节一处，连着新增的几节算一处）可以单独 Keep 或 Drop；Drop 先问 `POST /api/wiki/chat-drafts/:id/check`，闸不过就原地写出原因、这一处仍未定；没定的算保留。Apply 带 `{ dropped }`，服务端把这些改动退回原版本再过一次闸（`wikiPlanCardChangeKept`），卡上存的是实际应用的改动。聊天输入框上方列出未定的 plan 草稿，点 Review 回到预览。
 
 不按就写的重写卡（§7.2 方案 A）：
 

@@ -24,6 +24,7 @@ import { WIKI_PLAN_SECTION_KINDS, type WikiPlanProposal, type WikiPlanSectionKin
 import { relTime } from './Transcript';
 import { WikiContentsButton } from './WikiDirectory';
 import { WikiDocRow } from './WikiDocList';
+import { WikiPlanPreviewPage } from './WikiPlanPreview';
 import { WikiSourceCard } from './WikiSources';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/ConfirmDialog';
@@ -272,6 +273,10 @@ export function WikiPlanRoute({
   section?: number | null;
 }) {
   const page = usePlanPage(spaceId);
+  const [params] = useSearchParams();
+  const preview = params.get('preview');
+  // Preview in wiki (board wiki-plan-change-diff ③ ④): a chat's plan draft laid over the version it was drafted on.
+  if (preview) return <WikiPlanPreviewPage spaceId={spaceId} spaceSlug={spaceSlug} draftId={preview} />;
   if (page.state.isError) return <div className="wk-empty">The plan couldn’t be loaded. Check the connection, then try again.</div>;
   // A server from before the plan answers none: there is nothing to show or to ask for.
   if (page.state.data === null) return <div className="wk-empty">{WIKI_PLAN_NONE}</div>;
