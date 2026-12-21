@@ -16,14 +16,14 @@ export class SessionFoldersController {
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    return this.folders.list(user.userId);
+    return this.folders.list(user.ownerId);
   }
 
   /** A folder in one of the caller's workspaces. A name the workspace already has is a 409. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateSessionFolderDto) {
-    return this.folders.create(user.userId, dto);
+    return this.folders.create(user.ownerId, dto);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: false })
@@ -33,13 +33,13 @@ export class SessionFoldersController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: UpdateSessionFolderDto,
   ) {
-    return this.folders.update(user.userId, id, dto);
+    return this.folders.update(user.ownerId, id, dto);
   }
 
   /** Delete the folder only; the sessions in it go back to the workspace's list. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.folders.remove(user.userId, id);
+    return this.folders.remove(user.ownerId, id);
   }
 }
