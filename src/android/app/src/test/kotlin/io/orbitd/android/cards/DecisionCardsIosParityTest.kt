@@ -60,10 +60,12 @@ class DecisionCardsIosParityTest {
         // Raw Markdown tokens are gone; rendered labels remain.
         compose.onAllNodesWithText("**Next:**", substring = true, useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText("](orbit-task:", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        // The task reference draws its kind icon inline before its title; the icon's placeholder reads as U+2060.
+        val rendered = "Next: Once P1a lands, Orbit will close 35AYDE3nUIwhL4xfYN1MY and dispatch \u2060P1b: Implement Go runner."
         compose.onNodeWithTag("translation-original", useUnmergedTree = true)
-            .assertTextContains("Next: Once P1a lands, Orbit will close 35AYDE3nUIwhL4xfYN1MY and dispatch P1b: Implement Go runner.", substring = true)
+            .assertTextContains(rendered, substring = true)
         compose.onNodeWithTag("translation-english-text", useUnmergedTree = true)
-            .assertTextContains("Next: Once P1a lands, Orbit will close 35AYDE3nUIwhL4xfYN1MY and dispatch P1b: Implement Go runner.", substring = true)
+            .assertTextContains(rendered, substring = true)
     }
 
     @Test fun openCoordinatorQuestionPreviewAndQuestionRecordRenderCleanly() {
