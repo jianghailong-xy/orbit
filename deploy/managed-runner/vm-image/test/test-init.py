@@ -446,9 +446,10 @@ def case_real_runner(case):
 
 
 def guest_memory(vm):
-    """MiB of guest memory the host holds: the VMM's shared mapping."""
-    rollup = Path(f"/proc/{vm.vmm.pid}/smaps_rollup").read_text()
-    return int(re.search(r"^Pss_Shmem: +(\d+)", rollup, re.M)[1]) // 1024
+    """MiB of guest memory the host holds: the VMM's resident shared memory. Not its Pss: the storage daemon maps the
+    same pages, so each would count as half."""
+    status = Path(f"/proc/{vm.vmm.pid}/status").read_text()
+    return int(re.search(r"^RssShmem:\s+(\d+)", status, re.M)[1]) // 1024
 
 
 def case_idle(case):
