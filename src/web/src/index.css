@@ -147,6 +147,9 @@
 :root[data-theme='dark'] .app-shell .workspace-main > .session-col .session-section-head {
   background: #1c1c1f;
 }
+:root[data-theme='dark'] .app-shell .workspace-main > .session-col {
+  --session-list-bg: #1c1c1f;
+}
 /* The composer's prompt reads in the quietest text colour rather than the field's own grey. */
 :root[data-theme='dark'] .composer-field textarea.orbit-textarea::placeholder {
   -webkit-text-fill-color: var(--text-4);
@@ -6837,7 +6840,9 @@ button.toast--pill:focus-visible {
   gap: 12px;
   height: 44px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--bg-hover);
+  /* No line between folders: stacked folder rows read as one block. An open folder ends in space, not a line
+     (`.session-folder-preview`). */
+  border-bottom: 1px solid transparent;
   cursor: pointer;
   --row-bg: var(--bg-raised);
 }
@@ -6973,6 +6978,8 @@ body.dragging-session-global {
   background: var(--brand);
   box-shadow: 0 0 0 1.5px var(--row-bg);
 }
+/* Regular weight, open or closed, as a session's title is: the folder icon sets the row apart, and the name
+   keeps its width as the folder opens and closes. */
 .session-folder-name {
   flex: 1;
   min-width: 0;
@@ -6992,32 +6999,48 @@ body.dragging-session-global {
   font-weight: 600;
   line-height: 18px;
 }
-/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the 24px triangle before the
-   icon opens it, the rest of the row still opens its page. Its rows are the list's own session and project
-   rows, moved in so their icon sits under the folder's and their title under its name. */
+/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
+   opens it, the rest of the row still opens its page. Its box is 32px, reaching left toward the row's edge
+   (owner 2026-12-21: 24px was easy to miss); the triangle, the icon and the name stay where they were. Its rows
+   are the list's own session and project rows, moved in so their icon sits under the folder's and their title
+   under its name. */
 .session-folder-toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin-right: -8px;
+  width: 32px;
+  height: 32px;
+  margin-left: -4px;
+  margin-right: -12px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
   background: none;
   color: var(--text-4);
   font-size: 9px;
   cursor: pointer;
 }
+/* The 32px box is the target; what hover and focus draw is a 20px box around the triangle, so the light stays small. */
+button.session-folder-toggle {
+  position: relative;
+}
+button.session-folder-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 5px;
+}
 .session-folder-toggle .anticon {
+  position: relative;
   transition: transform 0.15s ease;
 }
 .session-folder-row.expanded .session-folder-toggle .anticon {
   transform: rotate(90deg);
 }
 .session-folder-toggle:focus-visible {
+  outline: none;
+}
+.session-folder-toggle:focus-visible::before {
   outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
@@ -7026,33 +7049,40 @@ body.dragging-session-global {
   background: var(--brand-tint);
   --row-bg: var(--brand-tint);
 }
+/* An open folder reads as a tree: its rows step in, their icon under the folder's icon and their title under
+   its name, and no band, line or separator sets them apart, so an open folder weighs what a closed one does.
+   The indented row's hover and selected tint start just before the folder's icon, so they read as the folder's
+   child. The folder's row is pinned at the top of the list while its rows scroll under it. The group is one
+   item of the windowed list, so its row sticks only while the group is in view, and the next folder's group
+   takes over. Space, not a line, ends an open folder: the next folder's row already stands apart by its
+   triangle and icon, and the loose sessions by their section's heading. */
+.session-folder-preview {
+  padding-bottom: 8px;
+}
 .session-folder-preview .session-row {
-  padding-left: 36px;
+  margin-left: 28px;
+  border-bottom-color: transparent;
   /* A row stepped onto with ↑ / ↓ is scrolled clear of its folder's pinned row. */
   scroll-margin-top: 44px;
 }
-/* An open folder reads as a group (board docs/mocks/session-folder-expand/04-web-headers ②): a band behind
-   the folder and its rows, with room before the next folder, the name in semibold, and the folder's row
-   pinned at the top of the list while its rows scroll under it. The group is one item of the windowed list,
-   so its row sticks only while the group is in view, and the next folder's group takes over. */
-.session-folder-group.open {
-  margin: 6px 0 10px;
-  border-radius: 12px;
-  background: var(--bg-sunken);
-  --session-menu-surface: var(--bg-sunken);
-}
-/* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. */
-:where(.session-folder-group.open > .session-folder-row) {
+/* Pinned with the row's own specificity: under :where() the base rule's position: relative won. */
+.session-folder-group.open > .session-folder-row {
   position: sticky;
   top: 0;
   z-index: 2;
-  border-bottom-color: transparent;
-  border-radius: 12px 12px 0 0;
-  background: var(--bg-sunken);
-  --row-bg: var(--bg-sunken);
 }
-.session-folder-group.open > .session-folder-row .session-folder-name {
-  font-weight: 600;
+/* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. It paints
+   the list's colour, as the sticky section heads do. */
+:where(.session-folder-group.open > .session-folder-row) {
+  background: var(--session-list-bg, var(--bg-base));
+  --row-bg: var(--session-list-bg, var(--bg-base));
+}
+/* A drop's tint is translucent: laid over the list's colour, so rows scrolling under the pinned row stay hidden. */
+.session-folder-group.open > .session-folder-row.drop-target {
+  background: linear-gradient(rgba(88, 86, 214, 0.14), rgba(88, 86, 214, 0.14)), var(--session-list-bg, var(--bg-base));
+}
+:root[data-theme='dark'] .session-folder-group.open > .session-folder-row.drop-target {
+  background: linear-gradient(rgba(94, 92, 230, 0.22), rgba(94, 92, 230, 0.22)), var(--session-list-bg, var(--bg-base));
 }
 .session-folder-group.open .session-folder-show-all {
   border-bottom: 0;
@@ -7092,9 +7122,11 @@ body.dragging-session-global {
   align-items: center;
   gap: 4px;
   width: 100%;
-  height: 36px;
+  height: 32px;
   padding-left: 64px;
   border-bottom: 1px solid var(--bg-hover);
+  /* A quiet footer to the folder's rows, not a link competing with them; brand blue on hover. */
+  color: var(--text-3);
   font-size: 13px;
 }
 .session-folder-show-all .anticon {
@@ -7103,11 +7135,19 @@ body.dragging-session-global {
 .session-folder-show-all:focus-visible {
   outline: none;
   background: var(--bg-hover);
+  color: var(--text-1);
 }
 @media (hover: hover) {
-  .session-folder-toggle:hover {
-    background: var(--bg-hover-strong);
+  .session-folder-show-all:hover {
+    color: var(--brand);
+  }
+}
+@media (hover: hover) {
+  button.session-folder-toggle:hover {
     color: var(--text-1);
+  }
+  button.session-folder-toggle:hover::before {
+    background: var(--bg-hover-strong);
   }
 }
 /* The trailing slot: the chevron at rest, the folder's ⋯ in its place on hover or while its menu
@@ -7140,7 +7180,9 @@ body.dragging-session-global {
   color: var(--text-1);
 }
 @media (hover: hover) {
-  .session-folder-row:hover {
+  /* Not while the pointer is on the triangle: only its box lights there, so the row's click (the page) reads apart
+     from the triangle's (open in place). Under :where(), so a drop target's tint still wins over the hover. */
+  .session-folder-row:hover:where(:not(:has(button.session-folder-toggle:hover))) {
     background: var(--bg-hover);
     --row-bg: var(--bg-hover);
   }
@@ -9103,20 +9145,14 @@ body.dragging-session-global {
 .composer-box:has(.composer-machine-pill) {
   container: machine-composer / inline-size;
 }
+/* A narrow composer keeps the toolbar's one line (see `.composer-toolbar`): the gauges drop their
+   numbers, as on a phone, and the machine's name and then the model's give way with an ellipsis. */
 @container machine-composer (max-width: 30rem) {
-  .composer-toolbar {
-    flex-wrap: wrap;
-    row-gap: 0;
+  .composer-toolbar .composer-usage-pct {
+    display: none;
   }
-  .composer-toolbar > .composer-pill-spacer {
-    flex: 0 0 100%;
-    height: 0;
-  }
-  .composer-toolbar > .composer-model-pill {
-    margin-left: auto;
-  }
-  .composer-machine-pill {
-    max-width: 52cqw;
+  .composer-toolbar .composer-usage {
+    padding: 0 6px;
   }
 }
 /* The Mode capsule while the mode running is not the one asked for (board
@@ -9303,6 +9339,7 @@ body.dragging-session-global {
     flex: none;
   }
   .composer-toolbar > .composer-account,
+  .composer-toolbar > .composer-machine-pill,
   .composer-toolbar > .composer-pill-workspace {
     min-width: 0;
     flex-shrink: 1;
@@ -11198,6 +11235,32 @@ button.chat-jump-start:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* An unreachable local file link written inline in prose reads quietly beside `.chat-file.is-inline`
+   (paperclip icon + secondary ink, no pill or nested code box). */
+.md-image-unavailable.is-inline {
+  display: inline;
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  line-height: inherit;
+}
+.md-image-unavailable.is-inline .anticon {
+  display: inline-flex;
+  margin-right: 3px;
+  color: var(--text-3);
+  font-size: 0.87em;
+  vertical-align: -0.1em;
+}
+.md-image-unavailable.is-inline .chat-file-name {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
 /* A `#`-reference in a message, styled to read as the same object the composer chipped — the
    user typed a pill and should recognise it in their own bubble. Inline, not a block chip: it
    sits mid-sentence and must not disturb the line box. */
@@ -11861,6 +11924,61 @@ button.chat-jump-start:focus-visible {
 .chat-file-expired {
   flex: none;
   white-space: nowrap;
+}
+/* An inline file link in prose matches task/object citations (`.md-reference`): paperclip icon +
+   brand link colour with no pill, keeping the icon glued to the name across wraps. Standalone
+   attachment cards (`.chat-file.is-card`) and folder lists keep their surface. */
+.chat-file.is-inline {
+  display: inline;
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  vertical-align: baseline;
+}
+.chat-file.is-inline .anticon {
+  display: inline-flex;
+  margin-right: 3px;
+  font-size: 0.87em;
+  vertical-align: -0.1em;
+}
+.chat-file.is-inline .chat-file-name {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+.chat-file.is-inline:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+.chat-file.is-inline.is-open {
+  margin: 0 -2px;
+  padding: 1px 4px;
+  border: none;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.chat-file.is-inline.is-error {
+  border: none;
+  color: var(--error);
+}
+.chat-file.is-inline.is-error:hover {
+  background: transparent;
+}
+.chat-file.is-inline.is-expired {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+}
+.chat-file.is-inline.is-expired:hover {
+  background: transparent;
+  text-decoration: none;
 }
 /* A file sent with a message, drawn as a card (docs/mocks/chat-file-attachment, option A): a badge
    for its kind, the name, and the kind — or what is happening to it — under the name. */
@@ -13422,6 +13540,11 @@ button.chat-jump-start:focus-visible {
 .sw[data-on='true']::after {
   left: 21px;
 }
+/* Off on the neutral card, where a model's own limit starts: --fill-muted is the row's own grey in
+   light, and the knob was left standing on nothing. */
+.chat-quota-auto .sw[data-on='false'] {
+  background: var(--text-4);
+}
 /* The message the retry would re-send, quoted — same panel and same reason as
    .chat-authfix-last: by now it has scrolled away, and on a first-turn limit it was never in
    the transcript at all. One fill for both of this card's tints: --fill-inset darkens whatever
@@ -14059,16 +14182,226 @@ button.chat-jump-start:focus-visible {
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
 }
-/* What a create wrote, under its row (docs/mocks/task-create-card, A): lined up with the row's label
-   (10px padding, the caret's 10px, the 22px icon and two 8px gaps). */
-.chat-tool-created {
-  padding: 0 10px 6px 58px;
+/* Unified create-tool card (docs/mocks/task-create-card-polish, Option A): one purple-railed card
+   for Create task, Create project and Create tasks — top bar toggles call details, row(s) open the
+   created object(s), with zero duplicate title or nested card border. */
+.chat-tool-card.chat-tool-create {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--tone);
+  border-radius: 8px;
+  background: var(--bg-raised);
 }
-.chat-tool-created > :first-child {
+.chat-tool-create-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 12px 6px 10px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.chat-tool-create-head:hover {
+  background: var(--bg-hover);
+}
+.chat-tool-create-head.no-detail {
+  cursor: default;
+}
+.chat-tool-create-head.no-detail:hover {
+  background: var(--bg-subtle);
+}
+.chat-tool-create-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--tone-bg);
+  color: var(--tone);
+  font-size: 12px;
+}
+.chat-tool-create-sep {
+  flex: none;
+  color: var(--text-4);
+}
+.chat-tool-create-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.chat-tool-create-meta b {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.chat-tool-create-meta .is-err {
+  color: var(--error);
+}
+.chat-tool-create-skeleton {
+  display: inline-block;
+  width: 140px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--fill-inset);
+  vertical-align: middle;
+}
+.chat-tool-create-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  max-width: 45%;
+  min-width: 0;
+}
+.chat-tool-create-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  min-width: 0;
+}
+.chat-tool-create-status.is-project-status {
+  max-width: 100%;
+}
+.chat-tool-create-status-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tool-create-glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13.5px;
+}
+.chat-tool-create-status.is-live {
+  color: var(--brand);
+}
+.chat-tool-create-status.is-done {
+  color: var(--success);
+}
+.chat-tool-create-status.is-failed {
+  color: var(--error);
+}
+.chat-tool-create-status.is-attention {
+  color: var(--warning);
+}
+.chat-tool-create-status.is-idle {
+  color: var(--text-3);
+}
+.chat-tool-create .orbit-button.olc-run {
+  height: 22px;
+  margin-right: 0;
+  padding-inline: 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chat-tool-create .orbit-button.olc-run:hover:where(:not(:disabled)) {
+  background: var(--brand-tint-hover);
+  color: var(--brand);
+}
+.chat-tool-create-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 9px 14px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  text-decoration: none;
+}
+.chat-tool-create-row.is-link:hover {
+  background: var(--bg-subtle);
+  text-decoration: none;
+}
+.chat-tool-create-row.is-link:hover .chat-tool-create-title {
+  color: var(--brand);
+}
+.chat-tool-create-row.is-link:hover .chat-tool-create-chev {
+  color: var(--brand);
+}
+.chat-tool-create-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+.chat-tool-create-title.is-muted {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.chat-tool-create-chev {
+  flex: none;
+  color: var(--text-4);
+  font-size: 11px;
+}
+.chat-tool-create-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 8px;
+  font-size: 12.5px;
+  color: var(--warning);
+}
+.chat-tool-create-batch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-raised);
+}
+.chat-tool-create-batch-row + .chat-tool-create-batch-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.chat-tool-create-batch-row:hover {
+  background: var(--bg-subtle);
+}
+.chat-tool-create-batch-row .olc-title {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tool-create-batch-row .olc-title a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+.chat-tool-create-batch-row .olc-title a:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.chat-tool-create-batch-row .olc-skeleton {
   margin-top: 0;
 }
-.chat-tool-created > :last-child {
-  margin-bottom: 0;
+.chat-tool-create-batch-side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-tool-create .chat-tool-detail {
+  border-top: 1px solid var(--border-subtle);
 }
 .chat-subagent-sync {
   display: flex;
@@ -30029,8 +30362,71 @@ button.project-open-item-action:disabled {
 /* ── the page and its chrome ─────────────────────────────────────────────────────────────────── */
 .wk-page { max-width: 1040px; margin: 0 auto; }
 .wk-body { margin-top: 0; }
-.wk-title-row { display: flex; align-items: center; gap: 12px; }
+.wk-all-wikis-back { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 4px; padding: 2px 6px 2px 0;
+                     border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--text-3);
+                     text-decoration: none; width: fit-content; }
+.wk-all-wikis-back:hover { color: var(--text-1); }
+.wk-all-wikis-back:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wk-all-wikis-back .ic { font-size: 11px; }
+
+/* ── the /wiki directory (board docs/mocks/wiki-index, Option A) ─────────────────────────────── */
+.wk-index-page { max-width: 900px; }
+.wk-index-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.wk-index-head .page-title { margin: 0; flex: none; }
+.wk-index-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.wk-index-search { display: inline-flex; align-items: center; gap: 7px; height: 32px; min-width: 210px;
+                   padding: 0 11px; border: 1px solid var(--border); border-radius: 7px;
+                   background: var(--bg-subtle); font: inherit; font-size: 13px; color: var(--text-3);
+                   cursor: text; text-align: left; }
+.wk-index-search:hover { border-color: var(--border-strong, var(--border)); background: var(--bg-hover); }
+.wk-index-search:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wk-index-search .ic { font-size: 13px; color: var(--text-3); }
+.wk-index-section { margin-bottom: 20px; }
+.wk-index-sec-head { display: flex; align-items: baseline; gap: 6px; margin: 0 0 8px;
+                     font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+                     color: var(--text-3); }
+.wk-index-sec-head.warn { color: var(--warning); }
+.wk-index-sec-sub { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.wk-dir-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle);
+               border-radius: 10px; background: var(--bg-raised); overflow: hidden; }
+.wk-dir-row { display: flex; align-items: center; gap: 10px; padding-right: 10px;
+              border-top: 1px solid var(--border-subtle); transition: background 0.12s ease; }
+.wk-dir-row:first-child { border-top: 0; }
+.wk-dir-row:hover { background: var(--bg-subtle); }
+.wk-dir-row-link { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0;
+                   padding: 11px 0 11px 13px; color: inherit; text-decoration: none; }
+.wk-dir-row-link:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.wk-dir-row-ico { display: flex; align-items: center; justify-content: center; flex: none;
+                  width: 32px; height: 32px; border-radius: 8px;
+                  background: var(--bg-sunken); border: 1px solid var(--border-subtle); color: var(--text-2); }
+.wk-dir-row-ico.warn { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+.wk-dir-row-ico svg { width: 15px; height: 15px; }
+.wk-dir-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.wk-dir-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.wk-dir-row-name { font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.wk-dir-row-repo { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-dir-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.wk-dir-row-warn { color: var(--warning); font-weight: 500; }
+.wk-dir-row-sep { color: var(--text-4); }
+.wk-dir-row-muted { color: var(--text-3); }
+.wk-dir-row-end { display: flex; align-items: center; gap: 10px; flex: none; }
+.wk-dir-row-when { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-dir-row-badge { text-decoration: none; border: 1px solid var(--warning-border); }
+.wk-dir-row-badge:hover { filter: brightness(0.96); }
+.wk-dir-row-more { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+                   border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer;
+                   font-size: 15px; }
+.wk-dir-row-more:hover { background: var(--bg-hover); color: var(--text-1); }
+.wk-dir-row-more:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.wk-index-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                 margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border-subtle);
+                 font-size: 12.5px; color: var(--text-3); }
+.wk-index-trash { border: 0; padding: 2px 4px; background: transparent; font: inherit; font-weight: 500;
+                  color: var(--text-2); cursor: pointer; border-radius: 5px; }
+.wk-index-trash:hover { color: var(--text-1); background: var(--bg-hover); }
+.wk-title-row { display: flex; align-items: flex-end; gap: 12px; }
 .wk-title-row .page-title { flex: none; }
+.wk-title-stack { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .wk-select { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 30px;
              padding: 0 26px 0 10px; border: 1px solid var(--border); border-radius: 6px;
              background: var(--bg-raised); font-size: 13px; color: var(--text-1); white-space: nowrap; }
@@ -30089,6 +30485,8 @@ button.project-open-item-action:disabled {
 .wk-status-row .project-integration-row:has(.wk-status-run) { flex-wrap: nowrap; align-items: flex-start; }
 .wk-status-row .project-integration-row:has(.wk-status-run) .project-integration-facts { flex: 1; padding-top: 2px; }
 .wk-status-run { margin-left: auto; flex: none; }
+/* Off, Run now stays the blue button, faded (board docs/mocks/queued-run-now ③), not the grey of an off button. */
+.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }
 .wk-status-row .wk-warn-text, .wk-status-row .wk-warn-text b { color: var(--warning); }
 .wk-status-review { display: inline-flex; align-items: center; gap: 8px; }
 /* The maintenance part of the status row (criterion 5, mocks 11 ② and 12 ④): amber while the run waits and red
@@ -30914,6 +31312,10 @@ button.project-open-item-action:disabled {
   .wk-page > .wk-title-row { order: 0; }
   .wk-page > .wk-search { order: 2; margin-top: 12px; height: 40px; }
   .wk-page > .wk-layout, .wk-page > .wk-body { order: 3; }
+  .wk-index-head { flex-wrap: wrap; }
+  .wk-index-actions { width: 100%; margin-left: 0; }
+  .wk-index-search { flex: 1; min-width: 0; height: 36px; }
+  .wk-dir-row-when { display: none; }
   .wk-status-review { display: none; }
   .wk-maint-wide { display: none; }
   .wk-maint-narrow { display: contents; }
@@ -31348,6 +31750,9 @@ button.project-open-item-action:disabled {
 .wk-home-state { margin-top: 6px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
 /* The home's content line with Run now at its end. */
 .wk-home-state:has(.wk-status-run) { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+/* There it stands beside the 32px Agent button, so it takes the Agent's box rather than a small button's. */
+.wk-home-state span.wk-status-run { display: inline-flex; }
+.wk-home-state .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
 .wk-pl-doc .main > .q.lead { color: var(--text-2); }
 .wk-pl-doc.todo .main > .t { color: var(--text-3); }
 .wk-pl-doc.phone.topic { grid-template-columns: minmax(0, 1fr) 12px; }
@@ -31403,13 +31808,11 @@ button.project-open-item-action:disabled {
 .wk-home-sk .wk-pl-doc .main > .wk-sk:first-child { height: 12px; margin-top: 4px; }
 .wk-home-sk .wk-pl-doc .main > .wk-sk:nth-child(2) { margin-top: 8px; }
 
-/* Activity: the Plan card by Review, and the phone's plan banners — another space's on a desktop too, over
-   the cards, which are this space's alone (design §12.3.3) */
+/* Activity: the Plan card by Review, and the phone's plan banners (this space's alone) */
 .wk-plan-card-text { font-size: 13px; line-height: 1.6; color: var(--text-2); }
 .wk-plan-card-link { font-size: 12.5px; color: var(--brand); text-decoration: none; }
 .wk-rv-row .wk-op.plan { font-size: 10px; }
 .wk-banner.wk-plan-banner { margin-top: 10px; }
-.wk-banner.wk-plan-banner.elsewhere { display: flex; }
 .wk-banner.wk-plan-banner.blue { border-color: var(--brand-border); background: var(--brand-tint); }
 .wk-banner.wk-plan-banner.blue .wk-dot { background: var(--brand); }
 
@@ -32313,7 +32716,7 @@ button.agent-progress-agent:hover {
 .wk-chat-composer .composer-toolbar > .composer-pill,
 .wk-chat-composer .composer-toolbar > .composer-usage,
 .wk-chat-composer .composer-toolbar > .orbit-button { flex: none; }
-.wk-chat-composer .composer-toolbar > .composer-model-pill { min-width: 0; flex-shrink: 1; }
+.wk-chat-composer .composer-toolbar > :is(.composer-model-pill, .composer-machine-pill) { min-width: 0; flex-shrink: 1; }
 @container wk-chat-composer (max-width: 359px) {
   .wk-chat-composer .composer-toolbar { gap: 2px; padding: 4px 11.43px 7px; }
   .wk-chat-composer .composer-toolbar .orbit-select[data-size='small'] { padding: 0 7px; }
@@ -32533,6 +32936,39 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-land-action {
+  margin-top: 8px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warning-border);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.project-done-land-action:hover:not(:disabled) { background: var(--surface-2); }
+.project-done-land-action:disabled { opacity: 0.55; cursor: default; }
+.project-done-land-go { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.project-done-not-yet-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.card-action--override {
+  border: 1px solid var(--warning-border);
+  background: var(--surface-1);
+  color: var(--warning-text, var(--text-1));
+}
+.card-action--override:hover:not(:disabled) { background: var(--warning-bg); }
 /* Admin → Email (AdminEmailPage, docs/welcome-email-design.md §3.1): the unreadable-key alert, failed counts and
    the last week's failures. */
 .admin-email-result {

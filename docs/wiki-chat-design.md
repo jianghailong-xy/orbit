@@ -84,7 +84,7 @@
 - **地址：** 带 `?chat=<session>`，翻页不关，刷新还在。
 - **输入框（owner 11-07 定，效果图 43 ②④⑤）：** 就是 session 页的 composer，是同一个组件，不是照着仿一个：附件行、输入框、工具栏、斜杠菜单，运行中的排队、插话与 Stop。工具栏和 session 页一样：`+`（图片、文件、命令、技能）、模式、模型与思考强度、用量圈、发送。发送键在运行中且输入框为空时变成 `Stop`；这时再发的消息按 session 页的规则插进这一轮，按住发送键或 ⌥Enter 排到下一轮，排队和插话中的消息在输入框上方，可以收回。以后 session 页改了，面板跟着变。
   - 新聊天在工具栏选的模型、思考强度、速度与模式随第一句建聊天（`POST /api/wiki/spaces/:id/chats` 的 `model`、`effort`、`fastMode`、`permissionMode`）；聊天开始以后，改它们和 session 页一样改这场会话的配置。
-  - 占位文字沿用 wiki 的两句：`Ask about this page, or say what should change`；有卡片等你按时是 `Reply, or say what to change in the draft`。
+  - 占位文字沿用 wiki 的两句：`Ask or suggest a change`；有卡片等你按时是 `Reply or edit the draft`。
   - 面板宽 374 px 时工具栏一行放得下，不挤压模型芯片（效果图 43 ⑥ 是反例）。
   - 和 session 页不同的只有两处：换 provider 与账号只在完整会话页（`↗`）；新聊天的第一句是 owner 的原话（§4.2），所以 `!` 命令要等聊天开始以后再发。
 - **聊天的归属：** 一场聊天属于一个 space，换 space 看到的是那个 space 的聊天。它也在 workspace 的会话列表里，页头有来处标签 `From Wiki`。

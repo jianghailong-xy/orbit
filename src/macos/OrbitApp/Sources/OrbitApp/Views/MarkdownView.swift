@@ -1515,13 +1515,6 @@ enum InlineMarkdownStyle: Hashable {
         case .heading: return nil
         }
     }
-
-    var fileFont: Font {
-        switch self {
-        case .bilingual: return .orbitBilingualFileChip
-        case .prose, .heading, .tableCell: return .orbitFileChip
-        }
-    }
     #endif
 }
 
@@ -1625,11 +1618,14 @@ private struct InlineMarkdownCacheKey: Hashable {
         attributed[range].link = nil
     }
     #if os(macOS)
-    // Keep inline HTML paperclip chips clickable on macOS (bullet lists, bilingual originals, quotes)
-    // so clicking them opens the right-hand HTML preview panel without leaving the app.
+    // Style inline file references as pill-free paperclip + text: muted secondary when inert,
+    // brand link colour when clickable (e.g. HTML preview links in table cells / bilingual originals).
+    for range in fileRanges {
+        attributed[range].swiftUI.foregroundColor = (style == .bilingual ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
+    }
     for item in htmlChipLinks {
         attributed[item.range].link = item.url
-        attributed[item.range].swiftUI.foregroundColor = (style == .bilingual ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+        attributed[item.range].swiftUI.foregroundColor = (style == .bilingual ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.brand)
     }
     // Soften CommonMark `**bold**` (default 700 bold) to semibold in primary prose and medium in
     // bilingual English originals so emphasis stays calm and readable like web's hierarchy.
@@ -1646,13 +1642,12 @@ private struct InlineMarkdownCacheKey: Hashable {
             attributed[item.range].swiftUI.font = item.italic ? strongFont.italic() : strongFont
         }
     }
-    // The Mac draws the web's chips: inline code, inline file references, and links to Orbit objects (`ProseChips`).
+    // The Mac draws inline code and Orbit object chips, and pill-free inline file references (`ProseChips`).
     let result = ProseChips.render(
         LinkDetection.linkifying(attributed),
         codeChips: codeBackground,
         codeFont: style.codeFont,
         boldCodeFont: style.boldCodeFont,
-        fileFont: style.fileFont,
         fileRanges: fileRanges,
         muted: style == .bilingual
     )

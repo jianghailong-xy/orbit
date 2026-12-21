@@ -546,6 +546,19 @@ export class DeclineDoneRequestDto implements ProjectDoneRequestDeclineBody {
 }
 
 /**
+ * `POST /projects/:id/done/decline`: unified owner Not yet… door for both an open `DONE_REQUEST`
+ * (`requestId` named, note required) and an escalated `RECORD_AS_DONE` card (`requestId` null/omitted,
+ * note optional).
+ */
+export class DeclineProjectDoneDto {
+  @IsOptional() @IsPublicId() requestId?: string | null;
+  @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @MaxLength(MAX_DONE_REQUEST_DECLINE_NOTE) note?: string;
+  @IsOptional() @IsBoolean() sendAsWritten?: boolean;
+}
+
+/**
  * `POST /projects/:id/start` (`@orbit/shared` `StartProjectRequestBody`): the version of the
  * criteria the owner read, and every setting the project is to run with — each one required,
  * because a start writes the whole set and a field left out would be a setting nobody chose.

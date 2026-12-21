@@ -133,7 +133,7 @@
       },
       "reviewMode": {
         "type": "one of reviewModes.values",
-        "default": "tiered",
+        "default": "automatic",
         "unset": "manual",
         "means": "Which of what the effect policy holds back the space applies at once (reviewModes). A space is created with the default; a stored space whose settings name no mode was made before review modes existed and reads as unset, so none of them changes behaviour until the owner can see the setting in Wiki settings and chooses another.",
         "channel": "Written only by PATCH /api/wiki/spaces/:id on the user door, with no session header (WIKI_OWNER_CHANNEL_ONLY otherwise), by the spot checks sending the space back to manual, and by the verification sending an automatic space back to tiered."
@@ -2417,8 +2417,8 @@
         "ask": "Ask",
         "emptyHint": "Ask about this page, or say what should change.",
         "emptyNote": "Nothing in the wiki changes until you apply it.",
-        "placeholder": "Ask about this page, or say what should change",
-        "placeholderDraft": "Reply, or say what to change in the draft",
+        "placeholder": "Ask or suggest a change",
+        "placeholderDraft": "Reply or edit the draft",
         "noWorktree": "Turn on worktrees for a workspace in this repository to chat here",
         "chooseWorkspace": "Choose where this space's chats run",
         "offline": "{machine} is offline. The chat waits for it to come back.",

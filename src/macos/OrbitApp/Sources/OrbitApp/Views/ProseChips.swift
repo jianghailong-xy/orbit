@@ -8,7 +8,7 @@ import OrbitKit
 /// - inline `code` on a `--bg-sunken` (light) / 6% white (dark) chip with a 1pt border and 4pt corners (`.md code`);
 /// - a link to an Orbit object (`orbit-task:`, `orbit-project:`, …) as brand text after its kind's icon, with no pill
 ///   (`.md-reference`);
-/// - an inline source-file reference (`[release.yml](...)`) as a compact paperclip chip on the baseline (`.chat-file`).
+/// - an inline source-file reference (`[release.yml](...)`) as a pill-free paperclip icon joined by `U+202F` + link text.
 ///
 /// SwiftUI can neither pad nor round a run's background, so the runs are marked (`ProseChip`) and a text renderer
 /// (`ProseChipUnderlay`, macOS 15) draws each marked run's chip under the words (`Text.proseChipped()`). Leading room
@@ -37,18 +37,18 @@ enum ProseChips {
         codeChips: Bool,
         codeFont: Font = .orbitInlineCode,
         boldCodeFont: Font = .orbitInlineCodeMedium,
-        fileFont: Font = .orbitFileChip,
         fileRanges: [Range<AttributedString.Index>] = [],
         muted: Bool = false
     ) -> (text: Text, hasChips: Bool) {
         enum ItemKind {
             case chip(ProseChipKind)
             case reference(ComposerReferenceKind)
+            case file
         }
         var attributed = source
         var items: [(range: Range<AttributedString.Index>, kind: ItemKind)] = []
         for range in fileRanges where !range.isEmpty {
-            items.append((range, .chip(.file)))
+            items.append((range, .file))
         }
         var lastRefURL: URL?
         for run in attributed.runs {
@@ -126,6 +126,16 @@ enum ProseChips {
                     + Text(verbatim: "\u{2009}")
                     + Text(label)
                 text = text + refText
+            case .file:
+                var label = AttributedString(attributed[item.range])
+                label.inlinePresentationIntent?.remove(.code)
+                let clickable = label.runs.contains { $0.link != nil }
+                let iconColor: Color = muted ? OrbitTokens.Palette.text3 : (clickable ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                let fileText = Text(Image(systemName: "paperclip"))
+                    .foregroundStyle(iconColor)
+                    + Text(verbatim: "\u{202F}")
+                    + Text(label)
+                text = text + fileText
             case .chip(let chipKind):
                 if #available(macOS 15, *) {
                     if item.range.lowerBound == attributed.startIndex {
@@ -133,21 +143,8 @@ enum ProseChips {
                         let pad = chipKind.padding
                         text = text + Text(Image(size: CGSize(width: pad, height: 1)) { _ in })
                     }
-                    switch chipKind {
-                    case .file:
-                        var label = AttributedString(attributed[item.range])
-                        label.inlinePresentationIntent = nil
-                        label.swiftUI.font = fileFont
-                        let fileText = Text(Image(systemName: "paperclip"))
-                            .font(fileFont)
-                            .foregroundStyle(OrbitTokens.Palette.text3)
-                            + Text(verbatim: "\u{2009}")
-                            + Text(label)
-                        text = text + fileText.customAttribute(ProseChip(id: chipID, kind: .file, muted: muted))
-                    case .code:
-                        text = text + Text(AttributedString(attributed[item.range]))
-                            .customAttribute(ProseChip(id: chipID, kind: .code, muted: muted))
-                    }
+                    text = text + Text(AttributedString(attributed[item.range]))
+                        .customAttribute(ProseChip(id: chipID, kind: chipKind, muted: muted))
                     chipID += 1
                 } else {
                     text = text + Text(AttributedString(attributed[item.range]))
@@ -172,7 +169,7 @@ enum ProseChips {
 }
 
 enum ProseChipKind: Hashable {
-    case code, file
+    case code
 
     /// Web's dark-mode `.md code` override (`index.css`): a faint light wash + subtle border rather than dark sunken.
     private static let codeFill = Color(
@@ -183,30 +180,20 @@ enum ProseChipKind: Hashable {
         light: Color(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255),
         dark: Color(red: 0x34 / 255, green: 0x34 / 255, blue: 0x37 / 255)
     )
-    private static let fileFill = Color(
-        light: Color.white,
-        dark: Color.white.opacity(0.05)
-    )
-    private static let fileRing = Color(
-        light: Color(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255),
-        dark: Color(red: 0x3C / 255, green: 0x3C / 255, blue: 0x40 / 255)
-    )
 
     /// Breathing room outside each side of the chip border so borders never touch `(` or `)`.
     static let outerGap: CGFloat = 1.5
 
-    /// Horizontal space each side of the chip's words: web `.md code` uses 5px padding, `.chat-file` 5px.
+    /// Horizontal space each side of the chip's words: web `.md code` uses 5px padding.
     var padding: CGFloat {
         switch self {
         case .code: return 5
-        case .file: return 5
         }
     }
 
     var radius: CGFloat {
         switch self {
         case .code: return OrbitTokens.Radius.inlineCode
-        case .file: return OrbitTokens.Radius.row
         }
     }
 
@@ -218,22 +205,16 @@ enum ProseChipKind: Hashable {
         light: Color(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255).opacity(0.62),
         dark: Color(red: 0x34 / 255, green: 0x34 / 255, blue: 0x37 / 255).opacity(0.75)
     )
-    private static let mutedFileRing = Color(
-        light: Color(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255).opacity(0.65),
-        dark: Color(red: 0x3C / 255, green: 0x3C / 255, blue: 0x40 / 255).opacity(0.75)
-    )
 
     func fill(muted: Bool) -> Color {
         switch self {
         case .code: return muted ? Self.mutedCodeFill : Self.codeFill
-        case .file: return Self.fileFill
         }
     }
 
     func ring(muted: Bool) -> Color {
         switch self {
         case .code: return muted ? Self.mutedCodeRing : Self.codeRing
-        case .file: return muted ? Self.mutedFileRing : Self.fileRing
         }
     }
 
@@ -242,14 +223,12 @@ enum ProseChipKind: Hashable {
     func nsFill(muted: Bool) -> NSColor {
         switch self {
         case .code: return muted ? Self.nsMutedCodeFill : Self.nsCodeFill
-        case .file: return Self.nsFileFill
         }
     }
 
     func nsRing(muted: Bool) -> NSColor {
         switch self {
         case .code: return muted ? Self.nsMutedCodeRing : Self.nsCodeRing
-        case .file: return muted ? Self.nsMutedFileRing : Self.nsFileRing
         }
     }
 
@@ -268,18 +247,6 @@ enum ProseChipKind: Hashable {
     private static let nsMutedCodeRing = NSColor.orbitDynamic(
         light: NSColor(srgbRed: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 0.62),
         dark: NSColor(srgbRed: 0x34 / 255, green: 0x34 / 255, blue: 0x37 / 255, alpha: 0.75)
-    )
-    private static let nsFileFill = NSColor.orbitDynamic(
-        light: .white,
-        dark: NSColor.white.withAlphaComponent(0.05)
-    )
-    private static let nsFileRing = NSColor.orbitDynamic(
-        light: NSColor(srgbRed: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 1),
-        dark: NSColor(srgbRed: 0x3C / 255, green: 0x3C / 255, blue: 0x40 / 255, alpha: 1)
-    )
-    private static let nsMutedFileRing = NSColor.orbitDynamic(
-        light: NSColor(srgbRed: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 0.65),
-        dark: NSColor(srgbRed: 0x3C / 255, green: 0x3C / 255, blue: 0x40 / 255, alpha: 0.75)
     )
 }
 

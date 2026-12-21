@@ -165,6 +165,7 @@ export class WikiChat {
       credential,
       openedBy: 'WIKI_CHAT',
       openingSenderClient: senderClient,
+      translate: true,
       wikiChat: {
         spaceId: space.id,
         clientTurnId: input.clientTurnId,

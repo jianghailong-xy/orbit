@@ -47,6 +47,36 @@ final class SessionMoveLogicTests: XCTestCase {
         XCTAssertEqual(counts, ["Release": 2, "iOS polish": 1, "Empty": 0])
     }
 
+    /// In Completed and All the list's folder rows are the server's tallies, so the panel counts with
+    /// them, not with the rows loaded so far: a folder none of whose sessions is loaded counts its
+    /// full tally, and one the tallies don't name counts none. The tick still reads `listed`.
+    func testTheServersCountsStandInForTheLoadedRows() {
+        let folders = [folder("f1", "Release"), folder("f2", "Old"), folder("f3", "Empty")]
+        let me = session("s1", folder: "f1")
+        let listed = [me, session("s2", folder: "f1"), session("s3", folder: "f3")]
+        let rows = SessionMoveLogic.folderOptions(for: me, workspaceID: "w1", folders: folders, listed: listed,
+                                                  folderCounts: ["f1": 12, "f2": 57])
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: rows.compactMap { row in row.folder.map { ($0.id, row.sessionCount) } }),
+                       ["f1": 12, "f2": 57, "f3": 0])
+        XCTAssertEqual(rows.filter(\.isCurrent).map(\.id), ["f1"])
+        XCTAssertNil(rows[0].sessionCount)
+        // Without them (Open), the loaded rows are counted.
+        XCTAssertEqual(options(me, folders: folders, listed: listed).map(\.sessionCount), [nil, 1, 0, 2], "Empty, Old, Release")
+    }
+
+    /// The counts a list's pages give the panel are its first page's folder tallies; a folder page's
+    /// carry none, and neither does a list with no page yet.
+    func testAListsPagesGiveItsFolderTallies() {
+        let pages = [SessionListingPage(folders: [SessionListingFolder(folderId: "f1", rowCount: 12),
+                                                  SessionListingFolder(folderId: "f2", rowCount: 57)],
+                                        entries: [.session(session("s1"))]),
+                     SessionListingPage(entries: [])]
+        XCTAssertEqual(pages.folderCounts, ["f1": 12, "f2": 57])
+        XCTAssertNil(Array(pages.dropFirst()).folderCounts)
+        XCTAssertNil([SessionListingPage]().folderCounts)
+        XCTAssertEqual(pages.movingTally(from: "f2", to: "f1").folderCounts, ["f1": 13, "f2": 56])
+    }
+
     /// The tick is where the session is: No Folder while it's in none, its folder once it's in one.
     func testTheTickIsWhereTheSessionIs() {
         let folders = [folder("f1", "Release"), folder("f2", "iOS polish")]

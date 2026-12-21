@@ -105,9 +105,9 @@ describe('Activity on a desktop', () => {
     expect(wide).toContain('.wk-act-cards > .wk-decisions-card, .wk-act-cards > .wk-changed-card { grid-column: auto; grid-row: 2; }');
   });
 
-  it('draws another space’s plan banners on a desktop too, where the cards stand for its own banners', () => {
+  it('hides the phone’s banners on a desktop, where the cards stand for them', () => {
     expect(css).toContain('\n.wk-banner { display: none;');
-    expect(css).toContain('\n.wk-banner.wk-plan-banner.elsewhere { display: flex; }');
+    expect(css).not.toContain('.wk-banner.wk-plan-banner.elsewhere');
   });
 
   it('breaks a long word in a Review row where the card ends, rather than cutting it off', () => {
@@ -179,5 +179,21 @@ describe('the home on a phone', () => {
     expect(css).not.toContain('\n  .wk-pl-doc.phone {');
     expect(css).toContain('.wk-pl-doc .main > .q.lead { color: var(--text-2); }');
     expect(css).toContain('.wk-pl-doc.todo .main > .t { color: var(--text-3); }');
+  });
+});
+
+describe("the home's Run now", () => {
+  it("takes the 32px Agent button's box beside it, not a small button's", () => {
+    expect(css).toContain(
+      '.wk-home-state .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }',
+    );
+    // The tooltip's wrapper around an off button adds no line box of its own.
+    expect(css).toContain('.wk-home-state span.wk-status-run { display: inline-flex; }');
+  });
+
+  it('stays the blue button when it is off, faded rather than grey (board docs/mocks/queued-run-now ③)', () => {
+    expect(css).toContain(
+      '.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }',
+    );
   });
 });

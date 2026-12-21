@@ -85,7 +85,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(listing.contains("runnerOffline: inputs.runnerOffline)"),
                       "an offline Runner silences a folder row's spinner, as the workspace row's")
         let inputs = try slice(agents, from: "private var listInputs: SessionListInputs {", to: "\n    }")
-        for part in ["sessions: agents.agentSessions, tagFilter: tagFilter,", "folders: app.sessionFolders,",
+        for part in ["sessions: agents.agentSessions,", "pages: agents.pages(listScope(view)), placements: agents.placements(listScope(view)),",
+                     "tagFilter: tagFilter,", "folders: app.sessionFolders,",
                      "view: view, groupByTag: groupByTag,", "runnerOffline: agents.runnerIsOffline(agent.runnerId)"] {
             XCTAssertTrue(inputs.contains(part), "the grouping's inputs carry `\(part)`")
         }
@@ -269,8 +270,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the view the page was opened in becomes the list's")
         XCTAssertTrue(page.contains("@State private var tagFilter: String?"))
         XCTAssertTrue(page.contains("tagFilter: tagFilter, folderID: address.folderID,"))
-        XCTAssertTrue(page.contains(".task(id: shown) {"), "a new view reloads")
-        XCTAssertTrue(page.contains("await app.agents?.loadSessions(agentID: address.agentID, view: view)"))
+        XCTAssertTrue(page.contains(".task(id: listScope(view).source) {"), "a new view reloads")
+        XCTAssertTrue(page.contains("await app.agents?.loadSessions(listScope(view))"))
         XCTAssertFalse(page.contains("address.view ==") || page.contains("view: address.view"),
                        "nothing reads the opening view but `view` and the seed")
         // The phone's list names a view other than Open under the workspace's name (board Q3).
@@ -350,6 +351,36 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "and the create request files the new session there")
         let request = try slice(model, from: "private func createDraftSession() async {", to: "onSessionCreated?(session)")
         XCTAssertTrue(request.contains("folderId: draftFolderID"))
+    }
+
+    // MARK: the end of the list
+
+    /// Both lists read their next page when their last row comes on screen, as the web's do (the owner,
+    /// 2026-12-20): nothing to press, and nothing to reach while searching.
+    func testTheEndOfTheListReadsTheNextPage() throws {
+        let agents = code(try appSource("Views/AgentsView.swift"))
+        let page = code(try appSource("Views/SessionFolderPage.swift"))
+
+        // The folder page (iOS), and the workspace's list, which is the Mac's folder page too.
+        let panes = try slice(agents, from: "List(selection: listSelection) {", to: ".orbitRevealSurface()")
+        XCTAssertTrue(panes.contains("if !isSearching, let listEnd {\n                SessionListEndRow(agents: agents, end: listEnd).id(listEnd)"))
+        XCTAssertEqual(try branches(of: "SessionListEndRow(agents: agents, end: listEnd)", in: agents), [])
+        let folder = try slice(page, from: "return List(selection: folderSelection(projectRows: projectRows)) {", to: ".listStyle(.plain)")
+        XCTAssertTrue(folder.contains("if !isSearching, let listEnd, let agents = app.agents {\n                SessionListEndRow(agents: agents, end: listEnd).id(listEnd)"))
+        XCTAssertEqual(try branches(of: "SessionListEndRow(agents: agents, end: listEnd)", in: page), [])
+        XCTAssertTrue(agents.contains("return agents.listEnd(listScope(view))"))
+        XCTAssertTrue(page.contains("return app.agents?.listEnd(listScope(view))"))
+        XCTAssertTrue(agents.contains("SessionListScope(agentID: agent.id, view: view, folderID: folder?.folderID,"),
+                      "in a folder on the Mac, the folder's own pages")
+
+        let row = try slice(agents, from: "struct SessionListEndRow: View {", to: "\n}\n")
+        XCTAssertTrue(row.contains(".onAppear { Task { await agents.loadNextPage(end.scope) } }"))
+        XCTAssertTrue(row.contains("if agents.isLoadingMore(end.scope) { ProgressView()"), "a spinner only while a page loads")
+
+        for source in [agents, page] {
+            XCTAssertFalse(source.contains("SessionListShowMoreRow"))
+            XCTAssertFalse(source.contains("\"Show more\""))
+        }
     }
 
     // MARK: the two shells, and the folder that goes away

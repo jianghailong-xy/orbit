@@ -1115,7 +1115,10 @@ function buildLooksFinishedMessage(
     + 'criterion above: the criterionKey, why Orbit cannot prove it, what you checked, and where the evidence '
     + 'is. Orbit runs its closing check first, and only if that passes does it put an “Is this project done?” '
     + 'card in front of the account owner in this conversation; recording Done is the account owner’s to do.\n'
-    + '2. Go and do the work: if something really is not finished, or not in main, go and do it. A task whose '
+    + '2. Go and do the work: if something really is not finished, or not in main, go and do it. '
+    + 'If criteria are ON_PROJECT_BRANCH, submit a landing candidate onto main with '
+    + `landing_submit_candidate (projectId: ${projectId}) so the staged commits land on main instead `
+    + 'of asking the owner to accept unmerged code. A task whose '
     + 'only purpose is getting work into main serves no acceptance criterion; do not give it a criterionKey — '
     + 'hanging it on a satisfied criterion makes that criterion unsatisfied again. '
     + 'Do not patch a receipt onto a zero-commit task with merge_receipt: a receipt records only a merge that '

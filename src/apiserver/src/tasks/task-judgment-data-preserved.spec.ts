@@ -4055,7 +4055,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Catalog-only source refusal constraint and machine remote probe column.
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
-      '2320_source_work_dir_not_git'],
+      '2320_source_work_dir_not_git',
+      // 2331 replaces session_project_capacity_serialize() (1421) and session_admission_lock_order() (1422) with their
+      // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
+      // preserved relation or DONE fence changes, and no row is written.
+      '2331_session_non_live_trigger_fast_path'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
@@ -212,6 +213,7 @@ private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: St
                     Image(
                         bitmap = img.asImageBitmap(),
                         contentDescription = file.label ?: file.name,
+                        alignment = Alignment.TopCenter,
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(RoundedCornerShape(6.dp)),
                     )
@@ -221,11 +223,15 @@ private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: St
                     Modifier.testTag("$key:evidence:$idx:name"),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = danger,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     listOfNotNull(file.label, "Attached to fix turn · ${file.stepName}").joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

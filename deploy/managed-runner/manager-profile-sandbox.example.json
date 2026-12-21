@@ -24,7 +24,8 @@
     "diskGiBPerCore": 8,
     "ephemeralMiB": 1024,
     "cpuRequestFactor": 0.5,
-    "cpuLimitFactor": 2
+    "cpuLimitFactor": 2,
+    "memoryRequestFactor": 0.5
   },
   "deadlines": {
     "resolvingSeconds": 60,

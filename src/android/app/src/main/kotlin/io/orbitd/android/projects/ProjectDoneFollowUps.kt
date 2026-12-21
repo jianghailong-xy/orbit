@@ -196,6 +196,32 @@ object DoneFollowUps {
      * refusals — together what stands in the way — and apart from them the warnings about where work landed. */
     data class Findings(val unmet: List<JsonObject>, val otherRefusals: List<JsonObject>, val warnings: List<JsonObject>) {
         val blocking get() = unmet + otherRefusals
+        val hasOnProjectBranchWarnings: Boolean
+            get() = warnings.any { it.text("code") == "DONE_CRITERION_UNLANDED" && it.text("reason") == "ON_PROJECT_BRANCH" }
+        fun summarizedWarningLines(main: String): List<String> {
+            val onBranch = warnings.filter { it.text("code") == "DONE_CRITERION_UNLANDED" && it.text("reason") == "ON_PROJECT_BRANCH" }
+            val others = warnings.filterNot { it.text("code") == "DONE_CRITERION_UNLANDED" && it.text("reason") == "ON_PROJECT_BRANCH" }
+            val lines = mutableListOf<String>()
+            if (onBranch.size >= 2) {
+                val ordinals = onBranch.mapNotNull { it.obj("criterion")?.number("ordinal") }.filter { it > 0 }
+                lines.add(ProjectDone.checkOnProjectBranchGroup
+                    .replace("{criteria}", criteriaRangePhrase(ordinals))
+                    .replace("{main}", main))
+            } else {
+                onBranch.forEach { lines.add(ProjectDone.findingLine(it, main)) }
+            }
+            others.forEach { lines.add(ProjectDone.findingLine(it, main)) }
+            return lines
+        }
+    }
+    fun criteriaRangePhrase(ordinals: List<Int>): String {
+        val sorted = ordinals.filter { it > 0 }.distinct().sorted()
+        if (sorted.isEmpty()) return "Criteria"
+        if (sorted.size == 1) return "Criterion ${sorted[0]}"
+        val contiguous = sorted.zipWithNext().all { (a, b) -> b == a + 1 }
+        if (contiguous && sorted.size >= 3) return "Criteria ${sorted.first()}–${sorted.last()}"
+        val head = sorted.dropLast(1).joinToString(", ")
+        return "Criteria $head and ${sorted.last()}"
     }
     fun group(findings: List<JsonObject>) = Findings(
         findings.filter { it.text("code") == "DONE_CRITERION_UNSATISFIED" }.sortedBy { it.obj("criterion")?.number("ordinal") ?: 0 },
@@ -230,7 +256,9 @@ object DoneFollowUps {
             return RowState("$met · $why", standing?.text("state") == "STALE")
         }
         if (!satisfied) return RowState(met, false)
-        return RowState("$met · ${ProjectDone.landingReasonLabel(criterion.text("landingReason"), main)}", criterion.text("landingReason") == "NO_BRANCH")
+        val reason = criterion.text("landingReason")
+        return RowState("$met · ${ProjectDone.landingReasonLabel(reason, main)}",
+            reason == "NO_BRANCH" || reason == "ON_PROJECT_BRANCH" || reason == "NO_RECEIPT")
     }
     /** `confirmationLine`: who confirmed it, when, what they said, and how many screenshots. */
     fun confirmationLine(view: JsonObject?, zone: ZoneId = ZoneId.systemDefault()): String? {

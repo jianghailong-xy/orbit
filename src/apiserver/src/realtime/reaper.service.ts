@@ -12,6 +12,7 @@ import {
   isAuthErrorText,
   isConnectionFailureText,
 } from '@orbit/shared';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { initializesRuntimeDynamically } from '../common/runtime-provider';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { sessionEngine } from '../providers/session-engine';
@@ -453,27 +454,43 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     this.timer.unref(); // don't keep the process alive just for the reaper
     this.purgeTimer = setInterval(() => {
       if (!this.leading()) return;
-      this.purgeTrash().catch((e) => this.log.error('trash purge failed: ' + (e as Error).message));
-      this.purgeLapsedLinkRevocations().catch((e) =>
-        this.log.error('runner link revocation purge failed: ' + (e as Error).message));
-      this.purgeGoneProcesses().catch((e) =>
-        this.log.error('apiserver process purge failed: ' + (e as Error).message));
-      this.purgeLapsedMassDisconnects().catch((e) =>
-        this.log.error('mass disconnection purge failed: ' + (e as Error).message));
+      void timeLoopTick('reaper_sweep', (tick) => this.purge(tick));
     }, PURGE_INTERVAL_MS);
     this.purgeTimer.unref();
+  }
+
+  /** What the purge timer runs every PURGE_INTERVAL_MS: the four purges side by side, each failing alone. Never rejects. */
+  private async purge(tick: LoopTick): Promise<void> {
+    const failed = (what: string) => (e: unknown) => {
+      tick.failed();
+      this.log.error(`${what} purge failed: ` + (e as Error).message);
+    };
+    await Promise.all([
+      this.purgeTrash(tick).catch(failed('trash')),
+      this.purgeLapsedLinkRevocations(tick).catch(failed('runner link revocation')),
+      this.purgeGoneProcesses(tick).catch(failed('apiserver process')),
+      this.purgeLapsedMassDisconnects(tick).catch(failed('mass disconnection')),
+    ]);
   }
 
   /** What the timer runs every REAP_INTERVAL_MS: a sweep, on the one process that sweeps (`leading`). */
   async tick(): Promise<void> {
     if (!this.leading()) return;
+    await timeLoopTick('reaper_sweep', (tick) => this.sweepOnce(tick));
+  }
+
+  private async sweepOnce(tick: LoopTick): Promise<void> {
     // Its own failure, never the sweep's: a session waiting on the owner comes back to Open whatever
     // happened to the runs this sweep reaps.
-    await this.returnWaitingSessions().catch((e: unknown) =>
-      this.log.error('waiting-session sweep failed: ' + (e as Error).message));
-    await this.sweep();
-    await this.alertRunnerPresence().catch((e: unknown) =>
-      this.log.error('runner presence alert failed: ' + (e as Error).message));
+    await this.returnWaitingSessions().catch((e: unknown) => {
+      tick.failed();
+      this.log.error('waiting-session sweep failed: ' + (e as Error).message);
+    });
+    await this.sweep(tick);
+    await this.alertRunnerPresence().catch((e: unknown) => {
+      tick.failed();
+      this.log.error('runner presence alert failed: ' + (e as Error).message);
+    });
   }
 
   /**
@@ -578,13 +595,14 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    * (docs/drive-design.md §2.8): the row would go with the session, and nobody asked for that. A person who empties
    * Trash by hand (`SessionsService.purge`) is asking for exactly that, and gets it.
    */
-  private async purgeTrash(): Promise<void> {
+  private async purgeTrash(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - TRASH_RETENTION_MS);
     const where = { deletedAt: { lt: cutoff }, attachments: { none: KEEPS_SESSION_IN_TRASH } };
     // Whose sessions go: their files go with them, and each account's stored usage is flagged for it
     // (drive/drive-usage-sql.ts).
     const owners = await this.prisma.session.findMany({ where, select: { ownerId: true }, distinct: ['ownerId'] });
     const res = await this.prisma.session.deleteMany({ where });
+    tick?.handled(res.count);
     await flagDriveUsage(this.prisma, owners.map((session) => session.ownerId));
     if (res.count > 0) {
       this.log.log(`purged ${res.count} trashed session(s) past ${TRASH_RETENTION_DAYS}-day retention`);
@@ -596,9 +614,10 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    * every token minted with those credentials has expired, so they can refuse nothing. Runs whether
    * or not the link is configured, because the trigger that writes them runs either way.
    */
-  private async purgeLapsedLinkRevocations(): Promise<void> {
+  private async purgeLapsedLinkRevocations(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - RUNNER_LINK_REVOCATION_WINDOW_MS);
-    await this.prisma.runnerLinkRevocation.deleteMany({ where: { revokedAt: { lt: cutoff } } });
+    const { count } = await this.prisma.runnerLinkRevocation.deleteMany({ where: { revokedAt: { lt: cutoff } } });
+    tick?.handled(count);
   }
 
   /**
@@ -606,18 +625,20 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    * process writes its own every ten seconds, so these are processes that have gone, long past any hold
    * they could put on the reaping (`silenceHold`).
    */
-  private async purgeGoneProcesses(): Promise<void> {
+  private async purgeGoneProcesses(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - GONE_PROCESS_RETENTION_MS);
-    await this.prisma.apiserverProcess.deleteMany({ where: { seenAt: { lt: cutoff } } });
+    const { count } = await this.prisma.apiserverProcess.deleteMany({ where: { seenAt: { lt: cutoff } } });
+    tick?.handled(count);
   }
 
   /**
    * Delete the mass disconnections that can hold nothing any more (migration 0450): every runner whose last beat falls
    * in one has been silent for longer than MASS_DISCONNECT_HOLD_MS, or has been heard again. Sweeps read none of them.
    */
-  private async purgeLapsedMassDisconnects(): Promise<void> {
+  private async purgeLapsedMassDisconnects(tick?: LoopTick): Promise<void> {
     const cutoff = new Date(Date.now() - MASS_DISCONNECT_HOLD_MS);
-    await this.prisma.runnerMassDisconnect.deleteMany({ where: { lostTo: { lt: cutoff } } });
+    const { count } = await this.prisma.runnerMassDisconnect.deleteMany({ where: { lostTo: { lt: cutoff } } });
+    tick?.handled(count);
   }
 
   /**
@@ -678,7 +699,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async sweep(): Promise<void> {
+  private async sweep(tick?: LoopTick): Promise<void> {
     const now = Date.now();
     const sessions = this.heldSessions();
     // Whether THIS sweep has watched the database refuse a unit of work; see the field above for
@@ -712,6 +733,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     // The sessions not reaped for their runner's silence, by why: logged once for the sweep, below.
     const held = new Map<string, string[]>();
     for await (const s of sessions) {
+      tick?.handled(1);
       try {
         const turn = turnStateOf(s);
         const offline = runnerLooksOffline(s.assignedRunner, now, s.runClaimedAt);
