@@ -3,7 +3,7 @@ import Foundation
 /// The quiet preview line under a folder's name on iOS/Android: the most relevant session inside
 /// (waiting on you first, then running, else most recently active) plus its timestamp for relative
 /// formatting. Nil when the folder holds no sessions in the list's scope.
-public struct SessionFolderPreview: Equatable, Sendable {
+public struct SessionFolderPreview: Decodable, Equatable, Sendable {
     public let title: String
     public let timestamp: String?
     public let needsYou: Bool
