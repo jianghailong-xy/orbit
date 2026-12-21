@@ -38,19 +38,19 @@ export class SessionGuestsController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Get()
   list(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.guests.list(user.userId, id);
+    return this.guests.list(user.ownerId, id);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Get('suggestions')
   suggestions(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.guests.suggestions(user.userId, id);
+    return this.guests.suggestions(user.ownerId, id);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post()
   invite(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: InviteGuestBody) {
-    return this.guests.invite(user.userId, id, body?.email);
+    return this.guests.invite(user.ownerId, id, body?.email);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
@@ -60,7 +60,7 @@ export class SessionGuestsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('userId', PublicIdPipe) userId: string,
   ) {
-    return this.guests.remove(user.userId, id, userId);
+    return this.guests.remove(user.ownerId, id, userId);
   }
 }
 
@@ -81,7 +81,7 @@ export class GuestSessionsController {
 
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    return this.guests.sharedWithMe(user.userId);
+    return this.guests.sharedWithMe(user.actorId);
   }
 
   @Get(':id')
@@ -91,7 +91,7 @@ export class GuestSessionsController {
     @Query('limit') limit?: string,
     @Query('maxPayload') maxPayload?: string,
   ) {
-    return this.guests.get(user.userId, id, { limit, maxPayload });
+    return this.guests.get(user.actorId, id, { limit, maxPayload });
   }
 
   @Get(':id/events')
@@ -103,12 +103,12 @@ export class GuestSessionsController {
     @Query('limit') limit?: string,
     @Query('maxPayload') maxPayload?: string,
   ) {
-    return this.guests.events(user.userId, id, { before, after, limit, maxPayload });
+    return this.guests.events(user.actorId, id, { before, after, limit, maxPayload });
   }
 
   @Get(':id/events/:seq')
   event(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('seq') seq: string) {
-    return this.guests.event(user.userId, id, seq);
+    return this.guests.event(user.actorId, id, seq);
   }
 
   /**
@@ -133,15 +133,15 @@ export class GuestSessionsController {
       { kind: 'GUEST' },
       {
         // The session gone, or this guest's invitation ended; a link's signals are not the guest's.
-        named: (r) => !('linkId' in r) && r.sessionId === id && (r.guestId === undefined || r.guestId === user.userId),
-        check: async () => ((await this.guests.isInvited(user.userId, id)) ? { until: null } : null),
+        named: (r) => !('linkId' in r) && r.sessionId === id && (r.guestId === undefined || r.guestId === user.actorId),
+        check: async () => ((await this.guests.isInvited(user.actorId, id)) ? { until: null } : null),
       },
       // The caller's own messages, re-read on a queue change: a change to them alone is said, as guest_turns_changed.
       // Its head is its `events?after=` header, the session's permission mode included (D3).
       {
         sinceSeq,
         maxPayload: parseMaxPayload(maxPayload),
-        ownTurns: () => this.guests.readOwnTurns(user.userId, id),
+        ownTurns: () => this.guests.readOwnTurns(user.actorId, id),
         head: () => this.guests.streamHead(id),
       },
     );
@@ -155,7 +155,7 @@ export class GuestSessionsController {
     @Param('attachmentId', PublicIdPipe) attachmentId: string,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<StreamableFile> {
-    return streamable(await this.guests.attachment(user.userId, id, attachmentId), res);
+    return streamable(await this.guests.attachment(user.actorId, id, attachmentId), res);
   }
 
   /**
@@ -173,13 +173,13 @@ export class GuestSessionsController {
     @Param('id', PublicIdPipe) id: string,
     @UploadedFile() file: FileUpload | undefined,
   ): Promise<{ id: string }> {
-    return this.guests.uploadImage(user.userId, id, file);
+    return this.guests.uploadImage(user.actorId, id, file);
   }
 
   /** The caller's own messages not delivered yet, queued or held for their translation (@orbit/shared GuestQueuedTurn). */
   @Get(':id/turns')
   ownTurns(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.guests.ownTurns(user.userId, id);
+    return this.guests.ownTurns(user.actorId, id);
   }
 
   @Post(':id/turns')
@@ -190,7 +190,7 @@ export class GuestSessionsController {
   ) {
     // A guest names a turn key here, so the server's own reserved prefixes are refused here too.
     assertClientTurnIdNotReserved(typeof body?.clientTurnId === 'string' ? body.clientTurnId : undefined);
-    return this.guests.turn(user.userId, id, body);
+    return this.guests.turn(user.actorId, id, body);
   }
 
   @Delete(':id/turns/:turnId')
@@ -199,7 +199,7 @@ export class GuestSessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('turnId', PublicIdPipe) turnId: string,
   ) {
-    return this.guests.cancelTurn(user.userId, id, turnId);
+    return this.guests.cancelTurn(user.actorId, id, turnId);
   }
 
   @Post(':id/turns/:turnId/steer')
@@ -208,14 +208,14 @@ export class GuestSessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('turnId', PublicIdPipe) turnId: string,
   ) {
-    return this.guests.steerTurn(user.userId, id, turnId);
+    return this.guests.steerTurn(user.actorId, id, turnId);
   }
 
   /** ✦ Optimize a draft (SessionGuestsService.optimize). Nothing is sent: the composer shows the answer as a card. */
   @Post(':id/prompt-optimizations')
   @HttpCode(200)
   optimize(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: GuestPromptOptimizationRequest) {
-    return this.guests.optimize(user.userId, id, body);
+    return this.guests.optimize(user.actorId, id, body);
   }
 
   @Post(':id/turns/:turnId/translation/retry')
@@ -224,7 +224,7 @@ export class GuestSessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('turnId', PublicIdPipe) turnId: string,
   ) {
-    return this.guests.retryTurnTranslation(user.userId, id, turnId);
+    return this.guests.retryTurnTranslation(user.actorId, id, turnId);
   }
 
   @Post(':id/turns/:turnId/translation/send-as-written')
@@ -233,11 +233,11 @@ export class GuestSessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('turnId', PublicIdPipe) turnId: string,
   ) {
-    return this.guests.sendTurnAsWritten(user.userId, id, turnId);
+    return this.guests.sendTurnAsWritten(user.actorId, id, turnId);
   }
 
   @Post(':id/leave')
   leave(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.guests.leave(user.userId, id);
+    return this.guests.leave(user.actorId, id);
   }
 }

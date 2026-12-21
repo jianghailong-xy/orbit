@@ -29,7 +29,7 @@ export class GuestInvitationGuard implements CanActivate {
     } catch {
       return true;
     }
-    await this.guests.assertInvited(req.user?.userId ?? '', id);
+    await this.guests.assertInvited(req.user?.actorId ?? '', id);
     holdViewerStreamSlot(this.caps, http.getResponse<Response>());
     return true;
   }
