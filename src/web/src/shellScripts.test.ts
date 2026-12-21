@@ -72,6 +72,21 @@ describe('public/theme-boot.js', () => {
     expect(painted()).toEqual([theme, color]);
   });
 
+  it.each([
+    ['zh-Hans', ['en-US'], 'zh-Hans', '正在加载工作区…'],
+    ['en', ['zh-CN'], 'en', 'Loading your workspace…'],
+    ['system', ['fr', 'zh-CN'], 'zh-Hans', '正在加载工作区…'],
+    ['system', ['zh-TW', 'zh-CN'], 'en', 'Loading your workspace…'],
+  ])('paints %s before the app mounts', (choice, languages, lang, caption) => {
+    localStorage.setItem('orbit-ui-language', choice);
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(languages);
+    document.body.innerHTML = '<div id="boot"><div class="boot-cap"></div></div>';
+    run();
+    expect(document.documentElement.lang).toBe(lang);
+    expect(document.querySelector('#boot .boot-cap')?.textContent).toBe(caption);
+    document.body.innerHTML = '';
+  });
+
   it('leaves the page to the app when storage is refused', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');

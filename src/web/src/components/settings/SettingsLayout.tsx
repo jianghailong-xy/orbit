@@ -1,3 +1,4 @@
+import { useI18n } from '../../lib/locale';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -248,6 +249,7 @@ function useFoundRowFlash(): void {
 }
 
 function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const runners = (useQuery(runnersQuery()).data ?? []) as Runner[];
   const workspaces = (useQuery(workspacesQuery()).data ?? []) as SettingsWorkspace[];
@@ -338,7 +340,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           drive,
           sandboxes,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
-        })}
+        }, t)}
       />
       {/* While there is a query its results are the nav; the groups stay mounted, as they were left. */}
       <div className="settings-nav-groups" hidden={query.trim() !== ''}>

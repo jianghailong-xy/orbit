@@ -1,5 +1,6 @@
-import type { WebPushConfig, WebPushRegistration } from '@orbit/shared';
+import type { UiLanguage, WebPushConfig, WebPushRegistration } from '@orbit/shared';
 import { api, ApiError } from '../api';
+import { requestUiLanguage } from './uiLanguage';
 
 /**
  * This browser's notifications (docs/web-push-design.md): the service worker at /sw.js shows them, and the server
@@ -46,7 +47,8 @@ export function urlBase64ToUint8Array(base64Url: string): Uint8Array<ArrayBuffer
 
 async function register(sub: PushSubscription): Promise<void> {
   const keys = sub.toJSON().keys ?? {};
-  const body: WebPushRegistration = {
+  const body: WebPushRegistration & { locale: UiLanguage } = {
+    locale: requestUiLanguage(),
     platform: 'web',
     token: sub.endpoint,
     bundleId: 'web',
@@ -104,5 +106,16 @@ export async function unregisterWebPushOnSignOut(): Promise<void> {
     await sub.unsubscribe();
   } catch {
     // best-effort: the server's login-session rule covers an unregister that never arrived
+  }
+}
+
+/** Update the existing subscription's language in place. */
+export async function updateWebPushLocale(locale: UiLanguage): Promise<void> {
+  try {
+    if (!webPushSupported() || Notification.permission !== 'granted') return;
+    const sub = await currentSubscription();
+    if (sub) await api('/push/locale', { method: 'PATCH', body: { platform: 'web', token: sub.endpoint, locale } });
+  } catch {
+    // Best effort; normal subscription resync includes the current locale.
   }
 }

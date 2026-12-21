@@ -103,7 +103,7 @@ describe('turning it on and off', () => {
     expect([...options.applicationServerKey]).toEqual([1, 0, 1]);
     expect(api).toHaveBeenCalledWith('/push/register', {
       method: 'POST',
-      body: { platform: 'web', token: ENDPOINT, bundleId: 'web', webKeys: { p256dh: 'P256', auth: 'AUTH' } },
+      body: { platform: 'web', token: ENDPOINT, bundleId: 'web', locale: 'en', webKeys: { p256dh: 'P256', auth: 'AUTH' } },
     });
   });
 
