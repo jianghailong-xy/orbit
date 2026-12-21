@@ -2,6 +2,7 @@ import Markdown from 'react-markdown';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
+import { MarkdownLink, transcriptUrlTransform } from '../components/Transcript';
 import { ReferenceLink, referenceUrlTransform, rehypeReferenceGaps } from './markdownLinks';
 
 const TASK = '34TqaiSUMbQfgTGgyTuNK';
@@ -44,5 +45,18 @@ describe('rehypeReferenceGaps', () => {
       </MemoryRouter>,
     );
     expect(html).toContain('<span class="md-reference-name">存储驱动</span>');
+  });
+
+  it('gives an inline file the same room, on a wrapper around its chip', () => {
+    const render = (markdown: string): string =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <Markdown rehypePlugins={[rehypeReferenceGaps]} urlTransform={transcriptUrlTransform} components={{ a: MarkdownLink }}>
+            {markdown}
+          </Markdown>
+        </MemoryRouter>,
+      );
+    expect(render('改了[LoginPage.tsx](src/pages/LoginPage.tsx)里的跳转')).toContain('<span class="md-link-gap has-gap-before has-gap-after">');
+    expect(render('改了 [LoginPage.tsx](src/pages/LoginPage.tsx)。')).not.toContain('md-link-gap');
   });
 });

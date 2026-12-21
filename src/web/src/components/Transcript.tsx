@@ -37,7 +37,7 @@ import { Image } from './ui/Image';
 import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
+import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
@@ -5719,8 +5719,11 @@ function nodeText(node: ReactNode): string {
   return '';
 }
 
-export function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
+export function MarkdownLink({ node, href, title, children, ...rest }: any) {
   const exp = useContext(ExportCtx);
+  // An inline file sits in prose as a reference does, so it keeps the same room from the words beside it.
+  const gap = gapClass(node);
+  const spaced = (file: ReactNode): ReactNode => (gap ? <span className={`md-link-gap${gap}`}>{file}</span> : file);
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(href) : null;
   if (driveId) return <DriveFileCard id={driveId} label={nodeText(children).trim() || undefined} />;
@@ -5741,7 +5744,7 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
         />
       );
     }
-    return <AttachmentLink id={id} name={name} />;
+    return spaced(<AttachmentLink id={id} name={name} />);
   }
   if (typeof href === 'string' && isLegacyArtifactSrc(href)) {
     // Older replies used ordinary links for generated images. Treat those the same as the image
@@ -5751,13 +5754,13 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
     if (looksLikeImagePath(artifactPath)) {
       return <LocalArtifactImage artifactPath={artifactPath} alt={label} />;
     }
-    return (
+    return spaced(
       <LocalArtifactFile
         artifactPath={artifactPath}
         label={label}
         downloadName={fileLabel(artifactPath)}
         inline
-      />
+      />,
     );
   }
   const relativePath = typeof href === 'string' ? checkoutRelativeFilePath(href) : null;
@@ -5766,16 +5769,16 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
     if (looksLikeImagePath(relativePath)) {
       return <LocalArtifactImage artifactPath={relativePath} alt={label} />;
     }
-    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} inline />;
+    return spaced(<LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} inline />);
   }
   if (typeof href === 'string' && isLocalFileSrc(href)) {
-    return (
+    return spaced(
       <Tooltip content={href} delay={TEXT_TOOLTIP_DELAY_MS} mono>
         <span className="md-image-unavailable is-inline">
           <PaperClipOutlined />
           <span className="chat-file-name">{fileLabel(href)}</span>
         </span>
-      </Tooltip>
+      </Tooltip>,
     );
   }
   // A `#`-reference routes to the thing it names; anything else is an ordinary link.
