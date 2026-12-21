@@ -52,7 +52,7 @@ export class AttachmentsController {
     // would be handed to a runner AND listed as the task's input (see migration 0241's CHECK).
     @Query('taskId', PublicIdPipe) taskId?: string,
   ): Promise<{ id: string }> {
-    return this.attachments.create(user.userId, sessionId, file, taskId);
+    return this.attachments.create(user.ownerId, sessionId, file, taskId);
   }
 
   // Task inputs only — see AttachmentsService.removeTaskInput for why a transcript's image is
@@ -64,14 +64,14 @@ export class AttachmentsController {
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
   ): Promise<void> {
-    return this.attachments.removeTaskInput(user.userId, id);
+    return this.attachments.removeTaskInput(user.ownerId, id);
   }
 
   // What Settings shows of this account's files. Ahead of `:id`, which would take `usage` for an id.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage')
   usage(@CurrentUser() user: AuthUser): Promise<StorageUsage> {
-    return this.attachments.usage(user.userId);
+    return this.attachments.usage(user.ownerId);
   }
 
   // The files one row of Settings → Storage counts (docs/drive-design.md §2.10). Ahead of `:id`, as `usage` is.
@@ -113,7 +113,7 @@ export class AttachmentsController {
 
   private listed(user: AuthUser, scope: StoredFilesScope, order: string | undefined, cursor: string | undefined): Promise<StoredFilesPage> {
     if (order !== undefined && order !== 'size' && order !== 'newest') throw new BadRequestException('order must be size or newest');
-    return this.attachments.storedFiles(user.userId, scope, order ?? 'size', cursor ?? null);
+    return this.attachments.storedFiles(user.ownerId, scope, order ?? 'size', cursor ?? null);
   }
 
   // Delete a file from Settings → Storage: every row of it this account keeps, as expiry would. 409 FILE_HELD while evidence
@@ -122,27 +122,27 @@ export class AttachmentsController {
   @Delete(':id/everywhere')
   @HttpCode(204)
   deleteEverywhere(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<void> {
-    return this.attachments.deleteEverywhere(user.userId, id);
+    return this.attachments.deleteEverywhere(user.ownerId, id);
   }
 
   // A pin keeps a file past its date (docs/drive-design.md §2.8), and brings an expired one back while its bytes remain.
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Put(':id/pin')
   pin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<FileView> {
-    return this.attachments.setPinned(user.userId, id, true);
+    return this.attachments.setPinned(user.ownerId, id, true);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Delete(':id/pin')
   unpin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<FileView> {
-    return this.attachments.setPinned(user.userId, id, false);
+    return this.attachments.setPinned(user.ownerId, id, false);
   }
 
   // Whether a link to a file opens a folder, and what is in it: a transcript draws a folder bundle's pictures.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id/folder')
   folder(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<{ folder: FolderView | null }> {
-    return this.attachments.folderForOwner(user.userId, id);
+    return this.attachments.folderForOwner(user.ownerId, id);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
@@ -152,6 +152,6 @@ export class AttachmentsController {
     @Param('id', PublicIdPipe) id: string,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<StreamableFile> {
-    return streamable(await this.attachments.getForOwner(user.userId, id), res);
+    return streamable(await this.attachments.getForOwner(user.ownerId, id), res);
   }
 }
