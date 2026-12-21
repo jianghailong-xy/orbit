@@ -31,7 +31,7 @@ export class FreeModelTrialController {
   ): Promise<FreeModelTrialEligibility> {
     const workspace = workspaceId
       ? await this.prisma.workspace.findFirst({
-          where: { id: workspaceId, ownerId: user.userId, ...VISIBLE_WORKSPACE },
+          where: { id: workspaceId, ownerId: user.ownerId, ...VISIBLE_WORKSPACE },
           select: { id: true, env: true },
         })
       : null;
@@ -42,8 +42,8 @@ export class FreeModelTrialController {
     const on = runnerId ?? (workspace ? (await primaryAutoMachine(this.prisma, workspace.id))?.runnerId : undefined);
     if (!on) throw new BadRequestException(workspace ? 'the workspace is bound to no runner' : 'runnerId is required');
     const [answer, account] = await Promise.all([
-      freeModelTrialEligibility(this.prisma, user.userId, on, workspace ?? undefined),
-      this.prisma.user.findUnique({ where: { id: user.userId }, select: { freeModelTrialConsentedAt: true } }),
+      freeModelTrialEligibility(this.prisma, user.ownerId, on, workspace ?? undefined),
+      this.prisma.user.findUnique({ where: { id: user.ownerId }, select: { freeModelTrialConsentedAt: true } }),
     ]);
     if (!answer) throw new NotFoundException('runner not found');
     return {
