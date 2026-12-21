@@ -21,7 +21,7 @@ export class AccountSecretsController {
   @Get()
   list(@CurrentUser() user: AuthUser, @Req() request: { headers: Record<string, string | string[] | undefined> }) {
     refuseActingSession(request.headers);
-    return this.secrets.listSaved(user.userId);
+    return this.secrets.listSaved(user.ownerId);
   }
 
   /**
@@ -36,7 +36,7 @@ export class AccountSecretsController {
   ) {
     refuseActingSession(request.headers);
     if (removed !== undefined && removed !== '30d') throw new BadRequestException('removed is 30d or absent');
-    return this.secrets.listGrants(user.userId, removed === '30d');
+    return this.secrets.listGrants(user.ownerId, removed === '30d');
   }
 
   /** Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled. */
@@ -48,7 +48,7 @@ export class AccountSecretsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.revokeGrant(user.userId, id);
+    await this.secrets.revokeGrant(user.ownerId, id);
   }
 
   @Post()
@@ -58,7 +58,7 @@ export class AccountSecretsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    return this.secrets.createSaved(user.userId, dto.label, dto.value);
+    return this.secrets.createSaved(user.ownerId, dto.label, dto.value);
   }
 
   @Put(':id')
@@ -70,7 +70,7 @@ export class AccountSecretsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.replaceSaved(user.userId, id, dto.value);
+    await this.secrets.replaceSaved(user.ownerId, id, dto.value);
   }
 
   @Delete(':id')
@@ -83,6 +83,6 @@ export class AccountSecretsController {
     @Query('revokeCopies') revokeCopies?: string,
   ): Promise<void> {
     refuseActingSession(request.headers);
-    await this.secrets.deleteSaved(user.userId, id, revokeCopies === 'true');
+    await this.secrets.deleteSaved(user.ownerId, id, revokeCopies === 'true');
   }
 }

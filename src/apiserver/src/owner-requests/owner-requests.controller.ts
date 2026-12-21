@@ -29,12 +29,12 @@ export class OwnerRequestsController {
   /** `?state=open` (the default), `done`, `declined`, `expired`, `withdrawn` or `all`; newest first. */
   @Get()
   list(@CurrentUser() user: AuthUser, @Query('state') state?: string) {
-    return this.requests.list(user.userId, state);
+    return this.requests.list(user.ownerId, state);
   }
 
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.requests.get(user.userId, id);
+    return this.requests.get(user.ownerId, id);
   }
 
   @Post(':id/done')
@@ -45,7 +45,7 @@ export class OwnerRequestsController {
     @Body() dto: CompleteOwnerRequestDto,
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.complete(user.userId, id, dto, ownerRequestClient(client));
+    return this.requests.complete(user.ownerId, id, dto, ownerRequestClient(client));
   }
 
   @Post(':id/decline')
@@ -58,7 +58,7 @@ export class OwnerRequestsController {
     @Headers('x-orbit-session-id') actingSessionHeader?: string,
   ) {
     return this.requests.decline(
-      user.userId,
+      user.ownerId,
       id,
       dto.reason,
       ownerRequestClient(client),
@@ -81,7 +81,7 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.createWiki(user.userId, id, actingSession(request.headers), ownerRequestClient(client), user.credential);
+    return this.requests.createWiki(user.ownerId, id, actingSession(request.headers), ownerRequestClient(client), user.credential);
   }
 
   /**
@@ -99,7 +99,7 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.applySettings(user.userId, id, actingSession(request.headers), ownerRequestClient(client));
+    return this.requests.applySettings(user.ownerId, id, actingSession(request.headers), ownerRequestClient(client));
   }
 
   /**
@@ -117,7 +117,7 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.reopenProject(user.userId, id, actingSession(request.headers), ownerRequestClient(client));
+    return this.requests.reopenProject(user.ownerId, id, actingSession(request.headers), ownerRequestClient(client));
   }
 
   /**
@@ -136,7 +136,7 @@ export class OwnerRequestsController {
     @Headers('x-orbit-client') client?: string,
   ) {
     return this.requests.applyLandingPolicyChange(
-      user.userId,
+      user.ownerId,
       id,
       actingSession(request.headers),
       ownerRequestClient(client),
@@ -159,7 +159,7 @@ export class OwnerRequestsController {
     @Body() dto: ApplyOwnerRequestChangeDto,
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.applyChange(user.userId, id, dto.maxConcurrent, ownerRequestClient(client));
+    return this.requests.applyChange(user.ownerId, id, dto.maxConcurrent, ownerRequestClient(client));
   }
 
   /**
@@ -178,7 +178,7 @@ export class OwnerRequestsController {
     @Headers('x-orbit-client') client?: string,
   ) {
     if (!this.gitIdentity) throw new ServiceUnavailableException('answering a git identity request is not available here');
-    return this.gitIdentity.answer(user.userId, id, dto, ownerRequestClient(client));
+    return this.gitIdentity.answer(user.ownerId, id, dto, ownerRequestClient(client));
   }
 
   /**
@@ -195,8 +195,8 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    await this.secrets.submit(user.userId, id, dto);
-    return this.requests.get(user.userId, id);
+    await this.secrets.submit(user.ownerId, id, dto);
+    return this.requests.get(user.ownerId, id);
   }
 
   /** The owner takes back a key that has not reached the runner yet. */
@@ -209,8 +209,8 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    await this.secrets.cancel(user.userId, id);
-    return this.requests.get(user.userId, id);
+    await this.secrets.cancel(user.ownerId, id);
+    return this.requests.get(user.ownerId, id);
   }
 
   /** The owner's Revoke: the runner removes the key on its next heartbeat. */
@@ -223,7 +223,7 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    await this.secrets.revoke(user.userId, id);
-    return this.requests.get(user.userId, id);
+    await this.secrets.revoke(user.ownerId, id);
+    return this.requests.get(user.ownerId, id);
   }
 }
