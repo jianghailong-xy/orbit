@@ -1,0 +1,20 @@
+{
+  "newSession": "New Session",
+  "completeSession": "Complete Session",
+  "checkUpdates": "Check for Updates…",
+  "settings": "Settings…",
+  "toggleSidebar": "Toggle Sidebar",
+  "toggleFullScreen": "Toggle Full Screen",
+  "bigger": "Bigger",
+  "smaller": "Smaller",
+  "actualSize": "Actual Size",
+  "go": "Go",
+  "searchSessions": "Search Sessions…",
+  "worktreeChanges": "Worktree changes",
+  "mainCheckout": "Main checkout",
+  "thisMac": "This Mac",
+  "previousFile": "Previous File",
+  "nextFile": "Next File",
+  "unifiedDiff": "Unified Diff",
+  "splitDiff": "Split Diff"
+}

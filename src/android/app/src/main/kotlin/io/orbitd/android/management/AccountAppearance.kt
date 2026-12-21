@@ -1,12 +1,18 @@
 package io.orbitd.android.management
 
 import android.graphics.Color
+import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import io.orbitd.android.i18n.OrbitL10nStore
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.OrbitL10n
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -100,7 +106,24 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
     val preferencesChanged by remember(app) { app.realtime.state.map { it.accountEvents[UiLanguagePreference.PREFERENCES_CHANGED_EVENT] ?: 0L }.distinctUntilChanged() }
         .collectAsState(0L)
     var theme by remember(handle) { mutableStateOf("system") }
-    var uiLanguage by remember(handle) { mutableStateOf(UiLanguagePreference.SYSTEM.tag) }
+    val uiPreference by app.l10nStore.preference.collectAsState()
+    val uiLanguage = uiPreference.tag
+    val resolvedLanguage by app.l10nStore.language.collectAsState()
+    val l10n = remember(resolvedLanguage) { OrbitL10n(resolvedLanguage) }
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val localizedConfig = remember(configuration, context, resolvedLanguage) {
+        OrbitL10nStore.configuration(context, resolvedLanguage)
+    }
+    val localizedContext = remember(context, localizedConfig) {
+        val configured = context.createConfigurationContext(localizedConfig)
+        // Keep the Activity in the base-context chain for ActivityResultRegistryOwner and
+        // other Compose integrations while resolving resources in the chosen language.
+        object : ContextWrapper(context) {
+            override fun getResources() = configured.resources
+            override fun getAssets() = configured.assets
+        }
+    }
     var smartSelection by remember(handle) { mutableStateOf(false) }
     var sessionRecaps by remember(handle) { mutableStateOf(true) }
     var appearanceVersion by remember(handle) { mutableLongStateOf(0L) }
@@ -123,7 +146,7 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
         if (handle != null) {
             // What the first frame draws in (iOS `LaunchSnapshot.user`): what this phone last knew, until the read below answers.
             if (!restored) {
-                readSavedAppearance(app, handle)?.let { theme = it.theme; sessionRecaps = it.recaps; uiLanguage = it.uiLanguage }
+                readSavedAppearance(app, handle)?.let { theme = it.theme; sessionRecaps = it.recaps }
                 restored = true
             }
             val version = appearanceVersion
@@ -135,7 +158,7 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
             try {
                 val user = ManagementApi(app.session, handle).get("users/me") as JsonObject
                 if (version == appearanceVersion) theme = (user["preferences"] as? JsonObject)?.text("theme") ?: "system"
-                if (langVersion == uiLanguageVersion) uiLanguage = UiLanguagePreference.fromStored((user["preferences"] as? JsonObject)?.text("uiLanguage")).tag
+                if (langVersion == uiLanguageVersion) app.l10nStore.update(handle.account, UiLanguagePreference.fromStored((user["preferences"] as? JsonObject)?.text("uiLanguage")))
                 // A read that left before the switch was pressed does not take its answer back.
                 if (smartVersion == smartSelectionVersion) smartSelection = smartModelSelection(user["preferences"] as? JsonObject)
                 if (recapsVersion == sessionRecapsVersion) sessionRecaps = sessionRecapsEnabled(user["preferences"] as? JsonObject)
@@ -145,8 +168,8 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
             catch (_: Exception) { /* Keep this account's last known preference until the next refresh. */ }
         }
     }
-    LaunchedEffect(handle, restored, theme, sessionRecaps, uiLanguage) {
-        if (handle != null && restored) writeSavedAppearance(app, handle, SavedAppearance(theme, sessionRecaps, uiLanguage))
+    LaunchedEffect(handle, restored, theme, sessionRecaps) {
+        if (handle != null && restored) writeSavedAppearance(app, handle, SavedAppearance(theme, sessionRecaps))
     }
     val dark = when (theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     // enableEdgeToEdge() sized the bars' icons for the system's mode; the account's own appearance decides them,
@@ -159,7 +182,11 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
         onDispose { }
     }
     CompositionLocalProvider(LocalAppearanceChanged provides { appearanceVersion++; theme = it },
-        LocalUiLanguage provides uiLanguage, LocalUiLanguageChanged provides { uiLanguageVersion++; uiLanguage = it },
+        LocalUiLanguage provides uiLanguage, LocalUiLanguageChanged provides {
+            uiLanguageVersion++
+            handle?.let { account -> app.l10nStore.update(account.account, UiLanguagePreference.fromStored(it)) }
+        },
+        LocalOrbitL10n provides l10n, LocalContext provides localizedContext, LocalConfiguration provides localizedConfig,
         LocalSmartSelection provides smartSelection,
         LocalSmartSelectionChanged provides { smartSelectionVersion++; smartSelection = it },
         LocalSessionRecaps provides sessionRecaps, LocalSessionRecapsChanged provides { sessionRecapsVersion++; sessionRecaps = it },

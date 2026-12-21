@@ -1,3 +1,4 @@
+import { createTranslator, englishMessages } from '@orbit/shared';
 import {
   INTEGRATION_PAGES,
   MODEL_ROUTING_PAGE,
@@ -77,13 +78,17 @@ export function around(text: string, query: string): string {
   return at > 40 ? `…${text.slice(at - 24)}` : text;
 }
 
-export function searchSettings(query: string, sources: SettingsSearchSources): SettingsHitGroup[] {
+const englishT = createTranslator('en', englishMessages).t;
+
+export function searchSettings(query: string, sources: SettingsSearchSources, t = englishT): SettingsHitGroup[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
+  const labelOf = (page: { label: string }) => page.label === 'Appearance' ? t('settings.appearance') : page.label;
+  const pageMatches = (page: { label: string }) => has(page.label, q) || has(labelOf(page), q);
   const pageLabel = new Map<string, string>([
     [PROFILE_PAGE.path, PROFILE_PAGE.label],
-    ...PERSONAL_PAGES.map((page) => [page.path, page.label] as const),
-    ...RESOURCE_PAGES.map((page) => [page.path, page.label] as const),
+    ...PERSONAL_PAGES.map((page) => [page.path, labelOf(page)] as const),
+    ...RESOURCE_PAGES.map((page) => [page.path, labelOf(page)] as const),
     [MODEL_ROUTING_PAGE.path, MODEL_ROUTING_PAGE.label],
   ]);
   const resourcePaths = new Set<string>(RESOURCE_PAGES.map((page) => page.path));
@@ -95,15 +100,15 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
   const profile: SettingsHit[] = has(PROFILE_PAGE.label, q)
     ? [{ key: PROFILE_PAGE.path, label: PROFILE_PAGE.label, to: PROFILE_PAGE.path }]
     : [];
-  const personal: SettingsHit[] = PERSONAL_PAGES.filter((page) => has(page.label, q)).map((page) => ({
+  const personal: SettingsHit[] = PERSONAL_PAGES.filter((page) => pageMatches(page)).map((page) => ({
     key: page.path,
-    label: page.label,
+    label: labelOf(page),
     to: page.path,
   }));
-  const resources: SettingsHit[] = RESOURCE_PAGES.filter((page) => !resourceOff(page.path) && has(page.label, q)).map(
+  const resources: SettingsHit[] = RESOURCE_PAGES.filter((page) => !resourceOff(page.path) && pageMatches(page)).map(
     (page) => ({
       key: page.path,
-      label: page.label,
+      label: labelOf(page),
       to: page.path,
     }),
   );
@@ -111,7 +116,9 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
     if (s === PERSONAL_SETTINGS.browserNotifications && !sources.webPush) continue;
     if (resourceOff(s.path)) continue;
     const description = 'description' in s ? s.description : undefined;
-    if (!has(s.title, q) && !has(description, q)) continue;
+    const localizedTitle = s.titleKey ? t(s.titleKey) : s.title;
+    const localizedDescription = s.descriptionKey ? t(s.descriptionKey) : description;
+    if (![s.title, description, localizedTitle, localizedDescription].some((text) => has(text, q))) continue;
     const bucket =
       s.path === MODEL_ROUTING_PAGE.path
         ? routingRows
@@ -122,16 +129,16 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
             : personal;
     bucket.push({
       key: `${s.path}#${s.anchor}`,
-      label: s.title,
-      detail: description && has(description, q) ? around(description, q) : pageLabel.get(s.path),
+      label: localizedTitle,
+      detail: localizedDescription && has(localizedDescription, q) ? around(localizedDescription, q) : description && has(description, q) ? around(description, q) : pageLabel.get(s.path),
       to: s.path,
       anchor: s.anchor,
     });
   }
 
-  const integrations: SettingsHit[] = INTEGRATION_PAGES.filter((page) => has(page.label, q)).map((page) => ({
+  const integrations: SettingsHit[] = INTEGRATION_PAGES.filter((page) => pageMatches(page)).map((page) => ({
     key: page.path,
-    label: page.label,
+    label: labelOf(page),
     to: page.path,
   }));
 

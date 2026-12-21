@@ -118,7 +118,7 @@ final class SettingsStackWiringTests: XCTestCase {
                        "Settings… does not host a second SettingsView window")
         let appSettings = try slice(app, from: "CommandGroup(replacing: .appSettings) {",
                                     to: "CommandGroup(replacing: .sidebar)")
-        assertOrder(appSettings, ["Button(\"Settings…\")", "model.openSettings(page: .general)",
+        assertOrder(appSettings, ["Button(model.l10n.t(OrbitL10n.Macos.settings))", "model.openSettings(page: .general)",
                                   "summonMainWindow()", ".keyboardShortcut(\",\", modifiers: .command)",
                                   ".disabled(!model.signedIn)"])
         let shell = code(try appSource("Views/SettingsMacShell.swift"))
@@ -519,7 +519,8 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(avatar.contains("if let photo = model.avatarImage {"))
 
         let model = code(try appSource("AppModel.swift"))
-        XCTAssertTrue(model.contains("didSet { refreshAvatar() }"), "a new account fetches its photo")
+        let user = try slice(model, from: "var user: User? {", to: "private(set) var avatarImage: PlatformImage?")
+        XCTAssertTrue(user.contains("didSet {") && user.contains("refreshAvatar()"), "a new account fetches its photo")
         let saveAvatar = try slice(model, from: "func saveAvatar(_ jpeg: Data) async -> String? {", to: "func removeAvatar(")
         XCTAssertTrue(saveAvatar.contains("let account = try await api.setAvatar(jpeg: jpeg)"))
         XCTAssertTrue(saveAvatar.contains("avatarImage = PlatformImage(data: jpeg)"), "what was sent is what is shown")

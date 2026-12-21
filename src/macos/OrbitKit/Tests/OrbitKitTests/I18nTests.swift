@@ -23,6 +23,29 @@ final class I18nTests: XCTestCase {
         XCTFail("Could not find shared locale fixture")
     }
 
+    func testSynchronousAccountLanguageCache() throws {
+        let suite = "orbit-locale-test-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = URL(string: "https://one.example")!
+        let other = URL(string: "https://two.example")!
+        UiLanguageCache.save(.zhHans, server: server, userID: "first", defaults: defaults)
+        XCTAssertEqual(UiLanguageCache.preference(for: server, defaults: defaults), .zhHans)
+        XCTAssertNil(UiLanguageCache.preference(for: other, defaults: defaults))
+        UiLanguageCache.save(.en, server: server, userID: "second", defaults: defaults)
+        XCTAssertEqual(UiLanguageCache.preference(for: server, defaults: defaults), .en)
+        UiLanguageCache.clearActive(server: server, defaults: defaults)
+        XCTAssertNil(UiLanguageCache.preference(for: server, defaults: defaults))
+    }
+
+    func testLocalizedNotificationContentAndActions() {
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(Notifications.ownerRequestActionTitle(.secret, l10n: zh), zh.t(OrbitL10n.Notifications.provideKey))
+        let content = Notifications.content(for: .needsApproval(sessionID: "s1", title: "Deploy", count: 2), l10n: zh)
+        XCTAssertEqual(content.title, zh.t(OrbitL10n.Notifications.needsApproval))
+        XCTAssertTrue(content.body.contains("Deploy"))
+    }
+
     func testCatalogRendering() {
         let en = OrbitL10n(.en)
         let zh = OrbitL10n(.zhHans)

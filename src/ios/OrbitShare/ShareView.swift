@@ -13,6 +13,7 @@ enum SharePage: Hashable {
 /// opens on. The workspace and All sessions rows push their pages. SwiftUI only: the macOS Share-menu
 /// extension hosts it too, with the title on top, Cancel at the bottom and pages switched in place.
 struct ShareView: View {
+    @Environment(\.l10n) private var l10n
     @Bindable var model: ShareModel
     var onCancel: () -> Void
     var onDone: () -> Void
@@ -41,9 +42,9 @@ struct ShareView: View {
                     if macPage != nil {
                         Button { leave() } label: { Image(systemName: "chevron.left") }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel(ShareCopy.back)
+                            .accessibilityLabel(l10n.t(OrbitL10n.Common.back))
                     }
-                    Text(macPage.map(title) ?? ShareCopy.title).font(.headline)
+                    Text(macPage.map(title) ?? l10n.t(OrbitL10n.Common.addToOrbit)).font(.headline)
                 }
                 .padding([.horizontal, .top], 16).padding(.bottom, 4)
             }
@@ -56,7 +57,7 @@ struct ShareView: View {
                 Divider()
                 HStack {
                     Spacer()
-                    Button(ShareCopy.cancel, action: onCancel).keyboardShortcut(.cancelAction)
+                    Button(l10n.t(OrbitL10n.Common.cancel), action: onCancel).keyboardShortcut(.cancelAction)
                 }
                 .padding(12)
             }
@@ -72,12 +73,12 @@ struct ShareView: View {
     private var phoneBody: some View {
         NavigationStack(path: $path) {
             content
-                .navigationTitle(ShareCopy.title)
+                .navigationTitle(l10n.t(OrbitL10n.Common.addToOrbit))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if !isDone {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(ShareCopy.cancel, action: onCancel)
+                            Button(l10n.t(OrbitL10n.Common.cancel), action: onCancel)
                         }
                     }
                 }
@@ -118,7 +119,7 @@ struct ShareView: View {
     private func title(_ p: SharePage) -> String {
         switch p {
         case .workspaces: return ShareCopy.workspace
-        case .sessions: return model.workspace?.name ?? ShareCopy.title
+        case .sessions: return model.workspace?.name ?? l10n.t(OrbitL10n.Common.addToOrbit)
         }
     }
 
@@ -168,7 +169,7 @@ struct ShareView: View {
                 }
                 Section(ShareCopy.inWorkspace(workspace.name)) {
                     let newSession = ShareModel.Destination.newSession(workspace)
-                    DestinationRow(title: ShareCopy.newSession, subtitle: nil, isNew: true,
+                    DestinationRow(title: l10n.t(OrbitL10n.Sessions.newSession), subtitle: nil, isNew: true,
                                    busy: model.adding == newSession) { go(newSession) }
                         .disabled(!model.canGo)
                     let sessions = model.sessions()
@@ -482,6 +483,7 @@ private struct SignedOutView: View {
 }
 
 private struct DoneView: View {
+    @Environment(\.l10n) private var l10n
     let title: String
     let notified: Bool
     let onDone: () -> Void
@@ -495,7 +497,7 @@ private struct DoneView: View {
             Text(notified ? ShareCopy.openToSend : ShareCopy.openToFinish)
                 .font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            Button(ShareCopy.done, action: onDone)
+            Button(l10n.t(OrbitL10n.Common.done), action: onDone)
                 .buttonStyle(.borderedProminent)
                 .padding(.top, 8)
         }

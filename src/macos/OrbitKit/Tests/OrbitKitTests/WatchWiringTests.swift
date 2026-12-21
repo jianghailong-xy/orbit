@@ -128,6 +128,6 @@ final class WatchWiringTests: XCTestCase {
         XCTAssertTrue(apply.contains("watches?.nudge()"))
         let configure = try slice(app, from: "private func configure(_ url: URL) {", to: "// MARK: settings")
         XCTAssertTrue(configure.contains("watchesModel.onMatched"))
-        XCTAssertTrue(configure.contains("Notifications.content(for: event)"))
+        XCTAssertTrue(configure.contains("Notifications.content(for: event, l10n: self.l10n)"))
     }
 }
