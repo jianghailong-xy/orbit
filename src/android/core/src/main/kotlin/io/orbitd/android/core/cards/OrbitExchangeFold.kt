@@ -70,8 +70,18 @@ object OrbitExchangeFold {
                 "message" -> if (inTask) l10n.t(Sessions.exchangeMessage) else named?.let { messageFrom(it, l10n) }
                 "notice" -> if (inTask || what == runNotice) l10n.t(Sessions.exchangeRunNotice) else named?.let { runNoticeFor(it, l10n) }
                 "reply" -> named?.let { replyFrom(it, l10n) }
+                "watch" -> WatchWakeCard.titles.values.firstNotNullOfOrNull { retitled(it, inTask, l10n) }
+                "job" -> retitled(BackgroundWakeCard.title, inTask, l10n)
                 else -> null
             } ?: whatInTask?.takeIf { inTask } ?: what
+        }
+
+        /** A wake's words with its card's own title in the reader's language; the name after it stays as it is. Null when the words do
+         *  not start with [key]'s English. */
+        private fun retitled(key: String, inTask: Boolean, l10n: OrbitL10n): String? {
+            val title = englishWords.t(key)
+            val said = whatInTask?.takeIf { inTask } ?: what
+            return if (said == title || said.startsWith("$title: ")) l10n.t(key) + said.removePrefix(title) else null
         }
     }
 
@@ -136,7 +146,7 @@ object OrbitExchangeFold {
         // (web `orbitTurnOf`).
         val note = payload.text("controlPlaneNote").orEmpty()
         BgJob.wakeupsOnly(backgroundWake(SubagentFinished.parse(note)?.rest ?: note))?.let { wake ->
-            val title = BackgroundWakeCard.title
+            val title = englishWords.t(BackgroundWakeCard.title)
             val name = BackgroundWakeCard.lineName(wake)?.takeIf { it.isNotEmpty() }
             return Head(if (name != null) "$title: $name" else title, null, "job", null)
         }

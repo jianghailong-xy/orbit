@@ -238,7 +238,7 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
             val updated = door()
             if (updated != null) activeCandidate = updated.takeUnless { it.isTerminal }
         } catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { refused = failureReason(error) }
+        catch (error: Exception) { refused = failureReason(error, l10n) }
         load(force = true)
         return refused
     }
@@ -259,7 +259,7 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
         var refused: String? = null
         try { door()?.let { current = it } }
         catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { refused = l10n.t(failureKey, mapOf("reason" to failureReason(error).trimEnd('.'))) }
+        catch (error: Exception) { refused = l10n.t(failureKey, mapOf("reason" to failureReason(error, l10n).trimEnd('.'))) }
         load(force = true)
         return refused
     }

@@ -381,14 +381,14 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
     LaunchedEffect(projectId, live?.text("itemId"), doc) {
         if (live == null) try { doneCheck = api.doneCheck(projectId) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { error = failureReason(failure) }
+        catch (failure: Exception) { error = failureReason(failure, l10n) }
     }
     val tag = "done:$projectId"
     /** One write at the project's door, owned by the app rather than this card; the conversation is read again either way. */
     suspend fun write(refusal: String, body: suspend () -> Unit): Boolean = app.processScope.async {
         try { body(); error = null; true }
         catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { error = "$refusal — ${failureReason(failure)}."; false }
+        catch (failure: Exception) { error = "$refusal — ${failureReason(failure, l10n)}."; false }
         finally { app.realtime.refreshSession(); app.realtime.refreshDirectory() }
     }.await()
     val itemId = live?.text("itemId")

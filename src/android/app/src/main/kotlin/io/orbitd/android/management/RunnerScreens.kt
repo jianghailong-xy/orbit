@@ -701,7 +701,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                     TextButton(onClick = { copy(token) }) { Text(l10n.t(Settings.runnerCopy)) }
                 }
             }
-            FormSection(DANGER_ZONE, headerColor = Ink.red, footer = l10n.t(Settings.runnerRemoveFooter)) {
+            FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = l10n.t(Settings.runnerRemoveFooter)) {
                 TextButton(onClick = { confirmingRemove = true }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.runnerRemove), color = Ink.red) }
             }
             Spacer(Modifier.height(48.dp))
@@ -1348,7 +1348,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                 // Where Automatic starts the next session: the account pools' mark for the same thing.
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(line.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
-                    if (next) Chip("NEXT")
+                    if (next) Chip(l10n.t(Settings.poolChipNext))
                 }
                 // What doesn't fit goes from the middle: a Kimi account's site leads the line, and the directory's last part
                 // is what tells two accounts apart.

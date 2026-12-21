@@ -1,5 +1,10 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
@@ -273,9 +278,14 @@ class ExceptionCardsTest {
         assertTrue(webDeclares(web, "FIXING_NOTHING_FOR_YOU", ExceptionCards.fixingNothingForYou))
         assertTrue(web.contains("row.handledBy ?? []).filter((task) => task.state !== 'DONE' && task.state !== 'CANCELLED')"))
         val swift = File(root(), "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").readText()
-        assertTrue(swift.contains("public static let fixingTag = \"${ExceptionCards.fixingTag}\""))
-        assertTrue(swift.contains("public static let beingFixedIn = \"${ExceptionCards.beingFixedIn}\""))
-        assertTrue(swift.contains("public static let fixingNothingForYou = \"${ExceptionCards.fixingNothingForYou}\""))
+        listOf("fixingTag" to Projects.projectTagFixing, "beingFixedIn" to Projects.projectBeingFixedIn,
+            "fixingNothingForYou" to Projects.projectFixingNothing).forEach { (name, key) ->
+            assertTrue("OwnerItemCards.swift no longer keeps $name", swift.contains("public static let $name = en.$name")
+                || swift.contains("public static let $name = \"${catalog.getValue(key)}\""))
+            assertTrue("OwnerItemCards.swift no longer names $key", swiftNames(swift, key, catalog.getValue(key)))
+        }
+        assertEquals(zhCatalog[Projects.projectTagFixing], zhWords.fixingTag)
+        assertEquals(zhCatalog[Projects.projectBeingFixedIn], zhWords.beingFixedIn)
         assertTrue(swift.contains("\$0.state != \"DONE\" && \$0.state != \"CANCELLED\""))
     }
 
@@ -296,7 +306,8 @@ class ExceptionCardsTest {
         val web = File(root(), "src/web/src/components/ProjectProgressStatus.tsx").readText()
         assertTrue(webDeclares(web, "ESCALATED_UNREACHABLE_HEADING", ExceptionCards.escalatedUnreachableHeading))
         val swift = File(root(), "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").readText()
-        assertTrue(swift.contains("\"${ExceptionCards.escalatedUnreachableHeading}\""))
+        assertTrue(swiftNames(swift, Projects.projectYoursUnreachable, ExceptionCards.escalatedUnreachableHeading))
+        assertEquals("the same heading for a reader in Chinese", zhCatalog[Projects.projectYoursUnreachable], zhWords.headingLine(unreachable, now))
         val push = File(root(), "src/apiserver/src/push/owner-item-alert.ts").readText()
         assertTrue(push.contains("t('server.pushOwnerItemEscalatedUnreachable')"))
         val serverCatalog = File(root(), "src/shared/locales/en/server.json").readText()
@@ -539,7 +550,7 @@ class ExceptionCardsTest {
         assertEquals(ExceptionCards.branchUnchanged, block.rows[3].value)
         val tail = block.logTail!!
         assertEquals(listOf("--- FAIL: TestScheduleWakeup", "    wake_test.go:88: wake not delivered", "FAIL\torbit\t341.207s"), tail.lines)
-        assertNull(tail.more)
+        assertNull(tail.more())
         assertSame("the log hangs off the Check row", tail, block.rows[2].logTail)
         assertEquals(1, block.rows.count { it.logTail != null })
     }
@@ -566,7 +577,7 @@ class ExceptionCardsTest {
     @Test fun aLongLogFoldsFromItsEndAndQuietRowsDrawNoBlankBlocks() {
         val written = (1..9).joinToString("\n") { "line $it" }
         val tail = ExceptionCards.CheckTail.of(written)!!
-        assertEquals(3, tail.hidden); assertEquals((4..9).map { "line $it" }, tail.shown); assertEquals("Show 3 more lines", tail.more)
+        assertEquals(3, tail.hidden); assertEquals((4..9).map { "line $it" }, tail.shown); assertEquals("Show 3 more lines", tail.more())
         assertNull(ExceptionCards.CheckTail.of("   \n  ")); assertNull(ExceptionCards.CheckTail.of(null))
         val conflict = ExceptionCards.facts(row(kind = "INTEGRATION_CONFLICT", facts = Wire.json.parseToJsonElement("""{"task":{"id":"t","title":"Wake a session when an event happens"},
             "targetRef":"project/bg-jobs","targetSha":"b70a4461c2","files":["src/runner-go/session_pool.go","background.go"],"nothingLanded":true}"""))) as ExceptionCards.Facts.Rows
@@ -605,41 +616,204 @@ class ExceptionCardsTest {
     private fun webEntry(web: String, name: String, english: String) =
         Regex("\\b$name: '([a-z]+\\.\\w+)',").findAll(web).any { catalog[it.groupValues[1]] == english }
 
-    // MARK: the words are iOS's
+    // MARK: the words are the catalog's, and iOS draws them from the same keys
 
-    @Test fun everyWordIsOrbitKits() {
+    /** The shared catalog's Chinese, `ns.key` → words: what the same key draws for a reader whose UI language is zh-Hans. */
+    private val zhCatalog: Map<String, String> by lazy {
+        File(root(), "src/shared/locales/zh-Hans").listFiles()!!.filter { it.extension == "json" }.flatMap { file ->
+            Wire.json.parseToJsonElement(file.readText()).jsonObject.map { (key, value) -> "${file.nameWithoutExtension}.$key" to value.jsonPrimitive.content }
+        }.toMap()
+    }
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
+    private val zhWords by lazy { ExceptionCardWords(zh) }
+
+    /** One fixed sentence: the key all four clients draw it from, and what it renders in each language. */
+    private data class Word(val key: String, val english: String, val chinese: String)
+    private fun word(key: String, pick: ExceptionCardWords.() -> String) = Word(key, ExceptionCards.pick(), zhWords.pick())
+
+    /**
+     * OrbitKit names [key] — as the catalog key its own card draws (`P.name`, `S.name`, `C.name`, or the long
+     * `OrbitL10n.Projects.name`), or, transitionally, as the English literal it drew before its half of this migration landed. The
+     * key branch is the one that matters; the literal branch goes once every sentence in `OwnerItemCards.swift` is drawn by key.
+     */
+    private fun swiftNames(swift: String, key: String, english: String): Boolean {
+        val (namespace, name) = key.split(".")
+        val short = when (namespace) { "projects" -> "P"; "sessions" -> "S"; else -> "C" }
+        val long = "OrbitL10n." + namespace.replaceFirstChar { it.uppercase() }
+        return swift.contains("$short.$name") || swift.contains("$long.$name") || swift.contains("\"$english\"")
+    }
+
+    /**
+     * Every fixed sentence the card draws, by the catalog key the clients share: the key's English is what [ExceptionCards] renders,
+     * the same key's Chinese is what `ExceptionCardWords(zh)` renders — so a reader in Chinese reads Chinese — and OrbitKit's own card
+     * names that key. A sentence whose counterpart is missing is a failure, never a skip.
+     */
+    @Test fun everyWordIsTheCatalogsAndOrbitKitsByKey() {
         val swift = File(root(), "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").readText()
             .replace(Regex("\"\\s*\\n\\s*\\+\\s*\""), "")
-        listOf(ExceptionCards.escalatedTitle, ExceptionCards.pauseTitle, ExceptionCards.provenance, ExceptionCards.gone, ExceptionCards.requiredActionFallback,
-            ExceptionCards.openTaskSession, ExceptionCards.retry, ExceptionCards.rerunCheck, ExceptionCards.promotionRetryConsequence,
-            ExceptionCards.taskRunAgainConsequence, ExceptionCards.retryReasonFallback, ExceptionCards.markHandledConsequence, ExceptionCards.markHandled,
-            ExceptionCards.markHandledTitle, ExceptionCards.markHandledBody, ExceptionCards.markHandledReason, ExceptionCards.notMarkedHandled,
-            ExceptionCards.notRerunCheck, ExceptionCards.notRetriedLanding, ExceptionCards.notRunAgain, ExceptionCards.notReturned, ExceptionCards.notResumed,
-            ExceptionCards.ownerPrefix, ExceptionCards.cameToOwnerAt, ExceptionCards.nothingLanded, ExceptionCards.afterAFix, ExceptionCards.branchUnchanged,
-            ExceptionCards.openLanding, ExceptionCards.abandon, ExceptionCards.abandonMayHavePushed, ExceptionCards.notAbandoned,
-            ExceptionCards.landingFactLabel, ExceptionCards.runnerFactLabel, ExceptionCards.stepFactLabel, ExceptionCards.generationWord,
-            ExceptionCards.lastReportWord, ExceptionCards.leaseExpiredWord, ExceptionCards.theRunnerWord,
-            "Open the landing: every attempt, step by step.", "Ends this attempt. Nothing was pushed, and nothing is queued again.",
-            ExceptionCards.CheckTail.less, "Answer", "Open coordinator", "Cancel task", "Ask the coordinator again",
-            "Open the current merge card.", "Record your answer on the coordinator question.", "The coordinator resumes and held work can continue.",
-            "Open the coordinator conversation.", "Open the task session to repair the branch.", "A new integration attempt is queued with your reason.",
-            "The task is cancelled and its open item closes.", "It goes back to the coordinator with a fresh escalation clock.",
-        ).forEach { assertTrue("OwnerItemCards.swift no longer says \"$it\"", swift.contains("\"$it\"")) }
-        // Review is the merge card's own word, which OrbitKit draws from the catalog.
-        assertTrue(swift.contains(".review: PromotionCards.review,"))
+        listOf(
+            word(Sessions.lineEscalated) { escalatedTitle }, word(Sessions.linePaused) { pauseTitle },
+            word(Sessions.lineLandedUnconfirmed) { landedTitle }, word(Projects.projectFromOrbit) { provenance },
+            word(Projects.projectExceptionGone) { gone }, word(Projects.projectRequiredActionFallback) { requiredActionFallback },
+            word(Projects.projectTagFixing) { fixingTag }, word(Projects.projectBeingFixedIn) { beingFixedIn },
+            word(Projects.projectFixingNothing) { fixingNothingForYou },
+            word(Projects.projectActionOpenTaskSession) { openTaskSession }, word(Projects.projectActionOpenLanding) { openLanding },
+            word(Projects.projectActionAbandon) { abandon }, word(Common.retry) { retry },
+            word(Projects.projectActionRerunCheck) { rerunCheck }, word(Projects.projectActionAccept) { accept },
+            word(Projects.projectActionObserve) { observeAgain },
+            word(Projects.projectWhyPromotionRetry) { promotionRetryConsequence },
+            word(Projects.projectWhyTaskRunAgain) { taskRunAgainConsequence },
+            word(Projects.projectWhyAbandonMayHavePushed) { abandonMayHavePushed },
+            word(Projects.projectWhyMarkHandled) { markHandledConsequence },
+            word(Projects.projectMarkHandled) { markHandled }, word(Projects.projectMarkHandledTitle) { markHandledTitle },
+            word(Projects.projectMarkHandledBody) { markHandledBody }, word(Projects.projectWhyNoLongerOpen) { markHandledReason },
+            word(Projects.projectObserveTitle) { observeTitle }, word(Projects.projectObserveBody) { observeBody },
+            word(Projects.projectObserveReason) { observeReason },
+            word(Projects.projectItemNotClosed) { notMarkedHandled }, word(Projects.projectCheckNotRerun) { notRerunCheck },
+            word(Projects.projectIntegrationNotRetried) { notRetriedLanding }, word(Projects.projectTaskNotRunAgain) { notRunAgain },
+            word(Projects.projectExceptionNotReturned) { notReturned }, word(Projects.projectNotResumed) { notResumed },
+            word(Projects.projectAbandonFailed) { notAbandoned }, word(Projects.projectAcceptFailed) { notAccepted },
+            word(Projects.projectObserveFailed) { notObserved },
+            word(Projects.projectTagHandling) { handlingLabel }, word(Projects.projectFactReason) { reasonLabel },
+            word(Common.showLess) { showLess },
+            word(Projects.projectFactLanding) { landingFactLabel }, word(Projects.projectFactRunner) { runnerFactLabel },
+            word(Projects.projectFactStep) { stepFactLabel }, word(Projects.projectLeaseTheRunner) { theRunnerWord },
+            word(Projects.projectFactTask) { taskLabel }, word(Projects.projectFactInto) { intoLabel },
+            word(Projects.projectFactFiles) { filesLabel }, word(Projects.projectFactAfterFix) { afterAFixLabel },
+            word(Projects.projectFactCheck) { checkLabel }, word(Projects.projectFactBranch) { branchLabel },
+            word(Projects.projectFactHow) { howLabel }, word(Projects.projectFactRetries) { retriesLabel },
+            word(Projects.projectFactError) { errorLabel }, word(Projects.projectFactNothingLanded) { nothingLandedWord },
+            word(Projects.projectFactAfterFixBody) { afterAFix }, word(Projects.projectBranchUnchanged) { branchUnchanged },
+            word(Projects.projectYoursUnreachable) { escalatedUnreachableHeading },
+            word(Projects.projectYoursReachable) { escalatedReachableHeading },
+            word(Projects.projectYoursEnded) { coordinatorEndedHeading }, word(Projects.projectYoursHandedOver) { handedOverHeading },
+            word(Projects.projectYoursNoCoordinator) { noCoordinatorHeading },
+        ).forEach { (key, english, chinese) ->
+            assertEquals("the catalog's English for $key", catalog[key], english)
+            assertEquals("the catalog's Chinese for $key", zhCatalog[key], chinese)
+            assertNotEquals("$key is drawn in the reader's language, not English twice", english, chinese)
+            assertTrue("OwnerItemCards.swift no longer names $key", swiftNames(swift, key, english))
+        }
+        // The two door tables, action for action, in the keys the browser's ACTION_LABEL and ACTION_CONSEQUENCE_KEYS name.
+        val doors = mapOf("REVIEW" to (Projects.projectActionReview to Projects.projectWhyReview),
+            "ANSWER" to (Projects.projectActionAnswer to Projects.projectWhyAnswer),
+            "RESUME" to (Projects.projectActionResume to Projects.projectWhyResume),
+            "OPEN_COORDINATOR" to (Projects.projectOpenCoordinator to Projects.projectWhyOpenCoordinator),
+            "OPEN_TASK_SESSION" to (Projects.projectActionOpenTaskSession to Projects.projectWhyOpenTaskSession),
+            "RETRY" to (Common.retry to Projects.projectWhyRetry),
+            "CANCEL_TASK" to (Projects.projectActionCancelTask to Projects.projectWhyCancelTask),
+            "ASK_COORDINATOR_AGAIN" to (Projects.projectActionAskAgain to Projects.projectWhyAskAgain),
+            "OPEN_LANDING" to (Projects.projectActionOpenLanding to Projects.projectWhyOpenLanding),
+            "ABANDON" to (Projects.projectActionAbandon to Projects.projectWhyAbandon),
+            "ACCEPT" to (Projects.projectActionAccept to Projects.projectWhyAccept),
+            "OBSERVE" to (Projects.projectActionObserve to Projects.projectWhyObserve))
+        // A claim that proves nothing was pushed, so ABANDON wears its standing line rather than J12's other half.
+        val plain = row(kind = "INTEGRATION_ERROR", promotionId = null, lease = lease())
+        doors.forEach { (action, keys) ->
+            val (label, why) = keys
+            assertEquals("$action's label", catalog[label], ExceptionCards.actionLabel(plain, action))
+            assertEquals("$action's label in zh", zhCatalog[label], zhWords.actionLabel(plain, action))
+            assertEquals("$action's consequence", catalog[why], ExceptionCards.actionConsequence(plain, action))
+            assertEquals("$action's consequence in zh", zhCatalog[why], zhWords.actionConsequence(plain, action))
+            assertTrue("OwnerItemCards.swift no longer names $label", swiftNames(swift, label, catalog.getValue(label)))
+            assertTrue("OwnerItemCards.swift no longer names $why", swiftNames(swift, why, catalog.getValue(why)))
+        }
+        // The card's own Cancel task dialog: the two sentences this client asks with, which OrbitKit builds from its verb label and
+        // the browser's modal says in its own words (`projects.projectCancelTaskTitle` / `…Body`). Catalog and both languages, then.
+        listOf(word(Projects.projectExceptionCancelTaskTitle) { cancelTaskTitle },
+            word(Projects.projectExceptionCancelTaskBody) { cancelTaskBody },
+            word(Projects.projectActionCancelTask) { cancelTask },
+        ).forEach { (key, english, chinese) ->
+            assertEquals("the catalog's English for $key", catalog[key], english)
+            assertEquals("the catalog's Chinese for $key", zhCatalog[key], chinese)
+            assertNotEquals("$key is drawn in the reader's language", english, chinese)
+        }
+        val browser = File(root(), "src/web/src/components/ProjectProgressStatus.tsx").readText()
+        assertTrue("the browser's own cancel modal", browser.contains("t('projects.projectCancelTaskTitle')"))
+        // Review: the card's own door table draws it from the browser's key (asserted above with the rest of the table), and the merge
+        // card beside it keeps saying the same word from its own (`PromotionCards.review`).
+        assertTrue(swift.contains(".review: P.projectActionReview,"))
         assertTrue(swift.contains("public var review: String { l10n.t(P.mergeReview) }"))
         assertEquals("Review", catalog["projects.mergeReview"])
-        listOf("Now yours — the coordinator conversation ended", "Now yours — the 3rd failure in this chain",
-            "Now yours — the coordinator handed it over", "Now yours — the coordinator can’t take messages",
-            "The coordinator is fixing this in \\(\$0.title).", "attempt \\(attempt) of \\(limit) in this chain", "Show \\(hidden) more lines",
-        ).forEach { assertTrue("OwnerItemCards.swift no longer says $it", swift.contains(it)) }
+        assertEquals("Review", catalog["projects.projectActionReview"])
+        // The sentences a value goes into: the key, its English, and the Chinese the same key draws.
+        mapOf(Projects.projectYoursChain to "Now yours — the 3rd failure in this chain",
+            Projects.projectCoordinatorFixing to "The coordinator is fixing this in {title}.",
+            Projects.projectChainOwners to "attempt {attempt} of {limit} in this chain — this one is the owner's",
+            Projects.projectChainStraightToOwner to "attempt {attempt} of {limit} in this chain — the {nth} failure goes straight to the owner",
+            Projects.projectShowMoreLines to "Show {count} more lines",
+            Projects.projectOwnerYou to "Owner: you · {waited}",
+            Projects.projectOwnerYouCameAt to "Owner: you · {waited} · came to the owner at {span}",
+            Projects.projectWaited to "waiting {span}",
+            Projects.projectYoursNoReportFor to "Now yours — no report from the runner for {count}m",
+            Projects.projectCheckExit to "exit {code}", Projects.projectFactAt to "at {sha}", Projects.projectFactAfter to "after {span}",
+            Projects.projectLeaseGeneration to "generation {generation}", Projects.projectLeaseLastReport to "last report {time}",
+            Projects.projectLeaseExpired to "lease expired {time}", Projects.projectLivenessClaim to "claim {claim}",
+            Projects.projectFailedExit to "{how} {code} (expected {expected})",
+            Projects.projectObserving to "Observing {branch}…", Projects.projectRerunLanding to "the rerun of the landing",
+            Projects.projectRerunMerge to "the re-check of the merge into {branch}",
+            Projects.projectHandlingRunning to "{rerun} — generation {generation} is running · asked {ago}",
+            Projects.projectHandlingQueued to "{rerun} — generation {generation} is queued · asked {ago}",
+            Projects.projectHandlingObservingRunning to "{line} — running · asked {ago}",
+            Projects.projectHandlingObservingQueued to "{line} — queued · asked {ago}",
+        ).forEach { (key, english) ->
+            assertEquals(key, english, catalog[key])
+            assertNotNull("the catalog has no Chinese for $key", zhCatalog[key])
+            assertTrue("OwnerItemCards.swift no longer names $key", swiftNames(swift, key, english))
+        }
+        // The lease block's English halves, which both clients keep beside those sentences so the word lists can be compared.
+        listOf("ownerPrefix = \"${ExceptionCards.ownerPrefix}\"", "generationWord = \"${ExceptionCards.generationWord}\"",
+            "lastReportWord = \"${ExceptionCards.lastReportWord}\"", "leaseExpiredWord = \"${ExceptionCards.leaseExpiredWord}\"",
+        ).forEach { assertTrue("OwnerItemCards.swift no longer keeps $it", swift.contains(it)) }
+        // The reason a RETRY sends the server is a payload, not words a person reads: it stays English on every client.
+        assertEquals("Retry the integration after the failed check.", ExceptionCards.retryReasonFallback)
+        assertTrue(swift.contains("\"${ExceptionCards.retryReasonFallback}\""))
         assertTrue(swift.contains("public static let foldedLines = ${ExceptionCards.CheckTail.foldedLines}"))
         assertTrue(swift.contains("public static let markHandledMaxLength = 2_000"))
         val projectPage = File(root(), "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectPage.swift").readText()
         assertTrue("the rounds one LAND_TASK claim can run (iOS ProjectPage)",
             projectPage.contains("public static let landTaskRoundsPerClaim = ${ExceptionCards.landTaskRoundsPerClaim}"))
+        // The Step row's two borrowed sentences: the round clause and the phase words, which iOS reaches through `ProjectPage`
+        // (`landingRoundClause`, `integrationPhaseWords`) and core draws here from the same keys, because core cannot reach the page.
+        mapOf(Projects.projectLivenessRound to "round {round}", Projects.projectLivenessRoundOf to "round {round} of {total}",
+            Sessions.projectPhaseFetching to "fetching", Sessions.projectPhaseSyncing to "syncing {branch}",
+            Sessions.projectPhaseRebasing to "rebasing", Sessions.projectPhaseMerging to "merging",
+            Sessions.projectPhaseChecking to "checking", Projects.projectPhaseVerifying to "verifying",
+            Sessions.projectPhasePushing to "pushing",
+        ).forEach { (key, english) ->
+            assertEquals(key, english, catalog[key])
+            assertNotNull("the catalog has no Chinese for $key", zhCatalog[key])
+            assertTrue("ProjectPage.swift no longer names $key", swiftNames(projectPage, key, english))
+        }
         val needsYou = File(root(), "src/macos/OrbitKit/Sources/OrbitKit/App/NeedsYou.swift").readText()
         assertTrue("the session row's separator", needsYou.contains("public static let needSeparator = \" · \""))
+    }
+
+    /** The same card, drawn for a reader whose UI language is Chinese: every sentence with a value in it comes out of the catalog in
+     * Chinese, and none of them comes out as the English the English singleton draws. */
+    @Test fun theWholeCardIsDrawnInTheReadersLanguage() {
+        val item = row(kind = "INTEGRATION_CHECK_FAILED", handledBy = listOf("Fix the flaky wake test"))
+        assertEquals(zh.t(Projects.projectCoordinatorFixing, mapOf("title" to "Fix the flaky wake test")), zhWords.handledByLine(item))
+        assertEquals(zh.t(Projects.projectWaited, mapOf("span" to zhWords.waited(item, now))), zhWords.whoFixesClock(item, now))
+        assertEquals(zh.t(Projects.projectOwnerYouCameAt, mapOf("waited" to zh.t(Projects.projectWaited,
+            mapOf("span" to zhWords.waited(item, now))), "span" to zhWords.waitedBeforeEscalation(item))), zhWords.ownerLine(item, now))
+        assertEquals(zh.t(Projects.projectYoursReachable), zhWords.headingLine(item, now))
+        assertEquals(zh.t(Projects.projectCameToYou, mapOf("span" to zhWords.waitedBeforeEscalation(item))), zhWords.cameToYouLine(item))
+        assertEquals(zh.t(Projects.projectCheckExit, mapOf("code" to 1)), zhWords.checkVerdict(buildJsonObject { put("exitCode", 1) }))
+        assertEquals(zh.t(Projects.projectCheckTimedOut), zhWords.checkVerdict(buildJsonObject { put("timedOut", true) }))
+        assertEquals(zh.t(Projects.projectOrdinalRd, mapOf("n" to 3)), zhWords.ordinal(3))
+        assertEquals(zh.t(Projects.projectChainOwners, mapOf("attempt" to 3, "limit" to 3)),
+            zhWords.chainStanding(buildJsonObject { put("attempt", 3); put("limit", 3) }))
+        assertEquals(zh.t(Projects.projectFailedDefault), zhWords.howFailed(buildJsonObject { put("how", "SOMETHING_NEW") }))
+        assertEquals(zh.t(Projects.projectObserving, mapOf("branch" to "main")), zhWords.observing("main"))
+        assertEquals(zh.t(Projects.projectAskAgainClock, mapOf("span" to SpanWords.span("2h", zh))), zhWords.askAgainFreshClock(7_200))
+        assertEquals(zh.t(Projects.projectShowMoreLines, mapOf("count" to 3)), ExceptionCards.CheckTail.of((1..9).joinToString("\n"))!!.more(zh))
+        // And none of them is the English the English singleton keeps drawing for a reader who asked for English.
+        listOf(zhWords.gone to ExceptionCards.gone, zhWords.whoFixesIt to ExceptionCards.whoFixesIt,
+            zhWords.markHandled to ExceptionCards.markHandled, zhWords.alreadySettled to ExceptionCards.alreadySettled,
+            zhWords.headingLine(item, now) to ExceptionCards.headingLine(item, now),
+            zhWords.ownerLine(item, now) to ExceptionCards.ownerLine(item, now),
+        ).forEach { (chinese, english) -> assertNotEquals(english, chinese) }
     }
 
     // MARK: "Who fixes it?" (board docs/mocks/owner-exception-who-fixes, D1–D4 = A; web ProjectProgressStatus.whoFixes.test.tsx)
@@ -963,5 +1137,39 @@ class ExceptionCardsTest {
         assertEquals("Restore x", ExceptionCards.fixLabel(ExceptionCards.CoordinatorCause.WORKSPACE_TRASHED, "x"))
         assertEquals("Bind x to a runner", ExceptionCards.fixLabel(ExceptionCards.CoordinatorCause.WORKSPACE_UNBOUND, "x"))
         assertNull(ExceptionCards.fixLabel(ExceptionCards.CoordinatorCause.RUNNER_DOWN, "x"))
+    }
+
+    /** The same section for a reader in Chinese: every word of it comes from the key the web draws, in that language. */
+    @Test fun theWhoFixesSectionIsDrawnInTheReadersLanguage() {
+        listOf(Projects.projectWhoFixes to zhWords.whoFixesIt, Projects.projectWhoCoordinator to zhWords.whoFixesCoordinator,
+            Projects.projectWhoYou to zhWords.whoFixesYou, Projects.projectFixMyself to zhWords.fixItMyself,
+            Sessions.composerNewCoordinator to zhWords.startNewCoordinator, Projects.projectSetUpCoordinator to zhWords.setUpCoordinator,
+            Projects.projectChatFirst to zhWords.chatFirstLink, Projects.projectAskAgainOnceBack to zhWords.askAgainOnceBack,
+            Projects.projectWhoRunnerDown to zhWords.runnerDownSentence, Projects.projectWhoEnded to zhWords.coordinatorEndedSentence,
+            Projects.projectWhoNone to zhWords.noCoordinatorSentence, Projects.projectWhoHandedOver to zhWords.handedOverSentence,
+            Projects.projectHandoverCaption to zhWords.handoverNoteCaption, Projects.projectClosesByItself to zhWords.closesByItself,
+            Projects.projectAlreadySettled to zhWords.alreadySettled, Projects.projectMarkHandledSettled to zhWords.markHandledSettledConsequence,
+            Projects.projectCancelTaskSettled to zhWords.cancelTaskSettledConsequence, Projects.projectDetailsLabel to zhWords.detailsLabel,
+            Projects.projectCameToYouLabel to zhWords.cameToYouLabel, Projects.projectChangeButton to zhWords.changeWorkspace,
+        ).forEach { (key, chinese) ->
+            assertEquals(key, zhCatalog[key], chinese)
+            assertNotEquals("$key is drawn in the reader's language", catalog[key], chinese)
+        }
+        assertEquals(zh.t(Projects.projectFixEnable, mapOf("workspace" to "mac-mini")),
+            zhWords.fixLabel(ExceptionCards.CoordinatorCause.WORKSPACE_DISABLED, "mac-mini"))
+        assertEquals(zh.t(Projects.projectFixBind, mapOf("workspace" to "mac-mini")),
+            zhWords.fixLabel(ExceptionCards.CoordinatorCause.WORKSPACE_UNBOUND, "mac-mini"))
+        // The kind words and what "Fix it myself" opens, key for key with the web's two tables.
+        assertEquals(zh.t(Projects.projectKindChecksFailed), zhWords.whoFixesKind["INTEGRATION_CHECK_FAILED"])
+        assertEquals(zh.t(Projects.projectFixMyselfConflict), zhWords.fixItMyselfLine(row(kind = "INTEGRATION_CONFLICT")))
+        assertEquals(zh.t(Projects.projectFixMyselfDefault), zhWords.fixItMyselfLine(row(kind = "TASK_FAILED")))
+        // The coordinator row's sentence, named workspace and unnamed, and the press list's words.
+        val named = ExceptionCards.CoordinatorReading(ExceptionCards.CoordinatorCause.WORKSPACE_DISABLED, "w1", "mac-mini")
+        assertEquals(zh.t(Projects.projectWhoDisabled, mapOf("workspace" to "mac-mini")), zhWords.coordinatorRowSentence(row(), named))
+        assertEquals(zh.t(Projects.projectWhoDisabledUnnamed),
+            zhWords.coordinatorRowSentence(row(), ExceptionCards.CoordinatorReading(ExceptionCards.CoordinatorCause.WORKSPACE_DISABLED)))
+        assertEquals(listOf(zh.t(Projects.projectFixEnable, mapOf("workspace" to "mac-mini")), zh.t(Projects.projectChangeButton)),
+            zhWords.coordinatorRowPresses(named).map { it.label })
+        assertEquals(zh.t(Projects.projectAskAgainOnceBack), zhWords.coordinatorRowNote(row(), named))
     }
 }

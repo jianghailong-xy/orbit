@@ -60,7 +60,7 @@ class DrawerMachineNamesTest {
         compose.onNodeWithText(" · Orbit Cloud").assertExists()
         compose.onNode(hasText("orbit-api", substring = true) and SemanticsMatcher("long click labelled") {
             val longClick = androidx.compose.ui.semantics.SemanticsActions.OnLongClick
-            longClick in it.config && it.config[longClick].label == WORKSPACE_ROW_ACTIONS
+            longClick in it.config && it.config[longClick].label == "Workspace actions"
         }, useUnmergedTree = false).assertExists()
     }
 

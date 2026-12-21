@@ -48,8 +48,9 @@ fun SessionTasksCard(app: OrbitApplication, handle: SessionHandle, sessionId: St
     val watches by store.state.collectAsState()
     val now = rememberWatchClock()
     val summary = watches.summaries[watchKey(sessionId)]
-    val card = SessionTaskCard.of(cards.created, summary?.watchedTasks(now).orEmpty()) ?: return
-    val staleLines = summary?.taskStaleLines(now).orEmpty()
+    val l10n = LocalOrbitL10n.current
+    val card = SessionTaskCard.of(cards.created, summary?.watchedTasks(now, l10n).orEmpty()) ?: return
+    val staleLines = summary?.taskStaleLines(now, l10n).orEmpty()
     var opened by rememberSaveable(sessionId) { mutableStateOf(false) }
     SessionTasksCardView(card, staleLines, now, opened, onToggle = { opened = !opened }, open = open)
 }

@@ -184,10 +184,10 @@ object ClaudeRegion {
 
     /** When a check was, as the session card says it: `14:30` today, `Thu 14:30` on any other day (the web's and OrbitKit's
      * `formatResetTime`, which the app's ProviderPools ports). */
-    fun checkTime(iso: String, nowMs: Long, zone: ZoneId): String? {
+    fun checkTime(iso: String, nowMs: Long, zone: ZoneId, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         val at = isoMs(iso) ?: return null
         val today = Instant.ofEpochMilli(at).atZone(zone).toLocalDate() == Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-        return DateTimeFormatter.ofPattern(if (today) "HH:mm" else "EEE HH:mm", Locale.US).withZone(zone).format(Instant.ofEpochMilli(at))
+        return DateTimeFormatter.ofPattern(if (today) "HH:mm" else "EEE HH:mm", if (l10n.language == UiLanguage.ZH_HANS) Locale.SIMPLIFIED_CHINESE else Locale.US).withZone(zone).format(Instant.ofEpochMilli(at))
     }
 
     private fun isoMs(iso: String?): Long? {

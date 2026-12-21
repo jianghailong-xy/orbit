@@ -116,8 +116,8 @@ class CardActions(private val auth: AuthSession, private val store: RealtimeStor
                 error is ApiError && verb == CardVerb.RESTART_TASK -> refused(EvidenceRestartWords(l10n).refusalTitle(error.code))
                 error is ApiError && verb == CardVerb.REOPEN_TASK -> refused(l10n.t(Sessions.approvalPressStatusUnchanged))
                 // An exception card's doors say which one refused, in the browser's headline (`ExceptionCards`).
-                error is ApiError && card.family == CardFamily.EXCEPTION && ExceptionCards.refusalHeadline(verb) != null ->
-                    refused(ExceptionCards.refusalHeadline(verb).orEmpty())
+                error is ApiError && card.family == CardFamily.EXCEPTION && ExceptionCardWords(l10n).refusalHeadline(verb) != null ->
+                    refused(ExceptionCardWords(l10n).refusalHeadline(verb).orEmpty())
                 error is ApiError && error.status in setOf(404, 409, 410) -> listOfNotNull(l10n.t(Sessions.approvalPressGone), error.code,
                     (error.body as? JsonObject)?.text("requiredAction")).joinToString("\n")
                 error is ApiError -> (error.messages.firstOrNull() ?: l10n.t(Sessions.approvalPressRequestRefused)) + (error.code?.let { "\n$it" } ?: "")

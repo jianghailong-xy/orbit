@@ -165,7 +165,7 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
             }, toastTitle(title), id, tone = ToastTone.INFO, glyph = ToastGlyph.FOLDER)
         } catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) {
-            OrbitToasts.show(l10n.t(Sessions.folderMoveFailed), toastTitle(title), id, failureReason(failure), ToastTone.ERROR)
+            OrbitToasts.show(l10n.t(Sessions.folderMoveFailed), toastTitle(title), id, failureReason(failure, l10n), ToastTone.ERROR)
         }
         changed()
     }

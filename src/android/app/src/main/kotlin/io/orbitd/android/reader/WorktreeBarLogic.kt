@@ -115,7 +115,7 @@ internal object WorktreeBarLogic {
 
     fun mergePullRequestLine(pr: JsonObject?, target: String, l10n: OrbitL10n = EN): MergePullRequestLine {
         pr ?: return MergePullRequestLine(l10n.t(Sessions.consoleMergePrOpen), pullRequestFallback(target, l10n), null, PullRequestTone.BLUE)
-        val card = LandingPullRequest.card(pr, target)
+        val card = LandingPullRequest.card(pr, target, l10n)
         val number = if (card.stage == PullRequestStage.MERGED) "" else (pr["number"] as? JsonPrimitive)?.intOrNull?.let { " #$it" }.orEmpty()
         return MergePullRequestLine(card.head + number + card.right?.let { " · $it" }.orEmpty(), card.detail,
             pr.string("url")?.takeIf { it.isNotEmpty() }, card.tone)
@@ -125,7 +125,7 @@ internal object WorktreeBarLogic {
     fun mergePullRequestNotice(pr: JsonObject?, target: String, l10n: OrbitL10n = EN): Pair<String, String> =
         ((pr?.get("number") as? JsonPrimitive)?.intOrNull?.let { l10n.t(Sessions.consoleOpenedPrNumber, mapOf("number" to it.toString(), "target" to target)) }
             ?: l10n.t(Sessions.consoleOpenedPr, mapOf("target" to target))) to
-            (pr?.let { LandingPullRequest.card(it, target).detail } ?: pullRequestFallback(target, l10n))
+            (pr?.let { LandingPullRequest.card(it, target, l10n).detail } ?: pullRequestFallback(target, l10n))
 
     private fun pullRequestFallback(target: String, l10n: OrbitL10n) = l10n.t(Sessions.consolePrRequired, mapOf("target" to target))
 

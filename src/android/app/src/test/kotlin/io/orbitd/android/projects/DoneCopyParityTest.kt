@@ -35,6 +35,20 @@ class DoneCopyParityTest {
         assertTrue("DoneCopy keys the web never draws: $notWebs", notWebs.isEmpty())
     }
 
+    /** Every follow-up word the web draws is drawn here too, except the ones only the web has a place for. */
+    @Test fun noFollowUpWordIsLeftOut() {
+        val android = listOf("app", "core").flatMap { module ->
+            File(root, "src/android/$module/src/main/kotlin").walkTopDown().filter { it.extension == "kt" && "/i18n/generated/" !in it.path }
+        }.joinToString("\n") { it.readText() }
+        val drawnHere = Regex("""\bProjects\.(\w+)""").findAll(android).map { it.groupValues[1] }.toSet()
+        val named = Regex("""'projects\.((?:done|confirmSheet|criteria(?!Change|Decision|Provenance|Reply))\w+)'""").findAll(web).map { it.groupValues[1] }.toSet()
+        assertTrue("the web draws no follow-up words", named.size > 100)
+        // The criteria-change and criteria-decision cards have words of their own on each client. The web alone has its drag-and-drop line, its
+        // "Why is this project not done?" page, and what its page says while it loads.
+        val webOnly = setOf("confirmSheetDrop", "doneCardOpenItems", "doneCriteriaLoading", "doneNotLoaded")
+        assertEquals(emptySet<String>(), named.filterNot { it.startsWith("doneWhy") }.toSet() - webOnly - drawnHere)
+    }
+
     /** The words the cards compose from them read as the web's helpers do, in either language. */
     @Test fun composedWordsMatchTheWebsHelpers() {
         assertEquals(en.t(Projects.doneLandingRanWithoutBranch), ProjectDone.landingReasonLabel("NO_BRANCH"))

@@ -33,6 +33,9 @@ import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.CoordinatorChange
 import io.orbitd.android.projects.CoordinatorChangeSheet
 import io.orbitd.android.projects.ProjectApi
@@ -59,6 +62,7 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
     discuss: ((String) -> Unit)?, review: (String) -> Unit, main: String = RunSettings.defaultMainBranch, projectName: String? = null,
     escalationSeconds: Long? = null, coordinator: CoordinatorDoors? = null, submit: (CardVerb, CardInput) -> Unit) {
     val row = card.source
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val gone = card.status == CardPreviews.stale
     val enabled = fresh && !result.busy && !result.uncertain && !result.settled
     // An owner item by escalation, a hand-over, an ended or missing coordinator: the card organised around "Who fixes it?"
@@ -107,7 +111,7 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
                 else -> R.drawable.ic_warning
             }
             Icon(painterResource(glyph), null, Modifier.size(18.dp), tint = tone)
-            Text(ExceptionCards.title(row), Modifier.weight(1f, fill = !fixing).testTag("${card.key}:title"),
+            Text(words.title(row), Modifier.weight(1f, fill = !fixing).testTag("${card.key}:title"),
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold))
             // The "Fixing" tag beside the kind while a repair task is live (board card-ui-polish ①), in the blue the board's Handling
             // tag wears. As on iPhone, the "Who fixes it?" card keeps its own heading line and draws no tag.
@@ -116,26 +120,26 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
                 Spacer(Modifier.weight(1f))
             }
             // D3 = A: the card's one clock, the total wait, at its top right.
-            if (whoFixes) Text(ExceptionCards.whoFixesClock(row), Modifier.testTag("${card.key}:clock"), style = MaterialTheme.typography.labelSmall,
+            if (whoFixes) Text(words.whoFixesClock(row), Modifier.testTag("${card.key}:clock"), style = MaterialTheme.typography.labelSmall,
                 color = secondary)
         }
         if (whoFixes) {
             WhoFixesBody(card, enabled, fresh, result, mergeCard, projectName, escalationSeconds, coordinator, open, discuss, main, ::pressFor,
                 markHandled = { asking = true }, cancel = { cancelling = true })
-            if (asking) ReasonPanel("${card.key}:mark-handled", "${card.key}:reason", ExceptionCards.markHandledTitle, ExceptionCards.markHandledBody,
-                ExceptionCards.markHandledReason, ExceptionCards.markHandled, reason, { reason = it.take(ExceptionCards.markHandledMaxLength) }, enabled,
+            if (asking) ReasonPanel("${card.key}:mark-handled", "${card.key}:reason", words.markHandledTitle, words.markHandledBody,
+                words.markHandledReason, words.markHandled, reason, { reason = it.take(ExceptionCards.markHandledMaxLength) }, enabled,
                 back = { asking = false }) {
                 marking = true; submit(CardVerb.MARK_HANDLED, CardInput(text = reason))
             }
-            Text(ExceptionCards.provenance, style = MaterialTheme.typography.labelSmall, color = secondary)
+            Text(words.provenance, style = MaterialTheme.typography.labelSmall, color = secondary)
             return@Column
         }
-        Text(ExceptionCards.provenance, style = MaterialTheme.typography.labelSmall, color = secondary)
+        Text(words.provenance, style = MaterialTheme.typography.labelSmall, color = secondary)
         if (gone) {
-            Text(ExceptionCards.gone, Modifier.testTag("${card.key}:gone"), style = MaterialTheme.typography.bodySmall, color = secondary)
+            Text(words.gone, Modifier.testTag("${card.key}:gone"), style = MaterialTheme.typography.bodySmall, color = secondary)
             return@Column
         }
-        Text(ExceptionCards.headingLine(row), Modifier.testTag("${card.key}:heading"), style = MaterialTheme.typography.bodyMedium)
+        Text(words.headingLine(row), Modifier.testTag("${card.key}:heading"), style = MaterialTheme.typography.bodyMedium)
         // While a repair task is live, the server's sentence and the handled-by line say the same thing twice (board card-ui-polish
         // ①): the block becomes the one line naming the task, and the doors wait under the facts as quiet links.
         if (fixing) FixingBlock(card.key, row, open)
@@ -143,12 +147,12 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
         else Column(Modifier.fillMaxWidth().background(tone.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
             .border(1.dp, tone.copy(alpha = 0.22f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 9.dp)
             .testTag("${card.key}:next"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(ExceptionCards.requiredAction(row), Modifier.testTag("${card.key}:required"),
+            Text(words.requiredAction(row), Modifier.testTag("${card.key}:required"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-            ExceptionCards.handledByLine(row)?.let {
+            words.handledByLine(row)?.let {
                 Text(it, Modifier.testTag("${card.key}:handled-by"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            ExceptionCards.cardPresses(row, mergeCard).forEach { press ->
+            words.cardPresses(row, mergeCard).forEach { press ->
                 val verb = ExceptionCards.verb(row, press.action)
                 val pressed = pressFor(press.action)
                 // A door that sends is addressed by its request, as every card's are (`<card>:<verb>`); one that only looks by its action.
@@ -161,11 +165,11 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
             }
             CardDiscussion.context(card)?.let { context ->
                 if (discuss != null) OutlinedButton(onClick = { discuss(context) }, Modifier.heightIn(min = 48.dp), enabled = fresh && !result.busy) {
-                    Text("Chat about this")
+                    Text(words.chatAboutThis)
                 }
             }
-            if (ExceptionCards.markable(row) && CardVerb.MARK_HANDLED in card.actions) Door("${card.key}:MARK_HANDLED", ExceptionCards.markHandledConsequence) {
-                Weighted(ExceptionCards.PressTier.LINK, ExceptionCards.markHandled, enabled, "${card.key}:MARK_HANDLED") { asking = true }
+            if (ExceptionCards.markable(row) && CardVerb.MARK_HANDLED in card.actions) Door("${card.key}:MARK_HANDLED", words.markHandledConsequence) {
+                Weighted(ExceptionCards.PressTier.LINK, words.markHandled, enabled, "${card.key}:MARK_HANDLED") { asking = true }
             }
             result.message?.let {
                 Text(it, Modifier.testTag("card-result"), style = MaterialTheme.typography.bodySmall,
@@ -173,15 +177,15 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
             }
             // A run that is already going says where (the execute door's own refusal).
             result.response?.takeIf { it.text("code") in setOf("TASK_ALREADY_RUNNING", "TASK_RUN_PIN_CONFLICT", "TASK_RUN_PROVIDER_SWITCH_CONFIRMATION_REQUIRED") }
-                ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton("Open the run", "orbit-session:$it", open) }
+                ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton(words.openTheRun, "orbit-session:$it", open) }
             if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         ExceptionFacts(card.key, row, open)
         // §4.7 H1: what is handling it while that runs — a rerun, or an observation of the line — and the reason it was asked for.
-        ExceptionCards.handlingLine(row, main = main)?.let { line ->
+        words.handlingLine(row, main = main)?.let { line ->
             Column(Modifier.testTag("${card.key}:handling"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FactRowView(card.key, ExceptionCards.FactRow(ExceptionCards.handlingLabel, line))
-                ExceptionCards.handlingReason(row)?.let { FactRowView(card.key, ExceptionCards.FactRow(ExceptionCards.reasonLabel, it)) }
+                FactRowView(card.key, ExceptionCards.FactRow(words.handlingLabel, line))
+                words.handlingReason(row)?.let { FactRowView(card.key, ExceptionCards.FactRow(words.reasonLabel, it)) }
             }
         }
         // Every door a quiet link in one row with Chat about this, under the facts, while the repair runs (board card-ui-polish ①,
@@ -189,7 +193,7 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
         if (fixing) {
             FlowRow(Modifier.fillMaxWidth().testTag("${card.key}:quiet"), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 // A pause keeps its one Resume, drawn quiet like the rest.
-                (if (row.text("kind") == "FUSE_PAUSED") ExceptionCards.cardPresses(row, mergeCard) else ExceptionCards.presses(row, mergeCard, quiet = true))
+                (if (row.text("kind") == "FUSE_PAUSED") words.cardPresses(row, mergeCard) else words.presses(row, mergeCard, quiet = true))
                     .forEach { press ->
                         val verb = ExceptionCards.verb(row, press.action)
                         pressFor(press.action)?.let { pressed ->
@@ -197,10 +201,10 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
                         }
                     }
                 CardDiscussion.context(card)?.let { context ->
-                    if (discuss != null) QuietLink("Chat about this", fresh && !result.busy, "${card.key}:chat") { discuss(context) }
+                    if (discuss != null) QuietLink(words.chatAboutThis, fresh && !result.busy, "${card.key}:chat") { discuss(context) }
                 }
                 if (ExceptionCards.markable(row) && CardVerb.MARK_HANDLED in card.actions) {
-                    QuietLink(ExceptionCards.markHandled, enabled, "${card.key}:MARK_HANDLED") { asking = true }
+                    QuietLink(words.markHandled, enabled, "${card.key}:MARK_HANDLED") { asking = true }
                 }
             }
             result.message?.let {
@@ -208,34 +212,34 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
                     color = if (result.uncertain) MaterialTheme.colorScheme.error else secondary)
             }
             result.response?.takeIf { it.text("code") in setOf("TASK_ALREADY_RUNNING", "TASK_RUN_PIN_CONFLICT", "TASK_RUN_PROVIDER_SWITCH_CONFIRMATION_REQUIRED") }
-                ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton("Open the run", "orbit-session:$it", open) }
+                ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton(words.openTheRun, "orbit-session:$it", open) }
             if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        if (lookingAgain) ReasonPanel("${card.key}:observe", "${card.key}:observe-reason", ExceptionCards.observeTitle, ExceptionCards.observeBody,
-            ExceptionCards.observeReason, ExceptionCards.observeAgain, why, { why = it.take(ExceptionCards.observeReasonMaxLength) }, enabled,
+        if (lookingAgain) ReasonPanel("${card.key}:observe", "${card.key}:observe-reason", words.observeTitle, words.observeBody,
+            words.observeReason, words.observeAgain, why, { why = it.take(ExceptionCards.observeReasonMaxLength) }, enabled,
             back = { lookingAgain = false }) {
             observing = true; submit(CardVerb.OBSERVE, CardInput(text = why))
         }
-        if (asking) ReasonPanel("${card.key}:mark-handled", "${card.key}:reason", ExceptionCards.markHandledTitle, ExceptionCards.markHandledBody,
-            ExceptionCards.markHandledReason, ExceptionCards.markHandled, reason, { reason = it.take(ExceptionCards.markHandledMaxLength) }, enabled,
+        if (asking) ReasonPanel("${card.key}:mark-handled", "${card.key}:reason", words.markHandledTitle, words.markHandledBody,
+            words.markHandledReason, words.markHandled, reason, { reason = it.take(ExceptionCards.markHandledMaxLength) }, enabled,
             back = { asking = false }) {
             marking = true; submit(CardVerb.MARK_HANDLED, CardInput(text = reason))
         }
-        Text(ExceptionCards.ownerLine(row), Modifier.testTag("${card.key}:owner"), style = MaterialTheme.typography.labelSmall, color = secondary)
+        Text(words.ownerLine(row), Modifier.testTag("${card.key}:owner"), style = MaterialTheme.typography.labelSmall, color = secondary)
     }
     if (cancelling) AlertDialog(onDismissRequest = { cancelling = false },
-        title = { Text("${CardVerb.CANCEL_TASK.label}?") },
-        text = { Text("This ends the task's attempt and closes its exceptions. Its branch and history remain.") },
+        title = { Text(words.cancelTaskTitle) },
+        text = { Text(words.cancelTaskBody) },
         confirmButton = { TextButton(modifier = Modifier.testTag("confirm:${CardVerb.CANCEL_TASK.name}"), enabled = enabled,
-            onClick = { cancelling = false; submit(CardVerb.CANCEL_TASK, CardInput()) }) { Text(CardVerb.CANCEL_TASK.label) } },
-        dismissButton = { TextButton(onClick = { cancelling = false }) { Text("Back") } })
+            onClick = { cancelling = false; submit(CardVerb.CANCEL_TASK, CardInput()) }) { Text(words.cancelTask) } },
+        dismissButton = { TextButton(onClick = { cancelling = false }) { Text(words.back) } })
 }
 
 /** "Fixing": the small blue tag beside the card's kind while a repair task is live (web `FIXING_TAG` in the Handling tag's tone). */
 @Composable
 private fun FixingTag(tag: String) {
     val blue = MaterialTheme.colorScheme.primary
-    Text(ExceptionCards.fixingTag, Modifier.testTag(tag).background(blue.copy(alpha = 0.16f), RoundedCornerShape(50))
+    Text(ExceptionCardWords(LocalOrbitL10n.current).fixingTag, Modifier.testTag(tag).background(blue.copy(alpha = 0.16f), RoundedCornerShape(50))
         .border(1.dp, blue.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = blue, maxLines = 1)
 }
@@ -245,11 +249,12 @@ private fun FixingTag(tag: String) {
  * than as a link that could only do nothing. One annotated line, so a long title wraps inside the card. */
 @Composable
 private fun FixingBlock(key: String, row: JsonObject, open: (String) -> Unit) {
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val blue = MaterialTheme.colorScheme.primary
     val linkStyle = TextLinkStyles(SpanStyle(color = blue, fontWeight = FontWeight.SemiBold))
     val line = buildAnnotatedString {
-        append("${ExceptionCards.beingFixedIn} ")
-        ExceptionCards.liveRepairs(row).forEachIndexed { index, task ->
+        append("${words.beingFixedIn} ")
+        words.liveRepairs(row).forEachIndexed { index, task ->
             if (index > 0) append(" · ")
             val title = "${task.text("title").orEmpty()} ↗"
             val id = task.text("taskId")?.takeIf { ObjectId.canonical(it) != null }
@@ -263,7 +268,7 @@ private fun FixingBlock(key: String, row: JsonObject, open: (String) -> Unit) {
         CircularProgressIndicator(Modifier.padding(top = 2.dp).size(14.dp), color = blue, strokeWidth = 2.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(line, Modifier.testTag("$key:being-fixed"), style = MaterialTheme.typography.bodyMedium)
-            Text(ExceptionCards.fixingNothingForYou, Modifier.testTag("$key:nothing-for-you"), style = MaterialTheme.typography.bodySmall,
+            Text(words.fixingNothingForYou, Modifier.testTag("$key:nothing-for-you"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -306,10 +311,11 @@ private fun Weighted(tier: ExceptionCards.PressTier, label: String, enabled: Boo
  * fact that opened it. The failed check's log hangs under the Check row it belongs to. */
 @Composable
 private fun ExceptionFacts(key: String, row: JsonObject, open: (String) -> Unit) {
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    when (val facts = ExceptionCards.facts(row)) {
+    when (val facts = words.facts(row)) {
         is ExceptionCards.Facts.DetailLine -> Column(Modifier.testTag("$key:facts"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ExceptionCards.subject(row)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
+            words.subject(row)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
             if (facts.line.isNotEmpty()) Text(facts.line, style = MaterialTheme.typography.bodySmall, color = secondary)
         }
         is ExceptionCards.Facts.Rows -> Column(Modifier.testTag("$key:facts"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -321,7 +327,7 @@ private fun ExceptionFacts(key: String, row: JsonObject, open: (String) -> Unit)
     }
     if (row.obj("baseline") != null) {
         var heldOpen by remember { mutableStateOf(false) }
-        TextButton(onClick = { heldOpen = !heldOpen }) { Text(LandingCheckCopy.viewHeld) }
+        TextButton(onClick = { heldOpen = !heldOpen }) { Text(LandingCheckWords(LocalOrbitL10n.current).viewHeld) }
         if (heldOpen) row.strings("heldTaskIds").forEach { id -> TextButton(onClick = { open("orbit-task:$id") }) { Text(id) } }
     }
 
@@ -330,6 +336,7 @@ private fun ExceptionFacts(key: String, row: JsonObject, open: (String) -> Unit)
 /** One fact: its label, and its value in the faces the model gave each run — a command in mono, a check's verdict in red. */
 @Composable
 private fun FactRowView(key: String, fact: ExceptionCards.FactRow, labelWidth: androidx.compose.ui.unit.Dp = 62.dp) {
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     var expanded by rememberSaveable(key, fact.label) { mutableStateOf(false) }
     val long = fact.value.length > 120 || fact.value.contains('\n')
     val red = MaterialTheme.colorScheme.error
@@ -347,7 +354,7 @@ private fun FactRowView(key: String, fact: ExceptionCards.FactRow, labelWidth: a
                     }
                 }, style = MaterialTheme.typography.bodySmall, maxLines = if (long && !expanded) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
-            if (long) Text(if (expanded) ExceptionCards.CheckTail.less else "Show details", Modifier.clickable(role = Role.Button) { expanded = !expanded },
+            if (long) Text(if (expanded) words.showLess else words.showDetails, Modifier.clickable(role = Role.Button) { expanded = !expanded },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
@@ -356,8 +363,10 @@ private fun FactRowView(key: String, fact: ExceptionCards.FactRow, labelWidth: a
 /** The tail of a failed check's output, folded from the end, where the reason a check is red always is. */
 @Composable
 private fun LogTail(key: String, tail: ExceptionCards.CheckTail) {
+    val l10n = LocalOrbitL10n.current
+    val words = ExceptionCardWords(l10n)
     var expanded by rememberSaveable(key) { mutableStateOf(false) }
-    val folds = tail.more != null || tail.shown.joinToString("\n").length > 120
+    val folds = tail.hidden > 0 || tail.shown.joinToString("\n").length > 120
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SelectionContainer {
             Text((if (expanded) tail.lines else tail.shown).joinToString("\n"), Modifier.fillMaxWidth()
@@ -366,7 +375,7 @@ private fun LogTail(key: String, tail: ExceptionCards.CheckTail) {
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (folds && !expanded) 6 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
         }
-        if (folds) Text(if (expanded) ExceptionCards.CheckTail.less else tail.more ?: "Show details",
+        if (folds) Text(if (expanded) words.showLess else tail.more(l10n) ?: words.showDetails,
             Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("$key:log-toggle"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
@@ -378,6 +387,7 @@ private fun LogTail(key: String, tail: ExceptionCards.CheckTail) {
 @Composable
 private fun ReasonPanel(tag: String, field: String, title: String, body: String, label: String, confirmLabel: String, reason: String,
     edit: (String) -> Unit, enabled: Boolean, back: () -> Unit, confirm: () -> Unit) {
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val line = MaterialTheme.colorScheme.onSurface
     Column(Modifier.fillMaxWidth().background(line.copy(alpha = 0.04f), RoundedCornerShape(8.dp)).border(1.dp, line.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
         .padding(horizontal = 10.dp, vertical = 9.dp).testTag("$tag-panel"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -386,7 +396,7 @@ private fun ReasonPanel(tag: String, field: String, title: String, body: String,
         OutlinedTextField(reason, edit, Modifier.fillMaxWidth().testTag(field), enabled = enabled, minLines = 2, maxLines = 5,
             label = { Text(label) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(back, Modifier.heightIn(min = 48.dp).testTag("$tag-back")) { Text("Back") }
+            OutlinedButton(back, Modifier.heightIn(min = 48.dp).testTag("$tag-back")) { Text(words.back) }
             Button(confirm, Modifier.heightIn(min = 48.dp).testTag("$tag-confirm"), enabled = enabled && reason.isNotBlank()) {
                 Text(confirmLabel)
             }
@@ -431,6 +441,7 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
     doors: CoordinatorDoors?, open: (String) -> Unit, discuss: ((String) -> Unit)?, main: String, pressFor: (String) -> (() -> Unit)?,
     markHandled: () -> Unit, cancel: () -> Unit) {
     val row = card.source
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val key = card.key
     val projectId = card.projectId
     val tone = LocalOrbitColors.current.needsYou
@@ -450,8 +461,8 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
     val parsed = ExceptionCards.CoordinatorStatus.of(statusRead)
     val workspace = if (parsed?.state == "LIVE" && parsed.workspaceId != null)
         ExceptionCards.WorkspaceFacts.of(workspaces?.firstOrNull { it.text("id") == parsed.workspaceId }) else null
-    val reading = ExceptionCards.readCoordinatorCause(row, parsed, workspace)
-    val drawn = ExceptionCards.drawn(row, mergeCard)
+    val reading = words.readCoordinatorCause(row, parsed, workspace)
+    val drawn = words.drawn(row, mergeCard)
     val owner = LocalTranslation.current.cardLanguage
     var showOriginalNote by remember(key) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -467,24 +478,24 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
         scope.launch {
             try { doorsNow.replace(id, revision, workspaceId); reads++ }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { repairFailed = "No new coordinator was started — ${failureReason(failure)}" }
+            catch (failure: Exception) { repairFailed = words.l10n.t(Projects.projectReplaceFailed, mapOf("reason" to failureReason(failure))) }
             finally { repairing = false }
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(ExceptionCards.whoFixesHeading(reading.cause), Modifier.testTag("$key:heading"),
+        Text(words.whoFixesHeading(reading.cause), Modifier.testTag("$key:heading"),
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
-        Text(ExceptionCards.whoFixesSubline(row, projectName), Modifier.testTag("$key:subline"), style = MaterialTheme.typography.bodyMedium, color = secondary)
-        ExceptionCards.handledByLine(row)?.let {
+        Text(words.whoFixesSubline(row, projectName), Modifier.testTag("$key:subline"), style = MaterialTheme.typography.bodyMedium, color = secondary)
+        words.handledByLine(row)?.let {
             Text(it, Modifier.testTag("$key:handled-by"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
 
     val coordinatorRow: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().testTag("$key:who:coordinator"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(ExceptionCards.whoFixesCoordinator, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-            val sentence = ExceptionCards.coordinatorRowSentence(row, reading)
+            Text(words.whoFixesCoordinator, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+            val sentence = words.coordinatorRowSentence(row, reading)
             Text(buildAnnotatedString {
                 val name = reading.workspaceName
                 val at = if (name != null) sentence.indexOf(" $name ") else -1
@@ -498,7 +509,7 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
             if (reading.cause == ExceptionCards.CoordinatorCause.HANDED_OVER) {
                 OwnerCardTranslation.handoverNote(row, owner, showOriginalNote)?.let { note ->
                     Column(Modifier.testTag("$key:who:handover"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(ExceptionCards.handoverNoteCaption, Modifier.testTag("$key:who:handover:caption"),
+                        Text(words.handoverNoteCaption, Modifier.testTag("$key:who:handover:caption"),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = secondary)
                         Text(note, Modifier.testTag("$key:who:handover:note"), style = MaterialTheme.typography.bodySmall)
                         if (OwnerCardTranslation.handoverNoteTranslates(row, owner))
@@ -506,7 +517,7 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
                     }
                 }
             }
-            ExceptionCards.coordinatorRowPresses(reading).forEach { press ->
+            words.coordinatorRowPresses(reading).forEach { press ->
                 val tag = "$key:who:${press.kind.name}"
                 when (press.kind) {
                     ExceptionCards.RowPressKind.ASK_AGAIN -> if (CardVerb.RETURN_COORDINATOR in card.actions)
@@ -530,7 +541,7 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
             }
             if (repairing) LinearProgressIndicator(Modifier.fillMaxWidth())
             repairFailed?.let { Text(it, Modifier.testTag("$key:who:repair-failed"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            ExceptionCards.coordinatorRowNote(row, reading, escalationSeconds)?.let {
+            words.coordinatorRowNote(row, reading, escalationSeconds)?.let {
                 Text(it, Modifier.testTag("$key:who:note"), style = MaterialTheme.typography.bodySmall, color = secondary)
             }
         }
@@ -541,18 +552,18 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
     val fixMyself = if ("OPEN_TASK_SESSION" in drawn) pressFor("OPEN_TASK_SESSION") else null
     val youRow: (@Composable () -> Unit)? = if (fixMyself == null && youDoors.isEmpty()) null else ({
         Column(Modifier.fillMaxWidth().testTag("$key:who:you"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(ExceptionCards.whoFixesYou, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(words.whoFixesYou, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
             fixMyself?.let {
-                Door("$key:OPEN_TASK_SESSION", ExceptionCards.fixItMyselfLine(row)) {
-                    Weighted(if (ExceptionCards.fixItMyselfLeads(reading)) ExceptionCards.PressTier.PRIMARY else ExceptionCards.PressTier.SECONDARY,
-                        ExceptionCards.fixItMyself, true, "$key:OPEN_TASK_SESSION", onClick = it)
+                Door("$key:OPEN_TASK_SESSION", words.fixItMyselfLine(row)) {
+                    Weighted(if (words.fixItMyselfLeads(reading)) ExceptionCards.PressTier.PRIMARY else ExceptionCards.PressTier.SECONDARY,
+                        words.fixItMyself, true, "$key:OPEN_TASK_SESSION", onClick = it)
                 }
             }
             youDoors.forEach { (action, pressed) ->
-                val verb = ExceptionCards.verb(row, action)
+                val verb = words.verb(row, action)
                 val tag = "$key:${verb?.name ?: action}"
-                Door(tag, ExceptionCards.actionConsequence(row, action)) {
-                    Weighted(ExceptionCards.PressTier.SECONDARY, ExceptionCards.actionLabel(row, action) ?: action, if (verb == null) true else enabled, tag,
+                Door(tag, words.actionConsequence(row, action)) {
+                    Weighted(ExceptionCards.PressTier.SECONDARY, words.actionLabel(row, action) ?: action, if (verb == null) true else enabled, tag,
                         danger = action == "ABANDON", onClick = pressed)
                 }
             }
@@ -562,9 +573,9 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
     Column(Modifier.fillMaxWidth().background(tone.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
         .border(1.dp, tone.copy(alpha = 0.22f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 9.dp)
         .testTag("$key:who"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(ExceptionCards.whoFixesIt.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = tone)
+        Text(words.whoFixesIt.uppercase(), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = tone)
         // D4 = A: a hand-over leads with the owner's own row.
-        val rows = listOfNotNull(coordinatorRow, youRow).let { if (ExceptionCards.youLead(reading)) it.reversed() else it }
+        val rows = listOfNotNull(coordinatorRow, youRow).let { if (words.youLead(reading)) it.reversed() else it }
         rows.forEachIndexed { index, drawRow ->
             if (index > 0) HorizontalDivider(color = tone.copy(alpha = 0.22f))
             drawRow()
@@ -574,32 +585,32 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
                 color = if (result.uncertain) MaterialTheme.colorScheme.error else secondary)
         }
         result.response?.takeIf { it.text("code") in setOf("TASK_ALREADY_RUNNING", "TASK_RUN_PIN_CONFLICT", "TASK_RUN_PROVIDER_SWITCH_CONFIRMATION_REQUIRED") }
-            ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton("Open the run", "orbit-session:$it", open) }
+            ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton(words.openTheRun, "orbit-session:$it", open) }
         if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 
     if (ExceptionCards.closesByItself(row)) {
         val green = LocalOrbitColors.current.success
-        Text("✓ ${ExceptionCards.closesByItself}", Modifier.fillMaxWidth().background(green.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+        Text("✓ ${words.closesByItself}", Modifier.fillMaxWidth().background(green.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
             .border(1.dp, green.copy(alpha = 0.25f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp).testTag("$key:closes"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
     }
 
-    ExceptionCards.handlingLine(row, main = main)?.let { line ->
+    words.handlingLine(row, main = main)?.let { line ->
         Column(Modifier.testTag("$key:handling"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FactRowView(key, ExceptionCards.FactRow(ExceptionCards.handlingLabel, line))
-            ExceptionCards.handlingReason(row)?.let { FactRowView(key, ExceptionCards.FactRow(ExceptionCards.reasonLabel, it)) }
+            FactRowView(key, ExceptionCards.FactRow(words.handlingLabel, line))
+            words.handlingReason(row)?.let { FactRowView(key, ExceptionCards.FactRow(words.reasonLabel, it)) }
         }
     }
 
     // Details, folded (board ② 4): the facts, how long the coordinator had it, and the landing.
     var unfolded by rememberSaveable(key) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("${if (unfolded) "⌄" else "›"} ${if (unfolded) ExceptionCards.detailsLabel else ExceptionCards.detailsSummary(row)}",
+        Text("${if (unfolded) "⌄" else "›"} ${if (unfolded) words.detailsLabel else words.detailsSummary(row)}",
             Modifier.clickable(role = Role.Button) { unfolded = !unfolded }.padding(vertical = 6.dp).testTag("$key:details"),
             style = MaterialTheme.typography.bodySmall, color = secondary)
         if (unfolded) Column(Modifier.testTag("$key:details-body"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ExceptionCards.detailRows(row, projectName).forEach { fact ->
+            words.detailRows(row, projectName).forEach { fact ->
                 FactRowView(key, fact, labelWidth = 76.dp)
                 fact.logTail?.let { LogTail(key, it) }
             }
@@ -612,12 +623,12 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
     if (handClosable || cancellable) {
         HorizontalDivider(color = tone.copy(alpha = 0.22f))
         Column(Modifier.testTag("$key:settled"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(ExceptionCards.alreadySettled, style = MaterialTheme.typography.labelMedium, color = secondary)
-            if (handClosable) Door("$key:MARK_HANDLED", ExceptionCards.markHandledSettledConsequence) {
-                LinkPress(ExceptionCards.markHandled, enabled, "$key:MARK_HANDLED", onClick = markHandled)
+            Text(words.alreadySettled, style = MaterialTheme.typography.labelMedium, color = secondary)
+            if (handClosable) Door("$key:MARK_HANDLED", words.markHandledSettledConsequence) {
+                LinkPress(words.markHandled, enabled, "$key:MARK_HANDLED", onClick = markHandled)
             }
-            if (cancellable) Door("$key:CANCEL_TASK", ExceptionCards.cancelTaskSettledConsequence) {
-                LinkPress(CardVerb.CANCEL_TASK.label, enabled, "$key:CANCEL_TASK", danger = true, onClick = cancel)
+            if (cancellable) Door("$key:CANCEL_TASK", words.cancelTaskSettledConsequence) {
+                LinkPress(words.cancelTask, enabled, "$key:CANCEL_TASK", danger = true, onClick = cancel)
             }
         }
     }
@@ -627,15 +638,16 @@ private fun WhoFixesBody(card: InteractionCard, enabled: Boolean, fresh: Boolean
     }
     changeTo?.let { to ->
         val outgoing = CoordinatorChange.outgoing(statusRead)
-        AlertDialog(onDismissRequest = { changeTo = null }, title = { Text(CoordinatorChange.title(projectName ?: "this project", to.name)) },
+        AlertDialog(onDismissRequest = { changeTo = null },
+            title = { Text(CoordinatorChange.title(projectName ?: words.l10n.t(Projects.projectNativeThisProject), to.name, words.l10n)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CoordinatorChange.paragraphs(to.name, statusRead?.obj("coordination")?.text("workspaceName"), outgoing).forEach { Text(it) }
+                CoordinatorChange.paragraphs(to.name, statusRead?.obj("coordination")?.text("workspaceName"), outgoing, words.l10n).forEach { Text(it) }
             } },
             confirmButton = { TextButton(onClick = { changeTo = null; replace(to.workspaceId) }, enabled = fresh && !repairing,
                 modifier = Modifier.testTag("$key:who:change-confirm")) {
-                Text(CoordinatorChange.action(to.name, outgoing),
+                Text(CoordinatorChange.action(to.name, outgoing, words.l10n),
                     color = if (outgoing == CoordinatorChange.Outgoing.OPEN) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } },
-            dismissButton = { TextButton(onClick = { changeTo = null }) { Text(CoordinatorChange.cancel) } })
+            dismissButton = { TextButton(onClick = { changeTo = null }) { Text(words.l10n.t(Common.cancel)) } })
     }
 }
 

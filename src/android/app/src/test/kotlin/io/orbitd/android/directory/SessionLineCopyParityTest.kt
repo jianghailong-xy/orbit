@@ -76,8 +76,10 @@ class SessionLineCopyParityTest {
 
     /** What waits on you, in its owners' words: `SessionHeader.waitingWord`'s every kind, and the words each kind borrows. */
     @Test fun theWaitingWordsAreTheirOwnersSwiftWords() {
-        mapOf("ownerConfirmation" to "OwnerConfirmations.waitingForConfirmation", "ownerItem" to "NeedsYouLogic.oldestItemWord(s.ownerItems, l10n: l10n) ?? unnamedWord",
-            "startRequest" to "StartProject.readyToStart", "doneRequest" to "ProjectDone.readyToClose", "recordAsDone" to "ProjectDone.recordAsDoneRow",
+        mapOf("ownerConfirmation" to "OwnerConfirmations.Words(l10n).waitingForConfirmation",
+            "ownerItem" to "NeedsYouLogic.oldestItemWord(s.ownerItems, l10n: l10n) ?? unnamedWord",
+            "startRequest" to "StartProject.Words(l10n).readyToStart", "doneRequest" to "ProjectDone.Words(l10n).readyToClose",
+            "recordAsDone" to "ProjectDone.Words(l10n).recordAsDoneRow",
         ).forEach { (kind, word) -> assertTrue("SessionHeader.waitingWord no longer says $word for .$kind", Regex("case \\.$kind:\\s+return ${Regex.escape(word)}\n").containsMatchIn(header)) }
         assertDeclares(swift("OwnerConfirmation.swift"), "OwnerConfirmation.swift", "waitingForConfirmation", "confirmTaskWaiting", OwnerConfirmationCopy.waitingForConfirmation)
         assertDeclares(swift("StartProject.swift"), "StartProject.swift", "readyToStart", "startReadyToStart", StartProjectCopy.readyToStart)

@@ -455,7 +455,7 @@ class CardsDeviceTest {
 
     /** A08-5: a run that never started says why, and "Start it again" is a new run of the task the server records. */
     @Test fun aRunThatNeverStartedOffersANewRun() = journey("run-start") {
-        login("run-start", ready = SessionRunStart.title)
+        login("run-start", ready = SessionRunStart.title())
         val task = http("/__corpus").text("taskId")!!
         val refused = http("/__a08c").obj("refused")!!
         await(SessionRunStart.refusalProse("FIX_REF").first); await(refused.text("sourceRefusalCode")!!)
@@ -465,7 +465,7 @@ class CardsDeviceTest {
         val row = http("/__stats").objects("journal").single { it.text("path") == "/api/tasks/$task/execute" }
         assertEquals("POST", row.text("method")); assertEquals(200, row.number("status"))
         assertFalse(row.obj("body")!!.text("triggerId").isNullOrBlank())
-        await(SessionRunStart.startingAgain); capture("run-start-again")
+        await(io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN).t(SessionRunStart.startingAgain)); capture("run-start-again")
     }
 
     /** A08-6: what this conversation created is one Tasks card above the composer; opened, a row per task. */

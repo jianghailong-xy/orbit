@@ -87,6 +87,11 @@ class LandingSessionCopyParityTest {
     /** The web draws [webKey] from one catalog key (`WEB_KEY: t('ns.key'),`), the Swift draws the same key, and this end's [kotlinValue]
      * is that key's English. A name two of the web's copy objects both use (`POLICY_PLACEHOLDER`) passes on the one that says it. */
     private fun assertThreeClientParity(web: String, swift: String, webKey: String, kotlinValue: String) {
+        // A name that is not copy (the tool's own name, `landing_submit_candidate`) is still one literal on every client.
+        if (web.contains("$webKey: '$kotlinValue',")) {
+            assertTrue("Swift LandingPolicyCopy.swift drifted on $webKey: expected \"$kotlinValue\"", swift.contains("\"$kotlinValue\""))
+            return
+        }
         val keys = Regex("""\b$webKey: t\('([a-z]+)\.([A-Za-z0-9]+)'\),""").findAll(web).map { it.destructured }.toList()
         assertTrue("Web landingPolicy.ts drifted on $webKey: it no longer draws a catalog key", keys.isNotEmpty())
         val said = keys.filter { (namespace, name) -> en.t("$namespace.$name") == kotlinValue }

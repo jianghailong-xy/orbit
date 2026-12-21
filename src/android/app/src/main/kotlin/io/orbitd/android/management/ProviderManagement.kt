@@ -34,9 +34,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.composer.ProviderEngines
+import io.orbitd.android.composer.ComposerWords
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
@@ -109,8 +112,8 @@ internal object KeyEngines {
     }
 
     /** A key's page footer: where it changes, and that turning it off there stops it on every engine it runs on. */
-    fun footer(engines: List<String>) = if (engines.isEmpty()) DeepSeekBalance.EDIT_ON_WEB
-        else "${DeepSeekBalance.EDIT_ON_WEB} Turning it off there stops it on ${andList(engines)}."
+    fun footer(engines: List<String>, l10n: OrbitL10n = en) = if (engines.isEmpty()) DeepSeekBalance.editOnWeb(l10n)
+        else l10n.t(Sessions.pickerCursorKeyPage, mapOf("cli" to andList(engines)))
 
     /** A key's page footer where the page edits the key: turning it off stops it on every engine it runs on. */
     fun turnOffNote(engines: List<String>, l10n: io.orbitd.android.core.i18n.OrbitL10n = en) =
@@ -234,6 +237,7 @@ private suspend fun pauseMember(api: ManagementApi, poolId: String, memberId: St
 @Composable
 private fun AccountPoolPage(api: ManagementApi, pool: Pool, now: Long, pause: suspend (PoolMember, Int?) -> String?) {
     val l10n = LocalOrbitL10n.current
+    val words = ComposerWords(l10n)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.padding(vertical = 8.dp)) {
             Text(pool.label, style = MaterialTheme.typography.titleLarge)
@@ -256,14 +260,14 @@ private fun AccountPoolPage(api: ManagementApi, pool: Pool, now: Long, pause: su
                         }
                         quota?.let { row ->
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(row.reading, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                                Text(words.reading(row), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                                 Gauge(row.percent / 100f, if (row.percent >= 90) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(96.dp))
-                                Text(row.label, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+                                Text(words.window(row.label), style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                             }
                         }
                     }
                     AccountHealthProviderLine(api, member.id)
-                    AccountPauseControls(member.label, member.pausedUntil, "Pool account · This pool") { minutes -> pause(member, minutes) }
+                    AccountPauseControls(member.label, member.pausedUntil, l10n.t(Projects.runnerPoolPauseScope)) { minutes -> pause(member, minutes) }
                 }
             }
         }
@@ -343,13 +347,13 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                     CodexAccountRow(member, login, CodexLogins.showsNext(member, pool), page.tagged, canSignInAgain, signedOutNote, canSignOut, contributor, now,
                         signInAgain = { sheet = PoolSheet.SignIn(login) }, signOut = { signingOut = login })
                     AccountHealthLoginLine(api, pool.id, member.id)
-                    AccountPauseControls(member.label, member.pausedUntil, if (page.people) "Pool account · Paused for everyone in this pool" else "Pool account · This pool",
+                    AccountPauseControls(member.label, member.pausedUntil, l10n.t(if (page.people) Projects.runnerPoolPauseScopeShared else Projects.runnerPoolPauseScope),
                         canManage = canSignOut) { minutes -> pause(member, minutes) }
                 } else if (key != null && access != null) {
                     PoolKeyRow(key, access, member.next, page.tagged, replace = { sheet = PoolSheet.Replace(key) }, remove = { removingKey = key },
                         switch = { press(null) { api.patch("$accessPath/keys/${key.text("id")}", buildJsonObject { put("enabled", key.bool("enabled") != true) }) } })
                     AccountHealthProviderLine(api, member.id)
-                    AccountPauseControls(member.label, member.pausedUntil, if (page.people) "Pool account · Paused for everyone in this pool" else "Pool account · This pool",
+                    AccountPauseControls(member.label, member.pausedUntil, l10n.t(if (page.people) Projects.runnerPoolPauseScopeShared else Projects.runnerPoolPauseScope),
                         canManage = PoolPage.canRemove(key, access)) { minutes -> pause(member, minutes) }
                 }
             }

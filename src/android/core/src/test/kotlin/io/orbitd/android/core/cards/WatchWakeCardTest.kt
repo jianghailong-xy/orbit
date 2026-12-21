@@ -89,10 +89,15 @@ class WatchWakeCardTest {
         assertEquals("Details", WatchWakeCard.details)
         assertEquals("Watch triggered", WatchWakeCard.title("MATCHED"))
         assertEquals("监控已触发", WatchWakeCard.title("MATCHED", io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)))
-        // OrbitKit's queued foot still holds its English (`WatchWakeQueue`); this end's keys draw the same words.
+        // The queued foot's words (`WatchWakeQueue`) are the same keys at both ends too.
         val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
-        listOf(WatchWakeQueue.status, WatchWakeQueue.withdraw, WatchWakeQueue.consequence, WatchWakeQueue.confirmTitle, WatchWakeQueue.keep)
-            .map { en.t(it) }.forEach { assertTrue("WatchWake.swift no longer says \"$it\"", swift.contains("\"$it\"")) }
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        val queue = swift.substringAfter("public enum WatchWakeQueue {", "").substringBefore("}")
+        mapOf("status" to WatchWakeQueue.status, "withdraw" to WatchWakeQueue.withdraw, "consequence" to WatchWakeQueue.consequence,
+            "confirmTitle" to WatchWakeQueue.confirmTitle, "keep" to WatchWakeQueue.keep).forEach { (field, key) ->
+            assertTrue("WatchWake.swift no longer draws $field from ${swiftKey(key)}", queue.contains("public static let $field = ${swiftKey(key)}\n"))
+            assertNotEquals("$key reads the same in Simplified Chinese", en.t(key), zh.t(key))
+        }
         assertTrue(swift.contains("public static let shownChanges = ${WatchWakeCard.shownChanges}"))
         assertTrue(swift.contains("l10n.say(OrbitL10n.Projects.watchReasonPart,"))
         assertTrue(swift.contains("\"met\": l10n.t(OrbitL10n.Projects.watchLeafTaskFailedMet)"))

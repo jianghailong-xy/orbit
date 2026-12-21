@@ -195,11 +195,12 @@ private fun CapacityHeldPopBody(pop: QueuedCapacity.Pop, waited: String?) {
 
 /**
  * A session Keep Free holds ([QueuedDiskLow]), as web draws it under a transcript (`.chat-disk-low`, iOS `DiskLowCardView`): a warning
- * row — the icon, the reason left-aligned, and [QueuedDiskLow.START_ANYWAY] at its end, which starts the session below the floor
+ * row — the icon, the reason left-aligned, and [QueuedDiskLow.startAnyway] at its end, which starts the session below the floor
  * regardless.
  */
 @Composable
 internal fun DiskLowCard(pending: Boolean, press: () -> Unit, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val warning = LocalOrbitColors.current.needsYou
     val shape = RoundedCornerShape(12.dp)
     Row(modifier.fillMaxWidth().background(warning.copy(alpha = 0.1f), shape).border(1.dp, warning.copy(alpha = 0.4f), shape)
@@ -207,24 +208,25 @@ internal fun DiskLowCard(pending: Boolean, press: () -> Unit, modifier: Modifier
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_badge_exclamation), null, Modifier.size(18.dp), tint = warning)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(QueuedDiskLow.TITLE, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(QueuedDiskLow.WAIT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(QueuedDiskLow.title(l10n), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(QueuedDiskLow.wait(l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedButton(press, Modifier.testTag("start-anyway"), enabled = !pending,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
             if (pending) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(14.dp), strokeWidth = 2.dp)
-            Text(QueuedDiskLow.START_ANYWAY)
+            Text(QueuedDiskLow.startAnyway(l10n))
         }
     }
 }
 
 /**
  * A session its paused account holds ([QueuedAccountPaused]), as web draws it above the composer (`AccountPausedCard`, Apple
- * `AccountPausedCardView`): the Keep Free card's warning row, saying the account was paused, with [QueuedAccountPaused.SETTINGS] at its
+ * `AccountPausedCardView`): the Keep Free card's warning row, saying the account was paused, with [QueuedAccountPaused.settings] at its
  * end, which opens the runner's accounts where it can be resumed. Null [openSettings] (no runner known yet) draws no press.
  */
 @Composable
 internal fun AccountPausedCard(openSettings: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val warning = LocalOrbitColors.current.needsYou
     val shape = RoundedCornerShape(12.dp)
     Row(modifier.fillMaxWidth().background(warning.copy(alpha = 0.1f), shape).border(1.dp, warning.copy(alpha = 0.4f), shape)
@@ -232,12 +234,12 @@ internal fun AccountPausedCard(openSettings: (() -> Unit)?, modifier: Modifier =
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_badge_exclamation), null, Modifier.size(18.dp), tint = warning)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(QueuedAccountPaused.TITLE, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(QueuedAccountPaused.text(null), style = MaterialTheme.typography.bodySmall,
+            Text(QueuedAccountPaused.title(l10n), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(QueuedAccountPaused.text(null, l10n), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (openSettings != null) OutlinedButton(openSettings, Modifier.testTag("account-paused-settings"),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text(QueuedAccountPaused.SETTINGS) }
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text(QueuedAccountPaused.settings(l10n)) }
     }
 }
 
@@ -308,11 +310,12 @@ internal fun RunningOverLimitFoot(overflow: RunningOverLimit, modifier: Modifier
  */
 @Composable
 internal fun CloneWaitNotice(clone: QueuedClone.Wait?, failed: Boolean, machine: String?, compact: Boolean, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val title = when {
-        clone != null -> QueuedClone.waitTitle(clone.state, clone.repository)
-        failed -> QueuedClone.FAILED_TITLE
-        else -> QueuedClone.TITLE
+        clone != null -> QueuedClone.waitTitle(clone.state, clone.repository, l10n)
+        failed -> QueuedClone.failedTitle(l10n)
+        else -> QueuedClone.title(l10n)
     }
     // Both cards are centred, as web and iOS draw them.
     val align = Alignment.CenterHorizontally
@@ -323,9 +326,9 @@ internal fun CloneWaitNotice(clone: QueuedClone.Wait?, failed: Boolean, machine:
         val where = machine?.takeIf { clone != null }
         Text(
             when {
-                clone == null && failed -> QueuedClone.FAILED_WAIT
-                where != null -> "On $where. ${QueuedClone.STARTS}"
-                else -> QueuedClone.STARTS
+                clone == null && failed -> QueuedClone.failedWait(l10n)
+                where != null -> QueuedClone.startsOn(where, l10n)
+                else -> QueuedClone.starts(l10n)
             },
             Modifier.testTag("clone-wait:description"), style = MaterialTheme.typography.bodyMedium, color = secondary,
             textAlign = TextAlign.Center)
@@ -333,7 +336,7 @@ internal fun CloneWaitNotice(clone: QueuedClone.Wait?, failed: Boolean, machine:
             Column(Modifier.padding(top = 4.dp).widthIn(max = 280.dp).fillMaxWidth().testTag("clone-wait:meter"),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(QueuedClone.stage(clone.state, clone.progress), Modifier.testTag("clone-wait:stage"),
+                    Text(QueuedClone.stage(clone.state, clone.progress, l10n), Modifier.testTag("clone-wait:stage"),
                         style = MaterialTheme.typography.bodySmall, color = secondary)
                     clone.progress?.let {
                         Text("$it%", Modifier.testTag("clone-wait:percent"), style = MaterialTheme.typography.bodySmall, color = secondary)

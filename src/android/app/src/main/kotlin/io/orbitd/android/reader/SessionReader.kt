@@ -371,7 +371,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         updateNowScope.launch {
             try { api.mutate(listOf("sessions", route.id!!, "start-anyway")) }
             catch (cancel: CancellationException) { throw cancel }
-            catch (e: Exception) { OrbitToasts.show(QueuedDiskLow.START_ANYWAY_FAILED, detail = personalFailure(e), tone = ToastTone.ERROR) }
+            catch (e: Exception) { OrbitToasts.show(QueuedDiskLow.startAnywayFailed(l10n), detail = personalFailure(e), tone = ToastTone.ERROR) }
             app.realtime.refreshDirectory(); app.realtime.refreshSession()
             startAnywayPending = false
         }
@@ -1633,13 +1633,15 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         held = runnerUpdatingGate?.let { gate -> { RunnerUpdatingFoot(gate, runnerUpdatingMachine, later = runnerUpdatingLater, runNow = runNow) } })
                 }
                 val waitingSnap = state.session?.snapshot
+                val l10n = LocalOrbitL10n.current
                 val waitingMode = remember(waitingSnap?.detail, waitingSnap?.standing) {
                     CoordinatorWaitingLogic.mode(waitingSnap?.detail, waitingSnap?.standing?.get("project") as? JsonObject)
                 }
-                val waitingEntries = remember(waitingMode, waitingSnap?.standing) {
+                val waitingEntries = remember(waitingMode, waitingSnap?.standing, l10n) {
                     if (waitingMode == null) emptyList() else CoordinatorWaitingLogic.entries(
                         waitingSnap?.standing?.get("openItems") as? JsonObject,
                         waitingSnap?.standing?.get("evidenceDecisions") as? JsonObject,
+                        l10n = l10n,
                     )
                 }
                 var startingCoordinator by remember(route.id) { mutableStateOf(false) }

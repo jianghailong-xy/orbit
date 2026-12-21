@@ -43,15 +43,18 @@ class QueuedDiskLowTest {
         val en = OrbitL10n(UiLanguage.EN)
         val zh = OrbitL10n(UiLanguage.ZH_HANS)
         for ((name, key, value) in listOf(
-            Triple("DISK_LOW_TITLE", Projects.runnerDiskLow, QueuedDiskLow.TITLE),
-            Triple("DISK_LOW_WAIT", Projects.runnerDiskLowWait, QueuedDiskLow.WAIT),
-            Triple("DISK_LOW_START_ANYWAY", Projects.runnerStartAnyway, QueuedDiskLow.START_ANYWAY),
-            Triple("DISK_LOW_START_ANYWAY_FAILED", Projects.runnerStartAnywayFailed, QueuedDiskLow.START_ANYWAY_FAILED),
+            Triple("DISK_LOW_TITLE", Projects.runnerDiskLow, QueuedDiskLow.title(en)),
+            Triple("DISK_LOW_WAIT", Projects.runnerDiskLowWait, QueuedDiskLow.wait(en)),
+            Triple("DISK_LOW_START_ANYWAY", Projects.runnerStartAnyway, QueuedDiskLow.startAnyway(en)),
+            Triple("DISK_LOW_START_ANYWAY_FAILED", Projects.runnerStartAnywayFailed, QueuedDiskLow.startAnywayFailed(en)),
         )) {
             assertTrue("runnerSlots.ts lost $name", copy.contains("export const $name = englishT('$key');"))
             assertEquals(value, en.t(key))
             assertNotEquals("$key has no Chinese of its own", value, zh.t(key))
         }
-        assertEquals("磁盘空间不足", zh.t(Projects.runnerDiskLow))
+        assertEquals(zh.t(Projects.runnerDiskLow), QueuedDiskLow.title(zh))
+        assertEquals(zh.t(Projects.runnerDiskLow), SessionLine.make(row("disk_below_floor"), live = true, l10n = zh).text)
+        assertEquals(zh.t(Projects.runnerDiskLow), SessionHeader.statusWord(row("disk_below_floor"), l10n = zh))
+        assertEquals(zh.t(Projects.runnerStartAnyway), QueuedDiskLow.startAnyway(zh))
     }
 }

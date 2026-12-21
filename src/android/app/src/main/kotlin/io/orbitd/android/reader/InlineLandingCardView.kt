@@ -38,6 +38,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.OwnerReview
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.i18n.generated.Common
@@ -73,6 +74,7 @@ internal fun rememberLandingCandidateHost(
     snapshotReads: Long = 0L,
     fallbackProjectId: String? = null,
 ): LandingCandidateHost {
+    val l10n = LocalOrbitL10n.current
     val signature = remember(events) { InlineLandingCalls.signature(events) }
     var candidates by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
     var lineageByAncestor by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
@@ -167,7 +169,7 @@ internal fun rememberLandingCandidateHost(
     return remember(effectiveCandidates, lineageByAncestor, effectiveActive, declinedReceipt, projectId, projectApi, hasCoordinator, project, reviewItems, openItems) {
         LandingCandidateHost(
             hasCoordinator = hasCoordinator,
-            review = landingReviewContext(projectApi, projectId, project, reviewItems ?: openItems) {
+            review = landingReviewContext(projectApi, projectId, project, reviewItems ?: openItems, l10n) {
                 reviewItems = projectApi.openItems(projectId ?: return@landingReviewContext)
             },
             loadEvidence = projectApi::evidencePicture,
@@ -194,7 +196,7 @@ internal fun rememberLandingCandidateHost(
                         }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 }
             },
             onClearInjection = projectId?.let { pid ->
@@ -207,7 +209,7 @@ internal fun rememberLandingCandidateHost(
                         }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 }
             },
             onDecline = projectId?.let { pid ->
@@ -221,7 +223,7 @@ internal fun rememberLandingCandidateHost(
                         }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 }
             },
             onCancel = projectId?.let { pid ->
@@ -234,7 +236,7 @@ internal fun rememberLandingCandidateHost(
                         }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 }
             },
         )
@@ -246,6 +248,7 @@ internal fun landingReviewContext(
     projectId: String?,
     project: JsonObject?,
     openItems: JsonObject?,
+    l10n: OrbitL10n,
     refreshItems: suspend () -> Unit,
 ): LandingReviewContext = LandingReviewContext(
     project = project,
@@ -256,7 +259,7 @@ internal fun landingReviewContext(
                 api.answerOpenItem(id, itemId, option)
                 null
             } catch (cancel: CancellationException) { throw cancel }
-            catch (err: Exception) { failureReason(err) }
+            catch (err: Exception) { failureReason(err, l10n) }
             if (error == null) {
                 try { refreshItems() }
                 catch (cancel: CancellationException) { throw cancel }

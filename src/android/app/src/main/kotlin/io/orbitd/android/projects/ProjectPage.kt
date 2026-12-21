@@ -888,7 +888,7 @@ object ProjectPage {
         val kind = blocker.text("kind").orEmpty()
         // A refused source says why in the words the run's own card uses (A08-5; iOS 698b707ea).
         if (kind == SessionRunStart.unresolvedBlockerKind) return BlockerHeadline(tag, tone,
-            SessionRunStart.refusalProse(blocker.obj("detail")?.text("fixAction")).first)
+            SessionRunStart.refusalProse(blocker.obj("detail")?.text("fixAction"), l10n).first)
         blockerKindTitle[kind]?.let { return BlockerHeadline(tag, tone, l10n.t(it)) }
         val words = kind.lowercase().split("_").filter { it.isNotEmpty() }.joinToString(" ")
         return BlockerHeadline(tag, tone, if (words.isEmpty()) kind else words.replaceFirstChar { it.uppercase() })
@@ -1568,44 +1568,57 @@ object RunSettings {
     }
 }
 
-/** Copy as Markdown for a project (`ShareMarkdown.project`). */
+/** Copy as Markdown for a project (`ShareMarkdown.project`), in the reader's language (`l10n`). */
 object ProjectMarkdown {
-    val landingWords = mapOf("LANDED" to "on main", "ON_INTEGRATION_LINE" to "on the project branch · not on main yet", "UNKNOWN" to "no merge receipt either way")
-    /** The same, said of the project's main branch by name — [landingWords] for a project on main. */
-    fun landingWords(main: String) = landingWords + mapOf("LANDED" to "on $main", "ON_INTEGRATION_LINE" to "on the project branch · not on $main yet")
-    fun statusWord(status: String) = when (status) { "OPEN" -> "Open"; "DONE" -> "Completed"; "CANCELLED" -> "Cancelled"; else -> status }
-    fun taskStatusLabel(status: String, running: Boolean) = if (running) "Running" else when (status) {
-        "DONE" -> "Done"; "IN_PROGRESS" -> "In progress"; "OPEN" -> "Open"; "FAILED" -> "Failed"; "CANCELLED" -> "Cancelled"; else -> status
+    val landingWords get() = landingWords(RunSettings.defaultMainBranch)
+    /** Where met work landed, said of the project's main branch by name. */
+    fun landingWords(main: String, l10n: OrbitL10n = en) = landingKeys.mapValues { l10n.t(it.value, mapOf("main" to main)) }
+    /** Where a criterion's met work is, as catalog keys (`ShareMarkdown.landingKeys`). */
+    val landingKeys = mapOf("LANDED" to Projects.projectCopyOnMain, "ON_INTEGRATION_LINE" to Projects.projectCopyOnBranch,
+        "UNKNOWN" to Projects.projectCopyNoReceipt)
+    fun statusWord(status: String, l10n: OrbitL10n = en) = when (status) {
+        "OPEN" -> l10n.t(Common.statusOpen); "DONE" -> l10n.t(Common.statusCompleted); "CANCELLED" -> l10n.t(Common.statusCancelled); else -> status
     }
-    fun project(doc: JsonObject, link: String, buckets: JsonObject?, tasks: List<JsonObject>?): String {
-        val count = ProjectDoc.taskCount(doc)
-        val status = mutableListOf(statusWord(ProjectDoc.status(doc)), "$count task${if (count == 1) "" else "s"}")
+    fun taskStatusLabel(status: String, running: Boolean, l10n: OrbitL10n = en) = if (running) l10n.t(Common.running) else when (status) {
+        "DONE" -> l10n.t(Common.statusDone); "IN_PROGRESS" -> l10n.t(Common.statusInProgress); "OPEN" -> l10n.t(Common.statusOpen)
+        "FAILED" -> l10n.t(Common.statusFailed); "CANCELLED" -> l10n.t(Common.statusCancelled); else -> status
+    }
+    private val lanes = listOf("done" to Projects.projectCopyDone, "running" to Projects.projectCopyRunning, "ready" to Projects.projectCopyReady,
+        "blocked" to Projects.projectCopyWaiting, "awaitingVerification" to Projects.projectCopyAwaitingVerification,
+        "failed" to Projects.projectCopyFailed, "cancelled" to Projects.projectCopyCancelled)
+    fun project(doc: JsonObject, link: String, buckets: JsonObject?, tasks: List<JsonObject>?, l10n: OrbitL10n = en): String {
+        val status = mutableListOf(statusWord(ProjectDoc.status(doc), l10n), l10n.t(Projects.projectTaskCount, mapOf("count" to ProjectDoc.taskCount(doc))))
         buckets?.let { b ->
-            val lanes = listOf("done" to "done", "running" to "running", "ready" to "ready", "blocked" to "waiting",
-                "awaitingVerification" to "awaiting verification", "failed" to "failed", "cancelled" to "cancelled")
-            val progress = lanes.mapNotNull { (key, word) -> (b.number(key) ?: 0).takeIf { it > 0 }?.let { "$it $word" } }.joinToString(", ")
+            val progress = lanes.mapNotNull { (key, word) -> (b.number(key) ?: 0).takeIf { it > 0 }?.let { l10n.t(word, mapOf("count" to it.toString())) } }
+                .joinToString(l10n.t(Projects.projectListSeparator))
             if (progress.isNotEmpty()) status += progress
         }
-        val out = mutableListOf("# ${doc.text("title").orEmpty()}", "", "**Status:** ${status.joinToString(" · ")}", "**Link:** $link")
+        val out = mutableListOf("# ${doc.text("title").orEmpty()}", "", l10n.t(Projects.projectCopyStatus, mapOf("status" to status.joinToString(" · "))),
+            l10n.t(Projects.projectCopyLink, mapOf("link" to link)))
         val goal = doc.text("goal")?.trim().orEmpty()
-        out += listOf("", "## Goal", "", goal.ifEmpty { "No goal set" })
-        out += listOf("", "## Acceptance criteria", "")
+        out += listOf("", "## ${l10n.t(Projects.projectGoal)}", "", goal.ifEmpty { l10n.t(Projects.projectNoGoal) })
+        out += listOf("", "## ${l10n.t(Projects.projectAcceptanceCriteria)}", "")
         val criteria = doc.objects("acceptanceCriteriaItems")
-        if (criteria.isEmpty()) out += ProjectPage.noCriteria
-        val words = landingWords(RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef")))
+        if (criteria.isEmpty()) out += l10n.t(Projects.projectCopyNoCriteria)
+        val words = landingWords(RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef")), l10n)
         criteria.forEach { criterion ->
             var answer = ""
             when (ProjectDoc.satisfied(criterion)) {
-                true -> { answer = " — Met by its work"; criterion.text("landing")?.takeIf { it.isNotEmpty() }?.let { answer += " · ${words[it] ?: it}" } }
-                false -> answer = " — Not met by its work"
+                true -> {
+                    answer = " — ${l10n.t(Projects.projectCopyMet)}"
+                    criterion.text("landing")?.takeIf { it.isNotEmpty() }?.let { answer += " · ${words[it] ?: it}" }
+                }
+                false -> answer = " — ${l10n.t(Projects.projectCopyNotMet)}"
                 null -> {}
             }
             out += "${criterion.number("ordinal") ?: 0}. ${criterion.text("text")?.trim().orEmpty()}$answer"
         }
         tasks?.let {
-            out += listOf("", "## Tasks", "")
-            if (it.isEmpty()) out += "No top-level tasks yet"
-            it.forEach { task -> out += "- ${task.text("title").orEmpty()} — ${taskStatusLabel(task.text("status").orEmpty(), task.text("workState") == "RUNNING")}" }
+            out += listOf("", "## ${l10n.t(Projects.projectTasks)}", "")
+            if (it.isEmpty()) out += l10n.t(Projects.projectNoTopLevelTasks)
+            it.forEach { task ->
+                out += "- ${task.text("title").orEmpty()} — ${taskStatusLabel(task.text("status").orEmpty(), task.text("workState") == "RUNNING", l10n)}"
+            }
         }
         return out.joinToString("\n") + "\n"
     }

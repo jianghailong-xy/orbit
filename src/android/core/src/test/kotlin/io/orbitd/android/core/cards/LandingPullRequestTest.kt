@@ -78,17 +78,18 @@ class LandingPullRequestTest {
     }
 
     @Test fun wordsMatchTheWeb() {
-        fun literals(path: String, block: String): Map<String, String> {
-            val text = File(root, path).readText()
-            val body = text.substringAfter("export const $block = {").substringBefore("} as const;")
-            return Regex("""(\w+):\s*(?:\n\s*)?(["'])(.*?)\2,""", RegexOption.DOT_MATCHES_ALL).findAll(body)
-                .associate { it.groupValues[1] to it.groupValues[3].replace("\\'", "'") }
-        }
-        val setting = literals("src/web/src/components/settings/WorkspaceLandingSetting.tsx", "LANDING_WORDS")
-        assertEquals(WorkspaceLandingWords.REVIEW, setting["REVIEW"])
-        // The card's links and tip are catalog keys, the web's and this file's alike.
+        // The setting's words, the card's links and its tip are catalog keys, the web's and this file's alike.
+        val webSetting = File(root, "src/web/src/components/settings/WorkspaceLandingSetting.tsx").readText()
         val webCard = File(root, "src/web/src/components/LandingPullRequest.tsx").readText()
         val kotlin = File(root, "src/android/core/src/main/kotlin/io/orbitd/android/core/cards/LandingPullRequest.kt").readText()
+        val setting = Regex("""(?m)^  ([A-Z_]+): t\('projects\.(\w+)'\),""").findAll(webSetting).associate { it.groupValues[1] to it.groupValues[2] }
+        assertEquals("A missing counterpart must fail", listOf("CONNECT", "CONNECT_AGAIN", "DEFAULT", "LEAD", "NOT_CONNECTED", "NOT_GITHUB", "PULL_REQUEST",
+            "PULL_REQUEST_BODY", "PUSH_AS_ME", "PUSH_AS_ME_BODY", "REFUSED", "REVIEW", "SECTION"), setting.keys.sorted())
+        val settingWords = kotlin.substringAfter("class WorkspaceLandingText(", "")
+        setting.forEach { (field, key) ->
+            assertTrue("WorkspaceLandingText does not draw $field from Projects.$key", settingWords.contains("val $field get() = l10n.t(Projects.$key)"))
+        }
+        assertEquals("Review on GitHub ↗", WorkspaceLandingWords.REVIEW)
         val tipBody = webCard.substringAfter("export const pullRequestWords", "").substringBefore("});", "")
         val tip = Regex("""([A-Z_]+): t\('projects\.(\w+)'\)""").findAll(tipBody).associate { it.groupValues[1] to it.groupValues[2] }
         assertEquals("A missing counterpart must fail", listOf("DISMISS", "LOG", "REVIEW", "SETTINGS", "TIP", "TIP_LINK", "VIEW"), tip.keys.sorted())

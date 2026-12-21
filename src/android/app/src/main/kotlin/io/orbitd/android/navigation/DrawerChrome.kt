@@ -397,7 +397,7 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
     // How many run is said whether or not the spinner is drawn: the drawer stays composed while closed.
     Box {
     DrawerRow(selected, onClick, modifier.semantics {
-            listOfNotNull(l10n.t(Common.runningCount, mapOf("count" to running)).takeIf { running > 0 }, QueuedDiskLow.TITLE.takeIf { badged })
+            listOfNotNull(l10n.t(Common.runningCount, mapOf("count" to running)).takeIf { running > 0 }, QueuedDiskLow.title(l10n).takeIf { badged })
                 .takeIf { it.isNotEmpty() }?.let { stateDescription = it.joinToString(", ") }
         },
         icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_folder,

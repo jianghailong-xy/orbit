@@ -227,8 +227,8 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     if (hadWorkDirFocus && !it.isFocused) commitWorkDir()
                     hadWorkDirFocus = it.isFocused
                 },
-                label = { Text("Working directory") },
-                placeholder = { Text("/path/to/project on the runner (optional)") },
+                label = { Text(io.orbitd.android.i18n.LocalOrbitL10n.current.t(io.orbitd.android.core.i18n.generated.Sessions.listFormWorkDir)) },
+                placeholder = { Text(io.orbitd.android.i18n.LocalOrbitL10n.current.t(io.orbitd.android.core.i18n.generated.Sessions.listFormWorkDirExample)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { commitWorkDir(); focusManager.clearFocus() }),
@@ -311,7 +311,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     color = Ink.muted)
             }
         }
-        FormSection(DANGER_ZONE, headerColor = Ink.red) {
+        FormSection(io.orbitd.android.i18n.LocalOrbitL10n.current.t(io.orbitd.android.core.i18n.generated.Settings.dangerZone), headerColor = Ink.red) {
             // The working copy's Enabled, read the other way round as the web's Danger zone switch.
             Row(Modifier.fillMaxWidth().toggleable(!enabled, role = Role.Switch) { disabled ->
                 val nextEnabled = !disabled

@@ -512,7 +512,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
             state.completed = kept.filter { it.effectiveLifecycleState != "OPEN" }
             state.readAt = Instant.now(); state.error = null
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { state.error = CodexSignInText.sentence(failureReason(failure)) }
+        catch (failure: Exception) { state.error = CodexSignInText.sentence(failureReason(failure, l10n)) }
         finally { state.loading = false }
     }
     /** One poll that asks for neither list again unless something moved: the Open members are the app's Open list's, kept current by
@@ -535,7 +535,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
             val next = SessionProjectMembers.members(projectId, currentData.sessions["open"].orEmpty() + completed)
             if (next != state.members) state.members = next
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { state.error = CodexSignInText.sentence(failureReason(failure)) }
+        catch (failure: Exception) { state.error = CodexSignInText.sentence(failureReason(failure, l10n)) }
     }
     suspend fun pollMembers() = memberPolls.withLock { pollMembersLocked() }
     /** The landing line's read; a read that fails keeps the last answer and says it is stale. */
@@ -625,7 +625,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     suspend fun landingDoor(press: suspend () -> Unit): String? =
         try { press(); coroutineScope { launch { loadIntegration() }; launch { merge.load(force = true) } }; null }
         catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { failureReason(failure) }
+        catch (failure: Exception) { failureReason(failure, l10n) }
 
     val members = TrashingSessions.without(state.members, hidden) { it.id }
     val coordinator = members.firstOrNull { it.projectMembership?.isCoordinator == true }
@@ -702,7 +702,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                                 app.realtime.refreshDirectory()
                                 null
                             } catch (cancel: CancellationException) { throw cancel }
-                            catch (failure: Exception) { "${ProjectDoneWords(l10n).notReopened} — ${failureReason(failure)}" }
+                            catch (failure: Exception) { "${ProjectDoneWords(l10n).notReopened} — ${failureReason(failure, l10n)}" }
                         })
                     }
                 } else ProgressCard(project, members, state, openStart = { startSheet = it })
@@ -767,7 +767,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                             loadEvidence = projects::evidencePicture,
                             compact = true,
                             callLabel = false,
-                            review = landingReviewContext(projects, projectId, project, state.openItems) {
+                            review = landingReviewContext(projects, projectId, project, state.openItems, l10n) {
                                 state.openItems = projects.openItems(projectId)
                                 merge.load(force = true)
                             },
@@ -803,7 +803,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
     val startWrite: suspend (JsonObject) -> String? = { body ->
         try { projects.start(projectId, body); app.realtime.refreshDirectory(); null }
         catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { "${StartProjectWords(l10n).notRecorded} — ${failureReason(failure)}." }
+        catch (failure: Exception) { "${StartProjectWords(l10n).notRecorded} — ${failureReason(failure, l10n)}." }
     }
     // "View tasks ›" on the card: the project's page, where its task list is.
     val viewTasks = { startSheet = null; openProject() }
@@ -820,7 +820,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                 while (page.document == null || page.integration == null) {
                     var documentFailed: String? = null
                     coroutineScope {
-                        launch { if (page.document == null) StartSheetLoad.read({ documentFailed = it }, l10n.t(Projects.startNoAnswer)) { projects.document(projectId) }?.let { page.document = it } }
+                        launch { if (page.document == null) StartSheetLoad.read({ documentFailed = it }, l10n.t(Projects.startNoAnswer), l10n) { projects.document(projectId) }?.let { page.document = it } }
                         launch { if (page.graph == null) StartSheetLoad.read { projects.graph(projectId) }?.let { page.graph = it } }
                         launch { if (page.integration == null) StartSheetLoad.read { projects.integration(projectId) }.let { page.integration = it; page.integrationReadFailed = it == null } }
                     }

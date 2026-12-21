@@ -24,9 +24,6 @@ enum class WorkspaceRowItem(val label: String?) {
     }
 }
 
-/** The long press's spoken name on a drawer workspace row. */
-const val WORKSPACE_ROW_ACTIONS = "Workspace actions"
-
 /**
  * A drawer workspace row's menu, top to bottom: Wake machine while its runner is the account's Orbit Cloud runner asleep and the server
  * offers a wake; New session while it has a machine; then, under a rule, Add machine… for a GitHub workspace and Settings, always last.

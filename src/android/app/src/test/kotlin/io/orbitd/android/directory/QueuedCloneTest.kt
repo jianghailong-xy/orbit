@@ -57,8 +57,13 @@ class QueuedCloneTest {
     }
 
     @Test fun theSentenceUnderTheTitle() {
-        assertEquals("This session starts when the clone is done.", QueuedClone.STARTS)
-        assertEquals("On Studio Mac. ${QueuedClone.STARTS}", "On Studio Mac. ${QueuedClone.STARTS}")
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        assertEquals("This session starts when the clone is done.", QueuedClone.starts(en))
+        assertEquals("On Studio Mac. This session starts when the clone is done.", QueuedClone.startsOn("Studio Mac", en))
+        assertEquals(zh.t(Projects.runnerCloneOn, mapOf("machine" to "Studio Mac", "starts" to zh.t(Projects.runnerCloneStarts))),
+            QueuedClone.startsOn("Studio Mac", zh))
+        assertNotEquals(QueuedClone.startsOn("Studio Mac", en), QueuedClone.startsOn("Studio Mac", zh))
     }
 
     @Test fun theRowSaysCloningWithThePercentOnceHeardAndWaitingBefore() {
@@ -72,8 +77,8 @@ class QueuedCloneTest {
     }
 
     @Test fun theFailedSentenceNoLongerPointsAtTheFirstLine() {
-        assertEquals("This session starts once the repository is cloned.", QueuedClone.FAILED_WAIT)
-        assertFalse(QueuedClone.FAILED_WAIT.contains("first line"))
+        assertEquals("This session starts once the repository is cloned.", QueuedClone.failedWait(OrbitL10n(UiLanguage.EN)))
+        assertFalse(QueuedClone.failedWait(OrbitL10n(UiLanguage.EN)).contains("first line"))
     }
 
     /** The words are web `runnerSlots.ts`'s. */
@@ -84,10 +89,10 @@ class QueuedCloneTest {
         val en = OrbitL10n(UiLanguage.EN)
         val zh = OrbitL10n(UiLanguage.ZH_HANS)
         for ((name, key, value) in listOf(
-            Triple("CLONE_WAIT_TITLE", Projects.runnerCloneWaitTitle, QueuedClone.TITLE),
-            Triple("CLONE_FAILED_TITLE", Sessions.pickerMachineCloneFailed, QueuedClone.FAILED_TITLE),
-            Triple("CLONE_FAILED_WAIT", Projects.runnerCloneFailedWait, QueuedClone.FAILED_WAIT),
-            Triple("CLONE_WAIT_STARTS", Projects.runnerCloneStarts, QueuedClone.STARTS),
+            Triple("CLONE_WAIT_TITLE", Projects.runnerCloneWaitTitle, QueuedClone.title(en)),
+            Triple("CLONE_FAILED_TITLE", Sessions.pickerMachineCloneFailed, QueuedClone.failedTitle(en)),
+            Triple("CLONE_FAILED_WAIT", Projects.runnerCloneFailedWait, QueuedClone.failedWait(en)),
+            Triple("CLONE_WAIT_STARTS", Projects.runnerCloneStarts, QueuedClone.starts(en)),
         )) {
             assertTrue("runnerSlots.ts lost $name", copy.contains("export const $name = englishT('$key');"))
             assertEquals(value, en.t(key))
@@ -98,6 +103,11 @@ class QueuedCloneTest {
         assertEquals(QueuedClone.waitTitle(CloneState.PENDING, "a/b"), en.t(Projects.runnerCloneWaitingRepository, mapOf("repository" to "a/b")))
         assertTrue(copy.contains("return t('${Projects.runnerCloneProgress}', { progress: String(progress) });"))
         assertEquals(QueuedClone.rowLabel(42), en.t(Projects.runnerCloneProgress, mapOf("progress" to "42")))
-        assertEquals("正在克隆 · 42%", zh.t(Projects.runnerCloneProgress, mapOf("progress" to "42")))
+        assertEquals(zh.t(Projects.runnerCloneProgress, mapOf("progress" to 42)), SessionLine.make(row("WORKSPACE_CLONING"), live = true, cloneProgress = 42, l10n = zh).text)
+        assertEquals(zh.t(Projects.runnerCloneWaitTitle), SessionHeader.statusWord(row("WORKSPACE_CLONING"), l10n = zh))
+        assertEquals(zh.t(Sessions.pickerMachineCloneFailed), SessionLine.make(row("WORKSPACE_CLONE_FAILED"), live = true, l10n = zh).text)
+        assertEquals(zh.t(Projects.runnerCloneWaitingRepository, mapOf("repository" to "a/b")), QueuedClone.waitTitle(CloneState.PENDING, "a/b", zh))
+        assertEquals(listOf(Sessions.displayQueued, Projects.runnerClonePreparing, Projects.runnerCloneDownloading, Projects.runnerCloneUnpacking).map { zh.t(it) }, listOf(CloneState.PENDING to null, CloneState.CLONING to null,
+            CloneState.CLONING to 0, CloneState.CLONING to 90).map { (state, progress) -> QueuedClone.stage(state, progress, zh) })
     }
 }

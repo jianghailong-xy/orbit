@@ -214,7 +214,7 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
         regionChecking = true
         try {
             val asked = try { management.post("runners/$id/region-check") as? JsonObject }
-                catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { return failureReason(e) }
+                catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { return failureReason(e, l10n) }
             val askedAt = asked?.string("requestedAt") ?: Instant.now().toString()
             var polls = ClaudeRegion.CHECK_WAIT_MS / ClaudeRegion.CHECK_POLL_MS
             while (polls-- > 0) {

@@ -1,5 +1,9 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -10,6 +14,8 @@ import org.junit.Test
  * SOURCE_UNRESOLVED blocker lines (ProjectPageSectionsTests).
  */
 class SessionRunStartTest {
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
+
     private fun session(status: String = "FAILED", error: String? = null, sourceState: String? = null, code: String? = null,
         detail: JsonObject? = null, taskId: String? = "task-1") = buildJsonObject {
         put("id", "s"); put("status", status); put("runStatus", status)
@@ -36,7 +42,7 @@ class SessionRunStartTest {
 
     @Test fun aRefusedRunDrawsTheNeverStartedCard() {
         val card = SessionRunStart.card(refusedBaseline)!!
-        assertEquals("This run never started", SessionRunStart.title)
+        assertEquals("This run never started", SessionRunStart.title())
         assertEquals("Its baseline is a branch that doesn't exist yet", card.why)
         assertEquals("This project's integration line has not been created.", card.body)
     }
@@ -50,6 +56,24 @@ class SessionRunStartTest {
         assertTrue(card.actions.first().primary)
         assertFalse(card.actions.last().primary)
         assertEquals("No engine ran — the task is still open.", card.footer)
+    }
+
+    /** The same refusal in Simplified Chinese: every sentence is the catalog's, while the code, the ref and git's own words stay as sent. */
+    @Test fun theCardFollowsTheReadersLanguage() {
+        val english = SessionRunStart.card(refusedBaseline)!!
+        val chinese = SessionRunStart.card(refusedBaseline, l10n = zh)!!
+        assertEquals(zh.t(Projects.runnerNeverTitle), SessionRunStart.title(zh))
+        assertNotEquals(SessionRunStart.title(), SessionRunStart.title(zh))
+        assertNotEquals(english.why, chinese.why)
+        assertNotEquals(english.body, chinese.body)
+        assertNotEquals(english.footer, chinese.footer)
+        assertEquals(english.lines, chinese.lines)
+        assertEquals(english.actions.map { it.kind }, chinese.actions.map { it.kind })
+        english.actions.zip(chinese.actions).forEach { (en, zh) -> assertNotEquals(en.label, zh.label) }
+        assertEquals(zh.t(Sessions.ownerRequestChat), chinese.actions.last().label)
+        val offline = session(error = "runner offline")
+        assertNotEquals(SessionRunStart.card(offline)!!.why, SessionRunStart.card(offline, l10n = zh)!!.why)
+        assertNotEquals(SessionRunStart.nextStep("FIX_REF", null), SessionRunStart.nextStep("FIX_REF", null, zh))
     }
 
     @Test fun theNextStepIsTheServersSentenceForThatAction() {

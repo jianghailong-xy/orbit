@@ -85,10 +85,10 @@ data class SessionLine(val text: String, val tone: Tone) {
                 if (held == null && QueuedCapacity.isCapacityHeld(s.queuedGate)) return SessionLine(l10n.t(Sessions.subagentWaitingForSlot), Tone.QUEUED)
                 // Keep Free holds a new session on a runner short of disk (web `queuedLabel`), in the warning colour: only the owner can
                 // free the space (board workspace-disk-low-mark, S2).
-                if (held == null && QueuedDiskLow.isDiskHeld(s.queuedGate)) return SessionLine(QueuedDiskLow.TITLE, Tone.WARNING)
+                if (held == null && QueuedDiskLow.isDiskHeld(s.queuedGate)) return SessionLine(QueuedDiskLow.title(l10n), Tone.WARNING)
                 // Held by its clone: git's percentage once this app has heard one (board clone-progress-wait-card ④).
-                if (held == null && QueuedClone.isCloning(s.queuedGate)) return SessionLine(cloneProgress?.let(QueuedClone::rowLabel) ?: QueuedClone.TITLE, Tone.QUEUED)
-                if (held == null && QueuedClone.isFailed(s.queuedGate)) return SessionLine(QueuedClone.FAILED_TITLE, Tone.QUEUED)
+                if (held == null && QueuedClone.isCloning(s.queuedGate)) return SessionLine(cloneProgress?.let { QueuedClone.rowLabel(it, l10n) } ?: QueuedClone.title(l10n), Tone.QUEUED)
+                if (held == null && QueuedClone.isFailed(s.queuedGate)) return SessionLine(QueuedClone.failedTitle(l10n), Tone.QUEUED)
                 return SessionLine(held ?: s.localizedQueueWord(l10n), Tone.QUEUED)
             }
             // Parked while a sub-agent or workflow it started works on: the workspace itself is still working.
@@ -97,7 +97,7 @@ data class SessionLine(val text: String, val tone: Tone) {
             // Parked on a live watch that will resume it, in the Watching strip's own line. Not for a session the server calls
             // IDLE: a wake to come needs no words of its own (the owner, 2026-11-27; web `resumeWords`).
             val idle = SessionDisplay.state(s.displayFacts) == SessionDisplayState.IDLE
-            if (live && !idle && watching != null && s.effectiveRunState == RunState.AWAITING_INPUT) return SessionLine(watching.rowLine, Tone.WATCHING)
+            if (live && !idle && watching != null && s.effectiveRunState == RunState.AWAITING_INPUT) return SessionLine(watching.rowLine(l10n), Tone.WATCHING)
             // The same place for a wait the server reports and this caller holds no watch for (OrbitKit `resumesOnItsOwn`).
             if (live && !idle && s.resumesOnItsOwn) return SessionLine(SessionLineCopy.waitingToResume(l10n), Tone.WATCHING)
             // A message that never got an answer is newer than the reply before it, and what the session waits on.
@@ -225,15 +225,15 @@ internal object SessionHeader {
         return when (s.displayRunState) {
             RunState.QUEUED -> if (RunnerUpdating.isRunnerUpdating(s.queuedGate)) RunnerUpdating.runnerUpdatingTitle(s.queuedGate, l10n)
                 else if (QueuedCapacity.isCapacityHeld(s.queuedGate)) QueuedCapacity.title(s.queuedGate, l10n)
-                else if (QueuedDiskLow.isDiskHeld(s.queuedGate)) QueuedDiskLow.TITLE
-                else if (QueuedClone.isCloning(s.queuedGate)) QueuedClone.TITLE
-                else if (QueuedClone.isFailed(s.queuedGate)) QueuedClone.FAILED_TITLE else s.localizedQueueWord(l10n)
+                else if (QueuedDiskLow.isDiskHeld(s.queuedGate)) QueuedDiskLow.title(l10n)
+                else if (QueuedClone.isCloning(s.queuedGate)) QueuedClone.title(l10n)
+                else if (QueuedClone.isFailed(s.queuedGate)) QueuedClone.failedTitle(l10n) else s.localizedQueueWord(l10n)
             RunState.RUNNING -> SessionLineCopy.stateRunning(l10n)
             RunState.AWAITING_INPUT -> when {
                 // A turn the runtime started for itself keeps the run parked for its whole duration.
                 s.isGenerating -> SessionLineCopy.stateRunning(l10n)
                 (s.runningSubagentCount ?: 0) > 0 -> SessionLineCopy.subagentRunning(s.runningSubagentCount ?: 0, l10n)
-                watching != null -> watching.word
+                watching != null -> watching.word(l10n)
                 // Something else will resume it — a wake-up, a retry, a watch this caller holds none of.
                 s.resumesOnItsOwn -> SessionLineCopy.waitingToResume(l10n)
                 (s.runningBgCount ?: 0) > 0 -> SessionLineCopy.bgRunning(s.runningBgCount ?: 0, l10n)

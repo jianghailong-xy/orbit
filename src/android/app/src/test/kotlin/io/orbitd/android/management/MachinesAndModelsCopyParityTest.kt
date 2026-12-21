@@ -90,7 +90,9 @@ class MachinesAndModelsCopyParityTest {
         val settings = read("${kit}SettingsHome.swift")
         assertTrue("iOS heads Machines", Regex("case \\.machines: +return l10n\\.t\\(OrbitL10n\\.Settings\\.groupMachines\\)").containsMatchIn(settings))
         assertTrue("iOS heads Providers", Regex("case \\.providers: +return nil").containsMatchIn(settings))
-        assertTrue(read("${views}SkillsRunnersView.swift").contains("failedTitle: \"Machines couldn't be loaded\""))
+        assertTrue(read("${views}SkillsRunnersView.swift").contains("failedTitle: l10n.t(OrbitL10n.Settings.machinesLoadFailed)"))
+        assertEquals("Machines couldn't be loaded", en.t(Settings.machinesLoadFailed))
+        assertNotEquals(en.t(Settings.machinesLoadFailed), zh.t(Settings.machinesLoadFailed))
     }
 
     /** No product string points at the old Providers page: it became Infrastructure on every client (web 33e0e2e09, iOS 5e75edbde). Comments
@@ -115,8 +117,11 @@ class MachinesAndModelsCopyParityTest {
 
     @Test fun theAntigravityRepairCardSaysMachinesAndModelsAsIosDoes() {
         val engineAuth = read("${kit}EngineAuth.swift")
-        listOf(AntigravityRepair.NEEDS_KEY.body("wikova", "0.1.230"), AntigravityRepair.NOT_INSTALLED.body("wikova", null)).forEach {
-            assertTrue("\"$it\" is not in EngineAuth.swift", engineAuth.contains("\"$it\""))
+        mapOf("transcriptAgyNeedsKeyDesc" to (Sessions.transcriptAgyNeedsKeyDesc to AntigravityRepair.NEEDS_KEY.body("wikova", "0.1.230")),
+            "transcriptInstallFromMachines" to (Sessions.transcriptInstallFromMachines to AntigravityRepair.NOT_INSTALLED.body("wikova", null))).forEach { (name, said) ->
+            assertTrue("$name is not in EngineAuth.swift", engineAuth.contains("OrbitL10n.Sessions.$name)"))
+            assertEquals(said.second, en.t(said.first))
+            assertNotEquals(said.second, zh.t(said.first))
         }
         assertTrue("the card's way to the engine page",
             read("${views}RunnerSignInView.swift").contains("Button(l10n.t(OrbitL10n.Sessions.transcriptOpenInMachines))"))

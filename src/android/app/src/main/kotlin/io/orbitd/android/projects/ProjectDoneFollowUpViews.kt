@@ -330,7 +330,7 @@ internal fun MoveCriterionDialog(subject: DoneFollowUps.MoveSubject, actions: Cr
                 scope.launch {
                     try { actions.move(subject.criterionKey, followUps.moveBody(subject, newProject, title, picked?.text("id"))); close() }
                     catch (cancel: CancellationException) { throw cancel }
-                    catch (failure: Exception) { error = failureReason(failure) }
+                    catch (failure: Exception) { error = failureReason(failure, l10n) }
                     finally { moving = false }
                 }
             }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("move-confirm"), enabled = !moving) {
@@ -375,7 +375,7 @@ internal fun ConfirmCriterionDialog(item: JsonObject, actions: CriteriaActions, 
                 shot = id to BitmapFactory.decodeByteArray(picked.bytes, 0, picked.bytes.size)?.asImageBitmap()
                 shotError = null
             } catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { shotError = "${l10n.t(DoneCopy.CONFIRM_SHEET_NOT_UPLOADED)} — ${failureReason(failure)}" }
+            catch (failure: Exception) { shotError = "${l10n.t(DoneCopy.CONFIRM_SHEET_NOT_UPLOADED)} — ${failureReason(failure, l10n)}" }
             finally { uploading = false }
         }
     }
@@ -386,7 +386,7 @@ internal fun ConfirmCriterionDialog(item: JsonObject, actions: CriteriaActions, 
         scope.launch {
             try { actions.confirm(item.text("id").orEmpty(), followUps.confirmBody(note, item.number("revision"), shot?.first)); close() }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { error = failureReason(failure) }
+            catch (failure: Exception) { error = failureReason(failure, l10n) }
             finally { confirming = false }
         }
     }
@@ -442,7 +442,7 @@ internal fun ConfirmationWorkView(item: JsonObject, actions: CriteriaActions?, n
         if (busy) return
         busy = true
         scope.launch {
-            try { body(); error = null } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) { error = failureReason(failure) }
+            try { body(); error = null } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) { error = failureReason(failure, l10n) }
             finally { busy = false }
         }
     }
@@ -545,7 +545,7 @@ internal fun CriterionModeMenu(item: JsonObject, items: List<JsonObject>, action
         if (next == mode) return
         scope.launch {
             try { held = actions.setMode(followUps.modeBody(items, item.text("id").orEmpty(), next)); error = null }
-            catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) { error = failureReason(failure) }
+            catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) { error = failureReason(failure, l10n) }
         }
     }
     Column {
@@ -569,7 +569,7 @@ internal fun CriterionModeMenu(item: JsonObject, items: List<JsonObject>, action
                     DropdownMenuItem(text = { Text(l10n.t(DoneCopy.CRITERION_CONFIRM)) }, onClick = { open = false; actions.startConfirm(item) })
                     if (item.obj("confirmation")?.obj("checkRunning") == null) DropdownMenuItem(text = { Text(l10n.t(DoneCopy.CRITERION_RUN_CHECK)) }, onClick = {
                         open = false
-                        scope.launch { try { actions.check(item.text("id").orEmpty()) } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) { error = failureReason(failure) } }
+                        scope.launch { try { actions.check(item.text("id").orEmpty()) } catch (cancel: CancellationException) { throw cancel } catch (failure: Exception) { error = failureReason(failure, l10n) } }
                     })
                 }
             }

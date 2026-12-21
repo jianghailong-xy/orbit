@@ -178,13 +178,37 @@ class ProjectCopyParityTest {
         val swift = swift("${kit}ShareMarkdown.swift")
         val keys = mapOf("LANDED" to Projects.projectCopyOnMain, "ON_INTEGRATION_LINE" to Projects.projectCopyOnBranch,
             "UNKNOWN" to Projects.projectCopyNoReceipt)
+        assertEquals(keys, ProjectMarkdown.landingKeys)
         assertEquals(keys.keys, ProjectMarkdown.landingWords.keys)
         keys.forEach { (landing, key) ->
             assertTrue("ShareMarkdown.swift no longer says $landing with $key",
                 swift.contains("\"$landing\": OrbitL10n.Projects.${key.removePrefix("projects.")},"))
             assertEquals(landing, en.t(key, mapOf("main" to "main")), ProjectMarkdown.landingWords[landing])
             assertEquals(landing, en.t(key, mapOf("main" to "trunk")), ProjectMarkdown.landingWords("trunk")[landing])
+            assertEquals(landing, zh.t(key, mapOf("main" to "trunk")), ProjectMarkdown.landingWords("trunk", zh)[landing])
         }
+    }
+    /** The share Markdown follows the reader's language: every heading, status word and criterion answer is the catalog's, so a
+     * zh-Hans reader copies a zh-Hans document (`ShareMarkdown.project`). */
+    @Test fun markdownFollowsTheLanguage() {
+        val doc = Json.parseToJsonElement("""{"title":"Aurora","status":"OPEN","goal":"Ship it.","_count":{"tasks":2},
+            "acceptanceCriteriaItems":[{"ordinal":1,"text":"One.","satisfied":true,"landing":"LANDED"},
+            {"ordinal":2,"text":"Two.","satisfied":false}]}""").jsonObject
+        val buckets = Json.parseToJsonElement("""{"done":1,"running":1}""").jsonObject
+        val tasks = listOf(Json.parseToJsonElement("""{"title":"First","status":"DONE"}""").jsonObject)
+        val english = ProjectMarkdown.project(doc, "https://orbit.test/projects/p1", buckets, tasks)
+        val chinese = ProjectMarkdown.project(doc, "https://orbit.test/projects/p1", buckets, tasks, zh)
+        assertTrue(english, english.contains("**Status:** Open · 2 tasks · 1 done, 1 running"))
+        assertTrue(english, english.contains("## Goal") && english.contains("## Acceptance criteria") && english.contains("## Tasks"))
+        assertTrue(english, english.contains("1. One. — Met by its work · on main") && english.contains("2. Two. — Not met by its work"))
+        assertTrue(english, english.contains("- First — Done"))
+        assertNotEquals(english, chinese)
+        assertTrue(chinese, chinese.contains(zh.t(Projects.projectCopyStatus, mapOf("status" to
+            "${zh.t(io.orbitd.android.core.i18n.generated.Common.statusOpen)} · ${zh.t(Projects.projectTaskCount, mapOf("count" to 2))} · " +
+            "${zh.t(Projects.projectCopyDone, mapOf("count" to 1))}${zh.t(Projects.projectListSeparator)}${zh.t(Projects.projectCopyRunning, mapOf("count" to 1))}"))))
+        assertTrue(chinese, chinese.contains("## ${zh.t(Projects.projectGoal)}") && chinese.contains("## ${zh.t(Projects.projectTasks)}"))
+        assertTrue(chinese, chinese.contains("1. One. — ${zh.t(Projects.projectCopyMet)} · ${zh.t(Projects.projectCopyOnMain, mapOf("main" to "main"))}"))
+        assertTrue(chinese, chinese.contains("- First — ${zh.t(io.orbitd.android.core.i18n.generated.Common.statusDone)}"))
     }
     @Test fun crossingsWords() {
         assertKeysShared("ProjectCrossings.kt", "CrossingCards.kt")

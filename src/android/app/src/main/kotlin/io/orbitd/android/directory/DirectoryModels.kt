@@ -3,6 +3,9 @@ package io.orbitd.android.directory
 import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.protocol.SessionCapabilities
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.wiki.WikiDate
@@ -35,18 +38,18 @@ data class DirectoryWorkspace(val id: String, val name: String, val runnerId: St
     val isOpenable get() = runnerId != null || source == "GITHUB"
     /** The quiet sidebar badge of a GitHub workspace (§9.2, web `machineBadge`): how many machines it has, and the warning when none can
      * take an Auto session — none attached, or every Auto machine failed or offline, a [wakeableRunnerId] (Orbit Cloud asleep) aside. */
-    fun machineBadge(wakeableRunnerId: String? = null): MachineBadge? {
+    fun machineBadge(wakeableRunnerId: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): MachineBadge? {
         val attached = machines?.takeIf { source == "GITHUB" } ?: return null
         val viable = attached.any { m -> !m.manual && m.cloneState != "FAILED" &&
             (m.runner?.online != false || ObjectId.same(m.runnerId, wakeableRunnerId)) }
         val warning = when {
-            attached.isEmpty() -> WorkspaceMachinesCopy.NO_MACHINES_ATTACHED
-            !viable -> WorkspaceMachinesCopy.NO_AUTO_MACHINE
+            attached.isEmpty() -> l10n.t(Projects.listNoMachines)
+            !viable -> l10n.t(Projects.listNoAutoMachine)
             else -> null
         }
         // Only a warning is drawn in the row: one machine is said by its name, several by a long press listing them (web: a tooltip).
         if (warning == null) return null
-        return MachineBadge(WorkspaceMachinesCopy.machineCount(attached.size), warning)
+        return MachineBadge(l10n.t(Projects.listMachineCount, mapOf("count" to attached.size)), warning)
     }
 }
 data class MachineBadge(val label: String, val warning: String?)

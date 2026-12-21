@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
@@ -80,6 +82,15 @@ class OrbitExchangeFoldTest {
             "  The control plane recorded this for you; the user did not say it.\n</scheduled-wakeup>"
         val woke = OrbitExchangeFold.turnOf(user { put("text", wakeup); put("controlPlaneNote", "$ended\n\n$wakeup") })!!
         assertEquals("Scheduled wakeup: waiting for CI run 4242", woke.what)
+        // The row says each wake's title in the reader's language and leaves the name after it alone.
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        fun row(head: OrbitExchangeFold.Head) =
+            OrbitExchangeFold.Summary(1, 2, null, head.what, head.whatInTask, "", head.category, head.target)
+        assertEquals(woke.what, row(woke).title(false))
+        assertEquals("${zh.t(BackgroundWakeCard.title)}: waiting for CI run 4242", row(woke).title(false, zh))
+        assertEquals(watched.what, row(watched).title(false))
+        assertEquals("${WatchWakeCard.title("MATCHED", zh)}: B4 run", row(watched).title(false, zh))
+        assertEquals(WatchWakeCard.title("MATCHED", zh), row(watched).title(true, zh))
         assertEquals("job", woke.category)
         assertNull(woke.target)
         val replied = OrbitExchangeFold.turnOf(user {

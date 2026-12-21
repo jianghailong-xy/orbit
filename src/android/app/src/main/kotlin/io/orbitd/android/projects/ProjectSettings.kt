@@ -264,9 +264,10 @@ internal object StartSheetLoad {
 
     /** [block]'s answer, or null when it failed or did not answer within [timeoutMs], with why handed to [failed] — a read with no
      * answer in [noAnswer]'s words. */
-    suspend fun <T : Any> read(failed: (String) -> Unit = {}, noAnswer: String = this.noAnswer, block: suspend () -> T): T? = try {
+    suspend fun <T : Any> read(failed: (String) -> Unit = {}, noAnswer: String = this.noAnswer,
+        l10n: io.orbitd.android.core.i18n.OrbitL10n = en, block: suspend () -> T): T? = try {
         withTimeoutOrNull(timeoutMs) { block() }.also { if (it == null) failed(noAnswer) }
-    } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { failed(CodexSignInText.sentence(failureReason(error))); null }
+    } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { failed(CodexSignInText.sentence(failureReason(error, l10n))); null }
 }
 
 /** "Start…" — the start card over the project page for a project whose coordinator has not asked: the default rule's
@@ -381,8 +382,8 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
         while (document == null || openItems == null || confirmation == null) {
             coroutineScope {
                 var documentFailed: String? = null; var itemsFailed: String? = null
-                val doc = async { document ?: StartSheetLoad.read({ documentFailed = it }, noAnswer) { api.document(id) } }
-                val items = async { openItems ?: StartSheetLoad.read({ itemsFailed = it }, noAnswer) { api.openItems(id) } }
+                val doc = async { document ?: StartSheetLoad.read({ documentFailed = it }, noAnswer, l10n) { api.document(id) } }
+                val items = async { openItems ?: StartSheetLoad.read({ itemsFailed = it }, noAnswer, l10n) { api.openItems(id) } }
                 val plan = async { graph ?: StartSheetLoad.read { api.graph(id) } }; val seal = async { confirmation ?: StartSheetLoad.read { api.confirmation(id) } }
                 val line = async { if (integrationAnswered) integration else StartSheetLoad.read { api.integration(id) } }
                 document = doc.await(); openItems = items.await(); graph = plan.await(); confirmation = seal.await()
@@ -459,7 +460,7 @@ internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageSta
     LaunchedEffect(id, row?.text("itemId"), doc) {
         if (row == null) try { doneCheck = api.doneCheck(id) }
         catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { error = failureReason(failure) }
+        catch (failure: Exception) { error = failureReason(failure, l10n) }
 
         try { confirmation = api.confirmation(id); unread = false } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { unread = true }
     }

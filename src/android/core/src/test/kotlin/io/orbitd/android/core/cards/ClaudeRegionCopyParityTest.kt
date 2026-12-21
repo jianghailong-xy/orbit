@@ -2,6 +2,7 @@ package io.orbitd.android.core.cards
 
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.i18n.generated.Settings
 import org.junit.Assert.*
 import org.junit.Test
@@ -129,11 +130,18 @@ class ClaudeRegionCopyParityTest {
     /** The card's feet are the web card's own, and OrbitKit's. */
     @Test fun theCardsFeetAreTheWebCardsAndTheSwifts() {
         val card = flat(WEB_CARD)
-        assertSays(card, "waitingFoot: '${SessionRunStart.waitingFoot}',", WEB_CARD)
-        assertSays(card, "endedFoot: '${SessionRunStart.endedFoot}',", WEB_CARD)
+        // Every client says them through the catalog: the same key, its English as it always read, and its own Chinese.
+        assertSays(card, "waitingFoot: t('${Projects.runnerNeverWaitingFoot}'),", WEB_CARD)
+        assertSays(card, "endedFoot: t('${Projects.runnerNeverEndedFoot}'),", WEB_CARD)
+        assertEquals(Projects.runnerNeverWaitingFoot, SessionRunStart.waitingFoot)
+        assertEquals(Projects.runnerNeverEndedFoot, SessionRunStart.endedFoot)
+        assertEquals("No engine ran · your message is still here", en.t(SessionRunStart.waitingFoot))
+        assertEquals("Ended · no engine ran · 0 turns", en.t(SessionRunStart.endedFoot))
+        assertNotEquals(en.t(SessionRunStart.waitingFoot), zh.t(SessionRunStart.waitingFoot))
+        assertNotEquals(en.t(SessionRunStart.endedFoot), zh.t(SessionRunStart.endedFoot))
         val swift = flat(SWIFT_CARD)
-        assertSays(swift, "static let waitingFoot = \"${SessionRunStart.waitingFoot}\"", SWIFT_CARD)
-        assertSays(swift, "static let endedFoot = \"${SessionRunStart.endedFoot}\"", SWIFT_CARD)
+        assertSays(swift, "static let waitingFoot = OrbitL10n.Projects.${SessionRunStart.waitingFoot.removePrefix("projects.")}", SWIFT_CARD)
+        assertSays(swift, "static let endedFoot = OrbitL10n.Projects.${SessionRunStart.endedFoot.removePrefix("projects.")}", SWIFT_CARD)
     }
 
     /** A runner page's buttons are title case: its Check Again is the web's words, capitalized — OrbitKit's own. */

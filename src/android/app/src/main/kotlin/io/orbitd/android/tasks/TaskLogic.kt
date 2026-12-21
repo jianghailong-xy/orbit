@@ -1077,8 +1077,8 @@ fun taskError(error: Throwable, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String = 
 }
 
 /** The sentences this device's own refusals are thrown with, said again in [l10n]'s language; any other stays as thrown. */
-private val DEVICE_REFUSALS = listOf(Projects.taskWriteBusy, Projects.taskWriteNotAccepted, Projects.taskConfirmInCard, Projects.listConsoleMissing)
-private fun deviceRefusal(message: String, l10n: OrbitL10n): String =
+private val DEVICE_REFUSALS = listOf(Projects.taskWriteBusy, Projects.taskWriteNotAccepted, Projects.taskWriteUncertain, Projects.taskWriteRefused, Projects.taskConfirmInCard, Projects.listConsoleMissing)
+internal fun deviceRefusal(message: String, l10n: OrbitL10n): String =
     DEVICE_REFUSALS.firstOrNull { ENGLISH_TASK_WORDS.t(it) == message }?.let { l10n.t(it) } ?: message
 
 /** Copy as Markdown for a task (`ShareMarkdown.task`): the owner's own read with the signed-in link. */

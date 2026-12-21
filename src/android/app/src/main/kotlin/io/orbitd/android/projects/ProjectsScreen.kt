@@ -405,7 +405,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         return app.processScope.async {
             try { body(); null }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { refusal(failureReason(failure)) }
+            catch (failure: Exception) { refusal(failureReason(failure, l10n)) }
             finally {
                 try {
                     app.realtime.refreshDirectory()
@@ -452,7 +452,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 }
             }
             catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { state.notice = failed(Projects.projectNativeCoordinatorOpenFailed)(failureReason(failure)) }
+            catch (failure: Exception) { state.notice = failed(Projects.projectNativeCoordinatorOpenFailed)(failureReason(failure, l10n)) }
         }
     }
     /** A write at one of the criteria's doors: thrown back to the sheet or row that pressed it, and the page read again either way. */
@@ -516,7 +516,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             // J-T10's owner end of a timed-out attempt, through the same door the landing page's menu presses: it ends, and nothing
             // is queued again. The page reads everything again when it answers (iOS `abandonIntegration`).
             "ABANDON" -> row.text("integrationJobId")?.takeIf { it.isNotEmpty() }?.let { jobId ->
-                write("${ExceptionCards.notAbandoned} — ") { api.abandonJob(id, jobId) }
+                write(notDone(ExceptionCardWords(l10n).notAbandoned)) { api.abandonJob(id, jobId) }
             }
             else -> openCoordinator(card)
         }
@@ -553,7 +553,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         scope.launch { load(refreshGraph = false) }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 },
                 onDecline = { cand, kind, reason ->
                     try {
@@ -562,7 +562,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         scope.launch { load(refreshGraph = false) }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 },
                 onClearInjection = { cand ->
                     try {
@@ -571,7 +571,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         scope.launch { load(refreshGraph = false) }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 },
                 onCancel = { cand ->
                     try {
@@ -580,14 +580,14 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         scope.launch { load(refreshGraph = false) }
                         null
                     } catch (cancel: CancellationException) { throw cancel }
-                    catch (err: Exception) { failureReason(err) }
+                    catch (err: Exception) { failureReason(err, l10n) }
                 },
                 now = now,
                 hasCoordinator = doc.text("coordinatorSessionId") != null,
                 loadEvidence = api::evidencePicture,
                 compact = true,
                 callLabel = false,
-                review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
+                review = landingReviewContext(api, id, doc, state.openItems, l10n) { load(refreshGraph = false) },
             )
         }
     } }
@@ -618,7 +618,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(state.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
                             onClick = { menu = false; dialog = ProjectDialog.Share })
                         DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown) }, onClick = {
-                            menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks)))
+                            menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks, l10n)))
                             state.copied = SharePanelCopy.markdownCopied
                         })
                         OrbitMenuDivider()
@@ -1130,6 +1130,7 @@ private fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Bo
     val owner = row.text("assignee") != "COORDINATOR"
     val action = ProjectPage.primaryAction(row)
     val l10n = LocalOrbitL10n.current
+    val words = ExceptionCardWords(l10n)
     val tag = "$tagPrefix:${row.text("itemId")}"
     Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = tap).padding(vertical = 10.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1140,21 +1141,21 @@ private fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Bo
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // In the owner's language while a usable translation exists; the card it opens offers Show original.
             val language = LocalTranslation.current.cardLanguage
-            Text(if (row.obj("baseline") == null) OwnerCardTranslation.listTitle(row, language) else ExceptionCards.headingLine(row), fontWeight = FontWeight.SemiBold)
+            Text(if (row.obj("baseline") == null) OwnerCardTranslation.listTitle(row, language) else words.headingLine(row), fontWeight = FontWeight.SemiBold)
             if (row.obj("baseline") != null) {
                 var heldOpen by remember { mutableStateOf(false) }
-                TextButton(onClick = { heldOpen = !heldOpen }, enabled = enabled) { Text(LandingCheckCopy.viewHeld) }
+                TextButton(onClick = { heldOpen = !heldOpen }, enabled = enabled) { Text(LandingCheckWords(l10n).viewHeld) }
                 if (heldOpen) row.strings("heldTaskIds").forEach { taskId ->
                     TextButton(onClick = { openTask(taskId) }, enabled = enabled) { Text(taskId) }
                 }
-                (ExceptionCards.facts(row) as? ExceptionCards.Facts.Rows)?.rows?.forEach { fact ->
+                (words.facts(row) as? ExceptionCards.Facts.Rows)?.rows?.forEach { fact ->
                     Text(if (fact.label.isEmpty()) fact.value else "${fact.label}: ${fact.value}", style = MaterialTheme.typography.labelMedium)
                 }
             }
             OwnerCardTranslation.listDetailLine(row, language).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            ExceptionCards.handlingLine(row, now, main)?.let { line ->
+            words.handlingLine(row, now, main)?.let { line ->
                 Row(Modifier.testTag("$tag:handling"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(ExceptionCards.handlingLabel, Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                    Text(words.handlingLabel, Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 5.dp, vertical = 1.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

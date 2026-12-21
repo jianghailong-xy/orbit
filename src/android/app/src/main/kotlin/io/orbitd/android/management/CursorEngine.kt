@@ -255,7 +255,7 @@ internal fun CursorKeyPage(api: ManagementApi, revision: Long, providerId: Strin
                 }
             }
         }
-        FormSection(KeyEngines.keyHeader(l10n), footer = KeyEngines.footer(listOf(CursorRuntime.CLI))) {
+        FormSection(KeyEngines.keyHeader(l10n), footer = KeyEngines.footer(listOf(CursorRuntime.CLI), l10n)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(KeyEngines.protocolLabel(l10n), Modifier.weight(1f)); Text(CursorCopy.PROTOCOL, color = Ink.muted) }
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(DeepSeekBalance.defaultModel(l10n), Modifier.weight(1f)); Text(model, color = Ink.muted) }

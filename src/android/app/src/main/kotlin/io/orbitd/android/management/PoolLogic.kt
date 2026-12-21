@@ -1,5 +1,6 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.composer.ComposerWords
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.generated.Common
@@ -358,7 +359,7 @@ internal object ProviderPools {
     fun headGauge(pool: Pool, l10n: OrbitL10n = EN_POOL_L10N): PoolStatus? {
         val next = pool.members.firstOrNull { it.next } ?: return null
         val quota = memberQuota(next) ?: return PoolStatus(if (next.key != null) noLimit(l10n) else CodexLogins.noQuota(l10n), "neutral")
-        return PoolStatus(quotaReading(quota), if (quota.nearLimit) "warning" else "neutral")
+        return PoolStatus(quotaReading(quota, l10n), if (quota.nearLimit) "warning" else "neutral")
     }
     fun compactWindowLabel(label: String): String {
         var short = if (label.endsWith(" limit")) label.removeSuffix(" limit") else label
@@ -366,7 +367,9 @@ internal object ProviderPools {
         if (short.endsWith(" · all models")) short = short.removeSuffix(" · all models")
         return short.replace(" · ", " ")
     }
-    fun quotaReading(row: UsageRow) = "${compactWindowLabel(row.label)} ${row.headline ?: "${row.percent}%"}"
+    fun quotaReading(row: UsageRow, l10n: OrbitL10n = EN_POOL_L10N): String = ComposerWords(l10n).let { words ->
+        "${words.window(compactWindowLabel(row.label))} ${if (row.headline != null) words.reading(row) else "${row.percent}%"}"
+    }
     /** `14:30` today, `Thu 14:30` on any other day — even tomorrow's bare time would read as today's. */
     fun formatResetTime(iso: String, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = EN_POOL_L10N): String? {
         val at = isoMs(iso) ?: return null

@@ -105,7 +105,7 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
             val from = data.workspaces.firstOrNull { ObjectId.same(it.id, dialog.session.workspace) }?.name ?: l10n.t(Sessions.folderThisWorkspace)
             DirectoryQuestion(MoveCopy.confirmTitle(dialog.target, l10n), MoveCopy.confirmMessage(dialog.targets, dialog.target, from, l10n),
                 MoveCopy.CONFIRM_ACTION(l10n), destructive = false) {
-                perform(describe = { "${l10n.t(Sessions.folderMoveFailed)}\n${failureReason(it)}" }) {
+                perform(describe = { "${l10n.t(Sessions.folderMoveFailed)}\n${failureReason(it, l10n)}" }) {
                     // One request: the server lets a session still held go first and waits for it (SessionsService.releaseForMove).
                     phase = MoveCopy.MOVING(l10n)
                     api.move(dialog.session.id, dialog.target.workspaceId, dialog.folder?.id)
