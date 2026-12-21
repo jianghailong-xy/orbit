@@ -286,7 +286,7 @@ func pod(ctx context.Context, canary bool) error {
 	if b, e := hex.DecodeString(probeHash); e != nil || len(b) != 32 {
 		return errors.New("bad image guest probe digest")
 	}
-	d := &device{server.key, client, netCfg, probeHash}
+	d := &device{key: server.key, rpc: client, network: netCfg, probeHash: probeHash}
 	server.screenshot = client.Screenshot
 	ch, err := launch()
 	if err != nil {

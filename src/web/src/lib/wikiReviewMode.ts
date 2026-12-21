@@ -141,7 +141,7 @@ export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', '
 /** The floors, said once under the three modes: what no mode lets through. */
 export const WIKI_FLOORS_LEAD = 'Always asks you, in any mode:';
 export const WIKI_FLOORS_NOTE =
-  'principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops.';
+  'principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops.';
 
 /**
  * What the page says when the space changed its own mode: Automatic's verification sent it back to

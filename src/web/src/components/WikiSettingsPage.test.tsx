@@ -254,7 +254,7 @@ describe('Wiki settings', () => {
     expect(container.querySelector('.wk-mode.on .wk-mode-t')?.textContent).toBe('Automatic');
     expect(container.querySelector('.wk-mode-tag')?.closest('.wk-mode')?.textContent).toContain('Automatic');
     expect(page).not.toContain('Spot-check Automatic');
-    expect(page).toContain('Always asks you, in any mode: principles, anything a session proposed');
+    expect(page).toContain('Always asks you, in any mode: principles, and anything a session proposed after reading the web. Manual and Tiered also ask');
   });
 
   it('switches the mode through the owner’s door, with no separate spot-check switch under Automatic', async () => {
