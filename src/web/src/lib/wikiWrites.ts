@@ -176,10 +176,9 @@ export function revertWikiChangeset(changesetId: string, opId?: string): Promise
   return api(`/wiki/changesets/${encodeURIComponent(changesetId)}/revert`, { method: 'POST', body: opId ? { opId } : {} });
 }
 
-/** What the settings page changes: the review mode, Automatic's spot checks, and maintenance. */
+/** What the settings page changes: the review mode and maintenance. */
 export interface WikiSpaceUpdate {
   reviewMode?: WikiReviewMode;
-  automaticSpotChecks?: boolean;
   maintenance?: Partial<Pick<WikiMaintenanceSettings, 'enabled' | 'workspaceId' | 'dailyRunLimit' | 'lookbackDays'>>;
 }
 

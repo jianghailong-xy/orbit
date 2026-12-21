@@ -52,7 +52,6 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 /** Where a press on the settings page goes (iOS `WikiSettingsActions`). */
 internal class WikiSettingsActions(
     val setMode: (String) -> Unit = {},
-    val setSpotChecks: (Boolean) -> Unit = {},
     /** A workspace, and whether it is to be in the wiki: a row's switch, and Add workspace's menu. */
     val setWorkspace: (String, Boolean) -> Unit = { _, _ -> },
     /** Set up… when maintenance is off, Edit… when it is on: the same sheet. */
@@ -108,22 +107,9 @@ internal fun WikiSettingsPage(route: OrbitRoute, space: WikiSpace, workspaceLabe
                     item(key = "review-mode-header") { WikiPlanSectionHead(section.title) }
                     item(key = "review-mode") {
                         WikiCard(Modifier.testTag("wiki-settings-review-mode")) {
-                            WikiModeLogic.modes.forEach { value ->
+                            WikiModeLogic.modes.forEachIndexed { index, value ->
                                 SettingsModeRow(value, mode, busy) { if (value != mode) actions.setMode(value) }
-                                HorizontalDivider(Modifier.padding(start = 16.dp))
-                            }
-                            // Automatic's own switch, in the same section, and greyed while another mode is on.
-                            val spotChecks = space.settings?.automaticSpotChecks == true
-                            val enabled = mode == "automatic" && !busy
-                            Row(Modifier.fillMaxWidth().toggleable(spotChecks, enabled = enabled, role = Role.Switch) { actions.setSpotChecks(it) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp).testTag("wiki-settings-spot-checks"), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(WikiModeCopy.spotCheck, style = WikiType.prose,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
-                                    Text(WikiModeCopy.spotCheckNote, style = WikiType.label, color = WikiPalette.secondary)
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Switch(checked = spotChecks, onCheckedChange = null, enabled = enabled)
+                                if (index < WikiModeLogic.modes.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp))
                             }
                         }
                     }
@@ -524,7 +510,6 @@ private fun SettingsStepperRow(text: String, value: Int, range: IntRange, tag: S
 // MARK: - what the page writes (`PATCH /api/wiki/spaces/:id`, iOS `WikiSpaceUpdate`): a key left out is left as it was
 
 internal fun wikiReviewModeUpdate(mode: String) = buildJsonObject { put("reviewMode", mode) }
-internal fun wikiSpotChecksUpdate(on: Boolean) = buildJsonObject { put("automaticSpotChecks", on) }
 internal fun wikiMaintenanceOff() = buildJsonObject { putJsonObject("maintenance") { put("enabled", false) } }
 /** Set up / Edit: maintenance on, where, how often, and the look-back — all of history sent as null, which is a value,
  * never a key left out (it would leave the look-back as it was). No provider: the deployment sets the System model, and
@@ -684,7 +669,6 @@ internal fun WikiSettingsScreen(store: WikiStore, route: OrbitRoute, data: Direc
     WikiSettingsPage(route, space, workspaceLabel = { id -> choices.firstOrNull { sameWikiId(it.id, id) }?.label }, server = server, busy = state.busy,
         actions = WikiSettingsActions(
             setMode = { mode -> scope.launch { finish(store.updateSpace(space, wikiReviewModeUpdate(mode))) } },
-            setSpotChecks = { on -> scope.launch { finish(store.updateSpace(space, wikiSpotChecksUpdate(on))) } },
             setWorkspace = { id, inWiki -> scope.launch {
                 val answer = store.setWorkspace(space, id, inWiki)
                 readMembers(space.id)

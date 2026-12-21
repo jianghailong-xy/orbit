@@ -142,8 +142,6 @@ public enum WikiModeCopy {
         }
     }
 
-    public static let spotCheck = "Spot-check Automatic"                          // WIKI_SPOT_CHECK
-    public static let spotCheckNote = "Send 1 in 200 of the changes it applies to Review, to see what it lets through. Off by default; spot checks do not count toward the 30 waiting in Review."
     public static let floorsLead = "Always asks you, in any mode:"                // WIKI_FLOORS_LEAD
     public static let floorsNote = "principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
 

@@ -17,6 +17,7 @@ import {
   type SubagentRoutingInput,
 } from './model-routing';
 import { startingTiersAndEverySize } from '../test-support/starting-model-tiers';
+import { replacementOf } from './refused-run-replacement';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -112,6 +113,49 @@ test('a model entry removes only that model\'s rows; the rest of the account sta
   // On Codex, whose tiers are one model at several efforts, the model entry takes every tier of that account.
   const codex = routeSubagent(input([signIn('codex', 10, { health: [{ ...capacity, model: SOL }] }), signIn('claude', 50)]));
   assert.ok(![codex.provider, ...codex.fallbacks.map((f) => f.provider)].includes('codex'));
+});
+
+test('routeTaskRun: an Antigravity model agy rejects at startup is replaced off that model', () => {
+  const neon = 'gemini-4-neon';
+  const error = `failed to start Antigravity: set model "${neon}": Unknown model ID: ${neon}`;
+  const modelCatalog: RunnerModelCatalog = {
+    ...CATALOG,
+    antigravity: [{ value: neon, label: 'Gemini 4 Neon', reasoningLevels: ['low', 'medium', 'high', 'xhigh'] }],
+  };
+  const route = (health?: RoutingHealthEntry, history: ModelRoutingInput['history'] = []) => {
+    const providers = [
+      signIn('antigravity', 10, health ? { health: [health] } : {}),
+      signIn('claude', 50),
+    ];
+    return routeTaskRun(taskInput(providers, {
+      baseline: { provider: 'antigravity', model: null, effort: null, engine: 'antigravity' },
+      history,
+      environment: { runtime: 'antigravity', modelCatalog },
+      pool: {
+        ...input(providers, {
+          modelCatalog,
+          engines: { antigravity: { installed: true }, claude: { installed: true } },
+        }),
+        type: 'task', caller: {},
+      },
+    }));
+  };
+  assert.deepEqual([route().provider, route().model, route().level], ['antigravity', neon, 'L'], 'the stale catalog first picks Neon');
+
+  assert.equal(replacementOf({
+    status: 'FAILED', taskId: 't1', startsTaskWork: true, runSource: 'MANUAL', failureKind: 'CAPACITY', error,
+    accountHealthEffect: 'COOLDOWN', admissionFailure: true, retryAt: null,
+  }), 'REPLACE');
+  const unavailable = entry({
+    state: 'cooldown', kind: 'CAPACITY', model: neon, said: error,
+    last: NOW - MINUTE, until: NOW + 4 * MINUTE, subject: 'runner:r1:antigravity:default',
+  });
+  const replaced = route(unavailable, [
+    { ordinal: 1, status: 'FAILED', outcome: 'FAILED', notCounted: 'capacity', level: 'L', model: neon, runtime: 'antigravity' },
+  ]);
+  assert.deepEqual([replaced.provider, replaced.model, replaced.level], ['claude', OPUS, 'L']);
+  assert.ok(replaced.reasons.includes('Run 1 found the model at capacity — not counted'));
+  assert.ok(!replaced.reasons.some((reason) => reason.startsWith('[escalate]')));
 });
 
 test('a pool member health removes is out with the refused ones, named as needing action', () => {

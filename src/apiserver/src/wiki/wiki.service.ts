@@ -110,7 +110,7 @@ import {
 import { checkWikiMaintenanceInput, setWikiMaintenance, type WikiMaintenanceInput } from './wiki-maintenance-settings';
 import { requestWikiPlanJob, resumeWikiPlanJobs } from './wiki-plan-job';
 import { continueWikiAnswers } from './wiki-answers-run';
-import { wikiMachineTier, wikiMaintenanceChallenges, wikiQuestionOpen, wikiReviewTargets, type WikiReviewTarget } from './wiki-owner-queue';
+import { wikiAutomaticSpotChecks, wikiMachineTier, wikiMaintenanceChallenges, wikiQuestionOpen, wikiReviewTargets, type WikiReviewTarget } from './wiki-owner-queue';
 import { wikiPlanWaitingOfSpaces } from './wiki-plan-waiting';
 import { isOrbitAuthoredTurn } from '../sessions/orbit-authored-turn';
 import { resultLanded, type MergeReceiptResult } from '../sessions/merge-receipt';
@@ -720,7 +720,7 @@ function turnEvidenceClass(turn: {
 /**
  * Is the op a review mode applies at 0-based `position` among the space's the one its block of
  * `every` draws (contract `reviewModes.spotChecks.trigger`)? Tiered's block is `spotCheckEvery`, and
- * Automatic's — when its owner turned spot checks on — `automaticSpotCheckEvery`.
+ * Automatic's is `automaticSpotCheckEvery`.
  *
  * Exactly one per block, at a place read off a digest of the space and the block's number: the same
  * space and position always answer the same, so a retried transaction or a replay draws the same op,
@@ -1203,12 +1203,13 @@ export class WikiService {
         updatedAt: true,
       },
     });
-    const [pending, handled] = await Promise.all([
+    const [pending, handled, autoSpotChecks] = await Promise.all([
       this.prisma.wikiChangesetOp.findMany({
         where: { ownerId, decision: 'pending' },
         select: { id: true, changeset: { select: { spaceId: true } } },
       }),
       wikiMaintenanceChallenges(this.prisma, ownerId),
+      wikiAutomaticSpotChecks(this.prisma, ownerId),
     ]);
     const counts = new Map<string, number>();
     const handledCounts = new Map<string, number>();
@@ -1217,6 +1218,7 @@ export class WikiService {
         handledCounts.set(op.changeset.spaceId, (handledCounts.get(op.changeset.spaceId) ?? 0) + 1);
         continue;
       }
+      if (autoSpotChecks.has(op.id)) continue;
       counts.set(op.changeset.spaceId, (counts.get(op.changeset.spaceId) ?? 0) + 1);
     }
     const ids = spaces.map((space) => space.id);
@@ -1331,11 +1333,9 @@ export class WikiService {
    * request that would change it and carries a session header is refused WIKI_OWNER_CHANNEL_ONLY
    * before anything is read, whatever the session's role — which mode applies an agent's writes is
    * never something an agent sets. Setting the mode the space already has changes nothing, so the
-   * spot checks' window (which counts from the last change) is not restarted by it. Whether an
-   * Automatic space sends the owner spot checks at all (`automaticSpotChecks`) is the owner's in the
-   * same way: it decides how much of what the machine applied a person ever looks at.
+   * spot checks' window (which counts from the last change) is not restarted by it.
    *
-   * The three owner-channel fields are refused to a personal access token as well, by `credential`,
+   * The owner-channel fields are refused to a personal access token as well, by `credential`,
    * and the whole request with them (docs/personal-access-token-design.md §5); the rest are a token's.
    *
    * Where the space's chats run (`chat.workspaceId`, contract `space.settings.chat`) is the owner channel's in
@@ -1349,7 +1349,6 @@ export class WikiService {
       push?: boolean;
       autoAcceptReinforce?: boolean;
       reviewMode?: WikiReviewMode;
-      automaticSpotChecks?: boolean;
       maintenance?: WikiMaintenanceInput;
       chat?: { workspaceId: string | null };
       title?: string;
@@ -1371,13 +1370,6 @@ export class WikiService {
           + 'report which mode the space should run in, and let a person switch it.',
       );
     }
-    if (input.automaticSpotChecks !== undefined && actingSessionId) {
-      return refuse(
-        'WIKI_OWNER_CHANNEL_ONLY',
-        "whether an Automatic space sends its owner spot checks is the account owner's to set, through an owner "
-          + 'channel with no acting session: report what should change, and let a person change it.',
-      );
-    }
     if (input.chat !== undefined && actingSessionId) {
       return refuse(
         'WIKI_OWNER_CHANNEL_ONLY',
@@ -1388,7 +1380,6 @@ export class WikiService {
     refuseOwnerFieldsToToken(credential, {
       reviewMode: input.reviewMode,
       maintenance: input.maintenance,
-      automaticSpotChecks: input.automaticSpotChecks,
       chat: input.chat,
     });
     const current = await this.requireSpace(ownerId, spaceId);
@@ -1414,7 +1405,6 @@ export class WikiService {
     const { maintenance: _maintenance, chat: _chat, ...settings }: Record<string, unknown> = { ...current.settings };
     if (input.push !== undefined) settings.push = input.push;
     if (input.autoAcceptReinforce !== undefined) settings.autoAcceptReinforce = input.autoAcceptReinforce;
-    if (input.automaticSpotChecks !== undefined) settings.automaticSpotChecks = input.automaticSpotChecks;
     if (chatWorkspaceId !== undefined) settings.chat = { workspaceId: chatWorkspaceId };
     if (input.reviewMode !== undefined && input.reviewMode !== current.settings.reviewMode) {
       settings.reviewMode = input.reviewMode;
@@ -3775,9 +3765,9 @@ export class WikiService {
           }
         }
         if (applied) {
-          // Automatic's spot check, when its owner asked for any: one in every block of the ops its
-          // verdicts apply, by position, exactly as Tiered draws one in every block of ten.
-          spotCheck = settings.automaticSpotChecks && isSpotCheckDraw(
+          // Automatic always draws one in every block of 200 ops its verdicts apply as a background
+          // spot check for maintenance to settle (merged with Automatic mode; never shown in Review).
+          spotCheck = isSpotCheckDraw(
             spaceId,
             await tx.wikiChangesetOp.count({ where: { ownerId, appliedByMode: { not: null }, changeset: { spaceId } } }),
             WIKI_REVIEW_RULES.automaticSpotCheckEvery,
@@ -6878,12 +6868,16 @@ export class WikiService {
       });
       if (!anchor) return [];
     }
-    const handled = await wikiMaintenanceChallenges(this.prisma, ownerId, { spaceId });
+    const [handled, autoSpotChecks] = await Promise.all([
+      wikiMaintenanceChallenges(this.prisma, ownerId, { spaceId }),
+      wikiAutomaticSpotChecks(this.prisma, ownerId, { spaceId }),
+    ]);
+    const excludedFromOwner = [...handled, ...autoSpotChecks];
     const listed = await this.prisma.wikiChangeset.findMany({
       where: {
         ownerId,
         status: 'pending',
-        ops: { some: { decision: 'pending', id: options?.handled ? { in: [...handled] } : { notIn: [...handled] } } },
+        ops: { some: { decision: 'pending', id: options?.handled ? { in: [...handled] } : { notIn: excludedFromOwner } } },
         // A wiki in Trash waits for nobody (contract `space.trash`): named or not, its changesets are not listed.
         space: { deletedAt: null },
         ...(spaceId ? { spaceId } : {}),
@@ -6901,7 +6895,10 @@ export class WikiService {
       take: limit,
       select: CHANGESET_SELECT,
     });
-    const rows = listed.map((row) => ({ ...row, ops: row.ops.filter((op) => handled.has(op.id) === (options?.handled === true)) }));
+    const rows = listed.map((row) => ({
+      ...row,
+      ops: row.ops.filter((op) => (options?.handled === true ? handled.has(op.id) : !handled.has(op.id) && !autoSpotChecks.has(op.id))),
+    }));
     const named = [...new Set(rows.flatMap((row) => row.ops.flatMap((op) => (op.entryId ? [op.entryId] : []))))];
     const entries = named.length === 0
       ? []
