@@ -67,6 +67,7 @@ type claudeAttachmentResult struct {
 	AttRefs      []map[string]interface{}
 	WrittenPaths []string
 	WrittenPDFs  bool
+	Failed       []string
 }
 
 // buildClaudeAttachmentContent dispatches one turn's attachments for a Claude Code session.
@@ -83,6 +84,7 @@ func buildClaudeAttachmentContent(
 		data, ferr := fetch(att.ID)
 		if ferr != nil {
 			logln("attachment fetch failed for", sessionID, att.ID+":", ferr)
+			res.Failed = append(res.Failed, attachmentFailureName(att))
 			continue
 		}
 		switch {
@@ -115,6 +117,7 @@ func buildClaudeAttachmentContent(
 			abs, werr := writeUpload(sessionID, name, att.ID, data)
 			if werr != nil {
 				logln("attachment write failed for", sessionID, att.ID+":", werr)
+				res.Failed = append(res.Failed, attachmentFailureName(att))
 				continue
 			}
 			res.WrittenPaths = append(res.WrittenPaths, abs)

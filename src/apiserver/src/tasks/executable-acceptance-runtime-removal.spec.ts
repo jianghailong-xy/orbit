@@ -396,13 +396,8 @@ test('(c) the completionCriterion vocabulary is untouched by this removal', () =
     assert.match(criterion, /export function deriveTaskCompletionStatus\(/);
   });
 
-// The five-row table that stood here asked the pure evaluator for the four exit-code shapes plus
-// the legacy -1 sentinel; 0228 then removed the comparison and it became "EXECUTABLE never
-// satisfies". 2026-09-03 restored the comparison — without any of 0200's runtime, which is what
-// THIS suite is answerable for. So the table is back, minus the sentinel row: the -1 case existed
-// because 0200's typed termination could tell a kill from a disagreement, and with that gone -1 is
-// just an integer. `task-completion-criterion.spec.ts` owns the full matrix; what is pinned here
-// is that the restored answer comes from the exit code and from nothing this migration removed.
+// The callback filters environment endings before invoking the pure comparison. The evaluator
+// still takes just the two codes and handles a legacy runner's literal -1.
 test('(c)(w) the pure evaluator answers EXECUTABLE from the exit code, with no runtime behind it',
   () => {
     assert.equal(deriveTaskCompletionStatus({
@@ -411,9 +406,7 @@ test('(c)(w) the pure evaluator answers EXECUTABLE from the exit code, with no r
     assert.equal(deriveTaskCompletionStatus({
       completionCriterion: 'EXECUTABLE', acceptanceExpectedExitCode: 0, executableExitCode: 1,
     }), null);
-    // -1 was 0200's "not a real exit" sentinel. It is compared like anything else now, which is
-    // the accepted consequence of removing the typed termination: a killed command and a
-    // disagreeing one are the same fact.
+    // Only a legacy completion with no reason passes this sentinel to the evaluator.
     assert.equal(deriveTaskCompletionStatus({
       completionCriterion: 'EXECUTABLE', acceptanceExpectedExitCode: 0, executableExitCode: -1,
     }), null);
@@ -559,12 +552,8 @@ test('(ab) 0236 takes the budget column back, and none of the runtime it was par
     assert.equal(statements.includes(name), false,
       `0236 returns to ${name}, which is the negotiation and not the budget`);
   }
-  // And the accepted consequence is unchanged where it is written down: a budget buys wall-clock
-  // and decides nothing, so a command killed at one is still reported and compared as -1.
   const doc = read('docs/task-completion-criteria.md');
-  assert.match(doc, /Two consequences follow and are accepted/);
-  assert.match(doc, /The runner reports `-1` for all of them/);
-  // The budget is documented as an input with a default, not as a second chance.
+  assert.match(doc, /`budget` .*without retrying/);
   assert.match(doc, /acceptanceTimeoutSeconds/);
 });
 
