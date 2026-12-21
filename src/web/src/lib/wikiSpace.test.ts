@@ -8,10 +8,14 @@ import {
   readWikiFromWorkspace,
   readWikiLastSpace,
   wikiDefaultSpace,
+  wikiDirectorySections,
+  wikiDirectorySummary,
   wikiProposalsBanner,
+  wikiSpaceDocsSummary,
   wikiSpaceNames,
   wikiSpaceOption,
   wikiWaiting,
+  wikiWaitingBreakdown,
   writeWikiFromWorkspace,
   writeWikiLastSpace,
 } from './wikiSpace';
@@ -157,5 +161,34 @@ describe('where the reader came from and what they last looked at', () => {
     expect(() => writeWikiFromWorkspace('ws')).not.toThrow();
     expect(readWikiLastSpace()).toBeNull();
     expect(readWikiFromWorkspace()).toBeNull();
+  });
+});
+
+describe('the /wiki directory helpers', () => {
+  it('partitions waiting wikis ahead of the rest, ordered by waiting count then recency', () => {
+    const spaces = [
+      { id: '1', title: 'orbit', repoUrlNorm: 'github.com/o/orbit', pendingOps: 2, planWaiting: 0, chatWaiting: 0, updatedAt: '2026-12-18T00:00:00.000Z' },
+      { id: '2', title: 'wikova', repoUrlNorm: 'github.com/o/wikova', pendingOps: 4, planWaiting: 1, chatWaiting: 0, updatedAt: '2026-12-19T00:00:00.000Z' },
+      { id: '3', title: 'docs', repoUrlNorm: 'github.com/o/docs', pendingOps: 0, planWaiting: 0, chatWaiting: 0, updatedAt: '2026-12-20T00:00:00.000Z' },
+      { id: '4', title: 'billing', repoUrlNorm: 'github.com/o/billing', pendingOps: 0, planWaiting: 0, chatWaiting: 0, updatedAt: '2026-12-15T00:00:00.000Z' },
+    ];
+    const result = wikiDirectorySections(spaces);
+    expect(result.totalWaiting).toBe(7);
+    expect(result.waiting.map((s) => s.id)).toEqual(['2', '1']);
+    expect(result.rest.map((s) => s.id)).toEqual(['3', '4']);
+  });
+
+  it('formats waiting breakdowns, document progress, and footer totals', () => {
+    expect(wikiWaitingBreakdown({ pendingOps: 0, planWaiting: 0, chatWaiting: 0 })).toBeNull();
+    expect(wikiWaitingBreakdown({ pendingOps: 1, planWaiting: 0, chatWaiting: 0 })).toBe('1 proposal');
+    expect(wikiWaitingBreakdown({ pendingOps: 4, planWaiting: 1, chatWaiting: 2 })).toBe('4 proposals · 1 plan · 2 chat');
+
+    expect(wikiSpaceDocsSummary(null)).toBe('No documents yet');
+    expect(wikiSpaceDocsSummary({ written: 0, total: 12 })).toBe('12 documents · Not written yet');
+    expect(wikiSpaceDocsSummary({ written: 14, total: 20 })).toBe('14 of 20 written');
+    expect(wikiSpaceDocsSummary({ written: 35, total: 35 })).toBe('35 documents');
+
+    expect(wikiDirectorySummary([{ docs: null }])).toBe('1 wiki');
+    expect(wikiDirectorySummary([{ docs: { written: 35, total: 35 } }, { docs: { written: 10, total: 20 } }])).toBe('2 wikis · 45 documents written');
   });
 });

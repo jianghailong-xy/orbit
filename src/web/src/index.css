@@ -30347,8 +30347,71 @@ button.project-open-item-action:disabled {
 /* ── the page and its chrome ─────────────────────────────────────────────────────────────────── */
 .wk-page { max-width: 1040px; margin: 0 auto; }
 .wk-body { margin-top: 0; }
-.wk-title-row { display: flex; align-items: center; gap: 12px; }
+.wk-all-wikis-back { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 4px; padding: 2px 6px 2px 0;
+                     border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--text-3);
+                     text-decoration: none; width: fit-content; }
+.wk-all-wikis-back:hover { color: var(--text-1); }
+.wk-all-wikis-back:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wk-all-wikis-back .ic { font-size: 11px; }
+
+/* ── the /wiki directory (board docs/mocks/wiki-index, Option A) ─────────────────────────────── */
+.wk-index-page { max-width: 900px; }
+.wk-index-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.wk-index-head .page-title { margin: 0; flex: none; }
+.wk-index-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.wk-index-search { display: inline-flex; align-items: center; gap: 7px; height: 32px; min-width: 210px;
+                   padding: 0 11px; border: 1px solid var(--border); border-radius: 7px;
+                   background: var(--bg-subtle); font: inherit; font-size: 13px; color: var(--text-3);
+                   cursor: text; text-align: left; }
+.wk-index-search:hover { border-color: var(--border-strong, var(--border)); background: var(--bg-hover); }
+.wk-index-search:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wk-index-search .ic { font-size: 13px; color: var(--text-3); }
+.wk-index-section { margin-bottom: 20px; }
+.wk-index-sec-head { display: flex; align-items: baseline; gap: 6px; margin: 0 0 8px;
+                     font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+                     color: var(--text-3); }
+.wk-index-sec-head.warn { color: var(--warning); }
+.wk-index-sec-sub { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.wk-dir-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle);
+               border-radius: 10px; background: var(--bg-raised); overflow: hidden; }
+.wk-dir-row { display: flex; align-items: center; gap: 10px; padding-right: 10px;
+              border-top: 1px solid var(--border-subtle); transition: background 0.12s ease; }
+.wk-dir-row:first-child { border-top: 0; }
+.wk-dir-row:hover { background: var(--bg-subtle); }
+.wk-dir-row-link { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0;
+                   padding: 11px 0 11px 13px; color: inherit; text-decoration: none; }
+.wk-dir-row-link:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.wk-dir-row-ico { display: flex; align-items: center; justify-content: center; flex: none;
+                  width: 32px; height: 32px; border-radius: 8px;
+                  background: var(--bg-sunken); border: 1px solid var(--border-subtle); color: var(--text-2); }
+.wk-dir-row-ico.warn { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+.wk-dir-row-ico svg { width: 15px; height: 15px; }
+.wk-dir-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.wk-dir-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.wk-dir-row-name { font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.wk-dir-row-repo { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-dir-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.wk-dir-row-warn { color: var(--warning); font-weight: 500; }
+.wk-dir-row-sep { color: var(--text-4); }
+.wk-dir-row-muted { color: var(--text-3); }
+.wk-dir-row-end { display: flex; align-items: center; gap: 10px; flex: none; }
+.wk-dir-row-when { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-dir-row-badge { text-decoration: none; border: 1px solid var(--warning-border); }
+.wk-dir-row-badge:hover { filter: brightness(0.96); }
+.wk-dir-row-more { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+                   border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer;
+                   font-size: 15px; }
+.wk-dir-row-more:hover { background: var(--bg-hover); color: var(--text-1); }
+.wk-dir-row-more:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.wk-index-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                 margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border-subtle);
+                 font-size: 12.5px; color: var(--text-3); }
+.wk-index-trash { border: 0; padding: 2px 4px; background: transparent; font: inherit; font-weight: 500;
+                  color: var(--text-2); cursor: pointer; border-radius: 5px; }
+.wk-index-trash:hover { color: var(--text-1); background: var(--bg-hover); }
+.wk-title-row { display: flex; align-items: flex-end; gap: 12px; }
 .wk-title-row .page-title { flex: none; }
+.wk-title-stack { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .wk-select { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 30px;
              padding: 0 26px 0 10px; border: 1px solid var(--border); border-radius: 6px;
              background: var(--bg-raised); font-size: 13px; color: var(--text-1); white-space: nowrap; }
@@ -31232,6 +31295,10 @@ button.project-open-item-action:disabled {
   .wk-page > .wk-title-row { order: 0; }
   .wk-page > .wk-search { order: 2; margin-top: 12px; height: 40px; }
   .wk-page > .wk-layout, .wk-page > .wk-body { order: 3; }
+  .wk-index-head { flex-wrap: wrap; }
+  .wk-index-actions { width: 100%; margin-left: 0; }
+  .wk-index-search { flex: 1; min-width: 0; height: 36px; }
+  .wk-dir-row-when { display: none; }
   .wk-status-review { display: none; }
   .wk-maint-wide { display: none; }
   .wk-maint-narrow { display: contents; }
