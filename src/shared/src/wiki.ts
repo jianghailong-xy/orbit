@@ -800,11 +800,13 @@ export interface WikiReviewEffect {
  * - Automatic sends an add, an amend of a Machine-Tier entry, or a non-tainted retire/supersede of a
  *   Machine-Tier entry to its verification (`verifying`), and nothing of it is live until a verdict
  *   decides it ({@link wikiVerdictEffect} for add/amend; {@link wikiNegativeVerdictApplies} for
- *   retire/supersede).
+ *   retire/supersede). A non-tainted amend, retire or supersede of a live Vouched-Tier entry goes there
+ *   too (owner, 2026-12-21: in Automatic the agent decides, the owner is not asked).
  *
  * The floors hold in every mode: a tainted op waits for the owner in Manual and Tiered, and in Automatic
- * waits for the owner for retire/supersede and for a verification capped at unreviewed for add/amend; any
- * mutation to a Vouched-Tier entry (`ownerVouched || !machineWritten`) always waits for the owner.
+ * waits for the owner for retire/supersede and for a verification capped at unreviewed for add/amend; in
+ * Manual and Tiered any mutation to a Vouched-Tier entry (`ownerVouched || !machineWritten`) waits for
+ * the owner, and in Automatic a tainted one does.
  */
 export function wikiReviewEffect(input: {
   mode: WikiReviewMode;
@@ -812,8 +814,9 @@ export function wikiReviewEffect(input: {
   op: WikiOp;
   tainted: boolean;
   autoAcceptReinforce: boolean;
-  /** An amend's, retire's, or supersede's target entry: whether the owner vouched for it and whether it is live with machine trust. */
-  target: { ownerVouched: boolean; machineWritten: boolean } | null;
+  /** An amend's, retire's, or supersede's target entry: whether the owner vouched for it, whether it is live with machine
+   *  trust, and whether it is live at all (an active entry that is not a principle; absent, it is not). */
+  target: { ownerVouched: boolean; machineWritten: boolean; live?: boolean } | null;
   /** Tiered's classification of what the op leaves ({@link wikiTieredBasis}). */
   basis: WikiTieredBasis | null;
 }): WikiReviewEffect {
@@ -822,12 +825,14 @@ export function wikiReviewEffect(input: {
   const held: WikiReviewEffect = { effect: 'pending', byMode: null };
   if (input.tainted && input.mode !== 'automatic') return held;
   const machineTarget = input.target !== null && !input.target.ownerVouched && input.target.machineWritten;
+  // What Automatic may change: a Machine-Tier entry, or — not on a tainted op's word — any live one.
+  const automaticTarget = machineTarget || (!input.tainted && input.target?.live === true);
   if (input.op === 'retire' || input.op === 'supersede') {
-    if (input.mode !== 'automatic' || input.tainted || !machineTarget) return held;
+    if (input.mode !== 'automatic' || input.tainted || !automaticTarget) return held;
     return { effect: 'verifying', byMode: { mode: 'automatic', trust: null } };
   }
   if (input.op !== 'add' && input.op !== 'amend') return held;
-  if (input.op === 'amend' && !machineTarget) return held;
+  if (input.op === 'amend' && !(input.mode === 'automatic' ? automaticTarget : machineTarget)) return held;
   if (input.mode === 'automatic') return { effect: 'verifying', byMode: { mode: 'automatic', trust: null } };
   return { effect: 'applied', byMode: { mode: 'tiered', trust: input.basis !== null ? 'auto' : 'unreviewed' } };
 }
