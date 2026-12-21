@@ -50,7 +50,7 @@ export class ClientVersionInterceptor implements NestInterceptor {
   }
 
   private record(req: { headers?: Record<string, unknown>; user?: AuthUser } | undefined): void {
-    const userId = req?.user?.userId;
+    const userId = req?.user?.actorId;
     const raw = req?.headers?.[HEADER];
     if (!userId || typeof raw !== 'string') return;
     // An administrator viewing Orbit as this account is not one of its clients.
