@@ -742,7 +742,7 @@ struct RunnerEngineTableRow: View {
 
             // Install failed panel with Fix with an agent + Dismiss.
             if kind == .installFailed {
-                let installFix = RunnerAgentFixLogic.installFailedState(runner, engine: engine)
+                let installFix = RunnerAgentFixLogic.installFailedState(runner, engine: engine, l10n: l10n)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(runner.install?.message.flatMap { $0.isEmpty ? nil : $0 } ?? l10n.t(OrbitL10n.Projects.runnerInstallerFailed))
                         .font(.orbitMeta)
@@ -774,7 +774,7 @@ struct RunnerEngineTableRow: View {
 
             // Update warning panel with Fix with an agent + Dismiss until next release.
             if updateWarn {
-                let updateFix = RunnerAgentFixLogic.engineNotUpdatingState(runner, engine: engine)
+                let updateFix = RunnerAgentFixLogic.engineNotUpdatingState(runner, engine: engine, l10n: l10n)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(eff.update?.message.flatMap { $0.isEmpty ? nil : $0 }
                          ?? l10n.t(OrbitL10n.Projects.runnerEngineUpdateNotManaged, ["engine": .text(RunnerPageFormat.engineName(engine))]))

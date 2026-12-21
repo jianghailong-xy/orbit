@@ -417,7 +417,7 @@ final class CoordinatorQuestionRecordTests: XCTestCase, WiringTestCase {
                       "a sheet left open on the question shows the record once it has ended")
         let view = try section(cards, from: "struct CoordinatorQuestionRecordView: View {",
                                to: "/// The exception that became the owner's without anybody asking")
-        for line in ["CoordinatorQuestions.lead(record.question)", "CoordinatorQuestions.answerLine(record)",
+        for line in ["CoordinatorQuestions.lead(record.question, l10n: l10n)", "CoordinatorQuestions.answerLine(record)",
                      "CoordinatorQuestions.noteLine(record)", "CoordinatorQuestions.waitingLine(record, l10n: l10n)",
                      "CoordinatorQuestions.withdrewLine(record, l10n: l10n)", "CoordinatorQuestions.withdrawReasonLine(record)",
                      "CoordinatorQuestions.time(record)", "CoordinatorQuestions.askedAtLine(record, l10n: l10n)",

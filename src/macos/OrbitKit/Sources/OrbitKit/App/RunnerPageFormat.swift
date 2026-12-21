@@ -233,12 +233,12 @@ public enum RunnerPageFormat {
     }
 
     /// The Keep Free picker's choices: Off / 10 / 20 / 50 GB, and a value set some other way, as it is.
-    public static func keepFreeChoices(_ minFreeDiskMb: Int?) -> [RunnerKeepFreeTier] {
-        let tiers = RunnerAttention.KEEP_FREE_TIERS
+    public static func keepFreeChoices(_ minFreeDiskMb: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> [RunnerKeepFreeTier] {
+        let tiers = RunnerAttention.keepFreeTiers(l10n)
         guard let current = keepFreeValue(minFreeDiskMb), !tiers.contains(where: { $0.mb == current }) else {
             return tiers
         }
-        return tiers + [RunnerKeepFreeTier(mb: current, label: RunnerAttention.keepFreeLabel(current))]
+        return tiers + [RunnerKeepFreeTier(mb: current, label: RunnerAttention.keepFreeLabel(current, l10n: l10n))]
     }
 
     // MARK: Engines

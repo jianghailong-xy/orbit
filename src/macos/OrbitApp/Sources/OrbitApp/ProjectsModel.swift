@@ -438,7 +438,7 @@ final class ProjectDetailModel {
                                                           sendAsWritten: sendAsWritten)
             } catch {
                 untranslated = OwnerCardTranslations.refused(error)
-                    ? SessionTranslation.refusedAnswerFoot(after: error) : nil
+                    ? SessionTranslation.refusedAnswerFoot(after: error, l10n: l10n) : nil
                 throw error
             }
         }

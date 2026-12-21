@@ -74,7 +74,7 @@ final class DiagnosticRowWiringTests: XCTestCase {
     func testTheSandboxWarningDrawsTheAgentAtWorkOrTheButton() throws {
         let action = try section(try source(Self.console), from: "struct SandboxFixActionView: View {",
                                  to: "/// What `TranscriptView` watches")
-        XCTAssertTrue(action.contains("RunnerAgentFixLogic.sandboxState(console.runnerAgentFix)"),
+        XCTAssertTrue(action.contains("RunnerAgentFixLogic.sandboxState(console.runnerAgentFix, l10n: l10n)"),
                       "the row reads this machine's agent-fix state")
         XCTAssertTrue(action.contains("Button(RunnerPageCopy.agentFixButton(l10n)) { Task { await console.fixSandbox() } }"),
                       "the press starts the agent on that machine")

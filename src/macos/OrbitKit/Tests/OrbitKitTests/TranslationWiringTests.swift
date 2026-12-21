@@ -151,7 +151,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(done.contains("if let refusedFoot = notYetRefused, let onNotYet {"))
         XCTAssertTrue(done.contains("TranslationFootView(parts: refusedFoot) { action in"))
         for file in ["ConsoleModel.swift", "ProjectsModel.swift"] {
-            XCTAssertTrue(try appSource(file).contains("? SessionTranslation.refusedAnswerFoot(after: error) : nil"), file)
+            XCTAssertTrue(try appSource(file).contains("? SessionTranslation.refusedAnswerFoot(after: error, l10n: l10n) : nil"), file)
         }
         XCTAssertTrue(composer.contains("app.nav.openSettings(at: .general)"))
     }

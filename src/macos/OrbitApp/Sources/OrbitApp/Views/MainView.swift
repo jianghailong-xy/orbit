@@ -2016,7 +2016,7 @@ struct AccountFooter: View {
                         l10n.t(OrbitL10n.Settings.pageModelRouting),
                         id: "model-routing",
                         systemImage: "list.number",
-                        trailing: .text(AccountMenuLogic.modelRoutingValue(model.user?.preferences), tone: .secondary)
+                        trailing: .text(AccountMenuLogic.modelRoutingValue(model.user?.preferences, l10n: l10n), tone: .secondary)
                     ) {
                         model.openSettings(page: .routing)
                     }

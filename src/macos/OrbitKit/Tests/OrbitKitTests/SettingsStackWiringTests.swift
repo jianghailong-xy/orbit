@@ -473,7 +473,7 @@ final class SettingsStackWiringTests: XCTestCase {
                                       from: "func saveName(_ name: String) async -> String? {",
                                       to: "func saveAvatar("))
         XCTAssertTrue(saveName.contains("user = try await api.updateProfile(UpdateProfileRequest(name: ProfileEdit.name(name)))"))
-        XCTAssertTrue(saveName.contains("SettingsCopy.nameNotSaved(APIClient.failureReason(error))"))
+        XCTAssertTrue(saveName.contains("SettingsCopy.nameNotSaved(APIClient.failureReason(error), l10n: l10n)"))
     }
 
     /// The photo on iOS, as ChatGPT's card does it: the avatar opens a menu at the avatar — the photo

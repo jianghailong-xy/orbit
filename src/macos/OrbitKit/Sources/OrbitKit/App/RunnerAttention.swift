@@ -1097,7 +1097,7 @@ public enum RunnerAttention {
         let trimmed = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if managed {
             if isReleaseVersion(trimmed) { return RunnerPageCopy.runnerVersionTag(version: trimmed, l10n: l10n) }
-            return ManagedRunnerUpdateLogic.runningBuild(version: trimmed, known: known).map { ManagedRunnerUpdateLogic.buildLine($0) }
+            return ManagedRunnerUpdateLogic.runningBuild(version: trimmed, known: known).map { ManagedRunnerUpdateLogic.buildLine($0, l10n: l10n) }
                 ?? RunnerPageCopy.managedRunnerKeptUpToDate(l10n)
         }
         return trimmed.isEmpty ? nil : RunnerPageCopy.runnerVersionTag(version: trimmed, l10n: l10n)

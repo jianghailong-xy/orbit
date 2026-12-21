@@ -56,7 +56,7 @@ final class NeedsYouToastWiringTests: XCTestCase {
         XCTAssertTrue(notice.contains("NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID,"))
         // Once per conversation, across launches (the owner, 2026-12-03): what is noticed is kept on
         // the device and never noticed again.
-        XCTAssertTrue(notice.contains("announced: Set(needsYouAnnounced))"))
+        XCTAssertTrue(notice.contains("announced: Set(needsYouAnnounced), l10n: l10n)"))
         XCTAssertTrue(notice.contains("UserDefaults.standard.set(needsYouAnnounced, forKey: Self.needsYouAnnouncedKey)"))
         XCTAssertTrue(model.contains("UserDefaults.standard.stringArray(forKey: AppModel.needsYouAnnouncedKey) ?? []"))
         // A conversation's notice goes when it stops waiting.

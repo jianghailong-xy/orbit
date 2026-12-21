@@ -41,7 +41,7 @@ public enum MachinesAndModels {
 
     /// "Last seen 1d ago · its subscriptions are unavailable until it’s back".
     public static func offlineDetail(lastHeartbeatAt: String?, nowMs: Int64, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        let seen = lastHeartbeatAt.map { l10n.t(OrbitL10n.Settings.machinesLastSeen, ["ago": .text(RunnerAttention.ago($0, nowMs: nowMs))]) }
+        let seen = lastHeartbeatAt.map { l10n.t(OrbitL10n.Settings.machinesLastSeen, ["ago": .text(RunnerAttention.ago($0, nowMs: nowMs, l10n: l10n))]) }
             ?? l10n.t(OrbitL10n.Settings.machinesNeverCheckedIn)
         return l10n.t(OrbitL10n.Settings.machinesOfflineDetail, ["seen": .text(seen)])
     }
@@ -162,7 +162,7 @@ public enum MachinesAndModels {
                 runner, workspaces: workspaces.filter { $0.runnerId == runner.id }) else { return nil }
             let machine = RunnerPageFormat.displayName(runner)
             return Attention(kind: .noCliSignedIn(runnerID: runner.id), line: noCliLine(machine: machine, l10n: l10n),
-                             names: [machine], detail: RunnerAttention.noCliSignedInDetail(engines))
+                             names: [machine], detail: RunnerAttention.noCliSignedInDetail(engines, l10n: l10n))
         }
         // Draining for its update while something of the reader's waits on it: GET /runners sends
         // drainWaiting only then (D3).

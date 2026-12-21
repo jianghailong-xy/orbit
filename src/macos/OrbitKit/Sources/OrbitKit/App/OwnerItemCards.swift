@@ -221,8 +221,8 @@ public enum CoordinatorQuestions {
     /// rows are dropped: flattened they read as `| A | 9 | |---|`, and a preview cannot hold one.
     /// A linked file is named (`linkingFiles`) first: flattened, a bare `orbit-attachment:<id>`
     /// would be the preview's words, and an id is nothing a reader can open.
-    public static func lead(_ question: CoordinatorQuestion) -> String {
-        OwnerConfirmations.plainText(linkingFiles(asked: question.question)
+    public static func lead(_ question: CoordinatorQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        OwnerConfirmations.plainText(linkingFiles(asked: question.question, l10n: l10n)
             .replacingOccurrences(of: "(?m)^[ \\t]*\\|.*$", with: "", options: .regularExpression))
             .replacingOccurrences(of: "(?m)^[ \\t]*(?:•|[0-9]{1,9}[.)])[ \\t]+", with: "",
                                   options: .regularExpression)

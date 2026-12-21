@@ -176,10 +176,10 @@ struct RunnersListView: View {
                             pendingRemoval = movable[index]
                         }
                     } header: {
-                        RunnerSectionHeader(MachinesAndModels.machines,
+                        RunnerSectionHeader(MachinesAndModels.machines(l10n),
                                             trailing: MachinesAndModels.machinesCount(runners.runners, l10n: l10n))
                     } footer: {
-                        Text(MachinesAndModels.machinesDetail)
+                        Text(MachinesAndModels.machinesDetail(l10n))
                     }
                     RunnerAddSection { addingRunner = true }
                 }
@@ -266,7 +266,7 @@ struct RunnersListView: View {
                         Image(systemName: "chevron.right").foregroundStyle(.tertiary)
                     }
                 } label: {
-                    Label(ModelRouting.title, systemImage: "list.number")
+                    Label(l10n.t(OrbitL10n.Settings.pageModelRouting), systemImage: "list.number")
                 }
                 .foregroundStyle(Color.primary)
                 .contentShape(Rectangle())
@@ -274,7 +274,7 @@ struct RunnersListView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("providers.modelRouting")
         } footer: {
-            Text(ModelRouting.description)
+            Text(l10n.t(OrbitL10n.Settings.modelRoutingDescription))
         }
     }
 
@@ -1101,7 +1101,7 @@ struct RunnerDetailContent: View {
     @ViewBuilder private func resourcesSection(_ workspaces: [Agent], now: Date) -> some View {
         let answer = runners.resources[runner.id]
         let section = MachineResources.section(runner: runner, answer: answer,
-                                               workspaceDisk: RunnerAttention.runnerDisk(workspaces, forRunner: runner.id), now: now)
+                                               workspaceDisk: RunnerAttention.runnerDisk(workspaces, forRunner: runner.id), now: now, l10n: l10n)
         let draw = { (tile: MachineResources.Tile) in
             RunnerResourceTile(tile: tile, line: section.showsLines
                 ? MachineResources.line(answer?.samples ?? [], kind: tile.kind, endMs: section.endMs) : nil)
@@ -1172,7 +1172,7 @@ struct RunnerDetailContent: View {
             }
             .padding(.vertical, slots == nil ? 0 : 4)
             Picker(RunnerPageCopy.keepFree(l10n), selection: $keepFree) {
-                ForEach(RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb), id: \.label) { tier in
+                ForEach(RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb, l10n: l10n), id: \.label) { tier in
                     Text(tier.label).tag(tier.mb)
                 }
             }
@@ -1227,7 +1227,7 @@ struct RunnerDetailContent: View {
                 }
                 // A failed line: an agent can be sent to fix it, under the report
                 // (docs/mocks/engine-update-fix-with-agent/03-mobile.png).
-                if let fix = RunnerAgentFixLogic.engineUpdateState(runner) {
+                if let fix = RunnerAgentFixLogic.engineUpdateState(runner, l10n: l10n) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 12) {
                             RunnerAgentFixButton(state: fix, pressing: fixPressing) {
@@ -1610,7 +1610,7 @@ struct RunnerDetailContent: View {
                 // On the button that asks, so the panel opens against it rather than at the top of
                 // the page.
                 .orbitConfirmation(RunnerPageCopy.keepFree(l10n), isPresented: $choosingReserve) {
-                    ForEach(RunnerAttention.KEEP_FREE_TIERS.filter { $0.mb != nil }, id: \.label) { tier in
+                    ForEach(RunnerAttention.keepFreeTiers(l10n).filter { $0.mb != nil }, id: \.label) { tier in
                         Button(tier.label) { keepFree = tier.mb }
                     }
                     Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}

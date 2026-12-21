@@ -476,7 +476,7 @@ public enum OwnerRequests {
                 ?? l10n.t(OrbitL10n.Sessions.ownerRequestWikiCreated)
         }
         if request.kind == .settingsChange {
-            return SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count)
+            return SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count, l10n: l10n)
         }
         if request.kind == .change, let spec = request.changeSpec {
             return ChangeCopy.applied(runner: runner, from: request.answer?.actualBefore ?? spec.before,

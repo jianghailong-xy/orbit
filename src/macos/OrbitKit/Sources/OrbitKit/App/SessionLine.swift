@@ -62,7 +62,7 @@ public struct SessionLine: Equatable, Sendable {
         // it, in the quiet tone — the card is drawn and can be pressed, but nobody is asking the owner
         // yet, so the row neither lights nor counts. Web parity: `sessionLine`'s `review` tone.
         if live, let review = s.confirmationUnderReview {
-            return SessionLine(text: OwnerConfirmations.underReviewLine(review.reviewerTitle), tone: .review)
+            return SessionLine(text: OwnerConfirmations.underReviewLine(review.reviewerTitle, l10n: l10n), tone: .review)
         }
         if live && s.isGenerating {
             // A sub-agent launch still in flight (a synchronous Agent, a foreground delegate) names
@@ -91,7 +91,7 @@ public struct SessionLine: Equatable, Sendable {
             if RunnerUpdating.holds(s) { return SessionLine(text: RunnerUpdating.title(s, l10n: l10n), tone: .warning) }
             // A full runner, run or batch reads in plain words, in the queue's own colour (board
             // session-row-runner-full, web `sessionLine`); the Mac row's tooltip says which is full.
-            if QueuedCapacity.holds(s) { return SessionLine(text: QueuedCapacity.CAPACITY_HELD_LINE, tone: .queued) }
+            if QueuedCapacity.holds(s) { return SessionLine(text: l10n.t(OrbitL10n.Sessions.subagentWaitingForSlot), tone: .queued) }
             // Keep Free holds a new session on a runner short of disk (web `queuedLabel`), in the
             // warning colour: only the owner can free the space (board workspace-disk-low-mark, S2).
             if QueuedDiskLow.holds(s) { return SessionLine(text: QueuedDiskLow.title(l10n), tone: .warning) }

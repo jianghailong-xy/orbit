@@ -169,13 +169,13 @@ extension WatchSessionSummary {
 
     /// The tasks the live watches wait on, a task's run session as that task (`WatchTarget.waitedOn`),
     /// for the Tasks card (`SessionTaskCard`). `name` names a target the watch carries no title for.
-    public func watchedTasks(now: Date = Date(), name: (WatchTarget) -> String?) -> [SessionWatchedTask] {
+    public func watchedTasks(now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en), name: (WatchTarget) -> String?) -> [SessionWatchedTask] {
         watches.flatMap { watch in
             let stale = WatchProjection.stripStaleLine(for: watch, now: now) != nil
             return watch.targets.filter { $0.state != .gone }.map(\.waitedOn).filter { $0.targetKind == .task }.map { target in
                 SessionWatchedTask(id: target.targetResourceId,
                                    title: WatchProjection.targetTitle(kind: .task, id: target.targetResourceId,
-                                                                      name: target.targetTitle ?? name(target)),
+                                                                      name: target.targetTitle ?? name(target), l10n: l10n),
                                    standing: target.targetStatus, stale: stale)
             }
         }
@@ -183,11 +183,11 @@ extension WatchSessionSummary {
 
     /// What the Tasks card says above its rows: the unchecked reminder of each watch the Watching
     /// card doesn't draw, each line once.
-    public func taskStaleLines(now: Date = Date()) -> [String] {
+    public func taskStaleLines(now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         var seen = Set<String>()
         return watches
             .filter { watch in !watch.targets.contains { $0.state != .gone && $0.waitedOn.targetKind != .task } }
-            .compactMap { WatchProjection.stripStaleLine(for: $0, now: now) }
+            .compactMap { WatchProjection.stripStaleLine(for: $0, now: now, l10n: l10n) }
             .filter { seen.insert($0).inserted }
     }
 }

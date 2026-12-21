@@ -1103,7 +1103,7 @@ final class AppModel {
             user = try await api.updateProfile(UpdateProfileRequest(name: ProfileEdit.name(name)))
             return nil
         } catch {
-            return SettingsCopy.nameNotSaved(APIClient.failureReason(error))
+            return SettingsCopy.nameNotSaved(APIClient.failureReason(error), l10n: l10n)
         }
     }
 
@@ -1121,7 +1121,7 @@ final class AppModel {
             user = account
             return nil
         } catch {
-            return SettingsCopy.photoNotSaved(APIClient.failureReason(error))
+            return SettingsCopy.photoNotSaved(APIClient.failureReason(error), l10n: l10n)
         }
     }
 
@@ -1132,7 +1132,7 @@ final class AppModel {
             user = try await api.removeAvatar()
             return nil
         } catch {
-            return SettingsCopy.photoNotSaved(APIClient.failureReason(error))
+            return SettingsCopy.photoNotSaved(APIClient.failureReason(error), l10n: l10n)
         }
     }
 
@@ -3302,7 +3302,7 @@ final class AppModel {
         defer { needsYouSeen = keys }
         guard let seen = needsYouSeen else { return }
         let fresh = NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID,
-                                               announced: Set(needsYouAnnounced))
+                                               announced: Set(needsYouAnnounced), l10n: l10n)
         for notice in fresh {
             showNeedsYouToast(notice)
         }
@@ -3630,9 +3630,9 @@ final class AppModel {
         do {
             try await api.runNow(id)
         } catch APIError.http(_, let body) {
-            failure = ComposerLogic.serverMessage(body) ?? QueuedCapacity.RUN_NOW_FAILED
+            failure = ComposerLogic.serverMessage(body) ?? l10n.t(OrbitL10n.Sessions.transcriptCapacityRunNowFailed)
         } catch {
-            failure = QueuedCapacity.RUN_NOW_FAILED
+            failure = l10n.t(OrbitL10n.Sessions.transcriptCapacityRunNowFailed)
         }
         await reloadSessionLists()
         return failure

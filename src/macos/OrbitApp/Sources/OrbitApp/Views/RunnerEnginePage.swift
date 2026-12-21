@@ -206,7 +206,7 @@ private struct RunnerEngineContent: View {
                         .foregroundStyle(Color.secondary)
                 }
                 // Install failed: an agent can be sent to fix it, under the failure; Retry stays as it is.
-                if let fix = RunnerAgentFixLogic.installFailedState(runner, engine: engine) {
+                if let fix = RunnerAgentFixLogic.installFailedState(runner, engine: engine, l10n: l10n) {
                     VStack(alignment: .leading, spacing: 6) {
                         RunnerAgentFixButton(state: fix, pressing: fixPressing) {
                             fixWithAnAgent(RunnerAgentFixTarget(kind: .installFailed, engine: engine))
@@ -410,7 +410,7 @@ private struct RunnerEngineContent: View {
                 }
             }
             // A failed line: an agent can be sent to fix it, under the report, as on an Install failed panel.
-            if let fix = RunnerAgentFixLogic.engineUpdateState(runner) {
+            if let fix = RunnerAgentFixLogic.engineUpdateState(runner, l10n: l10n) {
                 VStack(alignment: .leading, spacing: 6) {
                     RunnerAgentFixButton(state: fix, pressing: fixPressing) {
                         fixWithAnAgent(RunnerAgentFixTarget(kind: .engineUpdateFailed, engine: nil))

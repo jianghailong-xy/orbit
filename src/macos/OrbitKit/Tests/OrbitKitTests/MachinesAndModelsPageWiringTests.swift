@@ -91,8 +91,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         try assertInOrder(body, ["if lists.settled {",
                                  "if !attention.isEmpty {",
                                  "MachinesAndModelsNeedsYouSection(",
-                                 "ForEach(movable)", "RunnerSectionHeader(MachinesAndModels.machines,",
-                                 "Text(MachinesAndModels.machinesDetail)", "RunnerAddSection { addingRunner = true }",
+                                 "ForEach(movable)", "RunnerSectionHeader(MachinesAndModels.machines(l10n),",
+                                 "Text(MachinesAndModels.machinesDetail(l10n))", "RunnerAddSection { addingRunner = true }",
                                  "MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,",
                                  "MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],"],
                           "the page's blocks")
@@ -434,7 +434,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "RunnerPageCopy.runnerRunningOf(active: $0.active, max: $0.max, l10n: l10n)",
                       "Button(RunnerPageCopy.edit(l10n)) {",
                       "Picker(RunnerPageCopy.keepFree(l10n), selection: $keepFree)",
-                      "RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb)", ".pickerStyle(.menu)",
+                      "RunnerPageFormat.keepFreeChoices(runner.minFreeDiskMb, l10n: l10n)", ".pickerStyle(.menu)",
                       "Text(RunnerPageCopy.capacityFooter(l10n))",
                       "let slots = RunnerPageFormat.slots(runner, now: now)",
                       "RunnerGauge(fraction: slots.fraction, tint: slots.full ? RunnerInk.full : Color.accentColor, height: 7)"] {
@@ -468,7 +468,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let page = try detail()
         let resources = try slice(page, from: "private func resourcesSection(", to: "private func capacitySection(")
         for piece in ["MachineResources.section(runner: runner, answer: answer,",
-                      "workspaceDisk: RunnerAttention.runnerDisk(workspaces, forRunner: runner.id), now: now)",
+                      "workspaceDisk: RunnerAttention.runnerDisk(workspaces, forRunner: runner.id), now: now, l10n: l10n)",
                       "MachineResources.line(answer?.samples ?? [], kind: tile.kind, endMs: section.endMs)",
                       "if hSize == .compact {", "HStack(alignment: .top, spacing: 16) {"] {
             XCTAssertTrue(resources.contains(piece), "Resources lost \(piece)")

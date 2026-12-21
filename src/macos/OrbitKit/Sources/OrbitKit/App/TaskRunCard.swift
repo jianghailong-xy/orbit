@@ -283,7 +283,7 @@ public enum TaskRunCardLogic {
         case .needsYou:
             return TaskPill(kind: .queued, label: evidenceRevision.map(words.needsYouEvidence) ?? words.needsYou)
         default:
-            return TaskDetailLogic.headPill(task, now: now)
+            return TaskDetailLogic.headPill(task, now: now, l10n: l10n)
         }
     }
 

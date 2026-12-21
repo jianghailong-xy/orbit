@@ -664,7 +664,7 @@ struct ConsoleView: View {
             // the way to the successor in the composer's place.
             let handoffSession = appModel.session(id: console.sessionID)
             let handoff = handoffSession?.coordinatorHandoff
-            let handoffRow = CoordinatorHandoffRow.resolve(handoff, enginePhase: handoffSession?.enginePhase)
+            let handoffRow = CoordinatorHandoffRow.resolve(handoff, enginePhase: handoffSession?.enginePhase, l10n: l10n)
             if let handoffRow {
                 if case .completed = handoffRow {} else {
                     CoordinatorHandoffStatusView(row: handoffRow, savedSuccessor: handoff?.successor,
@@ -3491,7 +3491,7 @@ struct SandboxFixActionView: View {
     var openSession: ((String) -> Void)? = nil
 
     var body: some View {
-        if let state = RunnerAgentFixLogic.sandboxState(console.runnerAgentFix) {
+        if let state = RunnerAgentFixLogic.sandboxState(console.runnerAgentFix, l10n: l10n) {
             VStack(alignment: .leading, spacing: 6) {
                 switch state {
                 case .ready(let hint):

@@ -3214,10 +3214,11 @@ struct NewSessionView: View {
 /// `From Scheduled` after a page chat's title (design §4.3 D4 A; the web's `.session-origin-tag`): a card left in the
 /// chat is reachable from the session list. Nothing for any other session.
 struct SessionOriginTagView: View {
+    @Environment(\.l10n) private var l10n
     let session: Session
 
     var body: some View {
-        if let tag = ScheduledChatLogic.originTag(session.chatOrigin) {
+        if let tag = ScheduledChatLogic.originTag(session.chatOrigin, l10n: l10n) {
             Text(tag)
                 .font(.orbitMeta)
                 .foregroundStyle(Color.accentColor)
@@ -4377,11 +4378,11 @@ private struct MacWaitingChip: View {
                 if tally.capacityHeld > 0 {
                     Divider().padding(.vertical, 4)
                     CapacityHeldPopBody(
-                        pop: gate.map { QueuedCapacity.pop($0, machine: machine) }
+                        pop: gate.map { QueuedCapacity.pop($0, machine: machine, l10n: l10n) }
                             ?? QueuedCapacity.pop(reason: "runner_at_capacity", active: nil, limit: nil,
-                                                  heldByJobs: nil, machine: machine),
+                                                  heldByJobs: nil, machine: machine, l10n: l10n),
                         waited: nil,
-                        note: QueuedCapacity.WAITING_CHIP_SLOT_NOTE)
+                        note: l10n.t(OrbitL10n.Sessions.transcriptCapacitySlotNote))
                 }
             }
             .fixedSize(horizontal: false, vertical: true)

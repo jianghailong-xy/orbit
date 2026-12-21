@@ -611,7 +611,7 @@ final class ConsoleModel {
             _ = try await api.fixRunnerAttention(runnerID, kind: .sandboxMissing,
                                                  body: RunnerAgentFixLogic.request(target, latestVersion: nil))
         } catch {
-            statusMessage = "\(RunnerPageCopy.AGENT_FIX_FAILED) — \(APIClient.failureReason(error))"
+            statusMessage = "\(RunnerPageCopy.agentFixFailed(l10n)) — \(APIClient.failureReason(error))"
         }
         await refreshRunner()
     }
@@ -6171,7 +6171,7 @@ final class ConsoleModel {
             approvalAnswers[approval.id] = nil
             untranslatedDecisions[approval.id] = UntranslatedDecision(behavior: behavior, answers: answers,
                                                                       remember: remember,
-                                                                      foot: SessionTranslation.refusedAnswerFoot(after: error))
+                                                                      foot: SessionTranslation.refusedAnswerFoot(after: error, l10n: l10n))
             await refreshApprovals()
         }
         catch {
@@ -6493,7 +6493,7 @@ final class ConsoleModel {
     var waitingBelow: WaitingBelow? {
         let rows = openBelowRows + waitingLandingRows
         return NeedsYouLogic.here(rows: rows, approvalIDs: state.pendingApprovals.map(\.id),
-                                  side: rows.first.flatMap { side(ofRow: $0.rowID) })
+                                  side: rows.first.flatMap { side(ofRow: $0.rowID) }, l10n: l10n)
     }
 
     /// Where one delivered card sits in the conversation RIGHT NOW, as an index into `state.items`:
@@ -6917,7 +6917,7 @@ final class ConsoleModel {
         } catch {
             // A note that could not be translated was not sent: the card says why, with Retry and Send as written.
             doneDeclineRefusedUntranslated = OwnerCardTranslations.refused(error)
-                ? SessionTranslation.refusedAnswerFoot(after: error) : nil
+                ? SessionTranslation.refusedAnswerFoot(after: error, l10n: l10n) : nil
             if doneDeclineRefusedUntranslated == nil {
                 statusMessage = "\(ProjectDone.Words(l10n).notDeclined) — \(APIClient.failureReason(error))."
             }
@@ -8215,7 +8215,7 @@ final class ConsoleModel {
             // Words that could not be translated were not sent (decision 2A): the card offers Retry and
             // Send as written in place of a failure line.
             if OwnerCardTranslations.refused(error) {
-                answersRefusedUntranslated[row.itemId] = SessionTranslation.refusedAnswerFoot(after: error)
+                answersRefusedUntranslated[row.itemId] = SessionTranslation.refusedAnswerFoot(after: error, l10n: l10n)
                 return nil
             }
             answersRefusedUntranslated[row.itemId] = nil

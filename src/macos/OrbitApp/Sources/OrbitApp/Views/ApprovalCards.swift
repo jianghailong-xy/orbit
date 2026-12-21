@@ -2402,13 +2402,13 @@ private struct OwnerDecisionReceiptView: View {
             .approvalChrome(.blue, dimmed: true)
             // The task panel's own question and write (`TaskReopen`), so this is a second place to
             // press the one door rather than a door of its own.
-            .orbitConfirmation(TaskReopenCopy.modalTitle, isPresented: $confirmingReopen) {
-                Button(TaskReopenCopy.modalOK) {
+            .orbitConfirmation(TaskReopenCopy.Words(l10n).modalTitle, isPresented: $confirmingReopen) {
+                Button(TaskReopenCopy.Words(l10n).modalOK) {
                     Task { await console.reopenOwnerConfirmedTask() }
                 }
                 Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) { }
             } message: {
-                Text(TaskReopen.paragraphs(projectId: view.projectId, terminalReason: nil)
+                Text(TaskReopen.paragraphs(projectId: view.projectId, terminalReason: nil, l10n: l10n)
                         .joined(separator: "\n\n"))
             }
         }
@@ -2455,7 +2455,7 @@ private struct OwnerConfirmationReviewBarView: View {
                     PlatformHaptics.tap()
                     reopen()
                 } label: {
-                    Text(TaskReopenCopy.actionLabel).approvalActionLabel()
+                    Text(TaskReopenCopy.Words(l10n).actionLabel).approvalActionLabel()
                 }
                 .buttonStyle(.bordered)
             }
@@ -5334,7 +5334,7 @@ private struct CoordinatorQuestionCardView: View {
     private var previewSummary: String {
         // Flattened, as the record's card is: blank lines and table rows of the Markdown would
         // otherwise spend the preview's three lines on nothing.
-        if case .open(let row) = standing { return row.question.map(CoordinatorQuestions.lead) ?? row.detailLine }
+        if case .open(let row) = standing { return row.question.map { CoordinatorQuestions.lead($0, l10n: l10n) } ?? row.detailLine }
         return l10n.t(OrbitL10n.Sessions.approvalCoordinatorGone)
     }
 
@@ -5529,7 +5529,7 @@ struct CoordinatorQuestionRecordView: View {
         if inReview {
             ApprovalReviewLayout(title: CoordinatorQuestions.recordHeading(record, l10n: l10n),
                                  symbol: "questionmark.bubble.fill", tone: .blue,
-                                 summary: CoordinatorQuestions.lead(record.question), dimmed: true) {
+                                 summary: CoordinatorQuestions.lead(record.question, l10n: l10n), dimmed: true) {
                 details
             } actions: {
                 footer
@@ -5606,7 +5606,7 @@ struct CoordinatorQuestionRecordView: View {
     /// ended.
     private var cardLines: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(CoordinatorQuestions.lead(record.question))
+            Text(CoordinatorQuestions.lead(record.question, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)

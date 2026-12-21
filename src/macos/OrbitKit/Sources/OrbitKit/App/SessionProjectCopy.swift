@@ -212,7 +212,7 @@ public enum SessionProjectCopy {
             // LIVE, QUIET and LEGACY: the runner is reporting (or reports only between steps, so
             // its quiet is not silence). A healthy long check stays "checking".
             let state = phaseWord(job.phase, main: main, l10n: l10n)
-            let text = [head, state, ProjectAttention.elapsedLabel(job.startedAt, now: now),
+            let text = [head, state, ProjectAttention.elapsedLabel(job.startedAt, now: now, l10n: l10n),
                         count > 1 ? nil : job.taskTitle]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             return SessionLine(text: text, tone: .running)
@@ -225,7 +225,7 @@ public enum SessionProjectCopy {
             : silent ? landingSilentWord(minutes: heartbeat.map { Int(max(0, now.timeIntervalSince($0)) / 60) }, l10n: l10n)
                 : phaseWord(job.phase, main: main, l10n: l10n)
         let text = [head, state,
-                    ProjectAttention.elapsedLabel(job.startedAt, now: now), count > 1 ? nil : job.taskTitle]
+                    ProjectAttention.elapsedLabel(job.startedAt, now: now, l10n: l10n), count > 1 ? nil : job.taskTitle]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return SessionLine(text: text, tone: running ? .running : .queued)
     }

@@ -206,8 +206,8 @@ final class SharePanelWiringTests: XCTestCase {
     func testTheProjectMenuOffersCopyLinkShareAndCopyAsMarkdown() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         let menu = try slice(view, from: "private func menu(", to: "} label: {")
-        let order = try positions(["OrbitMenuAction(SharePanelCopy.copyLink,", "OrbitMenuAction(SharePanelCopy.share,",
-                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,",
+        let order = try positions(["OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle),", "OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareMenuAction),",
+                                   "OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareCopyAsMarkdown),",
                                    "OrbitMenuAction(ProjectPage.MenuAction.done.label",
                                    "OrbitMenuAction(ProjectPage.MenuAction.delete.label"], in: menu)
         XCTAssertEqual(order, order.sorted(),
@@ -248,23 +248,19 @@ final class SharePanelWiringTests: XCTestCase {
     /// Share… opens the panel and says under itself whether a link is open; Copy as Markdown copies
     /// the page's Markdown; each copy says so in the web's words. Neither link goes to the system
     /// share sheet from here: that is the panel's Share Link….
-    /// The words are SharePanelCopy's English (`SharePanelCopy.x`) or, on a page drawn in the reader's
-    /// language, the same catalog keys read through `l10n` (`Words.localized`).
+    /// The words are SharePanelCopy's catalog keys, read through `l10n` in the reader's language.
     private struct Words {
-        var copyLink = "SharePanelCopy.copyLink", share = "SharePanelCopy.share"
-        var copyAsMarkdown = "SharePanelCopy.copyAsMarkdown"
-        var linkCopied = "SharePanelCopy.linkCopied", markdownCopied = "SharePanelCopy.markdownCopied"
-        static let english = Words()
-        static let localized = Words(copyLink: "l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle)",
-                                     share: "l10n.t(OrbitL10n.Settings.shareMenuAction)",
-                                     copyAsMarkdown: "l10n.t(OrbitL10n.Settings.shareCopyAsMarkdown)",
-                                     linkCopied: "l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied)",
-                                     markdownCopied: "l10n.t(OrbitL10n.Settings.shareMarkdownCopied)")
+        let copyLink = "l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle)"
+        let share = "l10n.t(OrbitL10n.Settings.shareMenuAction)"
+        let copyAsMarkdown = "l10n.t(OrbitL10n.Settings.shareCopyAsMarkdown)"
+        let linkCopied = "l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied)"
+        let markdownCopied = "l10n.t(OrbitL10n.Settings.shareMarkdownCopied)"
+        static let localized = Words()
     }
 
-    private func assertShareAndMarkdown(in menu: String, markdown: String, file: String, words: Words = .english,
+    private func assertShareAndMarkdown(in menu: String, markdown: String, file: String, words: Words = .localized,
                                         line: UInt = #line) throws {
-        XCTAssertTrue(menu.contains("let shareStatus = SharePanel.menuStatus(shareRead)"),
+        XCTAssertTrue(menu.contains("let shareStatus = SharePanel.menuStatus(shareRead, l10n: l10n)"),
                       "\(file): Share… says whether a public link is open", line: line)
         let share = try slice(menu, from: "OrbitMenuAction(\(words.share),", to: "OrbitMenuAction(\(words.copyAsMarkdown),")
         XCTAssertTrue(share.contains("sharing = true"), "\(file): Share… opens the share panel", line: line)

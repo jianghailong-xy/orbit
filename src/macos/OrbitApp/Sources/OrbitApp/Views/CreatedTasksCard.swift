@@ -69,13 +69,13 @@ struct CreatedTasksCard: View {
 
     @ViewBuilder
     private func cardBody(summary: WatchSessionSummary?, watchedTitles: [String: String], now: Date) -> some View {
-        let watched = summary?.watchedTasks(now: now) { watchedTitles[$0.targetResourceId] }
+        let watched = summary?.watchedTasks(now: now, l10n: l10n) { watchedTitles[$0.targetResourceId] }
         if let card = SessionTaskCard(created: console.createdTasks.snapshot, watched: watched ?? [], l10n: l10n) {
             VStack(spacing: 0) {
                 header(card)
                 if open {
                     Divider().opacity(0.5)
-                    list(card, staleLines: summary?.taskStaleLines(now: now) ?? [])
+                    list(card, staleLines: summary?.taskStaleLines(now: now, l10n: l10n) ?? [])
                 }
             }
             // The tray's floating-card language, so the stack above the composer reads as one

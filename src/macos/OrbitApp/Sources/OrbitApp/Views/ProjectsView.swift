@@ -819,7 +819,7 @@ struct ProjectDetailView: View {
         if let url = model.projectWebURL(document.id) {
             Button {
                 PlatformPasteboard.copyString(url.absoluteString)
-                model.showToast(SharePanelCopy.linkCopied)
+                model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))
             } label: {
                 Label(l10n.t(OrbitL10n.Projects.projectCopyLinkAction), systemImage: "link")
             }
@@ -2680,7 +2680,7 @@ struct ProjectDetailView: View {
                     }
                     // An alert carries no way out but its buttons — the panel this question used to
                     // be could be dismissed by tapping outside, so every alert says Cancel.
-                    Button(SharePanelCopy.cancel, role: .cancel) {}
+                    Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
                 } message: { item in
                     Text(ProjectPage.resumeListDetail(item, l10n: l10n))
                 }
@@ -3153,7 +3153,7 @@ struct ProjectDetailView: View {
     /// project's own actions (web's `projectMenuItems`), each listed only while the server would accept it — Delete
     /// project… only while nothing is filed under the project.
     private func menu(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
-        let shareStatus = SharePanel.menuStatus(shareRead)
+        let shareStatus = SharePanel.menuStatus(shareRead, l10n: l10n)
         let actions = ProjectPage.menuStatusActions(status: document.status, started: document.started)
         return OrbitMenu(align: .trailing, minWidth: 220) {
             OrbitMenuSection {
@@ -3162,25 +3162,25 @@ struct ProjectDetailView: View {
                 // read-only link, and says under itself whether one is open. Copy as Markdown needs
                 // neither.
                 if let url = model.projectWebURL(document.id) {
-                    OrbitMenuAction(SharePanelCopy.copyLink, systemImage: "link") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle), systemImage: "link") {
                         PlatformPasteboard.copyString(url.absoluteString)
                         PlatformHaptics.success()
-                        model.showToast(SharePanelCopy.linkCopied)
+                        model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))
                     }
                 }
-                OrbitMenuAction(SharePanelCopy.share, systemImage: "globe",
+                OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareMenuAction), systemImage: "globe",
                                 trailing: shareStatus.map { .text($0, tone: .ok) }) {
                     sharing = true
                 }
                 if let url = model.projectWebURL(document.id) {
-                    OrbitMenuAction(SharePanelCopy.copyAsMarkdown, systemImage: "doc.plaintext") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareCopyAsMarkdown), systemImage: "doc.plaintext") {
                         // What the page's Work overview and Tasks blocks have already read: nothing is
                         // fetched for the copy.
                         PlatformPasteboard.copyString(ShareMarkdown.project(document, link: url.absoluteString,
                                                                            buckets: store.panorama?.buckets,
                                                                            tasks: store.tasks, l10n: l10n))
                         PlatformHaptics.success()
-                        model.showToast(SharePanelCopy.markdownCopied)
+                        model.showToast(l10n.t(OrbitL10n.Settings.shareMarkdownCopied))
                     }
                 }
             }
@@ -3233,7 +3233,7 @@ struct ProjectDetailView: View {
                     Task { notice = await store.setStatus(status) }
                 }
             }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
             Text(confirmMessage(store))
         }
@@ -3242,7 +3242,7 @@ struct ProjectDetailView: View {
             Button(ProjectPage.Words(l10n).deleteConfirm, role: .destructive) {
                 Task { notice = await store.delete() }
             }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
             Text(ProjectPage.Words(l10n).deleteMessage)
         }

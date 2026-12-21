@@ -578,7 +578,8 @@ final class WikiChatModel {
             let fab = lists[spaceID]?.fab ?? WikiChatFabCounts()
             read = (try? await api.listSessions(view: .completed, limit: SessionListPage.scheduledHistory)).map { completed in
                 WikiChatList(spaceId: spaceID, fab: fab,
-                             chats: ScheduledChatLogic.history(open: open, completed: completed, query: asked))
+                             chats: ScheduledChatLogic.history(open: open, completed: completed, query: asked,
+                                                               l10n: OrbitL10n(UiLanguageCache.resolved(for: api.baseURL))))
             }
         } else if origin == .drive {
             read = (try? await api.driveChats(q: asked, offset: offset)).map(DriveChatLogic.hostList)
@@ -968,7 +969,8 @@ extension WikiChatModel {
     fileprivate func storeScheduled() {
         let workspace = ScheduledChatLogic.defaultWorkspace(filter: scheduledFilter, choices: workspaceChoices)
         let host = ScheduledChatLogic.hostList(sessions: scheduledSessions, workspace: workspace, choices: workspaceChoices,
-                                               waitingCards: scheduledWaiting.values.reduce(0, +))
+                                               waitingCards: scheduledWaiting.values.reduce(0, +),
+                                               l10n: OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)))
         if lists[ScheduledChatLogic.scope] != host { lists[ScheduledChatLogic.scope] = host }
     }
 

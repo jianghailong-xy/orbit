@@ -155,9 +155,9 @@ public enum AccountMenuLogic {
         let localKey = localMac?.runnerID.map(PublicID.storageKey)
         let serverRows: [MachineRow] = ordered.map { runner in
             let isManaged = RunnerPageFormat.isManaged(runner, managedRunnerID: managedRunnerID)
-            let managedRow = ManagedRunnerLogic.row(runnerID: runner.id, status: managedStatus)
+            let managedRow = ManagedRunnerLogic.row(runnerID: runner.id, status: managedStatus, l10n: l10n)
             let ready = managedRow.map { $0.tone == .ready } ?? !RunnerPageFormat.isOffline(runner, now: now)
-            let offlineLabel: String? = ready ? nil : (managedRow?.label ?? RunnerPageCopy.RUNNER_OFFLINE)
+            let offlineLabel: String? = ready ? nil : (managedRow?.label ?? RunnerPageCopy.offline(l10n))
             return MachineRow(
                 id: runner.id,
                 name: RunnerPageFormat.displayName(runner, managedRunnerID: managedRunnerID),
@@ -193,7 +193,7 @@ public enum AccountMenuLogic {
             isManaged: false,
             os: "darwin",
             ready: localMac.indicator == .online,
-            offlineLabel: localMac.indicator == .offline ? RunnerPageCopy.RUNNER_OFFLINE : nil,
+            offlineLabel: localMac.indicator == .offline ? RunnerPageCopy.offline(l10n) : nil,
             isLocalMac: true,
             runnerID: localMac.runnerID,
             tag: localMac.trailingTag,
@@ -208,7 +208,7 @@ public enum AccountMenuLogic {
 
     // MARK: - Model routing
 
-    public static func modelRoutingValue(_ preferences: UserPreferences?) -> String {
-        ModelRouting.rowValue(preferences)
+    public static func modelRoutingValue(_ preferences: UserPreferences?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ModelRouting.rowValue(preferences, l10n: l10n)
     }
 }

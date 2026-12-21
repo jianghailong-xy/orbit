@@ -54,7 +54,7 @@ struct ProjectReopenCardView: View {
             }
             if let asker = askerLine { Text(asker).font(.orbitLabel).foregroundStyle(.secondary) }
             if let failure {
-                Label { Text("\(OwnerRequests.notRecorded): \(failure)") } icon: {
+                Label { Text("\(l10n.t(OrbitL10n.Sessions.ownerRequestNotRecorded)): \(failure)") } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }
                 .font(.orbitLabel).foregroundStyle(.red)

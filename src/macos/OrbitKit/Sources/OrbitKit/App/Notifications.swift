@@ -114,7 +114,8 @@ public enum WatchDelta {
     /// heard every one of them, because `PushService.notifyWatchMatched` pushes per Match whatever the
     /// mode. The alert's own identifier is already `watch-<id>-<generation>`, the key the server
     /// collapses its push under, so a device that gets both still shows one alert per Match.
-    public static func matched(previous: [Watch], current: [Watch]) -> [NotificationEvent] {
+    public static func matched(previous: [Watch], current: [Watch],
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> [NotificationEvent] {
         let before = Dictionary(previous.map { (PublicID.storageKey($0.id), $0) },
                                 uniquingKeysWith: { a, _ in a })
         return current.compactMap { watch in
@@ -124,7 +125,7 @@ public enum WatchDelta {
                   watch.generation > was.generation
             else { return nil }
             let condition = WatchProjection.condition(watch.predicate,
-                                                      targetCount: WatchProgress(watch.targets).live)
+                                                      targetCount: WatchProgress(watch.targets).live, l10n: l10n)
             return .watchMatched(watchID: watch.id, generation: watch.generation, condition: condition)
         }
     }

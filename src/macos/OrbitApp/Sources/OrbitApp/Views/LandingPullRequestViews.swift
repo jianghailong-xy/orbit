@@ -219,7 +219,7 @@ struct WorkspaceLandingSection: View {
     private func connect() {
         Task {
             do { openURL(try await app.githubSignInURL()) }
-            catch { app.showToast(GithubCopy.CONNECT_FAILED, detail: APIClient.failureReason(error), tone: .error) }
+            catch { app.showToast(GithubCopy.connectFailed(l10n), detail: APIClient.failureReason(error), tone: .error) }
         }
     }
 }

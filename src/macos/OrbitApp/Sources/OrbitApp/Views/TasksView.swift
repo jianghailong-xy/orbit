@@ -1607,7 +1607,7 @@ private struct TaskDetailContent: View {
     }
 
     private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {
-        let shareStatus = SharePanel.menuStatus(shareRead)
+        let shareStatus = SharePanel.menuStatus(shareRead, l10n: l10n)
         return OrbitMenu(align: .trailing, minWidth: 220) {
             OrbitMenuSection {
                 // The presses a stopped task's header no longer draws, and the two that used to
