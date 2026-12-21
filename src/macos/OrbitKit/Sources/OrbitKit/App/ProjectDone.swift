@@ -649,7 +649,14 @@ public enum ProjectDone {
     public static let checkOnProjectBranchNoMerge = "Recording it done does not merge this work into main."
 
     public static func hasOnProjectBranchGap(_ gaps: [AcceptedGap]) -> Bool {
-        gaps.contains { $0.reason == CriterionLandingReason.onProjectBranch.rawValue }
+        gaps.contains { gap in
+            if gap.reason == CriterionLandingReason.onProjectBranch.rawValue { return true }
+            if case .object(let finding)? = gap.fields["finding"],
+               finding["reason"]?.stringValue == CriterionLandingReason.onProjectBranch.rawValue {
+                return true
+            }
+            return false
+        }
     }
     /// `DONE_CARD_RECEIPT`.
     public static let receipt = "You recorded this project done"

@@ -175,7 +175,7 @@ struct ProjectDoneCard: View {
             TranslationFootView(parts: translationFoot) { _ in onFlipTranslation() }
         }
         doneWhen
-        if request != nil { ProjectDoneGapList(subject: subject, gaps: gaps) }
+        if request != nil { ProjectDoneGapList(subject: subject, gaps: gaps, showNoMergeNotice: true) }
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
             Text(ProjectDone.orbitCheckedLine(counts: counts, confirmedAt: confirmedAt,
@@ -446,6 +446,7 @@ struct ProjectDoneCard: View {
 struct ProjectDoneGapList: View {
     let subject: ProjectDoneSubject
     let gaps: [AcceptedGap]
+    var showNoMergeNotice: Bool = false
     @State private var expanded = false
 
     var body: some View {
@@ -472,7 +473,7 @@ struct ProjectDoneGapList: View {
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if ProjectDone.hasOnProjectBranchGap(gaps) {
+            if showNoMergeNotice, ProjectDone.hasOnProjectBranchGap(gaps) {
                 Text(ProjectDone.checkOnProjectBranchNoMerge)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
