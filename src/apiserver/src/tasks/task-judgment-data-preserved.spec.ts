@@ -4060,7 +4060,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // main's 2320 when the project line synced main in.
       '2321_checkout_failed_refusal_code',
       // Adds nullable runner.worktree_reclaim_* columns with no judgment or ledger change.
-      '2322_runner_worktree_reclaim'],
+      '2322_runner_worktree_reclaim',
+      // 2331 replaces session_project_capacity_serialize() (1421) and session_admission_lock_order() (1422) with their
+      // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
+      // preserved relation or DONE fence changes, and no row is written.
+      '2331_session_non_live_trigger_fast_path'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

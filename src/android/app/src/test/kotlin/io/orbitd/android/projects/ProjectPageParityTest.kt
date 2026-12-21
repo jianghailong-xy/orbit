@@ -158,6 +158,16 @@ class ProjectPageParityTest {
         }
     }
 
+    @Test fun emptyTaskGraphCopyMatchesWebAndWebAlwaysDrawsTheBlock() {
+        val graph = source("src/web/src/components/ProjectDependencyGraph.tsx")
+        assertSays(graph, "if (!view || !elements || elements.nodes.length === 0) { return <Empty description=\"${ProjectGraphLayout.empty}\" />; }",
+            "ProjectDependencyGraph.tsx")
+        // Drawn for every project, with no condition on its tasks.
+        assertSays(source("src/web/src/pages/ProjectsPage.tsx"),
+            "<ProjectPageBlock name=\"task-graph\"> <ProjectTasksGraph projectId={id} /> </ProjectPageBlock>", "ProjectsPage.tsx")
+        assertSays(source("src/web/src/components/ProjectTasksGraph.tsx"), "> Task graph </h4>", "ProjectTasksGraph.tsx")
+    }
+
     // MARK: - Goal, Status line, Coordinator row, Open items, Details, Header ⋯ menu
 
     @Test fun goalCopyAndFoldMatchWeb() {

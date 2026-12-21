@@ -75,7 +75,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Field | Meaning |
 | --- | --- |
-| `folders` | The folder rows, `{ folderId, rowCount, needsYou, running, jobs, waiting, queued }`: only on a first page without `folderId`; `waiting` is a full runner's free-slot wait, `queued` any queued turn in the folder. |
+| `folders` | The folder rows, `{ folderId, rowCount, needsYou, running, jobs, waiting, queued, waitingCount, preview }`: only on a first page without `folderId`; `waiting` is a full runner's free-slot wait, `queued` any queued turn in the folder; `waitingCount` how many of its sessions a full runner holds (0 while one in it runs or has a job moving); `preview` `{ title, timestamp, needsYou }`, the session its second line names (the newest that needs you, with a null `timestamp`; else the newest running; else the newest), or `null` for an empty folder. |
 | `entries` | `{ kind: "session", session }` or `{ kind: "project", projectId, placedAt, spokeAt, memberCount, running, jobs, coordinator }`, in list order (in Open: Pinned, then Needs you, then Working, then the rest, each newest listed first, as the web's sections draw them); a project's `running` / `jobs` say whether a member it holds runs / has a background job moving. |
 | `next` | The `after` of the following page, or `null` at the end. |
 | `restarted` | `true` when `after` was written under an order the list no longer has (Completed switches order on whether any session is held by a project): this is the first page again, with its `folders`, and replaces the pages already read. Absent otherwise. |
@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 630 |
+| `user` | 631 |
 | `admin` | 50 |
 | `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1025** |
+| **Total** | **1026** |
 
 ## Public routes
 
@@ -373,6 +373,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/done` | body `DoneProjectDto`; path `id` | `ProjectsController.done` |
 | `GET` | `/api/projects/:id/done-check` | path `id` | `ProjectsController.doneCheck` |
 | `POST` | `/api/projects/:id/done-requests/:itemId/decline` | body `DeclineDoneRequestDto`; path `id`, `itemId` | `ProjectDoneNotYetController.decline` |
+| `POST` | `/api/projects/:id/done/decline` | body `DeclineProjectDoneDto`; path `id` | `ProjectDoneNotYetController.declineProjectDone` |
 | `POST` | `/api/projects/:id/fuse/:episodeId/resume` | body `ResumeProjectFuseDto`; path `episodeId`, `id` | `ProjectsController.resumeFuse` |
 | `GET` | `/api/projects/:id/handoffs` | path `id`; query `limit`, `state` | `ProjectsController.listHandoffs` |
 | `POST` | `/api/projects/:id/handoffs/:handoffId/decision` | body `DecideProjectHandoffDto`; path `handoffId`, `id` | `ProjectsController.decideHandoff` |

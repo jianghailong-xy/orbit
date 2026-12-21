@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -94,6 +95,18 @@ func gitTooOldForSparse() string {
 // caller does when the checkout cannot be made goes on as before. Under a storage budget, room is made for the
 // checkout before it is made, and it is counted once it is (checkoutRoom).
 func addSessionCheckout(sessionID, repoRoot, wtPath, rev string, args ...string) (cloned bool, err error) {
+	return addSessionCheckoutCtx(context.Background(), sessionID, repoRoot, wtPath, rev, args...)
+}
+
+// addSessionCheckoutCtx is addSessionCheckout bounded by ctx: when ctx is cancelled while cloning or writing out
+// files, the partial checkout is removed and ctx.Err() is returned without falling back to a plain checkout.
+func addSessionCheckoutCtx(ctx context.Context, sessionID, repoRoot, wtPath, rev string, args ...string) (cloned bool, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	declared, full := sessionCheckoutExclusions(repoRoot, rev)
 	if full != "" {
 		logln(fmt.Sprintf("session %s — full checkout: %s", sessionID, full))
@@ -109,10 +122,13 @@ func addSessionCheckout(sessionID, repoRoot, wtPath, rev string, args ...string)
 	if why := whyNotCloned(repoRoot); why != "" {
 		logln(fmt.Sprintf("session %s — checkout plain: %s", sessionID, why))
 	} else {
-		cloned, added, err := makeSessionCheckout(sessionID, repoRoot, wtPath, rev, declared, true, args)
+		cloned, added, err := makeSessionCheckoutCtx(ctx, sessionID, repoRoot, wtPath, rev, declared, true, args)
 		if err == nil {
 			logln(fmt.Sprintf("session %s — checkout cloned: %d files from %s", sessionID, cloned, repoRoot))
 			return true, nil
+		}
+		if ctx.Err() != nil {
+			return false, ctx.Err()
 		}
 		// `worktree add` itself failing is no clone's doing: a plain checkout would fail the same way, and its error
 		// would hide this one.
@@ -122,7 +138,7 @@ func addSessionCheckout(sessionID, repoRoot, wtPath, rev string, args ...string)
 		logln(fmt.Sprintf("session %s — checkout plain: %s; git writes it instead", sessionID, whyCloneFailed(repoRoot, err)))
 		args = plainAfterFailedClone(args)
 	}
-	_, _, err = makeSessionCheckout(sessionID, repoRoot, wtPath, rev, declared, false, args)
+	_, _, err = makeSessionCheckoutCtx(ctx, sessionID, repoRoot, wtPath, rev, declared, false, args)
 	return false, err
 }
 
@@ -146,11 +162,27 @@ func sessionCheckoutExclusions(repoRoot, rev string) ([]string, string) {
 // populated by cloning from repoRoot when clone is set, else by git. It says how many files it cloned, and whether
 // `git worktree add` made the checkout, which a failure after that step removes again.
 func makeSessionCheckout(sessionID, repoRoot, wtPath, rev string, declared []string, clone bool, args []string) (int, bool, error) {
+	return makeSessionCheckoutCtx(context.Background(), sessionID, repoRoot, wtPath, rev, declared, clone, args)
+}
+
+func makeSessionCheckoutCtx(ctx context.Context, sessionID, repoRoot, wtPath, rev string, declared []string, clone bool, args []string) (int, bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
 	if len(declared) == 0 && !clone {
-		_, err := git(repoRoot, append([]string{"worktree", "add"}, args...)...)
+		_, err := gitCtx(ctx, repoRoot, append([]string{"worktree", "add"}, args...)...)
+		if err != nil && ctx.Err() != nil {
+			removePartialCheckout(repoRoot, wtPath)
+		}
 		return 0, err == nil, err
 	}
-	if _, err := git(repoRoot, append([]string{"worktree", "add", "--no-checkout"}, args...)...); err != nil {
+	if _, err := gitCtx(ctx, repoRoot, append([]string{"worktree", "add", "--no-checkout"}, args...)...); err != nil {
+		if ctx.Err() != nil {
+			removePartialCheckout(repoRoot, wtPath)
+		}
 		return 0, false, err
 	}
 	sparse := len(declared) > 0
@@ -158,7 +190,11 @@ func makeSessionCheckout(sessionID, repoRoot, wtPath, rev string, declared []str
 		// git 2.34 has no --no-cone for `set` (2.35 gave it one) and keeps it as one more pattern, which only a path
 		// of that name matches; that version's `set` makes a non-cone checkout anyway (measured with Ubuntu 22.04's
 		// 2.34.1).
-		if _, err := git(wtPath, append([]string{"sparse-checkout", "set", "--no-cone"}, sparseCheckoutPatterns(declared)...)...); err != nil {
+		if _, err := gitCtx(ctx, wtPath, append([]string{"sparse-checkout", "set", "--no-cone"}, sparseCheckoutPatterns(declared)...)...); err != nil {
+			if ctx.Err() != nil {
+				removePartialCheckout(repoRoot, wtPath)
+				return 0, true, ctx.Err()
+			}
 			logln(fmt.Sprintf("session %s — the checkout could not be made sparse, so it holds every path: %v", sessionID, err))
 			_, _ = git(wtPath, "sparse-checkout", "disable")
 			sparse = false
@@ -169,9 +205,9 @@ func makeSessionCheckout(sessionID, repoRoot, wtPath, rev string, declared []str
 	var cloned int
 	var err error
 	if clone {
-		cloned, err = populateByCloning(repoRoot, wtPath)
+		cloned, err = populateByCloningCtx(ctx, repoRoot, wtPath)
 	} else {
-		_, err = git(wtPath, "reset", "-q", "--hard")
+		_, err = gitCtx(ctx, wtPath, "reset", "-q", "--hard")
 	}
 	if err != nil {
 		removePartialCheckout(repoRoot, wtPath)

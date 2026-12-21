@@ -1474,10 +1474,11 @@ export class SessionsService {
        */
       helpAsk?: HelpAskMarker;
       /**
-       * The owner's own door (POST /sessions): with Settings › Translation on, the opening message is
-       * laid down HELD in the session's own INSERT transaction and translated before the claim may hand
-       * the session out (turn-translation.ts). Words typed by a person only: a task run, a shell-first
-       * or attachments-only opening, a wiki chat and a Feishu mention are not translated.
+       * The owner's own door (POST /sessions, Wiki chat, Drive chat, Scheduled chat/change): with
+       * Settings › Translation on, the opening message is laid down HELD in the session's own INSERT
+       * transaction and translated before the claim may hand the session out (turn-translation.ts).
+       * Words typed by a person only: a task run, a shell-first or attachments-only opening, a Help
+       * Ask and a Feishu mention are not translated.
        */
       translate?: boolean;
       /**
@@ -1968,7 +1969,7 @@ export class SessionsService {
     let lostRunReleased = false;
     // Settings › Translation: the language the opening message is translated from, or null.
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
-    const heldFrom = opts?.translate && dto.skipTranslation !== true && !dto.taskId && !wikiChat && !driveChat && !opts.helpAsk && !dto.shell && !attachmentsAlone
+    const heldFrom = opts?.translate && dto.skipTranslation !== true && !dto.taskId && !opts.helpAsk && !dto.shell && !attachmentsAlone
       && !opts.externalSender && !opts.fence && dto.prompt.trim() && !isSlashCommand(dto.prompt)
       ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
       : null;
@@ -1984,8 +1985,8 @@ export class SessionsService {
             dto.workspaceId!,
             dto.prompt,
             wikiChat
-              ? { clientTurnId: wikiChat.clientTurnId, wikiContext: wikiChat.wikiContext, needsWorktree: true }
-              : { clientTurnId: driveChat!.clientTurnId, driveContext: driveChat!.driveContext, needsWorktree: false },
+              ? { clientTurnId: wikiChat.clientTurnId, wikiContext: wikiChat.wikiContext, needsWorktree: true, heldFrom }
+              : { clientTurnId: driveChat!.clientTurnId, driveContext: driveChat!.driveContext, needsWorktree: false, heldFrom },
             attachmentIds,
             insertSession,
           )
@@ -2048,8 +2049,10 @@ export class SessionsService {
     else if (opts?.externalSender && !newWorkspace && !dto.shell) await this.seedOpeningTurn(session, opts.externalSender);
     // A held opening starts being translated now that its session exists for everyone to see.
     if (heldFrom) {
+      const openingClientTurnId =
+        wikiChat?.clientTurnId ?? driveChat?.clientTurnId ?? SessionsService.initialTurnClientId(session.id);
       const opening = await this.prisma.conversationTurn.findUnique({
-        where: { sessionId_clientTurnId: { sessionId: session.id, clientTurnId: SessionsService.initialTurnClientId(session.id) } },
+        where: { sessionId_clientTurnId: { sessionId: session.id, clientTurnId: openingClientTurnId } },
         select: { id: true },
       });
       if (opening) this.startTurnTranslation(ownerId, session.id, opening.id, optimizedTranslation);
@@ -2228,6 +2231,8 @@ export class SessionsService {
       driveContext?: DriveChatContext | null;
       /** A wiki chat never runs in a shared checkout; a Drive chat works on the drive and may. */
       needsWorktree: boolean;
+      /** Settings › Translation: when set, lay the opening turn down HELD until translated. */
+      heldFrom?: TranslationLanguage | null;
     },
     attachmentIds: readonly string[],
     insertSession: (tx: Prisma.TransactionClient) => PromiseLike<S>,
@@ -2247,6 +2252,7 @@ export class SessionsService {
         sendIntent: 'NEXT_TURN',
         ...(chat.wikiContext ? { wikiContext: chat.wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(chat.driveContext ? { driveContext: chat.driveContext as unknown as Prisma.InputJsonValue } : {}),
+        ...(chat.heldFrom ? heldTurnColumns(content, chat.heldFrom) : {}),
       });
       if (attachmentIds.length > 0) {
         // Still unscoped, as `create` found them; one taken by a task or another session since is left where it went.
@@ -5187,6 +5193,7 @@ export class SessionsService {
       this.prisma.$queryRaw<ListingScoped[]>(Prisma.sql`
         SELECT s.id, s.folder_id AS "folderId", s.pinned_at AS "pinnedAt", s.listed_at AS "listedAt",
                s.created_at AS "createdAt", s.last_turn_at AS "lastTurnAt",
+               s.title, s.updated_at AS "updatedAt",
                COALESCE(s.completed_at, s.archived_at) AS "completedAt",
                (${sessionProjectMembershipSql('s')} ->> 'projectId') AS "projectId",
                -- What the row's attention section reads (Open only): the words and facts readSessionPhaseFields
@@ -5337,7 +5344,8 @@ export class SessionsService {
   ): Promise<ListingSession[]> {
     const place = (s: ListingScoped, row: ListingRowFacts | null): ListingSession => ({
       id: s.id, folderId: s.folderId, pinnedAt: s.pinnedAt, listedAt: s.listedAt, createdAt: s.createdAt,
-      lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId, row,
+      lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId,
+      title: s.title, updatedAt: s.updatedAt, row,
     });
     if (view === 'completed' || scoped.length === 0) return scoped.map((s) => place(s, null));
     const [cards, decisions, sandboxQueued] = await Promise.all([
@@ -8224,6 +8232,15 @@ export class SessionsService {
     return chatFiledItsOpening(session) && turn.seq === 1;
   }
 
+  /** Whether `turn` is the session's opening prompt, either seeded (`initial-`) or filed with the session (`writeChat`). */
+  private static isOpeningTurn(
+    session: { id: string; wikiChatSpaceId: string | null; openedBy: string },
+    turn: { clientTurnId: string | null; seq: number },
+  ): boolean {
+    return turn.clientTurnId === SessionsService.initialTurnClientId(session.id)
+      || SessionsService.isChatOpeningTurn(session, turn);
+  }
+
   /** The fixed clientTurnId of the seeded first turn (the prompt) — see ensurePromptSeeded
    *  / queue.service.buildSession. It's a real PENDING message turn but isn't a withdrawable
    *  queued follow-up, so the queued-turn list/cancel paths exclude it. */
@@ -9369,7 +9386,8 @@ export class SessionsService {
       if (session.deletedAt || isReleased(session) || session.cancelRequestedAt) {
         return { ended: true as const };
       }
-      const steerTarget = turn.sendIntent == null && turn.clientTurnId !== SessionsService.initialTurnClientId(sessionId)
+      const isOpening = SessionsService.isOpeningTurn(session, turn);
+      const steerTarget = turn.sendIntent == null && !isOpening
         ? await this.steerTargetIfLive(tx, sessionId, session)
         : null;
       const updated = await tx.conversationTurn.update({
@@ -9383,7 +9401,7 @@ export class SessionsService {
         },
       });
       runnerId = session.assignedRunnerId;
-      if (turn.clientTurnId === SessionsService.initialTurnClientId(sessionId) && session.startedAt == null
+      if (isOpening && session.startedAt == null
         && session.taskId == null && isAppClient(session.openingSenderClient)) {
         overLimitFor = session.ownerId;
       }
@@ -9889,9 +9907,8 @@ export class SessionsService {
       // reload (the local object-URL previews are gone by then) — e.g. an image-only turn.
       select: SessionsService.listedTurnSelect,
     });
-    const initialClientTurnId = SessionsService.initialTurnClientId(id);
     const isOpeningTurn = (turn: { clientTurnId: string | null; seq: number }) =>
-      turn.clientTurnId === initialClientTurnId || SessionsService.isChatOpeningTurn(session, turn);
+      SessionsService.isOpeningTurn(session, turn);
     const turns = view === 'active'
       ? [
           ...(await this.unseededOpening(session, listedTurns)),
@@ -10283,9 +10300,9 @@ export class SessionsService {
         // queue-slot bookkeeping, since it holds none. Never a held opening, which is the session's prompt.
         const held = await tx.conversationTurn.findFirst({
           where: { id: turnId, sessionId: id, status: HELD_TURN_STATUS },
-          select: { status: true, clientTurnId: true },
+          select: { status: true, clientTurnId: true, seq: true },
         });
-        if (held?.status === HELD_TURN_STATUS && held.clientTurnId !== SessionsService.initialTurnClientId(id)) {
+        if (held?.status === HELD_TURN_STATUS && !SessionsService.isOpeningTurn(session, held)) {
           await deleteTurnsKeepingAttachments(tx, { id: turnId, sessionId: id, status: HELD_TURN_STATUS });
           return null;
         }
@@ -10478,7 +10495,7 @@ export class SessionsService {
         !turn
         || turn.kind !== 'message'
         || turn.status !== 'PENDING'
-        || turn.clientTurnId === SessionsService.initialTurnClientId(id)
+        || SessionsService.isOpeningTurn(session, turn)
       ) {
         throw new ConflictException('message already started or not found');
       }
