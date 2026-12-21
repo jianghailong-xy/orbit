@@ -28,6 +28,6 @@ export class WikiRunsController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.runs.changeset(user.userId, id, actingSession(request.headers));
+    return this.runs.changeset(user.ownerId, id, actingSession(request.headers));
   }
 }

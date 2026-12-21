@@ -22,6 +22,6 @@ export class WikiHealthController {
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/health')
   read(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.health.read(user.userId, id);
+    return this.health.read(user.ownerId, id);
   }
 }

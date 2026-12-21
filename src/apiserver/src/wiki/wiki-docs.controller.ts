@@ -34,35 +34,35 @@ export class WikiDocsController {
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/docs')
   directory(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.docs.directory(user.userId, id);
+    return this.docs.directory(user.ownerId, id);
   }
 
   /** Every document of the plan, and every section title no other document shares, A to Z. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/doc-index')
   index(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.docs.index(user.userId, id);
+    return this.docs.index(user.ownerId, id);
   }
 
   /** One document: `slug` is the plan document's, matched as text. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/docs/:slug')
   doc(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('slug') slug: string) {
-    return this.docs.doc(user.userId, id, slug);
+    return this.docs.doc(user.ownerId, id, slug);
   }
 
   /** One section's versions, newest first: `slug` and `key` are the plan document's and section's, matched as text. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/docs/:slug/sections/:key/versions')
   versions(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('slug') slug: string, @Param('key') key: string) {
-    return this.docs.sectionVersions(user.userId, id, slug, key);
+    return this.docs.sectionVersions(user.ownerId, id, slug, key);
   }
 
   /** Activity's Docs rows: the space's sections written again, newest first. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/doc-changes')
   changes(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.docs.docChanges(user.userId, id);
+    return this.docs.docChanges(user.ownerId, id);
   }
 
   /** Put a section back as one of its versions kept it. */
@@ -70,6 +70,6 @@ export class WikiDocsController {
   @Post('doc-versions/:id/restore')
   @HttpCode(HttpStatus.OK)
   restore(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() request: Headers) {
-    return this.docs.restore(user.userId, id, actingSession(request.headers));
+    return this.docs.restore(user.ownerId, id, actingSession(request.headers));
   }
 }

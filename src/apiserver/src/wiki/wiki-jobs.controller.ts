@@ -19,6 +19,6 @@ export class WikiJobsController {
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/jobs')
   read(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.jobs.read(user.userId, id);
+    return this.jobs.read(user.ownerId, id);
   }
 }

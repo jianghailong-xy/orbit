@@ -28,21 +28,21 @@ export class WikiArticlesController {
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/articles')
   directory(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.articles.directory(user.userId, id);
+    return this.articles.directory(user.ownerId, id);
   }
 
   /** Every article of the space, A to Z by title. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/article-index')
   index(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.articles.index(user.userId, id);
+    return this.articles.index(user.ownerId, id);
   }
 
   /** A topic's article, or its overview. `slug` is the topic's, matched as text. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/articles/:slug')
   article(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('slug') slug: string) {
-    return this.articles.article(user.userId, id, slug, 0);
+    return this.articles.article(user.ownerId, id, slug, 0);
   }
 
   /** One subtopic article of a split topic: `part` is its number, 1 or more. */
@@ -54,6 +54,6 @@ export class WikiArticlesController {
     @Param('slug') slug: string,
     @Param('part', ParseIntPipe) part: number,
   ) {
-    return this.articles.article(user.userId, id, slug, part);
+    return this.articles.article(user.ownerId, id, slug, part);
   }
 }

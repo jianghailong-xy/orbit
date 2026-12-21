@@ -36,7 +36,7 @@ export class WikiMaintenanceController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<WikiRepoProbeAnswer> {
     ownerOnly(request.headers);
-    return probeWikiMaintenanceWorkspace(this.prisma, { ownerId: user.userId, spaceId: id, workspaceId: dto.workspaceId });
+    return probeWikiMaintenanceWorkspace(this.prisma, { ownerId: user.ownerId, spaceId: id, workspaceId: dto.workspaceId });
   }
 
   /** Make the space's maintenance run now: 201 with its job and run, 409 WIKI_MAINTENANCE_RUNNING or _DAILY_LIMIT. */
@@ -49,7 +49,7 @@ export class WikiMaintenanceController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<WikiMaintenanceRunNow> {
     ownerOnly(request.headers);
-    return runWikiMaintenanceNow(this.prisma, { ownerId: user.userId, spaceId: id, acceptFolder: dto.acceptFolder === true });
+    return runWikiMaintenanceNow(this.prisma, { ownerId: user.ownerId, spaceId: id, acceptFolder: dto.acceptFolder === true });
   }
 }
 

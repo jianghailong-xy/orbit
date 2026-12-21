@@ -30,6 +30,6 @@ export class AdminWikiController {
   @Post('spaces/:id/plan/build')
   @HttpCode(HttpStatus.OK)
   build(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: Record<string, unknown>) {
-    return this.plans.requestBuildForSupport(admin.userId, id, body);
+    return this.plans.requestBuildForSupport(admin.actorId, id, body);
   }
 }

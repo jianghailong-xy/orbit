@@ -61,7 +61,7 @@ export class WikiChatController {
     if (typeof assignedRunnerId === 'string' && assignedRunnerId.trim() === '') {
       throw new BadRequestException('assignedRunnerId names a machine attached to the workspace, or is left out');
     }
-    return this.chats.create(user.userId, id, body, actingSession(request.headers), user.credential,
+    return this.chats.create(user.ownerId, id, body, actingSession(request.headers), user.credential,
       senderClientOfHeaders(user.credential, request.headers));
   }
 
@@ -74,7 +74,7 @@ export class WikiChatController {
     @Query('q') q?: unknown,
     @Query('offset') offset?: unknown,
   ) {
-    return this.chats.list(user.userId, id, actingSession(request.headers), chatListPage(q, offset));
+    return this.chats.list(user.ownerId, id, actingSession(request.headers), chatListPage(q, offset));
   }
 
   /** Every card of one chat, oldest first (contract `chat.drafts.read`): `:id` is the chat's session. */
@@ -85,7 +85,7 @@ export class WikiChatController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.listOfChat(user.userId, id, actingSession(request.headers));
+    return this.drafts.listOfChat(user.ownerId, id, actingSession(request.headers));
   }
 
   /** One card (contract `chat.drafts.read`). */
@@ -96,7 +96,7 @@ export class WikiChatController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.read(user.userId, id, actingSession(request.headers));
+    return this.drafts.read(user.ownerId, id, actingSession(request.headers));
   }
 
   /** Apply (contract `chat.presses.apply`): the card's ops recorded and accepted, its Rewrites queued. */
@@ -108,7 +108,7 @@ export class WikiChatController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.apply(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.apply(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 
   /** Edit (contract `chat.presses.edit`): `{ ops: [{ seq, changes }] }` laid over the card's ops, then Apply's. */
@@ -121,7 +121,7 @@ export class WikiChatController {
     @Body() body: WikiChatEditBody,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.edit(user.userId, user.userId, id, body, actingSession(request.headers));
+    return this.drafts.edit(user.ownerId, user.actorId, id, body, actingSession(request.headers));
   }
 
   /** Discard (contract `chat.presses.discard`): the card marked, nothing else written. */
@@ -133,7 +133,7 @@ export class WikiChatController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.discard(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.discard(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 
   /** Undo (contract `chat.presses.undo`): the Apply reverted and the sections its rewrite wrote restored. */
@@ -145,7 +145,7 @@ export class WikiChatController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.undo(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.undo(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 
   /** Try again (contract `chat.presses.retry`): a failed rewrite's sections queued again. */
@@ -157,7 +157,7 @@ export class WikiChatController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.retry(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.retry(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 
   /** Seen (contract `chat.presses.seen`): the owner opened the card's settled rewrite. */
@@ -169,7 +169,7 @@ export class WikiChatController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.seen(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.seen(user.ownerId, user.actorId, id, actingSession(request.headers));
   }
 }
 
