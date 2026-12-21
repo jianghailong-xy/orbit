@@ -51,7 +51,7 @@ export class CodexRateLimitResetController {
     if (typeof workspaceId === 'string' && workspaceId.trim() === '') {
       throw new BadRequestException('body.workspaceId must be a non-empty id');
     }
-    const created = await this.resets.create(user.userId, id, body);
+    const created = await this.resets.create(user.ownerId, id, body);
     if (created.replayed) res.status(HttpStatus.OK);
     return created;
   }
@@ -63,7 +63,7 @@ export class CodexRateLimitResetController {
     @Param('id', PublicIdPipe) id: string,
     @Query('accountFingerprint') accountFingerprint?: string,
   ): Promise<CodexRateLimitResetOperations> {
-    return this.resets.operationsFor(user.userId, id, accountFingerprint);
+    return this.resets.operationsFor(user.ownerId, id, accountFingerprint);
   }
 
   // Either spelling of the operation id: a view names it by public id, a refusal by the stored UUID.
@@ -74,6 +74,6 @@ export class CodexRateLimitResetController {
     @Param('id', PublicIdPipe) id: string,
     @Param('operationId', PublicIdPipe) operationId: string,
   ): Promise<CodexRateLimitResetOperationView> {
-    return this.resets.operation(user.userId, id, operationId);
+    return this.resets.operation(user.ownerId, id, operationId);
   }
 }

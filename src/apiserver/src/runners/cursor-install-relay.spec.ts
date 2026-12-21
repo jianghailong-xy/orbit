@@ -22,7 +22,7 @@ import { RunnersService } from './runners.service';
 
 const OWNER = 'owner-1';
 const RUNNER_ID = '11111111-1111-4111-8111-111111111111';
-const USER = { userId: OWNER } as AuthUser;
+const USER = { userId: OWNER, ownerId: OWNER, actorId: OWNER } as AuthUser;
 const PINNED = '2026.10.14-941492e';
 /** What a runner of a release that predates Cursor CLI declares, and the engines it reports. */
 const OLD_PROVIDERS = 'claude,codex,kimi,opencode,antigravity,dsh';

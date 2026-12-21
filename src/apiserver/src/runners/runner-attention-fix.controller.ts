@@ -23,6 +23,6 @@ export class RunnerAttentionFixController {
     @Body() body: RunnerAttentionFixRequest | undefined,
   ) {
     if (!isAttentionFixKind(kind)) throw new BadRequestException('Unknown warning');
-    return this.fixes.fix(user.userId, id, kind, body);
+    return this.fixes.fix(user.ownerId, id, kind, body);
   }
 }

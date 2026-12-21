@@ -30,7 +30,7 @@ const OWNER = 'owner-1';
 const RUNNER_ID = '11111111-1111-4111-8111-111111111111';
 const SLOT = '1a2b3c4d';
 const ADDED_SLOT = '5e6f7a8b';
-const USER = { userId: OWNER } as AuthUser;
+const USER = { userId: OWNER, ownerId: OWNER, actorId: OWNER } as AuthUser;
 /** A runner that runs Cursor CLI sessions and keeps Codex accounts, but signs no Cursor CLI account in. */
 const CURSOR_OLD = 'session-worktree-ops-v1,provider:cursor,codex-account-login/v1';
 const CURSOR_CAPABLE = `${CURSOR_OLD},${CURSOR_ACCOUNT_LOGIN_V1},${CURSOR_ACCOUNT_REMOVE_V1}`;

@@ -20,7 +20,7 @@ import { RunnersService } from './runners.service';
 
 const OWNER = 'owner-1';
 const RUNNER_ID = '11111111-1111-4111-8111-111111111111';
-const USER = { userId: OWNER } as AuthUser;
+const USER = { userId: OWNER, ownerId: OWNER, actorId: OWNER } as AuthUser;
 const SITE_CAPABLE = `session-worktree-ops-v1,${KIMI_LOGIN_REGION_V1}`;
 const NOT_SITE_CAPABLE = 'session-worktree-ops-v1,codex-account-login/v1';
 

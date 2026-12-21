@@ -143,7 +143,7 @@ test('Cursor install relay on PostgreSQL', { timeout: 300_000 }, async (t) => {
     const cursor = await cursorOf(at);
     assert.deepEqual([cursor?.installed, cursor?.version, cursor?.installationError], [true, PINNED, undefined]);
     assert.ok((await stored(at)).capabilities.includes('provider:cursor'));
-    const listed = (await runners.list({ userId: owner } as AuthUser) as Array<{ id: string; engines?: Array<{ engine: string; version?: string }> | null }>)
+    const listed = (await runners.list({ userId: owner, ownerId: owner, actorId: owner } as AuthUser) as Array<{ id: string; engines?: Array<{ engine: string; version?: string }> | null }>)
       .find((runner) => runner.id === at.id);
     assert.equal(listed?.engines?.find((engine) => engine.engine === 'cursor')?.version, PINNED);
   });

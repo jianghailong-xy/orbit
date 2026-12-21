@@ -40,7 +40,7 @@ export class RunnersController {
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    return this.runners.listRunners(user.userId);
+    return this.runners.listRunners(user.ownerId);
   }
 
   // Keep this static route before every `:id` route so Nest never interprets
@@ -48,37 +48,37 @@ export class RunnersController {
   @PatForbidden('RUNNER_CONTROL')
   @Post('reorder')
   reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderRunnersDto) {
-    return this.runners.reorderRunners(user.userId, dto.ids);
+    return this.runners.reorderRunners(user.ownerId, dto.ids);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('enrollment-tokens')
   createToken(@CurrentUser() user: AuthUser, @Body() dto: CreateEnrollmentTokenDto) {
-    return this.runners.createEnrollmentToken(user.userId, dto);
+    return this.runners.createEnrollmentToken(user.ownerId, dto);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Get('enrollment-tokens')
   listTokens(@CurrentUser() user: AuthUser) {
-    return this.runners.listEnrollmentTokens(user.userId);
+    return this.runners.listEnrollmentTokens(user.ownerId);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Get('device/:userCode')
   deviceInfo(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string, @Req() req: Request) {
-    return this.runners.getDeviceEnrollment(user.userId, userCode, visitorAddress(req));
+    return this.runners.getDeviceEnrollment(user.ownerId, userCode, visitorAddress(req));
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('device/:userCode/approve')
   approveDevice(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
-    return this.runners.approveDeviceEnrollment(user.userId, userCode);
+    return this.runners.approveDeviceEnrollment(user.ownerId, userCode);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('device/:userCode/deny')
   denyDevice(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
-    return this.runners.denyDeviceEnrollment(user.userId, userCode);
+    return this.runners.denyDeviceEnrollment(user.ownerId, userCode);
   }
 
   // One runner, the same shape as its entry in the list. After every static GET above, for the
@@ -86,7 +86,7 @@ export class RunnersController {
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.getRunner(user.userId, id);
+    return this.runners.getRunner(user.ownerId, id);
   }
 
   /** The machine's CPU, memory and disk: its latest reading and its last hour (runner-resources.ts). Polled by the
@@ -94,13 +94,13 @@ export class RunnersController {
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id/resources')
   resources(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.getResources(user.userId, id);
+    return this.runners.getResources(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateRunnerDto) {
-    return this.runners.updateRunner(user.userId, id, dto);
+    return this.runners.updateRunner(user.ownerId, id, dto);
   }
 
   // Browser-less sign-in relay for one runner. Owner-scoped in the service (a non-owner gets a
@@ -109,13 +109,13 @@ export class RunnersController {
   @PatForbidden('RUNNER_CONTROL')
   @Get(':id/login')
   loginState(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.getLoginState(user.userId, id);
+    return this.runners.getLoginState(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/login')
   startLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: StartLoginDto) {
-    return this.runners.startLogin(user.userId, id, dto ?? {});
+    return this.runners.startLogin(user.ownerId, id, dto ?? {});
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -125,13 +125,13 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SubmitLoginCodeDto,
   ) {
-    return this.runners.submitLoginCode(user.userId, id, dto.code);
+    return this.runners.submitLoginCode(user.ownerId, id, dto.code);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/login')
   cancelLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.cancelLogin(user.userId, id);
+    return this.runners.cancelLogin(user.ownerId, id);
   }
 
   // Removing one account of `engine` from a runner: the slot's own directory and the record beside
@@ -149,7 +149,7 @@ export class RunnersController {
     @Param('account') account: string,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.removeAccount(user.userId, id, engine, account);
+    return this.runners.removeAccount(user.ownerId, id, engine, account);
   }
 
   // Making an added account the Default on a runner (Set as default, Claude Code only): the runner swaps its login
@@ -164,7 +164,7 @@ export class RunnersController {
     @Param('account') account: string,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.setDefaultAccount(user.userId, id, engine, account);
+    return this.runners.setDefaultAccount(user.ownerId, id, engine, account);
   }
 
   // Dismissing a Set as default that failed, so its reason stops showing under the account. Orbit's own
@@ -178,7 +178,7 @@ export class RunnersController {
     @Param('account') account: string,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.dismissSetDefaultFailure(user.userId, id, engine, account);
+    return this.runners.dismissSetDefaultFailure(user.ownerId, id, engine, account);
   }
 
   // Bringing back a Default the removal above took out of Orbit. Orbit's own record again, so the
@@ -191,7 +191,7 @@ export class RunnersController {
     @Param('engine') engine: string,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.restoreDefault(user.userId, id, engine);
+    return this.runners.restoreDefault(user.ownerId, id, engine);
   }
 
   // Signing an engine's Default out on a runner (docs/default-sign-out-design.md): the runner deletes
@@ -207,7 +207,7 @@ export class RunnersController {
     @Body() dto: SignOutDefaultDto,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.signOutDefault(user.userId, id, engine, dto?.force === true);
+    return this.runners.signOutDefault(user.ownerId, id, engine, dto?.force === true);
   }
 
   // Renaming one account of `engine` on a runner — Default included. Only a label, and Orbit's own:
@@ -223,7 +223,7 @@ export class RunnersController {
     @Body() dto: RenameAccountDto,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.renameAccount(user.userId, id, engine, account, dto.name);
+    return this.runners.renameAccount(user.ownerId, id, engine, account, dto.name);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -236,7 +236,7 @@ export class RunnersController {
     @Body() dto: PauseAccountDto,
   ) {
     if (!isLoginEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.pauseAccount(user.userId, id, engine, account, dto.durationMinutes);
+    return this.runners.pauseAccount(user.ownerId, id, engine, account, dto.durationMinutes);
   }
 
   // The same removal on Codex's own route, which is what a client older than accounts-per-engine
@@ -248,7 +248,7 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Param('account') account: string,
   ) {
-    return this.runners.removeCodexAccount(user.userId, id, account);
+    return this.runners.removeCodexAccount(user.ownerId, id, account);
   }
 
   // Engine-install relay for one runner, owner-scoped like the sign-in above: it runs an
@@ -256,7 +256,7 @@ export class RunnersController {
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id/install')
   installState(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.getInstallState(user.userId, id);
+    return this.runners.getInstallState(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -266,13 +266,13 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: StartInstallDto,
   ) {
-    return this.runners.startInstall(user.userId, id, dto.engine);
+    return this.runners.startInstall(user.ownerId, id, dto.engine);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/install')
   cancelInstall(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.cancelInstall(user.userId, id);
+    return this.runners.cancelInstall(user.ownerId, id);
   }
 
   // Update every engine CLI on this machine now — the periodic pass, on demand. Shares the relay
@@ -280,7 +280,7 @@ export class RunnersController {
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/engine-update')
   startEngineUpdate(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.startEngineUpdate(user.userId, id);
+    return this.runners.startEngineUpdate(user.ownerId, id);
   }
 
   // Dismiss this machine's update warning for one engine until that engine's next release: records
@@ -294,7 +294,7 @@ export class RunnersController {
     @Param('engine') engine: string,
   ) {
     if (!isReportedEngine(engine)) throw new BadRequestException('Unknown engine');
-    return this.runners.dismissEngineUpdateWarning(user.userId, id, engine);
+    return this.runners.dismissEngineUpdateWarning(user.ownerId, id, engine);
   }
 
   // Re-read this machine's runtime model lists now, rather than waiting for the runner's own
@@ -302,7 +302,7 @@ export class RunnersController {
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/refresh-models')
   refreshModels(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.requestModelCatalogRefresh(user.userId, id);
+    return this.runners.requestModelCatalogRefresh(user.ownerId, id);
   }
 
   // Update Runner Now: check for a runner release at once rather than at the runner's next
@@ -310,7 +310,7 @@ export class RunnersController {
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/self-update')
   requestSelfUpdate(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.requestSelfUpdate(user.userId, id);
+    return this.runners.requestSelfUpdate(user.ownerId, id);
   }
 
   // Later: end this runner's drain for its update now and put the release off until `until`, at most
@@ -322,7 +322,7 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Body() body: RunnerSelfUpdatePostponeRequest,
   ) {
-    return this.runners.postponeSelfUpdate(user.userId, id, body);
+    return this.runners.postponeSelfUpdate(user.ownerId, id, body);
   }
 
   // Update Now: install the waiting release now, interrupting the turns in flight (they resume after
@@ -334,7 +334,7 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Body() body: RunnerSelfUpdateNowRequest,
   ) {
-    return this.runners.updateSelfNow(user.userId, id, body);
+    return this.runners.updateSelfNow(user.ownerId, id, body);
   }
 
   // Check again: have this machine check where its Claude connection to Anthropic comes out now
@@ -342,7 +342,7 @@ export class RunnersController {
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/region-check')
   requestRegionCheck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.requestRegionCheck(user.userId, id);
+    return this.runners.requestRegionCheck(user.ownerId, id);
   }
 
   // What Claude Code history already sits under a directory on this machine, asked while someone
@@ -355,7 +355,7 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: { workDir?: string },
   ) {
-    return this.runners.requestClaudeHistory(user.userId, id, dto?.workDir ?? '');
+    return this.runners.requestClaudeHistory(user.ownerId, id, dto?.workDir ?? '');
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -365,7 +365,7 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Query('workDir') workDir?: string,
   ) {
-    return this.runners.getClaudeHistory(user.userId, id, workDir ?? '');
+    return this.runners.getClaudeHistory(user.ownerId, id, workDir ?? '');
   }
 
   // What is at a path on this machine, asked while the folder for its first workspace is being chosen
@@ -378,7 +378,7 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: { path?: string },
   ) {
-    return this.runners.requestDirProbe(user.userId, id, dto?.path);
+    return this.runners.requestDirProbe(user.ownerId, id, dto?.path);
   }
 
   @PatForbidden('RUNNER_CONTROL')
@@ -388,18 +388,18 @@ export class RunnersController {
     @Param('id', PublicIdPipe) id: string,
     @Query('path') path?: string,
   ) {
-    return this.runners.getDirProbe(user.userId, id, path);
+    return this.runners.getDirProbe(user.ownerId, id, path);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post(':id/rotate-token')
   rotateToken(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.rotateToken(user.userId, id);
+    return this.runners.rotateToken(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.removeRunner(user.userId, id);
+    return this.runners.removeRunner(user.ownerId, id);
   }
 }

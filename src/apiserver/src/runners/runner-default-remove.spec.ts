@@ -24,8 +24,8 @@ import { RunnersService } from './runners.service';
 const OWNER = 'owner-1';
 const RUNNER_ID = '11111111-1111-4111-8111-111111111111';
 const WORK = '3fa91c2e';
-const USER = { userId: OWNER } as AuthUser;
-const STRANGER = { userId: 'owner-2' } as AuthUser;
+const USER = { userId: OWNER, ownerId: OWNER, actorId: OWNER } as AuthUser;
+const STRANGER = { userId: 'owner-2', ownerId: 'owner-2', actorId: 'owner-2' } as AuthUser;
 
 /** Every engine that keeps accounts, by the name the clients give it. */
 const ENGINES: ReadonlyArray<[LoginEngine, string]> = [

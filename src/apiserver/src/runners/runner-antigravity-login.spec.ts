@@ -30,7 +30,7 @@ import { RunnersService } from './runners.service';
 
 const OWNER = 'owner-1';
 const RUNNER_ID = '22222222-2222-4222-8222-222222222222';
-const USER = { userId: OWNER } as AuthUser;
+const USER = { userId: OWNER, ownerId: OWNER, actorId: OWNER } as AuthUser;
 const CAPABLE = `session-worktree-ops-v1,${ANTIGRAVITY_GOOGLE_LOGIN_V1}`;
 const GOOGLE_URL = 'https://accounts.google.com/o/oauth2/auth?client_id=placeholder&response_type=code';
 /** Shaped like a Google authorization code (`4/0…`) so a leak would be recognisable; not a real one. */
