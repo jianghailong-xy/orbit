@@ -1,3 +1,6 @@
+import type { UiLanguage } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
+
 /** What an agent's own notification says on a lock screen, or null for "there is nothing to say". */
 export interface AgentAlert {
   /** Alert body. The session's title is the alert *title*, so this carries only the agent's line. */
@@ -26,9 +29,12 @@ const MAX_BODY_CHARS = 200;
  * too-long message from being silently worth nothing — the agent is told it was cut, and the
  * user still gets the first sentence, which is the part that decides whether they come look.
  */
-export function agentAlert(message: string): AgentAlert | null {
+export function agentAlert(message: string, options?: { coordinatorFallback?: boolean; locale?: UiLanguage }): AgentAlert | null {
   const collapsed = message.replace(/\s+/g, ' ').trim();
   if (!collapsed) return null;
-  if (collapsed.length <= MAX_BODY_CHARS) return { body: collapsed, truncated: false };
-  return { body: `${collapsed.slice(0, MAX_BODY_CHARS - 1).trimEnd()}…`, truncated: true };
+  const full = options?.coordinatorFallback
+    ? serverTranslator(options.locale ?? 'en').t('server.pushAgentMessageFallback', { body: collapsed })
+    : collapsed;
+  if (full.length <= MAX_BODY_CHARS) return { body: full, truncated: false };
+  return { body: `${full.slice(0, MAX_BODY_CHARS - 1).trimEnd()}…`, truncated: true };
 }
