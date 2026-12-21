@@ -1100,25 +1100,40 @@ def walk_stop_writes():
     state = walk_state()
     before = mapping(state)
     word = "writes"
-    writer = ("rm -f vmlab-writes.log; i=0; end=$((SECONDS+150)); while [ $SECONDS -lt $end ]; do i=$((i+1)); "
-              "printf 'line %08d %s\\n' $i $(head -c 24 /dev/urandom | base64 | tr -d '/+=') >> vmlab-writes.log; "
-              "sync vmlab-writes.log; "
-              "[ $((i % 50)) = 0 ] && echo SYNCED=$i > vmlab-writes.synced && sync vmlab-writes.synced; done; echo DONE=$i")
+    # A file of this run's own, and a writer that does nothing where it already is: after a runner restart the session
+    # resumes the interrupted turn and tells the model not to repeat side effects, which the stand-in model does anyway.
+    nonce = secrets.token_hex(4)
+    log, marked = f"vmlab-writes-{nonce}.log", f"vmlab-writes-{nonce}.synced"
+    state["writesLog"] = log
+    save_walk(state)
+    writer = (f"F={log}; if [ -e $F ]; then echo ALREADY=$(wc -l < $F); exit 0; fi; i=0; end=$((SECONDS+150)); "
+              "while [ $SECONDS -lt $end ]; do i=$((i+1)); "
+              "printf 'line %08d %s\\n' $i $(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \\n') >> $F; sync $F; "
+              f"[ $((i % 50)) = 0 ] && echo SYNCED=$i > {marked} && sync {marked}; done; echo DONE=$i")
     run_in_session(state, sh_marked(word, writer), word, wait=False)
     time.sleep(40)
     say(f"deleting Pod mr-{before['runner_id']} while it writes")
     started = time.time()
+    stopped_at = sql("select now()::text as t")[0]["t"]
     code, out = runbook(f'$K -n "$MANAGED_RUNNER_NAMESPACE" delete pod mr-{before["runner_id"]} --wait=false')
     check("the runbook's delete pod", code == 0, out)
-    rec = until("the record of the stopped generation", lambda: (r := record(before["runner_id"], before["generation"])) and r.get("stop") and r, 400, 3)
+    # Each second: once the next generation is up, the stopped one's record is cleared away.
+    rec = until("the record of the stopped generation", lambda: (r := record(before["runner_id"], before["generation"])) and r.get("stop") and r, 400, 1)
     say(f"generation {before['generation']} ended after {time.time() - started:.0f} s: {json.dumps(rec['stop'])[:600]}")
     check("the stopped generation's record is STOPPED", rec["stop"].get("verdict") == "STOPPED", rec["stop"])
     m = wait_ready(state, before)
+    interrupted = until("the interrupted tool call's record", lambda: sql(
+        f"select payload::text as p from run_event where session_id = '{state['sessionUuid']}' and type = 'tool_result' "
+        f"and ingested_at > '{stopped_at}' and payload->>'interrupted' = 'runner_restart' limit 1"), 120, 2)
+    check("the session records the writer's call as interrupted by the runner's restart", bool(interrupted), interrupted)
+    # The resumed turn ends before the check is sent, so the check is a turn of its own.
+    until("the resumed turn's end", lambda: sql(f"select seq from run_event where session_id = '{state['sessionUuid']}' and type = 'turn_end' "
+                                                 f"and ingested_at > '{stopped_at}' limit 1"), 400, 2)
     word = "afterwrites"
-    result = run_in_session(state, sh_marked(word, "n=$(wc -l < vmlab-writes.log); echo LINES=$n; "
-                                                  "echo BAD=$(grep -vcE '^line [0-9]{8} [A-Za-z0-9]{32}$' vmlab-writes.log); "
-                                                  "echo ORDER=$(awk '{if ($2+0 != NR) {print \"broken@\"NR; exit}} END {print \"ok\"}' vmlab-writes.log | tail -1); "
-                                                  "cat vmlab-writes.synced; tail -c 300 vmlab-writes.log | tail -2 | sed 's/^/TAIL=/'"), word, 600)
+    result = run_in_session(state, sh_marked(word, f"n=$(wc -l < {log}); echo LINES=$n; "
+                                                  f"echo BAD=$(grep -vcE '^line [0-9]{{8}} [0-9a-f]{{32}}$' {log}); "
+                                                  f"echo ORDER=$(awk '{{if ($2+0 != NR) {{print \"broken@\"NR; exit}}}} END {{print \"ok\"}}' {log} | tail -1); "
+                                                  f"cat {marked}; tail -c 300 {log} | tail -2 | sed 's/^/TAIL=/'"), word, 600)
     print(result[:2000])
     lines, synced = int(said(result, "LINES") or 0), int(said(result, "SYNCED") or 0)
     check(f"after the stop: {lines} lines, every one whole and in order, none lost of the {synced} last marked synced",
@@ -1139,7 +1154,7 @@ def walk_daemon_kill():
     print(json.dumps(m["last_error"], indent=1))
     row = sql(f"select last_error::text as e from managed_runner where id = '{m['id']}'")
     word = "afterkill"
-    result = run_in_session(state, sh_marked(word, "git log --format=%H -1 | sed 's/^/COMMIT=/'; wc -l < vmlab-writes.log | sed 's/^/LINES=/'"), word, 600)
+    result = run_in_session(state, sh_marked(word, f"git log --format=%H -1 | sed 's/^/COMMIT=/'; wc -l < {state['writesLog']} | sed 's/^/LINES=/'"), word, 600)
     check("the next generation runs on the same volume with the data", said(result, "COMMIT") == state["commit"] and m["pvc_uid"] == before["pvc_uid"], result[-800:])
     events = kubectl("-n", RUNNERS, "get", "events", "--sort-by=.lastTimestamp", ok=False)[-2500:]
     print(events)
