@@ -21,7 +21,7 @@ export class OutcomeSurfacesController {
   @Get('inbox')
   inbox(@CurrentUser() user: AuthUser, @Query('limit') limit?: string) {
     return this.surfaces.humanInbox(
-      user.userId,
+      user.ownerId,
       limit === undefined ? 100 : Number(limit),
     );
   }
