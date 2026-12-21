@@ -23,7 +23,7 @@ export class WorkspaceMachinesController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ResolveWorkspaceMachineDto,
   ) {
-    return this.workspaces.resolveMachine(user.userId, id, dto);
+    return this.workspaces.resolveMachine(user.ownerId, id, dto);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
@@ -32,7 +32,7 @@ export class WorkspaceMachinesController {
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
   ) {
-    return this.machines.list(user.userId, id);
+    return this.machines.list(user.ownerId, id);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -42,7 +42,7 @@ export class WorkspaceMachinesController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: AttachMachineDto,
   ) {
-    return this.machines.attach(user.userId, id, dto);
+    return this.machines.attach(user.ownerId, id, dto);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -52,7 +52,7 @@ export class WorkspaceMachinesController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ReorderMachinesDto,
   ) {
-    return this.machines.reorder(user.userId, id, dto.machineIds);
+    return this.machines.reorder(user.ownerId, id, dto.machineIds);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -63,7 +63,7 @@ export class WorkspaceMachinesController {
     @Param('machineId', PublicIdPipe) machineId: string,
     @Body() dto: PatchMachineDto,
   ) {
-    return this.machines.patch(user.userId, id, machineId, dto);
+    return this.machines.patch(user.ownerId, id, machineId, dto);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -73,7 +73,7 @@ export class WorkspaceMachinesController {
     @Param('id', PublicIdPipe) id: string,
     @Param('machineId', PublicIdPipe) machineId: string,
   ) {
-    return this.machines.detach(user.userId, id, machineId);
+    return this.machines.detach(user.ownerId, id, machineId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
@@ -83,6 +83,6 @@ export class WorkspaceMachinesController {
     @Param('id', PublicIdPipe) id: string,
     @Param('machineId', PublicIdPipe) machineId: string,
   ) {
-    return this.machines.retry(user.userId, id, machineId);
+    return this.machines.retry(user.ownerId, id, machineId);
   }
 }

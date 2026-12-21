@@ -34,13 +34,13 @@ export class WorkspacesController {
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateWorkspaceDto) {
-    return this.workspaces.create(user.userId, dto);
+    return this.workspaces.create(user.ownerId, dto);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: 'LIST' })
   @Get()
   list(@CurrentUser() user: AuthUser) {
-    return this.workspaces.list(user.userId, workspaceConfinement(user));
+    return this.workspaces.list(user.ownerId, workspaceConfinement(user));
   }
 
   // Persist the sidebar drag order. Declared before the `:id` routes; the static
@@ -48,13 +48,13 @@ export class WorkspacesController {
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('reorder')
   reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderWorkspacesDto) {
-    return this.workspaces.reorder(user.userId, dto.ids);
+    return this.workspaces.reorder(user.ownerId, dto.ids);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.getWithUsage(user.userId, id);
+    return this.workspaces.getWithUsage(user.ownerId, id);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
@@ -68,13 +68,13 @@ export class WorkspacesController {
         message: "Only the workspace's owner, signed in to Orbit, can choose how landings reach GitHub.",
       });
     }
-    return this.workspaces.update(user.userId, id, dto);
+    return this.workspaces.update(user.ownerId, id, dto);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Delete(':id')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.remove(user.userId, id);
+    return this.workspaces.remove(user.ownerId, id);
   }
 
   /** Ask this workspace's runner to clean up the shared checkout it works in (rescue what's there
@@ -83,7 +83,7 @@ export class WorkspacesController {
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/repo-cleanup')
   cleanUpRepo(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.requestRepoCleanup(user.userId, id);
+    return this.workspaces.requestRepoCleanup(user.ownerId, id);
   }
 
   /** The main checkout as its runner sees it now (docs/main-checkout-git-contract.md §2), with the patches of the
@@ -98,7 +98,7 @@ export class WorkspacesController {
     @Query('commit') commit?: string | string[],
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.read(user.userId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit, machineId);
+    return this.mainCheckout.read(user.ownerId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit, machineId);
   }
 
   /** Move, commit, push or rescue the main checkout (§5). Queued for the runner; the outcome is a line in
@@ -114,7 +114,7 @@ export class WorkspacesController {
     @Body(PublicIdPipe.forFields('targetSessionId', 'initiatedFromSessionId')) body: MainCheckoutActionPost,
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.act(user.userId, id, body, machineId);
+    return this.mainCheckout.act(user.ownerId, id, body, machineId);
   }
 
   /** Cancel an action the runner has not been handed yet (the RUNNER_OFFLINE line's Cancel). */
@@ -127,7 +127,7 @@ export class WorkspacesController {
     @Param('requestId') requestId: string,
     @Query('machineId', PublicIdPipe) machineId?: string,
   ) {
-    return this.mainCheckout.cancel(user.userId, id, requestId, machineId);
+    return this.mainCheckout.cancel(user.ownerId, id, requestId, machineId);
   }
 
   /** What this workspace's sessions no longer ask about ("always allow" answers that outlived
@@ -135,7 +135,7 @@ export class WorkspacesController {
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id/permission-rules')
   permissionRules(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.listPermissionRules(user.userId, id);
+    return this.workspaces.listPermissionRules(user.ownerId, id);
   }
 
   /** Revoke one standing grant; this workspace's sessions ask about that call again. */
@@ -146,6 +146,6 @@ export class WorkspacesController {
     @Param('id', PublicIdPipe) id: string,
     @Param('ruleId', PublicIdPipe) ruleId: string,
   ) {
-    return this.workspaces.removePermissionRule(user.userId, id, ruleId);
+    return this.workspaces.removePermissionRule(user.ownerId, id, ruleId);
   }
 }
