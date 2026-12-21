@@ -7015,19 +7015,32 @@ body.dragging-session-global {
   margin-right: -12px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
   background: none;
   color: var(--text-4);
   font-size: 9px;
   cursor: pointer;
 }
+/* The 32px box is the target; what hover and focus draw is a 20px box around the triangle, so the light stays small. */
+button.session-folder-toggle {
+  position: relative;
+}
+button.session-folder-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 5px;
+}
 .session-folder-toggle .anticon {
+  position: relative;
   transition: transform 0.15s ease;
 }
 .session-folder-row.expanded .session-folder-toggle .anticon {
   transform: rotate(90deg);
 }
 .session-folder-toggle:focus-visible {
+  outline: none;
+}
+.session-folder-toggle:focus-visible::before {
   outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
@@ -7130,9 +7143,11 @@ body.dragging-session-global {
   }
 }
 @media (hover: hover) {
-  .session-folder-toggle:hover {
-    background: var(--bg-hover-strong);
+  button.session-folder-toggle:hover {
     color: var(--text-1);
+  }
+  button.session-folder-toggle:hover::before {
+    background: var(--bg-hover-strong);
   }
 }
 /* The trailing slot: the chevron at rest, the folder's ⋯ in its place on hover or while its menu
@@ -7167,7 +7182,7 @@ body.dragging-session-global {
 @media (hover: hover) {
   /* Not while the pointer is on the triangle: only its box lights there, so the row's click (the page) reads apart
      from the triangle's (open in place). Under :where(), so a drop target's tint still wins over the hover. */
-  .session-folder-row:hover:where(:not(:has(.session-folder-toggle:hover))) {
+  .session-folder-row:hover:where(:not(:has(button.session-folder-toggle:hover))) {
     background: var(--bg-hover);
     --row-bg: var(--bg-hover);
   }
