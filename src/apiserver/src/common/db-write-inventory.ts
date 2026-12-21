@@ -5643,6 +5643,9 @@ export interface TriggerWriteSource {
  * `db-write-inventory.pg.spec.ts` holds the same list against the catalog of a database that ran
  * every migration: each trigger of the public schema, by table, name, event, level, WHEN and function.
  *
+ * What each trigger is for is not derived: `db-trigger-purposes.ts` gives every `function` here a
+ * hand-written class and purpose, and `db-trigger-purposes.spec.ts` fails when one is missing or left over.
+ *
  * `takes` is the deadlock-relevant field for edges into other relations; the entries that list one
  * are the ones `docs/postgres-lock-order.md` derives the canonical order from. An empty `takes` can
  * still lock other rows of the trigger's own table (see TriggerWriteSource.takes). Migration 0178 removed the four task/acceptance triggers: task-list state is no longer an
