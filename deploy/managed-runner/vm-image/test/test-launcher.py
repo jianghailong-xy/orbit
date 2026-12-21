@@ -44,6 +44,7 @@ NODE_IMAGE = "20261217-2695/debian-13-generic-amd64-20261217-2695.qcow2"
 NODE_SHA512 = "9f1a8c1fbca490070086a4c815400a9e6da6815aabe14cc855f295177feb51b4d24eb88beeafcd8979231f7b0571b03cea264aa4a1c4eb8e18fcbcf8fb953c96"
 ON_NODE = Path("/var/lib/orbit-vm-launcher-test")  # where the node keeps the test's files; it exists nowhere else
 SERVER = "orbit-server.default.svc.cluster.local"
+ALIAS = "aliased.orbit.invalid"  # a name only the Pod's hostAliases know
 FINALIZER = "orbit.dev/managed-runner-stop-report"
 MIB = 1 << 20
 # New for every run, so that finding one anywhere means this run put it there.
@@ -176,6 +177,7 @@ class Pod:
             "spec": {
                 "restartPolicy": "Never", "terminationGracePeriodSeconds": 240, "automountServiceAccountToken": False,
                 "enableServiceLinks": False, "dnsPolicy": "ClusterFirst",
+                "hostAliases": [{"ip": "10.66.0.4", "hostnames": [ALIAS, f"link.{ALIAS}"]}],
                 "securityContext": {"runAsNonRoot": True, "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001,
                                     "supplementalGroups": [os.stat("/dev/kvm").st_gid], "seccompProfile": {"type": "RuntimeDefault"}},
                 "initContainers": [{
@@ -433,14 +435,17 @@ def case_network(case):
     pod = case.pod(NETWORK + f"""
 echo "T interface=$(ip -4 -br addr show eth0 | tr -s ' ') $(ip route show default)"
 echo "T resolver=$(grep nameserver /etc/resolv.conf)"
+echo "T aliases=$(getent hosts {ALIAS} | tr -s ' ') $(getent hosts link.{ALIAS} | cut -d' ' -f1) $(getent hosts localhost | wc -l)"
 [ -z "{real}" ] || echo "T orbit=$(curl -s -m 20 -o /dev/null -w '%{{http_code}} %{{remote_ip}}' "{real}/")"
 """)
     code, _ = pod.end()
-    for key in ("interface", "resolver", "resolved", "asked", "orbit"):
+    for key in ("interface", "resolver", "aliases", "resolved", "asked", "orbit"):
         case.say(f"{key}: {pod.said(key)}")
     service = kubectl("get", "service", "orbit-server", "-o", "jsonpath={.spec.clusterIP}")
     case.check("the kernel took the address and the route from ip=", (pod.said("interface") or "").split()[:6] == "eth0 UP 10.0.2.15/24 default via 10.0.2.2".split())
     case.check("the guest resolves the server's name through 10.0.2.3", pod.said("resolver") == "nameserver 10.0.2.3" and pod.said("resolved") == service)
+    case.check("the Pod's hostAliases are in the guest's /etc/hosts, beside its own names",
+               pod.said("aliases") == f"10.66.0.4 {ALIAS} link.{ALIAS} 10.66.0.4 1")
     case.check("and reaches the server", pod.said("asked") == "200" and code == 0)
     if real:
         case.check(f"and {real} itself", re.match(r"[23]\d\d ", pod.said("orbit") or "") is not None)
@@ -528,7 +533,7 @@ while :; do sleep 0.1; done
     case.say(f"kernel command line: {line}")
     case.check("the guest got the runner's credential", pod.said("credential") == hashlib.sha256((TOKEN + "\n").encode()).hexdigest())
     case.check("init_on_alloc=1 and virtio_blk.ignore_wce=1 are on the kernel command line", {"init_on_alloc=1", "virtio_blk.ignore_wce=1"} <= set(line.split()))
-    case.check("the tools' arguments were seen", arguments.count("mcopy") == 6 and "mkfs.vfat" in arguments)
+    case.check("the tools' arguments were seen", arguments.count("mcopy") == 7 and "mkfs.vfat" in arguments)
     for where, text in {"the processes' arguments": processes, "the arguments of the config disk's tools": arguments, "the kernel command line": line,
                         "the vmm container's log": "\n".join(pod.lines), "the net container's log": (pod.dir / "net.log").read_text(), "the termination message": message}.items():
         case.check(f"no credential in {where}", TOKEN not in text and DRIVE_TOKEN not in text)
@@ -561,8 +566,8 @@ CASES = {name[5:].replace("_", "-"): run for name, run in list(globals().items()
 
 # --- the node
 
-def start_node(image, work):
-    """Boot the VM, give it the k3s, the images and the files it needs, and return how to reach it."""
+def start_node(work, cpus=10, memory="14G"):
+    """Boot the VM and return how to reach it. blk-csi/test/test-manifests.py boots its own with this."""
     base = work / Path(NODE_IMAGE).name
     if not base.exists():
         sh("curl", "-fsSL", "--retry", "3", "-o", f"{base}.part", "https://cloud.debian.org/images/cloud/trixie/" + NODE_IMAGE)
@@ -585,7 +590,7 @@ def start_node(image, work):
             s.bind(("127.0.0.1", 0))
             port = str(s.getsockname()[1])
         (node / "port").write_text(port)
-        sh("qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "10", "-m", "14G", "-display", "none", "-daemonize", "-pidfile", pid,
+        sh("qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", cpus, "-m", memory, "-display", "none", "-daemonize", "-pidfile", pid,
            "-drive", f"file={node}/disk.qcow2,if=virtio,cache=unsafe,discard=unmap", "-drive", f"file={node}/seed.iso,if=virtio,format=raw,readonly=on",
            # Not QEMU's usual 10.0.2.0/24, which is what passt gives the guests.
            "-nic", f"user,model=virtio-net-pci,net=192.168.76.0/24,hostfwd=tcp:127.0.0.1:{port}-:22", "-serial", f"file:{node}/console.log")
@@ -602,9 +607,6 @@ def fill_node(ssh, image, work):
     sh("docker", "run", "--rm", "-u", "0", "-v", f"{here}/tools:/out", "--entrypoint", "sh", image, "-ec",
        "cp /opt/vm/cloud-hypervisor /out/; for t in mcopy mmd; do cp -L /usr/bin/mtools /out/$t; done; cp -L /usr/sbin/mkfs.vfat /out/; chmod 0755 /out /out/*")
     shutil.copytree(HERE.parents[1] / "windows-sandbox-image/node", here / "profiles")
-    # The profile is .3's, whose Linux 6.1 does not mediate user namespaces. The node's 6.12 does, and passt makes one.
-    profile = here / "profiles/orbit-win-passt"
-    profile.write_text(profile.read_text().replace("\n  network,\n", "\n  network,\n  userns,\n"))
     shutil.copy(__file__, here / "test-launcher.py")
     send = subprocess.Popen(["tar", "-C", here, "-c", "."], stdout=subprocess.PIPE)
     sh(*ssh, f"mkdir -p {ON_NODE} && tar -C {ON_NODE} -x", stdin=send.stdout)
@@ -712,7 +714,7 @@ def on_host(image, work, chosen):
     started = time.time()
     work.mkdir(parents=True, exist_ok=True)
     try:
-        ssh = start_node(image, work)
+        ssh = start_node(work)
         fill_node(ssh, image, work)
         print(f"image {image} {sh('docker', 'image', 'inspect', image, '-f', '{{.Id}}').strip()[:19]}, host Linux {os.uname().release}; "
               f"node ready in {time.time() - started:.0f} s", flush=True)
