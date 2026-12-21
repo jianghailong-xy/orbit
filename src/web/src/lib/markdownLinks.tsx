@@ -1,3 +1,4 @@
+import type { Element, ElementContent, Root } from 'hast';
 import type { AnchorHTMLAttributes } from 'react';
 import { defaultUrlTransform, type ExtraProps } from 'react-markdown';
 import { SameOriginLink } from '../components/SameOriginLink';
@@ -82,11 +83,11 @@ export function ReferenceLink({
   const to = referenceRoute(href);
   if (to) {
     return (
-      <AppLink className="md-reference" to={to.path} title={to.label}>
+      <AppLink className={rest.className ? `md-reference ${rest.className}` : 'md-reference'} to={to.path} title={to.label}>
         <span className="md-reference-icon" aria-hidden="true">
           {REFERENCE_KIND_ICONS[to.kind]}
         </span>
-        {children}
+        <span className="md-reference-name">{children}</span>
       </AppLink>
     );
   }
@@ -95,4 +96,38 @@ export function ReferenceLink({
       {children}
     </SameOriginLink>
   );
+}
+
+/** A letter, digit or ideograph: what a reference needs a little room from. */
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+function textOf(node: ElementContent | undefined): string {
+  if (!node) return '';
+  if (node.type === 'text') return node.value;
+  return node.type === 'element' ? node.children.map(textOf).join('') : '';
+}
+
+function markGaps(parent: Root | Element): void {
+  const children = parent.children as ElementContent[];
+  children.forEach((node, i) => {
+    if (node.type !== 'element') return;
+    const href = node.properties.href;
+    if (node.tagName !== 'a' || typeof href !== 'string' || !ORBIT_REFERENCE_RE.test(href.trim())) {
+      markGaps(node);
+      return;
+    }
+    const gaps: string[] = [];
+    if (WORD_CHAR.test(textOf(children[i - 1]).slice(-1))) gaps.push('has-gap-before');
+    if (WORD_CHAR.test(Array.from(textOf(children[i + 1]))[0] ?? '')) gaps.push('has-gap-after');
+    if (gaps.length) node.properties.className = gaps;
+  });
+}
+
+/**
+ * Room around a `#`-reference, only where it would otherwise touch a word. Chinese prose has no
+ * spaces, so a reference there runs into the words on either side; beside a space or punctuation (`，`, `;`) the gap is
+ * already there and adding one would double it. The classes it sets are ReferenceLink's.
+ */
+export function rehypeReferenceGaps() {
+  return (tree: Root): void => markGaps(tree);
 }

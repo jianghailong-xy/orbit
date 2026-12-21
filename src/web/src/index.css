@@ -11295,26 +11295,27 @@ button.chat-jump-start:focus-visible {
    sits mid-sentence and must not disturb the line box. */
 /* A reference in a message reads as the composer's chip does: its kind's icon, then the title in the
    link colour, with no pill (`.composer-chip`). */
-/* It keeps a little air on both sides, since CJK prose has no spaces to set it off, and hover tints
-   it rather than underlining it: an underline would cut through the icon. Named `a.` so it also wins
-   over `.chat-user a`, which underlines every link in a bubble. */
+/* Room on a side only where it touches a word (rehypeReferenceGaps), since CJK prose has no spaces to
+   set it off. Hover underlines the name alone, softly, so the line never runs through the icon. Named
+   `a.` so it also wins over `.chat-user a`, which underlines every link in a bubble. */
 a.md-reference {
-  margin: 0 0.2em;
-  padding: 0 3px;
-  border-radius: 4px;
   color: var(--brand);
   text-decoration: none;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-  transition: background-color 0.12s ease;
+}
+a.md-reference.has-gap-before {
+  margin-left: 0.2em;
+}
+a.md-reference.has-gap-after {
+  margin-right: 0.2em;
 }
 a.md-reference:hover {
-  background: var(--brand-tint-hover);
   text-decoration: none;
 }
-a.md-reference:focus-visible {
-  outline: 2px solid var(--brand-border);
-  outline-offset: 0;
+a.md-reference:hover .md-reference-name {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 .md-reference-icon {
   display: inline-flex;

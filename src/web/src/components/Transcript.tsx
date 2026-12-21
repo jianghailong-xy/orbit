@@ -37,7 +37,7 @@ import { Image } from './ui/Image';
 import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { ReferenceLink, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
@@ -5873,7 +5873,7 @@ export const MD = memo(function MD({
         <MdTailCtx.Provider value={tail}>
           <Markdown
             remarkPlugins={plugins}
-            rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords] : [rehypeCodeWords]}
+            rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords, rehypeReferenceGaps] : [rehypeCodeWords, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{
               pre: CodeBlock,
