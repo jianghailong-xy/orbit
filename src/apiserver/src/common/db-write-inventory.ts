@@ -790,10 +790,10 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/project-promotion.service.ts#requestPromotion',
     shape: 'TX_RETRIED',
-    locks: 'project (rank 40) FOR NO KEY UPDATE, then project_promotion_request (0509, rank 60) insert; session is a history reference.',
+    locks: 'project (rank 40) FOR NO KEY UPDATE, then project_landing_policy (rank 60) read to refuse sealed-policy projects, then project_promotion_request (0509, rank 60) insert; session is a history reference.',
     identity: 'One request per successful invocation; failed transaction attempts roll back the insert.',
     isolation: '', attempts: 4,
-    replay: 'Re-read ownership and the current coordinator pointer under the project row lock, and validate the reason before inserting.',
+    replay: 'Re-read ownership, the current coordinator pointer, and whether project_landing_policy is sealed under the project row lock, and validate the reason before inserting.',
     effects: 'None inside; considerCandidate runs after the request commits.',
     answer: 'The committed request id and the candidate id if one could be created.',
   },
