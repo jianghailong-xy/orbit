@@ -152,7 +152,7 @@ internal fun WikiHomeScreen(store: WikiStore, route: OrbitRoute, data: Directory
     val headerOnScreen by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
     PageBar.Bind(route, title = if (headerOnScreen) "" else WikiSpaceLogic.names(state.spaces)[space.id] ?: space.title ?: space.slug) {
         BarIcon(R.drawable.ic_contents, WikiArticleCopy.contents, "wiki-bar-contents") { contentsShown = true }
-        WikiActivityButton(state.waiting) { nav.open(OrbitRoute(Destination.WIKI_ACTIVITY)) }
+        WikiActivityButton(state.currentSpaceWaiting) { nav.open(OrbitRoute(Destination.WIKI_ACTIVITY)) }
         WikiShareButton(live = SharePanel.open(shareRead) != null) { sharing = true }
         BarIcon(R.drawable.ic_settings, WikiModeCopy.settings, "wiki-bar-settings") { nav.open(OrbitRoute(Destination.WIKI_SETTINGS)) }
     }

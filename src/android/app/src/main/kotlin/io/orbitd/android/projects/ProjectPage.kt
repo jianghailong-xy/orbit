@@ -71,6 +71,34 @@ data class CriterionWork(val state: String, val landing: String?, val landingWar
 data class BlockerHeadline(val tag: String, val tone: TagTone, val title: String)
 data class BlockerDecision(val question: String, val acceptLabel: String, val keepLabel: String)
 
+/** The project page's blocks, in the order the page draws them — the web's Agent-First order
+ * (docs/mocks/project-page-agent-first; web 08c5f5b889, 5023ec5e99, b8a274686a, 558d004642):
+ * header, folded goal, one-line status overview, coordinator row, open items, promotion card,
+ * blockers, crossings, task graph, acceptance criteria, run queue, Details links, integration line,
+ * How it runs, instructions, and tasks. */
+enum class ProjectPageRow(val key: String) {
+    HEADER("header"),
+    GOAL("goal"),
+    OVERVIEW("overview"),
+    COORDINATOR("coordinator"),
+    OPEN_ITEMS("open-items"),
+    PROMOTION("promotion"),
+    BLOCKERS("blockers"),
+    CROSSINGS("crossings"),
+    GRAPH("task-graph"),
+    CRITERIA("acceptance-criteria"),
+    RUN_QUEUE("run-queue"),
+    DETAILS("details"),
+    INTEGRATION_LINE("integration-line"),
+    RUN_SETTINGS("run-settings"),
+    INSTRUCTIONS("instructions"),
+    TASKS("tasks"),
+}
+
+object ProjectPageListLogic {
+    val rows: List<ProjectPageRow> = ProjectPageRow.entries
+}
+
 object ProjectPage {
     // MARK: work overview
     const val readyUntilStarted = "starts when you start"
@@ -112,7 +140,22 @@ object ProjectPage {
             OverviewCell("cancelled", "Cancelled", b.n("cancelled"), "closed without completion", Glyph.SLASH),
         )
     }
-    fun overviewSubtitle(shape: JsonObject) = "${plural(shape.n("taskCount"), "task", "tasks")} · ${plural(shape.n("edgeCount"), "dependency", "dependencies")}"
+    data class StatusCount(val cell: OverviewCell, val text: String)
+    data class StatusLine(val total: String, val counts: List<StatusCount>)
+    const val noTasksYet = "No tasks yet"
+
+    /** The overview as one status line (web's `project-status-line`, OrbitKit `ProjectPage.statusLine`):
+     * the task count, then every lane that holds something, in the lanes' order, each as its count and
+     * its own word lowercased. Ready work waiting on the start or a pause says so in the line. */
+    fun statusLine(cells: List<OverviewCell>, taskCount: Int, started: Boolean?, paused: Boolean): StatusLine {
+        if (taskCount <= 0) return StatusLine(noTasksYet, emptyList())
+        val held = started == false || paused
+        val counts = cells.filter { it.value > 0 }.map { cell ->
+            val base = "${cell.value} ${cell.label.lowercase()}"
+            StatusCount(cell, if (cell.key == "ready" && held) "$base · ${cell.footnote}" else base)
+        }
+        return StatusLine(plural(taskCount, "task", "tasks"), counts)
+    }
 
     val integrationJobWords = mapOf("LAND_TASK" to "Landing", "CHECK_PROMOTION" to "Merge check", "LAND_PROMOTION" to "Merge to main")
     val integrationPhaseWords = mapOf("FETCH" to "fetching", "MAIN_SYNC" to "syncing main", "REBASE" to "rebasing", "MERGE" to "merging",
@@ -481,6 +524,23 @@ object ProjectPage {
     const val instructionsHeading = "Instructions"
     const val noInstructions = "No instructions set"
 
+    // MARK: goal
+    const val goalHeading = "Goal"
+    const val noGoal = "No goal set"
+    const val goalFoldedLines = 2
+    fun goalToggle(expanded: Boolean) = if (expanded) "Show less" else "Show full goal"
+
+    // MARK: details
+    enum class DetailsLink(val label: String) {
+        TASKS("Tasks"),
+        HOW_IT_RUNS(StartProjectCopy.howItRuns),
+        INSTRUCTIONS(instructionsHeading),
+    }
+    const val detailsTitle = "Details"
+    fun detailsLinks(started: Boolean?): List<DetailsLink> =
+        if (RunSettings.shown(started)) listOf(DetailsLink.TASKS, DetailsLink.HOW_IT_RUNS, DetailsLink.INSTRUCTIONS)
+        else listOf(DetailsLink.TASKS, DetailsLink.INSTRUCTIONS)
+
     // MARK: coordinator
     fun coordinatorFinished(status: JsonObject) = status.text("state") == "LIVE" &&
         status.obj("coordination")?.obj("session")?.text("lifecycleState") in setOf("COMPLETED", "ARCHIVED")
@@ -501,22 +561,10 @@ object ProjectPage {
             else -> Pill("Cannot be opened", TagTone.DANGER)
         }
     }
-    fun coordinatorOrdinal(generation: String?): String {
-        val n = (generation?.toIntOrNull() ?: 0) + 1
-        val suffix = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
-        return "$n$suffix coordinator of this project"
-    }
-    fun lastActive(session: JsonObject, readAt: String?): String? {
-        val newest = listOf("lastTurnAt", "startedAt", "finishedAt", "completedAt").mapNotNull { session.text(it)?.let(ProjectTime::parse) }.maxOrNull() ?: return null
-        val now = readAt?.let(ProjectTime::parse) ?: return null
-        val diff = seconds(newest, now)
-        return when {
-            diff < 60 -> "last active just now"
-            diff < 3_600 -> "last active ${(diff / 60).toInt()}m ago"
-            diff < 86_400 -> "last active ${(diff / 3_600).toInt()}h ago"
-            else -> "last active ${(diff / 86_400).toInt()}d ago"
-        }
-    }
+    /** Whether the coordinator draws as one row under the status line (web's `LiveRow`, OrbitKit `coordinatorRow`):
+     * a live or completed conversation; every other state keeps the full card. */
+    fun coordinatorRow(status: JsonObject) = status.text("state") == "LIVE" && status.obj("coordination")?.obj("session") != null
+    const val coordinatorRowLabel = "Coordinator"
     private val wakeupWord = mapOf("DELIVERED" to "delivered", "QUEUED" to "queued", "RETURNED" to "returned", "NONE" to "none yet")
     fun wakeupsLine(w: JsonObject, now: Instant): String {
         val state = w.text("state").orEmpty()
@@ -532,19 +580,6 @@ object ProjectPage {
     fun selfStartedFraction(f: JsonObject): Float? { val limit = f.number("limit")?.takeIf { it > 0 } ?: return null; return min(1f, f.n("selfStartedToday").toFloat() / limit) }
     fun coordinatorPress(finished: Boolean, waiting: Int) =
         if (finished || waiting == 0) "Open coordinator" else "Review $waiting request${if (waiting == 1) "" else "s"}"
-    fun dispatchNote(openTaskCount: Int?, finished: Boolean): Pair<String, String> {
-        if (finished) return "Open work" to when (openTaskCount) {
-            null -> "A completed conversation is told nothing new, and this project still points at it."
-            0 -> "A completed conversation is told nothing new. No open tasks remain."
-            else -> "A completed conversation is told nothing new — and $openTaskCount open task${if (openTaskCount == 1) " still points" else "s still point"} at it."
-        }
-        return "Manual dispatch" to when (openTaskCount) {
-            null -> "Open tasks are coordinated from this conversation."
-            0 -> "No open tasks remain."
-            else -> "$openTaskCount open task${if (openTaskCount == 1) " is" else "s are"} coordinated from this conversation."
-        }
-    }
-    const val finishedCoordinatorNote = "A new coordinator opens empty — this conversation stays completed and readable, and stops being the one this project is coordinated from."
     const val startNewCoordinator = "Start a new coordinator"
     fun startNewCoordinatorDetail(finished: Boolean) = if (finished)
         "Opens empty. This conversation stays completed and readable, and stops being the one this project is coordinated from."
@@ -563,6 +598,39 @@ object ProjectPage {
     const val openItemsLoading = "Loading"
     const val openItemsCantLoad = "Couldn't load open items"
     const val closeOpenItems = "Close open items"
+    const val nothingNeedsYou = "Nothing needs you."
+    const val openItemsUnreadable = "Couldn't check what needs you."
+    const val openItemsRetry = "Retry"
+    data class OpenItemsSection(val hint: String, val start: JsonObject?, val done: JsonObject?, val needsYou: List<JsonObject>,
+        val beingFixed: List<JsonObject> = emptyList()) {
+        val drawsNeedsYou get() = needsYou.isNotEmpty() || start != null || done != null
+    }
+    sealed interface OpenItemsBlock {
+        data class Items(val section: OpenItemsSection) : OpenItemsBlock
+        data object NothingNeedsYou : OpenItemsBlock
+        data object Unreadable : OpenItemsBlock
+    }
+    fun openItemsHint(needsYou: Int) = "$needsYou need you · oldest first"
+    fun openItemsSection(doc: JsonObject, items: JsonObject?): OpenItemsSection? {
+        if (items == null) return null
+        val status = ProjectDoc.status(doc)
+        val started = ProjectDoc.started(doc)
+        val start = (StartProjectCopy.pageRow(status, started, items) as? StartProjectCopy.PageRow.Asked)?.row
+        val done = (ProjectDone.pageRow(doc, items) as? ProjectDone.PageRow.Asked)?.row
+        val needsYou = needsYouRows(items)
+        val beingFixed = io.orbitd.android.reader.LandingFix.beingFixed(items)
+        val counted = needsYou.count { it.text("kind") != "FUSE_PAUSED" } + (if (start != null) 1 else 0) + (if (ProjectDone.live(items, status) != null) 1 else 0)
+        val section = OpenItemsSection(openItemsHint(counted), start, done, needsYou, beingFixed)
+        return if (section.drawsNeedsYou || section.beingFixed.isNotEmpty()) section else null
+    }
+    /** What the page's Open items block draws (web's `ProjectOpenItems` with `sayWhenEmpty`):
+     * "Nothing needs you." only after a read that succeeded and found nothing; on a failed read,
+     * "Couldn't check what needs you." with Retry; null while the first read is still on its way. */
+    fun openItemsBlock(doc: JsonObject, items: JsonObject?, readFailed: Boolean): OpenItemsBlock? {
+        if (readFailed) return OpenItemsBlock.Unreadable
+        if (items == null) return null
+        return openItemsSection(doc, items)?.let(OpenItemsBlock::Items) ?: OpenItemsBlock.NothingNeedsYou
+    }
     data class OpenItemsSummary(val needsYou: Int) {
         val count get() = needsYou
         val attention get() = if (needsYou <= 0) null else if (needsYou == 1) "1 item needs you" else "$needsYou items need you"
@@ -905,9 +973,24 @@ object ProjectPage {
         }
         else -> "Reopening puts this project back to Open, so its tasks can start again, and changes nothing else: its tasks, its stated criteria and its history stay as they are."
     }
-    const val deleteTitle = "Delete this project?"
-    const val deleteMessage = "Only a project with no tasks can be deleted."
-    const val deletePress = "Delete project"
+    enum class MenuAction(val label: String) {
+        START("Start project…"),
+        DONE("Record as done…"),
+        CANCELLED("Record as cancelled…"),
+        REOPEN("Reopen project…"),
+        DELETE("Delete project…");
+        companion object {
+            const val moreLabel = "More project actions"
+        }
+    }
+    fun menuStatusActions(status: String, started: Boolean?): List<MenuAction> {
+        if (status != "OPEN") return listOf(MenuAction.REOPEN)
+        return (if (started == false) listOf(MenuAction.START) else emptyList()) + listOf(MenuAction.DONE, MenuAction.CANCELLED)
+    }
+    fun menuOffersDelete(taskCount: Int) = taskCount == 0
+    fun deleteTitle(title: String) = "Delete “$title”?"
+    const val deleteMessage = "This deletes the project and everything filed under it. This action cannot be undone."
+    const val deleteConfirm = "Delete"
     const val gone = "This project is gone"
     const val goneDetail = "It was deleted, or it belongs to another account."
     const val loadFailed = "The project couldn't be loaded"
@@ -1372,6 +1455,7 @@ object StartProjectCopy {
 }
 
 object RunSettings {
+    fun shown(started: Boolean?) = started != false
     const val tasksLandOn = "Tasks land on"
     const val lineProjectBranch = "A project branch"
     const val lineProjectBranchHint = "Recommended when tasks depend on each other: they land here first and are checked together."

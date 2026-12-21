@@ -28,7 +28,7 @@
       "Review mode",
       "Workspaces",
       "Maintenance",
-      "Move to Trash"
+      "Danger Zone"
     ],
     "workspaces": {
       "lead": "Agents in these workspaces read this wiki, and maintenance learns from their sessions.",
@@ -107,13 +107,13 @@
         "mode": "tiered",
         "label": "Tiered",
         "note": "Your own words and machine-checked entries apply at once; the rest show as Unreviewed and are not sent to agents.",
-        "default": true
+        "default": false
       },
       {
         "mode": "automatic",
         "label": "Automatic",
         "note": "The System model checks each change against its sources first: supported ones apply, partly supported ones show as Unreviewed, the rest are rejected with a reason.",
-        "default": false
+        "default": true
       }
     ],
     "spotCheck": {

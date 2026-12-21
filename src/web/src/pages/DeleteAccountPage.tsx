@@ -10,7 +10,7 @@ import { PRIVACY_EMAIL, PublicDocument } from './PrivacyPage';
 export function DeleteAccountPage() {
   const email = <a href={`mailto:${PRIVACY_EMAIL}?subject=Delete%20my%20Orbit%20account`}>{PRIVACY_EMAIL}</a>;
   return (
-    <PublicDocument title="Delete your Orbit account" path="/delete-account">
+    <PublicDocument title="Delete your Orbit account">
       <h1>Delete your Orbit account</h1>
       <p>
         You can delete your Orbit account, and the data that belongs to it, at any time. This applies to the Orbit

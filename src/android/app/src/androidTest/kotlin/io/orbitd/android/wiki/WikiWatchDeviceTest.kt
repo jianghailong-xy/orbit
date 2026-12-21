@@ -377,13 +377,13 @@ class WikiWatchDeviceTest {
         capture("home-browse")
     }
 
-    /** What waits on the owner is one number (A12-2, iOS 42d12db2b): the bar's Activity and the drawer's Wiki row say it
-     * "3 waiting on you" — the space's two proposals and the notes space's draft plan — and Activity's amber banners add up
-     * to it; then Recent decisions read by kind, Recently changed with what is new since the reader last looked, and Agents
-     * used the wiki. The picker names the spaces by their repositories, with Manage spaces. */
+    /** The bar's Activity button and Activity page count and show only the space on screen ("2 waiting on you" — the
+     * space's two proposals), while the drawer's Wiki row still counts across every space ("3 waiting on you" — adding
+     * notes's draft plan). Then Recent decisions read by kind, Recently changed with what is new since the reader last
+     * looked, and Agents used the wiki. The picker names the spaces by their repositories, with Manage spaces. */
     @Test fun activitySaysWhatWaitsAndWhatChanged() = journey("activity", { "orbit://wiki/${it.string("space")}" }) { _, _ ->
         awaitTag("wiki-home-line")
-        compose.onNodeWithTag("wiki-bar-activity").assert(hasContentDescription("Activity")).assert(hasStateDescription("3 waiting on you"))
+        compose.onNodeWithTag("wiki-bar-activity").assert(hasContentDescription("Activity")).assert(hasStateDescription("2 waiting on you"))
         press("wiki-space-picker")
         awaitTag("wiki-space:a12-notes")
         compose.onNodeWithTag("wiki-space:a12-fixture").assertTextContains("orbit").assertIsSelected()
@@ -395,7 +395,7 @@ class WikiWatchDeviceTest {
         press("wiki-bar-activity")
         awaitTag("wiki-status-line")
         await("2 proposals to review")
-        await("Plan draft ready to confirm · in notes")
+        compose.onAllNodesWithText("in notes", substring = true).assertCountEquals(0)
         compose.waitUntil(15_000) { journal().any { it.string("path").endsWith("/entries?kind=decision&limit=4") } }
         capture("activity")
         // A reader who never looked: everything Recently changed holds is new.

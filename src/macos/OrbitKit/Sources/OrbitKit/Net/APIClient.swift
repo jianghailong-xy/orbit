@@ -236,6 +236,19 @@ public final class APIClient: @unchecked Sendable {
                                       includeLanding: includeLanding, limit: limit)
     }
 
+    /// One page of a workspace's list, or of one folder's with `folderId`, as top-level entries
+    /// (`GET /sessions/listing`, ``SessionListingPage``). Pass a page's `next` back as `after` for the
+    /// one that follows. `view` is Open, Completed or All: the server answers 400 to Trash.
+    public func sessionListing(workspaceId: String, view: SessionView, folderId: String? = nil,
+                               limit: Int = SessionListPage.size, after: String? = nil) async throws -> SessionListingPage {
+        var q = [URLQueryItem(name: "workspaceId", value: workspaceId),
+                 URLQueryItem(name: "view", value: view.queryValue)]
+        if let folderId { q.append(URLQueryItem(name: "folderId", value: folderId)) }
+        q.append(URLQueryItem(name: "limit", value: String(limit)))
+        if let after { q.append(URLQueryItem(name: "after", value: after)) }
+        return try await get("sessions/listing", query: q)
+    }
+
     /// Where a workspace list's project rows go (`GET /sessions/project-placement`), for the projects
     /// `projectIds` names, in `view` (Trash is read as Open, as the web reads it). See
     /// ``ProjectPlacement``. An empty list asks nothing.
@@ -1180,6 +1193,18 @@ public final class APIClient: @unchecked Sendable {
                                    note: String, sendAsWritten: Bool = false) async throws -> ProjectDoneRequestDeclined {
         try await post("projects/\(projectID)/done-requests/\(itemID)/decline",
                        body: ProjectDoneDeclineBody(note: note, sendAsWritten: sendAsWritten))
+    }
+
+    /// Unified owner "Not yet…" door: routes to the item endpoint for a named `DONE_REQUEST` and
+    /// `POST /projects/:id/done/decline` when `requestID` is nil (`RECORD_AS_DONE`).
+    public func declineProjectDone(projectID: String, requestID: String?,
+                                   note: String = "", sendAsWritten: Bool = false) async throws -> ProjectDoneRequestDeclined {
+        if let requestID {
+            return try await declineDoneRequest(projectID: projectID, itemID: requestID,
+                                                note: note, sendAsWritten: sendAsWritten)
+        }
+        return try await post("projects/\(projectID)/done/decline",
+                              body: ProjectDoneUnifiedDeclineBody(requestId: nil, note: note, sendAsWritten: sendAsWritten))
     }
 
     // MARK: the done card's follow-ups (`ProjectDoneFollowUps.swift`)

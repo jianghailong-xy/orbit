@@ -170,6 +170,18 @@ export interface ProjectDoneRequestDeclineBody {
   sendAsWritten?: boolean;
 }
 
+/**
+ * `POST /projects/:id/done/decline`: unified owner "Not yet…" door for either an open coordinator
+ * `DONE_REQUEST` (`requestId` named, `note` required) or an Orbit-escalated `RECORD_AS_DONE` card
+ * (`requestId` null/omitted, `note` optional — a blank note sends the current unlanded/unproven
+ * findings back to the coordinator and clears the `RECORD_AS_DONE` signal).
+ */
+export interface ProjectDoneDeclineBody {
+  requestId?: string | null;
+  note?: string;
+  sendAsWritten?: boolean;
+}
+
 /** The result of ending a `DONE_REQUEST` with the owner's "Not yet…" answer. */
 export interface ProjectDoneRequestDeclined {
   itemId: string;

@@ -321,6 +321,9 @@ type EngineAccountReport struct {
 	// The site this account's login is on, "mainland-cn" (kimi.com) or "global" (kimi.ai); omitted
 	// when it has none (kimi_region.go). Kimi only: the engine's own kimiRegion stays Default's.
 	KimiRegion string `json:"kimiRegion,omitempty"`
+	// Beside an "unknown" Auth: this machine's login Keychain refused to be read, so the check could
+	// not see a login kept there (claudeStoredSignedIn). Claude on macOS only; omitted otherwise.
+	KeychainUnreadable bool `json:"keychainUnreadable,omitempty"`
 }
 
 // EngineUpdateReport is the updater's last word on one engine, carried alongside that engine's
@@ -591,6 +594,11 @@ type HeartbeatResponse struct {
 	// takes back a claim the runner cannot start (return-slot reason runner_full). Said on every answer; absent from older
 	// control planes, which hand out claims as before, and a claim the runner cannot start then waits for its slot.
 	CapacityClaims bool `json:"capacityClaims,omitempty"`
+	// PersonWaiting: a session a person is waiting on (their message from the app or Feishu, or a conversation they
+	// opened there that has not run) is queued for this runner. The pool keeps its next free slot for a claim rather
+	// than hand it to a queued SubAgent, until a claim is answered (sessionPool.holdForPerson). Said on every answer and
+	// only when true; absent from an older control plane, which leaves the SubAgent queue as it was.
+	PersonWaiting bool `json:"personWaiting,omitempty"`
 	// SessionReleaseV1: this server's operator says every replica serves the session-release protocol (the apiserver's
 	// switch ORBIT_SESSION_RELEASE_V1), so this runner may report a failed turn and the release separately
 	// (session_release.go). Absent from an older control plane and while the switch is off: declared on nothing.

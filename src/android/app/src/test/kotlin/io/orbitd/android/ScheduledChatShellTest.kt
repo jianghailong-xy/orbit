@@ -120,7 +120,7 @@ class ScheduledChatShellTest {
     @Test fun theToolbarActionOpensTheChatAsABottomSheetOverTheStillScrollablePage() {
         openScheduled()
         await { exists("scheduled-chat-button") }
-        compose.onNodeWithContentDescription("Chat").assertExists()
+        compose.onNodeWithContentDescription("Agent").assertExists()
         shot("01-page-with-chat-action")
         compose.onNodeWithTag("scheduled-chat-button").performClick()
         await { exists("chat-sheet-half") }
@@ -212,7 +212,7 @@ class ScheduledChatShellTest {
         ScheduledChatFake.needsYou = 2
         openScheduled()
         await { exists("scheduled-chat-count") }
-        compose.onNodeWithContentDescription("Chat, 2 waiting").assertExists()
+        compose.onNodeWithContentDescription("Agent, 2 waiting").assertExists()
         shot("07-page-with-count")
     }
 

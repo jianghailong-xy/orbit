@@ -39,9 +39,19 @@ struct ProjectDoneCard: View {
     var error: String? = nil
     var doneCheck: ProjectDoneCheck? = nil
     let onRecord: () async -> Void
-    /// "Not yet…", answered with the owner's note — nil where there is no request to answer. Says
-    /// whether the note went.
+    /// "Not yet…", answered with the owner's note — nil where there is no request or escalation to
+    /// answer. Says whether the note went.
     var onNotYet: ((String) async -> Bool)? = nil
+    /// 1-tap "Ask coordinator ›" inside ON_PROJECT_BRANCH findings.
+    var onAskCoordinatorToLand: (() async -> Bool)? = nil
+    /// Cancel on an owner-initiated manual close-out sheet (no badge lit).
+    var onCancel: (() -> Void)? = nil
+    /// True while Orbit escalated this card (`RECORD_AS_DONE`, no open `DONE_REQUEST`).
+    var escalated = false
+    /// True when opened manually from the Project page ("Record as done…").
+    var ownerInitiated = false
+    /// True when no live coordinator conversation is bound.
+    var coordinatorEnded = false
     /// Reopen project, on the receipt.
     var onReopen: (() async -> Void)? = nil
     /// Open, Change, Move to a follow-up… and Confirm… (`ProjectDoneFollowUps.swift`).
@@ -58,6 +68,7 @@ struct ProjectDoneCard: View {
     var onNotYetAsWritten: ((String) async -> Bool)? = nil
 
     @Environment(\.inApprovalReview) private var inReview
+    @Environment(\.dismissApprovalReview) private var dismissReview
     @State private var recording = false
     @State private var notYetOpen = false
     @State private var note = ""
@@ -95,8 +106,22 @@ struct ProjectDoneCard: View {
         return ProjectDone.requestWaiting(askedAt)
     }
 
+    private var isOverride: Bool {
+        ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck) == ProjectDone.recordAsDoneAnyway
+    }
+
+    private var canNotYet: Bool {
+        onNotYet != nil && (request != nil || escalated)
+    }
+
+    private var noteRequired: Bool { request != nil }
+
+    private var manualMode: Bool { request == nil && !escalated && ownerInitiated }
+
     private var question: some View {
-        ApprovalReviewLayout(title: ProjectDone.heading, symbol: "checkmark.circle", tone: .blue,
+        ApprovalReviewLayout(title: manualMode ? ProjectDone.recordHeading : ProjectDone.heading,
+                             subtitle: subject.title,
+                             symbol: "checkmark.circle", tone: .blue,
                              summary: "\(subject.title) · \(ProjectDone.cardTally(subject))",
                              badge: doneQuestionBadge) {
             content
@@ -105,9 +130,15 @@ struct ProjectDoneCard: View {
                 if notYetOpen, let onNotYet {
                     sendButton(onNotYet)
                     backButton
+                } else if escalated && isOverride && canNotYet {
+                    notYetPrimaryButton
+                    recordOverrideButton
+                } else if manualMode {
+                    if let onCancel { cancelButton(onCancel) }
+                    if isOverride { recordOverrideButton } else { recordButton }
                 } else {
-                    recordButton
-                    if request != nil, onNotYet != nil { notYetButton }
+                    if isOverride { recordOverrideButton } else { recordButton }
+                    if canNotYet { notYetButton }
                 }
             }
         }
@@ -125,7 +156,8 @@ struct ProjectDoneCard: View {
 
     @ViewBuilder
     private var content: some View {
-        Text(ProjectDone.meta(projectTitle: subject.title, asked: request != nil, waiting: waiting))
+        Text(ProjectDone.meta(projectTitle: subject.title, asked: request != nil, waiting: waiting,
+                              escalated: escalated, ownerInitiated: ownerInitiated))
             .font(.orbitLabel).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -157,7 +189,11 @@ struct ProjectDoneCard: View {
             DoneFindingsView(subject: subject, findings: findings, openTask: followUps.openTask,
                              onMove: followUps.move == nil ? nil : { finding in
                                  moving = MoveCriterionSubject(subject: subject, finding: finding)
-                             })
+                             },
+                             onAskCoordinatorToLand: (!coordinatorEnded && onAskCoordinatorToLand != nil) ? {
+                                 askToLand()
+                             } : nil,
+                             landBusy: sending || recording)
         } else if request != nil {
             // Wraps rather than truncates: in the transcript's list a Text that may shrink is cut
             // to one line, and the row comes out short enough to leave the card's buttons below
@@ -173,12 +209,19 @@ struct ProjectDoneCard: View {
         }
         if notYetOpen {
             VStack(alignment: .leading, spacing: 6) {
-                TextField(ProjectDone.missingBeforeDone, text: $note, axis: .vertical)
+                if !noteRequired {
+                    Text(ProjectDone.notYetOptionalLabel)
+                        .font(.orbitLabel.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                TextField(noteRequired ? ProjectDone.missingBeforeDone : ProjectDone.notYetOptionalPlaceholder,
+                          text: $note, axis: .vertical)
                     .lineLimit(2...5)
                     .font(.orbitProse)
                     .textFieldStyle(.roundedBorder)
                     .disabled(sending)
-                Text(ProjectDone.notYetHint)
+                Text(noteRequired ? ProjectDone.notYetHint : ProjectDone.notYetEscalatedHint)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let refusedFoot = notYetRefused, let onNotYet {
@@ -300,6 +343,23 @@ struct ProjectDoneCard: View {
         .disabled(recording || !sealRead)
     }
 
+    private var recordOverrideButton: some View {
+        Button {
+            guard sealRead, !recording else { return }
+            PlatformHaptics.tap()
+            recording = true
+            Task {
+                await onRecord()
+                recording = false
+            }
+        } label: {
+            Text(ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck)).approvalActionLabel()
+        }
+        .buttonStyle(.bordered)
+        .tint(ProjectPalette.warningInk)
+        .disabled(recording || !sealRead)
+    }
+
     private var notYetButton: some View {
         Button {
             PlatformHaptics.tap()
@@ -308,17 +368,52 @@ struct ProjectDoneCard: View {
             Text(ProjectDone.notYet).approvalActionLabel()
         }
         .buttonStyle(.bordered)
-        .disabled(recording)
+        .disabled(recording || sending)
     }
 
-    private func decline(_ send: @escaping (String) async -> Bool) {
-        guard let text = ProjectDone.declineNote(note), !sending else { return }
+    private var notYetPrimaryButton: some View {
+        Button {
+            PlatformHaptics.tap()
+            notYetOpen = true
+        } label: {
+            Text(ProjectDone.notYet).approvalActionLabel()
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(recording || sending)
+    }
+
+    private func cancelButton(_ onCancel: @escaping () -> Void) -> some View {
+        Button {
+            PlatformHaptics.tap()
+            onCancel()
+        } label: {
+            Text(ProjectDone.cancel).approvalActionLabel()
+        }
+        .buttonStyle(.bordered)
+        .disabled(recording || sending)
+    }
+
+    private func askToLand() {
+        guard let onAskCoordinatorToLand, !sending else { return }
         PlatformHaptics.tap()
         sending = true
         Task {
-            if await send(text) {
+            let sent = await onAskCoordinatorToLand()
+            sending = false
+            if sent && inReview { dismissReview() }
+        }
+    }
+
+    private func decline(_ send: @escaping (String) async -> Bool) {
+        let trimmed = ProjectDone.declineNote(note) ?? ""
+        guard (!noteRequired || !trimmed.isEmpty), !sending else { return }
+        PlatformHaptics.tap()
+        sending = true
+        Task {
+            if await send(trimmed) {
                 note = ""
                 notYetOpen = false
+                if inReview { dismissReview() }
             }
             sending = false
         }
@@ -328,10 +423,11 @@ struct ProjectDoneCard: View {
         Button {
             decline(send)
         } label: {
-            Text(ProjectDone.sendToCoordinator).approvalActionLabel()
+            Text(!noteRequired && coordinatorEnded ? ProjectDone.keepProjectOpen : ProjectDone.sendToCoordinator)
+                .approvalActionLabel()
         }
         .buttonStyle(.borderedProminent)
-        .disabled(sending || ProjectDone.declineNote(note) == nil)
+        .disabled(sending || (noteRequired && ProjectDone.declineNote(note) == nil))
     }
 
     private var backButton: some View {

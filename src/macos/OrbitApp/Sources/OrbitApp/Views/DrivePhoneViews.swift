@@ -144,12 +144,11 @@ struct DriveFolderPage: View {
                         .fontWeight(.semibold)
                         .accessibilityIdentifier("drive-select-done")
                 } else {
-                    DriveAddMenu(model: model, folder: listing?.folder, actions: $actions)
                     DriveMoreMenu(model: model, folder: listing?.folder, actions: $actions, sortRaw: $sortRaw) {
                         selected = []
                         model.selecting = true
                     }
-                    DriveAgentsToolbarButton()
+                    DriveChatToolbarButton()
                 }
             }
             ToolbarItemGroup(placement: .bottomBar) {
@@ -472,7 +471,7 @@ struct DriveRowActions {
     var shareFile: DriveSharedFile?
 }
 
-/// Which system picker the + menu opened.
+/// Which system picker the menu opened.
 enum DriveImport: Identifiable {
     case files, folder
     var id: Self { self }
@@ -485,40 +484,7 @@ struct DriveSharedFile: Identifiable {
     var id: String { url.path }
 }
 
-/// The title bar's +: Upload files, Upload photos, Upload a folder (D3), and New folder.
-struct DriveAddMenu: View {
-    let model: DriveModel
-    let folder: DriveEntry?
-    @Binding var actions: DriveRowActions
-
-    var body: some View {
-        Menu {
-            Button { actions.importing = .files } label: {
-                Label(DriveLogic.uploadFiles, systemImage: "square.and.arrow.up")
-            }
-            Button { actions.pickingPhotos = true } label: {
-                Label(DriveLogic.uploadPhotos, systemImage: "photo")
-            }
-            Button { actions.importing = .folder } label: {
-                Label(DriveLogic.uploadFolder, systemImage: "folder")
-            }
-            Divider()
-            Button {
-                actions.newFolderText = DriveLogic.newFolderName
-                actions.newFolder = true
-            } label: {
-                Label(DriveLogic.newFolderTitle, systemImage: "folder.badge.plus")
-            }
-        } label: {
-            Image(systemName: "plus")
-        }
-        .accessibilityLabel("Add")
-        .accessibilityIdentifier("drive-add")
-        .disabled(folder == nil)
-    }
-}
-
-/// The title bar's ⋯, as Files' (docs/mocks/drive-ios-files-native ⑤): Select and New Folder, the sort, and the uploads
+/// The title bar's ⋯ menu: upload files, photos or a folder, New folder, Select, the sort, and the uploads
 /// sheet while something is going up or a sync left files behind. Trash and Storage are in Settings → Storage.
 struct DriveMoreMenu: View {
     let model: DriveModel
@@ -536,7 +502,18 @@ struct DriveMoreMenu: View {
     var body: some View {
         Menu {
             Section {
-                Button(action: select) { Label(DriveLogic.select, systemImage: "checkmark.circle") }
+                Button { actions.importing = .files } label: {
+                    Label(DriveLogic.uploadFiles, systemImage: "square.and.arrow.up")
+                }
+                .disabled(folder == nil)
+                Button { actions.pickingPhotos = true } label: {
+                    Label(DriveLogic.uploadPhotos, systemImage: "photo")
+                }
+                .disabled(folder == nil)
+                Button { actions.importing = .folder } label: {
+                    Label(DriveLogic.uploadFolder, systemImage: "folder")
+                }
+                .disabled(folder == nil)
                 Button {
                     actions.newFolderText = DriveLogic.newFolderName
                     actions.newFolder = true
@@ -544,6 +521,9 @@ struct DriveMoreMenu: View {
                     Label(DriveLogic.newFolderTitle, systemImage: "folder.badge.plus")
                 }
                 .disabled(folder == nil)
+            }
+            Section {
+                Button(action: select) { Label(DriveLogic.select, systemImage: "checkmark.circle") }
             }
             Section(DriveLogic.sortBy) {
                 ForEach(DriveLogic.SortKey.allCases, id: \.self) { key in
@@ -1046,7 +1026,7 @@ struct DriveFilePage: View {
                 Button { download(model, entry) } label: { Image(systemName: "square.and.arrow.up") }
                     .accessibilityLabel("Share")
                 moreMenu(model, entry)
-                DriveAgentsToolbarButton()
+                DriveChatToolbarButton()
             }
         }
         .driveActionSheets(model: model, actions: $actions, here: nil)

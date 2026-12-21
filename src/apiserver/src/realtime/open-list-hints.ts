@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ControlEvent, ControlEventType, uuidToBase62, type ControlListChanged } from '@orbit/shared';
 import { createHash } from 'node:crypto';
 import { Observable } from 'rxjs';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import type { PrismaService } from '../prisma/prisma.service';
 import { readOpenListVersionParts } from '../sessions/open-list-version';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
@@ -177,6 +178,10 @@ export class OpenListHints {
   private async tick(): Promise<void> {
     const ids = [...this.owners.keys()];
     if (ids.length === 0) return;
+    await timeLoopTick('open_list_hints', (tick) => this.tellMoved(ids, tick));
+  }
+
+  private async tellMoved(ids: string[], tick: LoopTick): Promise<void> {
     try {
       const read = new Map<string, {
         keys: Map<string, bigint>; pairs: Array<[string, string]>; carried: Array<[string, string]>; always?: Set<string>; alwaysAt?: string;
@@ -238,9 +243,11 @@ export class OpenListHints {
             ts: new Date().toISOString(),
             data: data as unknown as Record<string, unknown>,
           });
+          tick.handled(1);
         }
       }));
     } catch (error) {
+      tick.failed();
       this.log.warn(`list_changed tick failed: ${(error as Error).message}`);
     }
   }

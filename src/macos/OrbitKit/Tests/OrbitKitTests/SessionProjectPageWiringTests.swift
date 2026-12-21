@@ -56,7 +56,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
     func testTheWorkspaceAndFolderListsDrawTheGroupingResult() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let listing = try slice(agents, from: "private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {", to: "\n    }")
-        for part in ["SessionProjectGrouping.listing(shownSessions,",
+        for part in ["if let paged = inputs.pagedListing(",
+                     "SessionProjectGrouping.listing(shownSessions,",
                      "let shownSessions = inputs.shownSessions",
                      "projects: inputs.projects, view: inputs.view,",
                      "byTag: inputs.byTag, searching: inputs.searching,",
@@ -105,12 +106,14 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionFolderPage.swift"))
         let folderListing = try slice(page, from: "private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {", to: "\n    }")
+        XCTAssertTrue(folderListing.contains("if let paged = inputs.pagedListing("), "the folder's own pages, when it has them")
         XCTAssertTrue(folderListing.contains("SessionProjectGrouping.listing(inputs.shownSessions,"))
         XCTAssertTrue(folderListing.contains("folderID: inputs.folderID"))
         XCTAssertTrue(folderListing.contains("searching: inputs.searching"))
         XCTAssertTrue(folderListing.contains("workspaceID: inputs.workspaceID,"))
         let pageInputs = try slice(page, from: "private var listInputs: SessionListInputs {", to: "\n    }")
-        for part in ["sessions: app.agents?.agentSessions ?? [],", "folderID: address.folderID,",
+        for part in ["sessions: app.agents?.agentSessions ?? [],", "pages: app.agents?.pages(listScope(view)),",
+                     "folderID: address.folderID,",
                      "searching: isSearching,", "watches: app.watches?.summaries ?? [:],"] {
             XCTAssertTrue(pageInputs.contains(part), "the folder page's grouping inputs carry `\(part)`")
         }
@@ -192,11 +195,13 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let workspaceMove = try slice(agents, from: ".sheet(item: $movingSession) { s in", to: "\n        }")
         XCTAssertTrue(workspaceMove.contains("agents.agent(s.agent?.id ?? s.agentId ?? agent.id)"))
-        XCTAssertTrue(workspaceMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions)"))
+        XCTAssertTrue(workspaceMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions,"))
         let folder = code(try appSource("Views/SessionFolderPage.swift"))
         let folderMove = try slice(folder, from: ".sheet(item: $movingSession) { s in", to: "\n        }")
         XCTAssertTrue(folderMove.contains("app.agents?.agent(s.agent?.id ?? s.agentId ?? address.agentID)"))
-        XCTAssertTrue(folderMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [])"))
+        XCTAssertTrue(folderMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [],"))
+        XCTAssertTrue(folderMove.contains(
+            "folderCounts: app.agents?.pages(SessionListScope(agentID: workspace.id, view: view))?.folderCounts)"))
     }
 
     /// Owner 2026-11-14: the waiting member's conversation opens at the top of its card. The model
@@ -609,7 +614,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(open.contains("app.openProjectFromConversation(address.projectID, overConsole: rowNavigation == .push)"),
                       "a phone pushes the project's page over the sessions page, so back returns to it")
 
-        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         for part in ["SessionRow(session: session, navigation: rowNavigation,",
                      "let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil",
                      "let scope: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open",
@@ -1122,7 +1127,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(move.contains("if onSessions == nil, let membership = session.projectMembership, membership.role != .coordinator { return nil }"),
                       "a member whose project has no row here moves on its own")
 
-        let memberRow = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let memberRow = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         XCTAssertFalse(memberRow.contains("projectMark") || memberRow.contains("onSessions"),
                        "the project's own page draws its members unmarked")
     }
@@ -1223,7 +1228,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the pushed page keeps its own way; a column's selection switches only the conversation")
         let go = try slice(page, from: "private func go(_ action: @escaping () -> Void) {", to: "\n    }")
         XCTAssertTrue(go.contains("if let leaveSheet { leaveSheet(action) } else { action() }"))
-        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         XCTAssertTrue(row.contains("let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil"),
                       "the coordinator's and members' rows press through the shared shell")
         XCTAssertTrue(row.contains("SessionRow(session: session, navigation: rowNavigation,"))

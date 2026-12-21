@@ -86,10 +86,6 @@ final class WikiModel {
     /// Every version, newest first (the version menu), and the older ones read whole when picked.
     private(set) var planVersions: [WikiPlanVersionSummary] = []
     private(set) var planVersionReads: [Int: WikiPlanVersion] = [:]
-    /// The plans of the other spaces where something waits on the owner (`planWaiting`), by space id:
-    /// Activity's banners for them (design §12.3.3). Read for Activity, and only those.
-    private(set) var otherPlans: [String: WikiPlanState] = [:]
-    @ObservationIgnored private var otherPlansRead = false
     /// The space on screen's server runs and their calls (`GET /wiki/spaces/:id/jobs`, P9): Activity's Runs band and a
     /// run's page. Nil until read, and from a control plane that predates the read.
     private(set) var jobs: WikiJobsRead?
@@ -129,9 +125,12 @@ final class WikiModel {
         selectedSlug = UserDefaults.standard.string(forKey: Self.spaceKey)
     }
 
-    /// The drawer's amber number — the iPad sidebar's, and the bar's Activity badge: what waits on the owner
-    /// across every space, each space's proposals and what its plan waits for, as the web sidebar counts it.
+    /// The drawer's amber number — and the iPad sidebar's: what waits on the owner across every space, each
+    /// space's proposals, plan and chat rewrites, as the web sidebar counts it.
     var waiting: Int { WikiSpaceLogic.waiting(spaces) }
+
+    /// What waits on the owner in the space on screen: Activity's badge on the bar and in the directory column.
+    var currentSpaceWaiting: Int { currentSpace.map(WikiSpaceLogic.waitingIn) ?? 0 }
 
     /// Whether the drawer — and the iPad sidebar, the same rail — draws the Wiki row at all.
     var shown: Bool { WikiLogic.shown(spacesState, disabled: disabled) }
@@ -599,7 +598,6 @@ final class WikiModel {
         if !entries.isEmpty { await loadEntries() }
         for slug in Array(docs.keys) { await loadDoc(slug) }
         if plan != nil || planState.hasLoaded { await loadPlan() }
-        if otherPlansRead { await loadOtherPlans() }
         for key in Array(runs.keys) { await loadRun(key) }
         if reviewState.hasLoaded { await loadReview() }
         for key in Array(onScreen.keys) { await loadEntry(key) }
@@ -676,25 +674,6 @@ final class WikiModel {
         if let versions = try? await versionsRead.value, articlesSpaceID == space.id, versions.versions != planVersions {
             planVersions = versions.versions
         }
-    }
-
-    /// The plans of the other spaces where something waits (`planWaiting`), side by side: Activity says what
-    /// waits in each. A read that fails leaves that space's banners out.
-    func loadOtherPlans() async {
-        if spaces.isEmpty { await loadSpaces() }
-        let current = currentSpace?.id
-        let waiting = spaces.filter { $0.id != current && ($0.planWaiting ?? 0) > 0 }
-        let api = self.api
-        let read = await withTaskGroup(of: (String, WikiPlanState?).self) { group in
-            for space in waiting {
-                group.addTask { (space.id, try? await api.wikiPlan(spaceID: space.id)) }
-            }
-            var plans: [String: WikiPlanState] = [:]
-            for await (id, plan) in group { if let plan { plans[id] = plan } }
-            return plans
-        }
-        otherPlansRead = true
-        if read != otherPlans { otherPlans = read }
     }
 
     /// One older version, read whole when the version menu picks it.

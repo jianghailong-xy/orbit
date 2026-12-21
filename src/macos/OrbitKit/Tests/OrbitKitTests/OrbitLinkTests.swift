@@ -403,10 +403,10 @@ final class OrbitLinkTests: XCTestCase {
     /// A task run stored SUCCEEDED is one whose task ended done, which the owner's board words "Finished";
     /// the other runs keep their words.
     func testTheTaskCardWordsAFinishedRunFinished() throws {
-        func line(_ state: String) throws -> String {
+        func line(_ state: String, taskStatus: String = "OPEN") throws -> String {
             let json = """
             {"kind":"task","id":"\(taskID)","state":"ok","task":{
-              "title":"T","status":"DONE","running":false,"queued":false,"runs":1,
+              "title":"T","status":"\(taskStatus)","running":false,"queued":false,"runs":1,
               "lastRun":{"status":"\(state)","runState":"\(state)","numTurns":3,"endedAt":null},
               "updatedAt":null}}
             """
@@ -415,8 +415,11 @@ final class OrbitLinkTests: XCTestCase {
                 try preview(json), host: host, now: now)
             return content.lines.last?.text ?? ""
         }
+        // When task status differs from the prior run (e.g. reopened OPEN), lastRun reports Finished/Failed.
         XCTAssertTrue(try line("SUCCEEDED").contains("last Finished, 3 turns"))
         XCTAssertTrue(try line("FAILED").contains("last Failed, 3 turns"))
+        // On a DONE task whose run succeeded, redundant "last Finished" is omitted.
+        XCTAssertEqual(try line("SUCCEEDED", taskStatus: "DONE"), "Unassigned · 1 run · 3 turns")
     }
 
     // MARK: tasks as two-line cards and as one list (docs/mocks/task-link-card/board.png, B)
@@ -442,11 +445,11 @@ final class OrbitLinkTests: XCTestCase {
         let row = try XCTUnwrap(try taskContent("Server: reclaim").taskRow)
         XCTAssertEqual(row.title, "Server: reclaim")
         XCTAssertEqual(row.pill, TaskPill(kind: .done, label: "Done"))
-        XCTAssertEqual(row.facts, "orbit-ws01 · 1 run · last Finished, 191 turns")
+        XCTAssertEqual(row.facts, "orbit-ws01 · 1 run · 191 turns")
         XCTAssertEqual(row.time, "44m ago")
-        XCTAssertEqual(row.cardLine, "P · orbit-ws01 · 1 run · last Finished, 191 turns · 44m ago")
-        XCTAssertEqual(row.rowLine(sharedProject: true), "orbit-ws01 · 1 run · last Finished, 191 turns")
-        XCTAssertEqual(row.rowLine(sharedProject: false), "P · orbit-ws01 · 1 run · last Finished, 191 turns")
+        XCTAssertEqual(row.cardLine, "P · orbit-ws01 · 1 run · 191 turns · 44m ago")
+        XCTAssertEqual(row.rowLine(sharedProject: true), "orbit-ws01 · 1 run · 191 turns")
+        XCTAssertEqual(row.rowLine(sharedProject: false), "P · orbit-ws01 · 1 run · 191 turns")
         // No project, and nothing run: the line says only what there is.
         let bare = try XCTUnwrap(try taskContent("t", status: "OPEN", project: nil, runs: 0).taskRow)
         XCTAssertEqual(bare.cardLine, "orbit-ws01 · never run · 44m ago")
@@ -475,7 +478,14 @@ final class OrbitLinkTests: XCTestCase {
     /// A list says its project once when every row has been read and shares it, and how many rows it has.
     func testATaskListSaysItsProjectOnceWhenEveryRowSharesIt() throws {
         let a = try taskContent("a"), b = try taskContent("b", status: "FAILED")
-        XCTAssertEqual(OrbitLinkTaskList.make([a, b]), OrbitLinkTaskList(sharedProject: "P", count: "2 tasks"))
+        XCTAssertEqual(OrbitLinkTaskList.make([a, b]),
+                       OrbitLinkTaskList(sharedProject: "P", count: "2 tasks",
+                                         aggregate: .init(kind: .failed, label: "1 failed", doneSummary: "1 done")))
+        XCTAssertEqual(OrbitLinkTaskList.make([a, a]).aggregate,
+                       OrbitLinkTaskList.Aggregate(kind: .done, label: "All done", doneSummary: nil))
+        let runningTask = try taskContent("r", status: "IN_PROGRESS", running: true)
+        XCTAssertEqual(OrbitLinkTaskList.make([a, runningTask]).aggregate,
+                       OrbitLinkTaskList.Aggregate(kind: .running, label: "1 running", doneSummary: "1 done"))
         let other = try taskContent("c", project: "Q")
         XCTAssertNil(OrbitLinkTaskList.make([a, other]).sharedProject)
         let none = try taskContent("d", project: nil)
@@ -546,10 +556,40 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(content.lines.count, 2)
         XCTAssertEqual(content.lines[0], OrbitLinkCardContent.Line(
             text: "Codex 多账户：一台机器上登录多个 Codex", glyph: .project))
-        XCTAssertEqual(content.lines[1].text, "orbit · 2 runs · last Finished, 93 turns · 44m ago")
+        XCTAssertEqual(content.lines[1].text, "orbit · 2 runs · 93 turns · 44m ago")
         XCTAssertEqual(content.lines[1].isWarning, false)
         XCTAssertNil(content.foot)
         XCTAssertEqual(content.path, "orbitd.io/tasks/\(taskID)")
+
+        // A live run uses `run N` instead of `1 run · last Running`, with turns when present.
+        let activeRun = try preview("""
+        {"kind":"task","id":"\(taskID)","state":"ok","task":{"title":"t","status":"IN_PROGRESS","running":true,
+          "queued":false,"assignee":{"id":"w","name":"orbit-ws01"},"runs":1,
+          "lastRun":{"status":"RUNNING","runState":"RUNNING","numTurns":0,"endedAt":null},"updatedAt":"2026-09-23T12:58:00.000Z"}}
+        """)
+        let activeContent = OrbitLinkCardContent.preview(ref(.task, taskUUID, .pageURL(url)),
+                                                         activeRun, host: host, now: now)
+        XCTAssertEqual(activeContent.pill, TaskPill(kind: .running, label: "Running"))
+        XCTAssertEqual(activeContent.lines[0].text, "orbit-ws01 · run 1 · 2m ago")
+
+        let activeTurns = try preview("""
+        {"kind":"task","id":"\(taskID)","state":"ok","task":{"title":"t","status":"IN_PROGRESS","running":true,
+          "queued":false,"assignee":{"id":"w","name":"orbit-ws01"},"runs":2,
+          "lastRun":{"status":"RUNNING","runState":"RUNNING","numTurns":4,"endedAt":null},"updatedAt":"2026-09-23T12:59:50.000Z"}}
+        """)
+        let activeTurnsContent = OrbitLinkCardContent.preview(ref(.task, taskUUID, .pageURL(url)),
+                                                              activeTurns, host: host, now: now)
+        XCTAssertEqual(activeTurnsContent.lines[0].text, "orbit-ws01 · run 2 · 4 turns · just now")
+
+        // A failed task omits redundant `last Failed` when the run word is just Failed.
+        let failedTask = try preview("""
+        {"kind":"task","id":"\(taskID)","state":"ok","task":{"title":"t","status":"FAILED","running":false,
+          "assignee":{"id":"w","name":"orbit-ws01"},"runs":1,
+          "lastRun":{"status":"FAILED","runState":"FAILED","numTurns":0,"endedAt":"2026-09-23T12:00:00.000Z"}}}
+        """)
+        let failedContent = OrbitLinkCardContent.preview(ref(.task, taskUUID, .pageURL(url)),
+                                                         failedTask, host: host, now: now)
+        XCTAssertEqual(failedContent.lines[0].text, "orbit-ws01 · 1 run · 1h ago")
 
         // A live run outranks the lifecycle, and a task nothing has run says so.
         let running = try preview("""
@@ -683,6 +723,7 @@ final class OrbitLinkTests: XCTestCase {
         let emptyRow = OrbitLinkCardContent.preview(ref(.project, projectUUID, .pageURL(url)),
                                                     empty, host: host, now: now).projectRow
         XCTAssertEqual(emptyRow?.facts, "No tasks yet · Coordinator · 30m ago")
+        XCTAssertEqual(emptyRow?.headerFacts, "No tasks yet · 30m ago")
 
         // One ready task is one task, in the web's own sentence.
         let one = try preview("""

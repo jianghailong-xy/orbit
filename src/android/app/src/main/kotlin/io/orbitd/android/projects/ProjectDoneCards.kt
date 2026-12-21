@@ -58,21 +58,25 @@ internal fun ProjectDoneCard(doc: JsonObject, request: JsonObject?, confirmedAt:
     sealRead: Boolean, now: Instant, enabled: Boolean, error: String?, tag: String, onRecord: suspend () -> Unit,
     onNotYet: (suspend (String, Boolean) -> Boolean)?, onReopen: (suspend () -> Unit)?, doneCheck: JsonObject? = null, actions: CriteriaActions? = null,
     trailing: @Composable () -> Unit = {}, notTranslated: Boolean = false,
-    notTranslatedWhy: Pair<io.orbitd.android.core.translation.Translation.FailureReason, Int?>? = null, review: Boolean = false) {
+    notTranslatedWhy: Pair<io.orbitd.android.core.translation.Translation.FailureReason, Int?>? = null, review: Boolean = false,
+    escalated: Boolean = false, ownerInitiated: Boolean = false, coordinatorEnded: Boolean = false,
+    onAskCoordinatorToLand: (suspend () -> Boolean)? = null, onCancel: (() -> Unit)? = null) {
     if (ProjectDone.recorded(doc, record)) {
         // Recorded while its review was open: the receipt takes the review's place (iOS `ProjectDoneCard`).
         if (review) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             ProjectDoneReceipt(doc, record, enabled, error, tag, onReopen, trailing) }
         else ProjectDoneReceipt(doc, record, enabled, error, tag, onReopen, trailing)
     } else ProjectDoneQuestion(doc, request, confirmedAt, openItems, running, sealRead, now, enabled, error, tag, onRecord, onNotYet, doneCheck, actions, trailing,
-        notTranslated, notTranslatedWhy, review)
+        notTranslated, notTranslatedWhy, review, escalated, ownerInitiated, coordinatorEnded, onAskCoordinatorToLand, onCancel)
 }
 
 @Composable
 private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmedAt: String?, openItems: Int, running: Int, sealRead: Boolean,
     now: Instant, enabled: Boolean, error: String?, tag: String, onRecord: suspend () -> Unit, onNotYet: (suspend (String, Boolean) -> Boolean)?,
     doneCheck: JsonObject?, actions: CriteriaActions?, trailing: @Composable () -> Unit, notTranslated: Boolean,
-    notTranslatedWhy: Pair<io.orbitd.android.core.translation.Translation.FailureReason, Int?>?, review: Boolean) {
+    notTranslatedWhy: Pair<io.orbitd.android.core.translation.Translation.FailureReason, Int?>?, review: Boolean,
+    escalated: Boolean, ownerInitiated: Boolean, coordinatorEnded: Boolean,
+    onAskCoordinatorToLand: (suspend () -> Boolean)?, onCancel: (() -> Unit)?) {
     val counts = ProjectDone.counts(doc)
     val main = ProjectDone.mainBranch(doc)
     // The coordinator's call and gaps, and the project's title and criteria, in the owner's language (Settings › Translation),
@@ -93,15 +97,22 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
     val scope = rememberCoroutineScope()
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val recordLabel = ProjectDone.recordLabel(counts, asked != null, doneCheck)
+    val isOverride = recordLabel == ProjectDone.recordAsDoneAnyway
+    val canNotYet = onNotYet != null && (asked != null || escalated)
+    val noteRequired = asked != null
+    val manualMode = asked == null && !escalated && ownerInitiated
+    val cardHeading = if (manualMode) ProjectDone.recordHeading else ProjectDone.heading
     // In a review the sheet's own bar carries the heading, and the answers are pinned under what scrolls (iOS `ApprovalReviewLayout`).
     val body: @Composable ColumnScope.() -> Unit = {
         if (!review) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("✓", Modifier.clearAndSetSemantics {}, color = accent, style = MaterialTheme.typography.titleMedium)
-            Text(ProjectDone.heading, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)
+            Text(cardHeading, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)
             trailing()
         }
-        // Which project, and who asked and how long it has waited — or that nobody did.
-        Text(ProjectDone.meta(shown.text("title").orEmpty(), asked != null, if (asked != null) ProjectDone.requestWaiting(request?.text("waitingSince"), now) else null),
+        // Which project, and who asked and how long it has waited — or that Orbit escalated / owner opened check.
+        Text(ProjectDone.meta(shown.text("title").orEmpty(), asked != null, if (asked != null) ProjectDone.requestWaiting(request?.text("waitingSince"), now) else null,
+            escalated = escalated, ownerInitiated = ownerInitiated),
             Modifier.testTag("$tag-meta"), style = MaterialTheme.typography.labelMedium, color = muted)
         asked?.let { DoneHead(ProjectDone.coordinatorCall); DonePanel { Text(it.text("judgment").orEmpty(), Modifier.padding(12.dp).testTag("$tag-judgment")) } }
         if ((asked != null && translated != null) || project != null) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
@@ -131,39 +142,60 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
                 style = MaterialTheme.typography.labelMedium, color = muted)
         }
         val findings = doneCheck?.objects("findings").orEmpty()
-        if (asked == null && findings.isNotEmpty()) DoneFindings(doc, findings, tag, actions)
+        if (asked == null && findings.isNotEmpty()) DoneFindings(doc, findings, tag, actions,
+            onAskCoordinatorToLand = if (!coordinatorEnded && onAskCoordinatorToLand != null) ({
+                if (!sending) {
+                    sending = true
+                    scope.launch { try { onAskCoordinatorToLand() } finally { sending = false } }
+                }
+            }) else null, landBusy = sending || recording)
         else if (asked != null) Text(ProjectDone.recordingExplanation, style = MaterialTheme.typography.bodyMedium)
         error?.let { Text(it, Modifier.testTag("$tag-error"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
         if (notYetOpen && onNotYet != null) {
+            if (!noteRequired) Text(ProjectDone.notYetOptionalLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = accent)
             OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth().testTag("$tag-note"), enabled = !sending,
-                placeholder = { Text(ProjectDone.missingBeforeDone) }, minLines = 2, maxLines = 5)
-            Text(ProjectDone.notYetHint, style = MaterialTheme.typography.labelMedium, color = muted)
+                placeholder = { Text(if (noteRequired) ProjectDone.missingBeforeDone else ProjectDone.notYetOptionalPlaceholder) }, minLines = 2, maxLines = 5)
+            Text(if (noteRequired) ProjectDone.notYetHint else ProjectDone.notYetEscalatedHint, style = MaterialTheme.typography.labelMedium, color = muted)
         }
     }
     val answers: @Composable ColumnScope.() -> Unit = {
         if (notYetOpen && onNotYet != null) {
             fun send(asWritten: Boolean) {
-                val text = ProjectDone.declineNote(note) ?: return
+                val text = ProjectDone.declineNote(note) ?: if (noteRequired) return else ""
                 if (sending) return
                 sending = true
                 scope.launch { try { if (onNotYet(text, asWritten)) { note = ""; notYetOpen = false } } finally { sending = false } }
             }
+            val canSend = enabled && !sending && (!noteRequired || ProjectDone.declineNote(note) != null)
             // Settings › Translation (2A): the note could not be translated, so nothing was sent.
-            if (notTranslated) AnswerNotTranslated({ send(false) }, { send(true) }, enabled && !sending && ProjectDone.declineNote(note) != null,
+            if (notTranslated) AnswerNotTranslated({ send(false) }, { send(true) }, canSend,
                 Modifier.testTag("$tag-translation-failed"), notTranslatedWhy?.first, notTranslatedWhy?.second)
-            Button(onClick = { send(false) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-send"), enabled = enabled && !sending && ProjectDone.declineNote(note) != null) {
-                Text(ProjectDone.sendToCoordinator) }
+            Button(onClick = { send(false) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-send"), enabled = canSend) {
+                Text(if (!noteRequired && coordinatorEnded) ProjectDone.keepProjectOpen else ProjectDone.sendToCoordinator) }
             OutlinedButton(onClick = { notYetOpen = false }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-back"), enabled = !sending) {
                 Text(ProjectDone.back) }
         } else {
-            // One press, one write: the seal and the gaps the card shows.
-            Button(onClick = {
-                if (!sealRead || recording) return@Button
-                recording = true
-                scope.launch { try { onRecord() } finally { recording = false } }
-            }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-record"), enabled = enabled && sealRead && !recording) { Text(ProjectDone.recordLabel(counts, asked != null, doneCheck)) }
-            if (asked != null && onNotYet != null) OutlinedButton(onClick = { notYetOpen = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-not-yet"),
-                enabled = !recording) { Text(ProjectDone.notYet) }
+            val pressRecord = {
+                if (sealRead && !recording) {
+                    recording = true
+                    scope.launch { try { onRecord() } finally { recording = false } }
+                }
+            }
+            if (escalated && isOverride && canNotYet) {
+                Button(onClick = { notYetOpen = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-not-yet"),
+                    enabled = enabled && !recording && !sending) { Text(ProjectDone.notYet) }
+                OutlinedButton(onClick = pressRecord, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-record"),
+                    enabled = enabled && sealRead && !recording) { Text(recordLabel) }
+            } else {
+                if (isOverride) OutlinedButton(onClick = pressRecord, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-record"),
+                    enabled = enabled && sealRead && !recording) { Text(recordLabel) }
+                else Button(onClick = pressRecord, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-record"),
+                    enabled = enabled && sealRead && !recording) { Text(recordLabel) }
+                if (canNotYet) OutlinedButton(onClick = { notYetOpen = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-not-yet"),
+                    enabled = !recording && !sending) { Text(ProjectDone.notYet) }
+                else if (manualMode && onCancel != null) OutlinedButton(onClick = onCancel, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-cancel"),
+                    enabled = !recording && !sending) { Text(ProjectDone.cancel) }
+            }
         }
     }
     if (review) Column(Modifier.fillMaxSize().testTag(tag)) {
@@ -318,7 +350,8 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
         if (record != null && reads !== readsAtRecord && doc != null && ProjectDoc.status(doc) != "DONE") { record = null; readsAtRecord = null }
     }
     val live = ProjectDone.live(openItems, doc?.let(ProjectDoc::status))
-    val slot = ProjectDone.slot(doc, live, detail.text("waitingKind"), record)
+    val escalated = live == null && (openItems?.obj("recordAsDone") != null || detail.text("waitingKind") == "RECORD_AS_DONE")
+    val slot = ProjectDone.slot(doc, live, detail.text("waitingKind"), record, recordAsDone = openItems?.obj("recordAsDone") != null)
     if (doc == null || slot == ProjectDone.Slot.None) return
     val api = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
     var doneCheck by remember(projectId) { mutableStateOf<JsonObject?>(null) }
@@ -336,11 +369,14 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
         finally { app.realtime.refreshSession(); app.realtime.refreshDirectory() }
     }.await()
     val itemId = live?.text("itemId")
-    val notYet: (suspend (String, Boolean) -> Boolean)? = if (itemId == null) null else { note, asWritten ->
+    val notYet: (suspend (String, Boolean) -> Boolean)? = if (itemId == null && !escalated) null else { note, asWritten ->
         write(ProjectDone.notDeclined) {
             try { api.declineDone(projectId, itemId, note, asWritten); notTranslated = false }
             catch (failure: Exception) { notTranslated = Translation.refused(failure); notTranslatedWhy = Translation.refusalReason(failure); throw failure }
-        }.also { if (!it && notTranslated) error = null }
+        }.also { if (it) review(false) else if (notTranslated) error = null }
+    }
+    val askToLand: (suspend () -> Boolean)? = if (itemId != null) null else suspend {
+        write(ProjectDone.notDeclined) { api.declineDone(projectId, null, "", false) }.also { if (it) review(false) }
     }
     // Open, Change, Move to a follow-up… and Confirm… from the conversation: links into the app, and the owner's doors, after which the
     // conversation is read again.
@@ -362,7 +398,7 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
         },
         onNotYet = notYet, actions = actions, notTranslated = notTranslated, notTranslatedWhy = notTranslatedWhy,
         onReopen = { if (write(ProjectDone.notReopened) { api.setStatus(projectId, "OPEN", "reopen:${doc.text("updatedAt")}") }) { record = null; readsAtRecord = null } },
-        review = inReview)
+        review = inReview, escalated = escalated, onAskCoordinatorToLand = askToLand)
     val asking = slot is ProjectDone.Slot.Done && !ProjectDone.recorded(doc, record)
     // In the conversation the question is a preview — its heading, the project and its tally — that opens the whole card in a review
     // sheet, its answers pinned at the sheet's foot (the owner, 2026-11-17; iOS `ProjectDoneCardView`). The receipt is short and stays
@@ -380,8 +416,12 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
         dragHandle = { BottomSheetDefaults.DragHandle() }) {
         Column(Modifier.fillMaxWidth().fillMaxHeight().imePadding().testTag("$tag:review")) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (asking) ProjectDone.heading else ProjectDone.thisProjectIsDone, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f)) {
+                    Text(if (asking) ProjectDone.heading else ProjectDone.thisProjectIsDone, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (asking && title.isNotEmpty()) Text(title, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 IconButton(onClick = { review(false) }, Modifier.testTag("$tag:close")) { Icon(painterResource(R.drawable.ic_close), CardPreviews.close) }
             }
             HorizontalDivider()

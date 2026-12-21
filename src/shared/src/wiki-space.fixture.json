@@ -13,9 +13,10 @@
     "last looked at (`lastSlug`) — and the slug `/wiki` opens: the space bound to that workspace, else the last",
     "one looked at, else the one with the most documents written, the list's first on a tie; null with no space.",
     "`waiting`: the list (pendingOps, planWaiting) and the space on screen (`current`): `waiting` is the number",
-    "waiting on the owner across every space — the drawer's and the sidebar's Wiki row and the head's Activity",
-    "badge; `banner` Activity's first banner: the current space's proposals alone, since each space is reviewed in",
-    "its own Review (owner, 2026-12-17), null with none waiting there; `options` the picker's, one per space."
+    "waiting on the owner across every space — the drawer's and the sidebar's Wiki row (Activity's badge and",
+    "banners inside a wiki are the space on screen's alone); `banner` Activity's first banner: the current",
+    "space's proposals alone, since each space is reviewed in its own Review (owner, 2026-12-17), null with none",
+    "waiting there; `options` the picker's, one per space."
   ],
   "names": [
     {

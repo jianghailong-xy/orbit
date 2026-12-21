@@ -10,7 +10,7 @@ import { ThemeProvider } from './lib/theme';
 
 /**
  * The privacy policy at /privacy, the page Google's consent screen links to: it opens for anyone,
- * signed out or in, says what the owner wrote and nothing else, and the login page links to it.
+ * signed out or in, and says what the owner wrote and nothing else.
  *
  * Mounted as main.tsx mounts it — the theme (which reads a signed-in account), BootGate around the
  * App, under the real BrowserRouter on jsdom's own history — so the routes and BootGate's bypass list
@@ -189,7 +189,7 @@ describe('the privacy policy at /privacy', () => {
     expect(document.title).toBe('Privacy Policy — Orbit');
   });
 
-  it('says what the task gives, word for word, inside the homepage header and footer frame on orbitd.io', async () => {
+  it('says what the task gives, word for word, inside the homepage header frame without a footer on orbitd.io', async () => {
     currentHostname = 'orbitd.io';
     await visit('/privacy');
 
@@ -203,7 +203,7 @@ describe('the privacy policy at /privacy', () => {
       ['privacy@orbitd.io', 'mailto:privacy@orbitd.io'],
     ]);
 
-    // Top navigation bar and footer mirror HomePage / DownloadPage on orbitd.io.
+    // Top navigation bar mirrors HomePage / DownloadPage on orbitd.io; no footer is rendered.
     expect(
       [...container.querySelectorAll('.privacy-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
@@ -214,18 +214,10 @@ describe('the privacy policy at /privacy', () => {
       ['Sign in', '/login'],
       ['Get started', '/login'],
     ]);
-    expect(container.querySelector('.privacy-footer > span')?.textContent).toBe('Orbit');
-    expect(
-      [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
-    ).toEqual([
-      ['Download', '/download'],
-      ['Docs', '/help'],
-      ['Pricing', '/#pricing'],
-      ['Privacy', '/privacy'],
-    ]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 
-  it('omits Pricing and Privacy nav/footer links off orbitd.io', async () => {
+  it('omits Pricing nav link off orbitd.io', async () => {
     await visit('/privacy');
 
     expect(
@@ -237,12 +229,7 @@ describe('the privacy policy at /privacy', () => {
       ['Download', '/download'],
       ['Docs', '/help'],
     ]);
-    expect(
-      [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
-    ).toEqual([
-      ['Download', '/download'],
-      ['Docs', '/help'],
-    ]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 
   it('opens the same page signed in, showing Open Orbit with nothing of the app read for it', async () => {
@@ -314,10 +301,7 @@ describe('the account deletion page at /delete-account', () => {
       ['Delete your data', '/delete-data'],
       ['Privacy Policy', '/privacy'],
     ]);
-    // The same frame as the policy; its footer's Privacy link is not this page.
-    const privacy = [...container.querySelectorAll('.privacy-footer a')].find((a) => a.textContent === 'Privacy');
-    expect(privacy?.getAttribute('href')).toBe('/privacy');
-    expect(privacy?.getAttribute('aria-current')).toBeNull();
+    expect(container.querySelector('footer')).toBeNull();
   });
 });
 
@@ -354,7 +338,7 @@ describe('the data deletion page at /delete-data', () => {
 });
 
 describe('the login page', () => {
-  it('links Pricing and Privacy on orbitd.io, and the Privacy link opens /privacy', async () => {
+  it('links Pricing on orbitd.io and renders without a footer', async () => {
     currentHostname = 'orbitd.io';
     await visit('/login');
     expect(
@@ -364,18 +348,10 @@ describe('the login page', () => {
       ['Docs', '/help'],
       ['Pricing', '/#pricing'],
     ]);
-    const link = [...container.querySelectorAll('a')].find((a) => a.textContent === 'Privacy');
-    expect(link, 'the Privacy link').toBeTruthy();
-    expect(link!.getAttribute('href')).toBe('/privacy');
-    expect(link!.closest('footer'), 'the page footer').not.toBeNull();
-
-    // jsdom follows no link, so the page load the click starts is replayed.
-    await visit(link!.getAttribute('href')!);
-    expect(addressBar()).toBe('/privacy');
-    expect(blocks()).toEqual(LINES);
+    expect(container.querySelector('footer')).toBeNull();
   });
 
-  it('omits Pricing and Privacy on self-hosted domains', async () => {
+  it('omits Pricing on self-hosted domains and renders without a footer', async () => {
     await visit('/login');
     expect(
       [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
@@ -383,8 +359,6 @@ describe('the login page', () => {
       ['Download', '/download'],
       ['Docs', '/help'],
     ]);
-    expect(
-      [...container.querySelectorAll('.login-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
-    ).toEqual([['Download apps', '/download']]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 });

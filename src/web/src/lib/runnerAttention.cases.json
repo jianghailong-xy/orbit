@@ -4501,5 +4501,201 @@
       "subtitle": "Offline · last seen 2d ago · Kept up to date by Orbit",
       "disk": null
     }
+  },
+  {
+    "name": "Antigravity third-party weekly spent while Gemini still has room: a workspace on a Gemini model is not warned",
+    "input": {
+      "runner": {
+        "name": "workstation-gpu",
+        "displayName": "HPC",
+        "hostname": "workstation",
+        "version": "0.1.197",
+        "online": true,
+        "engines": [
+          {
+            "engine": "antigravity",
+            "installed": true,
+            "auth": "yes",
+            "authSource": "google",
+            "accounts": [
+              { "id": "default", "home": "/root/.orbit/antigravity/google", "auth": "yes" }
+            ],
+            "planUsage": {
+              "provider": "antigravity",
+              "buckets": [
+                { "id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.22, "resetTime": "2026-09-29T14:34:00Z" },
+                { "id": "gemini-5h", "window": "5h", "remainingFraction": 0.85, "resetTime": "2026-09-29T03:58:00Z" },
+                { "id": "3p-weekly", "window": "weekly", "remainingFraction": 0, "resetTime": "2026-10-01T06:03:00Z" },
+                { "id": "3p-5h", "window": "5h", "remainingFraction": 1 }
+              ]
+            }
+          }
+        ]
+      },
+      "workspaces": [
+        { "id": "ws-01", "name": "orbit-ws01", "lastEngine": "antigravity", "lastProvider": "antigravity", "lastModel": "gemini-4-neon-high" }
+      ],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.197"
+    },
+    "expected": {
+      "items": [],
+      "listLine": null,
+      "subtitle": "workstation · v0.1.197",
+      "disk": null
+    }
+  },
+  {
+    "name": "Antigravity third-party weekly spent while Gemini still has room: a workspace on a third-party model names third-party",
+    "input": {
+      "runner": {
+        "name": "workstation-gpu",
+        "displayName": "HPC",
+        "hostname": "workstation",
+        "version": "0.1.197",
+        "online": true,
+        "engines": [
+          {
+            "engine": "antigravity",
+            "installed": true,
+            "auth": "yes",
+            "authSource": "google",
+            "accounts": [
+              { "id": "default", "home": "/root/.orbit/antigravity/google", "auth": "yes" }
+            ],
+            "planUsage": {
+              "provider": "antigravity",
+              "buckets": [
+                { "id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.22, "resetTime": "2026-09-29T14:34:00Z" },
+                { "id": "gemini-5h", "window": "5h", "remainingFraction": 0.85, "resetTime": "2026-09-29T03:58:00Z" },
+                { "id": "3p-weekly", "window": "weekly", "remainingFraction": 0, "resetTime": "2026-10-01T06:03:00Z" },
+                { "id": "3p-5h", "window": "5h", "remainingFraction": 1 }
+              ]
+            }
+          }
+        ]
+      },
+      "workspaces": [
+        { "id": "ws-01", "name": "orbit-ws01", "lastEngine": "antigravity", "lastProvider": "antigravity", "lastModel": "claude-opus-5-5-high" }
+      ],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.197"
+    },
+    "expected": {
+      "items": [
+        {
+          "kind": "quotaNearLimit",
+          "tone": "warn",
+          "short": "Antigravity third-party weekly limit 100%",
+          "title": "Antigravity third-party weekly limit at 100%",
+          "actionKind": null
+        }
+      ],
+      "listLine": "Antigravity third-party weekly limit 100%",
+      "subtitle": "workstation · v0.1.197",
+      "disk": null
+    }
+  },
+  {
+    "name": "Antigravity third-party weekly spent with no lastModel still names third-party rather than the whole Antigravity limit",
+    "input": {
+      "runner": {
+        "name": "workstation-gpu",
+        "displayName": "HPC",
+        "hostname": "workstation",
+        "version": "0.1.197",
+        "online": true,
+        "engines": [
+          {
+            "engine": "antigravity",
+            "installed": true,
+            "auth": "yes",
+            "authSource": "google",
+            "accounts": [
+              { "id": "default", "home": "/root/.orbit/antigravity/google", "auth": "yes" }
+            ],
+            "planUsage": {
+              "provider": "antigravity",
+              "buckets": [
+                { "id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.22, "resetTime": "2026-09-29T14:34:00Z" },
+                { "id": "gemini-5h", "window": "5h", "remainingFraction": 0.85, "resetTime": "2026-09-29T03:58:00Z" },
+                { "id": "3p-weekly", "window": "weekly", "remainingFraction": 0, "resetTime": "2026-10-01T06:03:00Z" },
+                { "id": "3p-5h", "window": "5h", "remainingFraction": 1 }
+              ]
+            }
+          }
+        ]
+      },
+      "workspaces": [
+        { "id": "ws-01", "name": "orbit-ws01", "lastProvider": "antigravity" }
+      ],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.197"
+    },
+    "expected": {
+      "items": [
+        {
+          "kind": "quotaNearLimit",
+          "tone": "warn",
+          "short": "Antigravity third-party weekly limit 100%",
+          "title": "Antigravity third-party weekly limit at 100%",
+          "actionKind": null
+        }
+      ],
+      "listLine": "Antigravity third-party weekly limit 100%",
+      "subtitle": "workstation · v0.1.197",
+      "disk": null
+    }
+  },
+  {
+    "name": "two Antigravity accounts near limit on different model groups leave room for every model",
+    "input": {
+      "runner": {
+        "name": "workstation-gpu",
+        "displayName": "HPC",
+        "hostname": "workstation",
+        "version": "0.1.197",
+        "online": true,
+        "engines": [
+          {
+            "engine": "antigravity",
+            "installed": true,
+            "auth": "yes",
+            "authSource": "google",
+            "accounts": [
+              { "id": "default", "home": "/root/.orbit/antigravity/google", "auth": "yes" },
+              { "id": "5c2e91a0", "home": "/root/.orbit/antigravity-accounts/5c2e91a0", "auth": "yes" }
+            ],
+            "planUsage": {
+              "provider": "antigravity",
+              "buckets": [
+                { "id": "gemini-5h", "window": "5h", "remainingFraction": 0.04, "resetTime": "2026-09-29T03:58:00Z" },
+                { "id": "3p-weekly", "window": "weekly", "remainingFraction": 0.9, "resetTime": "2026-10-01T06:03:00Z" }
+              ],
+              "accounts": {
+                "5c2e91a0": {
+                  "provider": "antigravity",
+                  "buckets": [
+                    { "id": "gemini-5h", "window": "5h", "remainingFraction": 0.9, "resetTime": "2026-09-29T03:58:00Z" },
+                    { "id": "3p-weekly", "window": "weekly", "remainingFraction": 0, "resetTime": "2026-10-01T06:03:00Z" }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "workspaces": [
+        { "id": "ws-01", "name": "orbit-ws01", "lastProvider": "antigravity" }
+      ],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.197"
+    },
+    "expected": {
+      "items": [],
+      "listLine": null,
+      "subtitle": "workstation · v0.1.197",
+      "disk": null
+    }
   }
 ]

@@ -79,6 +79,7 @@ import {
   WIKI_TRASH_PURGE_CONFIRM,
   WIKI_TRASH_PURGE_QUESTION,
   WIKI_TRASH_RESTORE,
+  WIKI_DANGER_ZONE,
   WIKI_TRASH_TITLE,
   wikiMovedToTrash,
   wikiRestored,
@@ -301,7 +302,7 @@ describe('the Wiki settings page says the fixture’s words, in its order', () =
 
   it('says Move to Trash’s words, and what Trash keeps at each count', () => {
     const words = settings.trash;
-    expect(WIKI_TRASH_TITLE).toBe(settings.sections[3]);
+    expect(WIKI_DANGER_ZONE).toBe(settings.sections[3]);
     expect(WIKI_TRASH_TITLE).toBe(words.title);
     expect(WIKI_TRASH_OPEN).toBe(words.open);
     expect(WIKI_TRASH_CONFIRM).toBe(words.confirm);
@@ -348,7 +349,7 @@ describe('the Wiki settings page says the fixture’s words, in its order', () =
     expect(WIKI_MODE_DEFAULT).toBe(settings.defaultTag);
   });
 
-  it('lists Manual, Tiered, Automatic — each with its one sentence, Tiered the default', () => {
+  it('lists Manual, Tiered, Automatic — each with its one sentence, Automatic the default', () => {
     expect([...WIKI_MODE_ORDER]).toEqual(settings.modes.map((mode) => mode.mode));
     for (const mode of settings.modes) {
       expect(WIKI_MODE_LABELS[mode.mode]).toBe(mode.label);

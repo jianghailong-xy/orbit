@@ -356,10 +356,10 @@ describe('a card in the panel, and the page beside it (board 42 ②)', () => {
     expect(field()!.getAttribute('placeholder')).toBe('Ask about this page, or say what should change');
   });
 
-  it('opens at the card that needs the owner when the round button opens the chat (design §3)', async () => {
+  it('opens at the card that needs the owner when the Chat button opens the chat', async () => {
     chats = { ...chats, fab: { needsYou: 1, working: false, updated: 0 } };
     await open('/wiki/orbit/d/session-runtime');
-    await press(document.querySelector('.wk-chat-fab'));
+    await press(document.querySelector('[data-wiki-chat]'));
     expect(where()).toBe('/wiki/orbit/d/session-runtime?chat=S1chat');
     expect(scrolled).toContain('D1');
     expect(panel()!.querySelector('.wk-draft-card')!.className).toContain('focus');
@@ -443,19 +443,15 @@ describe('Activity (contract `docs.versions.reads.changes`, `chat.waiting`)', ()
     expect(scrolled).toContain('D1');
   });
 
-  it('says another space’s waiting rewrites with its name, opening that space’s Activity; adds nothing when none wait', async () => {
+  it('ignores another space’s waiting rewrites on this space’s Activity and Activity badge', async () => {
     await open('/wiki/orbit/activity');
     expect(document.querySelector('.wk-chat-banner')).toBeNull();
     expect(document.querySelector('.wk-activity-btn .tp-rail-badge')).toBeNull();
 
     others = [{ ...SPACE, id: '0196f000-0000-7000-8000-000000000002', slug: 'wikova', title: 'wikova', repoUrlNorm: 'github.com/jianghailong-xy/wikova', chatWaiting: 2 }];
     await open('/wiki/orbit/activity');
-    const banner = document.querySelector('a.wk-banner.wk-chat-banner.elsewhere')!;
-    expect(text(banner.querySelector('.t'))).toBe('2 rewrites need you · in wikova');
-    expect(banner.getAttribute('data-waiting')).toBe('2');
-    expect(banner.getAttribute('href')).toBe('/wiki/wikova/activity');
-    expect(document.querySelectorAll('.wk-chat-banner')).toHaveLength(1);
-    expect(text(document.querySelector('.wk-activity-btn .tp-rail-badge'))).toBe('2');
+    expect(document.querySelector('.wk-chat-banner')).toBeNull();
+    expect(document.querySelector('.wk-activity-btn .tp-rail-badge')).toBeNull();
   });
 });
 

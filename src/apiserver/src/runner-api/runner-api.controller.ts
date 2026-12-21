@@ -544,7 +544,7 @@ import {
   regionFlipConfirmed,
   regionMachineName,
 } from '../runners/runner-region';
-import { readRunnerLinkHints, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
+import { readRunnerLinkHints, readRunnerPersonWaiting, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
 import {
   heartbeatAnswerHandsOut,
   LinkReportUnwritable,
@@ -3196,6 +3196,8 @@ export class RunnerApiController {
       ? memoryCeiling?.ceiling
       : Math.min(managedBeat.concurrencyCap, memoryCeiling?.ceiling ?? Infinity);
     const maxConcurrent = Math.min(clampManagedConcurrency(updated.maxConcurrent, memoryCeiling), managedCeiling ?? Infinity);
+    // Read off the link beat's own statement when it has one; an HTTPS beat asks here.
+    const personWaiting = linkBeat?.row.personWaiting ?? await readRunnerPersonWaiting(this.prisma, runner.id);
     // Run now is not capped past maxConcurrent, except by a managed runner's memory or recovery ceiling.
     const answer: RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } = {
       cancelSessionIds,
@@ -3229,6 +3231,8 @@ export class RunnerApiController {
       // return-slot reason runner_full). A word about this server, said on every answer: a runner that has not heard
       // it yet waits with a claim it cannot start instead of giving it back.
       capacityClaims: true,
+      // A person waits on a session queued for this runner: its next free slot goes to a claim, not a queued SubAgent.
+      ...(personWaiting ? { personWaiting: true } : {}),
       // While the operator's switch says every replica serves it (run-release.ts sessionReleaseOffered): a runner may
       // report a failed turn and its release as two reports. Absent, a runner declares nothing.
       ...(sessionReleaseOffered() ? { sessionReleaseV1: true } : {}),
@@ -12020,13 +12024,46 @@ export class RunnerApiController {
             runtimeSessionId: true,
             assignedRunnerId: true,
             branch: true,
+            openedBy: true,
           },
         })
       : [];
-    const keep = new Set(keepRows.map((r) => r.id));
+    // Detached read-only landing sessions (LANDING_VERIFIER and POLICY_GATE) leave completedAt null
+    // and branch null after submitting their report or verdict. A finished/idle verifier is never
+    // resumed (retries allocate a new session id); an idle policy gate is only resumed while a
+    // candidate in PREPARING/PLANNING/VERIFYING/JUDGING still names it as policySessionId.
+    const isIdleLandingSession = (r: (typeof keepRows)[number]) => {
+      const turn = turnStateOf(r);
+      return turn !== 'QUEUED' && turn !== 'IN_FLIGHT' && (r.startedAt != null || r.finishedAt != null);
+    };
+    const idlePolicyGateIds = keepRows
+      .filter((r) => r.openedBy === 'POLICY_GATE' && isIdleLandingSession(r))
+      .map((r) => r.id);
+    const livePolicyGateIds = new Set(
+      idlePolicyGateIds.length
+        ? (
+            await this.prisma.projectLandingCandidate.findMany({
+              where: {
+                ...(runner.ownerId !== undefined ? { ownerId: runner.ownerId } : {}),
+                policySessionId: { in: idlePolicyGateIds },
+                state: { in: ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING'] },
+              },
+              select: { policySessionId: true },
+            })
+          )
+            .map((c) => c.policySessionId)
+            .filter((id): id is string => id !== null)
+        : [],
+    );
+    const keptRows = keepRows.filter((r) => {
+      if (r.openedBy === 'LANDING_VERIFIER' && isIdleLandingSession(r)) return false;
+      if (r.openedBy === 'POLICY_GATE' && isIdleLandingSession(r) && !livePolicyGateIds.has(r.id)) return false;
+      return true;
+    });
+    const keep = new Set(keptRows.map((r) => r.id));
     return {
       removable: ids.filter((id) => !keep.has(id)),
-      resumable: keepRows.flatMap((r) =>
+      resumable: keptRows.flatMap((r) =>
         r.branch != null && restsResumableOn(runner.id, r) ? [{ id: r.id, branch: r.branch }] : [],
       ),
     };

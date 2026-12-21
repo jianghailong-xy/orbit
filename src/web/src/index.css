@@ -8273,6 +8273,9 @@ body.dragging-session-global {
   font-size: 16px;
   line-height: 1.5714285714;
 }
+.composer-box .composer-attach-btn.orbit-button[data-popup-open] {
+  background: var(--orbit-control-hover-bg);
+}
 /* A Send with nothing to send is a quiet grey disc, not an outlined ghost: the circle keeps
    its place and shape, and only the colour says it is waiting for text. */
 .composer-box .composer-send.orbit-button:disabled {
@@ -8782,13 +8785,13 @@ body.dragging-session-global {
    (non-editable) shade is left to the Select so a read-only control still reads as read-only. */
 .composer-toolbar .orbit-select .orbit-choice-value {
   font-size: 13px;
-  /* As the replaced select drew its value at this size: the line its own text makes, and 6px after it. */
   line-height: 1.5714285714285714;
-  margin-right: 6px;
 }
-/* So the picker is as tall as that line and its border, not the small select's fixed 24px. */
+/* Match the 32px capsule height and ends of the toolbar's pills. */
 .composer-toolbar .orbit-select[data-size='small'] {
-  height: auto;
+  height: 100%;
+  padding: 0 11px;
+  border-radius: 999px;
 }
 .composer-toolbar .orbit-select:not([data-disabled], [data-empty]) .orbit-choice-value {
   color: var(--text-2);
@@ -8798,16 +8801,16 @@ body.dragging-session-global {
    speed. */
 .composer-toolbar .composer-model-pill {
   min-width: 0;
-  padding-left: 0;
 }
 .composer-model-chip {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 5px;
   min-width: 0;
-  padding: 3px 8px;
+  height: 32px;
+  padding: 0 11px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   font: inherit;
   font-size: 13px;
@@ -8816,7 +8819,7 @@ body.dragging-session-global {
   cursor: pointer;
 }
 .composer-model-chip[data-popup-open] {
-  background: var(--bg-hover);
+  background: var(--orbit-control-hover-bg);
 }
 .composer-model-chip:focus-visible {
   outline: 2px solid var(--brand);
@@ -9022,12 +9025,25 @@ body.dragging-session-global {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding-left: 6px;
   border-radius: 6px;
   transition: background 0.15s;
 }
 .composer-pill:hover {
   background: var(--bg-hover);
+}
+/* Toolbar controls match the 32px circular `+` and Send ends: 32px tall capsules with the same
+   hover/open wash (scoped to `.composer-toolbar` so staged thumbnails keep their 6px corners). */
+.composer-toolbar .composer-pill {
+  height: 32px;
+  border-radius: 999px;
+}
+.composer-toolbar .composer-pill:hover,
+.composer-toolbar .composer-pill[data-popup-open],
+.composer-toolbar .composer-pill:has(.orbit-select[data-open]) {
+  background: var(--orbit-control-hover-bg);
+}
+.composer-toolbar .composer-pill:has(.orbit-select[data-disabled], .composer-model-chip:disabled):hover {
+  background: transparent;
 }
 .composer-machine-pill {
   min-width: 0;
@@ -9187,7 +9203,7 @@ body.dragging-session-global {
    Orbit's percent-consumed semantics for every provider. */
 .composer-usage {
   gap: 6px;
-  padding-right: 6px;
+  padding: 0 10px;
   cursor: default;
 }
 .composer-usage-bar {
@@ -9253,8 +9269,15 @@ body.dragging-session-global {
     gap: 2px;
     padding: 2px 11.43px 5px;
   }
-  .composer-toolbar .composer-pill:not(.composer-model-pill) {
-    padding-left: 3px;
+  .composer-toolbar .composer-pill {
+    height: 36px;
+  }
+  .composer-toolbar .orbit-select[data-size='small'] {
+    padding: 0 7px;
+  }
+  .composer-toolbar .composer-model-chip {
+    height: 36px;
+    padding: 0 8px;
   }
   /* A phone's toolbar holds the gauges as shapes only: the ring and the bar still say how full
      they are, and the number is one tap away in their popovers (and read out by their labels).
@@ -9263,7 +9286,10 @@ body.dragging-session-global {
     display: none;
   }
   .composer-toolbar .composer-usage {
-    padding-right: 3px;
+    padding: 0 6px;
+  }
+  .composer-toolbar .composer-account {
+    padding: 0 7px;
   }
   /* Everything keeps its natural width but the names: the model's name, a pool's account and a
      draft's workspace give way (with an ellipsis) — the effort, the mode, the gauges and Send
@@ -10517,9 +10543,10 @@ button.chat-jump-start:focus-visible {
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
 }
 .composer-optimize:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: var(--orbit-control-hover-bg);
   color: var(--text-1);
 }
 .composer-optimize:focus-visible {
@@ -11170,6 +11197,32 @@ button.chat-jump-start:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* An unreachable local file link written inline in prose reads quietly beside `.chat-file.is-inline`
+   (paperclip icon + secondary ink, no pill or nested code box). */
+.md-image-unavailable.is-inline {
+  display: inline;
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  line-height: inherit;
+}
+.md-image-unavailable.is-inline .anticon {
+  display: inline-flex;
+  margin-right: 3px;
+  color: var(--text-3);
+  font-size: 0.87em;
+  vertical-align: -0.1em;
+}
+.md-image-unavailable.is-inline .chat-file-name {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
 }
 /* A `#`-reference in a message, styled to read as the same object the composer chipped — the
    user typed a pill and should recognise it in their own bubble. Inline, not a block chip: it
@@ -11834,6 +11887,61 @@ button.chat-jump-start:focus-visible {
 .chat-file-expired {
   flex: none;
   white-space: nowrap;
+}
+/* An inline file link in prose matches task/object citations (`.md-reference`): paperclip icon +
+   brand link colour with no pill, keeping the icon glued to the name across wraps. Standalone
+   attachment cards (`.chat-file.is-card`) and folder lists keep their surface. */
+.chat-file.is-inline {
+  display: inline;
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  vertical-align: baseline;
+}
+.chat-file.is-inline .anticon {
+  display: inline-flex;
+  margin-right: 3px;
+  font-size: 0.87em;
+  vertical-align: -0.1em;
+}
+.chat-file.is-inline .chat-file-name {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+.chat-file.is-inline:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+.chat-file.is-inline.is-open {
+  margin: 0 -2px;
+  padding: 1px 4px;
+  border: none;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.chat-file.is-inline.is-error {
+  border: none;
+  color: var(--error);
+}
+.chat-file.is-inline.is-error:hover {
+  background: transparent;
+}
+.chat-file.is-inline.is-expired {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+}
+.chat-file.is-inline.is-expired:hover {
+  background: transparent;
+  text-decoration: none;
 }
 /* A file sent with a message, drawn as a card (docs/mocks/chat-file-attachment, option A): a badge
    for its kind, the name, and the kind — or what is happening to it — under the name. */
@@ -13395,6 +13503,11 @@ button.chat-jump-start:focus-visible {
 .sw[data-on='true']::after {
   left: 21px;
 }
+/* Off on the neutral card, where a model's own limit starts: --fill-muted is the row's own grey in
+   light, and the knob was left standing on nothing. */
+.chat-quota-auto .sw[data-on='false'] {
+  background: var(--text-4);
+}
 /* The message the retry would re-send, quoted — same panel and same reason as
    .chat-authfix-last: by now it has scrolled away, and on a first-turn limit it was never in
    the transcript at all. One fill for both of this card's tints: --fill-inset darkens whatever
@@ -14032,16 +14145,226 @@ button.chat-jump-start:focus-visible {
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
 }
-/* What a create wrote, under its row (docs/mocks/task-create-card, A): lined up with the row's label
-   (10px padding, the caret's 10px, the 22px icon and two 8px gaps). */
-.chat-tool-created {
-  padding: 0 10px 6px 58px;
+/* Unified create-tool card (docs/mocks/task-create-card-polish, Option A): one purple-railed card
+   for Create task, Create project and Create tasks — top bar toggles call details, row(s) open the
+   created object(s), with zero duplicate title or nested card border. */
+.chat-tool-card.chat-tool-create {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--tone);
+  border-radius: 8px;
+  background: var(--bg-raised);
 }
-.chat-tool-created > :first-child {
+.chat-tool-create-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 12px 6px 10px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.chat-tool-create-head:hover {
+  background: var(--bg-hover);
+}
+.chat-tool-create-head.no-detail {
+  cursor: default;
+}
+.chat-tool-create-head.no-detail:hover {
+  background: var(--bg-subtle);
+}
+.chat-tool-create-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--tone-bg);
+  color: var(--tone);
+  font-size: 12px;
+}
+.chat-tool-create-sep {
+  flex: none;
+  color: var(--text-4);
+}
+.chat-tool-create-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.chat-tool-create-meta b {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.chat-tool-create-meta .is-err {
+  color: var(--error);
+}
+.chat-tool-create-skeleton {
+  display: inline-block;
+  width: 140px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--fill-inset);
+  vertical-align: middle;
+}
+.chat-tool-create-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  max-width: 45%;
+  min-width: 0;
+}
+.chat-tool-create-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  min-width: 0;
+}
+.chat-tool-create-status.is-project-status {
+  max-width: 100%;
+}
+.chat-tool-create-status-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tool-create-glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13.5px;
+}
+.chat-tool-create-status.is-live {
+  color: var(--brand);
+}
+.chat-tool-create-status.is-done {
+  color: var(--success);
+}
+.chat-tool-create-status.is-failed {
+  color: var(--error);
+}
+.chat-tool-create-status.is-attention {
+  color: var(--warning);
+}
+.chat-tool-create-status.is-idle {
+  color: var(--text-3);
+}
+.chat-tool-create .orbit-button.olc-run {
+  height: 22px;
+  margin-right: 0;
+  padding-inline: 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+}
+.chat-tool-create .orbit-button.olc-run:hover:where(:not(:disabled)) {
+  background: var(--brand-tint-hover);
+  color: var(--brand);
+}
+.chat-tool-create-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px 9px 14px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  text-decoration: none;
+}
+.chat-tool-create-row.is-link:hover {
+  background: var(--bg-subtle);
+  text-decoration: none;
+}
+.chat-tool-create-row.is-link:hover .chat-tool-create-title {
+  color: var(--brand);
+}
+.chat-tool-create-row.is-link:hover .chat-tool-create-chev {
+  color: var(--brand);
+}
+.chat-tool-create-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+.chat-tool-create-title.is-muted {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.chat-tool-create-chev {
+  flex: none;
+  color: var(--text-4);
+  font-size: 11px;
+}
+.chat-tool-create-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 8px;
+  font-size: 12.5px;
+  color: var(--warning);
+}
+.chat-tool-create-batch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg-raised);
+}
+.chat-tool-create-batch-row + .chat-tool-create-batch-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.chat-tool-create-batch-row:hover {
+  background: var(--bg-subtle);
+}
+.chat-tool-create-batch-row .olc-title {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tool-create-batch-row .olc-title a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+.chat-tool-create-batch-row .olc-title a:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.chat-tool-create-batch-row .olc-skeleton {
   margin-top: 0;
 }
-.chat-tool-created > :last-child {
-  margin-bottom: 0;
+.chat-tool-create-batch-side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-tool-create .chat-tool-detail {
+  border-top: 1px solid var(--border-subtle);
 }
 .chat-subagent-sync {
   display: flex;
@@ -24222,7 +24545,7 @@ button.chat-jump-start:focus-visible {
 }
 /* The composer's account pill: which of a pool's accounts this session is spending. */
 .composer-account {
-  padding-right: 6px;
+  padding: 0 10px;
   font-size: 12px;
   color: var(--text-2);
   cursor: default;
@@ -30418,6 +30741,7 @@ button.project-open-item-action:disabled {
    own frame; a challenge card is a Review card with its answers swapped. */
 .wk-settings-open { font-size: 13px; color: var(--brand); text-decoration: none; white-space: nowrap; }
 .wk-settings-card { margin-bottom: 16px; }
+.wk-settings-card--danger .orbit-card-title { color: var(--error); }
 .wk-settings-hint { font-size: 12.5px; font-weight: 400; color: var(--text-3); }
 .wk-settings-lead { margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
 /* The replaced group passed its unitless line height down (only its font size is 0); the spot check's title sets none. */
@@ -30435,7 +30759,6 @@ button.project-open-item-action:disabled {
 .wk-spot-d { margin-top: 2px; font-size: 12px; line-height: 1.5; color: var(--text-3); }
 .wk-floors { margin-top: 12px; }
 .wk-delete { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.wk-delete .wk-maint-d { margin-top: 0; }
 .wk-delete-lines > * + * { margin-top: 12px; }
 .wk-trash-link { font-size: 13px; line-height: 20px; color: var(--text-3); }
 .wk-trash-link .orbit-button.wk-trash-open { height: auto; padding: 0; font-size: inherit; line-height: inherit; vertical-align: baseline; }
@@ -30801,7 +31124,8 @@ button.project-open-item-action:disabled {
   /* The home's line was the head's; Activity has its own head and status row (as on a phone). */
   .wk-page--railed.wk-page--activity > .wk-home-state { display: none; }
   .wk-page--railed > .wk-layout { display: contents; }
-  .wk-page--railed > .wk-home-state, .wk-page--railed > .wk-layout > .wk-main { grid-column: 2; }
+  .wk-page--railed > .wk-home-state { grid-column: 2; grid-row: 1; }
+  .wk-page--railed > .wk-layout > .wk-main { grid-column: 2; grid-row: 2; }
   .wk-page--railed > .wk-layout > .wk-dir-col { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column;
                                                 top: -24px; height: var(--app-vh, 100vh); max-height: none; overflow: hidden;
                                                 margin: -24px 0 -24px -32px; padding: 16px 0 0 24px;
@@ -31375,13 +31699,11 @@ button.project-open-item-action:disabled {
 .wk-home-sk .wk-pl-doc .main > .wk-sk:first-child { height: 12px; margin-top: 4px; }
 .wk-home-sk .wk-pl-doc .main > .wk-sk:nth-child(2) { margin-top: 8px; }
 
-/* Activity: the Plan card by Review, and the phone's plan banners — another space's on a desktop too, over
-   the cards, which are this space's alone (design §12.3.3) */
+/* Activity: the Plan card by Review, and the phone's plan banners (this space's alone) */
 .wk-plan-card-text { font-size: 13px; line-height: 1.6; color: var(--text-2); }
 .wk-plan-card-link { font-size: 12.5px; color: var(--brand); text-decoration: none; }
 .wk-rv-row .wk-op.plan { font-size: 10px; }
 .wk-banner.wk-plan-banner { margin-top: 10px; }
-.wk-banner.wk-plan-banner.elsewhere { display: flex; }
 .wk-banner.wk-plan-banner.blue { border-color: var(--brand-border); background: var(--brand-tint); }
 .wk-banner.wk-plan-banner.blue .wk-dot { background: var(--brand); }
 
@@ -32097,12 +32419,6 @@ button.agent-progress-agent:hover {
    its left; narrower than 1440 the app sidebar shows as its icon rail for it (C2). Narrower than 1200 the panel lies
    over the page and the directory folds into the Contents drawer. The page's foot keeps 88 clear so the button never
    sits on its last line. */
-.wk-chat-host.has-fab .wk-page,
-.wk-chat-host.has-fab .wk-drawer { padding-bottom: 88px; }
-/* Beside the directory's column the clearance is the main column's: on the page it would stop the column short of the
-   window's foot when the page scrolls to its end. */
-.wk-chat-host.has-fab .wk-page--railed { padding-bottom: 0; }
-.wk-chat-host.has-fab .wk-page--railed .wk-main { padding-bottom: 88px; }
 /* Where it docks the panel is a column of the page (board docs/mocks/wiki-rail 03 Ⓑ): beside the page, inside the
    shared .panel-row frame; before the chats are read an empty slot of its width keeps the page from moving when it
    comes. .wk-chat-host always owns the Wiki page's panel surface and scroll container (or stays bare for multi-panel
@@ -32124,19 +32440,58 @@ button.agent-progress-agent:hover {
 .wk-chat-host.is-fold .wk-page .wk-contents-btn { display: inline-flex; }
 .wk-chat-host .wk-dc-page { position: relative; }
 
-.wk-chat-fab { position: fixed; right: 24px; bottom: 24px; z-index: 6; width: 52px; height: 52px; padding: 0; border: 0;
-               border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
-               background: var(--brand); color: #fff; font-size: 23px;
-               box-shadow: 0 6px 18px rgba(51, 112, 255, .35), 0 2px 6px rgba(31, 35, 41, .16); }
-.wk-chat-fab:hover { background: var(--brand-strong); }
-.wk-chat-fab:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
-.wk-chat-fab-ring { position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
-                    border: 3px solid rgba(51, 112, 255, .18); border-top-color: var(--brand); animation: runner-spin 1.1s linear infinite; }
-.wk-chat-fab-badge { position: absolute; top: -3px; right: -3px; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 5px;
-                     border: 2px solid #fff; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
-                     font-size: 11px; font-weight: 700; line-height: 1; color: #fff; }
-.wk-chat-fab-badge.amb { background: var(--warning-solid); }
-.wk-chat-fab-badge.ok { background: var(--success-solid); font-size: 9px; padding: 0; }
+/* Unified right-sidebar Chat toggle (docs/mocks/page-chat-trigger/01-desktop-board.html). */
+.page-chat-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: var(--page-chat-btn-h, 32px); padding: 0 11px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-raised); color: var(--text-1); font: inherit; font-size: 13.5px; font-weight: 500;
+  white-space: nowrap; cursor: pointer; position: relative; flex: none;
+}
+.page-chat-btn:hover { border-color: var(--brand-border); background: var(--bg-hover); }
+.page-chat-btn[aria-pressed='true'] {
+  border-color: var(--brand-border); background: var(--brand-tint); color: var(--brand); font-weight: 600;
+}
+.page-chat-btn[aria-pressed='true']:hover { background: var(--brand-tint-hover); }
+.page-chat-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.page-chat-btn-ic { font-size: 14px; flex: none; }
+.page-chat-btn-ring {
+  display: block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; flex: none;
+  border: 2px solid var(--brand-border); border-top-color: var(--brand); animation: runner-spin 1.1s linear infinite;
+}
+.page-chat-btn-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px;
+  padding: 0 4px; box-sizing: border-box; border-radius: 999px; background: var(--warning-solid); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 1;
+}
+.page-chat-btn-updated {
+  display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
+  border-radius: 999px; background: var(--success-solid); color: #fff; font-size: 9px; line-height: 1;
+}
+
+/* Sticky top-right corner slot for Wiki routes where `.wk-title-row` is hidden (railed desktop & phone sub-views). */
+.wk-chat-corner {
+  position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
+  pointer-events: none; height: 0; overflow: visible;
+}
+.wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+/* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
+   right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
+.wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) {
+  min-height: 32px; margin-bottom: 10px; padding-right: 120px;
+}
+.wk-art-crumbrow .wk-crumb > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 961px) {
+  .wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1 / span 2; }
+  .wk-page--railed:not(.wk-page--activity):has(> .wk-chat-corner) > .wk-home-state {
+    display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 0 0 12px; padding-right: 120px;
+  }
+}
+@media (max-width: 960px) {
+  .wk-page > .wk-chat-corner { order: 0; }
+}
+@media (max-width: 639px) {
+  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 40px; }
+}
 
 .wk-chat-panel { --side-panel-position: fixed; --side-panel-inset: 0 var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
                  --side-panel-z: 6; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
@@ -32157,8 +32512,7 @@ button.agent-progress-agent:hover {
 .wk-chat-ib { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
               border-radius: 6px; background: none; color: var(--text-2); font-size: 15px; cursor: pointer; }
 .wk-chat-ib:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
-/* Drive's quiet panel draws its + as the session header draws ⋯ and Share (SessionHeaderIcons). */
-.wk-chat-ib.is-header { width: 30px; height: 30px; color: var(--text-1); font-size: 18px; }
+.wk-chat-ib.is-active { background: var(--brand-tint); color: var(--brand); }
 .wk-chat-ib:disabled { color: var(--text-4); cursor: default; }
 /* The history the title opens over the whole panel (board 45 ④). */
 .wk-chat-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -32256,9 +32610,11 @@ button.agent-progress-agent:hover {
 .wk-chat-composer .composer-toolbar > .composer-model-pill { min-width: 0; flex-shrink: 1; }
 @container wk-chat-composer (max-width: 359px) {
   .wk-chat-composer .composer-toolbar { gap: 2px; padding: 4px 11.43px 7px; }
-  .wk-chat-composer .composer-toolbar .composer-pill:not(.composer-model-pill) { padding-left: 3px; }
+  .wk-chat-composer .composer-toolbar .orbit-select[data-size='small'] { padding: 0 7px; }
+  .wk-chat-composer .composer-toolbar .composer-model-chip { padding: 0 8px; }
   .wk-chat-composer .composer-toolbar .composer-usage-pct { display: none; }
-  .wk-chat-composer .composer-toolbar .composer-usage { padding-right: 3px; }
+  .wk-chat-composer .composer-toolbar .composer-usage { padding: 0 6px; }
+  .wk-chat-composer .composer-toolbar .composer-account { padding: 0 7px; }
 }
 /* The page and the selection lead the composer's attachment row, drawn as its file chips are — no wider, the quote's
    first sentence giving way to its counts (board 43 ④) — and the quote opens with the selection's amber bar. */
@@ -32376,9 +32732,11 @@ button.agent-progress-agent:hover {
 .wk-banner.wk-chat-banner { display: flex; margin-top: 10px; }
 :root[data-theme='dark'] .wk-dc-body .wk-snap { background: rgba(51, 112, 255, .2); box-shadow: inset 0 -2px 0 rgba(120, 160, 255, .7); }
 :root[data-theme='dark'] .wk-chat-host .wk-dc-body ::selection { background: rgba(51, 112, 255, .45); }
-:root[data-theme='dark'] .wk-chat-fab-badge { border-color: var(--bg-raised); }
 @media (max-width: 639px) {
-  .wk-chat-fab { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px; font-size: 25px; }
+  .page-chat-btn { width: 32px; padding: 0; }
+  .page-chat-btn-label { display: none; }
+  .page-chat-btn-count,
+  .page-chat-btn-updated { position: absolute; top: -4px; right: -4px; box-shadow: 0 0 0 1.5px var(--bg-raised); }
 }
 
 /* Feishu groups (docs/feishu-bot-design.md §8.1): the confirm page and the settings list. */
@@ -32469,6 +32827,39 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-land-action {
+  margin-top: 8px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warning-border);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.project-done-land-action:hover:not(:disabled) { background: var(--surface-2); }
+.project-done-land-action:disabled { opacity: 0.55; cursor: default; }
+.project-done-land-go { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.project-done-not-yet-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.card-action--override {
+  border: 1px solid var(--warning-border);
+  background: var(--surface-1);
+  color: var(--warning-text, var(--text-1));
+}
+.card-action--override:hover:not(:disabled) { background: var(--warning-bg); }
 /* Admin → Email (AdminEmailPage, docs/welcome-email-design.md §3.1): the unreadable-key alert, failed counts and
    the last week's failures. */
 .admin-email-result {
@@ -33961,14 +34352,6 @@ td > .routing-report-tier + .model-routing-flag {
   --panel-gap: 0px;
   --panel-radius: 0px;
 }
-
-/* Drive's Agents button (board drive-web 01 ①④): pressed while the chat panel is open; a white ring while work runs. */
-.files-agents.is-open, .files-agents.is-open:hover:where(:not(:disabled)) { background: var(--orbit-control-primary-active); }
-.files-agents-ring { display: block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%;
-                     border: 2px solid rgba(255, 255, 255, .35); border-top-color: #fff; animation: runner-spin 1.1s linear infinite; }
-.files-agents-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px;
-                      padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--warning-solid); color: #fff;
-                      font-size: 11px; font-weight: 700; line-height: 1; }
 
 /* The controls of a pending upload row: small text buttons at the list's scale. */
 .files-pending-actions { display: inline-flex; gap: 8px; margin-left: 6px; }

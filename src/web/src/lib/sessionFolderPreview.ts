@@ -6,6 +6,16 @@
 export const FOLDER_PREVIEW_CAP = 5;
 
 /**
+ * A folder's rows in preview order: the ones waiting on you first, the rest in the folder page's order.
+ */
+export function folderPreviewOrder<T>(
+  rows: readonly T[],
+  needsYou: (row: T) => boolean,
+): T[] {
+  return [...rows.filter(needsYou), ...rows.filter((row) => !needsYou(row))];
+}
+
+/**
  * The rows an open folder shows, in `rows`' order (the folder page's) except that the ones waiting on
  * you come first. The open one is never cut off: past the cap it takes the last place. Nothing else
  * moves, so opening a row doesn't move it under the pointer.
@@ -16,7 +26,7 @@ export function folderPreview<T extends { id: string }>(
   selectedId: string | null,
   cap = FOLDER_PREVIEW_CAP,
 ): T[] {
-  const ordered = [...rows.filter(needsYou), ...rows.filter((row) => !needsYou(row))];
+  const ordered = folderPreviewOrder(rows, needsYou);
   const shown = ordered.slice(0, cap);
   const open = selectedId ? ordered.slice(cap).find((row) => row.id === selectedId) : undefined;
   return open ? [...shown.slice(0, cap - 1), open] : shown;

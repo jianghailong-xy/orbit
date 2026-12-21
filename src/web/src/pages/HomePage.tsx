@@ -15,6 +15,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import {
+  AgentProvider,
   ALL_ENGINES,
   ANDROID_MIN_OS,
   ENGINE_CLI_NAMES,
@@ -41,7 +42,7 @@ import { HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { welcomeAgentPrompt } from '../lib/welcomeCopy';
-import { AppleMark, OrbitAppIcon } from './LoginPage';
+import { AppleMark } from './LoginPage';
 import './HomePage.css';
 
 const INTERACTIVE_FOR_SPACE =
@@ -50,7 +51,7 @@ const EDITABLE_FOR_PAGE =
   'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]';
 const TARGET_TTL_MS = 1000;
 
-type PinSpan = { start: number; travel: number; stageHeight: number };
+type PinSpan = { start: number; travel: number; stageHeight: number; stageFits: boolean };
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
@@ -145,7 +146,41 @@ const MACHINES: Array<{ name: string; os: string }> = [
 
 const CLOUD_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 6);
 const CLOUD_MORE_ENGINES = ALL_ENGINES.length - CLOUD_PREVIEW_ENGINES.length;
+const WIKI_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 5);
+
+/** The sessions the Wiki section's picture starts from: each on its own engine and machine, each learning one thing. */
+const WIKI_SESSIONS: Array<{ engine: AgentProvider; title: string; machine: string; verb: string; kind: string }> = [
+  { engine: AgentProvider.OPENCODE, title: 'Fix the flaky checkout test', machine: 'build-server', verb: 'learned a', kind: 'pitfall' },
+  { engine: AgentProvider.CODEX, title: 'Smoke-test the Windows installer', machine: 'win-dev', verb: 'learned a', kind: 'recipe' },
+  { engine: AgentProvider.CLAUDE, title: 'Move webhooks to the job queue', machine: 'mac-studio', verb: 'made a', kind: 'decision' },
+];
 const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
+
+/** Monochrome single-color Orbit mark (open-line terminal, tilted orbit, and satellite). */
+function OrbitHomeMark() {
+  return (
+    <svg className="home-logo" viewBox="0 0 64 64" fill="none" role="img" aria-label="Orbit">
+      <g transform="rotate(-28 32 32)">
+        <g stroke="currentColor" strokeWidth="3.6" strokeLinecap="round" fill="none">
+          <path d="M 39.207 16.911 A 28.400 15.600 0 0 1 51.022 20.416" />
+          <path d="M 60.372 31.306 A 28.400 15.600 0 0 1 45.289 45.787" />
+          <path d="M 24.793 47.089 A 28.400 15.600 0 0 1 18.711 18.213" />
+        </g>
+        <circle cx="57.076" cy="24.676" r="4.6" fill="currentColor" />
+      </g>
+      <rect x="18" y="19.5" width="28" height="25" rx="7" stroke="currentColor" strokeWidth="3.6" fill="none" />
+      <path
+        d="M 24.8 27.4 L 30.0 32.0 L 24.8 36.6"
+        stroke="currentColor"
+        strokeWidth="3.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <line x1="33.2" y1="36.0" x2="39.4" y2="36.0" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 function Sidebar({ on }: { on: string }) {
   const item = (label: string, icon: ReactNode) => (
@@ -157,7 +192,7 @@ function Sidebar({ on }: { on: string }) {
   return (
     <aside className="home-side">
       <div className="home-side-app">
-        <OrbitAppIcon />
+        <OrbitHomeMark />
         Orbit
       </div>
       {item('Sessions', <MessageOutlined />)}
@@ -178,14 +213,14 @@ function Sidebar({ on }: { on: string }) {
   );
 }
 
-/** The project's tasks: where each one sits in the graph, in pixels down and percent across, and what it shows. */
-const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; top: number; detail: ReactNode }> = [
-  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', top: 209, detail: 'Done · evidence confirmed' },
-  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', top: 79, detail: <Chip>build-server · Codex</Chip> },
-  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', top: 209, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
-  { title: 'Build and test the iOS client', state: 'run', left: '35%', top: 339, detail: <Chip>mac-studio · Claude Code</Chip> },
-  { title: 'Update the API docs', state: 'idle', left: '67.8%', top: 144, detail: 'Waits for 1 task' },
-  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', top: 294, detail: 'Waits for 3 tasks' },
+/** The project's tasks: where each one sits in the graph (percent across, and vertical midpoint in the 494-unit viewBox). */
+const TASKS: Array<{ title: string; state: 'done' | 'run' | 'idle'; left: string; midY: number; detail: ReactNode }> = [
+  { title: 'Per-key rate limits on the API', state: 'done', left: '2.2%', midY: 247, detail: 'Done · evidence confirmed' },
+  { title: 'Move webhooks to the job queue', state: 'run', left: '35%', midY: 117, detail: <Chip>build-server · Codex</Chip> },
+  { title: 'Integration tests on Postgres 16', state: 'run', left: '35%', midY: 247, detail: <Chip>Orbit Cloud · Claude Code</Chip> },
+  { title: 'Build and test the iOS client', state: 'run', left: '35%', midY: 377, detail: <Chip>mac-studio · Claude Code</Chip> },
+  { title: 'Update the API docs', state: 'idle', left: '67.8%', midY: 182, detail: 'Waits for 1 task' },
+  { title: 'Final check: the full suite', state: 'idle', left: '67.8%', midY: 332, detail: 'Waits for 3 tasks' },
 ];
 
 function ProjectScene() {
@@ -209,7 +244,7 @@ function ProjectScene() {
           </div>
         </div>
         <div className="home-graph">
-          {/* Each edge leaves a task's right side at its middle (38px down) and enters the next column the same way. */}
+          {/* Each edge leaves a task's right side at its vertical midpoint and enters the next column the same way. */}
           <svg viewBox="0 0 100 494" preserveAspectRatio="none" aria-hidden="true">
             <path className="home-edge--done" d="M32.2 247 H33.6 V117 H35" />
             <path className="home-edge--done" d="M32.2 247 H35" />
@@ -220,7 +255,14 @@ function ProjectScene() {
             <path d="M65 377 H66.4 V332 H67.8" />
           </svg>
           {TASKS.map((t) => (
-            <div key={t.title} className={`home-node home-node--${t.state}`} style={{ left: t.left, top: t.top }}>
+            <div
+              key={t.title}
+              className={`home-node home-node--${t.state}`}
+              style={{
+                left: t.left,
+                top: `calc(${((t.midY / 494) * 100).toFixed(4)}% - var(--home-node-h, 76px) / 2)`,
+              }}
+            >
               <div className="home-node-title">{t.title}</div>
               <p>{t.detail}</p>
             </div>
@@ -291,30 +333,68 @@ function MachinesScene() {
             <span>4 sessions</span>
           </div>
         </div>
+        <div className="home-specs">
+          <div className="home-spec">
+            <span>Host</span>
+            <strong>Ubuntu 24.04 · 16 cores</strong>
+          </div>
+          <div className="home-spec">
+            <span>Connection</span>
+            <strong>Outbound · runner v0.4.2</strong>
+          </div>
+          <div className="home-spec">
+            <span>Workspaces</span>
+            <strong>3 git checkouts ready</strong>
+          </div>
+          <div className="home-spec">
+            <span>Toolchains</span>
+            <strong>Docker · Postgres 16 · Go</strong>
+          </div>
+        </div>
         <div className="home-rows">
+          <div className="home-list-group">Active &amp; scheduled sessions</div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Move webhooks to the job queue</b>
             <Chip>Codex</Chip>
+            <span className="home-row-sub">billing-api · orbit/webhooks-queue</span>
             <span className="home-row-right">Running · 12 min</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Fix the flaky checkout test</b>
             <Chip>Claude Code</Chip>
+            <span className="home-row-sub">billing-api · orbit/fix-checkout</span>
             <span className="home-row-right">Running · 3 min</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Rotate the staging deploy key</b>
             <Chip>Claude Code</Chip>
+            <span className="home-row-sub">infra · awaiting secret</span>
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row">
             <Dot />
             <b>Nightly dependency check</b>
             <Chip>OpenCode</Chip>
+            <span className="home-row-sub">docs-site · main</span>
             <span className="home-row-right">Scheduled · finished 02:10</span>
+          </div>
+          <div className="home-list-group">Attached workspaces</div>
+          <div className="home-row">
+            <FolderOutlined />
+            <b>~/src/billing-api</b>
+            <Chip>3 worktrees</Chip>
+            <span className="home-row-sub">git@github.com:acme/billing-api</span>
+            <span className="home-row-right">2 running · clean</span>
+          </div>
+          <div className="home-row">
+            <FolderOutlined />
+            <b>~/src/infra</b>
+            <Chip>1 worktree</Chip>
+            <span className="home-row-sub">staging environment &amp; runners</span>
+            <span className="home-row-right">1 waiting on you</span>
           </div>
         </div>
         <div className="home-foot">
@@ -375,6 +455,12 @@ function CloudScene() {
             Two failures, both in the invoice rounding tests. The report in your Drive has the failing queries and the
             fix I would make. The sandbox is stopped and its compute returned.
           </p>
+          <div className="home-talk-artifact">
+            <FolderOutlined />
+            <b>Reports/pg16-run.md</b>
+            <Chip>~/Drive</Chip>
+            <span className="home-row-right">212 passed · 2 failed</span>
+          </div>
         </div>
         <Composer placeholder="Reply" />
       </section>
@@ -445,37 +531,48 @@ function YouScene() {
           </div>
         </div>
         <div className="home-rows">
+          <div className="home-list-group">Waiting on you</div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Billing API v2 · coordinator</b>
+            <Chip>Orbit Cloud · Claude Code</Chip>
+            <span className="home-row-sub">v1 webhook deprecation choice</span>
             <span className="home-row-right home-row-right--wait">Decision for you</span>
           </div>
           <div className="home-row">
             <Dot kind="wait" />
             <b>Rotate the staging deploy key</b>
+            <Chip>build-server · Claude Code</Chip>
+            <span className="home-row-sub">staging SSH deploy key</span>
             <span className="home-row-right home-row-right--wait">Key needed</span>
           </div>
           <div className="home-row home-item--on">
             <Dot kind="wait" />
             <b>Per-key rate limits on the API</b>
+            <Chip>build-server · Codex</Chip>
+            <span className="home-row-sub">3 acceptance checks ready</span>
             <span className="home-row-right home-row-right--wait">Confirm for you</span>
           </div>
+          <div className="home-list-group">Running autonomously</div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Move webhooks to the job queue</b>
             <Chip>build-server · Codex</Chip>
+            <span className="home-row-sub">worker retry &amp; dead-letter tests</span>
             <span className="home-row-right">Running</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Integration tests on Postgres 16</b>
             <Chip>Orbit Cloud · Claude Code</Chip>
+            <span className="home-row-sub">4-core Linux sandbox · 214 specs</span>
             <span className="home-row-right">Running</span>
           </div>
           <div className="home-row">
             <Dot kind="run" />
             <b>Build and test the iOS client</b>
             <Chip>mac-studio · Claude Code</Chip>
+            <span className="home-row-sub">Xcode Simulator · 148 passed</span>
             <span className="home-row-right">Running</span>
           </div>
         </div>
@@ -936,7 +1033,8 @@ export function HomePage() {
   const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
-  const current = SCENES.find((s) => s.id === scene)!;
+  const sceneIndex = SCENES.findIndex((s) => s.id === scene);
+  const current = SCENES[sceneIndex >= 0 ? sceneIndex : 0]!;
 
   const visitor = useMemo(
     () =>
@@ -1011,6 +1109,7 @@ export function HomePage() {
     canShrink: boolean;
     maxScale: number;
     lift0: number;
+    baseRadius: number;
   }) | null>(null);
 
   /** Measure where the stage sticks, its travel, and the desktop shrink-to-dock geometry (constant during scroll). */
@@ -1036,23 +1135,38 @@ export function HomePage() {
     const canShrink = !prefersReduced && page.clientWidth > 1020 && start > 40 && winW > 0;
     const maxScale = canShrink ? Math.max(1, Math.min(1.06, availW / winW)) : 1;
     const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
+    const matEl = stage.querySelector('.home-stage-mat') as HTMLElement | null;
+    const matPadTop = matEl ? parseFloat(getComputedStyle(matEl).paddingTop) || 0 : 0;
     const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
-    const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
-    const lift0 = canShrink ? -(stagePadTop + scenesSlot - 12) : 0;
+    const rawWinMarginTop = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).marginTop) : NaN;
+    const winMarginTop = Number.isFinite(rawWinMarginTop) ? rawWinMarginTop : 16;
+    const scenesSlot = scenesEl ? scenesEl.offsetHeight + winMarginTop : 0;
+    const baseRadius = windowRef.current ? parseFloat(getComputedStyle(windowRef.current).borderTopLeftRadius) || 12 : 12;
+    const lift0 = canShrink ? -Math.max(0, stagePadTop + matPadTop + scenesSlot - 12) : 0;
+    const viewportHeight = page.clientHeight || page.getBoundingClientRect().height;
+    const stageFits = viewportHeight === 0 || stage.offsetHeight < viewportHeight - stickAt - 2;
     const layout = {
       start,
       travel,
       stageHeight: stage.offsetHeight,
+      stageFits,
       canShrink: canShrink && maxScale > 1.005,
       maxScale,
       lift0,
+      baseRadius,
     };
     pinLayoutRef.current = layout;
     return layout;
   };
 
-  const sceneTop = (span: PinSpan, index: number): number =>
-    Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+  const sceneTop = (span: PinSpan, index: number): number => {
+    // On the last scene, land at the end of the sticky travel whenever the stage fits with room below it so
+    // the engines strip sits right under the caption instead of a full scene-stretch away on tall viewports.
+    if (index === SCENES.length - 1 && span.stageFits) {
+      return Math.ceil(span.start + span.travel);
+    }
+    return Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+  };
 
   const sceneIndexAt = (span: PinSpan, scrollTop: number): number => {
     const along = (scrollTop - span.start) / span.travel;
@@ -1091,7 +1205,7 @@ export function HomePage() {
       const eased = 1 - Math.pow(1 - rawSettle, 3);
       const scale = 1 + (1 - eased) * (span.maxScale - 1);
       const lift = (1 - eased) * span.lift0;
-      const radius = 12 + (1 - eased) * 4;
+      const radius = span.baseRadius + (1 - eased) * 4;
       const chrome = Math.min(Math.max((rawSettle - 0.58) / 0.42, 0), 1);
       pin.dataset.heroShrink = 'true';
       pin.dataset.settled = rawSettle >= 0.999 ? 'true' : 'false';
@@ -1266,7 +1380,7 @@ export function HomePage() {
         <div className="home-wrap">
           <nav className="home-nav" aria-label="Orbit">
             <Link className="home-brand" to="/">
-              <OrbitAppIcon />
+              <OrbitHomeMark />
               Orbit
             </Link>
             <div className="home-nav-links">
@@ -1306,25 +1420,39 @@ export function HomePage() {
 
           <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
             <div className="home-pin-stage">
-              <div className="home-scenes">
-                <div className="home-seg" role="tablist" aria-label="What the picture shows">
-                  {SCENES.map((s, i) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={s.id === scene}
-                      onClick={() => showScene(i)}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
+              <div className="home-stage-mat">
+                <div className="home-scenes">
+                  <div className="home-stage-meta" aria-hidden="true">
+                    <span className="home-wdots">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span>Orbit Control Plane</span>
+                  </div>
+                  <div className="home-seg" role="tablist" aria-label="What the picture shows">
+                    {SCENES.map((s, i) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={s.id === scene}
+                        onClick={() => showScene(i)}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="home-stage-step" aria-hidden="true">
+                    <span className="home-mono">{`0${sceneIndex + 1} / 0${SCENES.length}`}</span>
+                    <span>Scroll or Space</span>
+                  </div>
                 </div>
+                <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
+                  <SceneView />
+                </div>
+                <p className="home-caption">{current.caption}</p>
               </div>
-              <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
-                <SceneView />
-              </div>
-              <p className="home-caption">{current.caption}</p>
             </div>
           </div>
 
@@ -1665,6 +1793,183 @@ export function HomePage() {
             <p>
               <b>The record outlives the run.</b>
               The plan, the history and every decision live on the server, so the work survives any one session.
+            </p>
+          </div>
+        </section>
+
+        <section className="home-sec" id="wiki">
+          <h2>
+            Agents that don&rsquo;t start from zero.{' '}
+            <span>Every new session starts with what earlier ones learned, on any engine or machine.</span>
+          </h2>
+          <div className="home-wk-flow">
+            <div className="home-wk-col">
+              <div className="home-wk-label">Sessions do the work</div>
+              <div className="home-wk-stack">
+                {WIKI_SESSIONS.map((s) => (
+                  <div key={s.title} className="home-wk-card home-wk-sess">
+                    <EngineTile engine={s.engine} size={26} />
+                    <b>{s.title}</b>
+                    <small>
+                      {s.machine} · {s.verb} <Chip>{s.kind}</Chip>
+                    </small>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="home-wk-arrow" aria-hidden="true">
+              <svg className="home-wk-h" viewBox="0 0 92 200" preserveAspectRatio="none">
+                <path d="M 4 40 C 46 40, 46 100, 86 100" />
+                <path d="M 4 100 L 86 100" />
+                <path d="M 4 160 C 46 160, 46 100, 86 100" />
+                <path d="M 80 95 L 87 100 L 80 105" />
+              </svg>
+              <svg className="home-wk-v" viewBox="0 0 40 64">
+                <path d="M 20 0 L 20 62" />
+                <path d="M 15 56 L 20 63 L 25 56" />
+              </svg>
+              <span className="home-wk-pill">written down as they go</span>
+            </div>
+
+            <div className="home-wk-col">
+              <div className="home-wk-label">A wiki that keeps itself</div>
+              <div className="home-wk-stack">
+                <div className="home-wk-hub">
+                  <div className="home-wk-hub-head">
+                    <BookOutlined />
+                    <b>Wiki</b>
+                    <span>api-server</span>
+                    <small>12 documents</small>
+                  </div>
+                  <div className="home-wk-dir">
+                    <div className="home-wk-ch">
+                      <i>1</i>Architecture
+                    </div>
+                    <div className="home-wk-pg">
+                      <i>1.1</i>
+                      <b>Request lifecycle</b>
+                      <em className="home-wk-ok">
+                        <CheckOutlined />
+                        Checked · 4db4f9f
+                      </em>
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--live">
+                      <i>1.2</i>
+                      <b>Webhook delivery</b>
+                      <em>
+                        <span className="home-wk-spin" />
+                        Rewriting · 3 sessions
+                      </em>
+                    </div>
+                    <div className="home-wk-ch">
+                      <i>2</i>Payments
+                    </div>
+                    <div className="home-wk-pg">
+                      <i>2.1</i>
+                      <b>Checkout flow</b>
+                      <em className="home-wk-ok">
+                        <CheckOutlined />
+                        Checked · 4db4f9f
+                      </em>
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--held">
+                      <i>2.2</i>
+                      <b>Refund retries</b>
+                      <em>Code changed · re-checking</em>
+                    </div>
+                    <div className="home-wk-ch">
+                      <i>3</i>Releases
+                    </div>
+                    <div className="home-wk-pg home-wk-pg--new">
+                      <i>3.1</i>
+                      <b>Windows installer</b>
+                      <em>New · from win-dev</em>
+                    </div>
+                  </div>
+                  <div className="home-wk-self">
+                    <div>
+                      <span className="home-wk-self-ic" aria-hidden="true">
+                        &#8635;
+                      </span>
+                      <span>
+                        <b>Maintains itself.</b> Finished sessions are read, and the pages they touched are rewritten.
+                      </span>
+                    </div>
+                    <div>
+                      <span className="home-wk-commits" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span>
+                        <b>Checks itself.</b> After every commit to main. What the code outgrew is held back.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="home-wk-arrow home-wk-arrow--out" aria-hidden="true">
+              <svg className="home-wk-h" viewBox="0 0 92 200" preserveAspectRatio="none">
+                <path d="M 6 100 L 86 100" />
+                <path d="M 80 95 L 87 100 L 80 105" />
+              </svg>
+              <svg className="home-wk-v" viewBox="0 0 40 64">
+                <path d="M 20 0 L 20 62" />
+                <path d="M 15 56 L 20 63 L 25 56" />
+              </svg>
+              <span className="home-wk-pill">into every new session</span>
+            </div>
+
+            <div className="home-wk-col">
+              <div className="home-wk-label">The next one starts knowing</div>
+              <div className="home-wk-stack">
+                <div className="home-wk-card home-wk-next">
+                  <div className="home-wk-next-head">
+                    <EngineTile engine={AgentProvider.CURSOR} size={26} />
+                    <b>Add Apple Pay to checkout</b>
+                    <small>Orbit Cloud</small>
+                  </div>
+                  <div className="home-wk-ctx">
+                    <span>Started with</span>
+                    <div>
+                      <CheckOutlined />
+                      Reset the payment mock between tests
+                    </div>
+                    <div>
+                      <CheckOutlined />
+                      Webhooks use the job queue
+                    </div>
+                  </div>
+                </div>
+                <div className="home-wk-card home-wk-any">
+                  <span>Same wiki for</span>
+                  <span className="home-wk-any-tiles" aria-hidden="true">
+                    {WIKI_PREVIEW_ENGINES.map((engine) => (
+                      <EngineTile key={engine} engine={engine} size={22} />
+                    ))}
+                  </span>
+                  <span>and the rest</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div className="home-points">
+            <p>
+              <b>Nobody has to write it.</b>
+              Agents write down what they learn while they work. You review what goes in, or let it apply on its own.
+            </p>
+            <p>
+              <b>One memory for every engine.</b>
+              Not a CLAUDE.md here and an AGENTS.md there, drifting apart. Every engine on every machine reads the same
+              wiki.
+            </p>
+            <p>
+              <b>It doesn&rsquo;t go stale.</b>
+              Entries are tied to the files they describe. When that code changes, agents stop getting the entry until it
+              is re-checked.
             </p>
           </div>
         </section>
@@ -2381,7 +2686,7 @@ export function HomePage() {
 
         <footer className="home-footer">
           <span className="home-footer-brand">
-            <OrbitAppIcon />
+            <OrbitHomeMark />
             Orbit
           </span>
           <nav aria-label="More">
