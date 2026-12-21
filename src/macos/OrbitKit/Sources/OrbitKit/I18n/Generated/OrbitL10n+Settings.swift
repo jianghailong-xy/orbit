@@ -4,6 +4,7 @@ extension OrbitL10n {
         public static let title = "settings.title"
         public static let appearance = "settings.appearance"
         public static let theme = "settings.theme"
+        public static let themeDescription = "settings.themeDescription"
         public static let language = "settings.language"
         public static let languageDescription = "settings.languageDescription"
         public static let system = "settings.system"
@@ -15,6 +16,7 @@ extension OrbitL10n {
         "settings.title": [.text("Settings")],
         "settings.appearance": [.text("Appearance")],
         "settings.theme": [.text("Theme")],
+        "settings.themeDescription": [.text("Synced to your account across devices.")],
         "settings.language": [.text("Language")],
         "settings.languageDescription": [.text("Language used by Orbit.")],
         "settings.system": [.text("System")],
@@ -26,6 +28,7 @@ extension OrbitL10n {
         "settings.title": [.text("设置")],
         "settings.appearance": [.text("外观")],
         "settings.theme": [.text("主题")],
+        "settings.themeDescription": [.text("同步至你账号下的所有设备。")],
         "settings.language": [.text("语言")],
         "settings.languageDescription": [.text("Orbit 使用的显示语言。")],
         "settings.system": [.text("跟随系统")],

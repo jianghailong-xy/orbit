@@ -36,6 +36,7 @@ export interface MessageParams {
   "settings.title": undefined;
   "settings.appearance": undefined;
   "settings.theme": undefined;
+  "settings.themeDescription": undefined;
   "settings.language": undefined;
   "settings.languageDescription": undefined;
   "settings.system": undefined;

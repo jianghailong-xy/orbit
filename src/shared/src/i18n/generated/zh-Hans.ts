@@ -35,6 +35,7 @@ export const messages: Messages = {
   "settings.title": [["text","设置"]],
   "settings.appearance": [["text","外观"]],
   "settings.theme": [["text","主题"]],
+  "settings.themeDescription": [["text","同步至你账号下的所有设备。"]],
   "settings.language": [["text","语言"]],
   "settings.languageDescription": [["text","Orbit 使用的显示语言。"]],
   "settings.system": [["text","跟随系统"]],

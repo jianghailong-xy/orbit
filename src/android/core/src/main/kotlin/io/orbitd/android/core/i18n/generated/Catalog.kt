@@ -4,6 +4,11 @@ package io.orbitd.android.core.i18n.generated
 import io.orbitd.android.core.i18n.Node
 import io.orbitd.android.core.i18n.UiLanguage
 
+internal fun uiLanguageNativeName(language: UiLanguage): String = when (language) {
+    UiLanguage.EN -> "English"
+    UiLanguage.ZH_HANS -> "简体中文"
+}
+
 internal fun message(key: String, language: UiLanguage): List<Node>? = when (key.substringBefore('.')) {
     "common" -> (if (language == UiLanguage.EN) commonEn else commonZhHans)[key]
     "settings" -> (if (language == UiLanguage.EN) settingsEn else settingsZhHans)[key]

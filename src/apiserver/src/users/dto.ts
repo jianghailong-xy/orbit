@@ -7,7 +7,9 @@ import {
   MIN_COORDINATOR_LIVENESS_WINDOW_SECONDS,
   PermissionMode,
   TRANSLATION_LANGUAGES,
+  UI_LANGUAGES,
   type TranslationLanguage,
+  type UiLanguagePreference,
 } from '@orbit/shared';
 
 import { MAX_CARD_FREE_TASK_CREATES } from '../runner-api/session-create-allowance';
@@ -63,6 +65,15 @@ export class UpdatePreferencesDto {
   @IsOptional()
   @IsIn(['system', 'light', 'dark'])
   theme?: 'system' | 'light' | 'dark';
+
+  /**
+   * Settings › Appearance (`uiLanguage`, docs/design/language-switching.md): the language Orbit's UI and
+   * human-facing server copy use. Independent of Session Translation (`translationLanguage` /
+   * `translationAgentLanguage`). Absent = 'system'.
+   */
+  @IsOptional()
+  @IsIn(['system', ...UI_LANGUAGES.map((l) => l.code)])
+  uiLanguage?: UiLanguagePreference;
 
   @IsOptional()
   @IsString()

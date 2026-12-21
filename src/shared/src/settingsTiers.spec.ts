@@ -57,6 +57,15 @@ describe('settings tier census', () => {
       'sandboxesEnabled',
     ]);
     expect(SETTING_TIERS.theme).toBe(1);
+    expect(SETTING_TIERS.uiLanguage).toBe(1);
+    expect(SETTING_DEFAULTS.uiLanguage).toBe('system');
+    expect(SETTING_ROWS.uiLanguage).toEqual({
+      title: 'Language',
+      path: '/settings/appearance',
+      anchor: 'uiLanguage',
+    });
+    expect(PERSONAL_SETTINGS.uiLanguage.titleKey).toBe('settings.language');
+    expect(PERSONAL_SETTINGS.uiLanguage.descriptionKey).toBe('settings.languageDescription');
     expect(SETTING_TIERS.translationAgentLanguage).toBe(1);
     expect(SETTING_TIERS.defaultModels).toBe(2);
     expect(SETTING_TIERS.modelRouting).toBe(2);
@@ -116,6 +125,8 @@ describe('direction rules (design §3.2)', () => {
 
   it('judges an absent value by its default', () => {
     expect(settingValueInForce('enableOrchestration', {})).toBe(true);
+    expect(settingValueInForce('uiLanguage', {})).toBe('system');
+    expect(settingValueInForce('uiLanguage', { uiLanguage: 'zh-Hans' })).toBe('zh-Hans');
     expect(settingValueInForce('defaultPermissionMode', {})).toBe('auto');
     expect(settingValueInForce('enableOrchestration', { enableOrchestration: false })).toBe(false);
     expect(settingValueInForce('subagentBlockedProviders', {})).toEqual([]);

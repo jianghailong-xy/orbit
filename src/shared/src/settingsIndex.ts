@@ -1,8 +1,18 @@
+import type { MessageKey, MessageParams } from './i18n/generated/keys';
+
+/** A catalog message key that takes no interpolation parameters (safe for static titles and descriptions). */
+export type PlainMessageKey = {
+  [K in MessageKey]: MessageParams[K] extends undefined ? K : never;
+}[MessageKey];
+
 /**
  * The Personal group of Settings' rows, as words: each setting's title, the page it is on and the one-line description
  * its row shows. The web's pages draw their rows from here and Settings' search box searches it, so a setting's copy
  * has one home (docs/mocks/settings-redesign, board-2 note 2). It lives in shared so the server can name a row too: a
  * refused settings proposal links the row the owner changes it on (docs/settings-from-conversation-design.md §6).
+ *
+ * Canonical English `title` and `description` stay intact for agent-facing `SETTING_ROWS` / `settingsView()`; localized
+ * UI surfaces read `titleKey` and `descriptionKey` when present (docs/design/language-switching.md).
  *
  * `anchor` is the row's name on its page (the web's SettingsRow `anchor`): search scrolls to it and flashes it.
  */
@@ -11,6 +21,8 @@ export type PersonalSetting = {
   readonly path: string;
   readonly title: string;
   readonly description?: string;
+  readonly titleKey?: PlainMessageKey;
+  readonly descriptionKey?: PlainMessageKey;
 };
 
 const setting = <K extends string>(
@@ -18,7 +30,15 @@ const setting = <K extends string>(
   path: string,
   title: string,
   description?: string,
-): PersonalSetting & { anchor: K } => ({ anchor, path, title, description });
+  keys?: { readonly titleKey?: PlainMessageKey; readonly descriptionKey?: PlainMessageKey },
+): PersonalSetting & { anchor: K } => ({
+  anchor,
+  path,
+  title,
+  description,
+  ...(keys?.titleKey ? { titleKey: keys.titleKey } : {}),
+  ...(keys?.descriptionKey ? { descriptionKey: keys.descriptionKey } : {}),
+});
 
 /** The Translate conversations row's line, naming the language agents work in ("Agents work in"). */
 export function translationEnabledDescription(agentLanguage: string): string {
@@ -125,7 +145,14 @@ export const PERSONAL_SETTINGS = {
     'When an agent asks for you',
     'Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute.',
   ),
-  theme: setting('theme', '/settings/appearance', 'Theme', 'Synced to your account across devices.'),
+  theme: setting('theme', '/settings/appearance', 'Theme', 'Synced to your account across devices.', {
+    titleKey: 'settings.theme',
+    descriptionKey: 'settings.themeDescription',
+  }),
+  uiLanguage: setting('uiLanguage', '/settings/appearance', 'Language', 'Language used by Orbit.', {
+    titleKey: 'settings.language',
+    descriptionKey: 'settings.languageDescription',
+  }),
   // The Name row's caption stays NAME_CAPTION in the web's ProfilePage.tsx, where the iOS copy-parity test reads it.
   photo: setting('photo', '/settings/profile', 'Photo'),
   name: setting('name', '/settings/profile', 'Name'),

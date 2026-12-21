@@ -7,6 +7,7 @@ object Settings {
     const val title = "settings.title"
     const val appearance = "settings.appearance"
     const val theme = "settings.theme"
+    const val themeDescription = "settings.themeDescription"
     const val language = "settings.language"
     const val languageDescription = "settings.languageDescription"
     const val system = "settings.system"
@@ -18,6 +19,7 @@ internal val settingsEn: Map<String, List<Node>> = mapOf(
     "settings.title" to listOf(Node.Text("Settings")),
     "settings.appearance" to listOf(Node.Text("Appearance")),
     "settings.theme" to listOf(Node.Text("Theme")),
+    "settings.themeDescription" to listOf(Node.Text("Synced to your account across devices.")),
     "settings.language" to listOf(Node.Text("Language")),
     "settings.languageDescription" to listOf(Node.Text("Language used by Orbit.")),
     "settings.system" to listOf(Node.Text("System")),
@@ -29,6 +31,7 @@ internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.title" to listOf(Node.Text("设置")),
     "settings.appearance" to listOf(Node.Text("外观")),
     "settings.theme" to listOf(Node.Text("主题")),
+    "settings.themeDescription" to listOf(Node.Text("同步至你账号下的所有设备。")),
     "settings.language" to listOf(Node.Text("语言")),
     "settings.languageDescription" to listOf(Node.Text("Orbit 使用的显示语言。")),
     "settings.system" to listOf(Node.Text("跟随系统")),

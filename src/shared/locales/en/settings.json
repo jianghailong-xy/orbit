@@ -2,6 +2,7 @@
   "title": "Settings",
   "appearance": "Appearance",
   "theme": "Theme",
+  "themeDescription": "Synced to your account across devices.",
   "language": "Language",
   "languageDescription": "Language used by Orbit.",
   "system": "System",

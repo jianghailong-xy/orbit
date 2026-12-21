@@ -35,6 +35,7 @@ export const messages: Messages = {
   "settings.title": [["text","Settings"]],
   "settings.appearance": [["text","Appearance"]],
   "settings.theme": [["text","Theme"]],
+  "settings.themeDescription": [["text","Synced to your account across devices."]],
   "settings.language": [["text","Language"]],
   "settings.languageDescription": [["text","Language used by Orbit."]],
   "settings.system": [["text","System"]],

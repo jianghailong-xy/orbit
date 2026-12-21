@@ -23,6 +23,7 @@ export type SettingTier = 1 | 2 | 3;
 export const SETTING_TIER_KEYS = {
   1: [
     'theme',
+    'uiLanguage',
     'translationEnabled',
     'translationLanguage',
     'translationAgentLanguage',
@@ -70,6 +71,7 @@ export function settingTier(key: string): SettingTier | undefined {
  */
 export const SETTING_DEFAULTS: Readonly<Record<TieredSettingKey, unknown>> = {
   theme: 'system',
+  uiLanguage: 'system',
   translationEnabled: false,
   translationLanguage: DEFAULT_TRANSLATION_LANGUAGE,
   translationAgentLanguage: DEFAULT_AGENT_LANGUAGE,
@@ -161,6 +163,7 @@ const row = (setting: { title: string; path: string; anchor: string }): SettingR
 
 export const SETTING_ROWS: Readonly<Record<TieredSettingKey, SettingRow>> = {
   theme: row(PERSONAL_SETTINGS.theme),
+  uiLanguage: row(PERSONAL_SETTINGS.uiLanguage),
   translationEnabled: row(PERSONAL_SETTINGS.translationEnabled),
   translationLanguage: row(PERSONAL_SETTINGS.translationLanguage),
   translationAgentLanguage: row(PERSONAL_SETTINGS.agentLanguage),
