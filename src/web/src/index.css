@@ -7029,9 +7029,9 @@ body.dragging-session-global {
   background: var(--brand-tint);
   --row-bg: var(--brand-tint);
 }
-/* An open folder reads as a tree (Finder, VS Code): its rows step in under the folder's icon, a thin guide
-   line runs down from the icon beside them, and no band or separator sets them apart, so an open folder
-   weighs what a closed one does. The folder's row is pinned at the top of the list while its rows scroll
+/* An open folder reads as a tree (Finder, VS Code): a thin guide line runs down from its triangle, its rows
+   sit right of the line with their icon under the folder's icon and their title under its name, and no band
+   or separator sets them apart, so an open folder weighs what a closed one does. The folder's row is pinned at the top of the list while its rows scroll
    under it. The group is one item of the windowed list, so its row sticks only while the group is in view,
    and the next folder's group takes over. */
 .session-folder-preview {
@@ -7043,14 +7043,23 @@ body.dragging-session-global {
   position: absolute;
   z-index: 1;
   top: 0;
-  bottom: 10px;
-  left: 43.5px;
+  /* Ends on the middle of Show all, or of the last row when there is none. */
+  bottom: 16px;
+  left: 19.5px;
   width: 1px;
   background: var(--border);
   pointer-events: none;
 }
+.session-folder-preview:not(:has(> .session-folder-show-all))::before {
+  bottom: 32px;
+}
+/* An empty or loading folder has no rows to lead to. */
+.session-folder-preview:not(:has(.session-row))::before {
+  display: none;
+}
+/* The row starts right of the line, so its hover and selected tint read as the folder's child. */
 .session-folder-preview .session-row {
-  padding-left: 56px;
+  margin-left: 28px;
   border-bottom-color: transparent;
   /* A row stepped onto with ↑ / ↓ is scrolled clear of its folder's pinned row. */
   scroll-margin-top: 44px;
@@ -7068,6 +7077,13 @@ body.dragging-session-global {
   background: var(--session-list-bg, var(--bg-base));
   --row-bg: var(--session-list-bg, var(--bg-base));
 }
+/* A drop's tint is translucent: laid over the list's colour, so rows scrolling under the pinned row stay hidden. */
+.session-folder-group.open > .session-folder-row.drop-target {
+  background: linear-gradient(rgba(88, 86, 214, 0.14), rgba(88, 86, 214, 0.14)), var(--session-list-bg, var(--bg-base));
+}
+:root[data-theme='dark'] .session-folder-group.open > .session-folder-row.drop-target {
+  background: linear-gradient(rgba(94, 92, 230, 0.22), rgba(94, 92, 230, 0.22)), var(--session-list-bg, var(--bg-base));
+}
 .session-folder-group.open > .session-folder-row .session-folder-name {
   font-weight: 600;
 }
@@ -7078,7 +7094,7 @@ body.dragging-session-global {
   display: flex;
   align-items: center;
   min-height: 32px;
-  padding: 0 8px 0 84px;
+  padding: 0 8px 0 64px;
   font-size: 13px;
   color: var(--text-4);
 }
@@ -7109,9 +7125,11 @@ body.dragging-session-global {
   align-items: center;
   gap: 4px;
   width: 100%;
-  height: 36px;
-  padding-left: 84px;
+  height: 32px;
+  padding-left: 64px;
   border-bottom: 1px solid var(--bg-hover);
+  /* A quiet footer to the folder's rows, not a link competing with them; brand blue on hover. */
+  color: var(--text-3);
   font-size: 13px;
 }
 .session-folder-show-all .anticon {
@@ -7120,6 +7138,12 @@ body.dragging-session-global {
 .session-folder-show-all:focus-visible {
   outline: none;
   background: var(--bg-hover);
+  color: var(--text-1);
+}
+@media (hover: hover) {
+  .session-folder-show-all:hover {
+    color: var(--brand);
+  }
 }
 @media (hover: hover) {
   .session-folder-toggle:hover {
