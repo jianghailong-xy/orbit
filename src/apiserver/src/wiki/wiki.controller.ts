@@ -16,6 +16,7 @@ import { WikiChatDrafts } from './wiki-chat-drafts';
 import { flagParam, listParam, WikiRetrieval } from './wiki-retrieval';
 import { WikiRolloutGuard } from './wiki-rollout';
 import { answerFor, WikiService, type WikiPrincipal } from './wiki.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The user door: `/api/wiki/*`, the account owner and nobody else (design §5.1, contract
@@ -62,6 +63,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('search')
+  @Reads('ownerId')
   async search(
     @CurrentUser() user: AuthUser,
     @Query('q') q?: string,
@@ -96,6 +98,7 @@ export class WikiController {
   /** The owner's spaces, each with the pending count the sidebar shows. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces')
+  @Reads('ownerId')
   async listSpaces(@CurrentUser() user: AuthUser) {
     const spaces = await this.wiki.listSpaces(user.ownerId);
     if (!this.drafts) return spaces;
@@ -107,6 +110,7 @@ export class WikiController {
   /** A space the owner creates outright: a codebase, or a wiki with no repository behind it. */
   @PatScope('wiki:write', { workspaceConfinable: false })
   @Post('spaces')
+  @Reads('ownerId')
   createSpace(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateWikiSpaceDto,
@@ -122,6 +126,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id')
+  @Reads('ownerId')
   getSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -140,6 +145,7 @@ export class WikiController {
    */
   @PatScope('wiki:write', { workspaceConfinable: false })
   @Patch('spaces/:id')
+  @Reads('ownerId')
   updateSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -156,6 +162,7 @@ export class WikiController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Delete('spaces/:id')
+  @Reads('ownerId')
   moveSpaceToTrash(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -168,6 +175,7 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/restore')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   restoreSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -179,6 +187,7 @@ export class WikiController {
   /** Delete this space in Trash for good (contract `space.trash.purge`): at once from Trash, in the background from the database. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Delete('spaces/:id/purge')
+  @Reads('ownerId')
   purgeSpace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -190,6 +199,7 @@ export class WikiController {
   /** The owner's wikis in Trash, the newest move first (contract `space.trash.list`). */
   @PatForbidden('OWNER_INTERACTIVE')
   @Get('trash')
+  @Reads('ownerId')
   listTrash(@CurrentUser() user: AuthUser) {
     return this.wiki.listTrash(user.ownerId);
   }
@@ -197,6 +207,7 @@ export class WikiController {
   /** Who is in this space and who can be added: the Workspaces card of Wiki settings (contract `space.workspaces`). */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/workspaces')
+  @Reads('ownerId')
   spaceWorkspaces(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.wiki.spaceWorkspaces(user.ownerId, id);
   }
@@ -208,6 +219,7 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/workspaces')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   bindWorkspace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -220,6 +232,7 @@ export class WikiController {
   /** Leave a workspace out of this space: the owner's to say, as bringing one in is. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Delete('spaces/:id/workspaces/:workspaceId')
+  @Reads('ownerId')
   leaveWorkspaceOut(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -231,6 +244,7 @@ export class WikiController {
 
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/entries')
+  @Reads('ownerId')
   listEntries(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -250,6 +264,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/topics/:slug')
+  @Reads('ownerId')
   getTopic(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -261,6 +276,7 @@ export class WikiController {
   /** What changed in this space lately, newest first — the home page's timeline. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/timeline')
+  @Reads('ownerId')
   timeline(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -277,6 +293,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('entries/:id')
+  @Reads('ownerId')
   getEntry(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Query('include') include?: string) {
     const asked = askedFor(include);
     return this.wiki.getEntry(user.ownerId, id, {
@@ -294,6 +311,7 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('entries/:id/reject')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   rejectEntry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -311,6 +329,7 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('entries/:id/confirm')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   confirmEntry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -325,6 +344,7 @@ export class WikiController {
    */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('review')
+  @Reads('ownerId')
   review(
     @CurrentUser() user: AuthUser,
     @Query('space', PublicIdPipe) space?: string,
@@ -350,6 +370,7 @@ export class WikiController {
   @PatScope('wiki:write', { workspaceConfinable: false })
   @Post('spaces/:id/changesets')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   async propose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: WikiProposeDto) {
     const principal: WikiPrincipal = {
       origin: 'owner',
@@ -371,6 +392,7 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('changesets/:id/decide')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   decide(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -387,6 +409,7 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('changesets/:id/revert')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   async revert(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -412,6 +435,7 @@ export class WikiController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/verifications/reopen')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   reopenVerifications(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

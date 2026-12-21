@@ -8,6 +8,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterDeviceTokenDto, UnregisterDeviceTokenDto } from './dto';
 import { isPushServiceEndpoint, WebPushTransport } from './web-push-transport';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** Authenticated APNs/FCM/Web Push registration. Sending is independently configured in PushService. */
 @PatForbidden('ACCOUNT')
@@ -22,6 +23,7 @@ export class PushController {
   /** The VAPID key a browser subscribes with; null when this server sends no web push, and the client hides its switch. */
   @UseGuards(JwtAuthGuard)
   @Get('web-config')
+  @ReadsNeither()
   webConfig() {
     return { publicKey: this.webPushPublicKey };
   }
@@ -34,6 +36,7 @@ export class PushController {
    */
   @UseGuards(JwtAuthGuard)
   @Post('register')
+  @Reads('actorId')
   async register(@CurrentUser() user: AuthUser, @Body() dto: RegisterDeviceTokenDto) {
     const data = {
       platform: dto.platform ?? 'ios',
@@ -95,6 +98,7 @@ export class PushController {
   /** Drop a device token (e.g. on sign-out). Scoped to the caller so you can only remove your own. */
   @UseGuards(JwtAuthGuard)
   @Post('unregister')
+  @Reads('actorId')
   async unregister(@CurrentUser() user: AuthUser, @Body() dto: UnregisterDeviceTokenDto) {
     const platform = dto.platform ?? 'ios';
     if (platform === 'android' && !dto.registrationKey) {

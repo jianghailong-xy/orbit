@@ -78,6 +78,7 @@ import {
   SSE_REPLAY_CAP,
   type StreamedEvent,
 } from './session-stream';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Settings › Translation (reply-translation.ts): how far back a cursor'd connect looks for replies
@@ -128,6 +129,7 @@ export class SessionsController {
     },
   })
   @Post()
+  @Reads('ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId', 'agentId', 'assignedRunnerId', 'machineId', 'taskId', 'attachmentIds', 'folderId'))
@@ -155,6 +157,7 @@ export class SessionsController {
   /** Start (or return) the repair session attached to this merge recovery. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/merge-repair')
+  @Reads('ownerId')
   mergeRepair(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -171,6 +174,7 @@ export class SessionsController {
    */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post('import')
+  @Reads('ownerId')
   importSession(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId'))
@@ -193,6 +197,7 @@ export class SessionsController {
    */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post('import-batch')
+  @Reads('ownerId')
   importBatch(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId'))
@@ -205,6 +210,7 @@ export class SessionsController {
    *  `:id` routes so "imported" is never read as a session id. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('imported')
+  @Reads('ownerId')
   importedCount(
     @CurrentUser() user: AuthUser,
     @Query('workspaceId', PublicIdPipe) workspaceId: string,
@@ -215,6 +221,7 @@ export class SessionsController {
   /** Remove them all again — the promise the import offer's warning line makes. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post('remove-imported')
+  @Reads('ownerId')
   removeImported(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId')) dto: { workspaceId: string },
@@ -224,6 +231,7 @@ export class SessionsController {
 
   @PatScope('sessions:read', { workspaceConfinable: 'LIST' })
   @Get()
+  @Reads('ownerId')
   async list(
     @CurrentUser() user: AuthUser,
     @Query('runnerId', PublicIdPipe) runnerId?: string,
@@ -311,6 +319,7 @@ export class SessionsController {
   // `@Get(':id')`, for the same declaration-order reason as `search` below.
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('counts')
+  @Reads('ownerId')
   counts(@CurrentUser() user: AuthUser) {
     return this.sessions.workspaceSessionCounts(user.ownerId);
   }
@@ -329,6 +338,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: 'LIST' })
   @Get('project-placement')
+  @Reads('ownerId')
   async projectPlacement(
     @CurrentUser() user: AuthUser,
     @Query('projectIds') projectIdsParam?: string,
@@ -375,6 +385,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: 'LIST' })
   @Get('listing')
+  @Reads('ownerId')
   async listing(
     @CurrentUser() user: AuthUser,
     @Query('workspaceId', PublicIdPipe) workspaceId?: string,
@@ -428,6 +439,7 @@ export class SessionsController {
   // An empty `q` returns recents, which is what makes the palette a session switcher too.
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('search')
+  @Reads('ownerId')
   search(
     @CurrentUser() user: AuthUser,
     @Query('q') q?: string,
@@ -447,6 +459,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('compact')
+  @Reads('ownerId')
   listCompact(
     @CurrentUser() user: AuthUser,
     @Query('status') status?: string,
@@ -461,6 +474,7 @@ export class SessionsController {
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.get(user.ownerId, id);
   }
@@ -469,6 +483,7 @@ export class SessionsController {
    *  runner door answers that command with (SessionsService.getForOrchestration), not the browser's above. */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/compact')
+  @Reads('ownerId')
   getCompact(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.getForOrchestration(user.ownerId, id);
   }
@@ -483,6 +498,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/landing/log')
+  @Reads('ownerId')
   landingLog(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -512,6 +528,7 @@ export class SessionsController {
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/artifacts')
+  @Reads('ownerId')
   async artifact(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -524,6 +541,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/worktree-file')
   @Header('Cache-Control', 'no-store')
+  @Reads('ownerId')
   async worktreeFile(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -537,6 +555,7 @@ export class SessionsController {
   // file's diff is opened (kept off the session payload — see SessionsService.getDiff).
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/diff')
+  @Reads('ownerId')
   diff(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.getDiff(user.ownerId, id);
   }
@@ -546,6 +565,7 @@ export class SessionsController {
   // text) gets its diff. No-op for a non-live session — see requestDiffRefresh.
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/diff/refresh')
+  @Reads('ownerId')
   refreshDiff(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.requestDiffRefresh(user.ownerId, id);
   }
@@ -555,12 +575,14 @@ export class SessionsController {
    *  (no key configured, too little to recap). */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/recap')
+  @Reads('ownerId')
   refreshRecap(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.refreshRecap(user.ownerId, id);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns')
+  @Reads('ownerId')
   turn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -582,6 +604,7 @@ export class SessionsController {
    * explicit NEXT_TURN can never be silently interpreted by an old server as auto-steer. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns/current-work-routing')
+  @Reads('ownerId')
   routedTurn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -603,6 +626,7 @@ export class SessionsController {
   // bridge the dequeue → first-event window and receive authoritative placement metadata.
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/turns')
+  @Reads('ownerId')
   queuedTurns(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -616,6 +640,7 @@ export class SessionsController {
   // by POST /turns, not a base62 public id).
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id/turns/:turnId')
+  @Reads('ownerId')
   cancelTurn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -628,6 +653,7 @@ export class SessionsController {
   // translation failed or timed out, so it was not sent. The same raw turnId as the DELETE beside it.
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns/:turnId/translation/retry')
+  @Reads('ownerId')
   retryTurnTranslation(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -639,6 +665,7 @@ export class SessionsController {
   // ...or deliver it as the owner wrote it, untranslated.
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns/:turnId/translation/send-as-written')
+  @Reads('ownerId')
   sendTurnAsWritten(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -652,6 +679,7 @@ export class SessionsController {
   // `translation` event and the event's own payload.
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/events/:seq/translation/retry')
+  @Reads('ownerId')
   retryReplyTranslation(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -666,6 +694,7 @@ export class SessionsController {
   // turnId as the DELETE beside it.
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/turns/:turnId/steer')
+  @Reads('ownerId')
   steerTurn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -676,6 +705,7 @@ export class SessionsController {
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' }, body: { stopSessionId: 'session' } } })
   @Post(':id/resume')
+  @Reads('ownerId')
   resume(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -700,6 +730,7 @@ export class SessionsController {
    *  mode — see SessionsService.updateConfig. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Patch(':id/config')
+  @Reads('ownerId')
   updateConfig(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -720,6 +751,7 @@ export class SessionsController {
    *  SessionsService.updateSettings. Validated there, field by field. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Patch(':id/settings')
+  @Reads('ownerId')
   updateSettings(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -733,6 +765,7 @@ export class SessionsController {
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/restart')
   @HttpCode(202)
+  @Reads('ownerId')
   restart(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -745,6 +778,7 @@ export class SessionsController {
   /** Which of its runner's Codex or Claude accounts the session runs on — see switchAccount. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Patch(':id/account')
+  @Reads('ownerId')
   switchAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -759,6 +793,7 @@ export class SessionsController {
    *  touches the runner — purely a metadata update. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Patch(':id')
+  @Reads('ownerId')
   rename(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -772,6 +807,7 @@ export class SessionsController {
    *  requests. A bodyless POST stays exactly what it was. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/interrupt')
+  @Reads('ownerId')
   interrupt(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -783,6 +819,7 @@ export class SessionsController {
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/end')
+  @Reads('ownerId')
   end(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.end(user.ownerId, id);
   }
@@ -793,6 +830,7 @@ export class SessionsController {
    *  the queued acknowledgement the Merge button has always read. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/merge')
+  @Reads('ownerId')
   mergeToMain(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -817,6 +855,7 @@ export class SessionsController {
    */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/merge-receipts')
+  @Reads('ownerId')
   recordMergeReceipt(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -828,6 +867,7 @@ export class SessionsController {
   /** Every merge recorded against this session's branch, newest first. */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/merge-receipts')
+  @Reads('ownerId')
   listMergeReceipts(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -839,6 +879,7 @@ export class SessionsController {
   /** Ask the runner to commit this live session's uncommitted worktree changes onto its branch. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/commit')
+  @Reads('ownerId')
   commitWorktree(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.commitWorktree(user.ownerId, id);
   }
@@ -847,6 +888,7 @@ export class SessionsController {
    *  session's tracked branch, so Merge/diff act on the real work instead of a stale "In main". */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/adopt-branch')
+  @Reads('ownerId')
   adoptWorktreeBranch(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.adoptWorktreeBranch(user.ownerId, id);
   }
@@ -855,6 +897,7 @@ export class SessionsController {
    *  "✓ In main") again. Changes nothing in git; the next failed merge shows a new strip. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/merge-failure/dismiss')
+  @Reads('ownerId')
   dismissMergeFailure(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.dismissMergeFailure(user.ownerId, id);
   }
@@ -867,6 +910,7 @@ export class SessionsController {
    *  window. `{ text: '' }` when there is nothing to re-send. */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/retry-message')
+  @Reads('ownerId')
   retryMessage(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.autoRetry.retryMessage(user.ownerId, id);
   }
@@ -882,6 +926,7 @@ export class SessionsController {
    *  chose is simply not the one the re-send goes out under. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/retry-message')
+  @Reads('ownerId')
   resendRetryMessage(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -897,12 +942,14 @@ export class SessionsController {
    *  took away, so the card's switch is a switch and not a one-way trapdoor. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id/auto-retry')
+  @Reads('ownerId')
   cancelAutoRetry(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.cancelAutoRetry(user.ownerId, id);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/auto-retry')
+  @Reads('ownerId')
   armAutoRetry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -913,6 +960,7 @@ export class SessionsController {
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/complete')
+  @Reads('ownerId')
   complete(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -924,12 +972,14 @@ export class SessionsController {
   /** @deprecated Compatibility route for clients deployed before Complete was canonical. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/archive')
+  @Reads('ownerId')
   archiveCompatibility(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.complete(user.ownerId, id);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/restore')
+  @Reads('ownerId')
   restore(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.restore(user.ownerId, id);
   }
@@ -937,6 +987,7 @@ export class SessionsController {
   /** Pin this session to the top of the list (personal ordering). */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/pin')
+  @Reads('ownerId')
   pin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.pin(user.ownerId, id);
   }
@@ -950,6 +1001,7 @@ export class SessionsController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/run-now')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   runNow(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -967,6 +1019,7 @@ export class SessionsController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/start-anyway')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   startAnyway(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -978,6 +1031,7 @@ export class SessionsController {
   /** Remove this session's pin. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id/pin')
+  @Reads('ownerId')
   unpin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.unpin(user.ownerId, id);
   }
@@ -986,6 +1040,7 @@ export class SessionsController {
    *  cannot move to and why, and whether the move releases it first. See SessionsService.moveTargets. */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id/move-targets')
+  @Reads('ownerId')
   moveTargets(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.moveTargets(user.ownerId, id);
   }
@@ -995,6 +1050,7 @@ export class SessionsController {
    *  A move the rules refuse is a 409 with the reason. See SessionsService.move. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post(':id/move')
+  @Reads('ownerId')
   move(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1007,6 +1063,7 @@ export class SessionsController {
    *  selection). Returns the session's new tag set. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Put(':id/tags')
+  @Reads('ownerId')
   setTags(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1019,6 +1076,7 @@ export class SessionsController {
   // `@Delete(':id')`, which would otherwise take `trash` for an id.
   @PatScope('sessions:write', { workspaceConfinable: { body: { workspaceId: 'workspace' }, requires: ['workspaceId'] } })
   @Delete('trash')
+  @Reads('ownerId')
   emptyTrash(
     @CurrentUser() user: AuthUser,
     @Query('workspaceId', PublicIdPipe) workspaceId: string,
@@ -1030,6 +1088,7 @@ export class SessionsController {
   // Soft-delete: moves the session to the trash (deletedAt), retaining all data.
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id')
+  @Reads('ownerId')
   async remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     const removed = await this.sessions.remove(user.ownerId, id);
     // A trashed coordinator of an OPEN project is replaced at once (`reopenTrashedCoordinator`).
@@ -1041,6 +1100,7 @@ export class SessionsController {
   // Hard-delete: permanently remove a trashed session and all its data (irreversible).
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id/purge')
+  @Reads('ownerId')
   purge(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.purge(user.ownerId, id);
   }
@@ -1048,6 +1108,7 @@ export class SessionsController {
   /** Tool-permission approvals for this session (optionally filtered by status and tool name). */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/approvals')
+  @Reads('ownerId')
   approvals(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1060,6 +1121,7 @@ export class SessionsController {
   /** Allow or deny a pending tool-permission approval. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/approvals/:approvalId/decision')
+  @Reads('ownerId')
   decideApproval(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1075,6 +1137,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/subagents')
+  @Reads('ownerId')
   subagentRuns(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.listSubagentRuns(user.ownerId, id);
   }
@@ -1087,6 +1150,7 @@ export class SessionsController {
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/subagents/:runId/stop')
   @HttpCode(200)
+  @Reads('ownerId')
   stopSubagentRun(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1102,6 +1166,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/workflows')
+  @Reads('ownerId')
   workflowRuns(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.listWorkflowRuns(user.ownerId, id);
   }
@@ -1115,6 +1180,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/background')
+  @Reads('ownerId')
   backgroundShells(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.getBackgroundShells(user.ownerId, id);
   }
@@ -1137,6 +1203,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/background/jobs/:jobId/tail')
+  @Reads('ownerId')
   backgroundJobTail(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1154,6 +1221,7 @@ export class SessionsController {
    */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/background/jobs/:jobId/stop')
+  @Reads('ownerId')
   async stopBackgroundJob(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1180,6 +1248,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/events/page')
+  @Reads('ownerId')
   eventPage(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1226,6 +1295,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/permission-mode-changes')
+  @Reads('ownerId')
   permissionModeChangePage(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1247,6 +1317,7 @@ export class SessionsController {
    */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/events/search')
+  @Reads('ownerId')
   eventSearch(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1262,6 +1333,7 @@ export class SessionsController {
    *  segment count), and below the SSE `:id/events` for the same reason. */
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/events/:seq/full')
+  @Reads('ownerId')
   eventFull(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -1298,6 +1370,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @UseGuards(SessionOwnerGuard)
   @Sse(':id/events')
+  @Reads('ownerId')
   events(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

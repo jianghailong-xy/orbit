@@ -9,6 +9,7 @@ import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** What a runner is read with here: the web list's fields this view shows, never its credential. */
 const ORCHESTRATION_RUNNER_SELECT = {
@@ -63,6 +64,7 @@ type OrchestrationRunnerRecord = Prisma.RunnerGetPayload<{ select: typeof ORCHES
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerRunnersController {
   constructor(
     private readonly prisma: PrismaService,

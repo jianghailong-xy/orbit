@@ -23,6 +23,7 @@ import { INTEGRATION_ABANDON_OWNER_CHANNEL_ONLY } from './project-integration-ab
 import { INTEGRATION_OBSERVE_OWNER_CHANNEL_ONLY } from './landing-observation';
 import { ObserveIntegrationDto, RetryIntegrationDto, SkipMergeCheckAsOwnerDto } from './dto';
 import { ProjectOpenItemService } from './project-open-item.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The account owner's doors for rerunning a failed integration.
@@ -46,6 +47,7 @@ export class ProjectIntegrationRetryController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/tasks/:taskId/integration/retry')
   @HttpCode(200)
+  @Reads('ownerId')
   retryIntegration(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -65,6 +67,7 @@ export class ProjectIntegrationRetryController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/tasks/:taskId/integration/skip-merge-check')
   @HttpCode(200)
+  @Reads('ownerId')
   skipIntegrationMergeCheck(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -82,6 +85,7 @@ export class ProjectIntegrationRetryController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/integration/jobs/:jobId/retry')
   @HttpCode(200)
+  @Reads('ownerId')
   retryTimedOutJob(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -94,6 +98,7 @@ export class ProjectIntegrationRetryController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/promotions/:promotionId/integration/retry')
   @HttpCode(200)
+  @Reads('ownerId')
   retryPromotionCheck(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -115,6 +120,7 @@ export class ProjectIntegrationRetryController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/integration/jobs/:jobId/abandon')
   @HttpCode(200)
+  @Reads('ownerId')
   async abandonIntegrationJob(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -159,6 +165,7 @@ export class ProjectIntegrationRetryController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/integration/observe')
   @HttpCode(200)
+  @Reads('ownerId')
   observeIntegration(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,
@@ -186,6 +193,7 @@ export class ProjectIntegrationRetryController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/tasks/:taskId/integration/stop')
   @HttpCode(200)
+  @Reads('ownerId')
   stopTaskIntegration(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) projectId: string,

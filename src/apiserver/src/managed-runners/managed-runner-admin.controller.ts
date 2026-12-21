@@ -9,6 +9,7 @@ import { ManagedRunnerVolumeSwitchDto } from './dto';
 import { ManagedRunnerEnabledGuard } from './managed-runner-gate';
 import type { ManagedRunnerVolumeSwitchAnswer } from './managed-runner-volume-switch';
 import { ManagedRunnerService } from './managed-runner.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The administrator's side of managed runners: putting a restored data volume back under an account's runner
@@ -30,6 +31,7 @@ export class ManagedRunnerAdminController {
    */
   @Post(':id/volume-switch')
   @HttpCode(200)
+  @Reads('actorId')
   switchVolume(
     @CurrentUser() admin: AuthUser,
     @Param('id', PublicIdPipe) runnerId: string,

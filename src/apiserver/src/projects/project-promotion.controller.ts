@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { ConfirmPromotionDto } from './dto';
 import { ProjectPromotionService } from './project-promotion.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The owner's card for merging a project branch into main
@@ -28,6 +29,7 @@ export class ProjectPromotionController {
   /** What this project is currently asking its owner to merge, or null when it is asking nothing. */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('current')
+  @Reads('ownerId')
   current(@CurrentUser() user: AuthUser, @Param('projectId', PublicIdPipe) projectId: string) {
     return this.promotions.readCurrent(user.ownerId, projectId);
   }
@@ -42,6 +44,7 @@ export class ProjectPromotionController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('merged')
+  @Reads('ownerId')
   merged(@CurrentUser() user: AuthUser, @Param('projectId', PublicIdPipe) projectId: string) {
     return this.promotions.readMerged(user.ownerId, projectId);
   }
@@ -50,6 +53,7 @@ export class ProjectPromotionController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/confirm')
   @HttpCode(200)
+  @Reads('ownerId')
   confirm(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,
@@ -69,6 +73,7 @@ export class ProjectPromotionController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/decline')
   @HttpCode(200)
+  @Reads('ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,
@@ -82,6 +87,7 @@ export class ProjectPromotionController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':promotionId/cancel')
   @HttpCode(200)
+  @Reads('ownerId')
   cancel(
     @CurrentUser() user: AuthUser,
     @Param('projectId', PublicIdPipe) projectId: string,

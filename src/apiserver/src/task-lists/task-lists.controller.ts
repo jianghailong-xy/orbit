@@ -22,6 +22,7 @@ import {
   UpdateTaskListDto,
 } from './dto';
 import { TaskListsService } from './task-lists.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('task-lists')
@@ -30,12 +31,14 @@ export class TaskListsController {
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post()
+  @Reads('ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTaskListDto) {
     return this.taskLists.create(user.ownerId, dto);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser) {
     return this.taskLists.list(user.ownerId);
   }
@@ -46,6 +49,7 @@ export class TaskListsController {
    */
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id')
+  @Reads('ownerId')
   get(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -62,6 +66,7 @@ export class TaskListsController {
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Patch(':id')
+  @Reads('ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateTaskListDto) {
     return this.taskLists.update(user.ownerId, id, dto);
   }
@@ -74,6 +79,7 @@ export class TaskListsController {
    */
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post(':id/console')
+  @Reads('ownerId')
   openConsole(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -85,6 +91,7 @@ export class TaskListsController {
   /** This list's dispatch-policy history, newest first. */
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id/revisions')
+  @Reads('ownerId')
   revisions(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.taskLists.revisions(user.ownerId, id);
   }
@@ -95,6 +102,7 @@ export class TaskListsController {
    */
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post(':id/revisions/:version/restore')
+  @Reads('ownerId')
   restoreRevision(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -106,6 +114,7 @@ export class TaskListsController {
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Delete(':id')
+  @Reads('ownerId')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.taskLists.remove(user.ownerId, id);
   }

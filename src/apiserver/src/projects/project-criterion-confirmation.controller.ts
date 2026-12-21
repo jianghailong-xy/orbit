@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { ConfirmCriterionDto, StartCriterionCheckDto } from './dto';
 import { ProjectCriterionConfirmationService } from './project-criterion-confirmation.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The account owner's doors on a CONFIRMATION criterion (migration 0545): confirm it holds, take
@@ -19,6 +20,7 @@ export class ProjectCriterionConfirmationController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/criteria/:criterionId/confirmations')
   @HttpCode(200)
+  @Reads('ownerId')
   confirm(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -31,6 +33,7 @@ export class ProjectCriterionConfirmationController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/criteria/:criterionId/confirmations/withdraw')
   @HttpCode(200)
+  @Reads('ownerId')
   withdraw(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -41,6 +44,7 @@ export class ProjectCriterionConfirmationController {
 
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/criteria/:criterionId/checks')
+  @Reads('ownerId')
   startCheck(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

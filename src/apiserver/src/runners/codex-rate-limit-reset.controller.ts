@@ -22,6 +22,7 @@ import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { CodexRateLimitResetService } from './codex-rate-limit-reset.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Codex earned rate-limit reset, as the account owner's clients reach it
@@ -39,6 +40,7 @@ export class CodexRateLimitResetController {
   /** 201 with the operation this confirmation created, 200 with the one it had already created. */
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/codex-rate-limit-reset')
+  @Reads('ownerId')
   async create(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -58,6 +60,7 @@ export class CodexRateLimitResetController {
 
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id/codex-rate-limit-reset')
+  @Reads('ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -69,6 +72,7 @@ export class CodexRateLimitResetController {
   // Either spelling of the operation id: a view names it by public id, a refusal by the stored UUID.
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id/codex-rate-limit-reset/:operationId')
+  @Reads('ownerId')
   get(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

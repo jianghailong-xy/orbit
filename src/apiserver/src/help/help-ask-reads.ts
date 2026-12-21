@@ -19,6 +19,7 @@ import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
 import { legacySessionStatus, LEGACY_STATUS_SELECT, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateOf } from '../sessions/session-turn-state';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * What an Ask may read of the account (docs/mocks/help-center board 02 ②: "machine status and heartbeat, session
@@ -212,6 +213,7 @@ export async function readQuota(prisma: PrismaService, ownerId: string) {
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner/help-ask')
+@ReadsNeither()
 export class RunnerHelpAskController {
   constructor(private readonly prisma: PrismaService) {}
 

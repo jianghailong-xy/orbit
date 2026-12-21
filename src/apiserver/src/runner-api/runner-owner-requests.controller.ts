@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { assertOwnerDirectSession } from './owner-direct-session';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A session asking its owner to act: file a request, read it back, withdraw it.
@@ -20,6 +21,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerOwnerRequestsController {
   constructor(
     private readonly prisma: PrismaService,

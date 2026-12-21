@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { WikiJobReads } from './wiki-job-reads';
 import { WikiRolloutGuard } from './wiki-rollout';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A space's server runs, on the user door (contract `jobs.read`, P9): what Activity's Runs card and a run's page
@@ -18,6 +19,7 @@ export class WikiJobsController {
 
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/jobs')
+  @Reads('ownerId')
   read(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.jobs.read(user.ownerId, id);
   }

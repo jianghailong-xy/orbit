@@ -7,6 +7,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { ifNoneMatchHits } from '../sessions/open-list-version';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The read behind the decision rail: what one session is being asked to decide, right now.
@@ -24,6 +25,7 @@ export class PendingEvidenceJudgmentsController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('pending')
+  @Reads('ownerId')
   async pending(
     @CurrentUser() user: AuthUser,
     @Query('decidingSessionId', PublicIdPipe) decidingSessionId: string | undefined,

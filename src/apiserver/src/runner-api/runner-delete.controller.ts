@@ -15,6 +15,7 @@ import {
   workspaceToDelete,
 } from './runner-delete-approval';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Deleting one of the account's runners, or one of its workspaces, from inside a session: what
@@ -36,6 +37,7 @@ import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerDeleteController {
   constructor(
     private readonly prisma: PrismaService,

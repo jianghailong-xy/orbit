@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccountHealthService } from './account-health.service';
 import { accountRowLine } from './account-health-copy';
 import { accountSubjectNames } from './account-health-subject';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /** One blocked account as the owner surface reads it (docs/routing-account-health-design.md §8, item 2). */
 export interface AccountHealthBlockView {
@@ -47,6 +48,7 @@ export class AccountHealthController {
 
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   async list(@CurrentUser() user: AuthUser): Promise<{ blocks: AccountHealthBlockView[] }> {
     const entries = (await this.health.live(user.ownerId)).filter((e) => e.state === 'BLOCKED');
     const rows = entries.length
@@ -88,6 +90,7 @@ export class AccountHealthController {
    */
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post(':id/check')
+  @Reads('ownerId')
   async check(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<{ cleared: number }> {
     const cleared = await this.health.checkAgain(user.ownerId, id);
     if (cleared === 0) throw new NotFoundException('That account is not blocked.');

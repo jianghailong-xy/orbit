@@ -8,6 +8,7 @@ import { visitorAddress } from '../shared/public-surface.guard';
 import { actingSession } from '../wiki/wiki.controller';
 import { ApproveFeishuSetupDto, PollFeishuSetupDto, StartFeishuSetupDto } from './dto';
 import { FeishuSetupSessionsService } from './feishu-setup-sessions.service';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Secret-free Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1).
@@ -22,6 +23,7 @@ export class FeishuSetupSessionsController {
 
   /** An agent stages `{ platform, appId }` with no Orbit credential and no App Secret. */
   @Post()
+  @ReadsNeither()
   start(@Body() dto: StartFeishuSetupDto, @Req() req: Request) {
     return this.setup.start(dto, visitorAddress(req) || null);
   }
@@ -29,6 +31,7 @@ export class FeishuSetupSessionsController {
   /** The staging agent polls its scoped read-only `pollToken` for approval, connection and owner-binding status. */
   @Post('poll')
   @HttpCode(200)
+  @ReadsNeither()
   poll(@Body() dto: PollFeishuSetupDto) {
     return this.setup.poll(dto.pollToken);
   }
@@ -37,6 +40,7 @@ export class FeishuSetupSessionsController {
   @UseGuards(JwtAuthGuard)
   @PatForbidden('OWNER_INTERACTIVE')
   @Get(':userCode')
+  @Reads('ownerId')
   lookup(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string, @Req() req: Request) {
     refuseSetupActingSession(req);
     return this.setup.lookup(user.ownerId, userCode, visitorAddress(req) || null);
@@ -47,6 +51,7 @@ export class FeishuSetupSessionsController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':userCode/approve')
   @HttpCode(200)
+  @Reads('ownerId')
   approve(
     @CurrentUser() user: AuthUser,
     @Param('userCode') userCode: string,
@@ -62,13 +67,14 @@ export class FeishuSetupSessionsController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':userCode/deny')
   @HttpCode(200)
+  @Reads('ownerId')
   deny(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string, @Req() req: Request) {
     refuseSetupActingSession(req);
     return this.setup.deny(user.ownerId, userCode);
   }
 }
 
-function refuseSetupActingSession(req: Request): void {
+export function refuseSetupActingSession(req: Request): void {
   if (actingSession(req.headers as Record<string, string | string[] | undefined>) !== null) {
     throw new ForbiddenException({
       code: FEISHU_SETUP_OWNER_CHANNEL_ONLY,

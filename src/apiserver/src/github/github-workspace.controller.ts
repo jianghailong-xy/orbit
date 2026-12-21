@@ -4,6 +4,7 @@ import { PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { GithubWorkspaceService } from './github-workspace.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /** A GitHub workspace's clone, from the owner's side (docs/github-workspace-design.md §5.3). */
 @UseGuards(JwtAuthGuard)
@@ -15,6 +16,7 @@ export class GithubWorkspaceController {
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/clone/retry')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   retry(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.workspaces.retryClone(user.ownerId, id);
   }

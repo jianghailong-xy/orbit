@@ -11,6 +11,7 @@ import {
   SubmitTaskCompletionEvidenceDto,
 } from './dto';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /** The user REST face of N10's evidence fact. It shares the service and response with runner/MCP. */
 @UseGuards(JwtAuthGuard)
@@ -20,6 +21,7 @@ export class TaskCompletionEvidenceController {
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { taskId: 'task' }, body: { sourceSessionId: 'session' } } })
   @Post()
+  @Reads('actorId', 'ownerId')
   submit(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
@@ -35,6 +37,7 @@ export class TaskCompletionEvidenceController {
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('legacy-import')
+  @Reads('actorId', 'ownerId')
   importLegacyComment(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
@@ -62,6 +65,7 @@ export class TaskCompletionEvidenceController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('decision')
+  @Reads('actorId', 'ownerId')
   decide(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
@@ -84,6 +88,7 @@ export class TaskCompletionEvidenceController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':revision/restart')
+  @Reads('ownerId')
   restart(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
@@ -95,6 +100,7 @@ export class TaskCompletionEvidenceController {
 
   @PatScope('tasks:read', { workspaceConfinable: { params: { taskId: 'task' } } })
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser, @Param('taskId', PublicIdPipe) taskId: string) {
     return this.evidence.list(user.ownerId, taskId);
   }
@@ -102,6 +108,7 @@ export class TaskCompletionEvidenceController {
   /** What one version cites, a page at a time, for the card that shows it (`FilesService.evidenceFiles`). */
   @PatScope('tasks:read', { workspaceConfinable: { params: { taskId: 'task' } } })
   @Get(':revision/files')
+  @Reads('ownerId')
   files(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,

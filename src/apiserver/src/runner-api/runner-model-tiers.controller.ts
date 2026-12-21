@@ -7,6 +7,7 @@ import { AdminModelTiersService } from '../providers/admin-model-tiers.service';
 import { AddModelTierDto } from '../providers/dto';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The doors behind a session's `model_tier_list` and `model_tier_add` (docs/model-tier-table-design.md §7.1): Admin's
@@ -16,6 +17,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerModelTiersController {
   constructor(
     private readonly prisma: PrismaService,

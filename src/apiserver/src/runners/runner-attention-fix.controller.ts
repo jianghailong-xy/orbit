@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { isAttentionFixKind } from './attention-fix';
 import { RunnerAttentionFixService } from './runner-attention-fix.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('runners')
@@ -16,6 +17,7 @@ export class RunnerAttentionFixController {
   // message is this warning's facts. Owner-scoped like the runner's other controls: it runs an agent there.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/attention/:kind/fix')
+  @Reads('ownerId')
   fix(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

@@ -33,6 +33,7 @@ import { changedByOf, mergePreferences, recordDefaultPermissionModeChange, withC
 import { translationAvailable, translationUnavailableUntil } from '../sessions/translation';
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
 import { SandboxControl } from '../managed-runners/sandbox-control';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /** What every answer about one's own account reads: the account, when its photo was set, and how
  *  it signs in. */
@@ -88,6 +89,7 @@ export class UsersController {
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
+  @Reads('actorId')
   async me(@CurrentUser() user: AuthUser) {
     const account = await this.prisma.user.findUnique({ where: { id: user.actorId }, select: ME_SELECT });
     return account && this.answer(account);
@@ -120,6 +122,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Patch('me')
+  @Reads('actorId')
   async updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('name must not be empty');
@@ -138,6 +141,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard)
   @Put('me/avatar')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: AVATAR_MAX_BYTES } }))
+  @Reads('actorId')
   async setAvatar(@CurrentUser() user: AuthUser, @UploadedFileParam() file: UploadedFile | undefined) {
     const { mimeType, data } = readAvatar(file);
     const updatedAt = new Date();
@@ -158,6 +162,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Delete('me')
+  @Reads('actorId')
   closeAccount(@CurrentUser() user: AuthUser) {
     return this.closure!.close(user.actorId);
   }
@@ -166,6 +171,7 @@ export class UsersController {
    *  Returns the same shape as `me`. */
   @UseGuards(JwtAuthGuard)
   @Delete('me/avatar')
+  @Reads('actorId')
   async removeAvatar(@CurrentUser() user: AuthUser) {
     await this.prisma.userAvatar.deleteMany({ where: { userId: user.actorId } });
     return this.me(user);
@@ -178,6 +184,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Get('me/avatar')
+  @Reads('actorId')
   async avatar(@CurrentUser() user: AuthUser): Promise<StreamableFile> {
     const photo = await this.prisma.userAvatar.findUnique({
       where: { userId: user.actorId },
@@ -195,6 +202,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Patch('me/preferences')
+  @Reads('actorId', 'ownerId')
   async updatePreferences(
     @CurrentUser() user: AuthUser,
     @Body() dto: UpdatePreferencesDto,

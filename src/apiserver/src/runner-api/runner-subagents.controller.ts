@@ -112,6 +112,7 @@ import { fileSubagentWake, fileWorkflowWake } from './subagent-wake';
 import { rateSubagentRun, SubagentRatingDto } from './subagent-rating';
 import { WORKFLOW_SCRIPT_MAX_BYTES, WorkflowRunCreateDto, WorkflowRunUpdateDto } from './workflow-run';
 import { isReleased } from '../common/session-release';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** How a SubAgent's child runs on one candidate: the claim-shaped config, and what it resolved to. */
 interface ChildExec {
@@ -229,6 +230,7 @@ async function assertWorkflowRunning(tx: Prisma.TransactionClient, sessionId: st
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerSubagentsController {
   private readonly logger = new Logger(RunnerSubagentsController.name);
 

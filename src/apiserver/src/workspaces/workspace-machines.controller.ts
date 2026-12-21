@@ -6,6 +6,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { AttachMachineDto, PatchMachineDto, ReorderMachinesDto, ResolveWorkspaceMachineDto } from './dto';
 import { WorkspaceMachinesService } from './workspace-machines.service';
 import { WorkspacesService } from './workspaces.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('workspaces')
@@ -18,6 +19,7 @@ export class WorkspaceMachinesController {
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/resolve-machine')
   @HttpCode(200)
+  @Reads('ownerId')
   resolveMachine(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -28,6 +30,7 @@ export class WorkspaceMachinesController {
 
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id/machines')
+  @Reads('ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -37,6 +40,7 @@ export class WorkspaceMachinesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post(':id/machines')
+  @Reads('ownerId')
   attach(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -47,6 +51,7 @@ export class WorkspaceMachinesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post(':id/machines/reorder')
+  @Reads('ownerId')
   reorder(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -57,6 +62,7 @@ export class WorkspaceMachinesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Patch(':id/machines/:machineId')
+  @Reads('ownerId')
   patch(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -68,6 +74,7 @@ export class WorkspaceMachinesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Delete(':id/machines/:machineId')
+  @Reads('ownerId')
   detach(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -78,6 +85,7 @@ export class WorkspaceMachinesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post(':id/machines/:machineId/clone/retry')
+  @Reads('ownerId')
   retry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

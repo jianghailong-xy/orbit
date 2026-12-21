@@ -9,6 +9,7 @@ import { actingSession } from './wiki.controller';
 import { WikiChat } from './wiki-chat';
 import { WikiChatDrafts } from './wiki-chat-drafts';
 import { WikiRolloutGuard } from './wiki-rollout';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A space's wiki chats, on the user door (contract `chat.routes`): making one, and reading the space's chats with
@@ -45,6 +46,7 @@ export class WikiChatController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/chats')
+  @Reads('ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -72,6 +74,7 @@ export class WikiChatController {
 
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/chats')
+  @Reads('ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -85,6 +88,7 @@ export class WikiChatController {
   /** Every card of one chat, oldest first (contract `chat.drafts.read`): `:id` is the chat's session. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('chats/:id/drafts')
+  @Reads('ownerId')
   chatDrafts(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -96,6 +100,7 @@ export class WikiChatController {
   /** One card (contract `chat.drafts.read`). */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('chat-drafts/:id')
+  @Reads('ownerId')
   draft(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -108,6 +113,7 @@ export class WikiChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/apply')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   apply(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -134,6 +140,7 @@ export class WikiChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/edit')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   edit(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -147,6 +154,7 @@ export class WikiChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/discard')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   discard(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -159,6 +167,7 @@ export class WikiChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/undo')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   undo(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -171,6 +180,7 @@ export class WikiChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/retry')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   retry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -183,6 +193,7 @@ export class WikiChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chat-drafts/:id/seen')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId', 'ownerId')
   seen(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

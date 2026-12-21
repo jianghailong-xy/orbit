@@ -5,6 +5,7 @@ import { PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { SessionRequestService } from './session-request.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A session request as the account owner's clients read it (docs/session-request-reply-contract.md §6):
@@ -21,6 +22,7 @@ export class SessionRequestsController {
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.requests.view(user.ownerId, id);
   }

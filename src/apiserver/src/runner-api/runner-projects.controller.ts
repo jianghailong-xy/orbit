@@ -61,6 +61,7 @@ import {
   IntegrationJobRelay,
   integrationAbandonHttpError,
 } from './integration-job-relay';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A project's durable context, read and written by `orbit project` and the `project_*` MCP tools
@@ -91,6 +92,7 @@ import {
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerProjectsController {
   constructor(
     private readonly projects: ProjectsService,

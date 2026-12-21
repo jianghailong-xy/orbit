@@ -6,6 +6,7 @@ import { PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { ConditionsService } from './conditions.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The owner's read of one condition (docs/condition-triggers-design.md §8 condition_get): its state, its newest samples
@@ -18,6 +19,7 @@ export class ConditionsController {
 
   @Get('conditions/:id')
   @PatScope('sessions:read', { workspaceConfinable: false })
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ConditionView> {
     return this.conditions.get(user.ownerId, id);
   }

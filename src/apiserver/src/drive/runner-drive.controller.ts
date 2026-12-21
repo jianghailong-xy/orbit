@@ -52,6 +52,7 @@ import {
   RunnerDriveUtimensDto,
   type RunnerDriveWriterDto,
 } from './runner-drive.dto';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** A mount's deletes with no burst key of their own join one group while they come less than this far apart (§3.4). */
 export const DRIVE_MOUNT_BURST_WINDOW_MS = 2_000;
@@ -117,6 +118,7 @@ function rangeOf(header: string | undefined, size: number): { start: number; end
 @UseGuards(RunnerAuthGuard, DriveEnabledGuard)
 @AcceptsDriveMountCredential()
 @Controller(RUNNER_DRIVE_ROUTE_PREFIXES)
+@ReadsNeither()
 export class RunnerDriveController {
   constructor(
     private readonly prisma: PrismaService,

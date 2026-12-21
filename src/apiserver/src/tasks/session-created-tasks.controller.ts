@@ -4,6 +4,7 @@ import { PatScope } from '../auth/pat-scope.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { SessionCreatedTasksService } from './session-created-tasks.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * A session-scoped read that lives with the tasks rather than in `SessionsController`: it is answered
@@ -22,6 +23,7 @@ export class SessionCreatedTasksController {
    */
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id/created-tasks')
+  @Reads('ownerId')
   read(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

@@ -41,9 +41,11 @@ import { scheduleRunView } from '../schedules/schedule-views';
 import { SchedulesService, type ScheduleActor, type SchedulePatch } from '../schedules/schedules.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerSchedulesController {
   constructor(
     private readonly prisma: PrismaService,

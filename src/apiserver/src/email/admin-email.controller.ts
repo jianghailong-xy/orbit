@@ -8,6 +8,7 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
 import { UpdateEmailSettingsDto } from './dto';
 import { resendWelcome } from './email-outbox';
 import { EmailSettingsService } from './email-settings.service';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** Said when an administrator asks for a welcome email while the channel is off (§3.5). */
 export const EMAIL_NOT_CONFIGURED = 'Email is not configured on this deployment';
@@ -27,12 +28,14 @@ export class AdminEmailController {
   ) {}
 
   @Get('email')
+  @ReadsNeither()
   get() {
     return this.settings.view();
   }
 
   /** Saves the whole setting. A body without `apiKey` keeps the saved one. */
   @Put('email')
+  @Reads('actorId')
   update(@CurrentUser() admin: AuthUser, @Body() dto: UpdateEmailSettingsDto) {
     return this.settings.update(admin.actorId, dto);
   }
@@ -40,6 +43,7 @@ export class AdminEmailController {
   /** Sends a test email to the administrator asking, and answers what Resend said. */
   @Post('email/test')
   @HttpCode(200)
+  @ReadsNeither()
   test(@CurrentUser() admin: AuthUser) {
     return this.settings.sendTest(admin.email);
   }
@@ -47,6 +51,7 @@ export class AdminEmailController {
   /** The ⋯ menu's Send welcome email: a FAILED or SKIPPED welcome back to PENDING. */
   @Post('users/:id/welcome-email')
   @HttpCode(200)
+  @ReadsNeither()
   async resend(@Param('id', PublicIdPipe) id: string) {
     if (!(await this.settings.channel())) throw new ConflictException(EMAIL_NOT_CONFIGURED);
     const row = await resendWelcome(this.prisma, id);

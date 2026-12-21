@@ -21,6 +21,7 @@ import { DRIVE_ROUTE_PREFIXES } from './drive-routes';
 import { DriveEnabledGuard } from './drive-switch';
 import { CreateDriveFolderDto, DriveDownloadLinkDto, OpenDriveUploadDto, RestoreDriveVersionDto, UpdateDriveEntryDto } from './dto';
 import { DriveSyncsService, type DriveSyncView } from './drive-syncs.service';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** What every Drive route declares for a token: the drive scope; Drive holds no workspace, so a confined token is refused. */
 export const DRIVE_PAT = () => PatScope('drive', { workspaceConfinable: false });
@@ -53,6 +54,7 @@ export class DriveController {
   /** Agents' directory syncs for the upload tray: running ones, those ended in the last day and unhandled failures (S4). */
   @DRIVE_PAT()
   @Get('syncs')
+  @Reads('ownerId')
   listSyncs(@CurrentUser() user: AuthUser): Promise<{ syncs: DriveSyncView[] }> {
     return this.syncs.list(user.ownerId);
   }
@@ -60,6 +62,7 @@ export class DriveController {
   /** One agent's sync, whatever its age: the conversation's sync card for the call that started it. */
   @DRIVE_PAT()
   @Get('syncs/:id')
+  @Reads('ownerId')
   getSync(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<DriveSyncView> {
     return this.syncs.get(user.ownerId, id);
   }
@@ -68,6 +71,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('syncs/:id/handled')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   markSyncHandled(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<DriveSyncView> {
     return this.syncs.markHandled(user.ownerId, id);
   }
@@ -77,6 +81,7 @@ export class DriveController {
   // (`stale`).
   @DRIVE_PAT()
   @Get('usage')
+  @Reads('ownerId')
   async usage(@CurrentUser() user: AuthUser): Promise<DriveUsage> {
     const [stored, quotaBytes] = await Promise.all([this.usageStore.stored(user.ownerId), this.quota?.limitOf(user.ownerId) ?? null]);
     const usage = await this.files.driveUsage(stored);
@@ -85,6 +90,7 @@ export class DriveController {
 
   @DRIVE_PAT()
   @Get('entries')
+  @Reads('ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Query('parentId', PublicIdPipe) parentId?: string,
@@ -97,30 +103,35 @@ export class DriveController {
   /** Live entries whose name contains `q`, anywhere in the drive, each with its folder path. */
   @DRIVE_PAT()
   @Get('search')
+  @Reads('ownerId')
   search(@CurrentUser() user: AuthUser, @Query('q') q?: string, @Query('cursor') cursor?: string, @Query('limit') limit?: string) {
     return this.drive.search(user.ownerId, { q, cursor, limit: limitOf(limit) });
   }
 
   @DRIVE_PAT()
   @Get('entries/:id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.drive.get(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Get('resolve')
+  @Reads('ownerId')
   resolve(@CurrentUser() user: AuthUser, @Query('path') path?: string) {
     return this.drive.resolve(user.ownerId, path ?? '');
   }
 
   @DRIVE_PAT()
   @Post('folders')
+  @Reads('ownerId')
   createFolder(@CurrentUser() user: AuthUser, @Body() dto: CreateDriveFolderDto) {
     return this.drive.createFolder(user.ownerId, { parentId: dto.parentId ?? null, name: dto.name, onClash: 'SUFFIX' });
   }
 
   @DRIVE_PAT()
   @Patch('entries/:id')
+  @Reads('ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateDriveEntryDto) {
     return this.drive.rename(user.ownerId, id, { name: dto.name, parentId: dto.parentId, replace: false });
   }
@@ -128,12 +139,14 @@ export class DriveController {
   /** Move to Trash; answers the group, which the web's undo restores. */
   @DRIVE_PAT()
   @Delete('entries/:id')
+  @Reads('ownerId')
   moveToTrash(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.drive.moveToTrash(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Get('entries/:id/versions')
+  @Reads('ownerId')
   versions(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.drive.versions(user.ownerId, id);
   }
@@ -141,24 +154,28 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('versions/:id/restore')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   restoreVersion(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: RestoreDriveVersionDto) {
     return this.drive.restoreVersion(user.ownerId, id, dto.as);
   }
 
   @DRIVE_PAT()
   @Delete('versions/:id')
+  @Reads('ownerId')
   deleteVersion(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.drive.deleteVersion(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Get('trash')
+  @Reads('ownerId')
   trash(@CurrentUser() user: AuthUser, @Query('cursor') cursor?: string, @Query('limit') limit?: string) {
     return this.drive.trash(user.ownerId, { cursor, limit: limitOf(limit) });
   }
 
   @DRIVE_PAT()
   @Get('trash/groups/:id')
+  @Reads('ownerId')
   trashGroup(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -172,6 +189,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('trash/groups/:id/restore')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   restoreGroup(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.drive.restoreGroup(user.ownerId, id);
   }
@@ -180,6 +198,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('trash/groups/:id/items/:entryId/restore')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   restoreItem(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -191,6 +210,7 @@ export class DriveController {
   /** Delete a group for good. */
   @DRIVE_PAT()
   @Delete('trash/groups/:id')
+  @Reads('ownerId')
   deleteGroup(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.drive.deleteGroup(user.ownerId, id);
   }
@@ -198,6 +218,7 @@ export class DriveController {
   /** Empty Trash. */
   @DRIVE_PAT()
   @Delete('trash')
+  @Reads('ownerId')
   emptyTrash(@CurrentUser() user: AuthUser) {
     return this.drive.emptyTrash(user.ownerId);
   }
@@ -208,6 +229,7 @@ export class DriveController {
    */
   @DRIVE_PAT()
   @Get('activity')
+  @Reads('ownerId')
   activityPage(@CurrentUser() user: AuthUser, @Query('before') before?: string, @Query('tz') tz?: string): Promise<DriveActivityPage> {
     return this.activity.page(user.ownerId, { before, tz });
   }
@@ -215,6 +237,7 @@ export class DriveController {
   /** The change feed (§5.4): `since` is the cursor the previous call answered. Also announced as `drive.changed`. */
   @DRIVE_PAT()
   @Get('changes')
+  @Reads('ownerId')
   changes(@CurrentUser() user: AuthUser, @Query('since') since?: string) {
     return this.drive.changes(user.ownerId, since);
   }
@@ -224,6 +247,7 @@ export class DriveController {
   /** Open a resumable upload: answers the staging id and the chunk size every chunk but the last must have. */
   @DRIVE_PAT()
   @Post('uploads')
+  @Reads('ownerId')
   openUpload(@CurrentUser() user: AuthUser, @Body() dto: OpenDriveUploadDto) {
     return this.uploads.open(user.ownerId, {
       parentId: dto.parentId ?? null, name: dto.name, size: dto.size, relativePath: dto.relativePath, dropRootId: dto.dropRootId ?? null,
@@ -233,6 +257,7 @@ export class DriveController {
   /** Which chunks have arrived. */
   @DRIVE_PAT()
   @Get('uploads/:id')
+  @Reads('ownerId')
   uploadStatus(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.uploads.status(user.ownerId, id);
   }
@@ -240,6 +265,7 @@ export class DriveController {
   /** One chunk, at most 8 MiB, as the raw request body, with its sha256 in `X-Orbit-Chunk-Sha256`. Sent again, it replaces. */
   @DRIVE_PAT()
   @Put('uploads/:id/chunks/:idx')
+  @Reads('ownerId')
   async putChunk(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -262,12 +288,14 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('uploads/:id/complete')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   completeUpload(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.uploads.complete(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Delete('uploads/:id')
+  @Reads('ownerId')
   abandonUpload(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.uploads.abandon(user.ownerId, id);
   }
@@ -275,6 +303,7 @@ export class DriveController {
   /** Download the current version, with `Range` (206) and an ETag of `"<versionId>.<seq>"`. */
   @DRIVE_PAT()
   @Get('entries/:id/content')
+  @Reads('ownerId')
   async download(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -293,6 +322,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('entries/:id/download-link')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   downloadLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: DriveDownloadLinkDto) {
     return this.downloadLinks.mint(user.ownerId, id, dto.versionId, dto.play === true);
   }
@@ -300,6 +330,7 @@ export class DriveController {
   /** Download one version, current or replaced. */
   @DRIVE_PAT()
   @Get('versions/:id/content')
+  @Reads('ownerId')
   async downloadVersion(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -315,6 +346,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('entries/:id/share-check')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async shareCheck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     const version = await this.drive.shareableVersion(user.ownerId, id);
     return { versionId: version.id, ...(await this.content.shareCheck(user.ownerId, version.id)) };
@@ -339,6 +371,7 @@ function send(content: DriveContent, res: Response): StreamableFile | undefined 
  */
 @UseGuards(DriveEnabledGuard)
 @Controller(DRIVE_ROUTE_PREFIXES)
+@ReadsNeither()
 export class DriveDownloadController {
   constructor(private readonly downloadLinks: DriveDownloadLinks) {}
 

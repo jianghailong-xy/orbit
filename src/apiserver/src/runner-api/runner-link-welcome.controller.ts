@@ -21,6 +21,7 @@ import {
   type RunnerLinkWelcomeRequest,
 } from './runner-link-welcome';
 import { RunnerReleaseFeed } from './runner-release-feed';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * POST /api/runner/link/welcome: what the link gateway's Welcome says of the connecting process's sessions and of its
@@ -42,6 +43,7 @@ import { RunnerReleaseFeed } from './runner-release-feed';
 @MachineProtocol()
 @UseGuards(RunnerAuthGuard)
 @Controller('runner/link')
+@ReadsNeither()
 export class RunnerLinkWelcomeController {
   private readonly log = new Logger('RunnerLinkWelcome');
 

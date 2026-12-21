@@ -7,6 +7,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { HelpLibrary } from './help-library';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** An Ask answer's id: the Ask's session id and the answer's turn seq, `<session>:<seq>`. */
 const ANSWER_ID = /^[A-Za-z0-9_-]{1,64}:\d{1,12}$/u;
@@ -83,6 +84,7 @@ export class HelpFeedbackController {
   @PatForbidden('NO_SCOPE')
   @Post()
   @HttpCode(204)
+  @Reads('actorId')
   record(@CurrentUser() user: AuthUser, @Body() body: HelpFeedbackDto): Promise<void> {
     return this.feedback.record(user.actorId, body);
   }
@@ -92,6 +94,7 @@ export class HelpFeedbackController {
 @UseGuards(JwtAuthGuard, AdminRoleGuard)
 @PatForbidden('ADMIN')
 @Controller('admin/help-feedback')
+@ReadsNeither()
 export class AdminHelpFeedbackController {
   constructor(private readonly feedback: HelpFeedback) {}
 

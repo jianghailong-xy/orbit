@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { workspaceProviderView } from './workspace-providers';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The provider slugs an agent may pass as `provider`, read by `orbit provider list` and the
@@ -29,6 +30,7 @@ import { workspaceProviderView } from './workspace-providers';
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerProvidersController {
   constructor(
     private readonly providers: ProvidersService,

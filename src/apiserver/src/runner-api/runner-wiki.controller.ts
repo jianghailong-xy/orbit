@@ -30,6 +30,7 @@ import { enqueueWikiVerifyJob } from '../wiki/wiki-verify-jobs';
 import { answerFor, WikiService, WikiRefusalError, type WikiPrincipal } from '../wiki/wiki.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The runner door: `/api/runner/wiki/*`, reached by `orbit mcp` and the `orbit wiki` CLI from inside a
@@ -60,6 +61,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
  */
 @UseGuards(RunnerAuthGuard, WikiRolloutGuard)
 @Controller('runner/wiki')
+@ReadsNeither()
 export class RunnerWikiController {
   private readonly logger = new Logger(RunnerWikiController.name);
 

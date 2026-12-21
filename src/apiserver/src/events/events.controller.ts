@@ -7,6 +7,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { untilStopping } from '../common/graceful-stop';
 import { declaresDriveChanged, declaresDriveSyncs, declaresListChanged, declaresListScopes, declaresOwnerRequests, declaresScheduleCards } from '../realtime/open-list-hints';
 import { RealtimeService } from '../realtime/realtime.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /** ~20s keepalive (decision Q5): its job is to let the CLIENT's byte watchdog detect a half-dead
  *  connection quickly — the gateway's 3600s read timeout never needs it. Nest's SSE abstraction
@@ -30,6 +31,7 @@ export class EventsController {
   @AllowQueryToken() // browser EventSource can't set headers; native clients use Authorization
   @PatScope('events:read', { workspaceConfinable: false })
   @Sse('events')
+  @Reads('ownerId')
   events(
     @CurrentUser() user: AuthUser,
     // The hints this client understands, comma-separated (docs/realtime-control-plane-stream.md

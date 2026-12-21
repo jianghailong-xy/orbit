@@ -10,6 +10,7 @@ import { AnswerGitIdentityDto, ApplyOwnerRequestChangeDto, CompleteOwnerRequestD
 import { GitIdentityRequestsService } from './git-identity-requests.service';
 import { OwnerRequestsService, ownerRequestClient } from './owner-requests.service';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The account owner's side of owner requests: read them, and end them as done or declined.
@@ -28,17 +29,20 @@ export class OwnerRequestsController {
 
   /** `?state=open` (the default), `done`, `declined`, `expired`, `withdrawn` or `all`; newest first. */
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser, @Query('state') state?: string) {
     return this.requests.list(user.ownerId, state);
   }
 
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.requests.get(user.ownerId, id);
   }
 
   @Post(':id/done')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   complete(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -50,6 +54,7 @@ export class OwnerRequestsController {
 
   @Post(':id/decline')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -75,6 +80,7 @@ export class OwnerRequestsController {
   @Post(':id/create-wiki')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   createWiki(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -93,6 +99,7 @@ export class OwnerRequestsController {
   @Post(':id/apply-settings')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   applySettings(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -111,6 +118,7 @@ export class OwnerRequestsController {
   @Post(':id/reopen-project')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   reopenProject(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -129,6 +137,7 @@ export class OwnerRequestsController {
   @Post(':id/apply-landing-policy')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   applyLandingPolicy(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -153,6 +162,7 @@ export class OwnerRequestsController {
   @Post(':id/apply')
   @PatForbidden('RUNNER_CONTROL')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   applyChange(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -171,6 +181,7 @@ export class OwnerRequestsController {
   @Post(':id/git-identity')
   @PatForbidden('RUNNER_CONTROL')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   answerGitIdentity(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -188,6 +199,7 @@ export class OwnerRequestsController {
   @Post(':id/secret')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async submitSecret(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -203,6 +215,7 @@ export class OwnerRequestsController {
   @Post(':id/secret/cancel')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async cancelSecret(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -217,6 +230,7 @@ export class OwnerRequestsController {
   @Post(':id/secret/revoke')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async revokeSecret(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

@@ -38,6 +38,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { loginStateOf } from '../runners/login-state';
 import { MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from './managed-runner-browser-gate';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The managed runner browser's state and Clear saved logins (docs/runner-browser-design.md §5, §6; P4 = the runner's
@@ -321,6 +322,7 @@ export class ManagedRunnerBrowserController {
 
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   state(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerBrowserState> {
     return this.browser.state(user.ownerId, id);
   }
@@ -328,6 +330,7 @@ export class ManagedRunnerBrowserController {
   @PatForbidden('RUNNER_CONTROL')
   @Post('sign-in')
   @HttpCode(202)
+  @Reads('ownerId')
   signIn(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerLoginState> {
     return this.browser.signIn(user.ownerId, id);
   }
@@ -335,6 +338,7 @@ export class ManagedRunnerBrowserController {
   @PatForbidden('RUNNER_CONTROL')
   @Post('clear')
   @HttpCode(202)
+  @Reads('ownerId')
   clear(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<RunnerBrowserClearResponse> {
     return this.browser.clear(user.ownerId, id);
   }

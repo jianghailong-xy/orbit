@@ -694,6 +694,7 @@ import {
   pauseForGitIdentity,
   type PausedForGitIdentity,
 } from '../owner-requests/git-identity';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -1681,6 +1682,7 @@ export type UsageLimitTransaction = TransactionSurface<{ workspace: ['findUnique
 @MachineProtocol()
 @UseInterceptors(RunnerLinkRequiredInterceptor)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerApiController {
   private readonly logger = new Logger(RunnerApiController.name);
 

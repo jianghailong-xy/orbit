@@ -41,6 +41,7 @@ import { CurrentRunner } from './current-runner.decorator';
 import { CurrentServiceGrant, RunnerSessionAuthGuard } from './runner-session-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
 import { ServiceTokenGrant, ServiceTokenScope } from './service-token.authorizer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** No calling session => the request comes from a headless process, not from a workspace. */
 function isHeadlessCaller(callingSessionId: string | undefined): boolean {
@@ -78,6 +79,7 @@ const RUNNER_CREDENTIAL_SCOPES: readonly ServiceTokenScope[] = [
  */
 @UseGuards(RunnerSessionAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerSessionsController {
   constructor(
     private readonly sessions: SessionsService,

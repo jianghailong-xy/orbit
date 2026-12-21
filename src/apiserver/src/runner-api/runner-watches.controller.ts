@@ -31,6 +31,7 @@ import { WatchesService } from '../watches/watches.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** What a release did, in the words of contracts/watch.contract.json `agentSurface.release`. */
 export const WATCH_RELEASE_OUTCOMES = [
@@ -62,6 +63,7 @@ type WatchView = Awaited<ReturnType<WatchesService['get']>>;
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerWatchesController {
   constructor(
     private readonly prisma: PrismaService,

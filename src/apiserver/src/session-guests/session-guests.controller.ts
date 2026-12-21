@@ -19,6 +19,7 @@ import { ViewerStreamService } from '../sessions/viewer-stream.service';
 import { assertClientTurnIdNotReserved } from '../sessions/watch-turn-key';
 import { GuestInvitationGuard } from './guest-invitation.guard';
 import { type GuestTurnBody, SessionGuestsService } from './session-guests.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /** `POST /sessions/:id/guests`. */
 interface InviteGuestBody {
@@ -37,24 +38,28 @@ export class SessionGuestsController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.guests.list(user.ownerId, id);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Get('suggestions')
+  @Reads('ownerId')
   suggestions(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.guests.suggestions(user.ownerId, id);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post()
+  @Reads('ownerId')
   invite(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: InviteGuestBody) {
     return this.guests.invite(user.ownerId, id, body?.email);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Delete(':userId')
+  @Reads('ownerId')
   remove(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -80,11 +85,13 @@ export class GuestSessionsController {
   ) {}
 
   @Get()
+  @Reads('actorId')
   list(@CurrentUser() user: AuthUser) {
     return this.guests.sharedWithMe(user.actorId);
   }
 
   @Get(':id')
+  @Reads('actorId')
   get(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -95,6 +102,7 @@ export class GuestSessionsController {
   }
 
   @Get(':id/events')
+  @Reads('actorId')
   events(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -107,6 +115,7 @@ export class GuestSessionsController {
   }
 
   @Get(':id/events/:seq')
+  @Reads('actorId')
   event(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('seq') seq: string) {
     return this.guests.event(user.actorId, id, seq);
   }
@@ -122,6 +131,7 @@ export class GuestSessionsController {
   @AllowQueryToken()
   @UseGuards(GuestInvitationGuard)
   @Sse(':id/stream')
+  @Reads('actorId')
   stream(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -149,6 +159,7 @@ export class GuestSessionsController {
 
   /** An image or file the transcript carries, as the public page's `/shared/:token/attachments/:id` serves it. */
   @Get(':id/attachments/:attachmentId')
+  @Reads('actorId')
   async attachment(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -168,6 +179,7 @@ export class GuestSessionsController {
     FileUploadCleanupInterceptor,
     FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES }, defParamCharset: 'utf8' }),
   )
+  @Reads('actorId')
   uploadImage(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -178,11 +190,13 @@ export class GuestSessionsController {
 
   /** The caller's own messages not delivered yet, queued or held for their translation (@orbit/shared GuestQueuedTurn). */
   @Get(':id/turns')
+  @Reads('actorId')
   ownTurns(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.guests.ownTurns(user.actorId, id);
   }
 
   @Post(':id/turns')
+  @Reads('actorId')
   turn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -194,6 +208,7 @@ export class GuestSessionsController {
   }
 
   @Delete(':id/turns/:turnId')
+  @Reads('actorId')
   cancelTurn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -203,6 +218,7 @@ export class GuestSessionsController {
   }
 
   @Post(':id/turns/:turnId/steer')
+  @Reads('actorId')
   steerTurn(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -214,11 +230,13 @@ export class GuestSessionsController {
   /** ✦ Optimize a draft (SessionGuestsService.optimize). Nothing is sent: the composer shows the answer as a card. */
   @Post(':id/prompt-optimizations')
   @HttpCode(200)
+  @Reads('actorId')
   optimize(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: GuestPromptOptimizationRequest) {
     return this.guests.optimize(user.actorId, id, body);
   }
 
   @Post(':id/turns/:turnId/translation/retry')
+  @Reads('actorId')
   retryTurnTranslation(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -228,6 +246,7 @@ export class GuestSessionsController {
   }
 
   @Post(':id/turns/:turnId/translation/send-as-written')
+  @Reads('actorId')
   sendTurnAsWritten(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -237,6 +256,7 @@ export class GuestSessionsController {
   }
 
   @Post(':id/leave')
+  @Reads('actorId')
   leave(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.guests.leave(user.actorId, id);
   }

@@ -9,6 +9,7 @@ import { DRIVE_PAT } from './drive.controller';
 import { DRIVE_ROUTE_PREFIXES } from './drive-routes';
 import { AnswerDriveChatQuestionDto } from './dto';
 import { DriveEnabledGuard } from './drive-switch';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 type Headers = { headers: Record<string, string | string[] | undefined> };
 
@@ -24,12 +25,14 @@ export class DriveChatChangesController {
 
   @DRIVE_PAT()
   @Get('chats/:sessionId/groups')
+  @Reads('ownerId')
   groups(@CurrentUser() user: AuthUser, @Param('sessionId', PublicIdPipe) sessionId: string, @Req() request: Headers) {
     return this.changes.groups(user.ownerId, sessionId, actingSession(request.headers));
   }
 
   @DRIVE_PAT()
   @Get('chats/:sessionId/groups/:groupId')
+  @Reads('ownerId')
   group(
     @CurrentUser() user: AuthUser,
     @Param('sessionId', PublicIdPipe) sessionId: string,
@@ -42,6 +45,7 @@ export class DriveChatChangesController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chats/:sessionId/groups/:groupId/undo')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   undo(
     @CurrentUser() user: AuthUser,
     @Param('sessionId', PublicIdPipe) sessionId: string,
@@ -54,6 +58,7 @@ export class DriveChatChangesController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chats/:sessionId/groups/:groupId/apply')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   apply(
     @CurrentUser() user: AuthUser,
     @Param('sessionId', PublicIdPipe) sessionId: string,
@@ -65,6 +70,7 @@ export class DriveChatChangesController {
 
   @DRIVE_PAT()
   @Get('chats/:sessionId/questions')
+  @Reads('ownerId')
   questions(@CurrentUser() user: AuthUser, @Param('sessionId', PublicIdPipe) sessionId: string, @Req() request: Headers) {
     return this.changes.questions(user.ownerId, sessionId, actingSession(request.headers));
   }
@@ -72,6 +78,7 @@ export class DriveChatChangesController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chats/:sessionId/questions/:questionId')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   answer(
     @CurrentUser() user: AuthUser,
     @Param('sessionId', PublicIdPipe) sessionId: string,

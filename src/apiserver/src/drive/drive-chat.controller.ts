@@ -11,6 +11,7 @@ import { DriveChat } from './drive-chat';
 import { DriveSyncFix, type DriveSyncFixAnswer } from './drive-sync-fix';
 import { DRIVE_ROUTE_PREFIXES } from './drive-routes';
 import { DriveEnabledGuard } from './drive-switch';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The owner's Drive chats (drive-chat.ts): making one, and reading them with where a new one runs. Both refuse a request
@@ -36,6 +37,7 @@ export class DriveChatController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('syncs/:id/fix')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   fixSync(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -47,6 +49,7 @@ export class DriveChatController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('chats')
+  @Reads('ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId', 'attachmentIds')) body: unknown,
@@ -68,6 +71,7 @@ export class DriveChatController {
 
   @DRIVE_PAT()
   @Get('chats')
+  @Reads('ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Req() request: { headers: Record<string, string | string[] | undefined> },

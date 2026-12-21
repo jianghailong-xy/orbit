@@ -37,6 +37,7 @@ import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerWriteProtocolInterceptor } from './runner-write-protocol';
 import { requireExplicitCompletionCriterion } from '../tasks/task-completion-criterion-gate';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The acting workspace, from either spelling of the header.
@@ -63,6 +64,7 @@ function actingWorkspaceId(
 @UseGuards(RunnerAuthGuard)
 @UseInterceptors(RunnerWriteProtocolInterceptor)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerTasksController {
   constructor(
     private readonly tasks: TasksService,

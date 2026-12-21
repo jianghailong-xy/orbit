@@ -24,6 +24,7 @@ import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer
 import { namesWorkspaceCardField, requireWorkspaceWriteApproval } from './runner-workspace-approval';
 import { legacyGithubMachine } from '../workspaces/workspace-machine';
 import { worktreeNeedsGit } from '../workspaces/worktree-needs-git';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 // The exact create contract shared by the runner HTTP route, MCP agent_create and
 // `orbit agent create`. Keep this as one literal: runner-go's parity test reads it and compares all
@@ -98,6 +99,7 @@ type OrchestratorWorkspaceRecord = Pick<
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerAgentsController {
   constructor(
     private readonly workspaces: WorkspacesService,

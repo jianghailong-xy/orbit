@@ -30,6 +30,7 @@ import {
 import { ProjectAttributionService } from '../projects/project-attribution.service';
 import { requireExplicitCompletionCriterion } from './task-completion-criterion-gate';
 import { TasksService } from './tasks.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('tasks')
@@ -58,6 +59,7 @@ export class TasksController {
     },
   })
   @Post()
+  @Reads('ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTaskDto) {
     requireExplicitCompletionCriterion(dto);
     return this.tasks.create(user.ownerId, dto, undefined, undefined, user.credential);
@@ -65,6 +67,7 @@ export class TasksController {
 
   @PatScope('tasks:read', { workspaceConfinable: 'LIST' })
   @Get()
+  @Reads('ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Query('creatorSessionId', PublicIdPipe) creatorSessionId?: string,
@@ -75,6 +78,7 @@ export class TasksController {
   // Kept above :id so Nest never interprets the literal "page" as a task UUID.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('page')
+  @Reads('ownerId')
   listPage(
     @CurrentUser() user: AuthUser,
     @Query('cursor') cursor?: string,
@@ -114,6 +118,7 @@ export class TasksController {
   // client holds them across tab changes instead of asking for them with each tab's first page.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('counts')
+  @Reads('ownerId')
   taskCounts(
     @CurrentUser() user: AuthUser,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
@@ -128,6 +133,7 @@ export class TasksController {
   // Above :id, like "page" and "labels" — none of these literals is a task uuid.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('active')
+  @Reads('ownerId')
   activeTasks(
     @CurrentUser() user: AuthUser,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
@@ -139,6 +145,7 @@ export class TasksController {
   // Above :id for the same reason as "page" — "labels" is not a task uuid.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('labels')
+  @Reads('ownerId')
   labelSummary(
     @CurrentUser() user: AuthUser,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
@@ -150,6 +157,7 @@ export class TasksController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id/dependency-graph')
+  @Reads('ownerId')
   dependencyGraph(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -168,6 +176,7 @@ export class TasksController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Post(':id/dependency-graph/expand')
+  @Reads('ownerId')
   expandDependencyGraph(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -178,6 +187,7 @@ export class TasksController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Post(':id/dependency-graph/nodes')
+  @Reads('ownerId')
   dependencyGraphNodes(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -201,6 +211,7 @@ export class TasksController {
    */
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id/attribution')
+  @Reads('ownerId')
   attributionOf(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.attribution.read(user.ownerId, id);
   }
@@ -209,24 +220,28 @@ export class TasksController {
    * `GET :id`, whose comments/runs/dependency detail is intentionally much heavier. */
   @PatScope('tasks:read', { workspaceConfinable: { params: { id: 'task' } } })
   @Get(':id/row')
+  @Reads('ownerId')
   listRow(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.tasks.listRow(user.ownerId, id);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: { params: { id: 'task' } } })
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.tasks.get(user.ownerId, id);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' }, body: { assigneeId: 'workspace' } } })
   @Patch(':id')
+  @Reads('ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateTaskDto) {
     return this.tasks.update(user.ownerId, id, dto);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' } } })
   @Delete(':id')
+  @Reads('ownerId')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.tasks.remove(user.ownerId, id);
   }
@@ -240,6 +255,7 @@ export class TasksController {
   // that can disagree with the write.
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-create')
+  @Reads('ownerId')
   batchCreate(@CurrentUser() user: AuthUser, @Body() dto: CreateTasksBatchDto) {
     // Before the dryRun branch, so the preview a person decides on is judged by the rule the write
     // will apply: a plan the writer would refuse must not be previewed as one it would accept.
@@ -251,24 +267,28 @@ export class TasksController {
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-execute')
+  @Reads('ownerId')
   batchExecute(@CurrentUser() user: AuthUser, @Body() dto: BatchExecuteDto) {
     return this.tasks.batchExecute(user.ownerId, dto.taskIds, dto.maxConcurrent, dto.triggerId);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-stop')
+  @Reads('ownerId')
   batchStop(@CurrentUser() user: AuthUser, @Body() dto: BatchStopDto) {
     return this.tasks.batchStop(user.ownerId, dto.taskIds);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-delete')
+  @Reads('ownerId')
   batchDelete(@CurrentUser() user: AuthUser, @Body() dto: BatchDeleteDto) {
     return this.tasks.batchDelete(user.ownerId, dto.taskIds);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-assign')
+  @Reads('ownerId')
   batchAssign(@CurrentUser() user: AuthUser, @Body() dto: BatchAssignDto) {
     return this.tasks.batchAssign(user.ownerId, dto.taskIds, dto.assigneeId);
   }
@@ -280,6 +300,7 @@ export class TasksController {
    */
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' } } })
   @Post(':id/execute')
+  @Reads('ownerId')
   execute(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -290,6 +311,7 @@ export class TasksController {
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' }, body: { mentions: 'workspace' } } })
   @Post(':id/comments')
+  @Reads('ownerId')
   addComment(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -300,6 +322,7 @@ export class TasksController {
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' } } })
   @Delete(':id/comments/:commentId')
+  @Reads('ownerId')
   removeComment(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -310,6 +333,7 @@ export class TasksController {
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task' }, body: { dependsOnTaskId: 'task' } } })
   @Post(':id/dependencies')
+  @Reads('ownerId')
   addDependency(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -323,6 +347,7 @@ export class TasksController {
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { id: 'task', dependsOnTaskId: 'task' } } })
   @Delete(':id/dependencies/:dependsOnTaskId')
+  @Reads('ownerId')
   removeDependency(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

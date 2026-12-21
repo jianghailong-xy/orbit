@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { WikiPlans } from './wiki-plan';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The wiki in the administrators' area (contracts/wiki.contract.json `plan.jobs.rebuild.support`): asking for the
@@ -22,6 +23,7 @@ export class AdminWikiController {
 
   /** An account's spaces, with what picking one to build needs and nothing the space knows. */
   @Get('users/:id/spaces')
+  @ReadsNeither()
   spaces(@Param('id', PublicIdPipe) id: string) {
     return this.plans.supportSpaces(id);
   }
@@ -29,6 +31,7 @@ export class AdminWikiController {
   /** The documents of a space's version in force asked for again, with why: recorded as this administrator's. */
   @Post('spaces/:id/plan/build')
   @HttpCode(HttpStatus.OK)
+  @Reads('actorId')
   build(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: Record<string, unknown>) {
     return this.plans.requestBuildForSupport(admin.actorId, id, body);
   }

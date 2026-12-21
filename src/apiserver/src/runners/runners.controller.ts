@@ -31,6 +31,7 @@ import {
   UpdateRunnerDto,
 } from './dto';
 import { RunnersService } from './runners.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(JwtAuthGuard)
 @Controller('runners')
@@ -39,6 +40,7 @@ export class RunnersController {
 
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser) {
     return this.runners.listRunners(user.ownerId);
   }
@@ -47,36 +49,42 @@ export class RunnersController {
   // "reorder" as a runner id.
   @PatForbidden('RUNNER_CONTROL')
   @Post('reorder')
+  @Reads('ownerId')
   reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderRunnersDto) {
     return this.runners.reorderRunners(user.ownerId, dto.ids);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('enrollment-tokens')
+  @Reads('ownerId')
   createToken(@CurrentUser() user: AuthUser, @Body() dto: CreateEnrollmentTokenDto) {
     return this.runners.createEnrollmentToken(user.ownerId, dto);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Get('enrollment-tokens')
+  @Reads('ownerId')
   listTokens(@CurrentUser() user: AuthUser) {
     return this.runners.listEnrollmentTokens(user.ownerId);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Get('device/:userCode')
+  @Reads('ownerId')
   deviceInfo(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string, @Req() req: Request) {
     return this.runners.getDeviceEnrollment(user.ownerId, userCode, visitorAddress(req));
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('device/:userCode/approve')
+  @Reads('ownerId')
   approveDevice(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
     return this.runners.approveDeviceEnrollment(user.ownerId, userCode);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post('device/:userCode/deny')
+  @Reads('ownerId')
   denyDevice(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string) {
     return this.runners.denyDeviceEnrollment(user.ownerId, userCode);
   }
@@ -85,6 +93,7 @@ export class RunnersController {
   // reason `reorder` is: Nest matches in declaration order. Owner-scoped: anyone else's is a 404.
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.getRunner(user.ownerId, id);
   }
@@ -93,12 +102,14 @@ export class RunnersController {
    *  machine page's Resources section. Owner-scoped: anyone else's is a 404. */
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id/resources')
+  @Reads('ownerId')
   resources(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.getResources(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Patch(':id')
+  @Reads('ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateRunnerDto) {
     return this.runners.updateRunner(user.ownerId, id, dto);
   }
@@ -108,18 +119,21 @@ export class RunnersController {
   // machine. The pasted code is single-use and never read back.
   @PatForbidden('RUNNER_CONTROL')
   @Get(':id/login')
+  @Reads('ownerId')
   loginState(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.getLoginState(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/login')
+  @Reads('ownerId')
   startLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: StartLoginDto) {
     return this.runners.startLogin(user.ownerId, id, dto ?? {});
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/login/code')
+  @Reads('ownerId')
   submitLoginCode(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -130,6 +144,7 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/login')
+  @Reads('ownerId')
   cancelLogin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.cancelLogin(user.ownerId, id);
   }
@@ -142,6 +157,7 @@ export class RunnersController {
   // reported there.
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/accounts/:engine/:account')
+  @Reads('ownerId')
   removeAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -157,6 +173,7 @@ export class RunnersController {
   // the removal, because it changes which login the machine uses; refused on a runner too old to swap logins.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/:account/set-default')
+  @Reads('ownerId')
   setDefaultAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -171,6 +188,7 @@ export class RunnersController {
   // record, so the runner need not be online; owner-scoped in the service like the swap.
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/accounts/:engine/:account/set-default')
+  @Reads('ownerId')
   dismissSetDefaultFailure(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -185,6 +203,7 @@ export class RunnersController {
   // runner need not be online; owner-scoped in the service like the removal.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/default/restore')
+  @Reads('ownerId')
   restoreDefault(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -200,6 +219,7 @@ export class RunnersController {
   // service the same way; refused on a runner that cannot sign out, or one that is offline.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/default/sign-out')
+  @Reads('ownerId')
   signOutDefault(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -215,6 +235,7 @@ export class RunnersController {
   // changes and the runner need not be online. Owner-scoped like the removal above.
   @PatForbidden('RUNNER_CONTROL')
   @Patch(':id/accounts/:engine/:account')
+  @Reads('ownerId')
   renameAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -228,6 +249,7 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/accounts/:engine/:account/pause')
+  @Reads('ownerId')
   pauseAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -243,6 +265,7 @@ export class RunnersController {
   // calls. Kept for as long as such a client can reach this build.
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/codex-accounts/:account')
+  @Reads('ownerId')
   removeCodexAccount(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -255,12 +278,14 @@ export class RunnersController {
   // installer on that machine, so only the owner may start one.
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id/install')
+  @Reads('ownerId')
   installState(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.getInstallState(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/install')
+  @Reads('ownerId')
   startInstall(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -271,6 +296,7 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id/install')
+  @Reads('ownerId')
   cancelInstall(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.cancelInstall(user.ownerId, id);
   }
@@ -279,6 +305,7 @@ export class RunnersController {
   // slot (and so the DELETE above) with installs, since both run a package manager there.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/engine-update')
+  @Reads('ownerId')
   startEngineUpdate(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.startEngineUpdate(user.ownerId, id);
   }
@@ -288,6 +315,7 @@ export class RunnersController {
   // own record, so the runner need not be online; owner-scoped in the service like the controls above.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/engines/:engine/update-warning/dismiss')
+  @Reads('ownerId')
   dismissEngineUpdateWarning(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -301,6 +329,7 @@ export class RunnersController {
   // periodic pass. Owner-scoped like the controls above: it runs CLIs on that machine.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/refresh-models')
+  @Reads('ownerId')
   refreshModels(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.requestModelCatalogRefresh(user.ownerId, id);
   }
@@ -309,6 +338,7 @@ export class RunnersController {
   // periodic check. Owner-scoped like the controls above: it can restart that machine's runner.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/self-update')
+  @Reads('ownerId')
   requestSelfUpdate(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.requestSelfUpdate(user.ownerId, id);
   }
@@ -317,6 +347,7 @@ export class RunnersController {
   // 09:00 tomorrow in the owner's zone. Owner-scoped like Update Runner Now, and recorded.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/self-update/postpone')
+  @Reads('ownerId')
   postponeSelfUpdate(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -329,6 +360,7 @@ export class RunnersController {
   // the restart). Owner-scoped like Update Runner Now, recorded, and only with interruptTurns: true.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/self-update/now')
+  @Reads('ownerId')
   updateSelfNow(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -341,6 +373,7 @@ export class RunnersController {
   // (docs/claude-region-check-contract.md §7). Owner-scoped like the controls above: it has that machine send a request.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/region-check')
+  @Reads('ownerId')
   requestRegionCheck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.requestRegionCheck(user.ownerId, id);
   }
@@ -350,6 +383,7 @@ export class RunnersController {
   // reads that machine's own transcripts. The POST asks, the GET waits for the answer.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/claude-history')
+  @Reads('ownerId')
   askClaudeHistory(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -360,6 +394,7 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Get(':id/claude-history')
+  @Reads('ownerId')
   claudeHistory(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -373,6 +408,7 @@ export class RunnersController {
   // asks, the GET waits for the answer.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/dir-probe')
+  @Reads('ownerId')
   askDirProbe(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -383,6 +419,7 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Get(':id/dir-probe')
+  @Reads('ownerId')
   dirProbe(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -393,12 +430,14 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post(':id/rotate-token')
+  @Reads('ownerId')
   rotateToken(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.rotateToken(user.ownerId, id);
   }
 
   @PatForbidden('RUNNER_CONTROL')
   @Delete(':id')
+  @Reads('ownerId')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.runners.removeRunner(user.ownerId, id);
   }

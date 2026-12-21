@@ -5,6 +5,7 @@ import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { LinkPreviewsDto } from './dto';
 import { LinkPreviewsService } from './link-previews.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(JwtAuthGuard)
 @PatForbidden('NO_SCOPE')
@@ -20,6 +21,7 @@ export class LinkPreviewsController {
   @Post()
   @HttpCode(HttpStatus.OK)
   @WritesNothing()
+  @Reads('ownerId')
   read(@CurrentUser() user: AuthUser, @Body() dto: LinkPreviewsDto) {
     return this.previews.read(user.ownerId, dto.refs);
   }

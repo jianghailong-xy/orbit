@@ -47,6 +47,7 @@ import { ProjectFuseService } from './project-fuse.service';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectsService } from './projects.service';
 import { HANDOFF_STORED_STATES, type HandoffStoredState } from './project-handoff';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 const PROJECT_STATUSES = Object.values(ProjectStatus);
 
@@ -89,6 +90,7 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post()
+  @Reads('actorId', 'ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateProjectDto) {
     const principal = { type: 'OWNER', id: user.actorId } as const;
     return dto.workspaceId
@@ -99,6 +101,7 @@ export class ProjectsController {
   /** The owner's projects, newest first. `?status=OPEN|DONE|CANCELLED` narrows; absent means all. */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser, @Query('status') status?: string) {
     return this.projects.list(user.ownerId, this.parseStatus(status));
   }
@@ -117,12 +120,14 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('sidebar')
+  @Reads('ownerId')
   sidebar(@CurrentUser() user: AuthUser) {
     return this.projects.listSidebar(user.ownerId);
   }
 
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.projects.get(user.ownerId, id);
   }
@@ -137,6 +142,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/panorama')
+  @Reads('ownerId')
   panorama(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.projects.panorama(user.ownerId, id);
   }
@@ -152,6 +158,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/panorama/blocking')
+  @Reads('ownerId')
   panoramaBlocking(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -171,6 +178,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/panorama/ready')
+  @Reads('ownerId')
   panoramaReady(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -189,6 +197,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/tasks/page')
+  @Reads('ownerId')
   taskPage(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -212,6 +221,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/dependency-graph')
+  @Reads('ownerId')
   dependencyGraph(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.projects.dependencyGraph(user.ownerId, id);
   }
@@ -232,6 +242,7 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/tasks/:taskId/checkpoints')
+  @Reads('ownerId')
   async recordCheckpoint(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -263,6 +274,7 @@ export class ProjectsController {
   /** Every checkpoint on this task, newest first, and the one a later task may start from. */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/tasks/:taskId/checkpoints')
+  @Reads('ownerId')
   async taskCheckpoints(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -298,6 +310,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/tasks/:taskId/attempts')
+  @Reads('ownerId')
   async taskAttempts(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -316,6 +329,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/handoffs')
+  @Reads('ownerId')
   listHandoffs(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -345,6 +359,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/handoffs/:handoffId/decision')
+  @Reads('actorId', 'ownerId')
   async decideHandoff(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -394,6 +409,7 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/acceptance/merge-evidence')
+  @Reads('ownerId')
   recordMergeEvidence(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -413,6 +429,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/acceptance/confirmation')
+  @Reads('ownerId')
   standardSetConfirmation(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -422,6 +439,7 @@ export class ProjectsController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/acceptance/confirmation')
+  @Reads('ownerId')
   confirmStandardSet(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -441,6 +459,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/start')
+  @Reads('ownerId')
   async start(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -463,6 +482,7 @@ export class ProjectsController {
   /** Read the owner's current project done check. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Get(':id/done-check')
+  @Reads('ownerId')
   doneCheck(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -477,6 +497,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/done')
+  @Reads('ownerId')
   done(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -498,6 +519,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/pause')
+  @Reads('ownerId')
   pause(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -508,6 +530,7 @@ export class ProjectsController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/resume')
+  @Reads('ownerId')
   resume(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -524,6 +547,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/criteria/:criterionKey/move')
+  @Reads('ownerId')
   moveCriterion(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -546,6 +570,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/sessions/complete')
+  @Reads('ownerId')
   completeSessions(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -571,6 +596,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Get(':id/acceptance/criteria-decisions/pending')
+  @Reads('ownerId')
   pendingCriteriaDecisions(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -592,6 +618,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/acceptance/criteria-decisions/:intentId')
+  @Reads('ownerId')
   decideCriteriaChange(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -617,6 +644,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/open-items')
+  @Reads('ownerId')
   openItemsOf(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.openItems.list(user.ownerId, id);
   }
@@ -635,6 +663,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/fuse/:episodeId/resume')
+  @Reads('ownerId')
   resumeFuse(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -654,6 +683,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/open-items/:itemId/answer')
+  @Reads('ownerId')
   answerOpenItem(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -673,6 +703,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/open-items/:itemId/return-to-coordinator')
+  @Reads('ownerId')
   returnOpenItemToCoordinator(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -701,6 +732,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/open-items/:itemId/accept')
+  @Reads('ownerId')
   acceptOpenItem(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -712,6 +744,7 @@ export class ProjectsController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/open-items/:itemId/resolve')
+  @Reads('ownerId')
   resolveOpenItem(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -723,6 +756,7 @@ export class ProjectsController {
 
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/blockers/:blockerId/resolve')
+  @Reads('ownerId')
   resolveBlocker(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -739,6 +773,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/integration')
+  @Reads('ownerId')
   integration(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.projects.integration(user.ownerId, id);
   }
@@ -755,6 +790,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Patch(':id/integration')
+  @Reads('ownerId')
   configureIntegration(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -770,6 +806,7 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/landing-policy')
+  @Reads('ownerId')
   landingPolicy(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.projects.landingPolicy(user.ownerId, id);
   }
@@ -781,6 +818,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Patch(':id/landing-policy')
+  @Reads('ownerId')
   updateLandingPolicy(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -814,6 +852,7 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Patch(':id')
+  @Reads('ownerId')
   update(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -826,6 +865,7 @@ export class ProjectsController {
    *  project is what the task is for, so it cannot be taken away as a side effect. */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Delete(':id')
+  @Reads('ownerId')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.projects.remove(user.ownerId, id);
   }
@@ -854,6 +894,7 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator')
+  @Reads('ownerId')
   openCoordinator(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -882,6 +923,7 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator/replace')
+  @Reads('ownerId')
   replaceCoordinator(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -904,12 +946,14 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/pending-addressees')
+  @Reads('ownerId')
   pendingAddressees(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.projects.pendingAddressees(user.ownerId, id);
   }
 
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/coordinator/status')
+  @Reads('ownerId')
   coordinatorStatus(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.projects.coordinatorStatus(user.ownerId, id);
   }
@@ -928,6 +972,7 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator/rebind')
+  @Reads('ownerId')
   rebindCoordinator(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

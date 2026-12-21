@@ -5,6 +5,7 @@ import { SecretGrantAckDto, SecretGrantRemovedDto } from '../owner-requests/dto'
 import { OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The runner's half of secret delivery (design docs/design/owner-request-secrets.md §4.2, §6.3). Every route reads the
@@ -17,6 +18,7 @@ import { RunnerAuthGuard } from './runner-auth.guard';
 // handed to an agent.
 @MachineProtocol()
 @Controller('runner/secret-grants')
+@ReadsNeither()
 export class RunnerSecretGrantsController {
   constructor(private readonly secrets: OwnerSecretsService) {}
 

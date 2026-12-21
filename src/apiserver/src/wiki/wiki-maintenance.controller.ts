@@ -11,6 +11,7 @@ import { runWikiMaintenanceNow, type WikiMaintenanceRunNow } from './wiki-mainte
 import { WikiRolloutGuard } from './wiki-rollout';
 import { actingSession } from './wiki.controller';
 import { WikiRefusalError } from './wiki.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The maintenance settings' two actions (docs/wiki-repo-tiers-design.md §7.3, contract `maintenance.probe` and
@@ -29,6 +30,7 @@ export class WikiMaintenanceController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/maintenance/probe')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   probe(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -42,6 +44,7 @@ export class WikiMaintenanceController {
   /** Make the space's maintenance run now: 201 with its job and run, 409 WIKI_MAINTENANCE_RUNNING or _DAILY_LIMIT. */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('spaces/:id/maintenance/run')
+  @Reads('ownerId')
   run(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

@@ -7,6 +7,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { CoordinatorHandoffService } from './coordinator-handoff.service';
 import { ProjectsService } from './projects.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * "Start a new coordinator" with a handoff note (board 02, docs/coordinator-handoff.md). A
@@ -28,6 +29,7 @@ export class CoordinatorHandoffController {
   /** The waits a handover would move — ACTIVE and PAUSED, the latter marked — for the confirm dialog. */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/coordinator/pending-waits')
+  @Reads('ownerId')
   pendingWaits(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<CoordinatorPendingWait[]> {
     return this.projects.coordinatorPendingWaits(user.ownerId, id);
   }
@@ -37,6 +39,7 @@ export class CoordinatorHandoffController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator/handoff')
   @HttpCode(200)
+  @Reads('ownerId')
   start(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -49,6 +52,7 @@ export class CoordinatorHandoffController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator/handoff/skip')
   @HttpCode(200)
+  @Reads('ownerId')
   skip(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -61,6 +65,7 @@ export class CoordinatorHandoffController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator/handoff/cancel')
   @HttpCode(200)
+  @Reads('ownerId')
   cancel(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<CoordinatorHandoffView> {
     return this.handoffs.cancel(user.ownerId, id);
   }
@@ -69,6 +74,7 @@ export class CoordinatorHandoffController {
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator/handoff/retry')
   @HttpCode(200)
+  @Reads('ownerId')
   retry(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

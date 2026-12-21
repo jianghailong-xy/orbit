@@ -6,6 +6,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { WikiDocs } from './wiki-docs';
 import { WikiRolloutGuard } from './wiki-rollout';
 import { actingSession } from './wiki.controller';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 type Headers = { headers: Record<string, string | string[] | undefined> };
 
@@ -33,6 +34,7 @@ export class WikiDocsController {
   /** The confirmed plan's categories, each with its documents and their sections, as written so far. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/docs')
+  @Reads('ownerId')
   directory(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.docs.directory(user.ownerId, id);
   }
@@ -40,6 +42,7 @@ export class WikiDocsController {
   /** Every document of the plan, and every section title no other document shares, A to Z. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/doc-index')
+  @Reads('ownerId')
   index(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.docs.index(user.ownerId, id);
   }
@@ -47,6 +50,7 @@ export class WikiDocsController {
   /** One document: `slug` is the plan document's, matched as text. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/docs/:slug')
+  @Reads('ownerId')
   doc(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('slug') slug: string) {
     return this.docs.doc(user.ownerId, id, slug);
   }
@@ -54,6 +58,7 @@ export class WikiDocsController {
   /** One section's versions, newest first: `slug` and `key` are the plan document's and section's, matched as text. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/docs/:slug/sections/:key/versions')
+  @Reads('ownerId')
   versions(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('slug') slug: string, @Param('key') key: string) {
     return this.docs.sectionVersions(user.ownerId, id, slug, key);
   }
@@ -61,6 +66,7 @@ export class WikiDocsController {
   /** Activity's Docs rows: the space's sections written again, newest first. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/doc-changes')
+  @Reads('ownerId')
   changes(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.docs.docChanges(user.ownerId, id);
   }
@@ -69,6 +75,7 @@ export class WikiDocsController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('doc-versions/:id/restore')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   restore(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() request: Headers) {
     return this.docs.restore(user.ownerId, id, actingSession(request.headers));
   }

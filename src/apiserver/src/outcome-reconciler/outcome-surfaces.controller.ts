@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { OutcomeSurfaceService } from './outcome-surface.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * `GET projects/:id/:surface` — the canonical obligation surface read — was removed with the
@@ -19,6 +20,7 @@ export class OutcomeSurfacesController {
   constructor(private readonly surfaces: OutcomeSurfaceService) {}
 
   @Get('inbox')
+  @Reads('ownerId')
   inbox(@CurrentUser() user: AuthUser, @Query('limit') limit?: string) {
     return this.surfaces.humanInbox(
       user.ownerId,

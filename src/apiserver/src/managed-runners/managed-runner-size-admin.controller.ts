@@ -40,6 +40,7 @@ import { managedRunnerResizeHold } from './managed-runner-sleep';
 import { coresText } from './sandbox-sizes';
 import { managedRunnerResize, managedRunnerRoomWait, managedRunnerUnavailableReason } from './managed-runner-status';
 import type { ManagedRunnerReason, ManagedRunnerResize } from '@orbit/shared';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** The Activity row of a Cloud Runner size set or cleared: the administrator's, with the size before and after. */
 export const MANAGED_RUNNER_SIZE_ACTIVITY = 'managed_runner.size';
@@ -95,6 +96,7 @@ export class ManagedRunnerSizeAdminController {
   ) {}
 
   @Get(':id/cloud-runner-size')
+  @ReadsNeither()
   async read(@Param('id', PublicIdPipe) userId: string): Promise<ManagedRunnerSizeAnswer> {
     const profile = this.profile();
     await this.account(userId);
@@ -103,6 +105,7 @@ export class ManagedRunnerSizeAdminController {
   }
 
   @Put(':id/cloud-runner-size')
+  @Reads('actorId')
   async set(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string, @Body() dto: ManagedRunnerSizeDto): Promise<ManagedRunnerSizeAnswer> {
     const profile = this.profile();
     const checked = checkManagedRunnerSize(dto, profileMinimumSize(profile));
@@ -111,6 +114,7 @@ export class ManagedRunnerSizeAdminController {
   }
 
   @Delete(':id/cloud-runner-size')
+  @Reads('actorId')
   clear(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string): Promise<ManagedRunnerSizeAnswer> {
     return this.write(admin.actorId, userId, null, this.profile());
   }

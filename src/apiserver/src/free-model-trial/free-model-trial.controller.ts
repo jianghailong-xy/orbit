@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { machineIdFor, primaryAutoMachine } from '../workspaces/workspace-machine';
 import { freeModelTrialEligibility } from './free-model-trial';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * GET /api/free-model-trial?runnerId=…[&workspaceId=…]: whether a first message the owner sends on that runner, in
@@ -24,6 +25,7 @@ export class FreeModelTrialController {
 
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
+  @Reads('ownerId')
   async eligibility(
     @CurrentUser() user: AuthUser,
     @Query('runnerId', PublicIdPipe) runnerId?: string,

@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { CreateWatchDto, UpdateWatchDto } from './dto';
 import { WatchesService } from './watches.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(JwtAuthGuard)
 @PatForbidden('NO_SCOPE')
@@ -14,6 +15,7 @@ export class WatchesController {
 
   /** A one-shot watch over an explicit set of sessions or tasks, evaluated before it is returned. */
   @Post()
+  @Reads('ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateWatchDto) {
     return this.watches.create(user.ownerId, dto);
   }
@@ -26,6 +28,7 @@ export class WatchesController {
    * watch (at most 100 each), each watch once.
    */
   @Get()
+  @Reads('ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Query('state') state?: string,
@@ -47,6 +50,7 @@ export class WatchesController {
 
   /** The account's deliveries in one state, dead letters unless `?state=` names another: the operations entry. */
   @Get('deliveries')
+  @Reads('ownerId')
   listDeliveries(@CurrentUser() user: AuthUser, @Query('state') state?: string) {
     return this.watches.listDeliveries(user.ownerId, state);
   }
@@ -54,35 +58,41 @@ export class WatchesController {
   /** Redrive a dead letter: back to PENDING for the delivery worker, unless its code says it may not be. */
   @Post('deliveries/:id/retry')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   retryDelivery(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.watches.retryDelivery(user.ownerId, id);
   }
 
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.watches.get(user.ownerId, id);
   }
 
   /** Edit the condition or the deadline of a live watch. Its targets and action stay as created. */
   @Patch(':id')
+  @Reads('ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateWatchDto) {
     return this.watches.update(user.ownerId, id, dto);
   }
 
   @Post(':id/pause')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   pause(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.watches.pause(user.ownerId, id);
   }
 
   @Post(':id/resume')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   resume(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.watches.resume(user.ownerId, id);
   }
 
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   cancel(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.watches.cancel(user.ownerId, id);
   }

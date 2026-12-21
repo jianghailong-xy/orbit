@@ -7,6 +7,7 @@ import { RUNNER_DRIVE_ROUTE_PREFIXES } from './drive-routes';
 import { DriveEnabledGuard } from './drive-switch';
 import { DriveSyncsService } from './drive-syncs.service';
 import { RunnerDriveSyncOpenDto, RunnerDriveSyncReportDto } from './runner-drive.dto';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Where `orbit documents sync` reports how far it has got (docs/drive-directory-sync-design.md S4), for the owner's
@@ -15,6 +16,7 @@ import { RunnerDriveSyncOpenDto, RunnerDriveSyncReportDto } from './runner-drive
  */
 @UseGuards(RunnerAuthGuard, DriveEnabledGuard)
 @Controller(RUNNER_DRIVE_ROUTE_PREFIXES.map((prefix) => `${prefix}/syncs`))
+@ReadsNeither()
 export class RunnerDriveSyncsController {
   constructor(private readonly syncs: DriveSyncsService) {}
 

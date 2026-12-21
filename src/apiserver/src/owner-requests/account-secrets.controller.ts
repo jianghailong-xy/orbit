@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { CreateAccountSecretDto, ReplaceAccountSecretDto } from './dto';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The owner's saved secrets (design docs/design/owner-request-secrets.md §3.4): write-only. The list names labels and
@@ -19,6 +20,7 @@ export class AccountSecretsController {
   constructor(private readonly secrets: OwnerSecretsService) {}
 
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser, @Req() request: { headers: Record<string, string | string[] | undefined> }) {
     refuseActingSession(request.headers);
     return this.secrets.listSaved(user.ownerId);
@@ -29,6 +31,7 @@ export class AccountSecretsController {
    * those removed in the last 30 days. Labels, places, states and dates only.
    */
   @Get('grants')
+  @Reads('ownerId')
   grants(
     @CurrentUser() user: AuthUser,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
@@ -42,6 +45,7 @@ export class AccountSecretsController {
   /** Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled. */
   @Post('grants/:id/revoke')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Reads('ownerId')
   async revokeGrant(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -52,6 +56,7 @@ export class AccountSecretsController {
   }
 
   @Post()
+  @Reads('ownerId')
   create(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateAccountSecretDto,
@@ -63,6 +68,7 @@ export class AccountSecretsController {
 
   @Put(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Reads('ownerId')
   async replace(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -75,6 +81,7 @@ export class AccountSecretsController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Reads('ownerId')
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

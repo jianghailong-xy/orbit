@@ -63,6 +63,7 @@ import { ScheduleReadsService } from './schedule-reads.service';
 import { ScheduleRunsService } from './schedule-runs.service';
 import { scheduleRunView } from './schedule-views';
 import { SchedulesService, type ScheduleActor } from './schedules.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 type Headers = { headers: Record<string, string | string[] | undefined> };
 
@@ -100,7 +101,7 @@ const READ = { workspaceConfinable: false } as const;
  * The page chat's doors are the person's: a session (one acting through `X-Orbit-Session`) reads and changes schedules
  * with its own tools, and neither opens a conversation in the person's name nor reads the person's chat.
  */
-async function refusePageChatFromSession(req: Headers, user: AuthUser, pageChats: SchedulePageChats): Promise<void> {
+export async function refusePageChatFromSession(req: Headers, user: AuthUser, pageChats: SchedulePageChats): Promise<void> {
   const acting = actingSession(req.headers);
   if (acting !== null) {
     await pageChats.refuseRunSession(user.ownerId, acting);
@@ -125,12 +126,14 @@ export class SchedulesController {
 
   @Get('schedules')
   @PatScope('sessions:read', READ)
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('workspaceId', PublicIdPipe) workspaceId?: string) {
     return this.reads.list(user.ownerId, { state, workspaceId, timeline: true });
   }
 
   @Get('schedules/drafts')
   @PatScope('sessions:read', READ)
+  @Reads('ownerId')
   drafts(@CurrentUser() user: AuthUser) {
     return this.reads.drafts(user.ownerId);
   }
@@ -142,6 +145,7 @@ export class SchedulesController {
    */
   @Post('schedules/drafts')
   @PatScope('sessions:write', { workspaceConfinable: { body: { workspaceId: 'workspace' }, requires: ['workspaceId'] } })
+  @Reads('ownerId')
   async draft(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId')) dto: ScheduleDraftDto,
@@ -162,6 +166,7 @@ export class SchedulesController {
    */
   @Get('schedules/chat')
   @PatScope('sessions:read', READ)
+  @Reads('ownerId')
   async pageChat(@CurrentUser() user: AuthUser, @Req() req: Headers, @Query('timezone') timezone?: string) {
     await refusePageChatFromSession(req, user, this.pageChats);
     if (timezone !== undefined) {
@@ -185,6 +190,7 @@ export class SchedulesController {
   @Post('schedules/chat')
   @PatScope('sessions:write', { workspaceConfinable: { body: { workspaceId: 'workspace' }, requires: ['workspaceId'] } })
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async openPageChat(
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId')) dto: SchedulePageChatDto,
@@ -200,6 +206,7 @@ export class SchedulesController {
    */
   @Get('schedules/:id/change')
   @PatScope('sessions:read', READ)
+  @Reads('ownerId')
   change(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.changes.read(user.ownerId, id);
   }
@@ -212,6 +219,7 @@ export class SchedulesController {
   @Post('schedules/:id/change')
   @PatScope('sessions:write', READ)
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   openChange(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -230,12 +238,14 @@ export class SchedulesController {
 
   @Get('schedules/:id')
   @PatScope('sessions:read', READ)
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.reads.get(user.ownerId, id);
   }
 
   @Get('schedules/:id/runs')
   @PatScope('sessions:read', READ)
+  @Reads('ownerId')
   listRuns(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -248,6 +258,7 @@ export class SchedulesController {
   @Post('schedules/:id/pause')
   @PatScope('sessions:write', READ)
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async pause(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() req: Headers) {
     return this.reads.controlAnswer(user.ownerId, await this.schedules.pause(scheduleActorOf(user, req), id));
   }
@@ -255,6 +266,7 @@ export class SchedulesController {
   @Post('schedules/:id/resume')
   @PatScope('sessions:write', READ)
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async resume(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() req: Headers) {
     return this.reads.controlAnswer(user.ownerId, await this.schedules.resume(scheduleActorOf(user, req), id));
   }
@@ -263,6 +275,7 @@ export class SchedulesController {
   @Post('schedules/:id/rename')
   @PatScope('sessions:write', READ)
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async rename(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -276,6 +289,7 @@ export class SchedulesController {
   @Post('schedules/:id/run')
   @PatScope('sessions:write', READ)
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async runNow(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() req: Headers) {
     return { run: scheduleRunView(await this.runs.runNow(scheduleActorOf(user, req), id)) };
   }
@@ -283,6 +297,7 @@ export class SchedulesController {
   @Post('schedules/:id/undo')
   @PatScope('sessions:write', READ)
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async undo(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -294,6 +309,7 @@ export class SchedulesController {
 
   @Delete('schedules/:id')
   @PatScope('sessions:write', READ)
+  @Reads('ownerId')
   async remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() req: Headers) {
     return this.reads.controlAnswer(user.ownerId, await this.schedules.remove(scheduleActorOf(user, req), id));
   }
@@ -301,6 +317,7 @@ export class SchedulesController {
   @Post('schedule-runs/:id/stop')
   @PatScope('sessions:write', READ)
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async stop(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() req: Headers) {
     return { run: scheduleRunView(await this.runs.stopRun(scheduleActorOf(user, req), id)) };
   }
@@ -308,12 +325,14 @@ export class SchedulesController {
   /** The owner's cards, PENDING by default (`?state=all|ALLOWED|…`, `?kind=CREATE|UPDATE`). */
   @Get('schedule-requests')
   @PatScope('sessions:read', READ)
+  @Reads('ownerId')
   requests(@CurrentUser() user: AuthUser, @Query('state') state?: string, @Query('kind') kind?: string) {
     return this.reads.requests(user.ownerId, { state, kind });
   }
 
   @Get('schedule-requests/:id')
   @PatScope('sessions:read', READ)
+  @Reads('ownerId')
   request(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.reads.request(user.ownerId, id);
   }
@@ -322,6 +341,7 @@ export class SchedulesController {
   @Post('schedule-requests/:id/allow')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   allow(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -335,12 +355,14 @@ export class SchedulesController {
   @Post('schedule-requests/:id/decline')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   decline(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() req: Headers) {
     return this.decide(user, id, 'DECLINE', {}, req);
   }
 
   @Get('sessions/:id/schedule-cards')
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
+  @Reads('ownerId')
   sessionCards(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.reads.sessionCards(user.ownerId, id);
   }

@@ -19,6 +19,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { WorkspacesService } from './workspaces.service';
 import { MainCheckoutService } from './main-checkout.service';
 import { CreateWorkspaceDto, ReorderWorkspacesDto, UpdateWorkspaceDto } from './dto';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 @UseGuards(JwtAuthGuard)
 // Both paths are live on purpose: `workspaces` is the name, `agents` is what every already-
@@ -33,12 +34,14 @@ export class WorkspacesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post()
+  @Reads('ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateWorkspaceDto) {
     return this.workspaces.create(user.ownerId, dto);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: 'LIST' })
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser) {
     return this.workspaces.list(user.ownerId, workspaceConfinement(user));
   }
@@ -47,18 +50,21 @@ export class WorkspacesController {
   // path keeps it from being shadowed by a param route.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('reorder')
+  @Reads('ownerId')
   reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderWorkspacesDto) {
     return this.workspaces.reorder(user.ownerId, dto.ids);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.workspaces.getWithUsage(user.ownerId, id);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Patch(':id')
+  @Reads('ownerId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateWorkspaceDto) {
     // docs/design/protected-branch-landing.md §8, §12: Push as me lends the workspace the owner's GitHub identity, so
     // only the owner signed in to a client chooses it — not a token an agent or a script could hold.
@@ -73,6 +79,7 @@ export class WorkspacesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Delete(':id')
+  @Reads('ownerId')
   remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.workspaces.remove(user.ownerId, id);
   }
@@ -82,6 +89,7 @@ export class WorkspacesController {
    *  the workspace's repoCleanup fields. */
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/repo-cleanup')
+  @Reads('ownerId')
   cleanUpRepo(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.workspaces.requestRepoCleanup(user.ownerId, id);
   }
@@ -91,6 +99,7 @@ export class WorkspacesController {
    *  heartbeat, with `actionsSupported: false`. */
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id/main-checkout')
+  @Reads('ownerId')
   mainCheckoutRead(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -108,6 +117,7 @@ export class WorkspacesController {
   })
   @Post(':id/main-checkout/actions')
   @HttpCode(200)
+  @Reads('ownerId')
   mainCheckoutAct(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -121,6 +131,7 @@ export class WorkspacesController {
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Post(':id/main-checkout/actions/:requestId/cancel')
   @HttpCode(200)
+  @Reads('ownerId')
   mainCheckoutCancel(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -134,6 +145,7 @@ export class WorkspacesController {
    *  the session they were given in). */
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id/permission-rules')
+  @Reads('ownerId')
   permissionRules(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.workspaces.listPermissionRules(user.ownerId, id);
   }
@@ -141,6 +153,7 @@ export class WorkspacesController {
   /** Revoke one standing grant; this workspace's sessions ask about that call again. */
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Delete(':id/permission-rules/:ruleId')
+  @Reads('ownerId')
   removePermissionRule(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
