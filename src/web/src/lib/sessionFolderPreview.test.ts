@@ -7,19 +7,19 @@ const waits = (x: { waits: boolean }) => x.waits;
 
 describe('folderPreview', () => {
   it('keeps the folder page order and stops at the cap', () => {
-    const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => s(id));
-    expect(folderPreview(rows, waits, null).map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    const rows = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((id) => s(id));
+    expect(folderPreview(rows, waits, null).map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
   });
 
   it('puts the sessions waiting on you first', () => {
-    const rows = [s('a'), s('b'), s('c'), s('d'), s('e'), s('f', true)];
-    expect(folderPreview(rows, waits, null).map((r) => r.id)).toEqual(['f', 'a', 'b', 'c', 'd']);
+    const rows = [s('a'), s('b'), s('c'), s('d'), s('e'), s('f'), s('g'), s('h'), s('i', true)];
+    expect(folderPreview(rows, waits, null).map((r) => r.id)).toEqual(['i', 'a', 'b', 'c', 'd', 'e', 'f', 'g']);
   });
 
   it('leaves the open one where it is, and gives it the last place only when it would be cut off', () => {
-    const rows = [s('a'), s('b'), s('c'), s('d'), s('e'), s('f'), s('g')];
-    expect(folderPreview(rows, waits, 'b').map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
-    expect(folderPreview(rows, waits, 'g').map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'g']);
+    const rows = [s('a'), s('b'), s('c'), s('d'), s('e'), s('f'), s('g'), s('h'), s('i'), s('j')];
+    expect(folderPreview(rows, waits, 'b').map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+    expect(folderPreview(rows, waits, 'j').map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'j']);
   });
 
   it('takes a smaller cap', () => {

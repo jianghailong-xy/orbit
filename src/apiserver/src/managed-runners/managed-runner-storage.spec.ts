@@ -10,7 +10,7 @@ import { DockerBackend } from './docker-backend';
 import { KubernetesBackend } from './kubernetes-backend';
 import { ManagedRunnerManager } from './managed-runner-manager';
 import { managedPvcName } from './managed-runner-resources';
-import { DEFAULT_FLOOR_SHARE, managedRunnerStorage, readVolumeMeasurement } from './managed-runner-storage';
+import { DEFAULT_FLOOR_SHARE, managedRunnerStorage, probesOnBudget, readVolumeMeasurement } from './managed-runner-storage';
 
 /**
  * A managed runner's storage as its heartbeat states it (managed-runner-storage.ts; docs/session-checkout-storage-design.md
@@ -161,4 +161,19 @@ test('the same figures read again keep the time they were first read; new figure
   w.writes.length = 0;
   await w.verifyStorage(w.mapping({ limitBytes: 10 * GiB, usageBytes: 4 * GiB }));
   assert.equal(w.writes.length, 1);
+});
+
+test("a Docker instance's directory probes are restated against its volume, not the host statfs sees", () => {
+  const budget = { ...recorded(18 * GiB), floorBytes: 5 * GiB };
+  const host = { agentId: RUNNER, exists: true, freeBytes: 3 * GiB, totalBytes: 228 * GiB };
+  const unread = { agentId: OWNER, exists: false };
+  assert.deepEqual(probesOnBudget([host, unread], budget), [
+    { agentId: RUNNER, exists: true, freeBytes: 2 * GiB, totalBytes: 20 * GiB },
+    unread,
+  ]);
+  // Over its limit is no free space, never a negative count.
+  assert.equal((probesOnBudget([host], { ...budget, usageBytes: 21 * GiB })[0] as { freeBytes: number }).freeBytes, 0);
+  // No budget (Kubernetes, or not yet measured): the probes as the runner sent them.
+  const probes = [host];
+  assert.equal(probesOnBudget(probes, undefined), probes);
 });

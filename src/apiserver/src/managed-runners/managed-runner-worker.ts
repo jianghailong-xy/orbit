@@ -221,6 +221,12 @@ export class ManagedRunnerWorker {
       await this.drainExpedited(tick);
       await this.reconcileOne(manager, id, tick);
     }
+    // A deleted instance of a mapping no pass drives, held for a stop report that will never come.
+    try {
+      await manager.releaseAbandonedStopReports();
+    } catch (error) {
+      this.log.error(`managed runner abandoned stop reports: ${(error as Error).message}`);
+    }
     // The pool of blank volumes, where the profile keeps one, after the mappings: a fill never delays a runner.
     await this.drainExpedited(tick);
     try {

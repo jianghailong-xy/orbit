@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 631 |
+| `user` | 632 |
 | `admin` | 50 |
 | `runner` | 293 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1026** |
+| **Total** | **1027** |
 
 ## Public routes
 
@@ -706,7 +706,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/wiki/changesets/:id/decide` | body `WikiDecideDto`; path `id` | `WikiController.decide` |
 | `POST` | `/api/wiki/changesets/:id/revert` | body `WikiRevertDto`; path `id` | `WikiController.revert` |
 | `GET` | `/api/wiki/chat-drafts/:id` | path `id` | `WikiChatController.draft` |
-| `POST` | `/api/wiki/chat-drafts/:id/apply` | path `id` | `WikiChatController.apply` |
+| `POST` | `/api/wiki/chat-drafts/:id/apply` | body `Object`; path `id` | `WikiChatController.apply` |
+| `POST` | `/api/wiki/chat-drafts/:id/check` | body `Object`; path `id` | `WikiChatController.check` |
 | `POST` | `/api/wiki/chat-drafts/:id/discard` | path `id` | `WikiChatController.discard` |
 | `POST` | `/api/wiki/chat-drafts/:id/edit` | body `Object`; path `id` | `WikiChatController.edit` |
 | `POST` | `/api/wiki/chat-drafts/:id/retry` | path `id` | `WikiChatController.retry` |

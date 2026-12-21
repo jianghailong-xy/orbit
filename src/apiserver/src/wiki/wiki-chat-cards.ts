@@ -125,6 +125,7 @@ export function storedPlanChange(row: Pick<DraftRow, 'kind' | 'change'>): WikiPl
     categories: Array.isArray(change.categories) ? change.categories : change.category ? [change.category] : [],
     build: typeof change.build === 'string' ? change.build : null,
     undoVersion: typeof change.undoVersion === 'number' ? change.undoVersion : null,
+    ...(Array.isArray(change.dropped) && change.dropped.length > 0 ? { dropped: change.dropped.filter((one): one is string => typeof one === 'string') } : {}),
   };
 }
 

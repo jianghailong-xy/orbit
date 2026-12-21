@@ -114,7 +114,7 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
     /** The folder open and the file open, as a message carries them; null before Drive has said where the owner is. */
     fun context(): DriveChatContext? = here?.let { DriveChatContext(it.folderId, listOfNotNull(it.fileId)) }
 
-    /** The line under the composer: `In all of Drive`, `In Scans · 1 file selected`; null before Drive has said where the owner is. */
+    /** The line under the composer: `In Scans`, `In Scans · 1 file selected`; null before Drive has said where the owner is. */
     fun scope(): String? = here?.let { DriveChatCopy.scope(it.folderName, topLevel = it.folderId == null, selected = listOfNotNull(it.fileId).size) }
 
     /** The mark a row carries, shown once (and cleared right away if opened). */
