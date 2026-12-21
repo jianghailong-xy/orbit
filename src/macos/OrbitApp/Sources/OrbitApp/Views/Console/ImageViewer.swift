@@ -370,7 +370,7 @@ struct ImagePagerView: View {
         // image could only be shrunk by closing the viewer. While zoomed, the pinch is ours to zoom out.
         .interactiveDismissDisabled(zoomed)
         .onChange(of: notice) { _, new in
-            if let new { AccessibilityNotification.Announcement(new.message).post() }
+            if let new { AccessibilityNotification.Announcement(l10n.t(new.saved ? OrbitL10n.Sessions.transcriptPhotoSaved : OrbitL10n.Sessions.transcriptPhotoSaveFailed)).post() }
         }
         .onChange(of: index) { _, new in inset?.onPage(new) }
     }
