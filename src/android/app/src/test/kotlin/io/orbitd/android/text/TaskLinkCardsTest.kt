@@ -84,16 +84,20 @@ class TaskLinkCardsTest {
         assertEquals("1 turn", TaskLinkCopy.turns(1)); assertEquals("93 turns", TaskLinkCopy.turns(93))
         assertEquals("last Finished, 93 turns", TaskLinkCopy.lastRun("Finished", 93)); assertEquals("last Failed", TaskLinkCopy.lastRun("Failed", 0))
         assertEquals("1 task", TaskLinkCopy.taskCount(1)); assertEquals("4 tasks", TaskLinkCopy.taskCount(4))
-        assertEquals("orbit-ws01 · 1 run · last Finished, 191 turns", TaskLinkCopy.facts(task()))
+        assertEquals("orbit-ws01 · 1 run · 191 turns", TaskLinkCopy.facts(task()))
         assertEquals("Unassigned · never run", TaskLinkCopy.facts(task(assignee = null, runs = 0, lastRun = null)))
-        assertEquals("orbit-ws01 · 2 runs · last Failed", TaskLinkCopy.facts(task(runs = 2, lastRun = TaskLinkPreview.LastRun("FAILED", 0, null))))
+        assertEquals("orbit-ws01 · run 1", TaskLinkCopy.facts(task(status = "IN_PROGRESS", running = true, runs = 1, lastRun = TaskLinkPreview.LastRun("RUNNING", 0, null))))
+        assertEquals("orbit-ws01 · run 2 · 4 turns", TaskLinkCopy.facts(task(status = "IN_PROGRESS", running = true, runs = 2, lastRun = TaskLinkPreview.LastRun("RUNNING", 4, null))))
+        assertEquals("orbit-ws01 · 1 run · merge check red", TaskLinkCopy.facts(task(status = "FAILED", runs = 1, lastRun = TaskLinkPreview.LastRun("FAILED", 0, null, "merge check red"))))
+        assertEquals("orbit-ws01 · 1 run", TaskLinkCopy.facts(task(status = "FAILED", runs = 1, lastRun = TaskLinkPreview.LastRun("FAILED", 0, null))))
+        assertEquals("orbit-ws01 · 2 runs · last Failed", TaskLinkCopy.facts(task(status = "OPEN", runs = 2, lastRun = TaskLinkPreview.LastRun("FAILED", 0, null))))
         val now = Instant.parse("2026-11-29T12:00:00Z")
         assertEquals("4h ago", TaskLinkCopy.time(task(), now))
         assertEquals("1d ago", TaskLinkCopy.time(task(lastRun = null), now))
-        assertEquals("orbit · orbit-ws01 · 1 run · last Finished, 191 turns · 4h ago", TaskLinkCopy.cardLine(task(), "4h ago"))
+        assertEquals("orbit · orbit-ws01 · 1 run · 191 turns · 4h ago", TaskLinkCopy.cardLine(task(), "4h ago"))
         assertEquals("Unassigned · never run", TaskLinkCopy.cardLine(task(project = null, assignee = null, runs = 0, lastRun = null), null))
-        assertEquals("orbit-ws01 · 1 run · last Finished, 191 turns", TaskLinkCopy.rowLine(task(), "orbit"))
-        assertEquals("orbit · orbit-ws01 · 1 run · last Finished, 191 turns", TaskLinkCopy.rowLine(task(), null))
+        assertEquals("orbit-ws01 · 1 run · 191 turns", TaskLinkCopy.rowLine(task(), "orbit"))
+        assertEquals("orbit · orbit-ws01 · 1 run · 191 turns", TaskLinkCopy.rowLine(task(), null))
         assertEquals(listOf("Running", "Queued", "Done", "In progress", "Open", "Failed", "Cancelled"), listOf(task(running = true),
             task(queued = true), task(), task(status = "IN_PROGRESS"), task(status = "OPEN"), task(status = "FAILED"), task(status = "CANCELLED"))
             .map { TaskLinkCopy.state(it).word })
@@ -144,7 +148,7 @@ class TaskLinkCardsTest {
 
         compose.onNodeWithText("2 tasks").assertExists()
         compose.onNodeWithText("orbit", useUnmergedTree = true).assertExists()
-        compose.onAllNodesWithText("orbit-ws01 · 1 run · last Finished, 191 turns", useUnmergedTree = true).assertCountEquals(2)
+        compose.onAllNodesWithText("orbit-ws01 · 1 run · 191 turns", useUnmergedTree = true).assertCountEquals(2)
         compose.onNodeWithText(TaskLinkCopy.NOT_AVAILABLE, useUnmergedTree = true).assertExists()
         compose.onNodeWithText(TaskLinkCopy.UNAVAILABLE_REASON, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("inline", substring = true).assertExists()
@@ -287,5 +291,63 @@ class TaskLinkCardsTest {
         compose.onNodeWithText("Coordinator · Running").assertExists()
         compose.onNodeWithTag("project-link-card").performClick()
         assertEquals(listOf("orbit-project:${ObjectId.toPublic(p)}"), opened)
+    }
+
+    @Test fun unifiedCreateCardDrawsTaskAndProjectOnceWithoutDuplicatingTitle() {
+        val server = FakeReaderServer().apply {
+            respond = { api ->
+                if (api.path == listOf("link-previews")) ApiResponse(200, """{"previews":[
+                    {"kind":"task","id":"$a","state":"ok","task":{"title":"Fix login redirect","status":"IN_PROGRESS","running":true,"queued":false,
+                        "assignee":{"id":"w","name":"orbit-ws01"},"runs":1,"lastRun":{"status":"RUNNING","runState":"RUNNING","numTurns":0,"endedAt":null},
+                        "updatedAt":null}},
+                    {"kind":"project","id":"$p","state":"ok","project":{"title":"Windows ACP parity","status":"OPEN","total":5,
+                        "buckets":{"running":1,"ready":2,"blocked":0,"awaitingVerification":0,"done":2,"failed":0,"cancelled":0},
+                        "coordinatorSessionId":"s","coordinator":{"id":"s","title":"c","runState":"RUNNING","updatedAt":null}}}
+                ]}""".encodeToByteArray())
+                else ApiResponse(404, "{}".encodeToByteArray())
+            }
+        }
+        val handle = runBlocking { server.signIn() }
+        val cards = TaskLinkCards.of(server.auth, handle)
+        val opened = mutableListOf<String>()
+        val taskRef = TaskLinkRef(a, "orbit-task:${ObjectId.toPublic(a)}")
+        val projRef = TaskLinkRef(p, "orbit-project:${ObjectId.toPublic(p)}")
+        compose.runOnUiThread { compose.activity.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalTaskLinkCards provides cards) {
+                TaskLinkCardsReads(cards, 0L)
+                Column {
+                    UnifiedCreateToolCard(
+                        label = "Create task",
+                        iconRes = io.orbitd.android.R.drawable.ic_square_check,
+                        toneColor = MaterialTheme.colorScheme.primary,
+                        fallbackTitle = "Fix login redirect",
+                        batchSummary = null,
+                        refs = listOf(taskRef),
+                        hasDetail = true,
+                        expanded = false,
+                        onToggle = {},
+                        open = opened::add,
+                    )
+                    UnifiedCreateToolCard(
+                        label = "Create project",
+                        iconRes = io.orbitd.android.R.drawable.ic_project,
+                        toneColor = MaterialTheme.colorScheme.primary,
+                        fallbackTitle = "Windows ACP parity",
+                        batchSummary = null,
+                        refs = listOf(projRef),
+                        hasDetail = true,
+                        expanded = false,
+                        onToggle = {},
+                        open = opened::add,
+                    )
+                }
+            }
+        } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("orbit-ws01 · run 1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("Fix login redirect", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText("Windows ACP parity", useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText("Done 2 / 5 · Open 3 · Running 1", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Fix login redirect").performClick()
+        assertEquals(listOf("orbit-task:${ObjectId.toPublic(a)}"), opened)
     }
 }
