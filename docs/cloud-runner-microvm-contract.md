@@ -115,8 +115,8 @@ plus a 512 MiB Pod overhead** for the VMM, passt, the launcher and the tmpfs vol
 the host holding 4.9 GiB for a 4.5 GiB guest, and the limit must never let the cgroup OOM killer reach the
 VMM because the guest filled its own memory. The KVM slot is requested and limited 1. The capacity
 reservation the manager holds during the Pod is unchanged in kind (requests-based); the raised limit is
-the "reservation overhead" §8 assigns to the manager, and the operator's `capacity.compute.memory` budget
-prices it (§6's deploy note).
+the "reservation overhead" §8 assigns to the manager, priced by the operator's `capacity.compute.memory`
+budget.
 
 **NetworkPolicy**: none new. The guest's traffic exits through passt as the Pod's IP, so the namespace's
 `runner-egress` policy covers the VM Pod exactly as it covers the runc Pod — gate 6 proved every Ceph
@@ -208,7 +208,8 @@ no host path of the volume, no key (§8: "The Pod gets only the socket").
 **NodeUnpublishVolume** (`the record section`): stop the unit (SIGTERM to its whole cgroup, SIGKILL after
 the stop timeout), judge the stop, write the record's stop part, and return `Unavailable` — so the kubelet
 calls again — until one judgement finds both the node's side clean (unit inactive, the recorded PID with
-its recorded start time gone, no process serving the image) and Ceph listing no watcher on the image. Once
+its recorded start time gone, no process serving the image) and Ceph listing no watcher on the image; that
+judgement writes the `STOPPED` record and the call returns OK. Once
 the node's side is clean, the plugin blocklists the recorded watcher's address and nonce itself (it holds
 the key on the node) so Ceph drops a dead daemon's watch at once instead of after
 `osd_client_watch_timeout` — finding 8's 16–23 s mount stall before XFS recovery, which the design
@@ -426,8 +427,10 @@ shape exists in the environment and every runner is bit-for-bit runc — the lan
 
 - `image`: the VM Pod image (Cloud Hypervisor, the guest kernel, the erofs root, the launcher, passt),
   pinned by digest under the same rule as `runner.image`.
-- `nodeSelector` / `tolerations`: the dedicated no-SMT node (the SMT doc). Defaults: none, and an
-  environment without them schedules nowhere until the node task labels it.
+- `nodeSelector` / `tolerations`: the dedicated no-SMT node (the SMT doc). `nodeSelector` is required when
+  `enabled` is true — a VM runner Pod must never land on a node that is not the dedicated one — and the
+  parse refuses an empty one; until the node task labels the node, such Pods stay Pending, as any unmet
+  selector does.
 - `kvmResourceName`, `kvmGid`: the device plugin's resource and the kvm group, as the sandbox profiles
   carry them.
 - `guestMemoryExtra` (default `1Gi`): added to the runner size's memory for the guest (finding 13).
