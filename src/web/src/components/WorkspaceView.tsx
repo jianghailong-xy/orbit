@@ -4753,7 +4753,7 @@ export function WorkspaceView({
       });
       return next;
     });
-  }, [message, pendingOperationQueries, pendingOperations, qc]);
+  }, [message, pendingOperationQueries, pendingOperations, qc, t]);
   const live = !!selectedSession && !selectedTrashed && isSessionLive(selectedSession);
   // The Recap card at the conversation's end steps aside for the rest of a visit once the
   // conversation starts a new turn: the reader is in the conversation now, and a card arriving under
@@ -11494,6 +11494,7 @@ export function WorkspaceView({
       live,
       configEditableForCard,
       shownModel,
+      t,
     ],
   );
   // The intent, where the Mode menu's check sits: the session's stored mode while it is live, else the
