@@ -547,7 +547,7 @@ test('evidence · a verdict about records nobody could read leaves its op no mor
       assert.equal(done.outcomes[0].status, 'applied', `${said[index]} about nothing readable: ${JSON.stringify(done.outcomes[0])}`);
       assert.equal((done.outcomes[0] as { trust?: string }).trust, 'unreviewed');
       const op = await opRow(h, outcome.opId!);
-      assert.equal(op.decision, 'auto_applied');
+      assert.ok(op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck), `applied: ${op.decision}`);
       assert.equal(op.decisionReason, null, 'nothing rejected it');
       assert.equal(op.verificationVerdict, said[index], 'the verifier\'s verdict is kept as it said it');
       assert.equal(op.verificationEvidence, 'unreadable', 'with what it could read');
@@ -899,11 +899,11 @@ test('evidence · reopening: what was rejected for want of text waits for its ve
     const done = await verify(blindOp, 'supported');
     assert.equal(done.outcomes[0].status, 'applied');
     const op = await opRow(h, blindOp);
-    assert.equal(op.decision, 'auto_applied');
+    assert.ok(op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck), `applied: ${op.decision}`);
     assert.equal(op.verificationEvidence, 'readable');
     assert.equal((op.verificationHistory as unknown[]).length, 1, 'the earlier verdict is still there');
     assert.equal((await entryRow(h, blindEntry)).trust, 'auto');
-    assert.equal((await h.prisma.wikiChangeset.findFirstOrThrow({ where: { id: op.changesetId } })).status, 'settled', 'nothing of it waits any more');
+    assert.equal((await h.prisma.wikiChangeset.findFirstOrThrow({ where: { id: op.changesetId } })).status, op.spotCheck ? 'pending' : 'settled', 'settled unless drawn as spot check');
   });
 
   await t.test('a second call finds nothing left to move', async () => {
@@ -1020,7 +1020,7 @@ test('evidence · class by class, only a note is capped: its supported is no mor
       const op = await opRow(h, outcome.opId!);
       assert.equal(op.verificationVerdict, 'supported', `${row.name}: the verdict stands as it was said`);
       assert.equal(op.verificationEvidence, row.mark, `${row.name}: stored with what it could read`);
-      assert.equal(op.decision, 'auto_applied');
+      assert.ok(op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck), `${row.name}: applied (${op.decision})`);
       const entry = await entryRow(h, outcome.entryId!);
       assert.equal(entry.status, 'active', row.name);
       assert.equal(entry.trust, row.trust, row.name);

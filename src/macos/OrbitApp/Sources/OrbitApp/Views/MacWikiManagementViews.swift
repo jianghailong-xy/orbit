@@ -1397,27 +1397,6 @@ struct MacWikiSettingsPage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            if value == .automatic {
-                HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(WikiModeCopy.spotCheck)
-                            .font(.orbitListSubtitle.weight(.medium))
-                            .foregroundStyle(OrbitTokens.Palette.text1)
-                        Text(WikiModeCopy.spotCheckNote)
-                            .font(.orbitLabel)
-                            .foregroundStyle(OrbitTokens.Palette.text3)
-                    }
-                    Spacer(minLength: 8)
-                    Toggle("", isOn: Binding(get: { space.settings?.automaticSpotChecks == true },
-                                             set: { actions.setSpotChecks($0) }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .disabled(mode != .automatic)
-                }
-                .padding(.leading, 26)
-                .opacity(mode == .automatic ? 1 : 0.5)
-            }
         }
         .padding(12)
         .background(on ? OrbitTokens.Palette.brandTint.opacity(0.45) : OrbitTokens.Palette.bgBase,

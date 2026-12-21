@@ -922,6 +922,8 @@ TestANewerMeasurementResetsTheCount | not Windows | storage budgets measure a ma
 TestAPlanModeSessionIsNotWokenToFixItsReplyFiles | shells/process | the test's fake engine, tool or check command is a #!/bin/sh script, or it runs sh or grep [reply_file_self_fix_test.go]
 TestAReplyLinkingAFileOutsideTheSessionIsFixedInATurnNobodySent | shells/process | the test's fake engine, tool or check command is a #!/bin/sh script, or it runs sh or grep [reply_file_self_fix_test.go]
 TestAWorkspaceOnAnotherFilesystemIsNotClonedFrom | not Windows | reflink clones are Linux FICLONE and macOS clonefile; a Windows checkout is written by git [clone_checkout_test.go]
+TestAddIntegrationWorktreeUsesCloningAndAbortsOnCancel | not Windows | reflink clones are Linux FICLONE and macOS clonefile; a Windows integration worktree is written by git [async_start_checkout_test.go]
+TestAddSessionCheckoutCtxRemovesPartialOnCancelWithoutPlainFallback | not Windows | reflink clones are Linux FICLONE and macOS clonefile; a Windows checkout is written by git [async_start_checkout_test.go]
 TestAntigravityAndDshTreatTheDriveAsAWorkspaceRoot | not Windows | Orbit Drive is mounted only in a managed runner's Linux Pod [drive_grants_test.go]
 TestAntigravityNextMessageCarriesTheReplyFileCorrectionOnce | shells/process | the test's fake engine, tool or check command is a #!/bin/sh script, or it runs sh or grep [reply_file_next_turn_test.go]
 TestBackgroundJobsMayRunInTheDrive | not Windows | Orbit Drive is mounted only in a managed runner's Linux Pod [drive_grants_test.go]
