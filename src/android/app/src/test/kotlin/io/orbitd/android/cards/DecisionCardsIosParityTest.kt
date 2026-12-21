@@ -57,13 +57,14 @@ class DecisionCardsIosParityTest {
                 BilingualEnglish(source, open = { opened += it })
             }
         }
-        // Raw Markdown tokens are gone; rendered labels remain.
+        // Raw Markdown tokens are gone; rendered labels remain (orbit-task links include the leading \u2060 icon placeholder).
         compose.onAllNodesWithText("**Next:**", substring = true, useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText("](orbit-task:", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        val expected = "Next: Once P1a lands, Orbit will close 35AYDE3nUIwhL4xfYN1MY and dispatch \u2060P1b: Implement Go runner."
         compose.onNodeWithTag("translation-original", useUnmergedTree = true)
-            .assertTextContains("Next: Once P1a lands, Orbit will close 35AYDE3nUIwhL4xfYN1MY and dispatch P1b: Implement Go runner.", substring = true)
+            .assertTextContains(expected, substring = true)
         compose.onNodeWithTag("translation-english-text", useUnmergedTree = true)
-            .assertTextContains("Next: Once P1a lands, Orbit will close 35AYDE3nUIwhL4xfYN1MY and dispatch P1b: Implement Go runner.", substring = true)
+            .assertTextContains(expected, substring = true)
     }
 
     @Test fun openCoordinatorQuestionPreviewAndQuestionRecordRenderCleanly() {

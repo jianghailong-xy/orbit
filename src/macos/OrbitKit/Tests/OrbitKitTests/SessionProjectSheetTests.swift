@@ -389,6 +389,12 @@ final class SessionProjectSheetTests: XCTestCase {
         XCTAssertNil(
             SessionProjectSheet.columnFollowingSelection(current: nil, session: sameMember,
                                                          fallbackAgentID: "w1", view: .open))
+
+        // When no column is open, the project's coordinator brings it back (left for a plain session, then returned).
+        XCTAssertEqual(
+            SessionProjectSheet.columnFollowingSelection(current: nil, session: session("C1", project: "p1", role: .coordinator),
+                                                         fallbackAgentID: "w1", view: .open),
+            p1)
     }
 
     func testWidenedWindowFrameGrowsByTheShortfallSoTheColumnDocks() {
