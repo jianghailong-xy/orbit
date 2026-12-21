@@ -7029,35 +7029,15 @@ body.dragging-session-global {
   background: var(--brand-tint);
   --row-bg: var(--brand-tint);
 }
-/* An open folder reads as a tree (Finder, VS Code): a thin guide line runs down from its triangle, its rows
-   sit right of the line with their icon under the folder's icon and their title under its name, and no band
-   or separator sets them apart, so an open folder weighs what a closed one does. The folder's row is pinned at the top of the list while its rows scroll
-   under it. The group is one item of the windowed list, so its row sticks only while the group is in view,
-   and the next folder's group takes over. */
+/* An open folder reads as a tree: its rows step in, their icon under the folder's icon and their title under
+   its name, and no band, line or separator sets them apart, so an open folder weighs what a closed one does.
+   The indented row's hover and selected tint start just before the folder's icon, so they read as the folder's
+   child. The folder's row is pinned at the top of the list while its rows scroll under it. The group is one
+   item of the windowed list, so its row sticks only while the group is in view, and the next folder's group
+   takes over. */
 .session-folder-preview {
-  position: relative;
   border-bottom: 1px solid var(--bg-hover);
 }
-.session-folder-preview::before {
-  content: '';
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  /* Ends on the middle of Show all, or of the last row when there is none. */
-  bottom: 16px;
-  left: 19.5px;
-  width: 1px;
-  background: var(--border);
-  pointer-events: none;
-}
-.session-folder-preview:not(:has(> .session-folder-show-all))::before {
-  bottom: 32px;
-}
-/* An empty or loading folder has no rows to lead to. */
-.session-folder-preview:not(:has(.session-row))::before {
-  display: none;
-}
-/* The row starts right of the line, so its hover and selected tint read as the folder's child. */
 .session-folder-preview .session-row {
   margin-left: 28px;
   border-bottom-color: transparent;
