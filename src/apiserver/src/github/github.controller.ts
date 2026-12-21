@@ -38,7 +38,7 @@ export class GithubController {
   @Get()
   @PatScope('workspaces:write', { workspaceConfinable: false })
   read(@CurrentUser() user: AuthUser) {
-    return this.connections.view(user.userId);
+    return this.connections.view(user.ownerId);
   }
 
   /**
@@ -50,7 +50,7 @@ export class GithubController {
   @Get('start')
   @PatScope('workspaces:write', { workspaceConfinable: false })
   async start(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response, @Query('return') returnTo?: string) {
-    const started = await this.connections.start(user.userId, returnTo);
+    const started = await this.connections.start(user.ownerId, returnTo);
     res.setHeader('Set-Cookie', githubBindingCookie(started.binding));
     return { authorizationUrl: started.authorizationUrl };
   }
@@ -58,20 +58,20 @@ export class GithubController {
   @Delete()
   @PatScope('workspaces:write', { workspaceConfinable: false })
   disconnect(@CurrentUser() user: AuthUser) {
-    return this.connections.disconnect(user.userId);
+    return this.connections.disconnect(user.ownerId);
   }
 
   @Get('repos')
   @PatScope('workspaces:write', { workspaceConfinable: false })
   repositories(@CurrentUser() user: AuthUser, @Query('q') q?: string, @Query('cursor') cursor?: string) {
-    return this.connections.repositories(user.userId, q, cursor);
+    return this.connections.repositories(user.ownerId, q, cursor);
   }
 
   /** `:id` is GitHub's repository id, and only one of the account's own listing is answered. */
   @Get('repos/:id/branches')
   @PatScope('workspaces:write', { workspaceConfinable: false })
   branches(@CurrentUser() user: AuthUser, @Param('id') id: string, @Query('q') q?: string) {
-    return this.connections.branches(user.userId, id, q);
+    return this.connections.branches(user.ownerId, id, q);
   }
 }
 

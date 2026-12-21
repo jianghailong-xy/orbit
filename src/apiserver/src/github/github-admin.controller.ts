@@ -25,6 +25,6 @@ export class GithubAdminController {
   /** Saves the whole setting once GitHub's GET /app vouched for it. A secret or key left out stays. */
   @Put()
   update(@CurrentUser() admin: AuthUser, @Body() dto: UpdateGithubAppDto) {
-    return this.config.update(admin.userId, dto);
+    return this.config.update(admin.actorId, dto);
   }
 }

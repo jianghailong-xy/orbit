@@ -16,6 +16,6 @@ export class GithubWorkspaceController {
   @Post(':id/clone/retry')
   @HttpCode(HttpStatus.OK)
   retry(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.retryClone(user.userId, id);
+    return this.workspaces.retryClone(user.ownerId, id);
   }
 }
