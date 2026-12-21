@@ -23,6 +23,16 @@
  *        what makes B's refusal the account's doing — not a path, a body or a state that refuses
  *        everybody.
  *
+ * A TEAM account holds a set of its own, and two people are in it (docs/team-design.md §3.1). M and N name it in
+ * `X-Orbit-Account`; B is in no team:
+ *
+ *   (3)  B naming the team, on every route behind JwtAuthGuard, the ones that name nothing by path included: 404, and
+ *        nothing written;
+ *   (4)  the team is one more account to everybody, its members included: N acting in the team on A's objects, and N
+ *        acting in their own account on the team's, are answered 404 or 403;
+ *   (5)  every case, by M acting in the team, on the team's objects: NOT answered 401, 403 or 404, except the few
+ *        REFUSED_IN_A_TEAM lists, which are 404 until teams have what they name.
+ *
  * Not destructive: every row belongs to a user this run creates.
  */
 import assert from 'node:assert/strict';
@@ -40,14 +50,17 @@ import { Client } from 'pg';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { startApiserver, type Apiserver, type Reply } from './pat-test-apiserver';
+import { jwtRoutes } from './route-census';
 import {
+  REFUSED_IN_A_TEAM,
   TENANT_ISOLATION_CASES,
   TENANT_ISOLATION_FIELD_CASES,
+  paramsOf,
   type Tenant,
   type TenantCase,
   type TenantRequest,
 } from './tenant-isolation-cases';
-import { WRITE_TRAP, answerOf, censusFixtures, methodOf, pathOf, upload, type CensusAccount } from './tenant-isolation-fixtures';
+import { WRITE_TRAP, answerOf, censusFixtures, headersOf, methodOf, pathOf, upload, type CensusAccount } from './tenant-isolation-fixtures';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -85,7 +98,7 @@ test('tenant isolation: every route that names something by path refuses another
     MODEL_CATALOG_URL: 'http://127.0.0.1:9/',
     ORBIT_DRIVE_DIR: filesDir,
   });
-  const { api, account, tenant } = censusFixtures({ run: RUN, db, sql, server, jwt });
+  const { api, account, team, tenant } = censusFixtures({ run: RUN, db, sql, server, jwt });
   type Account = CensusAccount;
 
   const userA = await account('a', 'ADMIN');
@@ -96,6 +109,14 @@ test('tenant isolation: every route that names something by path refuses another
   // objects, so the request it is compared with goes to an account that has had the same done to it.
   const userB2 = await account('b2', 'MEMBER');
   const b2 = await tenant(userB2, 'b2');
+
+  // A team of two. M is an administrator of the server, as A is, so that M's own requests reach the admin routes; N is not.
+  const userM = await account('m', 'ADMIN');
+  const userN = await account('n', 'MEMBER');
+  const teamId = await team('t', [[userM, 'OWNER'], [userN, 'MEMBER']]);
+  const mInTeam: Account = { ...userM, accountId: teamId };
+  const teams = await tenant(mInTeam, 't');
+  const n = await tenant(userN, 'n');
 
   // ── the write trap ─────────────────────────────────────────────────────────────────────────
   await sql.query(WRITE_TRAP);
@@ -121,7 +142,7 @@ test('tenant isolation: every route that names something by path refuses another
   /** A route's request, as JSON or, carrying a file, as multipart. */
   const send = (who: Account, route: string, request: TenantRequest): Promise<Reply> =>
     request.file
-      ? upload(server!, methodOf(route), pathOf(route, request), { authorization: `Bearer ${who.bearer}` }, request.file)
+      ? upload(server!, methodOf(route), pathOf(route, request), headersOf(who), request.file)
       : api(who, methodOf(route), pathOf(route, request), request.body);
   /** One request from B (or another account), and every row the database recorded while it was answered. */
   const fromB = async (route: string, request: TenantRequest, who: Account = userB) => {
@@ -223,6 +244,49 @@ test('tenant isolation: every route that names something by path refuses another
     assert.deepEqual(namingA((await writtenSince(attacked)).filter((row) => !ownRunReceipt(row))), []);
   });
 
+  // ── (3) somebody who is not in the team, naming it ─────────────────────────────────────────
+  /** Every answer that `wrong` finds fault with, eight requests at a time, and what they wrote between them. */
+  const sweep = async (requests: Array<[string, TenantRequest]>, who: Account, wrong: (reply: Reply) => boolean) => {
+    const since = await mark();
+    const faults: string[] = [];
+    const queue = [...requests];
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const [route, request] = next;
+        const reply = await send(who, route, request);
+        if (wrong(reply)) faults.push(`${route}: answered ${reply.status} ${reply.text.slice(0, 200)}`);
+      }
+    }));
+    await sleep(2_000);
+    return { faults, written: shown(await writtenSince(since)) };
+  };
+  const bNamingTeam: Account = { ...userB, accountId: teamId };
+  await t.test('B naming the team is answered 404 on every route behind JwtAuthGuard, and writes nothing', async (st) => {
+    const routes = [...new Set((await jwtRoutes()).map((r) => r.route))];
+    assert.ok(routes.length > 250 && cases.every(([route]) => routes.includes(route)), `read ${routes.length} routes`);
+    const requests = routes.map((route): [string, TenantRequest] => {
+      const kase = TENANT_ISOLATION_CASES[route as keyof typeof TENANT_ISOLATION_CASES] as TenantCase | undefined;
+      return [route, kase?.request(teams, teams) ?? { params: Object.fromEntries(paramsOf(route).map((param) => [param, randomUUID()])) }];
+    });
+    assert.deepEqual(await sweep(requests, bNamingTeam, (reply) => reply.status !== 404), { faults: [], written: [] });
+    st.diagnostic(`${routes.length} routes, ${cases.length} of them on the team's own objects`);
+  });
+
+  // ── (4) the team is one more account to its own members ─────────────────────────────────────
+  await t.test("N acting in the team is answered 404 or 403 on A's objects, and writes nothing", async () => {
+    const requests = cases.map(([route, kase]): [string, TenantRequest] => [route, kase.request(a, teams)]);
+    // Refused before it reads anything: it asks for the account's own person, and nobody is a team's.
+    const early = (reply: Reply) => reply.status === 400 && reply.json?.message === 'legacy evidence import requires the account owner';
+    assert.deepEqual(
+      await sweep(requests, { ...userN, accountId: teamId }, (reply) => !refused(reply.status) && !early(reply)),
+      { faults: [], written: [] },
+    );
+  });
+  await t.test("N acting in their own account is answered 404 or 403 on the team's objects, and writes nothing", async () => {
+    const requests = cases.map(([route, kase]): [string, TenantRequest] => [route, kase.request(teams, n)]);
+    assert.deepEqual(await sweep(requests, userN, (reply) => !refused(reply.status)), { faults: [], written: [] });
+  });
+
   // ── (2) the same requests from the owner: answered by the route itself ──────────────────────
   // Deletes last, and a path's deeper deletes before its shallower ones, so that no case takes away
   // what a later one asks for.
@@ -235,6 +299,14 @@ test('tenant isolation: every route that names something by path refuses another
   for (const [route, kase] of ordered) {
     const controls: Array<[string, Account, TenantRequest]> = [['A on its own', userA, kase.request(a, a)]];
     if (kase.nested) controls.push(['B on its own', userB, kase.request(b, b)]);
+    // (5) the same, by a member, in the team. Not the delete of a model tier: the row is the server's, and A has just deleted it.
+    if (route in REFUSED_IN_A_TEAM) {
+      await t.test(`${route}: M acting in the team is still refused`, async () => {
+        assert.equal((await send(mInTeam, route, kase.request(teams, teams))).status, 404, REFUSED_IN_A_TEAM[route]);
+      });
+    } else if (route !== 'DELETE /admin/model-tiers/:id') {
+      controls.push(["M acting in the team, on the team's own", mInTeam, kase.request(teams, teams)]);
+    }
     for (const [what, who, request] of controls) {
       await t.test(`${route}: ${what} is answered by the route`, async () => {
         const reply = await send(who, route, request);

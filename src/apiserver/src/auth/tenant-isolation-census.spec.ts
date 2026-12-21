@@ -2,23 +2,31 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { Body, Headers, Param, Query, Req, RequestMethod, UploadedFile } from '@nestjs/common';
+import { Body, type ExecutionContext, Headers, HttpException, Param, Query, Req, RequestMethod, UploadedFile } from '@nestjs/common';
 import {
   CONTROLLER_WATERMARK,
   GUARDS_METADATA,
   METHOD_METADATA,
   PATH_METADATA,
   ROUTE_ARGS_METADATA,
+  SSE_METADATA,
 } from '@nestjs/common/constants';
+import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
 import { getMetadataStorage } from 'class-validator';
-import { mountedControllers } from './route-census';
+import { jwtRoutes, mountedControllers } from './route-census';
 import { PublicIdPipe } from '../common/public-id';
 import { ID_HEADERS } from '../common/public-id-headers';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { RunnerSessionAuthGuard } from '../runner-api/runner-session-auth.guard';
 import { PublicSurfaceGuard } from '../shared/public-surface.guard';
-import { JwtAuthGuard } from './jwt-auth.guard';
+import type { AccountMemberships } from './account-memberships';
+import { ACCOUNT_NOT_FOUND, JwtAuthGuard } from './jwt-auth.guard';
+import { OWNER_ACTOR_READS } from './owner-actor-reads.decorator';
+import { patDeclaration } from './pat-scope.decorator';
+import { PAT_PREFIX, PAT_SCOPES, type PatService } from './pat.service';
 import {
+  ACCOUNT_STREAMS,
   TENANT_ISOLATION_BY_HAND,
   TENANT_ISOLATION_CASES,
   TENANT_ISOLATION_FIELDS_BY_HAND,
@@ -366,6 +374,71 @@ test('every field case is B\'s own request with A\'s object in its field — and
     for (const [at, value] of leaves) if (isA(value) && !allowed.has(bare(at))) wrong.push(`${key}: A's ${String(value).slice(2)} is in ${at} too`);
   }
   assert.deepEqual(wrong, []);
+});
+
+// ── The account a request acts in (docs/team-design.md §3.1) ─────────────────────────────────────
+
+const PERSON = '0193a5a0-0000-7000-8000-000000000001';
+const TEAM = '0193a5a0-0000-7000-8000-00000000000a';
+const OTHER_TEAM = '0193a5a0-0000-7000-8000-00000000000b';
+
+test('every route behind JwtAuthGuard acts in the team its caller names and is in, answers 404 to one who is not, and gives an access token its own account', async () => {
+  const jwt = new JwtService({ secret: 'the census' });
+  const bearer = await jwt.signAsync({ sub: PERSON, email: 'person@census.invalid' });
+  // A personal access token of the person's own account, with every scope there is.
+  const pats = { verify: async () => ({ tokenId: PERSON, userId: PERSON, email: '', scopes: [...PAT_SCOPES], workspaceIds: [] }) };
+  const memberships = { has: async (user: string, account: string) => user === PERSON && [PERSON, TEAM].includes(account) };
+  const reflector = new Reflector();
+  const guard = new JwtAuthGuard(
+    jwt, reflector, pats as unknown as PatService, undefined, undefined, undefined, memberships as unknown as AccountMemberships,
+  );
+
+  const wrong: string[] = [];
+  const routes = await jwtRoutes();
+  assert.ok(routes.length > 250, `found ${routes.length} JwtAuthGuard routes`);
+  for (const { route, controller, handler } of routes) {
+    /** What the guard makes of a request with this token naming this account: who it acts as and in, or the refusal. */
+    const asked = async (token: string, account?: string) => {
+      const req: Record<string, unknown> & { user?: { ownerId: string; actorId: string } } = {
+        method: route.split(' ')[0], query: {}, params: {},
+        headers: { authorization: `Bearer ${token}`, ...(account && { 'x-orbit-account': account }) },
+      };
+      const context = {
+        switchToHttp: () => ({ getRequest: () => req, getResponse: () => ({}) }), getHandler: () => handler, getClass: () => controller,
+      } as unknown as ExecutionContext;
+      try {
+        await guard.canActivate(context);
+        return { ownerId: req.user!.ownerId, actorId: req.user!.actorId };
+      } catch (error) {
+        assert.ok(error instanceof HttpException, String(error));
+        return { status: error.getStatus(), code: (error.getResponse() as { code?: string }).code };
+      }
+    };
+    const expect = async (what: string, got: unknown, want: unknown) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${route}: ${what} got ${JSON.stringify(got)}`);
+    };
+    await expect('a caller naming no account', await asked(bearer), { ownerId: PERSON, actorId: PERSON });
+    await expect('a member', await asked(bearer, TEAM), { ownerId: TEAM, actorId: PERSON });
+    await expect('somebody who is not a member', await asked(bearer, OTHER_TEAM), { status: 404, code: ACCOUNT_NOT_FOUND });
+    const open = ['SCOPE', 'SELF'].includes(patDeclaration(reflector, handler, controller).kind);
+    const token = await asked(`${PAT_PREFIX}census`, TEAM);
+    if (open) await expect('an access token naming a team its person is in', token, { ownerId: PERSON, actorId: PERSON });
+    else if (!('status' in token) || token.status !== 403) wrong.push(`${route}: an access token got ${JSON.stringify(token)}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("every stream behind JwtAuthGuard that reads an account is held to end with its reader's membership", async () => {
+  const streams = (await jwtRoutes())
+    .filter(({ handler }) => Reflect.getMetadata(SSE_METADATA, handler) === true)
+    .filter(({ handler }) => ((Reflect.getMetadata(OWNER_ACTOR_READS, handler) ?? []) as string[]).includes('ownerId'))
+    .map(({ route }) => route);
+  assert.deepEqual(
+    streams.sort(),
+    [...ACCOUNT_STREAMS].sort(),
+    'a stream of an account outlives the request the guard checked: pipe it through untilMembershipEnds '
+      + '(auth/account-memberships.ts), list it in ACCOUNT_STREAMS and hold it in account-membership.pg.spec.ts',
+  );
 });
 
 // ── The runner gate and the doors nothing guards (§11 T2) ────────────────────────────────────────

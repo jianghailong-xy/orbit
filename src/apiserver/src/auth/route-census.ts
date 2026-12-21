@@ -1,5 +1,5 @@
-import { type DynamicModule } from '@nestjs/common';
-import { GUARDS_METADATA, METHOD_METADATA, MODULE_METADATA } from '@nestjs/common/constants';
+import { type DynamicModule, RequestMethod } from '@nestjs/common';
+import { GUARDS_METADATA, METHOD_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AppModule } from '../app.module';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
@@ -47,3 +47,16 @@ export function handlersOf(controller: Controller): Array<[string, (...args: unk
 }
 
 export const join = (...parts: string[]) => '/' + parts.map((p) => p.replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
+
+/** Every route behind JwtAuthGuard, as `GET /tasks/:id`, with the handler and controller the guard is asked about. */
+export async function jwtRoutes(): Promise<Array<{ route: string; controller: Controller; handler: (...args: unknown[]) => unknown }>> {
+  return [...(await mountedControllers())].flatMap((controller) =>
+    handlersOf(controller)
+      .filter(([, handler]) => [...guardsOf(controller), ...guardsOf(handler)].some(isJwtAuthGuard))
+      .flatMap(([, handler]) => {
+        const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod];
+        const paths = (target: object) => [Reflect.getMetadata(PATH_METADATA, target) ?? ''].flat() as string[];
+        return paths(controller).flatMap((prefix) =>
+          paths(handler).map((sub) => ({ route: `${method} ${join(prefix, sub)}`, controller, handler })));
+      }));
+}

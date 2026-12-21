@@ -25,6 +25,23 @@ import { underEveryDrivePrefix } from '../drive/drive-routes';
  * names nothing is, and write nothing that names anything of A's.
  */
 
+/**
+ * Routes a member acting in a team is still refused on the team's own objects, and why. The pg spec holds each to its
+ * 404, so the change that opens one takes it out of here.
+ */
+export const REFUSED_IN_A_TEAM: Readonly<Record<string, string>> = Object.fromEntries(
+  ['GET /providers/pools/:id/codex-login', 'POST /providers/pools/:id/codex-login', 'DELETE /providers/pools/:id/codex-login',
+    'DELETE /providers/pools/:id/codex-login/account'].map((route) => [route,
+    "a ChatGPT login is a person's, so the route asks for the caller among the pool's people, and a team's pool has none of "
+      + "its members there until team pools exist (docs/team-design.md §6.2, §9 phase 4; providers/codex-login.service.ts, poolOf)"]),
+);
+
+/**
+ * The streams behind JwtAuthGuard that carry an account's events. Each ends when its reader's membership of the account
+ * does (auth/account-memberships.ts, docs/team-design.md §8.2), which account-membership.pg.spec.ts holds each one to.
+ */
+export const ACCOUNT_STREAMS: readonly string[] = ['GET /events', 'GET /sessions/:id/events'];
+
 /** One account's objects, as a case names them. Each is that account's own, made for the census. */
 export interface Tenant {
   userId: string;
