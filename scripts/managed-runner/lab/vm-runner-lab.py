@@ -1140,6 +1140,29 @@ def walk_stop_writes():
           said(result, "BAD") == "0" and said(result, "ORDER") == "ok" and lines >= synced > 0, result[-1500:])
 
 
+def follow_to_stopped(runner, generation, seconds=400):
+    """Each verdict on a generation's record, each second, until STOPPED: the first may be NOT_STOPPED, and the record
+    is cleared away once the next generation is up. Answers the STOPPED stop and every verdict seen."""
+    seen = []
+    def stopped():
+        r = record(runner, generation)
+        stop = (r or {}).get("stop")
+        if stop and (not seen or seen[-1]["judgedAt"] != stop.get("judgedAt")):
+            seen.append({"verdict": stop.get("verdict"), "judgedAt": stop.get("judgedAt"), "proof": stop.get("proof"),
+                         "holders": stop.get("holders"), "immutable": r["immutable"]})
+            say(f"generation {generation}: {json.dumps(seen[-1])}")
+        return stop if stop and stop.get("verdict") == "STOPPED" else None
+    return until(f"generation {generation}'s record STOPPED", stopped, seconds, 1), seen
+
+
+def started_after(m, stop, generation, seen):
+    """The next generation's storage daemon started after the old one was judged STOPPED: never beside it."""
+    nxt = record(m["runner_id"], m["generation"]) or {}
+    started = ((nxt.get("start") or {}).get("daemon") or {}).get("startedAt", "")
+    check(f"generation {m['generation']}'s storage daemon started at {started}, after generation {generation} was judged "
+          f"STOPPED at {stop.get('judgedAt')}: never beside it", bool(started) and started > stop.get("judgedAt", "~"), {"seen": seen, "next": started})
+
+
 def walk_daemon_kill():
     state = walk_state()
     before = mapping(state)
@@ -1148,25 +1171,13 @@ def walk_daemon_kill():
     say(f"SIGKILL to the storage daemon: {said_unit.split()}")
     on("vm", f"systemctl kill -s KILL {unit}")
     # The first verdict may be NOT_STOPPED: Ceph keeps a killed client's watch until it times out, and the plugin
-    # judges again. Every verdict is kept, each second, until STOPPED; the record goes once the next generation is up.
-    seen = []
-    def stopped():
-        r = record(before["runner_id"], before["generation"])
-        stop = (r or {}).get("stop")
-        if stop and (not seen or seen[-1]["judgedAt"] != stop.get("judgedAt")):
-            seen.append({"verdict": stop.get("verdict"), "judgedAt": stop.get("judgedAt"), "proof": stop.get("proof"),
-                         "holders": stop.get("holders"), "immutable": r["immutable"]})
-            say(f"generation {before['generation']}: {json.dumps(seen[-1])}")
-        return stop if stop and stop.get("verdict") == "STOPPED" else None
-    stop = until("the record of the generation whose daemon died, STOPPED", stopped, 400, 1)
+    # judges again.
+    stop, seen = follow_to_stopped(before["runner_id"], before["generation"])
     print(json.dumps(stop, indent=1))
     check("its record ends STOPPED", stop.get("verdict") == "STOPPED", seen)
     m = wait_ready(state, before)
     print(json.dumps(m["last_error"], indent=1))
-    nxt = record(m["runner_id"], m["generation"]) or {}
-    started = ((nxt.get("start") or {}).get("daemon") or {}).get("startedAt", "")
-    check(f"generation {m['generation']}'s storage daemon started at {started}, after generation {before['generation']} was judged "
-          f"STOPPED at {stop.get('judgedAt')}: never beside it", bool(started) and started > stop.get("judgedAt", "~"), {"seen": seen, "next": started})
+    started_after(m, stop, before["generation"], seen)
     row = sql(f"select last_error::text as e from managed_runner where id = '{m['id']}'")
     word = "afterkill"
     result = run_in_session(state, sh_marked(word, f"git log --format=%H -1 | sed 's/^/COMMIT=/'; wc -l < {state['writesLog']} | sed 's/^/LINES=/'"), word, 600)
@@ -1227,16 +1238,16 @@ def walk_old_daemon():
     f = facts(state, "wake while the old daemon runs")
     print(pods)
     new_pod = kget("-n", RUNNERS, "pod", f"mr-{m['runner_id']}")
-    running_new = new_pod and new_pod["metadata"]["annotations"]["orbit.dev/generation"] != str(before["generation"]) and \
+    running_new = new_pod and (new_pod["metadata"].get("annotations") or {}).get("orbit.dev/generation") != str(before["generation"]) and \
         new_pod.get("status", {}).get("phase") == "Running"
     check("while the old daemon runs, no new generation runs on the volume and it has one watcher",
           not running_new and len(f["watchers"]) <= 1 and m["management_state"] != "READY", f"{m['management_state']} {m['last_error']} {pods}")
     kubectl("-n", SYSTEM, "patch", "daemonset/orbit-blk-csi", "--type=json", "-p",
             json.dumps([{"op": "remove", "path": "/spec/template/spec/nodeSelector/orbit.dev~1vmlab-away"}]))
+    stop, seen = follow_to_stopped(before["runner_id"], before["generation"], 900)
+    check("the plugin came back, ended the old daemon and sealed its record STOPPED", stop.get("verdict") == "STOPPED", seen)
     m = wait_ready(state, before, 900)
-    rec = record(m["runner_id"], before["generation"])
-    check("the plugin came back, ended the old daemon and sealed its record STOPPED before the new one started",
-          rec and (rec.get("stop") or {}).get("verdict") == "STOPPED", rec and rec.get("stop"))
+    started_after(m, stop, before["generation"], seen)
     rows = until("the answer", lambda: sql(f"select payload::text as p from run_event where session_id = '{state['sessionUuid']}' and type = 'tool_result' "
                                             f"and payload::text like '%VMLAB-OLDDAEMON-END%' limit 1"), 300, 2)
     check("the waiting message is answered on the new generation", said(rows[0]["p"], "COMMIT") == state["commit"], rows[0]["p"][-500:])
