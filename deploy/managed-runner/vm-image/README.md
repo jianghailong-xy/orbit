@@ -14,11 +14,12 @@ pinned in [pins.env](pins.env):
    every VM on the node shares the host's one page-cache copy of the root. It carries the guest's
    PID 1, `/usr/sbin/orbit-vm-init`, built from [src/vm-init](../../../src/vm-init) with the runner
    image's own Go.
-3. **The VM image** ([image/](image)): one image holding the kernel, the root and Cloud
-   Hypervisor, with pinned digests, built by [image/build-vm-image.sh](image/build-vm-image.sh).
-   The production launcher lands in it from its own task; the image carries no entrypoint, the
-   Pod's containers name their commands (the contract,
-   [docs/cloud-runner-microvm-contract.md](../../docs/cloud-runner-microvm-contract.md) §1).
+3. **The VM image** ([image/](image)): one image holding the kernel, the root, Cloud Hypervisor,
+   passt and the launcher, with pinned digests, built by
+   [image/build-vm-image.sh](image/build-vm-image.sh). Its entrypoint is the launcher,
+   `orbit-vm-launcher`, built from [src/vm-launcher](../../../src/vm-launcher) with the runner
+   image's own Go: PID 1 of the Pod's `vmm` container. The `net` container names `passt` (the
+   contract, [docs/cloud-runner-microvm-contract.md](../../docs/cloud-runner-microvm-contract.md) §1).
 
 Everything builds from a clean checkout with docker, curl and gnupg on the build host:
 
@@ -37,6 +38,7 @@ deploy/managed-runner/vm-image/test/test-boot.sh        /mnt/tmp/orbit-vm-image/
 deploy/managed-runner/vm-image/test/test-fsync-kill.sh  /mnt/tmp/orbit-vm-image/kernel/vmlinux
 deploy/managed-runner/vm-image/test/test-init.py        /mnt/tmp/orbit-vm-image/kernel/vmlinux \
                                                         /mnt/tmp/orbit-vm-image/rootfs/rootfs.erofs
+deploy/managed-runner/vm-image/test/test-launcher.py    orbit-vm-runner:<inputs-digest>
 ```
 
 `build-vm-image.sh` leaves the image on the build host and writes
@@ -55,6 +57,7 @@ never published to the production registry without the owner's OK.**
 | runner image | `RUNNER_IMAGE` digest (`RUNNER_IMAGE_TAG` for reference) | docker resolves the digest; the root build verifies its contents (see below) |
 | erofs | `-b4096 -E noinline_data` | `test-boot.sh` mounts the root with `dax=always` and statx must report DAX |
 | VM image base, passt | `VM_IMAGE_BASE` digest, `PASST_VERSION` | apt from the pinned snapshot; the version must resolve exactly |
+| dosfstools, mtools (the launcher makes the config disk with them) | `DEBIAN_SNAPSHOT` | apt from the pinned snapshot |
 
 The root build also refuses a runner image whose `Env` has an entry with white space (the guest's
 init reads the file line by line), and checks the root carries what the guest needs:
@@ -104,7 +107,7 @@ that is exactly why the decision is worth writing down.
 v54.2 exists (2026-12-15) and changes only qcow and the build, neither of which the design uses;
 the pin stays on the exact binary the evidence comes from. Re-evaluate when a release carries
 7d40055aa6b4 **and** every host that can run a VM Pod has ≥ 6.8 — until then a CH bump follows the
-same procedure as a kernel bump: change the pins, rebuild, and run all four tests before the
+same procedure as a kernel bump: change the pins, rebuild, and run all five tests before the
 image ships.
 
 ## Taking a new 6.12.y kernel
@@ -128,10 +131,11 @@ The procedure for a new point release:
    patch the fragment to make it pass without understanding why the option is required (each line
    names its finding); either restore the behavior in the fragment or record why the design no
    longer needs it, in the commit that changes it.
-4. **Prove it.** Run all four tests (above): the flush test (guest flushes and the daemon's
+4. **Prove it.** Run all five tests (above): the flush test (guest flushes and the daemon's
    fdatasync calls match), the boot test (the guest reports the requested CPU count and DAX on
-   the root), the kill test (every fsync-reported record survives SIGKILL of the daemon), and the init
-   test (among the rest, the clock and the CPU and memory check depend on the kernel).
+   the root), the kill test (every fsync-reported record survives SIGKILL of the daemon), the init
+   test (among the rest, the clock and the CPU and memory check depend on the kernel), and the
+   launcher test.
    Then time a fixed build on it — findings 15 and 16 were both silent kernel gaps that only a
    timed build showed (the capacity-check task owns the comparison).
 5. **Ship it.** Commit the pins, the fragment and the resolved config; rebuild the VM image;
@@ -163,6 +167,14 @@ was made against.
   stop, a grown volume, the idle reclaim and the clock over 30 minutes. The image has no way in to
   look around, so the checks inside the guest run in the runner's place, as uid 10001. Name cases
   after the work directory to run only those; its docstring says how long they take.
+- **test-launcher.py** — the VM image in the manager's Pod, under a real kubelet: k3s in a throwaway
+  Debian VM, so it needs nested KVM and changes nothing of the host's. Three kills of the storage
+  daemon under a runner that syncs records (exit 75, the Pod terminal within 10 s, and every synced
+  record there at the next boot, which gets the volume without anything the daemon had not been told
+  to flush), a SIGTERM just after an unsynced write, a killed passt, the image's own runner through
+  passt to a server, where a credential may not be, and one boot for each way of failing. Run it
+  after a change to the launcher, Cloud Hypervisor or passt: the launcher reads a line of Cloud
+  Hypervisor's log and one of its events, and the passt rule rests on how the two reconnect.
 
 ## Layout
 
@@ -180,12 +192,13 @@ vm-image/
 │   ├── build-rootfs.sh          runner image → uncompressed erofs with -E noinline_data
 │   └── rootfs.Dockerfile        the runner image plus the guest's packages
 ├── image/
-│   ├── build-vm-image.sh        kernel + root + Cloud Hypervisor → the VM image
+│   ├── build-vm-image.sh        kernel + root + Cloud Hypervisor + launcher → the VM image
 │   └── Dockerfile               the VM Pod image
 └── test/
     ├── test-guest-flush.sh      flushes reach the daemon, counted both sides
     ├── test-boot.sh             CPU count and DAX on the root, on a KVM host
     ├── test-fsync-kill.sh       fsync-acknowledged data survives SIGKILL of the daemon
     ├── test-init.py             the guest init: volume, config disk, stop, idle reclaim, clock
+    ├── test-launcher.py         the launcher in its Pod: daemon and passt killed, stop, secrets
     └── daxcheck.c               statx DAX probe for the guest
 ```
