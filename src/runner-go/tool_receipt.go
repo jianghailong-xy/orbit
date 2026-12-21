@@ -759,8 +759,7 @@ const (
 		"and never claim a delegation."
 	progressConflictNote = "The progress moved after the revision you sent: read it again (task_progress_report " +
 		"with none of its fields), then report against the revision it shows."
-	settingOwnerOnlyNote = "Only the owner can make this change. Put the row's link in your reply for them to " +
-		"open, instead of describing where it is: "
+	settingOwnerOnlyNote = "Only the owner can make this change. Put each non-null row link on its own line in your reply for them to open, instead of describing where it is:"
 	settingsChangeDeclinedNote = "The owner declined this same change from this session: do not propose it " +
 		"again; ask the person instead."
 )
@@ -802,9 +801,12 @@ func (rec *callRecord) recoveryNotes(e *receiptError) []string {
 			}
 		}
 		if len(links) == 0 {
-			return []string{settingOwnerOnlyNote + "[title](orbit-settings:<key>), for each key the refusal names."}
+			if len(body.Settings) > 0 {
+				return []string{"Only the owner can make this change in Settings; no row link is available for the refused key(s), so do not invent a link."}
+			}
+			return []string{settingOwnerOnlyNote + "\n[title](orbit-settings:<key>)"}
 		}
-		return []string{settingOwnerOnlyNote + strings.Join(links, ", ") + "."}
+		return []string{settingOwnerOnlyNote + "\n" + strings.Join(links, "\n")}
 	}
 	return nil
 }
