@@ -1,13 +1,18 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { t as englishT, messages as english } from './i18n/generated/en';
+import ENGLISH from './schedule-copy.en.fixture.json';
 import {
   SCHEDULE_ACCESS_LEVELS,
   SCHEDULE_CHANGED_BY,
   SCHEDULE_CIRCLES,
   SCHEDULE_CONTROL_REFUSALS,
+  SCHEDULE_CONDITION_COPY,
   SCHEDULE_COPY,
+  SCHEDULE_PAGE_CHAT_COPY,
   SCHEDULE_RUN_STATUS_COPY,
+  SCHEDULE_SEPARATOR,
   SCHEDULE_ENDED_REASONS,
   SCHEDULE_ENVELOPE_PARTS,
   SCHEDULE_FAILURE_REASONS,
@@ -44,7 +49,7 @@ import {
 } from './schedule';
 
 /**
- * Holds src/shared/src/schedule.ts to contracts/schedule.contract.json: the copy byte for byte, the closed sets
+ * Holds src/shared/src/schedule.ts to contracts/schedule.contract.json: the catalog key of every line, the closed sets
  * against the server's own (schema.prisma, schedule-attention.ts, schedule-envelope.ts), and every board phrase the
  * contract lists against the function that has to produce it.
  */
@@ -67,17 +72,78 @@ function strings(value: unknown): string[] {
   return [];
 }
 
+/** Every line of a copy table as path → key ("rules.short.daily"). */
+function leaves(value: unknown, at = ''): Record<string, string> {
+  if (typeof value === 'string') return { [at]: value };
+  return Object.assign({}, ...Object.entries(value as object).map(([k, v]) => leaves(v, at ? `${at}.${k}` : k)));
+}
+
+/** A key's English with its placeholders left in it, as the table held it before the catalog. */
+function template(key: string): string {
+  const message = english[key as keyof typeof english];
+  const json = JSON.stringify(message);
+  const args = Object.fromEntries([
+    ...[...json.matchAll(/"arg","(\w+)"/g)].map(([, name]) => [name, `{${name}}`]),
+    ...[...json.matchAll(/"plural","(\w+)"/g)].map(([, name]) => [name, 2]),
+  ]);
+  return (englishT as (key: string, args: object) => string)(key, args);
+}
+
 describe('schedule contract', () => {
-  it('SCHEDULE_COPY is the contract copy, byte for byte', () => {
-    expect(CONTRACT.copy).toEqual(JSON.parse(JSON.stringify(SCHEDULE_COPY)));
+  it('the copy tables are the contract tables, key for key', () => {
+    expect(CONTRACT.copy).toEqual(SCHEDULE_COPY);
+    expect(CONTRACT.conditionCopy).toEqual(SCHEDULE_CONDITION_COPY);
+    expect(CONTRACT.pageChatCopy).toEqual(SCHEDULE_PAGE_CHAT_COPY);
+    expect(CONTRACT.runStatusCopy).toEqual(SCHEDULE_RUN_STATUS_COPY);
+    expect(CONTRACT.separator).toBe(SCHEDULE_SEPARATOR);
   });
 
-  it('SCHEDULE_RUN_STATUS_COPY is the contract runStatusCopy, byte for byte', () => {
-    expect(CONTRACT.runStatusCopy).toEqual(JSON.parse(JSON.stringify(SCHEDULE_RUN_STATUS_COPY)));
+  // schedule-copy.en.fixture.json is the English the tables held before each line became a catalog key.
+  it.each([
+    ['SCHEDULE_COPY', SCHEDULE_COPY, ENGLISH.SCHEDULE_COPY],
+    ['SCHEDULE_CONDITION_COPY', SCHEDULE_CONDITION_COPY, ENGLISH.SCHEDULE_CONDITION_COPY],
+    ['SCHEDULE_PAGE_CHAT_COPY', SCHEDULE_PAGE_CHAT_COPY, ENGLISH.SCHEDULE_PAGE_CHAT_COPY],
+    ['SCHEDULE_RUN_STATUS_COPY', SCHEDULE_RUN_STATUS_COPY, ENGLISH.SCHEDULE_RUN_STATUS_COPY],
+  ] as Array<[string, object, Record<string, string>]>)('%s: every key reads the English it replaced, byte for byte', (_name, table, before) => {
+    const keys = leaves(table);
+    for (const [at, text] of Object.entries(before)) {
+      expect(keys[at], at).toBeDefined();
+      expect(template(keys[at]!), at).toBe(text);
+    }
   });
 
-  it('every line is English', () => {
-    for (const s of strings(SCHEDULE_COPY)) expect(s, s).not.toMatch(/[㐀-鿿]/);
+  it('the lines that counted, or were joined from parts, read as they did', () => {
+    const C = SCHEDULE_COPY;
+    const W = SCHEDULE_CONDITION_COPY;
+    const P = SCHEDULE_PAGE_CHAT_COPY;
+    const n = (one: string, other: string, text: (count: number) => string) => {
+      expect(text(1)).toBe(one);
+      expect(text(3)).toBe(other);
+    };
+    n('1 run a week', '3 runs a week', (count) => englishT(C.costs.runs, { count }));
+    n('1 run · 41 min', '3 runs · 41 min', (runs) => englishT(C.inspector.usage, { runs, minutes: '41' }));
+    n('1 run left', '3 runs left', (count) => englishT(C.end.runsLeft, { count }));
+    n('Stopped as planned after 1 run', 'Stopped as planned after 3 runs', (count) => englishT(C.push.stoppedAsPlanned, { count }));
+    n('hour', '3 hours', (count) => englishT(W.repeatUnits.hours, { count }));
+    n('minute', '3 minutes', (count) => englishT(W.repeatUnits.minutes, { count }));
+    n('You have 1 scheduled task: x.', 'You have 3 scheduled tasks: x.', (count) => englishT(P.summary, { count, counts: 'x' }));
+    expect([P.countsSeparator, P.noneActive, P.noneFailing].map((key) => englishT(key))).toEqual([', ', 'none active', 'none failing']);
+    expect(englishT(C.envelopeCard.accessSide, { label: 'Check only', detail: 'edits nothing' })).toBe('Check only — edits nothing');
+    expect(englishT(C.sentences, { first: 'One.', second: 'Two.' })).toBe('One. Two.');
+    expect(englishT(C.dates.dateAt, { date: 'Nov 10', time: '09:00' })).toBe('Nov 10, 09:00');
+    expect(englishT(SCHEDULE_RUN_STATUS_COPY.queued.deadline, { time: '03:32', day: 'tomorrow' })).toBe('03:32 tomorrow');
+    expect(englishT(C.heldReasons.MODE_WIDER_THAN_ACCOUNT_DEFAULT.clause, { arrow: '>' })).toBe(
+      "your account's default permission mode is narrower than its runs use (set it to Default in Settings > General)",
+    );
+    const held = C.heldReasons;
+    const named = { agent: 'auditor', workspace: 'ws04' };
+    expect(englishT(held.AGENT_MISSING.inWorkspace, named)).toBe('the agent "auditor" in workspace ws04 no longer exists');
+    expect(englishT(held.AGENT_DISABLED.inWorkspace, named)).toBe('the agent "auditor" in workspace ws04 is disabled');
+    expect(Object.values(held).flatMap((r) => ('unnamed' in r ? [englishT(r.unnamed)] : []))).toEqual([
+      'its workspace is no longer yours', 'its workspace was deleted', 'its workspace is disabled',
+      'its agent no longer exists', 'its agent is disabled',
+      'its workspace has no repository', 'its workspace has worktrees disabled',
+    ]);
   });
 
   it('the closed sets are the contract sets', () => {
@@ -137,9 +203,9 @@ describe('schedule contract', () => {
       expect(views, fn).toContain(`  ${fn},`);
     }
     const attention = read('src/apiserver/src/schedules/schedule-attention.ts');
+    // Its pushes are worded in the recipient's language from server.pushSchedule*; the items it files read these.
     for (const fn of [
-      'scheduleApprovalWaiting', 'scheduleFailedPush', 'scheduleFailedWaiting', 'scheduleHeldClause', 'scheduleHeldWaiting',
-      'scheduleWidenWaitingText', 'scheduleEnvelopeTitle', 'scheduleGoalReachedPushTitle', 'scheduleStoppedAsPlannedText',
+      'scheduleApprovalWaiting', 'scheduleFailedWaiting', 'scheduleHeldClause', 'scheduleHeldWaiting', 'scheduleEnvelopeSides',
     ]) {
       expect(attention, fn).toContain(`  ${fn},`);
     }
@@ -179,8 +245,8 @@ describe('board phrases', () => {
     // 2/2 ①, 1/2 ④: per task.
     expect(scheduleCreateNotice('versions')).toBe("You'll hear about new versions and failures only.");
     expect(scheduleCreateNotice('issues')).toBe("You'll hear about new issues and failures only.");
-    expect(scheduleCreateNotice(null)).toBe(SCHEDULE_COPY.createCard.notice);
-    expect(scheduleCreateNotice('findings')).toBe(SCHEDULE_COPY.createCard.notice);
+    expect(scheduleCreateNotice(null)).toBe("You'll hear about new findings and failures only.");
+    expect(scheduleCreateNotice('findings')).toBe(scheduleCreateNotice(null));
   });
 
   it.each(P.rules.map((r: { text: string; form: string }) => [`${r.form}: ${r.text}`, r]))('rule %s', (_n, r: any) => {
@@ -241,7 +307,7 @@ describe('board phrases', () => {
   });
 
   it('the board copy the capture scripts show is in SCHEDULE_COPY', () => {
-    const all = new Set(strings(SCHEDULE_COPY));
+    const all = new Set(strings(SCHEDULE_COPY).map(template));
     for (const s of [
       'Scheduled', 'All workspaces', 'Today', 'Tomorrow', 'Monday', 'Paused',
       'Failed 3 in a row'.replace('3', '{count}'), 'Held', 'Failed', 'Known', 'New', 'Next run', 'Last', 'Run now',

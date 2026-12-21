@@ -1,3 +1,5 @@
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
 import { SCHEDULE_PAGE_CHAT_COPY } from './schedule';
 import { WIKI_CHAT_COPY } from './wikiChat';
 
@@ -121,12 +123,16 @@ export type SessionChatOrigin = 'WIKI_CHAT' | 'DRIVE_CHAT' | 'SCHEDULE_CHAT';
 export const SESSION_ORIGIN_TAGS: Readonly<Record<SessionChatOrigin, string>> = {
   WIKI_CHAT: WIKI_CHAT_COPY.panel.fromWiki,
   DRIVE_CHAT: DRIVE_CHAT_COPY.fromDrive,
-  SCHEDULE_CHAT: SCHEDULE_PAGE_CHAT_COPY.fromScheduled,
+  SCHEDULE_CHAT: englishT(SCHEDULE_PAGE_CHAT_COPY.fromScheduled),
 };
 
 /** The tag a session's header shows, or null for a session no chat door opened. */
-export function sessionOriginTag(origin: string | null | undefined): string | null {
-  return origin === 'WIKI_CHAT' || origin === 'DRIVE_CHAT' || origin === 'SCHEDULE_CHAT' ? SESSION_ORIGIN_TAGS[origin] : null;
+export function sessionOriginTag(
+  origin: string | null | undefined,
+  t: ReturnType<typeof createTranslator>['t'] = englishT,
+): string | null {
+  if (origin === 'SCHEDULE_CHAT') return t(SCHEDULE_PAGE_CHAT_COPY.fromScheduled);
+  return origin === 'WIKI_CHAT' || origin === 'DRIVE_CHAT' ? SESSION_ORIGIN_TAGS[origin] : null;
 }
 
 /**

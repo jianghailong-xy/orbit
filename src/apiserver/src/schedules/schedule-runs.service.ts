@@ -51,7 +51,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { SCHEDULE_COPY, scheduleFill, RunFailureKind, runFailureIs } from '@orbit/shared';
+import { SCHEDULE_COPY, RunFailureKind, runFailureIs, t as englishT } from '@orbit/shared';
 import { Prisma, type Schedule, type ScheduleRun } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -846,8 +846,8 @@ export class ScheduleRunsService {
       if (!schedule || !run || (run.state !== 'CHANGED' && run.state !== 'NO_CHANGE')
           || (run.landingStatus !== 'WAITING' && run.landingStatus !== 'MERGING')) return;
       const failed = status === 'FAILED';
-      const suffix = status === 'LANDED' ? scheduleFill(SCHEDULE_COPY.landing.landed, { sha: sha! })
-        : failed ? scheduleFill(SCHEDULE_COPY.landing.failed, { reason: reason! }) : null;
+      const suffix = status === 'LANDED' ? englishT(SCHEDULE_COPY.landing.landed, { sha: sha! })
+        : failed ? englishT(SCHEDULE_COPY.landing.failed, { reason: reason! }) : null;
       const summary = suffix ? `${run.summary ?? ''}\n${suffix}`.trim() : run.summary;
       await tx.scheduleRun.update({ where: { id: runId }, data: {
         landingStatus: status, landedSha: sha, summary,

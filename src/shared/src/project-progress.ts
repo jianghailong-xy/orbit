@@ -16,6 +16,10 @@ import type { LandingPullRequestView } from './pull-request-landing';
 import type { ProjectStartRequest, ProjectStartSettingKey, ProjectStartSettings } from './project-start';
 import type { DoneRequest } from './project-done';
 import type { OwnerCardTranslation } from './translation';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Where this project's finished tasks land: straight onto main, or onto a branch of its own. */
 export type IntegrationLine = 'MAIN' | 'PROJECT_BRANCH';
@@ -2324,18 +2328,27 @@ export interface SessionTaskMoveGroup<Instant = string> {
 }
 
 /** The row's word for an open owner request of one kind. */
-export const OWNER_REQUEST_ROW_WORDS: Readonly<Record<SessionOwnerRequestKind, string>> = {
-  DECISION: 'Decision for you',
-  SECRET: 'Key needed',
-  MANUAL_STEP: 'Steps for you',
-  CONFIRM: 'Confirm for you',
+const OWNER_REQUEST_ROW_KEYS = {
+  DECISION: 'sessions.lineDecisionForYou',
+  SECRET: 'sessions.lineKeyNeeded',
+  MANUAL_STEP: 'sessions.lineStepsForYou',
+  CONFIRM: 'sessions.lineConfirmForYou',
   // An agent asking for a wiki (4424f65ed): the card's own action, "Create wiki".
-  WIKI_CREATE: 'Create wiki',
+  WIKI_CREATE: 'sessions.lineCreateWiki',
+} as const satisfies Readonly<Record<SessionOwnerRequestKind, string>>;
+
+/** {@link OWNER_REQUEST_ROW_KEYS} in English. */
+export const OWNER_REQUEST_ROW_WORDS: Readonly<Record<SessionOwnerRequestKind, string>> = {
+  DECISION: englishT(OWNER_REQUEST_ROW_KEYS.DECISION),
+  SECRET: englishT(OWNER_REQUEST_ROW_KEYS.SECRET),
+  MANUAL_STEP: englishT(OWNER_REQUEST_ROW_KEYS.MANUAL_STEP),
+  CONFIRM: englishT(OWNER_REQUEST_ROW_KEYS.CONFIRM),
+  WIKI_CREATE: englishT(OWNER_REQUEST_ROW_KEYS.WIKI_CREATE),
 };
 
 /** The row's word for `moves` waiting task moves. */
-export function taskMovesRowWord(moves: number): string {
-  return moves === 1 ? 'Approve task move' : `Approve ${moves} task moves`;
+export function taskMovesRowWord(moves: number, t: TranslateFn = englishT): string {
+  return t('projects.projectApproveTaskMoves', { count: moves });
 }
 
 /**
@@ -2346,14 +2359,14 @@ export function ownerRequestRowWord(row: {
   waitingKind?: SessionWaitingKind | null;
   ownerRequests?: ReadonlyArray<{ kind: SessionOwnerRequestKind }>;
   taskMoves?: ReadonlyArray<{ count: number }>;
-}): string | null {
+}, t: TranslateFn = englishT): string | null {
   if (row.waitingKind === 'OWNER_REQUEST') {
     const kind = row.ownerRequests?.[0]?.kind;
-    return kind ? OWNER_REQUEST_ROW_WORDS[kind] : null;
+    return kind ? t(OWNER_REQUEST_ROW_KEYS[kind]) : null;
   }
   if (row.waitingKind === 'MOVE_REQUEST') {
     const moves = (row.taskMoves ?? []).reduce((sum, group) => sum + group.count, 0);
-    return moves > 0 ? taskMovesRowWord(moves) : null;
+    return moves > 0 ? taskMovesRowWord(moves, t) : null;
   }
   return null;
 }

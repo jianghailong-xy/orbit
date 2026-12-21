@@ -3,6 +3,9 @@
  * The runner runs a condition's probe and reports what it read; the server decides (§4.2, §5).
  */
 
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
 /** The capability a runner declares to be handed conditionProbes and to report conditionSamples (§4.2). */
 export const CONDITION_PROBE_CAPABILITY = 'condition-probe/v1';
 
@@ -29,7 +32,7 @@ export type ConditionUnknownReason = (typeof CONDITION_UNKNOWN_REASONS)[number];
  * The line a condition on an Orbit Cloud workspace adds under its check line (§4.2, owner 2026-11-17): on the schedule
  * create card, the task create card and the inspector's How it checks block.
  */
-export const CONDITION_KEEPS_AWAKE_LINE = 'Keeps this cloud workspace awake while it waits.';
+export const CONDITION_KEEPS_AWAKE_LINE = englishT('projects.scheduleConditionKeepsAwake');
 
 /** The Waiting on you kind a condition that cannot be read files (§5.3). */
 export const CONDITION_WAITING_KIND = 'CONDITION_UNKNOWN';
@@ -165,6 +168,9 @@ export interface TaskStartWhenView {
 }
 
 /** The line a waiting task shows wherever a task shows why it has not started. */
-export function startWhenWaitingLine(text: string): string {
-  return `Waiting for: ${text}`;
+export function startWhenWaitingLine(
+  text: string,
+  t: ReturnType<typeof createTranslator>['t'] = englishT,
+): string {
+  return t('projects.conditionTaskWaiting', { condition: text });
 }

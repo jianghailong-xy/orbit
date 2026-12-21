@@ -31,8 +31,10 @@
  */
 import {
   SCHEDULE_COPY,
+  SCHEDULE_SEPARATOR,
   bashCommandRules,
   scheduleApprovalWaiting,
+  schedulePastWhenText,
   scheduleEnvelopeSides,
   scheduleFailedWaiting,
   scheduleHeldClause,
@@ -41,6 +43,7 @@ import {
   type ScheduleEnvelopePart,
   type ScheduleRule,
   type UiLanguage,
+  t as englishT,
 } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
@@ -126,8 +129,8 @@ function line(text: string, max = BODY_MAX): string {
  */
 export function runReasonText(run: { failureReason: string | null }): string | null {
   // No count: the envelope may have changed since, and the row should stay true.
-  if (run.failureReason === 'OVER_BUDGET') return SCHEDULE_COPY.runReasonTexts.OVER_BUDGET;
-  return run.failureReason === 'RAN_EARLY' ? SCHEDULE_COPY.runReasonTexts.RAN_EARLY : null;
+  if (run.failureReason === 'OVER_BUDGET') return englishT(SCHEDULE_COPY.runReasonTexts.OVER_BUDGET);
+  return run.failureReason === 'RAN_EARLY' ? englishT(SCHEDULE_COPY.runReasonTexts.RAN_EARLY) : null;
 }
 
 /** The push for a slot over budget, told once (§4, §7.3). */
@@ -218,14 +221,9 @@ function localizedDayLabel(at: Date, now: Date, timezone: string, locale: UiLang
   return new Intl.DateTimeFormat(locale, { timeZone: timezone, month: 'short', day: 'numeric' }).format(at);
 }
 
+/** The slot the push names, as the card names it: the shared "Monday 09:00" rule, in the reader's language. */
 function localizedPastWhen(at: Date, now: Date, timezone: string, locale: UiLanguage): string {
-  const { t } = serverTranslator(locale);
-  const time = localTimeParts(at, timezone).time;
-  const diff = localDayNumber(now, timezone) - localDayNumber(at, timezone);
-  if (diff === 0) return t('server.pushScheduleDateAt', { day: t('server.pushScheduleDateToday'), time });
-  if (diff === 1) return t('server.pushScheduleDateAt', { day: t('server.pushScheduleDateYesterday'), time });
-  const day = new Intl.DateTimeFormat(locale, { timeZone: timezone, month: 'short', day: 'numeric' }).format(at);
-  return t('server.pushScheduleDateAt', { day, time });
+  return schedulePastWhenText(at, now, timezone, serverTranslator(locale).t);
 }
 
 function localizedHeldReason(
@@ -412,7 +410,7 @@ export function widenCopy(input: {
   const sides = scheduleEnvelopeSides(input);
   const access = WIDEN_ORDER.find((p) => input.widens.includes(p)) === 'ACCESS_LEVEL';
   const nowSide = sides.now ? (access ? sides.now.lead : sides.now.text) : '';
-  const askedSide = access ? `${sides.asked.lead}${SCHEDULE_COPY.separator}${sides.asked.detail}` : sides.asked.text;
+  const askedSide = access ? `${sides.asked.lead}${SCHEDULE_SEPARATOR}${sides.asked.detail}` : sides.asked.text;
   const reason = (input.reason ?? '').trim();
   const { t } = serverTranslator(locale);
   const body = reason

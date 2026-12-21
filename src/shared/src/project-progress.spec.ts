@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { OWNER_ITEM_PUSH_KINDS } from './project-progress';
+import { createTranslator } from './i18n/generated/keys';
+import { messages } from './i18n/generated/zh-Hans';
+import { OWNER_ITEM_PUSH_KINDS, OWNER_REQUEST_ROW_WORDS, ownerRequestRowWord, taskMovesRowWord } from './project-progress';
 import type { OwnerItemKind, ProjectIntegrationInFlight, ProjectIntegrationJob } from './project-progress';
 
 /**
@@ -103,5 +105,29 @@ describe('the owner item push slugs', () => {
   it('gives no two kinds the same slug', () => {
     const slugs = Object.values(OWNER_ITEM_PUSH_KINDS);
     expect(new Set(slugs).size).toBe(slugs.length);
+  });
+});
+
+describe('a waiting row’s word', () => {
+  const zh = createTranslator('zh-Hans', messages).t;
+
+  it('names the oldest owner request, in English unless a language is asked for', () => {
+    const row = { waitingKind: 'OWNER_REQUEST' as const, ownerRequests: [{ kind: 'SECRET' as const }, { kind: 'DECISION' as const }] };
+    expect(ownerRequestRowWord(row)).toBe('Key needed');
+    expect(ownerRequestRowWord(row, zh)).toBe(zh('sessions.lineKeyNeeded'));
+    expect(ownerRequestRowWord(row, zh)).not.toBe('Key needed');
+    expect(OWNER_REQUEST_ROW_WORDS).toEqual({
+      DECISION: 'Decision for you', SECRET: 'Key needed', MANUAL_STEP: 'Steps for you',
+      CONFIRM: 'Confirm for you', WIKI_CREATE: 'Create wiki',
+    });
+  });
+
+  it('counts the task moves over every group', () => {
+    const row = { waitingKind: 'MOVE_REQUEST' as const, taskMoves: [{ count: 1 }, { count: 2 }] };
+    expect(ownerRequestRowWord(row)).toBe('Approve 3 task moves');
+    expect(ownerRequestRowWord(row, zh)).toBe('批准 3 个任务移动');
+    expect(taskMovesRowWord(1)).toBe('Approve task move');
+    expect(taskMovesRowWord(1, zh)).toBe('批准 1 个任务移动');
+    expect(ownerRequestRowWord({ waitingKind: 'MOVE_REQUEST' }, zh)).toBeNull();
   });
 });
