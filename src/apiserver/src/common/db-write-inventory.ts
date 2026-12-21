@@ -288,7 +288,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: "Re-run from the locked reads: the project's status and the reopen record are read again under the project lock in every attempt, and a rollback discards the status write, the endings and their deliveries together.",
-    effects: "After commit only: a kick of the Watch delivery worker, the askers' owner signals and project.changed, and the coordinator's one turn (projects/project-started.ts#tellCoordinatorProjectReopened) unless it asked. The read that answers the caller follows the commit.",
+    effects: "After commit only: a kick of the Watch delivery worker, the askers' owner signals and project.changed, the coordinator's one turn (projects/project-started.ts#tellCoordinatorProjectReopened) unless it asked, and LANDING_WORK_READY re-wake when uncovered staged work awaits (projects/completion-input-router.service.ts#routeLandingWorkReady). The read that answers the caller follows the commit.",
     answer: 'Typed 503 after retry exhaustion, with nothing written; the owner presses Reopen again.',
   },
   {
@@ -443,7 +443,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: 'Re-locks candidate and re-reads steps/jobs inside the closure; rollback discards all rank-60 cancellation writes together.',
-    effects: 'After commit only: interrupts/ends active POLICY_GATE & LANDING_VERIFIER sessions, auto-stops SANDBOX_SMOKE sandboxes, cleans holding ref, and settles ProjectLanding.',
+    effects: 'After commit only: interrupts/ends active POLICY_GATE & LANDING_VERIFIER sessions, auto-stops SANDBOX_SMOKE sandboxes, cleans holding ref, settles ProjectLanding, and re-wakes LANDING_WORK_READY when no live replacement candidate covers the staged work.',
     answer: 'Typed 503 after retry exhaustion with nothing written.',
   },
   {
