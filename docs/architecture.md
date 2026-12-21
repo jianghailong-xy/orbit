@@ -56,6 +56,7 @@ engine is missing from this page.
 | Managed runners | `src/apiserver/src/managed-runners`, `deploy/managed-runner` | `docker-channel`, `managed-runner-firewall` | Orbit Cloud: one runner per account, made through a restricted Docker channel or on Kubernetes, behind a host firewall or NetworkPolicy |
 | Sandboxes | `src/sandbox-init`, `src/win-init`, `src/emu-init` | — | Orbit Cloud: the supervisor of a sandbox Pod, and of a Windows or Android sandbox with the programs inside its guest |
 | Drive mount | `src/drive-mount` | — | Orbit Cloud: the account's Drive as a FUSE file system, `~/Drive` on a managed runner |
+| VM runner | `src/blk-csi`, `src/vm-init`, `src/vm-launcher` | — | Orbit Cloud, off by default (see `docs/cloud-runner-microvm-contract.md`): `blk-csi` is the `blk.orbit.dev` CSI node plugin, which runs a qemu-storage-daemon per VM runner generation and writes its daemon record; `vm-init` is PID 1 of the VM runner's guest; `vm-launcher` starts Cloud Hypervisor in the VM runner's Pod |
 | Monitoring | `deploy/monitoring` | `prometheus`, `grafana`, `loki`, `alloy`, `node-exporter`, `nginx-exporter`, `nats-exporter`, `postgres-exporter`, `pg-monitor-role` | Metrics, dashboards, logs and alerts for the deployment |
 
 The engines are not Orbit's code. The runner drives each engine's own CLI, installed on the runner machine: Claude
