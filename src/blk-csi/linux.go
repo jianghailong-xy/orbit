@@ -187,9 +187,9 @@ func (h *linuxHost) args(r *record) []string {
 	args := []string{"--unit=" + s.unit(), "--collect", "--quiet", "--service-type=exec", "--description=" + r.description()}
 	for _, property := range []string{
 		"DynamicUser=yes", "NoNewPrivileges=yes", "UMask=0007",
-		"LoadCredential=ceph-key:" + keyPath, "SetCredential=ceph-conf:" + librbdConf,
+		"LoadCredential=ceph-key:" + h.keyPath, "SetCredential=ceph-conf:" + librbdConf,
 		"BindPaths=" + h.dir(s) + ":/run/orbit-export", "ReadWritePaths=/run/orbit-export",
-		"InaccessiblePaths=-/etc/orbit-blk -/etc/ceph -/etc/rancher -/var/lib/rancher -/var/lib/kubelet -/var/log -/root -/run/dbus -/run/systemd/private -/run/containerd",
+		"InaccessiblePaths=-" + filepath.Dir(h.keyPath) + " -/etc/ceph -/etc/rancher -/var/lib/rancher -/var/lib/kubelet -/var/log -/root -/run/dbus -/run/systemd/private -/run/k3s -/run/containerd",
 		"ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes",
 		"ProtectProc=invisible", "ProcSubset=pid", "ProtectKernelTunables=yes", "ProtectKernelModules=yes",
 		"ProtectKernelLogs=yes", "ProtectControlGroups=yes", "ProtectClock=yes", "ProtectHostname=yes",
@@ -264,11 +264,14 @@ func (h *linuxHost) halt(ctx context.Context, s start) error {
 // Clone just the socket directory, make it read-only while detached, then
 // install it in one operation. No writable bind propagates to the kubelet.
 func (h *linuxHost) bind(s start) error {
-	target := s.target()
+	return bindDirectory(h.dir(s), s.target())
+}
+
+func bindDirectory(dir, target string) error {
 	if err := os.MkdirAll(target, 0750); err != nil {
 		return err
 	}
-	fd, err := unix.OpenTree(unix.AT_FDCWD, h.dir(s), unix.OPEN_TREE_CLONE|unix.OPEN_TREE_CLOEXEC)
+	fd, err := unix.OpenTree(unix.AT_FDCWD, dir, unix.OPEN_TREE_CLONE|unix.OPEN_TREE_CLOEXEC)
 	if err != nil {
 		return err
 	}
@@ -281,16 +284,19 @@ func (h *linuxHost) bind(s start) error {
 }
 
 func (h *linuxHost) cleanup(s start) error {
-	dir := h.dir(s)
-	target, err := os.Lstat(s.target())
+	return cleanupDirectory(h.dir(s), s.target())
+}
+
+func cleanupDirectory(dir, path string) error {
+	target, err := os.Lstat(path)
 	if err == nil {
 		source, err := os.Stat(dir)
 		if err == nil && os.SameFile(source, target) {
-			if err = unix.Unmount(s.target(), unix.MNT_DETACH|unix.UMOUNT_NOFOLLOW); err != nil {
+			if err = unix.Unmount(path, unix.MNT_DETACH|unix.UMOUNT_NOFOLLOW); err != nil {
 				return err
 			}
 		}
-		if err = os.Remove(s.target()); err != nil {
+		if err = os.Remove(path); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

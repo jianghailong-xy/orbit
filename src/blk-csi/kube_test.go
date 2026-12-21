@@ -123,7 +123,7 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(409)
 					return
 				}
-				m.UID = fmt.Sprintf("record-%d", f.writes)
+				m.UID = fmt.Sprintf("%s-record-%d", f.scope.namespace, f.writes)
 			} else if name != m.Name || !exists || old.Immutable || old.Metadata.ResourceVersion != m.ResourceVersion {
 				w.WriteHeader(409)
 				return

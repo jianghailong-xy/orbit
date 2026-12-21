@@ -13,16 +13,14 @@ import (
 	"time"
 )
 
-const keyPath = "/etc/orbit-blk/ceph-key"
-
 type ceph struct {
-	client            string
+	client, keyPath   string
 	monitors, allowed []string
 	run               func(context.Context, string, ...string) ([]byte, error)
 }
 
 func newCeph(client, monitors, osds string) (*ceph, error) {
-	c := &ceph{client: client, monitors: strings.Split(monitors, ","), run: command}
+	c := &ceph{client: client, keyPath: "/etc/orbit-blk/ceph-key", monitors: strings.Split(monitors, ","), run: command}
 	if !component.MatchString(client) {
 		return nil, errors.New("a Ceph client ID is required")
 	}
@@ -49,7 +47,7 @@ func command(ctx context.Context, bin string, args ...string) ([]byte, error) {
 }
 
 func (c *ceph) cli(ctx context.Context, bin string, args ...string) ([]byte, error) {
-	auth := []string{"-c", "/dev/null", "-m", strings.Join(c.monitors, ","), "--id", c.client, "--keyfile", keyPath}
+	auth := []string{"-c", "/dev/null", "-m", strings.Join(c.monitors, ","), "--id", c.client, "--keyfile", c.keyPath}
 	return c.run(ctx, bin, append(auth, args...)...)
 }
 
