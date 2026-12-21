@@ -802,18 +802,23 @@ def mapping(state):
     return rows[0] if rows else None
 
 
-def wait_ready(state, after_generation=0, seconds=900, vm=True):
+def wait_ready(state, before=None, seconds=900, vm=True, above=None):
+    """READY on a Pod other than `before`'s. The generation moves on when a runner stops (a sleep included), not when
+    it starts, so a wake is told by its Pod; `above` asks for a generation past it as well (a start after a failed one)."""
+    old_pod = (before or {}).get("pod_uid")
+    what = f"READY on a new Pod" + (f", generation above {above}" if above is not None else "")
     def ready():
         m = mapping(state)
         if m["management_state"] == "FAILED":
             raise RuntimeError(f"FAILED: {m['last_error']}")
-        return m if m["management_state"] == "READY" and m["generation"] > after_generation else None
+        fresh = m["pod_uid"] and m["pod_uid"] != old_pod and (above is None or m["generation"] > above)
+        return m if m["management_state"] == "READY" and fresh else None
     started = time.time()
     try:
-        m = until(f"READY above generation {after_generation}", ready, seconds, 3)
+        m = until(what, ready, seconds, 3)
     except RuntimeError as error:
         m = mapping(state)
-        check(f"READY above generation {after_generation}", False, f"{error}; now {m['management_state']} gen {m['generation']} {m['last_error']}")
+        check(what, False, f"{error}; now {m['management_state']} gen {m['generation']} Pod {m['pod_uid']} {m['last_error']}")
         return m
     pod = kget("-n", RUNNERS, "pod", f"mr-{m['runner_id']}") or {}
     is_vm = any((v.get("csi") or {}).get("driver") == "blk.orbit.dev" for v in pod.get("spec", {}).get("volumes", []))
@@ -1077,7 +1082,7 @@ def walk_wake():
     # A message to the sleeping runner's session wakes it.
     run_in_session(state, sh_marked(word, f"set -e; git log --format=%H -1 | sed 's/^/COMMIT=/'; cat vmlab-session.txt | sed 's/^/FILE=/'; "
                                           f"ls $HOME/Drive | grep -c from-guest | sed 's/^/DRIVE=/'"), word, wait=False)
-    m = wait_ready(state, before["generation"])
+    m = wait_ready(state, before)
     pod = kget("-n", RUNNERS, "pod", f"mr-{m['runner_id']}")
     env = {e["name"]: e.get("value") for e in pod["spec"]["containers"][0]["env"]}
     check("a wake does not format again (ORBIT_FORMAT=0)", env.get("ORBIT_FORMAT") == "0", env)
@@ -1108,7 +1113,7 @@ def walk_stop_writes():
     rec = until("the record of the stopped generation", lambda: (r := record(before["runner_id"], before["generation"])) and r.get("stop") and r, 400, 3)
     say(f"generation {before['generation']} ended after {time.time() - started:.0f} s: {json.dumps(rec['stop'])[:600]}")
     check("the stopped generation's record is STOPPED", rec["stop"].get("verdict") == "STOPPED", rec["stop"])
-    m = wait_ready(state, before["generation"])
+    m = wait_ready(state, before)
     word = "afterwrites"
     result = run_in_session(state, sh_marked(word, "n=$(wc -l < vmlab-writes.log); echo LINES=$n; "
                                                   "echo BAD=$(grep -vcE '^line [0-9]{8} [A-Za-z0-9]{32}$' vmlab-writes.log); "
@@ -1130,7 +1135,7 @@ def walk_daemon_kill():
     rec = until("the record of the generation whose daemon died", lambda: (r := record(before["runner_id"], before["generation"])) and r.get("stop") and r, 400, 3)
     print(json.dumps(rec["stop"], indent=1))
     check("its record ends STOPPED", rec["stop"].get("verdict") == "STOPPED", rec["stop"])
-    m = wait_ready(state, before["generation"])
+    m = wait_ready(state, before)
     print(json.dumps(m["last_error"], indent=1))
     row = sql(f"select last_error::text as e from managed_runner where id = '{m['id']}'")
     word = "afterkill"
@@ -1148,7 +1153,7 @@ def walk_grow():
     status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-size", {"cpu": "4", "memory": "4Gi"}, token=token(state, "admin"))
     print(status, json.dumps(answer)[:800])
     check("the administrator's resize to 4 cores is accepted", status == 200, answer)
-    m = wait_ready(state, before["generation"], 1200)
+    m = wait_ready(state, before, 1200)
     pvc2 = kget("-n", RUNNERS, "pvc", before["pvc_name"])
     pv = kget("pv", pvc2["spec"]["volumeName"])
     info = ceph("rbd", "info", f"{POOL}/{RADOS_NAMESPACE}/{state['image']}", "--format", "json")
@@ -1198,7 +1203,7 @@ def walk_old_daemon():
           not running_new and len(f["watchers"]) <= 1 and m["management_state"] != "READY", f"{m['management_state']} {m['last_error']} {pods}")
     kubectl("-n", SYSTEM, "patch", "daemonset/orbit-blk-csi", "--type=json", "-p",
             json.dumps([{"op": "remove", "path": "/spec/template/spec/nodeSelector/orbit.dev~1vmlab-away"}]))
-    m = wait_ready(state, before["generation"], 900)
+    m = wait_ready(state, before, 900)
     rec = record(m["runner_id"], before["generation"])
     check("the plugin came back, ended the old daemon and sealed its record STOPPED before the new one started",
           rec and (rec.get("stop") or {}).get("verdict") == "STOPPED", rec and rec.get("stop"))
@@ -1213,7 +1218,7 @@ def walk_shape(enabled):
     before = mapping(state)
     status, answer = http("PUT", f"/admin/users/{state['userId']}/cloud-runner-vm-shape", {"enabled": enabled}, token=token(state, "admin"))
     check(f"PUT cloud-runner-vm-shape {{\"enabled\": {str(enabled).lower()}}}: {status} {answer}", status == 200 and answer == {"vmShape": enabled})
-    m = wait_ready(state, before["generation"], 1200, vm=enabled)
+    m = wait_ready(state, before, 1200, vm=enabled)
     check("the same claim and volume", m["pvc_uid"] == before["pvc_uid"] and m["volume_handle"] == before["volume_handle"])
     word = "shape" + ("vm" if enabled else "runc")
     result = run_in_session(state, sh_marked(word, "git log --format=%H -1 | sed 's/^/COMMIT=/'; cat vmlab-session.txt | sed 's/^/FILE=/'; "
@@ -1263,7 +1268,7 @@ def failed_start(label, break_it, mend_it):
     plugin_log = kubectl("-n", SYSTEM, "logs", "daemonset/orbit-blk-csi", "-c", "plugin", "--tail=300", ok=False)
     print("\n".join(l for l in plugin_log.splitlines() if before["runner_id"] in l)[-3000:])
     mend_it()
-    m = wait_ready(state, gen, 1200)
+    m = wait_ready(state, m, 1200, above=gen)
     check(f"{label}: once mended, a new generation ({m['generation']}) starts and answers", m["generation"] > gen)
     rows = until("the answer", lambda: sql(f"select payload::text as p from run_event where session_id = '{state['sessionUuid']}' and type = 'tool_result' "
                                             f"and payload::text like '%VMLAB-{word.upper()}-END%' limit 1"), 300, 2)
