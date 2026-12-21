@@ -14,8 +14,8 @@ import { PAT_PREFIX, type PatGrant, type PatService } from './pat.service';
 
 // Every credential carries the account a request acts in (`ownerId`) and the person making it (`actorId`) as two
 // values (docs/team-design.md §3.1). Until accounts exist (§9 phase 2) both are the user for a login and an access
-// token; an administrator viewing an account acts in that account as themselves; a Feishu event acts as the account
-// its app belongs to.
+// token; an administrator viewing an account sees it as the viewed user, who is both (the administrator stays in the
+// credential); a Feishu event acts as the account its app belongs to.
 
 const SECRET = `owner-actor-${randomUUID()}`;
 const USER = randomUUID();
@@ -65,12 +65,13 @@ test("an access token acts in its user's account, as that user", async () => {
   assert.equal(user.userId, USER);
 });
 
-test('an administrator viewing an account acts in the account viewed, as the administrator', async () => {
+test('an administrator viewing an account acts in the account viewed, as the viewed user', async () => {
   const { accessToken } = await impersonation.issue(ADMIN, { id: USER, email: EMAIL });
   const user = await userOf(accessToken);
   assert.equal(user.credential?.kind, 'IMPERSONATION');
   assert.equal(user.ownerId, USER);
-  assert.equal(user.actorId, ADMIN);
+  assert.equal(user.actorId, USER);
+  assert.equal(user.credential?.kind === 'IMPERSONATION' ? user.credential.administratorId : null, ADMIN);
   assert.equal(user.userId, USER);
 });
 

@@ -109,7 +109,7 @@ test('the token reads as the account viewed, its credential naming the administr
   assert.deepEqual(answer.user, {
     userId: USER,
     ownerId: USER,
-    actorId: ADMIN,
+    actorId: USER,
     email: EMAIL,
     credential: { kind: 'IMPERSONATION', administratorId: ADMIN, expiresAt },
   });

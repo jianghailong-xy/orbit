@@ -30,8 +30,9 @@ export interface AuthUser {
   ownerId: string;
   /**
    * The person making the request, which every write and decision records (docs/team-design.md §3.1): the
-   * signed-in user for LOGIN and PAT, the administrator for IMPERSONATION, and the app's account for FEISHU,
-   * where every `openId` still acts as the app's owner (§8.2).
+   * signed-in user for LOGIN and PAT, the viewed user for IMPERSONATION (read-only, so it records nothing; the
+   * administrator is `credential.administratorId`), and the app's account for FEISHU, where every `openId` still
+   * acts as the app's owner (§8.2).
    */
   actorId: string;
   email: string;

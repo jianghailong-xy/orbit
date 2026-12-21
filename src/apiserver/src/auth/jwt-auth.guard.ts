@@ -118,9 +118,10 @@ export class JwtAuthGuard implements CanActivate {
       }
       const user: AuthUser = {
         userId: viewing.userId,
-        // The account being viewed, by the administrator viewing it.
+        // The account being viewed, and the person whose view is shown: the viewed user. Impersonation is
+        // read-only, so actorId records nothing here; the administrator is credential.administratorId.
         ownerId: viewing.userId,
-        actorId: viewing.administratorId,
+        actorId: viewing.userId,
         email: viewing.email,
         credential: { kind: 'IMPERSONATION', administratorId: viewing.administratorId, expiresAt: viewing.expiresAt },
       };
