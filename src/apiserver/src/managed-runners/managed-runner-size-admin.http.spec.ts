@@ -176,10 +176,10 @@ async function boot(t: { after: (fn: () => Promise<void>) => void }) {
   await app.listen(0, '127.0.0.1');
   const base = await app.getUrl();
   t.after(() => app.close());
-  const call = async (method: string, owner: UserRow, caller?: UserRow, body?: unknown) => {
+  const call = async (method: string, owner: UserRow, caller?: UserRow, body?: unknown, route = 'cloud-runner-size') => {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (caller) headers.authorization = `Bearer ${await jwt.signAsync({ sub: caller.id, email: caller.email })}`;
-    const response = await fetch(`${base}/api/admin/users/${uuidToBase62(owner.id)}/cloud-runner-size`, {
+    const response = await fetch(`${base}/api/admin/users/${uuidToBase62(owner.id)}/${route}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -384,4 +384,18 @@ test('the answers Admin → Users reads: the default, set, changed, refused, cle
     return v;
   });
   assert.deepEqual(stable(JSON.parse(readFileSync(WEB_FIXTURE, 'utf8'))), stable(captured));
+});
+
+test('VM selection requires an administrator, a boolean body and an enabled VM profile', async t => {
+  const { call, mappings, writes, activities } = await boot(t);
+  const before = structuredClone(mappings);
+  const select = (caller: UserRow | undefined, body: unknown) => call('PUT', member, caller, body, 'cloud-runner-vm-shape');
+  assert.equal((await select(undefined, { enabled: true })).status, 401);
+  assert.equal((await select(member, { enabled: true })).status, 403);
+  assert.equal((await select(admin, { enabled: 'true' })).status, 400);
+  assert.equal((await select(admin, {})).status, 400);
+  assert.equal((await select(admin, { enabled: true })).status, 409);
+  assert.deepEqual(mappings, before);
+  assert.deepEqual(writes, []);
+  assert.deepEqual(activities, []);
 });

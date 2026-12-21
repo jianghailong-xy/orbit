@@ -22,7 +22,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from '../users/admin-role.guard';
-import { ManagedRunnerSizeDto } from './dto';
+import { ManagedRunnerSizeDto, ManagedRunnerVmShapeDto } from './dto';
 import { capacityBudget, computeShare, growStorageShare, readReservation, reserveShapeChange, storageText, syncCapacityPool } from './managed-runner-capacity';
 import { ManagedRunnerEnabledGuard } from './managed-runner-gate';
 import type { AnyManagedRunnerProfile } from './managed-runner-profile';
@@ -117,7 +117,8 @@ export class ManagedRunnerSizeAdminController {
   }
 
   @Put(':id/cloud-runner-vm-shape')
-  async setVmShape(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string, @Body('enabled') enabled: unknown): Promise<{ vmShape: boolean }> {
+  async setVmShape(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string, @Body() dto: ManagedRunnerVmShapeDto): Promise<{ vmShape: boolean }> {
+    const enabled = dto?.enabled;
     if (typeof enabled !== 'boolean') throw new BadRequestException('enabled must be true or false');
     const profile = this.profile();
     if (profile.backend === 'docker' || (enabled && !profile.runner.vm?.enabled)) throw new ConflictException('VM runners are disabled in this environment.');

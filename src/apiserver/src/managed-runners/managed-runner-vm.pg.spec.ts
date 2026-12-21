@@ -32,7 +32,7 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   const admin = { userId: adminId, email: 'admin@example.invalid' };
   const pilot = await w.makeUser('vm-pilot');
   await w.service.ensure(pilot, 'ensure-pilot');
-  await controller.setVmShape(admin, pilot, true);
+  await controller.setVmShape(admin, pilot, { enabled: true });
   assert.equal((await w.drive(pilot)).at(-1), 'READY');
   const first = await w.mappingOf(pilot);
   const client = w.cluster.client();
@@ -45,7 +45,7 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
 
   const other = await w.readyRunner('runc-other');
   assert.equal(isManagedVmPod((await client.pods.get(managedPodName(other.mapping.runnerId)))!), false);
-  await assert.rejects(controller.setVmShape(admin, other.ownerId, true), /no capacity/i);
+  await assert.rejects(controller.setVmShape(admin, other.ownerId, { enabled: true }), /no capacity/i);
   assert.equal((await w.mappingOf(other.ownerId)).vmShape, false);
 
   const asleep = await w.putToSleep(pilot);
@@ -61,7 +61,7 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   assert.equal(second.pvcUid, first.pvcUid);
 
   await w.putToSleep(pilot);
-  await controller.setVmShape(admin, pilot, false);
+  await controller.setVmShape(admin, pilot, { enabled: false });
   await w.service.wake(pilot, 'wake-runc');
   assert.equal((await w.drive(pilot)).at(-1), 'READY');
   const third = await w.mappingOf(pilot);
@@ -78,14 +78,14 @@ test('one runner selects VM, reserves its KVM slot and returns to runc on the sa
   assert.equal((await db.managedRunnerCapacity.findFirstOrThrow({ where: { clusterKey: w.profile.clusterKey } })).kvmSlotsReserved, 0);
 
   // A live runc runner can now reserve the freed slot. Its current Pod stays runc until it drains.
-  await controller.setVmShape(admin, other.ownerId, true);
+  await controller.setVmShape(admin, other.ownerId, { enabled: true });
   const pending = await w.mappingOf(other.ownerId);
   assert.equal(readReservation(pending.reservation)?.compute?.vmShape, false);
   assert.equal(readReservation(pending.reservation)?.compute?.kvmSlots, 1);
   assert.equal(isManagedVmPod((await client.pods.get(managedPodName(other.mapping.runnerId)))!), false);
-  await controller.setVmShape(admin, other.ownerId, false);
+  await controller.setVmShape(admin, other.ownerId, { enabled: false });
   assert.equal((await db.managedRunnerCapacity.findFirstOrThrow({ where: { clusterKey: w.profile.clusterKey } })).kvmSlotsReserved, 0);
-  await controller.setVmShape(admin, other.ownerId, true);
+  await controller.setVmShape(admin, other.ownerId, { enabled: true });
   const selectedAgain = await w.mappingOf(other.ownerId);
   await w.heartbeat(other.mapping.runnerId, { idleSeconds: 1 });
   assert.equal(await w.primary.reconcile(selectedAgain.id), 'DRAINING');
