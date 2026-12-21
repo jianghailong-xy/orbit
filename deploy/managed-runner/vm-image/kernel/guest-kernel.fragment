@@ -21,8 +21,8 @@ CONFIG_PRINTK_TIME=y
 CONFIG_DEBUG_INFO_NONE=y
 
 # virtio-pci devices Cloud Hypervisor offers: disks (the erofs root and the vhost-user-blk volume),
-# net (passt over vhost-user), console, balloon with free page reporting, entropy, vsock (the
-# control channel), pmem (the erofs root with DAX, finding 3).
+# net (passt over vhost-user), console, balloon with free page reporting, entropy, vsock (no
+# device in production: the launcher stops the guest with the ACPI power button), pmem (the erofs root with DAX, finding 3).
 CONFIG_PCI=y
 CONFIG_PCI_MSI=y
 CONFIG_VIRTIO_MENU=y
