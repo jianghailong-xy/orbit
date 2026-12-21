@@ -6841,7 +6841,9 @@ button.toast--pill:focus-visible {
   gap: 12px;
   height: 44px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--bg-hover);
+  /* No line between folders: stacked folder rows read as one block. An open folder ends in space, not a line
+     (`.session-folder-preview`). */
+  border-bottom: 1px solid transparent;
   cursor: pointer;
   --row-bg: var(--bg-raised);
 }
@@ -6977,6 +6979,8 @@ body.dragging-session-global {
   background: var(--brand);
   box-shadow: 0 0 0 1.5px var(--row-bg);
 }
+/* Regular weight, open or closed, as a session's title is: the folder icon sets the row apart, and the name
+   keeps its width as the folder opens and closes. */
 .session-folder-name {
   flex: 1;
   min-width: 0;
@@ -6996,32 +7000,48 @@ body.dragging-session-global {
   font-weight: 600;
   line-height: 18px;
 }
-/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the 24px triangle before the
-   icon opens it, the rest of the row still opens its page. Its rows are the list's own session and project
-   rows, moved in so their icon sits under the folder's and their title under its name. */
+/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
+   opens it, the rest of the row still opens its page. Its box is 32px, reaching left toward the row's edge
+   (owner 2026-12-21: 24px was easy to miss); the triangle, the icon and the name stay where they were. Its rows
+   are the list's own session and project rows, moved in so their icon sits under the folder's and their title
+   under its name. */
 .session-folder-toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin-right: -8px;
+  width: 32px;
+  height: 32px;
+  margin-left: -4px;
+  margin-right: -12px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
   background: none;
   color: var(--text-4);
   font-size: 9px;
   cursor: pointer;
 }
+/* The 32px box is the target; what hover and focus draw is a 20px box around the triangle, so the light stays small. */
+button.session-folder-toggle {
+  position: relative;
+}
+button.session-folder-toggle::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 5px;
+}
 .session-folder-toggle .anticon {
+  position: relative;
   transition: transform 0.15s ease;
 }
 .session-folder-row.expanded .session-folder-toggle .anticon {
   transform: rotate(90deg);
 }
 .session-folder-toggle:focus-visible {
+  outline: none;
+}
+.session-folder-toggle:focus-visible::before {
   outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
@@ -7035,9 +7055,10 @@ body.dragging-session-global {
    The indented row's hover and selected tint start just before the folder's icon, so they read as the folder's
    child. The folder's row is pinned at the top of the list while its rows scroll under it. The group is one
    item of the windowed list, so its row sticks only while the group is in view, and the next folder's group
-   takes over. */
+   takes over. Space, not a line, ends an open folder: the next folder's row already stands apart by its
+   triangle and icon, and the loose sessions by their section's heading. */
 .session-folder-preview {
-  border-bottom: 1px solid var(--bg-hover);
+  padding-bottom: 8px;
 }
 .session-folder-preview .session-row {
   margin-left: 28px;
@@ -7050,7 +7071,6 @@ body.dragging-session-global {
   position: sticky;
   top: 0;
   z-index: 2;
-  border-bottom-color: transparent;
 }
 /* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. It paints
    the list's colour, as the sticky section heads do. */
@@ -7064,9 +7084,6 @@ body.dragging-session-global {
 }
 :root[data-theme='dark'] .session-folder-group.open > .session-folder-row.drop-target {
   background: linear-gradient(rgba(94, 92, 230, 0.22), rgba(94, 92, 230, 0.22)), var(--session-list-bg, var(--bg-base));
-}
-.session-folder-group.open > .session-folder-row .session-folder-name {
-  font-weight: 600;
 }
 .session-folder-group.open .session-folder-show-all {
   border-bottom: 0;
@@ -7127,9 +7144,11 @@ body.dragging-session-global {
   }
 }
 @media (hover: hover) {
-  .session-folder-toggle:hover {
-    background: var(--bg-hover-strong);
+  button.session-folder-toggle:hover {
     color: var(--text-1);
+  }
+  button.session-folder-toggle:hover::before {
+    background: var(--bg-hover-strong);
   }
 }
 /* The trailing slot: the chevron at rest, the folder's ⋯ in its place on hover or while its menu
@@ -7162,7 +7181,9 @@ body.dragging-session-global {
   color: var(--text-1);
 }
 @media (hover: hover) {
-  .session-folder-row:hover {
+  /* Not while the pointer is on the triangle: only its box lights there, so the row's click (the page) reads apart
+     from the triangle's (open in place). Under :where(), so a drop target's tint still wins over the hover. */
+  .session-folder-row:hover:where(:not(:has(button.session-folder-toggle:hover))) {
     background: var(--bg-hover);
     --row-bg: var(--bg-hover);
   }
@@ -10004,6 +10025,26 @@ button.chat-jump-start:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .chat-skeleton {
     animation: none;
+  }
+}
+/* A cold open's conversation is laid out but hidden until it is whole (useRevealHeld): its rows keep
+   their real geometry, so the tail pin, the older-page trigger and every measurement read the truth,
+   and the skeleton is drawn over them, in the wrap, where the scroller's own scrolling cannot move it. */
+.workspace-sessions.reveal-held {
+  scrollbar-color: transparent transparent;
+}
+.workspace-sessions.reveal-held > * {
+  visibility: hidden;
+}
+.transcript-reveal-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+}
+@media (min-width: 961px) {
+  .transcript-reveal-cover {
+    padding-top: 16px;
   }
 }
 .chat-msg {
@@ -30410,8 +30451,71 @@ button.project-open-item-action:disabled {
 /* ── the page and its chrome ─────────────────────────────────────────────────────────────────── */
 .wk-page { max-width: 1040px; margin: 0 auto; }
 .wk-body { margin-top: 0; }
-.wk-title-row { display: flex; align-items: center; gap: 12px; }
+.wk-all-wikis-back { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 4px; padding: 2px 6px 2px 0;
+                     border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--text-3);
+                     text-decoration: none; width: fit-content; }
+.wk-all-wikis-back:hover { color: var(--text-1); }
+.wk-all-wikis-back:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wk-all-wikis-back .ic { font-size: 11px; }
+
+/* ── the /wiki directory (board docs/mocks/wiki-index, Option A) ─────────────────────────────── */
+.wk-index-page { max-width: 900px; }
+.wk-index-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.wk-index-head .page-title { margin: 0; flex: none; }
+.wk-index-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.wk-index-search { display: inline-flex; align-items: center; gap: 7px; height: 32px; min-width: 210px;
+                   padding: 0 11px; border: 1px solid var(--border); border-radius: 7px;
+                   background: var(--bg-subtle); font: inherit; font-size: 13px; color: var(--text-3);
+                   cursor: text; text-align: left; }
+.wk-index-search:hover { border-color: var(--border-strong, var(--border)); background: var(--bg-hover); }
+.wk-index-search:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.wk-index-search .ic { font-size: 13px; color: var(--text-3); }
+.wk-index-section { margin-bottom: 20px; }
+.wk-index-sec-head { display: flex; align-items: baseline; gap: 6px; margin: 0 0 8px;
+                     font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+                     color: var(--text-3); }
+.wk-index-sec-head.warn { color: var(--warning); }
+.wk-index-sec-sub { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.wk-dir-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle);
+               border-radius: 10px; background: var(--bg-raised); overflow: hidden; }
+.wk-dir-row { display: flex; align-items: center; gap: 10px; padding-right: 10px;
+              border-top: 1px solid var(--border-subtle); transition: background 0.12s ease; }
+.wk-dir-row:first-child { border-top: 0; }
+.wk-dir-row:hover { background: var(--bg-subtle); }
+.wk-dir-row-link { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0;
+                   padding: 11px 0 11px 13px; color: inherit; text-decoration: none; }
+.wk-dir-row-link:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.wk-dir-row-ico { display: flex; align-items: center; justify-content: center; flex: none;
+                  width: 32px; height: 32px; border-radius: 8px;
+                  background: var(--bg-sunken); border: 1px solid var(--border-subtle); color: var(--text-2); }
+.wk-dir-row-ico.warn { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+.wk-dir-row-ico svg { width: 15px; height: 15px; }
+.wk-dir-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.wk-dir-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.wk-dir-row-name { font-size: 14px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.wk-dir-row-repo { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-dir-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.wk-dir-row-warn { color: var(--warning); font-weight: 500; }
+.wk-dir-row-sep { color: var(--text-4); }
+.wk-dir-row-muted { color: var(--text-3); }
+.wk-dir-row-end { display: flex; align-items: center; gap: 10px; flex: none; }
+.wk-dir-row-when { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk-dir-row-badge { text-decoration: none; border: 1px solid var(--warning-border); }
+.wk-dir-row-badge:hover { filter: brightness(0.96); }
+.wk-dir-row-more { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+                   border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer;
+                   font-size: 15px; }
+.wk-dir-row-more:hover { background: var(--bg-hover); color: var(--text-1); }
+.wk-dir-row-more:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.wk-index-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+                 margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border-subtle);
+                 font-size: 12.5px; color: var(--text-3); }
+.wk-index-trash { border: 0; padding: 2px 4px; background: transparent; font: inherit; font-weight: 500;
+                  color: var(--text-2); cursor: pointer; border-radius: 5px; }
+.wk-index-trash:hover { color: var(--text-1); background: var(--bg-hover); }
+.wk-title-row { display: flex; align-items: flex-end; gap: 12px; }
 .wk-title-row .page-title { flex: none; }
+.wk-title-stack { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .wk-select { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 30px;
              padding: 0 26px 0 10px; border: 1px solid var(--border); border-radius: 6px;
              background: var(--bg-raised); font-size: 13px; color: var(--text-1); white-space: nowrap; }
@@ -30470,6 +30574,8 @@ button.project-open-item-action:disabled {
 .wk-status-row .project-integration-row:has(.wk-status-run) { flex-wrap: nowrap; align-items: flex-start; }
 .wk-status-row .project-integration-row:has(.wk-status-run) .project-integration-facts { flex: 1; padding-top: 2px; }
 .wk-status-run { margin-left: auto; flex: none; }
+/* Off, Run now stays the blue button, faded (board docs/mocks/queued-run-now ③), not the grey of an off button. */
+.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }
 .wk-status-row .wk-warn-text, .wk-status-row .wk-warn-text b { color: var(--warning); }
 .wk-status-review { display: inline-flex; align-items: center; gap: 8px; }
 /* The maintenance part of the status row (criterion 5, mocks 11 ② and 12 ④): amber while the run waits and red
@@ -31295,6 +31401,10 @@ button.project-open-item-action:disabled {
   .wk-page > .wk-title-row { order: 0; }
   .wk-page > .wk-search { order: 2; margin-top: 12px; height: 40px; }
   .wk-page > .wk-layout, .wk-page > .wk-body { order: 3; }
+  .wk-index-head { flex-wrap: wrap; }
+  .wk-index-actions { width: 100%; margin-left: 0; }
+  .wk-index-search { flex: 1; min-width: 0; height: 36px; }
+  .wk-dir-row-when { display: none; }
   .wk-status-review { display: none; }
   .wk-maint-wide { display: none; }
   .wk-maint-narrow { display: contents; }
@@ -31729,6 +31839,9 @@ button.project-open-item-action:disabled {
 .wk-home-state { margin-top: 6px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
 /* The home's content line with Run now at its end. */
 .wk-home-state:has(.wk-status-run) { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+/* There it stands beside the 32px Agent button, so it takes the Agent's box rather than a small button's. */
+:is(.wk-home-state, .wk-chat-corner) span.wk-status-run { display: inline-flex; }
+:is(.wk-home-state, .wk-chat-corner) .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
 .wk-pl-doc .main > .q.lead { color: var(--text-2); }
 .wk-pl-doc.todo .main > .t { color: var(--text-3); }
 .wk-pl-doc.phone.topic { grid-template-columns: minmax(0, 1fr) 12px; }
@@ -32559,6 +32672,9 @@ button.agent-progress-agent:hover {
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+/* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
+.wk-chat-corner { gap: 8px; align-items: flex-start; }
+.wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }
 /* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
    right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
 .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) {

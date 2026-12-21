@@ -166,13 +166,11 @@ class DriveChatShellTest {
         await { exists("composer-send") }
         compose.onNodeWithTag("composer-mode").assertExists()
         compose.onNodeWithTag("composer-model").assertExists()
-        // ④: no chips; one grey line under the box says what a message carries.
+        // ④: no chips; at the top level with nothing selected there is no grey line under the box either.
         compose.onAllNodesWithTag("drive-chat-folder-chip").assertCountEquals(0)
         compose.onAllNodesWithTag("drive-chat-file-chip").assertCountEquals(0)
         compose.onAllNodesWithText("Folder · Drive").assertCountEquals(0)
-        await { exists("drive-chat-scope") }
-        compose.onNodeWithText("In all of Drive").assertExists()
-        assertTrue("the line is under the box", compose.onNodeWithTag("drive-chat-scope").fetchSemanticsNode().boundsInRoot.top >= box.bottom)
+        compose.onAllNodesWithTag("drive-chat-scope").assertCountEquals(0)
         // Non-modal: the list behind stays there to be pressed, and the top-bar button stays mounted as a toggle.
         compose.onNodeWithTag("drive-entry:Datasets").assertExists()
         compose.onNodeWithTag("drive-chat-button").assertExists()
@@ -290,7 +288,7 @@ class DriveChatShellTest {
         openDrive()
         await { exists("drive-chat-button") }
         compose.onNodeWithTag("drive-chat-button").performClick()
-        await { exists("drive-chat-scope") && exists("composer-model") }
+        await { exists("composer-model") }
         pressModelChip()
         await { compose.onAllNodes(hasTestTag("composer-model-menu")).fetchSemanticsNodes().isNotEmpty() }
         await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
@@ -332,7 +330,7 @@ class DriveChatShellTest {
     }
 
     /** An older Drive chat on another workspace keeps its own engine: its composer is the session's, with Codex's models, not Claude Code's.
-     *  The sheet still has no → in the head, ✕ kept, and the scope line under the composer. */
+     *  The sheet still has no → in the head, ✕ kept, and no scope line under the composer at the top level. */
     @Test fun anExistingChatOnAnotherEngineKeepsItsOwnEngineChoices() {
         DriveChatFake.richCatalog = true; NavShell.sessionEngine = "codex"
         DriveChatFake.withAChat()
@@ -344,8 +342,7 @@ class DriveChatShellTest {
         compose.onAllNodesWithTag("chat-open-session").assertCountEquals(1)
         compose.onNodeWithTag("chat-close").assertExists()
         compose.onNodeWithTag("composer-mode").assertExists()
-        await { exists("drive-chat-scope") }
-        compose.onNodeWithText("In all of Drive").assertExists()
+        compose.onAllNodesWithTag("drive-chat-scope").assertCountEquals(0)
         pressModelChip()
         await { exists("composer-engine-title") }
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
@@ -371,7 +368,7 @@ class DriveChatShellTest {
         assertEquals("f-scans", body["folderId"]!!.jsonPrimitive.content)
         assertEquals("e-lease", body["entryIds"]!!.jsonArray.single().jsonPrimitive.content)
         compose.runOnUiThread { chats.here = io.orbitd.android.drive.DriveChatHere(null, "Drive", "e-top", "notes.md") }
-        await { compose.onAllNodesWithText("In all of Drive · 1 file selected").fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodesWithText("1 file selected").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun aChatsCardsUndoAndKeepBothAndItsChangesMarkTheList() {

@@ -799,6 +799,7 @@ func antigravityErrorText(report *agyErrorReport, resultError string) string {
 // each row's recorded sample is in antigravity_failure_test.go. Not mapped, for want of a recorded report: a 401 or
 // UNAUTHENTICATED (antigravityErrorText still words it as a sign-in), a 403.
 var antigravityFailureRules = []failureRule{
+	{Prefix: "failed to start Antigravity: set model ", AndContains: ": Unknown model ID: ", Kind: failureCapacity, Scope: failureScopeModel},
 	{Prefix: "agent executor error: generating and executing: Error 400, Message: API key not valid.", Kind: failureCredentialRefused},
 	{Prefix: "agent executor error: generating and executing: Error 402, Message: ", Kind: failureAccountAction},
 	{Prefix: "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota", Kind: failureUsageLimit},
