@@ -279,4 +279,32 @@ describe('Agent-First Feishu setup UI', () => {
     expect(connectCodeCalls).toBe(1);
     expect(container!.textContent).toContain('KQ7M2XPA');
   });
+
+  it('shows Day-2 Configure with an agent card and inline owner-name fix prompt when an app is already connected', async () => {
+    const connectedWithUnreadableName = makeApp({
+      connectedReplicas: 1,
+      ownerOpenId: 'ou_owner',
+      ownerName: null,
+      botName: 'Orbitd',
+    });
+
+    vi.mocked(api).mockImplementation(async (path: string) => {
+      if (path === '/integrations/feishu') return { allowed: true, app: connectedWithUnreadableName } satisfies FeishuIntegration;
+      if (path === '/workspaces') return [];
+      if (path.startsWith('/integrations/feishu/chats')) return { routes: [], pending: null };
+      throw new ApiError('Not found', 404);
+    });
+
+    await open();
+    expect(container!.textContent).toContain('Configure or troubleshoot with an agent');
+    expect(container!.textContent).toContain('Orbitd');
+    expect(container!.textContent).toContain('contact:user.base:readonly');
+
+    await click(findButton('Copy prompt'), 'Copy prompt');
+    expect(copied[0]).toContain('cli_a1b2c3d4e5f60708');
+    expect(copied[0]).toContain('/feishu-setup.md#troubleshooting');
+
+    await click(findButton('Copy fix prompt'), 'Copy fix prompt');
+    expect(copied[1]).toContain('contact:user.base:readonly');
+  });
 });

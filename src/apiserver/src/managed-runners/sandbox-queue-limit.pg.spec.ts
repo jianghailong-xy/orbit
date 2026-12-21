@@ -320,7 +320,8 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     assert.deepEqual((await w.lifecycle.queuePass()).tried, [waking.id]);
     const stopped = await w.row(waking.id);
     assert.deepEqual([stopped.state, stopped.stopReason, stopped.failure], ['STOPPED', 'NO_CAPACITY', SANDBOX_CANNOT_FIT_FAILURE]);
-    assert.deepEqual([held(stopped), pvcOf(w, waking.id) !== undefined], [[0, 0, 0, 10], true], 'still stopped, its files kept');
+    // The wake at 4 cores grew its disk to 40 GiB before its Pod was refused (S26): the volume keeps that size.
+    assert.deepEqual([held(stopped), pvcOf(w, waking.id)?.spec.resources?.requests?.storage], [[0, 0, 0, 40], '40Gi'], 'still stopped, its files kept');
     assert.deepEqual((await w.history(waking.id)).slice(-3), ['QUEUED', 'QUEUE_ENDED CANNOT_FIT 30000', 'STOPPED']);
   });
 

@@ -1,0 +1,21 @@
+-- ══════════════════════════════════════════════════════════════════════════════════════════════════
+-- session.opening_sender_client: which client a person opened the conversation from.
+--
+-- WHY
+-- ---
+-- A full runner gives its next free slot to a session a person is waiting on before task, schedule and agent work
+-- (queue.service.ts, personWaitingSql). A message's sender is on its turn (conversation_turn.sender_client, 0662), but a
+-- new session's opening has no turn until its claim lays one down, so the session says it: web, ios, macos or android
+-- for the app, feishu for Feishu, null for a token, a session acting for the owner and every door Orbit opens itself.
+--
+-- WHAT CHANGES
+-- ------------
+-- One nullable column, no default, no backfill: an existing row reads null, as a token's opening does. No constraint,
+-- trigger or index is created; nothing else is named.
+--
+-- NUMBERING, RE-RUNNABILITY
+-- -------------------------
+-- 2313: 2312 was the highest number on origin/main when this was written (2026-12-18). ADD COLUMN IF NOT EXISTS runs twice.
+-- ══════════════════════════════════════════════════════════════════════════════════════════════════
+
+ALTER TABLE "session" ADD COLUMN IF NOT EXISTS "opening_sender_client" TEXT;

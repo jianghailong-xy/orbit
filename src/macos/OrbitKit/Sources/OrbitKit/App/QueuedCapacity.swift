@@ -105,10 +105,44 @@ public enum QueuedCapacity {
     /// The list header's chip: `2 waiting`. Web `waitingChipText`.
     public static func waitingChipText(_ count: Int) -> String { "\(count) waiting" }
 
-    /// The chip popover's last line, in place of when a message was sent. Web `WaitingChip`.
-    public static func waitingChipNote(_ count: Int) -> String {
-        (count == 1 ? "1 session here is waiting." : "\(count) sessions here are waiting.")
-            + " Each starts as soon as a slot frees up."
+    /// What the list header's chip counts in one workspace: every row drawn with the waiting clock. Web `WaitingTally`.
+    public struct WaitingTally: Equatable, Sendable {
+        /// Queued turns, any reason.
+        public var queued: Int
+        /// Of `queued`, the ones a full runner holds.
+        public var capacityHeld: Int
+        /// Parked sessions whose sandboxes are all waiting for room; never also queued.
+        public var sandboxQueued: Int
+
+        public init(queued: Int = 0, capacityHeld: Int = 0, sandboxQueued: Int = 0) {
+            self.queued = queued
+            self.capacityHeld = capacityHeld
+            self.sandboxQueued = sandboxQueued
+        }
+
+        /// The chip's count. Web `waitingTotal`.
+        public var total: Int { queued + sandboxQueued }
+    }
+
+    /// The chip popover's title. Web `WAITING_CHIP_TITLE`.
+    public static let WAITING_CHIP_TITLE = "Waiting"
+
+    /// The chip popover's last line under a full runner's slot count. Web `WAITING_CHIP_SLOT_NOTE`.
+    public static let WAITING_CHIP_SLOT_NOTE = "Each starts as soon as a slot frees up."
+
+    /// The chip popover's lines, one a reason, in the words each row says. Web `waitingChipLines`.
+    public static func waitingChipLines(_ t: WaitingTally) -> [String] {
+        let slot = min(t.capacityHeld, t.queued)
+        var lines: [String] = []
+        if slot > 0 { lines.append("\(slot) waiting for a free slot") }
+        if t.queued - slot > 0 { lines.append("\(t.queued - slot) queued") }
+        if t.sandboxQueued > 0 { lines.append("\(t.sandboxQueued) sandbox waiting for room") }
+        return lines
+    }
+
+    /// The chip's accessible name. Web `waitingChipHint`.
+    public static func waitingChipHint(_ t: WaitingTally) -> String {
+        "\(t.total) \(t.total == 1 ? "session" : "sessions") waiting: \(waitingChipLines(t).joined(separator: ", "))"
     }
 
     /// Whether a full runner, run or batch holds this session: queued, and the server named that gate.

@@ -159,3 +159,39 @@ export function overCapacityPassPendingSql(alias: string): Prisma.Sql {
        AND pass."status" = 'PENDING'
   ))`;
 }
+
+/**
+ * Whether a person is waiting on session `alias`'s queued work: one of its PENDING turns was sent by a person from the
+ * app or Feishu (`sender_client`, never set for a token, the CLI or another session), or it has never run and a person
+ * opened it there (`opening_sender_client`: its opening has no turn until the claim lays one down). The claim gives such
+ * a session the next free slot before a task's, a schedule's or another session's work. The turn arm is answered by
+ * conversation_turn_person_pending_idx (migration 2314), whose predicate is this one word for word: change both or neither.
+ */
+export function personWaitingSql(alias: string): Prisma.Sql {
+  const s = Prisma.raw(alias);
+  return Prisma.sql`(
+    (${s}."started_at" IS NULL AND ${s}."opening_sender_client" IS NOT NULL)
+    OR EXISTS (
+      SELECT 1 FROM "conversation_turn" waiting
+       WHERE waiting."session_id" = ${s}."id"
+         AND waiting."status" = 'PENDING' AND waiting."sender_client" IN ('web', 'ios', 'macos', 'android', 'feishu')
+    )
+  )`;
+}
+
+/**
+ * Whether a session a person is waiting on (personWaitingSql) is queued for runner `runnerIdSql`: the heartbeat
+ * answer's `personWaiting`. A runner told so keeps its next free slot for a claim rather than hand it to a SubAgent
+ * waiting in its own queue (runner-go session_pool.go holdForPerson), which would otherwise take it first.
+ */
+export function runnerPersonWaitingSql(runnerIdSql: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM "session" pw
+     WHERE pw."assigned_runner_id" = ${runnerIdSql}
+       AND ${sessionHeldSql('pw')}
+       AND pw."turn_state" = 'QUEUED'
+       AND pw."cancel_requested_at" IS NULL
+       AND pw."kind" = 'CONVERSATION'
+       AND ${personWaitingSql('pw')}
+  )`;
+}

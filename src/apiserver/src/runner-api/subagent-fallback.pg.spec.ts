@@ -294,7 +294,7 @@ test('SubAgent quota fallback: moves, attempts, the reason, the bound and the re
     await prisma.user.update({ where: { id: ownerId }, data: { preferences: { subagentBlockedProviders: [first, second] } } });
     const member = await prisma.modelProvider.create({
       data: { slug: `dana-${tag}`, label: 'Dana', runtime: 'claude', baseUrl: 'https://api.anthropic.com',
-        apiKeyEnc: encryptSecret(`sk-ant-oat01-dana-${tag}`), models: [], ownerId },
+        apiKeyEnc: encryptSecret(`sk-ant-oat01-dana-${tag}`), models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }], ownerId },
     });
     const pool = await prisma.providerPool.create({ data: { slug: `crew-${tag}`, label: 'Crew', ownerId, engine: 'claude' } });
     await prisma.providerPoolMember.create({ data: { poolId: pool.id, providerId: member.id, ownerId } });

@@ -1476,14 +1476,21 @@ func prepareLocalSupervisorTakeover(
 	// that linearized first must finish before setupWorktree/takeover begins.
 	operationDone, endTakeover := pool.beginWorktreeTakeover(job.SessionID)
 	var done <-chan struct{}
+	var starting <-chan struct{}
 	if strings.EqualFold(job.LeaseOwner, processOwner) {
 		// Normally this is a warm reuse. If a heartbeat already began detaching
 		// the advertised epoch, however, join that cleanup instead of reviving it.
 		done, _ = pool.detachingDone(job.SessionID)
+		if job.startCtx == nil {
+			starting, _ = pool.startingDone(job.SessionID)
+		}
 	} else {
 		done, _ = pool.detachForTakeover(job.SessionID)
+		if job.startCtx == nil {
+			starting, _ = pool.cancelStarting(job.SessionID)
+		}
 	}
-	for _, barrier := range []<-chan struct{}{operationDone, done} {
+	for _, barrier := range []<-chan struct{}{operationDone, done, starting} {
 		if barrier == nil {
 			continue
 		}
@@ -2000,6 +2007,13 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// The sign-in relay reclaims the slot an add-account attempt leaves empty; a slot one of this
 	// runner's live sessions is stuck to is not one it may take away.
 	login := &loginRelay{liveSessionIDs: pool.sessionIDs}
+	// The account's other runners' sign-ins the owner finishes in this runner's browser (login_cloud_browser.go).
+	cloudSignIns := newCloudSignIns(func() loginBrowser {
+		if b := runnerBrowser(); b != nil {
+			return b
+		}
+		return nil
+	}, t.cloudBrowserSignInResult)
 	install := &installRelay{}
 	// What the stop waits for besides the sessions (shutdownSequence), and what a self-update waits
 	// out first: the heartbeat's operations and an engine install.
@@ -2406,7 +2420,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			sent := time.Now()
 			var workload *ManagedWorkload
 			if currentManagedInstance() != nil {
-				report := managedBeatWorkload(sleeper, dedupe.Load(), managedWorkloadCounts(pool, &heartbeatOps, login, install), draining)
+				report := managedBeatWorkload(sleeper, dedupe.Load(), managedWorkloadCounts(pool, &heartbeatOps, login, install), draining,
+					func() bool { return !managedWorkloadCounts(pool, &heartbeatOps, login, install).idle() })
 				workload = &report
 			}
 			probes := agentDirs.snapshot()
@@ -2452,6 +2467,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Whether the control plane takes a claim scoped to named sessions (drainClaimScope).
 			drainScopedClaims.Store(resp.DrainScopedClaims)
 			pool.setCapacityClaims(resp.CapacityClaims)
+			// A person waits on a session queued here: the next free slot goes to a claim, not a queued SubAgent.
+			pool.setPersonWaiting(resp.PersonWaiting)
 			// Whether this runner reports a failed turn and the release separately (session_release.go): this answer's word.
 			t.noteSessionReleaseOffer(resp)
 			// Idle sleep: accept the manager's request while there is still nothing to do here, and stop
@@ -2542,6 +2559,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				if snapshot, ok := supervisors[id]; ok && snapshot.cancel != nil {
 					snapshot.cancel()
 				}
+				pool.cancelStarting(id)
 			}
 			// Needed sessions this process does not supervise (session_attach.go): the claim loop attaches them, where
 			// every reconciliation runs. A name not kept yet makes its claim gate due, so that loop comes round now,
@@ -2914,6 +2932,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					}
 				}
 			}
+			// Other runners' sign-ins to finish in this runner's browser: the whole list, each beat that carries one.
+			if list := resp.CloudBrowserSignIns; list != nil {
+				cloudSignIns.apply(*list)
+			}
 			// The owner's Clear saved logins: stop the browser and delete its profile. On its own goroutine, since
 			// stopping Chrome waits for it to exit; the beat it asks for right after reports profileClearedAt.
 			if resp.ClearBrowserProfile {
@@ -3167,6 +3189,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// A cold supervisor may stand on a checkout that is not on disk (setupSupervisorCheckout, or
 			// the sweep took it since): it comes back before the supervisor wakes in it.
 			restoreAbsentCheckout(pool, job)
+			if err := job.checkoutContext().Err(); err != nil {
+				logln("session", job.SessionID, "— checkout restore aborted:", err)
+				return
+			}
 			if _, ok := pool.activatePrepared(job, stageCredential); ok {
 				return // warm reuse, or wake a cold supervisor for transparent resume
 			}
@@ -3205,8 +3231,16 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			execDir = prepareDriveChatDir(job, sessionExecDir(job.WorkDir))
 		} else {
 			execDir = pool.setupSupervisorCheckout(job, sessionExecDir(job.WorkDir), initiallyActive)
+			if err := job.checkoutContext().Err(); err != nil {
+				logln("session", job.SessionID, "— checkout setup aborted:", err)
+				return
+			}
 			settleSessionCheckout(job, execDir)
 			reportSessionCheckout(&runnerAgents, repoHealth, beatNow, job.AgentID, job.WorkDir)
+		}
+		if err := job.checkoutContext().Err(); err != nil {
+			logln("session", job.SessionID, "— start aborted:", err)
+			return
 		}
 		jobCtx, cancel := context.WithCancel(context.Background())
 		s, added := pool.register(job, cancel, initiallyActive)
@@ -3458,11 +3492,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		pool.endUnclaimedHostlessJobs()
 	}
 	sweepWorktrees := func() {
+		now := time.Now()
 		pressure := measureWorktreePressure(diskFloorMb.Load(), &storage)
 		gcWorktrees(t, pool, pressure)
-		gcRemoteSubagentConversations(time.Now(), pressure)
+		gcRemoteSubagentConversations(now, pressure)
 		worktreeGC.sweepResumable(t, pool, pressure, false)
 		gcSubagentRuns(t, pool)
+		gcUploads(t, pool.ids())
+		gcEndedRuns(t, pool, now)
+		gcClaudeAccountProjects(t, pool, now)
 	}
 	if worktreeGC.due(time.Now()) {
 		gcUploads(t, pool.ids())
@@ -3658,9 +3696,13 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			}
 		}
 		pool.setClaimInFlight(true)
+		// The person hold this claim is asked under: its answer ends that hold, and no later one (claimAnswered).
+		personHold := pool.personHold()
 		job, err := t.claimSession(loopCtx, &claims, scope...)
 		pool.setClaimInFlight(claims.kept())
 		if err != nil {
+			// A claim that failed takes no slot for anyone: the SubAgents are not kept waiting through an outage.
+			pool.claimAnswered(personHold)
 			if loopCtx.Err() != nil {
 				break
 			}
@@ -3721,6 +3763,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// failure starts its wait over.
 		claimFailures = 0
 		if job == nil {
+			// Nobody this runner can take is waiting after all: the slot kept for a person goes back to the SubAgents.
+			pool.claimAnswered(personHold)
 			if len(scope) > 0 {
 				// A drain-scoped claim that found nothing: the queue may hold other sessions for this runner,
 				// which it is not taking, so it waits as a pool with no capacity does rather than ask again at once.
@@ -3789,10 +3833,33 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			continue
 		}
 		// The takeover answered without an error: this process holds the lease.
+		// Warm/cold supervisors whose checkout is already on disk activate synchronously in microseconds;
+		// creating or restoring a checkout runs on its own goroutine so one slow clone never blocks the
+		// claim loop (and can be cancelled mid-clone if the session is cancelled or loses its lease).
 		if reclaimStatusOpen(status, true) {
-			startSession(job, reclaimInitiallyActive(status))
+			initiallyActive := reclaimInitiallyActive(status)
+			if pool.canStartSynchronously(job.SessionID) {
+				startSession(job, initiallyActive)
+				endTakeover()
+				// The claimed session holds its slot now (or never needed one): the hold has done its work.
+				pool.claimAnswered(personHold)
+			} else {
+				startCtx, startCancel := context.WithCancel(loopCtx)
+				job.startCtx = startCtx
+				finishStarting := pool.beginStarting(job.SessionID, initiallyActive, startCancel)
+				pool.claimAnswered(personHold)
+				go func(j *ClaimedSession, active bool, finish, end func(), cancel context.CancelFunc) {
+					defer cancel()
+					defer end()
+					defer finish()
+					startSession(j, active)
+				}(job, initiallyActive, finishStarting, endTakeover, startCancel)
+			}
+		} else {
+			endTakeover()
+			// The claimed session holds its slot now (or never needed one): the hold has done its work.
+			pool.claimAnswered(personHold)
 		}
-		endTakeover()
 	}
 
 	// The sweep stops after the checkout it is on, which is waited for below: killed halfway, that would be left half
@@ -3933,6 +4000,7 @@ func applyLeaseLoss(pool *sessionPool, supervisors map[string]heartbeatSuperviso
 			continue
 		}
 		released[id] = true
+		pool.cancelStarting(id)
 		if snapshot, ok := supervisors[id]; ok {
 			if _, detached := pool.detachExpectedForRelease(snapshot.supervisor); detached {
 				logln("detaching supervisor after its session was released for a replacement run:", id)
@@ -3943,6 +4011,7 @@ func applyLeaseLoss(pool *sessionPool, supervisors map[string]heartbeatSuperviso
 		if released[id] {
 			continue
 		}
+		pool.cancelStarting(id)
 		if snapshot, ok := supervisors[id]; ok {
 			if _, detached := pool.detachExpectedForTakeover(snapshot.supervisor); detached {
 				logln("detaching supervisor after lease ownership changed:", id)

@@ -155,6 +155,12 @@ export const RUNNER_ENGINE_NO_QUOTA_LIMIT = 'No quota limit';
 export const RUNNER_ENGINE_COULDNT_CHECK = 'Couldn’t check';
 /** The quota column when the sign-in check gave no answer — no reading at all, rather than a zero. */
 export const RUNNER_ENGINE_NO_READING = 'No reading';
+/** An Antigravity account whose quota read ended without an answer (board 08), in place of its
+ *  buckets; RUNNER_ENGINE_QUOTA_NO_ANSWER when agy's error reads as the network. */
+export const RUNNER_ENGINE_QUOTA_UNREAD = 'Couldn’t read quota';
+export const RUNNER_ENGINE_QUOTA_NO_ANSWER = 'Couldn’t read quota — Google didn’t answer';
+/** Under agy's own error when it reads as the network, before when the read was tried. */
+export const RUNNER_ENGINE_QUOTA_CHECK_NETWORK = 'Check this machine’s network or proxy for googleapis.com';
 /** An engine running on configured Orbit API keys rather than a runner sign-in (DeepSeek Harness, OpenCode). */
 export const RUNNER_ENGINE_USES_API_KEYS = 'Uses API keys';
 /** OpenCode's status when neither its CLI nor Orbit has a provider key configured. */
@@ -214,6 +220,10 @@ export function runnerEngineCouldntCheckAccounts(count: number): string {
   return `couldn’t check ${count} accounts`;
 }
 
+export function runnerEngineQuotaTried(when: string): string {
+  return `Tried ${when}`;
+}
+
 /** The tail of that count when the check answered for some of the accounts only. */
 export function runnerEngineAccountsUnchecked(count: number): string {
   return `${count} couldn’t be checked`;
@@ -224,6 +234,12 @@ export function runnerEngineAccountsUnchecked(count: number): string {
 export function runnerEngineCouldntCheckNote(): string {
   return `The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start.`;
 }
+
+/** Under an account whose check came back unknown because the Mac's login Keychain would not open
+ *  (RunnerEngineAccount.keychainUnreadable): what happened, the fix, and that it retries. No Sign in
+ *  beside it: a new sign-in would go into the same Keychain. */
+export const RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE =
+  'The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.';
 
 /** Above an engine's quota while it has several accounts: the one a new session starts on. */
 export function runnerEngineNext(account: string): string {

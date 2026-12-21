@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 )
@@ -239,6 +240,10 @@ type AgentDirProbe struct {
 	IsGitRepo bool   `json:"isGitRepo"`
 	// Local origin URL without credentials. Missing origin or failed probe leaves this empty.
 	RepoURL string `json:"repoUrl,omitempty"`
+	// Configured git remotes on this checkout, keyed by remote name with credential-stripped URL.
+	// Nil when not probed (older runner, missing/non-git dir, or failed probe) -> "unknown".
+	// Non-nil empty map ({}) when git remote succeeded with no remotes -> all remotes "missing".
+	GitRemotes *map[string]string `json:"gitRemotes,omitempty"`
 	// Free/total bytes of the filesystem holding WorkDir. Per directory, not per machine: one
 	// runner's agents can sit on different mounts, and the only figure that can gate a run is
 	// the one for the filesystem it will actually write to. Omitted when the path is missing or
@@ -271,6 +276,9 @@ type EngineHealthReport struct {
 	// OpenCode only: `opencode auth list` listed no provider key, neither stored nor in its
 	// environment. Auth stays "unknown" — OpenCode's free models need none. Omitted otherwise.
 	OpenCodeNoKey bool `json:"openCodeNoKey,omitempty"`
+	// Pi only: the runner's own Pi configuration (~/.pi/agent, its provider variables) holds no
+	// credential, so a session on "Pi's own config" cannot run. Auth stays "unknown". Omitted otherwise.
+	PiNoKey bool `json:"piNoKey,omitempty"`
 	// What the updater last did to this engine. Nil until it has run once — which the UI shows
 	// as "not reported yet", never as a problem.
 	Update *EngineUpdateReport `json:"update,omitempty"`
@@ -312,6 +320,9 @@ type EngineAccountReport struct {
 	// The site this account's login is on, "mainland-cn" (kimi.com) or "global" (kimi.ai); omitted
 	// when it has none (kimi_region.go). Kimi only: the engine's own kimiRegion stays Default's.
 	KimiRegion string `json:"kimiRegion,omitempty"`
+	// Beside an "unknown" Auth: this machine's login Keychain refused to be read, so the check could
+	// not see a login kept there (claudeStoredSignedIn). Claude on macOS only; omitted otherwise.
+	KeychainUnreadable bool `json:"keychainUnreadable,omitempty"`
 }
 
 // EngineUpdateReport is the updater's last word on one engine, carried alongside that engine's
@@ -567,6 +578,10 @@ type HeartbeatResponse struct {
 	// than SessionID holds the lease (browser_open.go, handleBrowserOpen). Handed over once and cleared, like
 	// ClearBrowserProfile; sent only to a runner that declares browser-open/v1.
 	OpenBrowser *BrowserOpenCommand `json:"openBrowser,omitempty"`
+	// The account's other runners' sign-ins the owner chose to finish in this runner's browser
+	// (login_cloud_browser.go): the whole list on every beat, an empty one included, to a runner that declares
+	// login-cloud-browser/v1. Nil: the control plane says nothing, and nothing changes.
+	CloudBrowserSignIns *[]CloudBrowserSignIn `json:"cloudBrowserSignIns,omitempty"`
 	// The control plane takes a claim scoped to named sessions (GET /runner/sessions/claim?drainScope=):
 	// a pool draining for an update claims only for sessions whose engine is running a turn here
 	// (drainClaimScope). False/absent on older control planes, which would ignore the scope, so the
@@ -576,6 +591,11 @@ type HeartbeatResponse struct {
 	// takes back a claim the runner cannot start (return-slot reason runner_full). Said on every answer; absent from older
 	// control planes, which hand out claims as before, and a claim the runner cannot start then waits for its slot.
 	CapacityClaims bool `json:"capacityClaims,omitempty"`
+	// PersonWaiting: a session a person is waiting on (their message from the app or Feishu, or a conversation they
+	// opened there that has not run) is queued for this runner. The pool keeps its next free slot for a claim rather
+	// than hand it to a queued SubAgent, until a claim is answered (sessionPool.holdForPerson). Said on every answer and
+	// only when true; absent from an older control plane, which leaves the SubAgent queue as it was.
+	PersonWaiting bool `json:"personWaiting,omitempty"`
 	// SessionReleaseV1: this server's operator says every replica serves the session-release protocol (the apiserver's
 	// switch ORBIT_SESSION_RELEASE_V1), so this runner may report a failed turn and the release separately
 	// (session_release.go). Absent from an older control plane and while the switch is off: declared on nothing.
@@ -1735,6 +1755,9 @@ type ClaimedSession struct {
 	// liveMode is the session's permission mode as the goroutines serving its socket read it
 	// (background_gate.go); nil until that service starts.
 	liveMode *sessionLiveMode
+	// startCtx cancels an asynchronous checkout creation started for this claim (runloop.go) when the session is
+	// cancelled, its lease is lost, or the runner stops. Nil when started synchronously or in tests.
+	startCtx context.Context
 	// configOnClaim marks a reclaim row this runner keeps cold (not RUNNING or blank): no engine starts from it, and
 	// a server answering a runner that declares reclaimColdConfigOnClaimV1 sends it without its tools, prompts or env.
 	// What the session runs with arrives in its claim (sessionPool.activatePrepared), so a read before then of an

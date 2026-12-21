@@ -75,14 +75,13 @@ class WikiSpaceLogicTest {
 
     // MARK: what waits on the owner
 
-    /** The number, the proposals alone, Activity's first banner and the picker's options, case by case — a plan that
-     * waits counts in the number and not in the banner. */
+    /** The number, Activity's first banner and the picker's options, case by case — a plan that waits counts in the
+     * number and not in the banner, and the banner is the current space's proposals alone. */
     @Test fun whatWaitsIsTheFixtures() {
         cases("waiting").forEach { case ->
             val name = case.fstr("name")
             val spaces = spaces(case)
             assertEquals(name, case.fint("waiting"), WikiSpaceLogic.waiting(spaces))
-            assertEquals(name, case.fint("proposals"), WikiSpaceLogic.proposalsWaiting(spaces))
             assertEquals(name, case["banner"].text(), WikiSpaceLogic.proposalsBanner(spaces, case.fstr("current")))
             val names = WikiSpaceLogic.names(spaces)
             assertEquals(name, case.fstrings("options"), spaces.map { WikiSpaceLogic.option(names[it.id] ?: "", it) })
@@ -90,8 +89,9 @@ class WikiSpaceLogicTest {
         }
     }
 
-    /** The drawer's number, the bar's Activity badge and Activity's amber banners are one number — every space's proposals
-     * and what each plan waits on the owner for — and Activity's first banner is Review's head, the proposals alone. */
+    /** The drawer's number counts every space ([WikiSpaceLogic.waiting]), while Activity's badge
+     * ([WikiSpaceLogic.waitingIn]) and banners show only the space on screen — its proposals in Review and what its plan
+     * waits on the owner for. */
     @Test fun fourPlacesSayOneNumber() {
         fun plan(json: String) = WikiPlanState.decode(Json.parseToJsonElement(json))
         val spaces = listOf(
@@ -108,29 +108,27 @@ class WikiSpaceLogicTest {
         assertEquals("1 + 1 in orbit, 2 + 2 in wikova", 6, drawer)
 
         val onOrbit = WikiSpaceLogic.activityBanners(spaces, spaces[0], plans, Instant.now(), null) { true }
-        assertEquals(listOf("3 proposals to review · 2 in wikova", "Plan draft ready to confirm", "2 plan changes to review · in wikova"), onOrbit.map { it.text })
-        assertEquals(listOf(WikiLogic.ActivityBand.REVIEW_BANNER, WikiLogic.ActivityBand.PLAN_BANNERS, WikiLogic.ActivityBand.OTHER_PLAN_BANNERS), onOrbit.map { it.band })
-        assertEquals(listOf(WikiSpaceLogic.ActivityBanner.To.Review, WikiSpaceLogic.ActivityBanner.To.Plan("github-com-jianghailong-xy-orbit"),
-            WikiSpaceLogic.ActivityBanner.To.Plan("wikova")), onOrbit.map { it.to })
+        assertEquals(listOf("1 proposal to review", "Plan draft ready to confirm"), onOrbit.map { it.text })
+        assertEquals(listOf(WikiLogic.ActivityBand.REVIEW_BANNER, WikiLogic.ActivityBand.PLAN_BANNERS), onOrbit.map { it.band })
+        assertEquals(listOf(WikiSpaceLogic.ActivityBanner.To.Review, WikiSpaceLogic.ActivityBanner.To.Plan("github-com-jianghailong-xy-orbit")),
+            onOrbit.map { it.to })
         assertTrue(onOrbit.all { it.amber })
-        assertEquals("Activity's amber banners add up to the drawer's number", drawer, onOrbit.sumOf { it.count })
+        assertEquals("Activity's amber banners add up to this space's waiting count alone", WikiSpaceLogic.waitingIn(spaces[0]), onOrbit.sumOf { it.count })
 
-        // On a space whose plan waits for nothing, its plan says what it is doing, in blue, counting nothing.
+        // On a space whose plan waits for nothing, its plan says what it is doing, in blue, counting nothing —
+        // and no other space's banners appear here.
         val onWikids = WikiSpaceLogic.activityBanners(spaces, spaces[2], plans, Instant.now(), null) { true }
-        assertEquals(listOf("3 proposals to review · 1 in orbit · 2 in wikova", "No plan yet — draft one",
-            "Plan draft ready to confirm · in orbit", "2 plan changes to review · in wikova"), onWikids.map { it.text })
-        assertEquals(listOf(true, false, true, true), onWikids.map { it.amber })
-        assertEquals(drawer, onWikids.sumOf { it.count })
+        assertEquals(listOf("No plan yet — draft one"), onWikids.map { it.text })
+        assertEquals(listOf(false), onWikids.map { it.amber })
+        assertEquals("no other space's banners here", WikiSpaceLogic.waitingIn(spaces[2]), onWikids.sumOf { it.count })
 
         // The first banner is the proposals alone — Review's head, over the same queue.
         val first = onOrbit.first()
-        assertEquals(WikiSpaceLogic.proposalsWaiting(spaces), first.count)
-        val queue = listOf(WikiChangeset("c1", "s1", sessionId = "a", ops = listOf(WikiChangesetOp("o1", seq = 1, op = "add", decision = "pending"))),
-            WikiChangeset("c2", "s2", sessionId = "b", ops = listOf(WikiChangesetOp("o2", seq = 1, op = "add", decision = "pending"),
-                WikiChangesetOp("o3", seq = 2, op = "amend", decision = "pending"))))
+        assertEquals(1, first.count)
+        val queue = listOf(WikiChangeset("c1", "s1", sessionId = "a", ops = listOf(WikiChangesetOp("o1", seq = 1, op = "add", decision = "pending"))))
         val cards = WikiLogic.reviewCards(queue)
         assertEquals(first.count, cards.size)
-        assertEquals("3 proposals from 2 sessions", WikiCopy.proposalsFrom(cards.size, WikiLogic.proposingSessions(cards)))
+        assertEquals("1 proposal from 1 session", WikiCopy.proposalsFrom(cards.size, WikiLogic.proposingSessions(cards)))
     }
 
     /** The picker's rows (mock 31 ④): the name, the repository and the documents under it, and the amber number — said at

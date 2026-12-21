@@ -122,7 +122,7 @@ class SandboxesTrayTest {
         // Running first, then stopped, each headed by its purpose or its image line.
         compose.onNodeWithText("Run the apiserver pg specs for the canary fix").assertExists()
         compose.onNodeWithText("postgres:17 @e711be2c7ff6").assertExists()
-        compose.onNodeWithText("orbit-sandbox @eeeeeeeeeeee · 1.2 GB of 10 GB · 1h 50m left").assertExists()
+        compose.onNodeWithText("orbit-sandbox @eeeeeeeeeeee · 1.2 GB of 10 GB · started ${clock(running["runStartedAt"]!!.jsonPrimitive.content)} · 1h 50m left").assertExists()
         compose.onNodeWithText("Running").assertExists()
         compose.onNodeWithText("Stopped: idle for 15 minutes").assertExists()
         compose.onNodeWithText("4 GB of 20 GB · Disk kept until ${keptUntil(stopped)}", substring = true).assertExists()
@@ -337,6 +337,9 @@ class SandboxesTrayTest {
     }
 
     private fun JsonObject.id() = this["id"]!!.jsonPrimitive.content
+
+    /** When a run started, on the reader's clock, as the row says it. */
+    private fun clock(iso: String) = DateTimeFormatter.ofPattern("HH:mm", Locale.US).format(Instant.parse(iso).atZone(ZoneId.systemDefault()))
 
     /** The captured purge date as the row says it, in whatever zone the tests run. */
     private fun keptUntil(row: JsonObject) = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)

@@ -7,6 +7,7 @@ import { machineDraftPath } from '../lib/machineSetup';
 import { useFollowFirstSessionProvider, useManagedRunner } from '../lib/managedRunner';
 import { GuestSessionView, guestSessionQuery } from '../pages/GuestSessionPage';
 import { sessionQuery } from '../lib/queries';
+import { guestSessionsQuery } from './SharedWithMe';
 import { firstOpenableWorkspace } from '../lib/workspaceOrder';
 import { hasNoWorkspaceMachine, recommendedRunnerId, workspaceUsesRunner } from '../lib/composerMachine';
 import { BareView, FlushView } from './AppShell';
@@ -47,8 +48,13 @@ export function WorkspaceConsole() {
   const workspaceMatch = workspacesMatch ?? agentsMatch;
   const sessionMatch = useMatch('/sessions/:id');
   const selectedSessionId = sessionMatch ? routeId(sessionMatch.params.id) : null;
+  // A session listed in Shared with me is someone else's: it opens on the guest door at once, without first asking
+  // the owner's read (a 404, retried) and drawing your own console under it while that read is out.
+  const sharedWithMe = useQuery(guestSessionsQuery());
+  const knownGuest =
+    !!selectedSessionId && (sharedWithMe.data?.sessions ?? []).some((s) => routeId(s.id) === selectedSessionId);
   // A /sessions/:id deep link carries no runner — fetch the session to find it.
-  const sessionQ = useQuery(sessionQuery(selectedSessionId));
+  const sessionQ = useQuery({ ...sessionQuery(selectedSessionId), enabled: selectedSessionId != null && !knownGuest });
   const openWorkspaceId = workspaceMatch ? routeId(workspaceMatch.params.id) : null;
   const openWorkspace = (workspaces.data ?? []).find((a: any) => a.id === openWorkspaceId) ?? null;
   // A machine's new session page names the machine, so nothing below has to guess. `?add=1` opens
@@ -70,7 +76,7 @@ export function WorkspaceConsole() {
   // Hold the last resolved runner while the new session's actual assignment loads.
   const lastRunner = useRef<any>(null);
   if (selectedRunner) lastRunner.current = selectedRunner;
-  const viewRunner = selectedRunner ?? lastRunner.current;
+  const viewRunner = knownGuest ? null : selectedRunner ?? lastRunner.current;
   // Addresses that name a machine, sent where that machine's sessions start. An older /workspaces/<runner>
   // link goes to its new session page; that page, once the machine has a workspace (made there a moment
   // ago, or from an entry that says Start a session for every machine), goes to that workspace's; and a
@@ -102,7 +108,7 @@ export function WorkspaceConsole() {
   // below forever; instead surface a clear not-found state with a way out. Gated on a
   // failed session fetch so a genuinely in-flight load still shows the spinner.
   const retiredLanding = sessionQ.data?.sessionKind === 'LANDING';
-  const sessionNotFound = !!selectedSessionId && !viewRunner && sessionQ.isError;
+  const sessionNotFound = !!selectedSessionId && !viewRunner && (knownGuest || sessionQ.isError);
   // A session that is not yours may be one someone invited you to reply in: the same address then draws the guest
   // view, in this pane (board docs/mocks/share-links/11-guest-one-link, D8/D9). Asked only once the owner's read has
   // answered 404 (not on a 502/503 outage, and not when the owner's read already succeeded earlier), so your own
@@ -119,7 +125,7 @@ export function WorkspaceConsole() {
   // WorkspaceView in a tight loop.
   const guestAskedFor = useRef<string | null>(null);
   if (!selectedSessionId || sessionQ.isSuccess) guestAskedFor.current = null;
-  else if (ownerNotFound) guestAskedFor.current = selectedSessionId;
+  else if (ownerNotFound || knownGuest) guestAskedFor.current = selectedSessionId;
   const guestQ = useQuery({
     ...guestSessionQuery(selectedSessionId ?? ''),
     enabled: !!selectedSessionId && guestAskedFor.current === selectedSessionId,
@@ -129,8 +135,9 @@ export function WorkspaceConsole() {
   // your own workspace in its place.
   const asGuest = !!selectedSessionId && !sessionQ.isSuccess && guestQ.isSuccess;
   // Only hold the pane on a spinner while waiting for the guest door's first answer for this session.
+  // A session listed in Shared with me asks it at once, without the owner's read.
   const askingGuestDoor =
-    ownerNotFound && guestQ.isPending && guestQ.errorUpdateCount === 0 && guestQ.dataUpdatedAt === 0;
+    (ownerNotFound || knownGuest) && guestQ.isPending && guestQ.errorUpdateCount === 0 && guestQ.dataUpdatedAt === 0;
   // Offer managed status for this runner and for machines the workspace draft can switch to.
   const { managed } = useManagedRunner();
   useFollowFirstSessionProvider(managed);

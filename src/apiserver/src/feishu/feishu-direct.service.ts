@@ -259,7 +259,7 @@ export class FeishuDirectService {
         const made = await this.sessions.create(
           app.ownerId,
           { workspaceId, prompt: text, permissionMode: app.openPermissionMode },
-          { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', externalSender: sender },
+          { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', externalSender: sender, openingSenderClient: { client: 'feishu' } },
         );
         session = { id: made.id, title: made.title };
       } catch (error) {
@@ -419,7 +419,7 @@ export class FeishuDirectService {
     if (!session) {
       try {
         // No permissionMode: the account's default applies (§7.2).
-        const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text }, { id: sessionId, credential: actor.credential, openedBy: 'FEISHU' });
+        const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text }, { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', openingSenderClient: { client: 'feishu' } });
         session = { id: made.id, title: made.title };
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

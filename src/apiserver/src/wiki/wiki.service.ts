@@ -1,4 +1,4 @@
-import type { WikiChallengeResearch, WikiStalenessResearch } from '../wiki-worker/wiki-challenge-research';
+import type { WikiChallengeResearch, WikiSpotCheckResearch, WikiStalenessResearch } from '../wiki-worker/wiki-challenge-research';
 import { writeWikiJobCarry } from '../wiki-worker/wiki-jobs';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -110,7 +110,7 @@ import {
 import { checkWikiMaintenanceInput, setWikiMaintenance, type WikiMaintenanceInput } from './wiki-maintenance-settings';
 import { requestWikiPlanJob, resumeWikiPlanJobs } from './wiki-plan-job';
 import { continueWikiAnswers } from './wiki-answers-run';
-import { wikiMachineTier, wikiMaintenanceChallenges, wikiQuestionOpen, wikiReviewTargets, type WikiReviewTarget } from './wiki-owner-queue';
+import { wikiAutomaticSpotChecks, wikiMachineTier, wikiMaintenanceChallenges, wikiQuestionOpen, wikiReviewTargets, type WikiReviewTarget } from './wiki-owner-queue';
 import { wikiPlanWaitingOfSpaces } from './wiki-plan-waiting';
 import { isOrbitAuthoredTurn } from '../sessions/orbit-authored-turn';
 import { resultLanded, type MergeReceiptResult } from '../sessions/merge-receipt';
@@ -720,7 +720,7 @@ function turnEvidenceClass(turn: {
 /**
  * Is the op a review mode applies at 0-based `position` among the space's the one its block of
  * `every` draws (contract `reviewModes.spotChecks.trigger`)? Tiered's block is `spotCheckEvery`, and
- * Automatic's — when its owner turned spot checks on — `automaticSpotCheckEvery`.
+ * Automatic's is `automaticSpotCheckEvery`.
  *
  * Exactly one per block, at a place read off a digest of the space and the block's number: the same
  * space and position always answer the same, so a retried transaction or a replay draws the same op,
@@ -1166,9 +1166,9 @@ export class WikiService {
         slug: candidate,
         title: title.trim().slice(0, WIKI_LIMITS.titleMaxChars) || candidate,
         repoUrlNorm,
-        // Written out, review mode included: a space made from here on is Tiered (criterion 7's
-        // default). A space made BEFORE review modes has no `reviewMode` key and reads as Manual
-        // (`wikiSpaceSettings`) — deliberately not backfilled to Tiered, because until Wiki settings
+        // Written out, review mode included: a space made from here on is Automatic (the default).
+        // A space made BEFORE review modes has no `reviewMode` key and reads as Manual
+        // (`wikiSpaceSettings`) — deliberately not backfilled, because until Wiki settings
         // can show the mode and switch it (criterion 8) a space that started applying its agents'
         // proposals would be a change of behaviour its owner could neither see nor undo.
         // A space made from here on is not Orbit's until it says so: platform rules are off-topic in it
@@ -1203,12 +1203,13 @@ export class WikiService {
         updatedAt: true,
       },
     });
-    const [pending, handled] = await Promise.all([
+    const [pending, handled, autoSpotChecks] = await Promise.all([
       this.prisma.wikiChangesetOp.findMany({
         where: { ownerId, decision: 'pending' },
         select: { id: true, changeset: { select: { spaceId: true } } },
       }),
       wikiMaintenanceChallenges(this.prisma, ownerId),
+      wikiAutomaticSpotChecks(this.prisma, ownerId),
     ]);
     const counts = new Map<string, number>();
     const handledCounts = new Map<string, number>();
@@ -1217,6 +1218,7 @@ export class WikiService {
         handledCounts.set(op.changeset.spaceId, (handledCounts.get(op.changeset.spaceId) ?? 0) + 1);
         continue;
       }
+      if (autoSpotChecks.has(op.id)) continue;
       counts.set(op.changeset.spaceId, (counts.get(op.changeset.spaceId) ?? 0) + 1);
     }
     const ids = spaces.map((space) => space.id);
@@ -1331,11 +1333,9 @@ export class WikiService {
    * request that would change it and carries a session header is refused WIKI_OWNER_CHANNEL_ONLY
    * before anything is read, whatever the session's role — which mode applies an agent's writes is
    * never something an agent sets. Setting the mode the space already has changes nothing, so the
-   * spot checks' window (which counts from the last change) is not restarted by it. Whether an
-   * Automatic space sends the owner spot checks at all (`automaticSpotChecks`) is the owner's in the
-   * same way: it decides how much of what the machine applied a person ever looks at.
+   * spot checks' window (which counts from the last change) is not restarted by it.
    *
-   * The three owner-channel fields are refused to a personal access token as well, by `credential`,
+   * The owner-channel fields are refused to a personal access token as well, by `credential`,
    * and the whole request with them (docs/personal-access-token-design.md §5); the rest are a token's.
    *
    * Where the space's chats run (`chat.workspaceId`, contract `space.settings.chat`) is the owner channel's in
@@ -1349,7 +1349,6 @@ export class WikiService {
       push?: boolean;
       autoAcceptReinforce?: boolean;
       reviewMode?: WikiReviewMode;
-      automaticSpotChecks?: boolean;
       maintenance?: WikiMaintenanceInput;
       chat?: { workspaceId: string | null };
       title?: string;
@@ -1371,13 +1370,6 @@ export class WikiService {
           + 'report which mode the space should run in, and let a person switch it.',
       );
     }
-    if (input.automaticSpotChecks !== undefined && actingSessionId) {
-      return refuse(
-        'WIKI_OWNER_CHANNEL_ONLY',
-        "whether an Automatic space sends its owner spot checks is the account owner's to set, through an owner "
-          + 'channel with no acting session: report what should change, and let a person change it.',
-      );
-    }
     if (input.chat !== undefined && actingSessionId) {
       return refuse(
         'WIKI_OWNER_CHANNEL_ONLY',
@@ -1388,7 +1380,6 @@ export class WikiService {
     refuseOwnerFieldsToToken(credential, {
       reviewMode: input.reviewMode,
       maintenance: input.maintenance,
-      automaticSpotChecks: input.automaticSpotChecks,
       chat: input.chat,
     });
     const current = await this.requireSpace(ownerId, spaceId);
@@ -1414,7 +1405,6 @@ export class WikiService {
     const { maintenance: _maintenance, chat: _chat, ...settings }: Record<string, unknown> = { ...current.settings };
     if (input.push !== undefined) settings.push = input.push;
     if (input.autoAcceptReinforce !== undefined) settings.autoAcceptReinforce = input.autoAcceptReinforce;
-    if (input.automaticSpotChecks !== undefined) settings.automaticSpotChecks = input.automaticSpotChecks;
     if (chatWorkspaceId !== undefined) settings.chat = { workspaceId: chatWorkspaceId };
     if (input.reviewMode !== undefined && input.reviewMode !== current.settings.reviewMode) {
       settings.reviewMode = input.reviewMode;
@@ -2583,7 +2573,9 @@ export class WikiService {
       async (tx) => {
         // Serialize with triage appends before reading the ops the owner is undoing.
         await tx.wikiChangeset.updateMany({
-          where: { id: changesetId, ownerId, idempotencyKey: { startsWith: 'challenge-triage:' }, space: { deletedAt: null } },
+          where: { id: changesetId, ownerId, space: { deletedAt: null }, OR: [
+            { idempotencyKey: { startsWith: 'challenge-triage:' } }, { idempotencyKey: { startsWith: 'spot-check-triage:' } },
+          ] },
           data: { status: 'settled' },
         });
         const changeset = await tx.wikiChangeset.findFirst({ where: { id: changesetId, ownerId, space: { deletedAt: null } }, select: CHANGESET_SELECT });
@@ -2868,7 +2860,8 @@ export class WikiService {
           decisionNote: input.note ?? null,
         });
         await this.settleChangeset(tx, ownerId, made.changesetId);
-        const trip = made.spotCheck ? await this.tripIfRejecting(tx, ownerId, entry.spaceId) : null;
+        // An open spot check's answer counts; one maintenance already settled is no longer the owner's sample.
+        const trip = made.spotCheck && made.decision === 'pending' ? await this.tripIfRejecting(tx, ownerId, entry.spaceId) : null;
         const after = await this.ownEntryById(tx, ownerId, entry.id);
         return { view: entryView(after!), trip };
       },
@@ -2975,6 +2968,8 @@ export class WikiService {
         ownerId,
         spotCheck: true,
         decision: { in: ['accepted', 'edited', 'rejected'] },
+        // The owner's answers alone: what maintenance settled itself (answered_by research) is no sample of the owner's.
+        answeredBy: null,
         changeset: { spaceId, createdAt: { gte: since } },
       },
       orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }],
@@ -3690,11 +3685,11 @@ export class WikiService {
         let applied = false;
         const target = op.entryId ? await this.ownEntryById(tx, ownerId, op.entryId) : null;
         const floor = target ? await this.reviewTarget(tx, ownerId, target) : null;
+        // Automatic changes any live entry, the owner's own too (`floors.ownerVouchedWaits`); a tainted op never gets here.
         const validTarget = target !== null
           && floor !== null
           && target.currentRevision === op.baseRevision
-          && floor.machineWritten
-          && !floor.ownerVouched;
+          && floor.live;
         if (validTarget) {
           if (op.op === 'retire' && op.entryId) {
             await this.applyOp(tx, ownerId, spaceId, {
@@ -3712,7 +3707,7 @@ export class WikiService {
           status = 'applied';
           decision = 'auto_applied';
         } else {
-          // Target moved, left active, or passed into Vouched Tier while waiting: reject proposed
+          // Target moved or left active while waiting: reject proposed
           // successor on supersede so zero proposed rows leak.
           if (op.op === 'supersede' && op.resultEntryId) {
             await this.applyOp(tx, ownerId, spaceId, {
@@ -3752,11 +3747,12 @@ export class WikiService {
           }, author);
           applied = true;
         } else if (op.op === 'amend' && op.entryId) {
-          // The floors again, at the moment it applies: the entry may have moved, or passed into the
-          // owner's hands, while its op waited — and then the machine does not change it.
+          // The floors again, at the moment it applies: the entry may have moved or left active while its op
+          // waited — and then the machine does not change it. Automatic changes the owner's own entries too,
+          // but not on a tainted op's word (`floors.ownerVouchedWaits`, `floors.taintedWaits`).
           const target = await this.ownEntryById(tx, ownerId, op.entryId);
           const floor = target ? await this.reviewTarget(tx, ownerId, target) : null;
-          if (target && floor && target.currentRevision === op.baseRevision && floor.machineWritten && !floor.ownerVouched) {
+          if (target && floor && target.currentRevision === op.baseRevision && floor.live && (!op.tainted || wikiMachineTier(floor))) {
             const sources = await this.sourcesOfOp(tx, ownerId, op.changeset.sessionId, payload, op.id);
             try {
               const written = await this.applyOp(tx, ownerId, spaceId, {
@@ -3770,9 +3766,9 @@ export class WikiService {
           }
         }
         if (applied) {
-          // Automatic's spot check, when its owner asked for any: one in every block of the ops its
-          // verdicts apply, by position, exactly as Tiered draws one in every block of ten.
-          spotCheck = settings.automaticSpotChecks && isSpotCheckDraw(
+          // Automatic always draws one in every block of 200 ops its verdicts apply as a background
+          // spot check for maintenance to settle (merged with Automatic mode; never shown in Review).
+          spotCheck = isSpotCheckDraw(
             spaceId,
             await tx.wikiChangesetOp.count({ where: { ownerId, appliedByMode: { not: null }, changeset: { spaceId } } }),
             WIKI_REVIEW_RULES.automaticSpotCheckEvery,
@@ -4120,6 +4116,158 @@ export class WikiService {
     }, loggedRetry(this.logger, 'wiki.applyChallengeResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));
     if (asked) this.realtime?.publishWikiChanged(ownerId, spaceId);
     return saved;
+  }
+
+  /**
+   * Settle one spot check of an Automatic space by maintenance's own research, and advance the run's spot-check selection in
+   * the same transaction (contract `reviewModes.spotChecks.settled`). Never the owner's answer: the card is answered by
+   * research (`answered_by`), which the spot checks' reject rate does not count, so nothing here trips the mode.
+   *
+   * - KEEP: the op stands as any op its verdict applied does (`auto_applied`); the entry keeps its trust — only the owner
+   *   confirms — and stays in its own run's Revert run, and in its Reject from the entry.
+   * - AMEND: maintenance's own revision with the exact new text, in the run's `spot-check-triage:<job id>` changeset; the card
+   *   is `auto_applied` too, its op having stood until this revision.
+   * - RETIRE: what the op applied is undone, as the owner's Reject would undo it, but as maintenance's own op in that
+   *   changeset — an add's entry retired, an amend's entry put back to the revision the amend replaced, unreviewed — and the
+   *   card is `rejected`. The run's record lists the op, and Undo takes it back.
+   *
+   * An entry that changed after the op applied, or left active, is not answered for it: `conflict`, as the owner's answer
+   * would be. An investigation with no answer leaves the card pending, kept as `spotCheckResearchFailure` for the next run.
+   * Amend and retire share the run's circuit breaker and `opsPerChangeset`; without room the card waits for the next run.
+   * Answers what it did, or null when the job's lease was lost.
+   */
+  async applySpotCheckResearch(
+    ownerId: string,
+    spaceId: string,
+    jobId: string,
+    result: WikiSpotCheckResearch,
+    checkpoint: { generation: string; carry: Record<string, unknown> },
+  ): Promise<'kept' | 'amended' | 'retired' | 'unsettled' | 'deferred' | 'conflict' | 'skipped' | null> {
+    let changedAny = false;
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      changedAny = false;
+      const pending = await tx.wikiJob.findFirst({ where: {
+        id: jobId, ownerId, spaceId, kind: 'maintain',
+        report: { path: ['carry', 'spotChecks'], array_contains: [result.spotCheckId] },
+      }, select: { id: true } });
+      if (!pending || !await writeWikiJobCarry(tx, { id: jobId, ...checkpoint })) return null;
+      const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: spaceId, ownerId } });
+      // Tiered's spot checks are the owner's sample: only an Automatic space's are maintenance's.
+      if (wikiSpaceSettings(space.settings).reviewMode !== 'automatic') return 'skipped' as const;
+      const card = await tx.wikiChangesetOp.findFirst({ where: {
+        id: result.spotCheckId, ownerId, spotCheck: true, decision: 'pending', op: { in: ['add', 'amend'] }, changeset: { spaceId },
+      } });
+      if (!card) return 'skipped' as const;
+      const where = { id: card.id, ownerId, decision: 'pending' as const };
+      const now = new Date();
+      const entryId = card.op === 'add' ? card.resultEntryId ?? card.entryId : card.entryId;
+      const entry = entryId ? await this.ownEntryById(tx, ownerId, entryId) : null;
+      if (!entry || entry.status !== 'active' || entry.currentRevision !== card.resultRevision) {
+        await tx.wikiChangesetOp.updateMany({ where, data: { decision: 'conflict', decidedAt: now, answeredBy: 'research' } });
+        await this.settleChangeset(tx, ownerId, card.changesetId);
+        return 'conflict' as const;
+      }
+      // Research about another revision or other anchors than the entry holds now answers nothing: the next run asks again.
+      if (entry.currentRevision !== result.revision || JSON.stringify(entry.anchors) !== result.anchorFingerprint) return 'skipped' as const;
+      const { anchorFingerprint: _fingerprint, failed, changes: proposed, ...metadata } = result;
+      const { spotCheckResearch: _research, spotCheckResearchFailure, ...base } = (card.payload ?? {}) as Prisma.JsonObject;
+      const { method, revision, state, ref } = result;
+      const unanswered = async (why: string) => {
+        const last = spotCheckResearchFailure as { method?: number; revision?: number; state?: string; count?: number } | undefined;
+        const again = last?.method === method && last.revision === revision && last.state === state;
+        await tx.wikiChangesetOp.updateMany({ where, data: { payload: { ...base,
+          spotCheckResearchFailure: { method, revision, state, ref, jobId, count: (again ? last.count ?? 0 : 0) + 1, why } } } });
+        return 'unsettled' as const;
+      };
+      if (failed || !result.verdict) return unanswered(result.rationale);
+      const verdict = result.verdict;
+      const kind = entry.kind as WikiKind;
+      const changes: WikiEntryChanges = {};
+      if (verdict === 'amend' && proposed) {
+        if (proposed.title) changes.title = proposed.title;
+        if (proposed.summary) changes.summary = proposed.summary;
+        if (proposed.fields) changes.fields = { ...(entry.fields as Record<string, unknown>), ...proposed.fields } as unknown as WikiEntryChanges['fields'];
+      }
+      const amend = verdict === 'amend' && Object.keys(changes).length > 0;
+      if (amend && (!KIND_SPECS[kind].amendable || validateWikiEntryChanges(changes, kind, 'changes').length)) {
+        return unanswered(`The new text is not one a ${kind} takes.`);
+      }
+      const research = { ...metadata, ...(proposed ? { changes: proposed } : {}), jobId };
+      // A keep — or an amend that changes nothing, which is a keep — lets the op stand: the card is settled, the entry untouched.
+      if (!amend && verdict !== 'retire') {
+        await tx.wikiChangesetOp.updateMany({ where, data: { decision: 'auto_applied', decidedAt: now, answeredBy: 'research',
+          payload: { ...base, spotCheckResearch: research } as unknown as Prisma.InputJsonObject } });
+        await this.settleChangeset(tx, ownerId, card.changesetId);
+        changedAny = true;
+        return 'kept' as const;
+      }
+      const key = `spot-check-triage:${jobId}`;
+      const changeset = await tx.wikiChangeset.findFirst({
+        where: { ownerId, spaceId, idempotencyKey: key },
+        select: { id: true, ops: { orderBy: { seq: 'desc' }, take: 1, select: { seq: true } } },
+      });
+      const seq = (changeset?.ops[0]?.seq ?? -1) + 1;
+      const run = await wikiMaintenanceRunChanges(tx, ownerId, spaceId, { jobId, sessionId: null });
+      const active = await tx.wikiEntry.count({ where: { ownerId, spaceId, status: 'active' } }) - run.activeDelta;
+      const limit = active < WIKI_REVIEW_RULES.breakerMinActiveEntries ? Infinity
+        : Math.floor(active * WIKI_REVIEW_RULES.breakerMaxChangedPercent / 100);
+      const reverted = changeset && await tx.wikiChangeset.findFirst({
+        where: { ownerId, idempotencyKey: `revert:${changeset.id}` }, select: { id: true },
+      });
+      // No room left in this run: the card stays pending, with what was found, and the next run takes it up again.
+      if (reverted || seq >= WIKI_LIMITS.opsPerChangeset || (!run.changed.includes(entry.id) && run.changed.length >= limit)) {
+        await tx.wikiChangesetOp.updateMany({ where, data: { payload: { ...base,
+          spotCheckResearch: { ...research, deferred: true } } as unknown as Prisma.InputJsonObject } });
+        return 'deferred' as const;
+      }
+      // An amend's spot check undone: the revision the amend replaced put back, with what it rested on, unreviewed.
+      const restore = verdict === 'retire' && card.op === 'amend' && card.baseRevision !== null
+        ? await tx.wikiEntryRevision.findFirst({
+          where: { entryId: entry.id, ownerId, revision: card.baseRevision },
+          select: { id: true, title: true, summary: true, fields: true, topics: true, aliases: true, anchors: true },
+        })
+        : null;
+      if (verdict === 'retire' && card.op === 'amend' && !restore) return unanswered('The revision the amend replaced is not on record.');
+      // The card first, so the retire below does not withdraw it with the entry's other waiting ops.
+      await tx.wikiChangesetOp.updateMany({ where, data: {
+        decision: verdict === 'retire' ? 'rejected' : 'auto_applied', decidedAt: now, answeredBy: 'research',
+        ...(verdict === 'retire' ? { decisionReason: 'not_true' } : {}),
+        payload: { ...base, spotCheckResearch: research } as unknown as Prisma.InputJsonObject,
+      } });
+      await this.settleChangeset(tx, ownerId, card.changesetId);
+      let changesetId = changeset?.id;
+      if (!changesetId) {
+        const row = await tx.wikiChangeset.create({ data: { ownerId, spaceId, jobId, origin: 'maintenance',
+          rationale: 'Settle the spot checks of what the review mode applied, against the maintenance repository snapshot.',
+          status: 'settled', decidedAt: now, idempotencyKey: key, requestSha256: sha256(key) } });
+        changesetId = row.id;
+      } else {
+        // A concurrent revert writing this row makes the serializable transaction retry.
+        await tx.wikiChangeset.update({ where: { id: changesetId }, data: { status: 'settled' } });
+      }
+      const principal: WikiPrincipal = { ownerId, origin: 'maintenance', authorKind: 'system', sessionId: null, userId: null, jobId };
+      const before = { title: entry.title, summary: entry.summary, fields: entry.fields, anchors: anchorsWithoutChecks(entry.anchors) };
+      const op = amend || restore ? 'amend' : 'retire';
+      const written: WikiEntryChanges = restore
+        ? { title: restore.title, summary: restore.summary, fields: restore.fields, topics: restore.topics, aliases: restore.aliases,
+          anchors: restore.anchors } as unknown as WikiEntryChanges
+        : changes;
+      const restorations: Restorations | null = restore
+        ? new Map([[entry.id, { sources: await this.sourcesOfRevision(tx, ownerId, restore.id), trust: 'unreviewed' as WikiTrust }]])
+        : null;
+      await this.recordOp(tx, principal, spaceId, changesetId, seq, {
+        seq, op, entryId: entry.id, baseRevision: entry.currentRevision, applied: true, verifying: false,
+        spotCheck: false, waitsForOwner: false, byMode: { mode: 'automatic', trust: null },
+        draft: null, changes: op === 'amend' ? written : null, similar: [], tainted: false, answersChallenge: null,
+        sources: await this.liveSourcesOf(tx, ownerId, entry),
+        payload: { op, entryId: entry.id, baseRevision: entry.currentRevision, settlesSpotCheck: card.id, reason: result.rationale,
+          before, trust: entry.trust, ...(op === 'amend' ? { changes: written } : {}), ...(restore ? { restores: card.baseRevision } : {}) },
+      }, false, restorations);
+      changedAny = true;
+      return verdict === 'retire' ? 'retired' as const : 'amended' as const;
+    }, loggedRetry(this.logger, 'wiki.applySpotCheckResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));
+    if (changedAny) this.realtime?.publishWikiChanged(ownerId, spaceId);
+    return outcome;
   }
 
   /**
@@ -4672,37 +4820,72 @@ export class WikiService {
     }
 
     if (space.settings.reviewMode === 'automatic') {
-      for (let after: string | null = null; ;) {
-        const page: Array<{ id: string; changeset: { sessionId: string | null } }> = await this.prisma.wikiChangesetOp.findMany({
-          where: {
-            ownerId,
-            op: { in: ['add', 'amend'] },
-            decision: 'pending',
-            tainted: true,
-            spotCheck: false,
-            ...(after ? { id: { gt: after } } : {}),
-            changeset: { spaceId: space.id, origin: { not: 'owner' }, ...scope },
-          },
-          orderBy: { id: 'asc' },
-          take: 100,
-          select: { id: true, changeset: { select: { sessionId: true } } },
-        });
-        if (page.length === 0) break;
-        after = page[page.length - 1].id;
-        for (const row of page) {
-          const skipped = await move((tx) => this.verifyTaintedOp(tx, ownerId, space.id, row.id));
-          if (skipped === null) {
-            result.toVerification.push(row.id);
-            if (row.changeset.sessionId) waiting.add(row.changeset.sessionId);
-          } else result.skipped.push({ opId: row.id, reason: skipped });
-        }
-      }
+      const moved = await this.verifyWaitingOps(ownerId, space.id, scope, move);
+      result.toVerification.push(...moved.toVerification);
+      result.skipped.push(...moved.skipped);
+      for (const sessionId of moved.sessions) waiting.add(sessionId);
     }
 
     if (result.reopened.length > 0 || result.toVerification.length > 0) this.realtime?.publishWikiChanged(ownerId, space.id);
     await this.queueVerificationsFor(ownerId, space.id, waiting);
     const now = await this.requireSpace(ownerId, space.id);
     return { ...result, mode: now.settings.reviewMode };
+  }
+
+  /**
+   * What an automatic space's ops still wait for the owner for that Automatic would verify today — proposed before the
+   * space turned automatic, or before the owner let it change their own entries (`floors.ownerVouchedWaits`, 2026-12-21)
+   * — sent to their verification, which the space's maintenance run adopts. Its maintain job calls this before it
+   * verifies (`maintenance.job.run.steps verify`); nothing is moved in a space that is not automatic.
+   */
+  async verifyWaitingOpsForMaintenance(ownerId: string, spaceId: string): Promise<number> {
+    const space = await this.requireSpace(ownerId, spaceId);
+    if (space.settings.reviewMode !== 'automatic') return 0;
+    const moved = await this.verifyWaitingOps(ownerId, space.id, {}, async (step) => {
+      try {
+        return await withTransactionRetry(this.prisma, step, loggedRetry(this.logger, 'wiki.verifyWaitingOps'));
+      } catch (error) {
+        if (error instanceof ConflictException) return 'it changed while this ran';
+        throw error;
+      }
+    });
+    if (moved.toVerification.length > 0) this.realtime?.publishWikiChanged(ownerId, space.id);
+    return moved.toVerification.length;
+  }
+
+  /** {@link verifyWaitingOp} over every op of the space that waits for the owner and is not a spot check or the owner's own. */
+  private async verifyWaitingOps(
+    ownerId: string,
+    spaceId: string,
+    scope: Prisma.WikiChangesetWhereInput,
+    move: (step: (tx: Tx) => Promise<string | null>) => Promise<string | null>,
+  ): Promise<{ toVerification: string[]; skipped: Array<{ opId: string; reason: string }>; sessions: Set<string> }> {
+    const out = { toVerification: [] as string[], skipped: [] as Array<{ opId: string; reason: string }>, sessions: new Set<string>() };
+    for (let after: string | null = null; ;) {
+      const page: Array<{ id: string; changeset: { sessionId: string | null } }> = await this.prisma.wikiChangesetOp.findMany({
+        where: {
+          ownerId,
+          op: { in: ['add', 'amend', 'retire', 'supersede'] },
+          decision: 'pending',
+          spotCheck: false,
+          ...(after ? { id: { gt: after } } : {}),
+          changeset: { spaceId, origin: { not: 'owner' }, ...scope },
+        },
+        orderBy: { id: 'asc' },
+        take: 100,
+        select: { id: true, changeset: { select: { sessionId: true } } },
+      });
+      if (page.length === 0) break;
+      after = page[page.length - 1].id;
+      for (const row of page) {
+        const skipped = await move((tx) => this.verifyWaitingOp(tx, ownerId, spaceId, row.id));
+        if (skipped === null) {
+          out.toVerification.push(row.id);
+          if (row.changeset.sessionId) out.sessions.add(row.changeset.sessionId);
+        } else out.skipped.push({ opId: row.id, reason: skipped });
+      }
+    }
+    return out;
   }
 
   /**
@@ -4781,35 +4964,35 @@ export class WikiService {
   }
 
   /**
-   * One tainted op that waits for the owner in an automatic space, sent to its verification instead
-   * when Automatic would take it today (`wikiReviewEffect`, `floors.taintedWaits`); the reason it
-   * stays, otherwise.
+   * One op that waits for the owner in an automatic space, sent to its verification instead when
+   * Automatic would take it today (`wikiReviewEffect`, `floors.taintedWaits`, `floors.ownerVouchedWaits`);
+   * the reason it stays, otherwise.
    */
-  private async verifyTaintedOp(tx: Tx, ownerId: string, spaceId: string, opId: string): Promise<string | null> {
-    const waiting = { id: opId, ownerId, decision: 'pending', tainted: true, spotCheck: false };
+  private async verifyWaitingOp(tx: Tx, ownerId: string, spaceId: string, opId: string): Promise<string | null> {
+    const waiting = { id: opId, ownerId, decision: 'pending', spotCheck: false };
     const op = await tx.wikiChangesetOp.findFirst({
       where: waiting,
-      select: { id: true, op: true, entryId: true, changeset: { select: { origin: true } } },
+      select: { id: true, op: true, entryId: true, tainted: true, changeset: { select: { origin: true } } },
     });
     if (!op) return 'it no longer waits for the owner';
     const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: spaceId, ownerId }, select: { settings: true } });
     const settings = wikiSpaceSettings(space.settings);
-    const target = op.op === 'amend' && op.entryId ? await this.ownEntryById(tx, ownerId, op.entryId) : null;
+    const target = op.op !== 'add' && op.entryId ? await this.ownEntryById(tx, ownerId, op.entryId) : null;
     const decided = wikiReviewEffect({
       mode: settings.reviewMode,
       origin: op.changeset.origin as WikiChangesetOrigin,
       op: op.op as WikiOp,
-      tainted: true,
+      tainted: op.tainted,
       autoAcceptReinforce: settings.autoAcceptReinforce !== false,
       target: target ? await this.reviewTarget(tx, ownerId, target) : null,
       basis: null,
     });
     if (decided.effect !== 'verifying') {
       return settings.reviewMode !== 'automatic'
-        ? `the space is ${settings.reviewMode} now, where a tainted op waits for the owner`
-        : 'it changes what the owner wrote or confirmed, or an entry no longer live: it waits for the owner';
+        ? `the space is ${settings.reviewMode} now, where it waits for the owner`
+        : 'it is tainted and changes what the owner wrote or confirmed, or an entry no longer live: it waits for the owner';
     }
-    const moved = await tx.wikiChangesetOp.updateMany({ where: waiting, data: { decision: 'verifying' } });
+    const moved = await tx.wikiChangesetOp.updateMany({ where: { ...waiting, tainted: op.tainted }, data: { decision: 'verifying' } });
     return moved.count === 1 ? null : 'it changed while this ran';
   }
 
@@ -6721,12 +6904,16 @@ export class WikiService {
       });
       if (!anchor) return [];
     }
-    const handled = await wikiMaintenanceChallenges(this.prisma, ownerId, { spaceId });
+    const [handled, autoSpotChecks] = await Promise.all([
+      wikiMaintenanceChallenges(this.prisma, ownerId, { spaceId }),
+      wikiAutomaticSpotChecks(this.prisma, ownerId, { spaceId }),
+    ]);
+    const excludedFromOwner = [...handled, ...autoSpotChecks];
     const listed = await this.prisma.wikiChangeset.findMany({
       where: {
         ownerId,
         status: 'pending',
-        ops: { some: { decision: 'pending', id: options?.handled ? { in: [...handled] } : { notIn: [...handled] } } },
+        ops: { some: { decision: 'pending', id: options?.handled ? { in: [...handled] } : { notIn: excludedFromOwner } } },
         // A wiki in Trash waits for nobody (contract `space.trash`): named or not, its changesets are not listed.
         space: { deletedAt: null },
         ...(spaceId ? { spaceId } : {}),
@@ -6744,7 +6931,10 @@ export class WikiService {
       take: limit,
       select: CHANGESET_SELECT,
     });
-    const rows = listed.map((row) => ({ ...row, ops: row.ops.filter((op) => handled.has(op.id) === (options?.handled === true)) }));
+    const rows = listed.map((row) => ({
+      ...row,
+      ops: row.ops.filter((op) => (options?.handled === true ? handled.has(op.id) : !handled.has(op.id) && !autoSpotChecks.has(op.id))),
+    }));
     const named = [...new Set(rows.flatMap((row) => row.ops.flatMap((op) => (op.entryId ? [op.entryId] : []))))];
     const entries = named.length === 0
       ? []

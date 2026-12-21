@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wiki settings → Settings · Wikis · Mac</title>
+<link rel="stylesheet" href="native.css">
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Wiki settings → Settings · Wikis — Mac</h1>
+  <div class="b-sub">Board 03 · macOS · 2026-12-18. The Mac's Settings is a section of the window whose sidebar is the web's, group for group (<code>SettingsMacShell</code>: Personal, Resources, Integrations, Machines, Providers, Workspaces). So it follows the web exactly: a <b>Wikis</b> group after Workspaces, one row per wiki plus Trash, and each wiki's page in Settings' right-hand panel. Today the page is <code>MacWikiSettingsPage</code>, a full panel inside the Wiki section with a "Wiki › Settings" crumb.</div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Today: Wiki section → its settings</div>
+      <div class="mac" style="width:900px;height:430px">
+        <div class="side">
+          <div class="g">Wiki · orbit</div>
+          <div class="r">Home</div><div class="r">Activity</div><div class="r">Plan</div><div class="r">Browse</div>
+          <div style="height:200px"></div>
+          <div class="r on" style="position:relative">⚙ Settings<span class="mk" style="right:-6px;top:2px">1</span></div>
+        </div>
+        <div class="body">
+          <div class="crumb"><a>Wiki</a> › Settings</div>
+          <h2 style="font-size:22px;margin:0">Wiki settings</h2>
+          <div class="sub">orbit · github.com/acme/orbit</div>
+          <div class="card"><div class="ch">Review mode</div><div class="cb">Manual · Tiered · Automatic</div></div>
+          <div class="card"><div class="ch">Workspaces</div><div class="cb">…</div></div>
+          <div class="card"><div class="ch">Maintenance</div><div class="cb">…</div></div>
+        </div>
+      </div>
+      <div class="f-cap"><b>1</b> The contents column's foot button, and each space's "manage" in the space menu, push <code>.wikiSettings</code> inside the Wiki section.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Proposal: Settings → Wikis → orbit</div>
+      <div class="mac">
+        <div class="side">
+          <div class="r" style="color:var(--text-2)">‹ Back to Orbit</div>
+          <div style="font-size:20px;font-weight:700;margin:6px 8px 10px">Settings</div>
+          <div class="g">Personal</div><div class="r">General</div><div class="r">Notifications</div><div class="r" style="color:var(--text-3)">…</div>
+          <div class="g">Machines</div><div class="r">Orbit Cloud</div><div class="r">HPC</div>
+          <div class="g">Providers</div><div class="r">API keys</div><div class="r">Model routing</div>
+          <div class="g">Workspaces</div><div class="r">orbit-prod<span class="m">orbit</span></div><div class="r">orbit-ws01<span class="m">Orbit Cloud</span></div>
+          <div class="g" style="position:relative">Wikis<span class="mk" style="left:40px;top:-2px">2</span></div>
+          <div class="r">📖 docs</div>
+          <div class="r on">📖 orbit</div>
+          <div class="r" style="position:relative">🗑 Trash<span class="m">2</span><span class="mk" style="left:70px;top:3px">3</span></div>
+        </div>
+        <div class="body">
+          <div style="display:flex;justify-content:space-between">
+            <div><h2 style="font-size:22px;margin:0">orbit</h2><div class="sub">github.com/acme/orbit</div></div>
+            <a style="color:var(--accent);font-size:13px;margin-top:6px;position:relative">Open wiki ›<span class="mk" style="right:-28px;top:-2px">4</span></a>
+          </div>
+          <div class="card"><div class="ch">Review mode <span>Only you can switch it</span></div><div class="cb"><div class="radio"><i></i>Manual</div><div class="radio"><i></i>Tiered</div><div class="radio on"><i></i>Automatic</div></div></div>
+          <div class="card"><div class="ch">Workspaces</div><div class="cb"><div class="wsr">orbit-prod <span class="sw"></span></div><div class="wsr">orbit-ws01 <span class="sw"></span></div></div></div>
+          <div class="card"><div class="ch">Maintenance</div><div class="cb">Status · Repository from · Model · Runs a day · Looks back</div></div>
+          <div class="card"><div class="ch">Move to Trash</div><div class="cb">It stays in Trash for 365 days… <span class="btn danger" style="float:right;height:26px">Move to Trash…</span></div></div>
+        </div>
+      </div>
+      <div class="f-cap"><b>2</b> The web's group, after Workspaces: every wiki by name in that name's order; not drawn with no wiki and an empty Trash, or with the wiki off. <b>3</b> Trash with its count while it holds something; it opens today's <code>MacWikiTrashPage</code> in the right-hand panel. <b>4</b> The crumb and "Wiki settings" go; the head is the wiki's name and repository, and "Open wiki ›" goes to the Wiki section on that wiki. The four cards are today's.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="notes" style="width:1100px">
+      <h3>Rules</h3>
+      <table>
+        <tr><th style="width:38%">Case</th><th>What happens</th></tr>
+        <tr><td>The Wiki section's foot button, and a space's "manage"</td><td>Open the Settings section at that wiki (Q1 A), the way a workspace's Settings opens its page in Settings.</td></tr>
+        <tr><td>Move to Trash… confirmed</td><td>The next wiki in the group is selected, else General: the web's rule.</td></tr>
+        <tr><td>Settings search</td><td>Finds a wiki by name or repository, and Review mode, Spot-check Automatic and Maintenance once per wiki, as on the web.</td></tr>
+        <tr><td>Who can change it</td><td>Unchanged: only the owner; the same writes as today.</td></tr>
+      </table>
+      <h3 style="margin-top:24px">Files it would touch</h3>
+      <table>
+        <tr><th style="width:52%">File</th><th>Change</th></tr>
+        <tr><td><code>OrbitApp/Views/SettingsMacShell.swift</code></td><td><code>wikisGroup</code> after <code>workspacesGroup</code>, with its Trash row and search</td></tr>
+        <tr><td><code>OrbitApp/Views/SettingsMacPage.swift</code></td><td>The selected wiki's page and the Trash page in the right-hand panel</td></tr>
+        <tr><td><code>OrbitApp/Views/MacWikiManagementViews.swift</code></td><td><code>MacWikiSettingsPage</code>'s head: name, repository, Open wiki ›; no crumb</td></tr>
+        <tr><td><code>WikiContentsColumn.swift</code>, <code>WikiScreens.swift</code>, <code>WikiDocScreens.swift</code>, <code>WikiActivityView.swift</code>, <code>WikiChatViews.swift</code></td><td>Their <code>.wikiSettings</code> opens Settings at the wiki</td></tr>
+        <tr><td>OrbitKit tests: <code>WikiReviewModeCopyParityTests</code>, <code>WikiWiringTests</code>, <code>WikiPlanCopyParityTests</code>, <code>WikiLogicTests</code></td><td>Follow the move (they pin today's wiring)</td></tr>
+      </table>
+      <h3 style="margin-top:24px">Decisions for you</h3>
+      <div class="q"><h4>Q1 · What do the Wiki section's ⚙ Settings and "manage" do?</h4>
+        <div class="opt rec"><b>A · Open Settings → Wikis → that wiki</b> <span>as on the web: one place for it</span></div>
+        <div class="opt"><b>B · Keep today's page inside the Wiki section too</b> <span>two places that show the same page</span></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

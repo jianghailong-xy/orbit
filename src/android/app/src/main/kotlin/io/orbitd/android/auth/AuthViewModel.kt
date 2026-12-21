@@ -7,6 +7,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.GoogleCallback
 import io.orbitd.android.core.auth.SecureStorageException
+import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.InvalidServerAddress
 import io.orbitd.android.core.net.NetworkException
@@ -14,12 +15,13 @@ import io.orbitd.android.core.net.ServerAddress
 import io.orbitd.android.core.net.me
 import io.orbitd.android.core.protocol.SignInMethods
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class AuthMessage {
-    INVALID_ADDRESS, INVALID_CREDENTIALS, NETWORK, STORAGE, SERVER, UNEXPECTED,
+    INVALID_ADDRESS, INVALID_CREDENTIALS, TOO_MANY_ATTEMPTS, NETWORK, STORAGE, SERVER, UNEXPECTED,
     GOOGLE_FAILED, GOOGLE_UNAVAILABLE, GOOGLE_INTERRUPTED, GOOGLE_STATE_MISMATCH,
     // Refusals the server names by code (docs/google-sign-in-design.md §4.1–4.3, §5.2, §5.5).
     ACCOUNT_DISABLED, SETUP_REQUIRED, GOOGLE_NOT_CONFIGURED, GOOGLE_RATE_LIMITED, GOOGLE_SIGN_IN_BUSY,
@@ -61,6 +63,16 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         val server = ServerAddress.parse(address)
         session.login(server, email.trim(), password)
     }
+
+    /**
+     * Settings → Delete Account: deletes the account, which signs out here, then lets push go of this device's notifications (the
+     * server dropped its registration with the account). Run in the view model's scope, so that Settings leaving the screen as the
+     * session ends cuts nothing short. Throws what the server answered, still signed in.
+     */
+    suspend fun deleteAccount(handle: SessionHandle) = viewModelScope.async {
+        session.deleteAccount(handle)
+        app.push.beforeSignOut()
+    }.await()
 
     fun logout() {
         val mine = ++attempt
@@ -169,6 +181,8 @@ internal fun messageFor(error: Exception): AuthMessage = when (error) {
     is ApiError -> refusalMessage(error.code) ?: when (error.status) {
         // 400 is the server refusing the form itself, such as an email it can't read as one.
         400, 401, 403, 422 -> AuthMessage.INVALID_CREDENTIALS
+        // The password login's budget of wrong passwords is spent; its 429 has no code.
+        429 -> AuthMessage.TOO_MANY_ATTEMPTS
         in 500..599 -> AuthMessage.SERVER
         else -> AuthMessage.UNEXPECTED
     }

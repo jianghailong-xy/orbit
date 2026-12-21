@@ -2,6 +2,7 @@ import { CloseOutlined } from '@ant-design/icons';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
+import type { GuestQueuedMessage } from '@orbit/shared';
 import {
   ApiError,
   cancelGuestTurn,
@@ -34,6 +35,7 @@ import {
   PublicLinkResolverCtx,
   type PublicLinkResolver,
   QueuedUserTurn,
+  type RunEvent,
   StreamingDraftsCtx,
   TaskActivityCtx,
   Transcript,
@@ -57,6 +59,7 @@ import {
 import { transcriptTaskActivity } from '../lib/backgroundShells';
 import { isCurrentWorkUnavailable } from '../lib/composerSendState';
 import { memoizeEventFull } from '../lib/eventFull';
+import { routeId } from '../lib/idCodec';
 import { meQuery } from '../lib/queries';
 import { newRunRequestToken } from '../lib/runRequestToken';
 import { supersedesLiveDrafts } from '../lib/steerDelivery';
@@ -194,6 +197,30 @@ function formatQuotedMessage(quote: string, body: string): string {
 const NOTHING_ELSE_SHARED: PublicLinkResolver = () => null;
 
 const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+/** The line under a message still waiting to be delivered (the owner's queued tail says the same, QueuedTurnMeta). */
+const QUEUED_LINE = (
+  <span className="chat-queued-meta">
+    <span className="chat-queued-tag">Queued</span>
+  </span>
+);
+
+/** Someone else's queued message as the event its echo will be (lib/acceptedUserTurn `queuedTurnEvent`), so it reads
+ *  the same before and after a runner takes it: headed `From <name>` for another guest, as the owner's for the owner. */
+function queuedMessageEvent(q: GuestQueuedMessage): RunEvent {
+  return {
+    seq: 0,
+    type: 'user',
+    turnId: q.turnId,
+    ts: q.createdAt,
+    payload: {
+      text: q.content,
+      ...(q.attachments.length ? { attachments: q.attachments.map(({ id, mimeType }) => ({ id, mime: mimeType })) } : {}),
+      ...(q.translation ? { translation: q.translation } : {}),
+      ...(q.externalSender ? { externalSender: q.externalSender } : {}),
+    },
+  };
+}
 
 /**
  * `/g/<sessionId>`, the guest page's first address: a session shared with you now opens at the same `/sessions/<id>`
@@ -389,6 +416,19 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     [],
   );
   const head = now ?? data;
+  // What everyone else still has waiting to be delivered (the head's `queued`), each until the runner's echo of it is on
+  // the page. The guest's own are drawn by `waitingTurns`, with their actions. Without it a session whose opening is
+  // still queued opens blank.
+  const othersQueued = useMemo(() => {
+    const listed = head?.queued ?? [];
+    if (listed.length === 0) return [];
+    const drawn = new Set(events.flatMap((e) => (e.type === 'user' && e.turnId ? [routeId(e.turnId)] : [])));
+    for (const turn of sent) if (turn.turnId) drawn.add(routeId(turn.turnId));
+    for (const row of queued) drawn.add(routeId(row.turnId));
+    const mine = (q: GuestQueuedMessage) =>
+      !!myName && q.externalSender?.source === 'ORBIT_GUEST' && q.externalSender.name?.trim() === myName;
+    return listed.filter((q) => !mine(q) && !drawn.has(routeId(q.turnId)));
+  }, [head, events, sent, queued, myName]);
   // A background Agent's call answers at its launch: whether it still runs is read off the transcript, as the
   // owner's page reads it.
   const sessionLive = !!head && isSessionLive(head);
@@ -955,6 +995,9 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
                       <TranscriptReplyCtx.Provider value={onReplyMessage}>
                         <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
                       </TranscriptReplyCtx.Provider>
+                      {othersQueued.map((q) => (
+                        <QueuedUserTurn key={q.turnId} event={queuedMessageEvent(q)} queued={QUEUED_LINE} />
+                      ))}
                       <TranslationCtx.Provider value={heldActions}>
                         {waitingTurns.map(({ key, turnId, text, held, placement, event }) => (
                           <QueuedUserTurn

@@ -170,8 +170,9 @@ export function WikiTrashDialog({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * The way to Trash: under Wiki settings' last card, and on the first-wiki card once no wiki is left. The sidebar has
- * no Trash row (docs/mocks/wiki-trash/02-trash-entry). Nothing while Trash is empty.
+ * The way to Trash on the first-wiki card once no wiki is left; in Settings it is the Wikis group's Trash row
+ * (docs/mocks/wiki-settings-to-settings ④). The sidebar has no Trash row (docs/mocks/wiki-trash/02-trash-entry).
+ * Nothing while Trash is empty.
  */
 export function WikiTrashLink({ sentence, className }: { sentence: (wikis: number) => string; className?: string }) {
   const trash = useQuery(wikiTrashQuery());

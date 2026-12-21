@@ -56,7 +56,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
     func testTheWorkspaceAndFolderListsDrawTheGroupingResult() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let listing = try slice(agents, from: "private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {", to: "\n    }")
-        for part in ["SessionProjectGrouping.listing(shownSessions,",
+        for part in ["if let paged = inputs.pagedListing(",
+                     "SessionProjectGrouping.listing(shownSessions,",
                      "let shownSessions = inputs.shownSessions",
                      "projects: inputs.projects, view: inputs.view,",
                      "byTag: inputs.byTag, searching: inputs.searching,",
@@ -105,12 +106,14 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionFolderPage.swift"))
         let folderListing = try slice(page, from: "private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {", to: "\n    }")
+        XCTAssertTrue(folderListing.contains("if let paged = inputs.pagedListing("), "the folder's own pages, when it has them")
         XCTAssertTrue(folderListing.contains("SessionProjectGrouping.listing(inputs.shownSessions,"))
         XCTAssertTrue(folderListing.contains("folderID: inputs.folderID"))
         XCTAssertTrue(folderListing.contains("searching: inputs.searching"))
         XCTAssertTrue(folderListing.contains("workspaceID: inputs.workspaceID,"))
         let pageInputs = try slice(page, from: "private var listInputs: SessionListInputs {", to: "\n    }")
-        for part in ["sessions: app.agents?.agentSessions ?? [],", "folderID: address.folderID,",
+        for part in ["sessions: app.agents?.agentSessions ?? [],", "pages: app.agents?.pages(listScope(view)),",
+                     "folderID: address.folderID,",
                      "searching: isSearching,", "watches: app.watches?.summaries ?? [:],"] {
             XCTAssertTrue(pageInputs.contains(part), "the folder page's grouping inputs carry `\(part)`")
         }
@@ -192,11 +195,13 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let workspaceMove = try slice(agents, from: ".sheet(item: $movingSession) { s in", to: "\n        }")
         XCTAssertTrue(workspaceMove.contains("agents.agent(s.agent?.id ?? s.agentId ?? agent.id)"))
-        XCTAssertTrue(workspaceMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions)"))
+        XCTAssertTrue(workspaceMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions,"))
         let folder = code(try appSource("Views/SessionFolderPage.swift"))
         let folderMove = try slice(folder, from: ".sheet(item: $movingSession) { s in", to: "\n        }")
         XCTAssertTrue(folderMove.contains("app.agents?.agent(s.agent?.id ?? s.agentId ?? address.agentID)"))
-        XCTAssertTrue(folderMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [])"))
+        XCTAssertTrue(folderMove.contains("SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [],"))
+        XCTAssertTrue(folderMove.contains(
+            "folderCounts: app.agents?.pages(SessionListScope(agentID: workspace.id, view: view))?.folderCounts)"))
     }
 
     /// Owner 2026-11-14: the waiting member's conversation opens at the top of its card. The model
@@ -549,9 +554,9 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(page, from: "struct SessionProjectListRow: View {", to: "\n}\n")
-        XCTAssertTrue(projectRow.contains(".listRowBackground(isOpenInColumnShell ? Color.accentColor : nil)"),
+        XCTAssertTrue(projectRow.contains(".listRowBackground(holdsOpenConversation ? Color.accentColor : nil)"),
                       "the project row lights as the list's own selection while its coordinator or a member is open")
-        XCTAssertTrue(projectRow.contains(".environment(\\.backgroundProminence, isOpenInColumnShell ? .increased : .standard)"),
+        XCTAssertTrue(projectRow.contains(".environment(\\.backgroundProminence, holdsOpenConversation ? .increased : .standard)"),
                       "its text reads as a selected row's")
         let showing = try slice(app, from: "func isIPadProjectColumnShowing(_ projectID: String) -> Bool {", to: "\n    }")
         XCTAssertTrue(showing.contains("guard taskOverPageID == nil else { return false }"),
@@ -559,7 +564,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let taskSync = try slice(app, from: "func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {", to: "\n    }")
         XCTAssertTrue(taskSync.contains("if iPadProjectColumnAddress != nil { closed = true }"),
                       "a task's run does not dock its task over the iPad's project column, as on the Mac")
-        let open = try slice(projectRow, from: "private var isOpenInColumnShell: Bool {", to: "\n    }")
+        let open = try slice(projectRow, from: "private var holdsOpenConversation: Bool {", to: "\n    }")
         XCTAssertTrue(open.contains("projectMembership?.projectId"), "any member, not only the coordinator")
         XCTAssertTrue(page.contains("private var rightColumn: Bool { rowNavigation == .selection }"),
                       "the iPad's column-shell page is always the right-hand column")
@@ -609,7 +614,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(open.contains("app.openProjectFromConversation(address.projectID, overConsole: rowNavigation == .push)"),
                       "a phone pushes the project's page over the sessions page, so back returns to it")
 
-        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         for part in ["SessionRow(session: session, navigation: rowNavigation,",
                      "let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil",
                      "let scope: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open",
@@ -1070,7 +1075,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(rowView.contains("var projectMark: SessionProjectMark? = nil"))
         for layout in ["private var regularIOSRow: some View {", "private var compactRow: some View {"] {
             let body = try slice(rowView, from: layout, to: "\n    }")
-            let second = try slice(body, from: "HStack(spacing: 7) {", to: "Text(line.text)")
+            let second = try slice(body, from: "HStack(spacing: 7) {", to: "preview")
             let lines = second.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             XCTAssertEqual(lines.dropFirst().first, "if let projectMark { SessionProjectMarkChip(mark: projectMark) }",
                            "\(layout) leads its second line with the mark")
@@ -1122,7 +1127,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(move.contains("if onSessions == nil, let membership = session.projectMembership, membership.role != .coordinator { return nil }"),
                       "a member whose project has no row here moves on its own")
 
-        let memberRow = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let memberRow = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         XCTAssertFalse(memberRow.contains("projectMark") || memberRow.contains("onSessions"),
                        "the project's own page draws its members unmarked")
     }
@@ -1156,7 +1161,12 @@ final class SessionProjectPageWiringTests: XCTestCase {
         // The conversation reads the project's page as it appears, at the address the sheet will
         // open, so the count is the sheet's before the sheet is ever presented.
         let read = try slice(console, from: ".task(id: projectButtonReadAddress) {", to: ".sheet(item: $projectSheet")
-        XCTAssertTrue(read.contains("if let address = projectButtonReadAddress { await appModel.loadProjectSessions(address) }"))
+        XCTAssertTrue(read.contains("await pollProjectButton(projectButtonReadAddress)"))
+        XCTAssertTrue(console.contains(".task(id: macProjectButtonReadAddress) {\n            await pollProjectButton(macProjectButtonReadAddress)"),
+                      "the Mac's header button is kept current by the same reads")
+        let polled = try slice(console, from: "private func pollProjectButton(_ address: SessionProjectAddress?) async {",
+                               to: "\n    }")
+        XCTAssertTrue(polled.contains("guard let address else { return }\n        await appModel.loadProjectSessions(address)"))
         // While the sheet is open its page reads these itself: the conversation's reads stop.
         let readAddress = try slice(console, from: "private var projectButtonReadAddress: SessionProjectAddress? {", to: "\n    }")
         XCTAssertTrue(readAddress.contains("projectSheet == nil ? projectSheetAddress : nil"))
@@ -1166,7 +1176,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(draw.contains("if active {\n                    SpinnerGlyph(color: .accentColor)"))
         for poll in ["await appModel.pollProjectSessions(address)", "await appModel.loadProjectIntegration(address)",
                      "await appModel.loadProjectMerge(address)"] {
-            XCTAssertTrue(read.contains(poll), "the conversation keeps `\(poll)` current for the button")
+            XCTAssertTrue(polled.contains(poll), "the conversation keeps `\(poll)` current for the button")
         }
         let running = try slice(code(try appSource("AppModel.swift")),
                                 from: "func projectActive(_ projectID: String) -> Bool {", to: "\n    }")
@@ -1218,7 +1228,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the pushed page keeps its own way; a column's selection switches only the conversation")
         let go = try slice(page, from: "private func go(_ action: @escaping () -> Void) {", to: "\n    }")
         XCTAssertTrue(go.contains("if let leaveSheet { leaveSheet(action) } else { action() }"))
-        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         XCTAssertTrue(row.contains("let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil"),
                       "the coordinator's and members' rows press through the shared shell")
         XCTAssertTrue(row.contains("SessionRow(session: session, navigation: rowNavigation,"))

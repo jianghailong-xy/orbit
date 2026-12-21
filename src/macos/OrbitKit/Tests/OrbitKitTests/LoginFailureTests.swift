@@ -31,6 +31,15 @@ final class LoginFailureTests: XCTestCase {
         }
     }
 
+    /// The password login's 429: its budget of wrong passwords is spent. Not a wrong password, and
+    /// not a server that is no Orbit — the person is told to wait.
+    func testTooManyAttemptsSaysToWait() {
+        XCTAssertEqual(LoginFailure.message(for: APIError.http(status: 429, body: "too many")),
+                       LoginFailure.tooManyAttempts)
+        XCTAssertNotEqual(LoginFailure.tooManyAttempts, LoginFailure.rejected)
+        XCTAssertFalse(LoginFailure.tooManyAttempts.contains("URL"))
+    }
+
     func testTheThreeCausesReadDifferently() {
         XCTAssertEqual(Set([LoginFailure.rejected, LoginFailure.unreachable, LoginFailure.serverError]).count, 3)
         XCTAssertFalse(LoginFailure.rejected.contains("URL"))

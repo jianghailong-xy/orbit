@@ -128,9 +128,9 @@ class WikiIncrementShellTest {
 
     // MARK: A12-2 — one number waiting on the owner, and Activity
 
-    /** What waits on the owner is one number — every space's proposals and the things each plan waits for: the drawer's
-     * Wiki row and the bar's Activity say it "5 waiting on you", and Activity's amber banners add up to it — the proposals
-     * with the other space's share on the line, then one banner per kind of thing the plan waits for. */
+    /** The drawer's Wiki row shows the all-spaces total ("5 waiting on you"), while the bar's Activity button and
+     * Activity's amber banners are scoped to the current space ("3 waiting on you" for orbit: 1 proposal + 2 plan items),
+     * as wikova's are reviewed in wikova (owner, 2026-12-17). */
     @Test fun theDrawerTheBarAndActivitySayOneNumber() {
         shell.spaces = spaces(orbit = mapOf("pendingOps" to 1, "planWaiting" to 2), wikova = mapOf("pendingOps" to 2, "planWaiting" to 0))
         shell.plans = mapOf(WikiShell.SPACE to planWithDraftAndOneChange())
@@ -140,13 +140,13 @@ class WikiIncrementShellTest {
         compose.onNodeWithTag("wiki-drawer-count", useUnmergedTree = true).assertTextEquals("5").assert(hasContentDescription("5 waiting on you"))
         compose.onNode(hasText("Wiki") and hasClickAction()).performClick()
         awaitTag("wiki-home-list")
-        compose.onNodeWithTag("wiki-bar-activity").assert(hasContentDescription("Activity")).assert(hasStateDescription("5 waiting on you"))
+        compose.onNodeWithTag("wiki-bar-activity").assert(hasContentDescription("Activity")).assert(hasStateDescription("3 waiting on you"))
         // The badge draws the number; TalkBack hears it once, from the button's state.
         compose.onNodeWithTag("wiki-bar-activity-badge", useUnmergedTree = true).assertExists()
         press("wiki-bar-activity")
         awaitTag("wiki-status-line")
         awaitText("Plan draft ready to confirm")
-        val banners = listOf("3 proposals to review · 2 in wikova", "Plan draft ready to confirm", "1 plan change to review")
+        val banners = listOf("1 proposal to review", "Plan draft ready to confirm", "1 plan change to review")
         banners.forEach { awaitText(it) }
         // The bar names the page and the space, by its repository's last segment.
         assertEquals("orbit", barSubtitle())

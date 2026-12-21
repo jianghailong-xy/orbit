@@ -95,6 +95,13 @@ public enum RunnerPageCopy {
     public static let RUNNER_ENGINE_COULDNT_CHECK = "Couldn’t check"
     /// The quota line when the sign-in check gave no answer — no reading at all, rather than a zero.
     public static let RUNNER_ENGINE_NO_READING = "No reading"
+    /// An Antigravity account whose quota read ended without an answer (board 08), in place of its
+    /// buckets; `RUNNER_ENGINE_QUOTA_NO_ANSWER` when agy's error reads as the network.
+    public static let RUNNER_ENGINE_QUOTA_UNREAD = "Couldn’t read quota"
+    public static let RUNNER_ENGINE_QUOTA_NO_ANSWER = "Couldn’t read quota — Google didn’t answer"
+    /// Under agy's own error when it reads as the network, before when the read was tried.
+    public static let RUNNER_ENGINE_QUOTA_CHECK_NETWORK = "Check this machine’s network or proxy for googleapis.com"
+    public static func runnerEngineQuotaTried(when: String) -> String { "Tried \(when)" }
     public static let RUNNER_SIGN_IN = "Sign In"
     public static let RUNNER_UPDATE_ENGINES_NOW = "Update Engines Now"
     public static let RUNNER_REFRESH_MODEL_LISTS = "Refresh Model Lists"
@@ -139,6 +146,10 @@ public enum RunnerPageCopy {
     public static func runnerEngineCouldntCheckNote() -> String {
         "The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start."
     }
+    /// Under an account whose check came back unknown because the Mac's login Keychain would not open:
+    /// what happened, the fix, and that it retries (web `RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE`).
+    public static let RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE =
+        "The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes."
     public static func runnerEngineNext(account: String) -> String { "Next: \(account)" }
     public static func runnerEngineUpdateFailed(version: String, when: String) -> String {
         "Update to \(version) failed \(when)"

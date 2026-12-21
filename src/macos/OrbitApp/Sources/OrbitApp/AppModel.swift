@@ -157,6 +157,14 @@ final class AppModel {
         // Flips the two row cells in the same transaction as the stack change, so a row's highlight
         // never trails the selection by a frame.
         didSet {
+            #if os(macOS)
+            let oldSession = oldValue.section == .agents ? oldValue.focusedConsoleSessionID : nil
+            let newSession = nav.section == .agents ? nav.focusedConsoleSessionID : nil
+            if macSessionSettingsOpen,
+               oldSession.map(PublicID.storageKey) != newSession.map(PublicID.storageKey) {
+                closeMacSessionSettings()
+            }
+            #endif
             let screen = UsageAnalytics.screenName(nav)
             if screen != UsageAnalytics.screenName(oldValue) { UsageAnalytics.screen(screen) }
             let key = nav.highlightedSessionID.map(PublicID.storageKey)
@@ -386,6 +394,9 @@ final class AppModel {
     /// `?intent=coordinator`, board coordinator-replace-model ⑦): its Send replaces the coordinator on what the
     /// draft picked, with the draft as the first instruction. Cleared on send, on ✕ and when the draft is left.
     var coordinatorDraftIntent: CoordinatorDraftIntent?
+    /// Fix with an agent's message (docs/mocks/provider-connect-fix-with-agent ④): held until a New Session
+    /// takes it — into an empty draft, once — or, over a draft already typed, until it is used or dismissed.
+    var keyFixHandoff: KeyFixHandoff?
     /// True while a new-session draft is showing on the Agents stack: the three-column detail pane
     /// renders it inline, the compact shell pushes it (`NewSessionView` either way). A read of the
     /// stack like every other fact here — the draft is a frame, not a flag beside one. Cleared once a
@@ -1562,6 +1573,8 @@ final class AppModel {
         scheduled?.draftPanel = nil
         scheduled?.changeDraft = nil
         scheduled?.inspectedFromChat = false
+        // A phone lands on the list with the schedule's sheet over it, not on a page a row pushed earlier.
+        scheduled?.column = nil
         scheduled?.inspectedID = id
     }
 
@@ -2739,6 +2752,14 @@ final class AppModel {
         coordinatorDraftIntent = composingAgentSession
             ? CoordinatorDraftIntent(projectID: PublicID.toPublic(projectID), title: title) : nil
         newSessionFocusRequests &+= 1
+    }
+
+    /// Fix with an agent (docs/mocks/provider-connect-fix-with-agent ③): Settings goes, and New session opens
+    /// where New session would, holding the message for the owner to read, change and send. Nothing is sent.
+    func openKeyFix(_ handoff: KeyFixHandoff) {
+        keyFixHandoff = handoff
+        settingsPresented = false
+        newSessionInCurrentAgent()
     }
 
     /// Bumped by every New session (⌘N included): a draft already on screen moves nothing its
@@ -4854,8 +4875,8 @@ final class AppModel {
     /// Whether the open conversation's Session settings stand in the right-hand column (web
     /// `SessionSettingsDrawer` `variant="column"`, docs/mocks/session-settings-column). They take the
     /// Project sessions column's slot, one column at a time: that column's own state is left alone,
-    /// so closing the settings brings it back. Kept across session switches, so the column follows
-    /// the conversation picked; a new session's draft has no settings and hides it meanwhile.
+    /// so closing the settings brings it back. Belongs to the session it was opened on, as on the
+    /// web (`WorkspaceView.tsx`): switching sessions or leaving the conversation closes it.
     private(set) var macSessionSettingsOpen = false
     /// Set by Rename… for the column's Name field to take focus (board ④); the field clears it.
     var macSessionSettingsFocusName = false
@@ -4870,8 +4891,8 @@ final class AppModel {
     /// A click on the conversation's title, or ⋯ Settings…: opens the column, or closes it when open.
     func toggleMacSessionSettings() {
         if macSessionSettingsID != nil {
-            macSessionSettingsOpen = false
-        } else {
+            closeMacSessionSettings()
+        } else if selectedAgentSessionID != nil {
             closeMacFilePreview()
             macSessionSettingsOpen = true
         }
@@ -4879,6 +4900,7 @@ final class AppModel {
 
     /// ⋯ Rename…: opens the column with its Name field focused.
     func renameInMacSessionSettings() {
+        guard selectedAgentSessionID != nil else { return }
         closeMacFilePreview()
         macSessionSettingsOpen = true
         macSessionSettingsFocusName = true
@@ -4886,6 +4908,7 @@ final class AppModel {
 
     func closeMacSessionSettings() {
         if macSessionSettingsOpen { macSessionSettingsOpen = false }
+        if macSessionSettingsFocusName { macSessionSettingsFocusName = false }
     }
 
     func isMacProjectColumnShowing(_ projectID: String) -> Bool {
@@ -5045,9 +5068,13 @@ final class AppModel {
 
     /// Keep the right-hand project column (the Mac's and the iPad's) aligned with the newly selected
     /// conversation: a session in no project closes it; a member of another project switches it; a
-    /// member of the same project keeps it.
+    /// member of the same project keeps it. On the Mac, a coordinator selected with no column attached
+    /// attaches its project's (a phone's stack would gain a page under the conversation, so it does not).
     private func syncProjectColumn(for sessionID: String) {
-        guard let current = nav.projectSessionsColumn else { return }
+        let current = nav.projectSessionsColumn
+        #if !os(macOS)
+        guard current != nil else { return }
+        #endif
         let view = selectedAgentID.map { sessionListView(for: $0) } ?? .open
         let next = SessionProjectSheet.columnFollowingSelection(
             current: current,
@@ -5056,7 +5083,7 @@ final class AppModel {
             view: view)
         if let next {
             if next != current { nav.enterProjectSessions(next) }
-        } else {
+        } else if current != nil {
             nav.leaveProjectSessions()
         }
     }

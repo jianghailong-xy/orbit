@@ -205,7 +205,7 @@ const scenarios = [
 const platforms = ['both', 'macos', 'ios', 'android', 'unknown', '', 'MACOS'];
 
 test('release.yml holds the identity gate, the build jobs, the supply-chain gate and the publishers', () => {
-  assert.deepEqual(jobNames, ['identity', 'dmg', 'testflight', 'android-build', 'supply-chain', 'r2-publish', 'publish', 'android-publish']);
+  assert.deepEqual(jobNames, ['identity', 'dmg', 'testflight', 'android-build', 'supply-chain', 'r2-publish', 'publish', 'android-publish', 'play-publish']);
   assert.deepEqual(needsOf('identity'), []);
   assert.deepEqual(needsOf('dmg'), ['identity']);
   assert.deepEqual(needsOf('testflight'), ['identity']);
@@ -216,6 +216,7 @@ test('release.yml holds the identity gate, the build jobs, the supply-chain gate
   assert.deepEqual(needsOf('r2-publish'), ['supply-chain']);
   assert.deepEqual(needsOf('publish').sort(), ['r2-publish', 'supply-chain']);
   assert.deepEqual(needsOf('android-publish').sort(), ['android-build', 'publish']);
+  assert.deepEqual(needsOf('play-publish').sort(), ['android-build', 'publish']);
 });
 
 test('a tag is refused unless it names the package version and carries the release notes', () => {
@@ -240,7 +241,7 @@ test('omitted dispatch platform resolves to the workflow default before job sele
   const defaultPlatform = release.match(/^        default: (\w+)$/m)?.[1];
   assert.equal(defaultPlatform, 'both');
   assert.deepEqual(selection('workflow_dispatch', 'refs/heads/main', defaultPlatform),
-    { identity: true, dmg: true, testflight: true, 'android-build': false, 'supply-chain': false, 'r2-publish': false, publish: false, 'android-publish': false });
+    { identity: true, dmg: true, testflight: true, 'android-build': false, 'supply-chain': false, 'r2-publish': false, publish: false, 'android-publish': false, 'play-publish': false });
 });
 
 for (const [event, ref] of scenarios) {
@@ -257,6 +258,7 @@ for (const [event, ref] of scenarios) {
         'r2-publish': tagPush,
         publish: tagPush,
         'android-publish': tagPush,
+        'play-publish': tagPush,
       });
     });
   }
@@ -266,14 +268,15 @@ test('a v* tag push runs every job; a failed DMG blocks publishing and a failed 
   for (const ref of ['refs/tags/v0.1.0', 'refs/tags/v0.1.2-beta.195']) {
     assert.deepEqual(selection('push', ref, ''), {
       identity: true, dmg: true, testflight: true, 'android-build': true,
-      'supply-chain': true, 'r2-publish': true, publish: true, 'android-publish': true,
+      'supply-chain': true, 'r2-publish': true, publish: true, 'android-publish': true, 'play-publish': true,
     }, ref);
     // A failed DMG has nothing to verify and nothing to publish; fixing dmg and re-running publishes.
     assert.equal(selection('push', ref, '', { failed: ['dmg'] })['supply-chain'], false);
     assert.equal(selection('push', ref, '', { failed: ['dmg'] })['r2-publish'], false);
     assert.equal(selection('push', ref, '', { failed: ['dmg'] }).publish, false);
     assert.equal(selection('push', ref, '', { failed: ['dmg'] })['android-publish'], false);
-    // A failed R2 upload blocks publish so gh-pages never advertises a dl.orbitd.io URL before it exists.
+    assert.equal(selection('push', ref, '', { failed: ['dmg'] })['play-publish'], false);
+    // A failed R2 upload blocks publish so the GitHub Release is not published before dl.orbitd.io has the binaries and feeds.
     assert.equal(selection('push', ref, '', { failed: ['r2-publish'] }).publish, false);
     // A failed Android build does not hold the macOS release back: the bundle is still verified and
     // published, and only the Android attachment is skipped.
@@ -281,6 +284,7 @@ test('a v* tag push runs every job; a failed DMG blocks publishing and a failed 
     assert.equal(selection('push', ref, '', { failed: ['android-build'] })['r2-publish'], true);
     assert.equal(selection('push', ref, '', { failed: ['android-build'] }).publish, true);
     assert.equal(selection('push', ref, '', { failed: ['android-build'] })['android-publish'], false);
+    assert.equal(selection('push', ref, '', { failed: ['android-build'] })['play-publish'], false);
     // A failed TestFlight upload does not hold the published release back either.
     assert.equal(selection('push', ref, '', { failed: ['testflight'] })['r2-publish'], true);
     assert.equal(selection('push', ref, '', { failed: ['testflight'] }).publish, true);
@@ -290,6 +294,8 @@ test('a v* tag push runs every job; a failed DMG blocks publishing and a failed 
     assert.equal(selection('push', ref, '', { skip: 'true' }).publish, true);
     assert.equal(selection('push', ref, '', { skip: 'true' })['android-publish'], false);
     assert.equal(selection('push', ref, '', { skip: '' })['android-publish'], false, 'a missing output never publishes');
+    // Google Play still runs: it moves the versionCode Play already holds to this tag's track.
+    assert.equal(selection('push', ref, '', { skip: 'true' })['play-publish'], true);
   }
 });
 
@@ -333,14 +339,8 @@ test('only a v* tag push publishes, and only after the supply chain has verified
   assert.match(r2Clients, /--cache-control "public, max-age=60"/);
   assert.match(r2Clients, /--if-match "\$etag"/);
   assert.match(r2Clients, /--if-none-match "\*"/);
-  // publish mirrors that entry into gh-pages as it stands at publish time, and merges again if it lost a race.
-  const merge = step('publish', 'Merge the appcast into GitHub Pages');
-  assert.match(merge, /git clone --quiet --depth 1 --branch gh-pages/);
-  assert.match(merge, /node scripts\/sparkle-appcast\.mjs merge --feed "\$pages\/appcast\.xml"/);
-  assert.match(merge, /--release "\$RUNNER_TEMP\/supply-chain\/appcast\.xml"/);
-  assert.match(merge, /git -C "\$pages" push --quiet origin HEAD:gh-pages/);
-  assert.match(merge, /reset --quiet --hard FETCH_HEAD/);
-  assert.doesNotMatch(job('publish'), /peaceiris|SPARKLE_ED_PRIVATE_KEY/);
+  // Sparkle appcast publishing lives exclusively on Cloudflare R2 (dl.orbitd.io/appcast.xml), not gh-pages.
+  assert.doesNotMatch(job('publish'), /gh-pages|github\.io\/orbit\/appcast\.xml|peaceiris|SPARKLE_ED_PRIVATE_KEY/);
   for (const name of ['r2-publish', 'publish']) {
     const guard = job(name).match(/^    if: (.+)$/m)?.[1];
     assert.ok(guard, `${name} has no guard`);
@@ -388,16 +388,18 @@ test('a v* tag starts only release.yml; android-v* tags and branch pushes start 
 test('Android signing is confined to the android-build job and its one build step', () => {
   const build = job('android-build');
   const publish = job('android-publish');
-  const signing = step('android-build', 'Build and verify signed APK');
+  const signing = step('android-build', 'Build and verify signed APK and Google Play bundle');
   const secrets = (source) => source.match(/\$\{\{ secrets\.[A-Z_0-9]+ \}\}/g) ?? [];
   const androidRefs = /secrets\.ANDROID_|vars\.(ORBIT_)?ANDROID_|environment:\s*android-internal/;
   assert.match(build, /^    environment: android-internal$/m);
-  assert.equal([...release.matchAll(/^\s+environment:/gm)].length, 1, 'no other job names an environment');
+  assert.deepEqual([...release.matchAll(/^    environment: (.+)$/gm)].map((match) => match[1]), ['android-internal', 'google-play'],
+    'no other job names an environment');
+  assert.match(job('play-publish'), /^    environment: google-play$/m);
   // GA_API_SECRET is the analytics Measurement Protocol key the APK carries, not signing material.
   assert.deepEqual(secrets(signing).sort(), ['ANDROID_KEYSTORE_BASE64', 'ANDROID_STORE_PASSWORD', 'ANDROID_KEY_ALIAS',
     'ANDROID_KEY_PASSWORD', 'GA_API_SECRET'].map((name) => `\${{ secrets.${name} }}`).sort());
   assert.deepEqual(secrets(build), secrets(signing), 'secrets appear only in the signing step');
-  for (const name of ['dmg', 'testflight', 'android-publish']) assert.doesNotMatch(job(name), androidRefs, name);
+  for (const name of ['dmg', 'testflight', 'android-publish', 'play-publish']) assert.doesNotMatch(job(name), androidRefs, name);
   assert.match(signing, /^          ORBIT_ANDROID_APPLICATION_ID: \$\{\{ vars\.ANDROID_APPLICATION_ID \}\}$/m);
   assert.match(signing, /^          ORBIT_ANDROID_CERT_SHA256: \$\{\{ vars\.ANDROID_CERT_SHA256 \}\}$/m);
   assert.match(signing, /^          ORBIT_ANDROID_SIGNING_PURPOSE: release$/m);
@@ -423,6 +425,26 @@ test('Android signing is confined to the android-build job and its one build ste
   assert.match(build, /^    permissions:\n      contents: read$/m);
   assert.doesNotMatch(build, /contents: write|gh release/);
   assert.match(build, /path: \$\{\{ runner\.temp \}\}\/android-internal-apk/);
+  // The same signing step builds the Play bundle, before the keystore is removed.
+  assert.ok(signing.indexOf('build-release.sh') < signing.indexOf('build-play-bundle.sh "$RUNNER_TEMP/android-play-aab"'));
+  assert.match(build, /path: \$\{\{ runner\.temp \}\}\/android-play-aab/);
+});
+
+test('Google Play publishing holds only the Play service account and sends prereleases to closed testing', () => {
+  const play = job('play-publish');
+  const secrets = play.match(/\$\{\{ secrets\.[A-Z_0-9]+ \}\}/g) ?? [];
+  assert.deepEqual(secrets, ['${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}']);
+  assert.match(play, /^    permissions:\n      contents: read$/m);
+  assert.equal([...play.matchAll(/^          persist-credentials: false$/gm)].length, 1);
+  assert.match(play, /^          fetch-depth: 0 /m, 'the versionCode is the commit count');
+  assert.doesNotMatch(play, /\bset\s+-[A-Za-z]*x|set -o xtrace|bash -[A-Za-z]*x|ACTIONS_STEP_DEBUG/);
+  assert.doesNotMatch(play, /gh release|KEYSTORE|STORE_PASSWORD|KEY_PASSWORD/);
+  assert.match(play, /^          name: android-play-\$\{\{ github\.run_id \}\}$/m);
+  assert.match(play, /^        if: needs\.android-build\.outputs\.skip == 'false'$/m, 'a skipped build has no bundle to download');
+  const publish = step('play-publish', 'Publish to Google Play');
+  assert.match(publish, /track=production; case "\$GITHUB_REF_NAME" in \*-\*\) track=alpha;; esac/);
+  assert.match(publish, /google-play\.py publish --package "\$APPLICATION_ID" --track "\$track"/);
+  assert.match(publish, /--notes-file "release-notes\/\$version\.md"/);
 });
 
 test('Android versions come from the tag and the commit count, checked before any secret is read', () => {
@@ -433,7 +455,7 @@ test('Android versions come from the tag and the commit count, checked before an
   assert.match(check, /--version-code "\$\(git rev-list --count HEAD\)" --source-sha "\$\(git rev-parse HEAD\)"/);
   assert.ok(build.indexOf('github-release.py validate') < build.indexOf('secrets.'));
   assert.doesNotMatch(build, /orbitVersionName|orbitVersionCode|gradle\.properties/, 'gradle.properties only sets local defaults');
-  const signing = step('android-build', 'Build and verify signed APK');
+  const signing = step('android-build', 'Build and verify signed APK and Google Play bundle');
   assert.match(signing, /^          ORBIT_ANDROID_VERSION_NAME: \$\{\{ steps\.version\.outputs\.version_name \}\}$/m);
   assert.match(signing, /^          ORBIT_ANDROID_VERSION_CODE: \$\{\{ steps\.version\.outputs\.version_code \}\}$/m);
   // After the check, every step but the cleanup runs only when this commit still needs publishing.

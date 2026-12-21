@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -11,8 +13,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.R
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.CancellationException
@@ -56,30 +65,39 @@ internal object WorkspaceEffort {
 }
 
 /**
- * The workspace edit form (iOS AgentSettingsSheet / AgentFormContent), in the sections of the web's Settings page: Machines,
- * General (name, working directory), Landing, Sessions (effort), SubAgents, Agent environment (instructions, a read-only
- * environment) and Danger zone (Disable workspace, Delete). Cancel writes
- * nothing; Done saves only when something changed and the name is not blank. Blank instructions or path
- * mean "unchanged", as on iOS and the web.
+ * The workspace edit form (iOS AgentFormContent), in the sections of the web's Settings page: Machines,
+ * General (name, working directory), Landing, Sessions (effort, worktree isolation), SubAgents, Agent environment
+ * (instructions, read-only environment) and Danger zone (Disable workspace, Delete). Each switch and picker saves
+ * immediately on change; text fields (Name, Working directory, Instructions) save on focus loss or keyboard Done
+ * (docs/mocks/mobile-workspace-settings Q2 A). When opened from Settings Home ([fromSettings]), shows the workspace
+ * subtitle and an "Open workspace ›" link.
  */
 @Composable
 fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, done: () -> Unit, deleted: () -> Unit, changed: () -> Unit,
-                      open: (io.orbitd.android.navigation.OrbitRoute) -> Unit = {}) {
+                      open: (io.orbitd.android.navigation.OrbitRoute) -> Unit = {},
+                      fromSettings: Boolean = false, openWorkspace: (() -> Unit)? = null) {
     val id = workspaceId ?: return
-    // The record as this opening of the form found it (iOS prefill): the fields start from it and Done compares with it,
-    // so a change made elsewhere meanwhile is neither shown as an edit here nor written back over.
+    // The record as this opening of the form found it (iOS prefill): the fields start from it so a refresh does not
+    // overwrite in-progress typing.
     var prefill by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var runners by remember(id) { mutableStateOf<List<JsonObject>>(emptyList()) }
     var runner by remember(id) { mutableStateOf<JsonObject?>(null) }
+    // The record as it is now, for live switches and header metadata.
+    var live by remember(id) { mutableStateOf<JsonObject?>(null) }
     var failure by remember(id) { mutableStateOf<String?>(null) }
     var saving by remember(id) { mutableStateOf(false) }
     var confirmingDelete by remember(id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(id, revision) {
         try {
             val loaded = api.get("workspaces/$id").jsonObject
             if (prefill == null) prefill = loaded.toString()
-            runner = try { providerObjects(api.get("runners")).firstOrNull { ObjectId.same(it.text("id"), loaded.text("runnerId")) } }
-                catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            live = loaded
+            val allRunners = try { providerObjects(api.get("runners")) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            runners = allRunners
+            runner = allRunners.firstOrNull { ObjectId.same(it.text("id"), loaded.text("runnerId")) }
             failure = null
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { failure = personalFailure(e) }
@@ -95,51 +113,130 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
     val engine = ProviderEngines.sessionEngine(saved.str("lastEngine"), saved.str("lastProvider") ?: saved.str("provider"), emptyList())
     val prefilledEffort = WorkspaceEffort.normalize(saved.str("effort").orEmpty(), engine)
     var name by rememberSaveable(id) { mutableStateOf(saved.text("name")) }
+    var savedName by rememberSaveable(id) { mutableStateOf(saved.text("name")) }
     var effort by rememberSaveable(id) { mutableStateOf(prefilledEffort) }
     var instructions by rememberSaveable(id) { mutableStateOf(saved.text("appendSystemPrompt")) }
+    var savedInstructions by rememberSaveable(id) { mutableStateOf(saved.text("appendSystemPrompt")) }
     var workDir by rememberSaveable(id) { mutableStateOf(saved.text("workDir")) }
+    var savedWorkDir by rememberSaveable(id) { mutableStateOf(saved.text("workDir")) }
     var enabled by rememberSaveable(id) { mutableStateOf(saved.bool("enabled") ?: true) }
     val savedSubagents = SubagentSettings.of(saved)
     var subagentsEnabled by rememberSaveable(id) { mutableStateOf(savedSubagents.enabled) }
     var workflowsEnabled by rememberSaveable(id) { mutableStateOf(savedSubagents.workflowsEnabled) }
-    val subagents = SubagentSettings(subagentsEnabled, workflowsEnabled)
-    val dirty = name != saved.text("name") || effort != prefilledEffort || instructions != saved.text("appendSystemPrompt") ||
-        workDir != saved.text("workDir") || enabled != (saved.bool("enabled") ?: true) ||
-        subagents != savedSubagents
+    var hadNameFocus by remember(id) { mutableStateOf(false) }
+    var hadWorkDirFocus by remember(id) { mutableStateOf(false) }
+    var hadInstructionsFocus by remember(id) { mutableStateOf(false) }
+    val attached = saved["machines"] is JsonArray
     val options = WorkspaceEffort.options(engine, runner).let { if (effort in it) it else listOf(effort) + it }
-    fun commit() {
-        if (!dirty || name.isBlank()) { done(); return }
+    fun patchField(body: JsonObject, onError: () -> Unit = {}) {
         saving = true; failure = null
         scope.launch {
             try {
-                // Attached machines keep their own folders: the legacy single path is not written over them.
-                api.patch("workspaces/$id", workspacePatch(saved, name, effort, instructions, if (saved["machines"] is JsonArray) "" else workDir, enabled, subagents))
-                changed(); done()
+                api.patch("workspaces/$id", body)
+                live = runCatching { api.get("workspaces/$id").jsonObject }.getOrElse { live }
+                changed()
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { failure = personalFailure(e) }
+            catch (e: Exception) { failure = personalFailure(e); onError() }
             finally { saving = false }
         }
     }
+    fun commitName() {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || trimmed == savedName) return
+        val prev = savedName
+        savedName = trimmed
+        patchField(buildJsonObject { put("name", trimmed) }, onError = { savedName = prev })
+    }
+    fun commitWorkDir() {
+        if (attached) return
+        val trimmed = workDir.trim()
+        if (trimmed.isEmpty() || trimmed == savedWorkDir) return
+        val prev = savedWorkDir
+        savedWorkDir = trimmed
+        patchField(buildJsonObject { put("workDir", trimmed) }, onError = { savedWorkDir = prev })
+    }
+    fun commitInstructions() {
+        if (instructions.isEmpty() || instructions == savedInstructions) return
+        val prev = savedInstructions
+        savedInstructions = instructions
+        patchField(buildJsonObject { put("appendSystemPrompt", instructions) }, onError = { savedInstructions = prev })
+    }
+    fun flushTextEdits() {
+        commitName()
+        commitWorkDir()
+        commitInstructions()
+    }
+    val subtitle = remember(live, saved, runners) {
+        val managedId = runners.firstOrNull { it.flag("managed") }?.text("id")
+        settingsWorkspaceSubtitle(live ?: saved, runners, managedId)
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = done, enabled = !saving) { Text("Cancel") }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = ::commit, enabled = !saving) { Text("Done") }
+        if (fromSettings && (subtitle != null || openWorkspace != null)) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (openWorkspace != null) {
+                    Row(
+                        Modifier
+                            .testTag("workspace-open-from-settings")
+                            .clickable(role = Role.Button) { flushTextEdits(); openWorkspace() }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(SETTINGS_OPEN_WORKSPACE, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
         }
         failure?.let { Text(it, color = Ink.red, style = MaterialTheme.typography.labelMedium) }
-        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign): Machines,
-        // General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign): General,
+        // Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
         // A workspace with attached machines (docs/workspace-machines-design.md §9.3) manages where it runs here, and no longer by one path.
-        val attached = saved["machines"] is JsonArray
-        if (attached) WorkspaceMachinesPanel(api, id, saved.text("name"), revision,
-            openAdd = io.orbitd.android.cards.LocalSettingsAnchor.current == io.orbitd.android.composer.ADD_MACHINE_ANCHOR, changed = changed)
         FormSection("General") {
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("Name") },
-                placeholder = { Text("e.g. tea-cli builder") }, singleLine = true)
-            if (!attached) OutlinedTextField(workDir, { workDir = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                label = { Text("Working directory") }, placeholder = { Text("/path/to/project on the runner (optional)") }, singleLine = true)
+            OutlinedTextField(
+                name, { name = it },
+                Modifier.fillMaxWidth().padding(vertical = 6.dp).onFocusChanged {
+                    if (hadNameFocus && !it.isFocused) commitName()
+                    hadNameFocus = it.isFocused
+                },
+                label = { Text("Name") },
+                placeholder = { Text("e.g. tea-cli builder") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commitName(); focusManager.clearFocus() }),
+            )
+            if (!attached) OutlinedTextField(
+                workDir, { workDir = it },
+                Modifier.fillMaxWidth().padding(vertical = 6.dp).onFocusChanged {
+                    if (hadWorkDirFocus && !it.isFocused) commitWorkDir()
+                    hadWorkDirFocus = it.isFocused
+                },
+                label = { Text("Working directory") },
+                placeholder = { Text("/path/to/project on the runner (optional)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commitWorkDir(); focusManager.clearFocus() }),
+            )
         }
         WorkspaceLandingSetting(api, id, saved, open, changed) { failure = personalFailure(it) }
+        if (attached) WorkspaceMachinesPanel(api, id, saved.text("name"), revision,
+            openAdd = io.orbitd.android.cards.LocalSettingsAnchor.current == io.orbitd.android.composer.ADD_MACHINE_ANCHOR, changed = changed)
         FormSection("Sessions") {
             var expanded by remember { mutableStateOf(false) }
             Box {
@@ -149,15 +246,56 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                 OrbitDropdownMenu(expanded, { expanded = false }) {
                     options.forEach { value ->
                         DropdownMenuItem(text = { Text(WorkspaceEffort.label(value)) }, trailingIcon = if (value == effort) { { Text("✓") } } else null,
-                            onClick = { expanded = false; effort = value })
+                            onClick = {
+                                expanded = false
+                                if (value != effort) {
+                                    val prev = effort
+                                    effort = value
+                                    patchField(buildJsonObject { put("effort", value) }, onError = { effort = prev })
+                                }
+                            })
                     }
                 }
             }
+            HorizontalDivider()
+            // Saved at once, as on the web's Sessions section and the runner page's workspace rows.
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(io.orbitd.android.reader.MainCheckout.ISO_LABEL)
+                    Text("Each session runs in its own git worktree.", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                }
+                WorktreeIsolationSwitch(api, live ?: saved, reload = { live = api.get("workspaces/$id").jsonObject; changed() },
+                    failed = { failure = it })
+            }
         }
-        SubagentsSection(api, subagentsEnabled, { subagentsEnabled = it }, workflowsEnabled, { workflowsEnabled = it })
+        SubagentsSection(
+            api,
+            subagentsEnabled,
+            { next ->
+                if (next != subagentsEnabled) {
+                    val prev = subagentsEnabled
+                    subagentsEnabled = next
+                    patchField(buildJsonObject { put("subagentsEnabled", next) }, onError = { subagentsEnabled = prev })
+                }
+            },
+            workflowsEnabled,
+            { next ->
+                if (next != workflowsEnabled) {
+                    val prev = workflowsEnabled
+                    workflowsEnabled = next
+                    patchField(buildJsonObject { put("workflowsEnabled", next) }, onError = { workflowsEnabled = prev })
+                }
+            },
+        )
         FormSection("Agent environment") {
             Text("Instructions", Modifier.padding(top = 8.dp))
-            OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(vertical = 6.dp))
+            OutlinedTextField(
+                instructions, { instructions = it },
+                Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(vertical = 6.dp).onFocusChanged {
+                    if (hadInstructionsFocus && !it.isFocused) commitInstructions()
+                    hadInstructionsFocus = it.isFocused
+                },
+            )
             Text("Added to every run's runtime instructions (optional).", Modifier.padding(bottom = 8.dp),
                 style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             val env = (saved["env"] as? JsonObject)?.entries?.sortedBy { it.key }.orEmpty()
@@ -172,9 +310,16 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     color = Ink.muted)
             }
         }
-        FormSection("Danger zone", headerColor = Ink.red) {
+        FormSection(DANGER_ZONE, headerColor = Ink.red) {
             // The working copy's Enabled, read the other way round as the web's Danger zone switch.
-            Row(Modifier.fillMaxWidth().toggleable(!enabled, role = Role.Switch) { enabled = !it }.padding(vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().toggleable(!enabled, role = Role.Switch) { disabled ->
+                val nextEnabled = !disabled
+                if (nextEnabled != enabled) {
+                    val prev = enabled
+                    enabled = nextEnabled
+                    patchField(buildJsonObject { put("enabled", nextEnabled) }, onError = { enabled = prev })
+                }
+            }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("Disable workspace")
@@ -184,7 +329,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                 Switch(checked = !enabled, onCheckedChange = null)
             }
             HorizontalDivider()
-            TextButton(onClick = { confirmingDelete = true }, enabled = !saving) { Text("Delete agent", color = Ink.red) }
+            TextButton(onClick = { confirmingDelete = true }, enabled = !saving) { Text("Delete workspace", color = Ink.red) }
         }
         Spacer(Modifier.height(48.dp))
     }
@@ -196,7 +341,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     try { api.delete("workspaces/$id"); changed(); deleted() }
                     catch (e: CancellationException) { throw e } catch (e: Exception) { failure = personalFailure(e) }
                 }
-            }) { Text("Delete agent", color = Ink.red) }
+            }) { Text("Delete workspace", color = Ink.red) }
         }, dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } })
 }
 

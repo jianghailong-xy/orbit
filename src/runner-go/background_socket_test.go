@@ -466,6 +466,13 @@ func TestBgGuardHookDecisions(t *testing.T) {
 		}}); decision != noObjection(mode) {
 			t.Fatalf("%q: background sub-agent decision = %q, want %q", mode, decision, noObjection(mode))
 		}
+		// A launch of Claude Code's own Workflow: started where nobody is asked, which in Auto is what keeps its
+		// classifier from refusing the launch for the Agent and Task tools Orbit denied.
+		if decision, _ := decisionFor(hookInput{ToolName: "Workflow", PermissionMode: mode, ToolInput: map[string]interface{}{
+			"script": "export const meta = { name: 'review', description: 'Review the change' }\nreturn await agent('Review it.')",
+		}}); decision != noObjection(mode) {
+			t.Fatalf("%q: Workflow launch decision = %q, want %q", mode, decision, noObjection(mode))
+		}
 
 		// A reader asked about a runner-hosted job: the id says whose it is, because
 		// the runner issued that prefix itself.
@@ -555,6 +562,10 @@ func TestClaudeSpawnInstallsTheBackgroundGuardHook(t *testing.T) {
 	}
 	if _, ok := matchers["BashOutput|KillShell|TaskOutput|TaskStop"]; !ok {
 		t.Fatalf("no matcher for the background-task readers: %v", matchers)
+	}
+	// Unmatched, a Workflow launch never reaches the guard, and Auto's classifier refuses it (bgGuardDecision).
+	if got := matchers["Workflow"]; got != matchers["Bash"] {
+		t.Fatalf("Workflow matcher runs %q, want the Bash matcher's guard", got)
 	}
 	// Matching Agent would deny background sub-agents, which the runner cannot
 	// host and which work fine today.

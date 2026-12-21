@@ -266,7 +266,7 @@ describe('Add account on the Kimi row', () => {
     await click(site(kimiRow(page), 'kimi.com'));
     const panel = kimiRow(page).querySelector<HTMLElement>('.re-panel')!;
     await showsHint(panel, 'Sign in with the kimi.com account you are adding, then enter this one-time code:');
-    expect(panel.querySelector('.rsi-usercode')?.textContent).toBe('7K06-QP86');
+    expect(panel.querySelector('.rsi-usercode-text')?.textContent).toBe('7K06-QP86');
     expect(panel.querySelector('.rsi-open')?.textContent?.trim()).toBe('Copy Code & Open kimi.com');
 
     await click(button(panel, 'Use kimi.ai instead'));

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,6 +22,8 @@ import (
 //     the control plane folds them, but from every event this process emits rather than the ones that reached the server.
 //     A subagent the engine runs inside its own process (Claude Code's Agent, Task and Workflow tools) is not stated
 //     while no engine is resident: it went with the engine.
+//   - beside the fold, the delegate runs this runner runs or follows for the session (bgJobService.runningSubagentCalls):
+//     its own records, so a run whose launch call came back as an error still counts while it runs.
 //
 // The beat says when it was composed (HeartbeatRequest.ExecutingAt), read before the probes are. Every change a probe
 // reads is made before the event that reports it is stamped (emitOne observes before it buffers; a job enters or leaves
@@ -295,6 +298,17 @@ func (p *sessionPool) executingEntries() []SessionExecuting {
 func executingProbeFor(fold *executingFold, bg *bgTailer) func(resident bool) executingSnapshot {
 	return func(resident bool) executingSnapshot {
 		turn, subagents := fold.read(resident)
+		// The SubAgents the runner itself runs or follows, whatever their launch call's result said.
+		bg.mu.Lock()
+		registry := bg.runningSubagentCalls
+		bg.mu.Unlock()
+		if registry != nil {
+			for _, id := range registry() {
+				if !slices.Contains(subagents, id) {
+					subagents = append(subagents, id)
+				}
+			}
+		}
 		jobs, shells := bg.executingSets()
 		return executingSnapshot{engineTurnActive: turn, subagents: subagents, jobs: jobs, shells: shells}
 	}

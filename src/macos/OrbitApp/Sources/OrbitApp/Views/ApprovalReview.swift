@@ -85,6 +85,7 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
     @Environment(\.approvalReviewTarget) private var target
     @Environment(\.openApprovalReview) private var openReview
     let title: String
+    let subtitle: String?
     let symbol: String
     let tone: Color
     let summary: String
@@ -98,10 +99,11 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
     private let content: Content
     private let actions: Actions
 
-    init(title: String, symbol: String, tone: Color, summary: String, dimmed: Bool = false,
-         emphasized: Bool = false, badge: String? = nil, grouped: Bool = false,
+    init(title: String, subtitle: String? = nil, symbol: String, tone: Color, summary: String,
+         dimmed: Bool = false, emphasized: Bool = false, badge: String? = nil, grouped: Bool = false,
          @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions) {
         self.title = title
+        self.subtitle = subtitle
         self.symbol = symbol
         self.tone = tone
         self.summary = summary
@@ -169,6 +171,21 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
             .navigationTitle(record?.title ?? title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let subtitle, !subtitle.isEmpty {
+                    ToolbarItem(placement: .principal) {
+                        VStack(spacing: 1) {
+                            Text(record?.title ?? title)
+                                .font(.orbitSubtext.weight(.semibold))
+                                .lineLimit(1)
+                            Text(subtitle)
+                                .font(.orbitMeta)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
             #endif
         } else if let target {
             Button { openReview(target) } label: {
@@ -397,6 +414,12 @@ struct ApprovalReviewSheet: View {
             .toolbar { ApprovalReviewCloseButton { dismiss() } }
             #endif
         }
+        // A sheet sits outside the transcript's environment, and a card's Markdown file link or image requires
+        // the store (TestFlight 0.1.261 (18940), 2026-12-05). On the stack, so its pushed pages and the evidence
+        // sheet above have it too.
+        .environment(console.attachments)
+        // A file opens over this sheet: the transcript's own viewer is under it.
+        .environment(\.openTextFilePreview, nil)
         .task {
             await console.refreshRulerQuestions(force: true)
             await console.refreshOwnerConfirmation()

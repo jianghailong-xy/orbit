@@ -87,9 +87,11 @@ class DeepSeekBalanceTest {
         compose.onNodeWithText("gpt-5", useUnmergedTree = true).assertExists()
         assertTrue("both DeepSeek keys' balances are asked", fixture.calls.containsAll(listOf("GET providers/mine/$deepseek/balance", "GET providers/mine/$harness/balance")))
         assertFalse("no balance for a key that isn't DeepSeek's", fixture.calls.any { it.contains(ManagementFixture.KEY_OPENAI) })
-        compose.onAllNodes(hasText("OpenAI") and hasClickAction()).assertCountEquals(0)
         compose.onNode(hasText("DeepSeek") and hasClickAction()).performScrollTo().performClick()
-        compose.runOnIdle { assertEquals(listOf(OrbitRoute(Destination.SETTINGS, "machines-and-models", recordId = "key:$deepseek")), opened) }
+        // Every key of the account's own opens its page, where it is edited (docs/mocks/provider-connect-fix-with-agent).
+        compose.onNode(hasText("OpenAI") and hasClickAction()).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf("key:$deepseek", "key:${ManagementFixture.KEY_OPENAI}").map {
+            OrbitRoute(Destination.SETTINGS, "machines-and-models", recordId = it) }, opened) }
     }
 
     /** iOS 96e1a1536: a slow key's read holds up no other key's. */
@@ -181,7 +183,17 @@ class DeepSeekBalanceTest {
     }
 
     @Test fun aKeyThatIsGoneSaysSo() {
-        machinesAndModels("key:${ManagementFixture.KEY_OPENAI}")
+        machinesAndModels("key:0198f3a2-dddd-7000-8000-00000000000d")
         await("That provider no longer exists.")
+    }
+
+    /** A key that isn't DeepSeek's has a page too — no balance on it, and none asked for. */
+    @Test fun anotherKeysPageHasNoBalance() {
+        machinesAndModels("key:${ManagementFixture.KEY_OPENAI}")
+        await("Edit key")
+        compose.onNodeWithText("Codex").assertExists()
+        compose.onNodeWithText("OpenAI-compatible").assertExists()
+        compose.onAllNodesWithText("DeepSeek account balance").assertCountEquals(0)
+        assertFalse(fixture.calls.any { it.endsWith("/balance") })
     }
 }

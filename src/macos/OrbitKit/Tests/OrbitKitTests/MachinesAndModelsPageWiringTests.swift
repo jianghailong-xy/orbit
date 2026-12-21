@@ -116,16 +116,16 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         }
     }
 
-    /// A DeepSeek key's row ends with its account's balance and, where the page is a stack's (iOS), opens
-    /// the key's page — from Settings' stack and from the Machines & models section's own — as the row of
-    /// Settings → Providers did before the two pages became one (936ebbd3c).
+    /// A DeepSeek key's row ends with its account's balance and, where the page is a stack's (iOS), every key's
+    /// row opens the key's page — from Settings' stack and from the Machines & models section's own — as the
+    /// row of Settings → Providers did before the two pages became one (936ebbd3c). A Cursor key's page is its
+    /// own, with its last check (board iOS 4 ①); any other key's has Edit key, where a key with no model says
+    /// so (docs/mocks/provider-key-no-models ⑤).
     func testADeepSeekKeysRowEndsWithItsBalanceAndOpensItsPage() throws {
         let sections = code(try appSource(Self.sectionsFile))
         let keys = try slice(sections, from: "struct MachinesAndModelsKeysSection: View {", to: "\n}\n")
         for piece in ["var balances: [String: ProviderBalanceReading] = [:]",
-                      "if let id = Self.pageID(key, mine: keys) {",
-                      // …as a Cursor key's opens its own, with its last check (board iOS 4 ①).
-                      "DeepSeekBalance.key(for: key, mine: mine)?.providerID ?? (CursorRuntime.isKey(key) ? key.providerID : nil)",
+                      "if let id = key.providerID {",
                       "Button { open(.providerDetail(providerID: id)) } label: {",
                       "} else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {"] {
             XCTAssertTrue(keys.contains(piece), "the API keys section lost `\(piece)`")
@@ -467,7 +467,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let page = try detail()
         let resources = try slice(page, from: "private func resourcesSection(", to: "private func capacitySection(")
         for piece in ["MachineResources.section(runner: runner, answer: answer,",
-                      "workspaceDisk: RunnerAttention.runnerDisk(workspaces), now: now)",
+                      "workspaceDisk: RunnerAttention.runnerDisk(workspaces, forRunner: runner.id), now: now)",
                       "MachineResources.line(answer?.samples ?? [], kind: tile.kind, endMs: section.endMs)",
                       "if hSize == .compact {", "HStack(alignment: .top, spacing: 16) {"] {
             XCTAssertTrue(resources.contains(piece), "Resources lost \(piece)")
@@ -757,6 +757,10 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                                    "PlatformPasteboard.copyString(code)", "openURL(url)",
                                    "Label(site?.copyCodeAndOpen ?? \"Copy Code & Open Sign-In Page\", systemImage: \"doc.on.doc\")"],
                           "the code first, then the press that copies it and opens its page")
+        try assertInOrder(device, ["Text(code)", "PlatformPasteboard.copyString(code)", "copiedCode = true",
+                                   "Label(copiedCode ? \"Copied\" : \"Copy\", systemImage: copiedCode ? \"checkmark\" : \"doc.on.doc\")",
+                                   "openURL(url)"],
+                          "the code has its own Copy beside it, before the press that opens its page")
 
         let page = code(try appSource("Views/RunnerEnginePage.swift"))
         XCTAssertFalse(page.contains("Button(\"Close\") { closeSignIn() }"), "the card's own Cancel or Close is the way out")

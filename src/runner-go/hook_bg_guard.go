@@ -21,6 +21,9 @@ import (
 // correctness; what it does is route the agent to the tool that gets it a job
 // the engine's death cannot take. The refusal text is the whole mechanism: it
 // has to say what to use instead, because the model reads it and retries.
+// A Workflow launch in Auto does lean on it: without the hook the launch goes
+// back to Claude Code's classifier, which refuses it (bgGuardDecision), so
+// failing open there costs the session its workflows and lets nothing through.
 //
 // Having no objection is not a yes. Claude Code reads a hook's "allow" as approval, ahead of the
 // session's own permission flow, so this hook says it only in the modes that do not ask anyway
@@ -248,6 +251,17 @@ func bgGuardDecision(in hookInput) map[string]interface{} {
 		if strings.HasPrefix(bgGuardTaskID(in.ToolInput), "bgj_") {
 			decision, reason = "deny", bgGuardForeignJobReason
 		}
+	// Claude Code's own multi-agent tool, which Ultra tells it to use. No launch is objected to, and in Auto that
+	// has to be said. A session served delegate is spawned with Claude's own sub-agent tools denied
+	// (builtinSubAgentTools), and Claude Code hands its Auto classifier every deny rule as the user's, to block
+	// whatever reaches the same end through another tool. A launch the person did not ask for by the tool's name
+	// is then refused as a way round that rule ("[Undermining Oversight]"), whatever its script does, so on Ultra
+	// no workflow ever started in Auto. Measured on 2.1.351 with one request: refused with Agent and Task denied
+	// (4 of 4), started with no deny rule or only the task tools denied (3 of 3), and started with them denied and
+	// this hook answering (2 of 2). This answers for the launch alone: each call the workflow's agents make is
+	// judged as the session's own are, the classifier still reviews each result they hand back, and outside Auto
+	// and Bypass the launch takes the session's own flow, a card or Don't Ask's refusal.
+	case "Workflow":
 	}
 	if decision == "allow" && !hookModeSkipsAsking(in.PermissionMode) {
 		return map[string]interface{}{}

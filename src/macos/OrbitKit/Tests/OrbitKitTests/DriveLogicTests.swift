@@ -39,14 +39,14 @@ final class DriveLogicTests: XCTestCase {
 
     /// Documents sits right under the Wiki in the Mac's source list, with no count, and only when shown.
     func testDriveRowSitsUnderTheWikiWithNoCount() {
-        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true, projectsWaiting: 2,
+        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true,
                                                   wikiWaiting: 3, drive: true)
         XCTAssertEqual(rows.map(\.section), [.projects, .tasks, .wiki, .drive])
         XCTAssertEqual(rows.last?.waiting, 0)
-        let noWiki = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false, projectsWaiting: 0,
+        let noWiki = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false,
                                                     wikiWaiting: 0, drive: true)
         XCTAssertEqual(noWiki.map(\.section), [.projects, .tasks, .drive])
-        let off = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true, projectsWaiting: 0,
+        let off = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true,
                                                  wikiWaiting: 0, drive: false)
         XCTAssertFalse(off.map(\.section).contains(.drive))
         XCTAssertEqual(AppSection.drive.title, "Drive")

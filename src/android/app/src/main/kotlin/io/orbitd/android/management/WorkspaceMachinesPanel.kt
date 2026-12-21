@@ -1,8 +1,12 @@
 package io.orbitd.android.management
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -148,7 +153,11 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
     val machines = shown.machines ?: return
     val source = shown.source ?: return
     val editable = source == "GITHUB"
-    LaunchedEffect(id, openAdd, editable) { if (openAdd && editable) adding = true }
+    // Machines sits under Landing, so the composer's Add a machine opens the page scrolled to its add form.
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(id, openAdd, editable) {
+        if (openAdd && editable) { adding = true; delay(100); requester.bringIntoView() }
+    }
     fun change(method: String, path: String, body: JsonObject = JsonObject(emptyMap()), then: () -> Unit = {}) {
         busy = true; failure = null
         scope.launch {
@@ -164,11 +173,11 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
         }
     }
     val managed = LocalManagedRunnerStatus.current
-    FormSection(Copy.MACHINES, footer = when {
+    // A Column, not a Box: FormSection draws its header and its card one under the other.
+    Column(Modifier.bringIntoViewRequester(requester)) { FormSection(Copy.MACHINES, footer = when {
         adding -> null
         !editable -> Copy.LOCAL_ONE_MACHINE
         machines.size == 1 -> Copy.LAST_MACHINE
-        machines.size > 1 -> Copy.MANUAL_NOTE
         else -> null
     }) {
         // Board frames `add` / `add-existing`: Add a machine is a step of the Machines section (Workspace settings / Machines), not a
@@ -192,7 +201,7 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
                 putJsonArray("machineIds") { ids.forEach { add(it) } } }) }, onChange = ::change)
             failure?.let { Text(it, Modifier.padding(top = 4.dp), color = Ink.red, style = MaterialTheme.typography.labelMedium) }
         }
-    }
+    } }
 }
 
 /** The machine rows, draggable by their handles while there is more than one. */
@@ -262,9 +271,11 @@ private fun MachineRow(machine: WorkspaceMachine, editable: Boolean, rank: Int?,
         if (editable) Rank(rank)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                WorkspaceMachinesLogic.os(machine)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1) }
-                Spacer(Modifier.weight(1f))
+                // Name and OS take what the status leaves; the name alone gives way when that is too little.
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    WorkspaceMachinesLogic.os(machine)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1) }
+                }
                 StatusLabel(status, Modifier.testTag("machine-status:${machine.id}"))
             }
             if (failed) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -326,9 +337,11 @@ private fun StatusLabel(status: WorkspaceMachinesLogic.Status, modifier: Modifie
 private fun RoutingMenu(machine: String, manual: Boolean, enabled: Boolean, onPick: (Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.semantics { contentDescription = Copy.routing(machine) }) {
+        // A text menu, as iOS draws it: the row keeps its height for the machine's own lines.
+        TextButton(onClick = { open = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            modifier = Modifier.heightIn(min = 32.dp).semantics { contentDescription = Copy.routing(machine) }) {
             Text(if (manual) Copy.MANUAL_ONLY else Copy.AUTO)
-            Text(" ▾", color = Ink.muted)
+            Text(" ▾")
         }
         OrbitDropdownMenu(open, { open = false }) {
             listOf(Triple(false, Copy.AUTO, Copy.AUTO_TIP), Triple(true, Copy.MANUAL_ONLY, Copy.MANUAL_TIP)).forEach { (value, label, tip) ->
@@ -350,9 +363,13 @@ private fun MoreMenu(id: String, machine: String, last: Boolean, busy: Boolean, 
                      remove: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, enabled = !busy,
-            modifier = Modifier.semantics { contentDescription = Copy.more(machine) }.testTag("machine-more:$id")) {
-            Text("⋯", style = MaterialTheme.typography.titleMedium, color = Ink.muted)
+        // iOS's ellipsis.circle: the ⋯ in a ring, in the accent, so the row's actions read as one.
+        val tint = if (busy) Ink.muted else MaterialTheme.colorScheme.primary
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = !busy, role = Role.Button) { open = true }
+            .semantics { contentDescription = Copy.more(machine) }.testTag("machine-more:$id"), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(22.dp).border(1.5.dp, tint, CircleShape), contentAlignment = Alignment.Center) {
+                Text("⋯", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = tint)
+            }
         }
         OrbitDropdownMenu(open, { open = false }) {
             if (moveUp != null || moveDown != null) {

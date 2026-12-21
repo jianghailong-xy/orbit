@@ -353,23 +353,44 @@ type gitConfig struct {
 	computed [][]string
 }
 
-// A fileSig is what §6.7.7 compares of a configuration file: its identity, size and mtime; nil
-// when the file is absent.
-type fileSig struct{ info os.FileInfo }
+// A fileSig is what §6.7.7 compares of a watched path: for a file, its identity, size and mtime;
+// for a directory (watched only as an ancestor of a configured path to catch replacement by a
+// symlink or another directory), its type and identity alone, since creating or removing unrelated
+// children updates a directory's mtime and size; for a symlink or Windows reparse point, its link
+// target together with its resolved target's signature; nil info when absent.
+type fileSig struct {
+	info   os.FileInfo
+	link   bool
+	target string
+}
 
 func sigOf(name string) fileSig {
-	info, err := os.Stat(name)
+	linfo, err := os.Lstat(name)
 	if err != nil {
 		return fileSig{}
 	}
-	return fileSig{info}
+	if linfo.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		target, _ := os.Readlink(name)
+		info, _ := os.Stat(name)
+		return fileSig{info: info, link: true, target: target}
+	}
+	return fileSig{info: linfo}
 }
 
 func (a fileSig) same(b fileSig) bool {
+	if a.link != b.link || a.target != b.target {
+		return false
+	}
 	if a.info == nil || b.info == nil {
 		return a.info == nil && b.info == nil
 	}
-	return os.SameFile(a.info, b.info) && a.info.Size() == b.info.Size() && a.info.ModTime().Equal(b.info.ModTime())
+	if a.info.Mode().Type() != b.info.Mode().Type() || !os.SameFile(a.info, b.info) {
+		return false
+	}
+	if a.info.IsDir() {
+		return true
+	}
+	return a.info.Size() == b.info.Size() && a.info.ModTime().Equal(b.info.ModTime())
 }
 
 // current returns the computed denied paths, reading the configuration again if any file it came
@@ -466,7 +487,10 @@ func (g *gitConfig) current() ([][]string, error) {
 				add(target)
 			}
 		case gitKeyProgram:
-			if word := firstWord(value); word != "" {
+			// A bare command name without a path separator (e.g. core.editor = vim,
+			// credential.helper = store) is resolved on PATH or as a git builtin, not
+			// against the worktree root.
+			if word := firstWord(value); word != "" && strings.ContainsAny(word, "/\\") {
 				add(g.abs(word, g.root))
 			}
 		}

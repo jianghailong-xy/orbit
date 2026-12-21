@@ -79,6 +79,7 @@ import {
   WIKI_TRASH_PURGE_CONFIRM,
   WIKI_TRASH_PURGE_QUESTION,
   WIKI_TRASH_RESTORE,
+  WIKI_DANGER_ZONE,
   WIKI_TRASH_TITLE,
   wikiMovedToTrash,
   wikiRestored,
@@ -100,8 +101,6 @@ import {
   WIKI_SETTINGS_TITLE,
   WIKI_SET_UP,
   WIKI_SET_UP_TITLE,
-  WIKI_SPOT_CHECK,
-  WIKI_SPOT_CHECK_NOTE,
   WIKI_TURN_OFF,
   WIKI_TURN_ON,
   WIKI_VIEW_RUN,
@@ -127,7 +126,6 @@ import {
   wikiRunsADay,
   wikiAppliedChanges,
   wikiWorkspaceLabel,
-  WIKI_SETTINGS_NUMBERS,
 } from './wikiReviewMode';
 
 /**
@@ -171,7 +169,6 @@ interface Fixture {
     lead: string;
     defaultTag: string;
     modes: Array<{ mode: WikiReviewMode; label: string; note: string; default: boolean }>;
-    spotCheck: { title: string; note: string };
     floors: { lead: string; note: string };
     maintenance: {
       name: string;
@@ -301,7 +298,7 @@ describe('the Wiki settings page says the fixture’s words, in its order', () =
 
   it('says Move to Trash’s words, and what Trash keeps at each count', () => {
     const words = settings.trash;
-    expect(WIKI_TRASH_TITLE).toBe(settings.sections[3]);
+    expect(WIKI_DANGER_ZONE).toBe(settings.sections[3]);
     expect(WIKI_TRASH_TITLE).toBe(words.title);
     expect(WIKI_TRASH_OPEN).toBe(words.open);
     expect(WIKI_TRASH_CONFIRM).toBe(words.confirm);
@@ -348,7 +345,7 @@ describe('the Wiki settings page says the fixture’s words, in its order', () =
     expect(WIKI_MODE_DEFAULT).toBe(settings.defaultTag);
   });
 
-  it('lists Manual, Tiered, Automatic — each with its one sentence, Tiered the default', () => {
+  it('lists Manual, Tiered, Automatic — each with its one sentence, Automatic the default', () => {
     expect([...WIKI_MODE_ORDER]).toEqual(settings.modes.map((mode) => mode.mode));
     for (const mode of settings.modes) {
       expect(WIKI_MODE_LABELS[mode.mode]).toBe(mode.label);
@@ -359,15 +356,10 @@ describe('the Wiki settings page says the fixture’s words, in its order', () =
     expect(WIKI_DEFAULT_REVIEW_MODE).toBe(WIKI_DEFAULT_SPACE_SETTINGS.reviewMode);
   });
 
-  it('says the spot check and the floors in the confirmed words, with the numbers the rules hold', () => {
-    expect(WIKI_SPOT_CHECK).toBe(settings.spotCheck.title);
-    expect(WIKI_SPOT_CHECK_NOTE).toBe(settings.spotCheck.note);
+  it('says the floors in the confirmed words, with the numbers the rules hold', () => {
     expect(WIKI_FLOORS_LEAD).toBe(settings.floors.lead);
     expect(WIKI_FLOORS_NOTE).toBe(settings.floors.note);
     // A sentence quoting a number is only true while the rule is that number.
-    expect(WIKI_SPOT_CHECK_NOTE).toContain(`1 in ${WIKI_SETTINGS_NUMBERS.automaticSpotCheckEvery} `);
-    expect(WIKI_SETTINGS_NUMBERS.automaticSpotCheckEvery).toBe(WIKI_REVIEW_RULES.automaticSpotCheckEvery);
-    expect(WIKI_SPOT_CHECK_NOTE).toContain(`the ${WIKI_LIMITS.pendingOpsPerSpace} waiting`);
     expect(WIKI_FLOORS_NOTE).toContain(`more than ${WIKI_REVIEW_RULES.breakerMaxChangedPercent}% of the wiki`);
     expect(WIKI_DAILY_LIMIT_NOTE).toContain(`at most ${WIKI_LIMITS.opsPerChangeset} changes`);
   });
@@ -538,5 +530,31 @@ describe('a challenge', () => {
     expect(WIKI_CHALLENGE_WAITS).toBe(shared.challenge.waits);
     expect(WIKI_CHALLENGED).toBe(shared.challenge.challenged);
     expect(WIKI_AMEND_NOTE).toBe(shared.challenge.amendNote);
+  });
+});
+
+describe('what a run settled about spot checks (reviewModes.spotChecks.settled)', () => {
+  it('groups them with what it settled about challenges, each undoable alone while the server lists it', () => {
+    const op = (id: string, seq: number, kind: 'amend' | 'retire', payload: Record<string, unknown>) => ({
+      id, changesetId: 'run', seq, op: kind, entryId: `entry-${seq}`, baseRevision: 2, similar: [], tainted: false, decision: 'auto_applied',
+      decisionReason: null, decisionNote: null, resultEntryId: `entry-${seq}`, resultRevision: kind === 'retire' ? null : 3, decidedAt: null,
+      appliedByMode: 'automatic', spotCheck: false, verification: null,
+      payload: { op: kind, entryId: `entry-${seq}`, baseRevision: 2, settlesSpotCheck: `card-${seq}`, trust: 'auto', ...payload },
+    });
+    const view = {
+      id: 'run', spaceId: 'space-1', origin: 'maintenance', status: 'settled', appliedByMode: 'automatic', entries: [],
+      counts: { applied: 2, auto: 0, unreviewed: 0, rejectedByCheck: 0, toReview: 0 }, revertible: true, revert: { adds: 0, amends: 1, retires: 1 },
+      undoableOpIds: ['op-retire'], undoneOpIds: ['op-amend'],
+      ops: [
+        op('op-retire', 0, 'retire', { reason: 'Nothing in src/app.go says so.', before: { title: 'A', summary: 'what it said' } }),
+        op('op-amend', 1, 'amend', { reason: 'It starts in main.', changes: { summary: 'new' }, before: { title: 'B', summary: 'old' } }),
+      ],
+    } as unknown as Parameters<typeof wikiRunSummary>[0];
+    const summary = wikiRunSummary(view);
+    expect(summary.amended).toEqual([]);
+    expect(summary.settled.map((row) => [row.op.id, row.reason, row.before, row.undoable, row.undone])).toEqual([
+      ['op-retire', 'Nothing in src/app.go says so.', ['what it said'], true, false],
+      ['op-amend', 'It starts in main.', ['old'], false, true],
+    ]);
   });
 });

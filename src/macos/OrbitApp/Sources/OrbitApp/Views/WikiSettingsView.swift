@@ -21,7 +21,6 @@ import OrbitKit
 /// Where a press on the settings page goes.
 struct WikiSettingsActions {
     var setMode: (WikiReviewMode) -> Void = { _ in }
-    var setSpotChecks: (Bool) -> Void = { _ in }
     /// A workspace, and whether it is to be in the wiki: a row's Toggle, and Add workspace's menu.
     var setWorkspace: (String, Bool) -> Void = { _, _ in }
     /// Set up… when maintenance is off, Edit… when it is on: the same sheet.
@@ -31,7 +30,7 @@ struct WikiSettingsActions {
     var moveToTrash: () -> Void = {}
     /// The Trash row: Trash's page, pushed over this one.
     var openTrash: () -> Void = {}
-    /// Check again and run now (false), or Use this folder once it was confirmed (true): docs/wiki-repo-tiers-design.md §7.3.
+    /// Check again and run now or Run now (false), or Use this folder once it was confirmed (true): docs/wiki-repo-tiers-design.md §7.3.
     var runNow: (Bool) -> Void = { _ in }
 }
 
@@ -57,6 +56,8 @@ struct WikiSettingsPage: View {
 
     private var mode: WikiReviewMode { WikiModeLogic.mode(of: space.settings) }
     private var repoCard: WikiRepoCard? { health.flatMap { WikiRepoCardLogic.card($0, now: now) } }
+    /// Run now, while the card has nothing to set right and so draws no Check again and run now.
+    private var runNow: WikiRunNow? { health.flatMap { WikiRepoCardLogic.runNow($0, now: now) } }
     private var maintenance: WikiMaintenanceSettings { space.settings?.maintenance ?? .default }
 
     var body: some View {
@@ -99,18 +100,6 @@ struct WikiSettingsPage: View {
         case .reviewMode:
             Section {
                 ForEach(WikiModeLogic.modes, id: \.self) { value in modeRow(value) }
-                // Automatic's own switch, in the same section, and greyed while another mode is on.
-                Toggle(isOn: Binding(get: { space.settings?.automaticSpotChecks == true },
-                                     set: { actions.setSpotChecks($0) })) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(WikiModeCopy.spotCheck)
-                        Text(WikiModeCopy.spotCheckNote)
-                            .font(.orbitLabel)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .disabled(mode != .automatic)
             } header: {
                 Text(section.title)
             } footer: {
@@ -169,12 +158,23 @@ struct WikiSettingsPage: View {
             if maintenance.enabled {
                 Section {
                     Button(WikiModeCopy.maintenanceEdit + "…", action: actions.setUp)
+                    if let runNow {
+                        Button(WikiRepoCardCopy.runNow) { actions.runNow(false) }
+                            .disabled(!runNow.canRun)
+                        if let blocked = runNow.blocked {
+                            Text(blocked)
+                                .font(.orbitLabel)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Button(WikiModeCopy.turnOff, role: .destructive, action: actions.turnOff)
                 }
             }
         case .trash:
             Section {
                 Button(WikiModeCopy.trashOpen, role: .destructive, action: actions.moveToTrash)
+            } header: {
+                Text(WikiModeLogic.SettingsSection.trash.title).foregroundStyle(.red)
             } footer: {
                 Text(WikiModeCopy.trashNote)
             }
@@ -709,7 +709,6 @@ struct WikiSettingsView: View {
     private func actions(_ wiki: WikiModel, _ space: WikiSpace) -> WikiSettingsActions {
         WikiSettingsActions(
             setMode: { mode in Task { finish(await wiki.updateSpace(space, WikiSpaceUpdate(reviewMode: mode))) } },
-            setSpotChecks: { on in Task { finish(await wiki.updateSpace(space, WikiSpaceUpdate(automaticSpotChecks: on))) } },
             setWorkspace: { id, inWiki in Task { finish(await wiki.setWorkspace(space, workspaceID: id, inWiki: inWiki)) } },
             setUp: { settingUp = true },
             turnOff: {

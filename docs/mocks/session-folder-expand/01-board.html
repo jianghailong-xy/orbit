@@ -1,0 +1,231 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Session folders that expand in place</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.45 -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; color: #1d1d1f; }
+  .board { width: 1600px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 26px; max-width: 1400px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; }
+  .col h2 { font-size: 16px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .rec { background: #e7f0ff; color: #2563eb; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .cap { color: #666; font-size: 12.5px; margin: 8px 2px 0; max-width: 340px; }
+
+  /* ---------- web sidebar ---------- */
+  .web { width: 340px; background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 18px 14px 10px; }
+  .ws { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; margin: 0 4px 12px; }
+  .ws .g { width: 9px; height: 9px; border-radius: 5px; background: #3c9a3c; }
+  .ws .open { margin-left: auto; font-weight: 400; color: #999; font-size: 13px; }
+  .newbtn { border: 1px solid #b9cdf8; background: #eef3ff; color: #2f6bf0; border-radius: 9px; padding: 7px 12px; font-size: 14px; margin-bottom: 8px; }
+  .search { border: 1px solid #e6e7ea; background: #f6f7f8; color: #999; border-radius: 9px; padding: 7px 12px; font-size: 14px; margin-bottom: 6px; display: flex; }
+  .search span { margin-left: auto; font-size: 11px; border: 1px solid #ddd; border-radius: 5px; padding: 0 5px; }
+  .f { display: flex; align-items: center; height: 40px; padding: 0 6px; border-bottom: 1px solid #f0f0f2; gap: 10px; font-size: 14.5px; position: relative; }
+  .f.open { border-bottom: none; }
+  .f .ic { width: 18px; height: 14px; border: 1.6px solid #5b5bd6; border-radius: 2px 2px 3px 3px; position: relative; flex: none; }
+  .f .ic::before { content: ""; position: absolute; left: -1.6px; top: -4px; width: 7px; height: 3px; border: 1.6px solid #5b5bd6; border-bottom: none; border-radius: 2px 2px 0 0; }
+  .f .dot { position: absolute; left: 18px; top: 24px; width: 7px; height: 7px; border-radius: 4px; background: #2f6bf0; border: 1.5px solid #fff; box-sizing: content-box; }
+  .f .chev { margin-left: auto; color: #b5b5b8; font-size: 13px; transition: none; display: inline-block; }
+  .f.open .chev { transform: rotate(90deg); color: #777; }
+  .f .cnt { margin-left: auto; color: #b0b0b4; font-size: 12px; }
+  .f .cnt + .chev { margin-left: 8px; }
+  .kid { display: flex; align-items: center; height: 32px; padding: 0 6px 0 34px; font-size: 13.5px; gap: 8px; color: #333; }
+  .kid .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+  .kid .tm { color: #aaa; font-size: 12px; }
+  .kid .st { width: 7px; height: 7px; border-radius: 4px; flex: none; background: transparent; }
+  .st.run { background: #2f6bf0; } .st.you { background: #f59e0b; }
+  .kid.sel { background: #e8efff; border-radius: 7px; }
+  .more { height: 32px; padding: 0 6px 0 49px; font-size: 13px; color: #2f6bf0; display: flex; align-items: center; border-bottom: 1px solid #f0f0f2; }
+  .sec { color: #999; font-size: 12.5px; margin: 12px 6px 4px; }
+  .sess { display: flex; gap: 10px; padding: 7px 6px; }
+  .sess .b { width: 18px; height: 18px; border: 1.5px solid #999; border-radius: 9px; flex: none; margin-top: 2px; }
+  .sess .tt { font-size: 14px; } .sess .pv { font-size: 12.5px; color: #888; }
+  .hl { outline: 2px dashed #f59e0b; outline-offset: 2px; border-radius: 6px; }
+
+  /* ---------- iPhone ---------- */
+  .phone { width: 340px; background: #fff; border-radius: 34px; box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 0 0 8px #e3e4e8; padding: 14px 16px 12px; overflow: hidden; }
+  .nav { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; }
+  .circ { width: 34px; height: 34px; border-radius: 17px; border: 1px solid #e5e5ea; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .nav .ttl { font-weight: 700; font-size: 18px; }
+  .pill { margin-left: auto; border: 1px solid #e5e5ea; border-radius: 17px; padding: 6px 12px; font-size: 13px; }
+  .pf { display: flex; align-items: center; gap: 12px; height: 58px; border-bottom: .5px solid #e2e2e6; position: relative; }
+  .pf.open { border-bottom: none; }
+  .pf .fi { width: 30px; height: 23px; background: #1e90ff; border-radius: 3px 3px 4px 4px; position: relative; flex: none; }
+  .pf .fi::before { content: ""; position: absolute; left: 0; top: -4px; width: 12px; height: 5px; background: #1e90ff; border-radius: 3px 3px 0 0; }
+  .pf .fi.gray, .pf .fi.gray::before { background: #a1a1a6; }
+  .pf .fi.orange, .pf .fi.orange::before { background: #ffb020; }
+  .pf .pd { position: absolute; left: 24px; top: 34px; width: 9px; height: 9px; border-radius: 5px; background: #0a84ff; border: 2px solid #fff; box-sizing: content-box; }
+  .pf .tx { flex: 1; min-width: 0; }
+  .pf .n { font-size: 16px; }
+  .pf .s { font-size: 13px; color: #8e8e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pf .s b { font-weight: 400; color: #ff9500; }
+  .pf .badge { background: #ff9500; color: #fff; font-size: 12px; border-radius: 10px; padding: 0 7px; font-weight: 600; }
+  .pf .ch { color: #c4c4c7; font-size: 15px; display: inline-block; width: 12px; text-align: center; }
+  .pf.open .ch { transform: rotate(90deg); color: #8e8e93; }
+  .pk { display: flex; align-items: center; gap: 10px; height: 46px; margin-left: 42px; border-bottom: .5px solid #ececf0; font-size: 15px; }
+  .pk .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .pk .tm { color: #8e8e93; font-size: 13px; }
+  .pk .st { width: 8px; height: 8px; border-radius: 4px; flex: none; }
+  .pk .st.run { background: #0a84ff; } .pk .st.you { background: #ff9500; } .pk .st.none { background: transparent; }
+  .pmore { height: 44px; margin-left: 42px; color: #0a84ff; font-size: 15px; display: flex; align-items: center; border-bottom: .5px solid #e2e2e6; }
+  .ghost { opacity: .5; }
+
+  /* ---------- notes ---------- */
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 30px; }
+  .card { background: #fff; border-radius: 14px; padding: 18px 22px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .card h3 { margin: 0 0 10px; font-size: 16px; }
+  .card ol, .card ul { margin: 0; padding-left: 20px; } .card li { margin: 4px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  th { color: #666; font-weight: 600; }
+  .ask { background: #fff8e6; border: 1px solid #f5d48a; }
+  code { font: 12px ui-monospace, Menlo, monospace; background: #f2f3f5; padding: 1px 5px; border-radius: 4px; }
+</style></head>
+<body><div class="board">
+<h1>Session folders that expand in place: web sidebar and iPhone</h1>
+<p class="lede">Today a folder row takes you to its own page, so you leave the list to see what's inside. The proposal: tapping a folder <b>expands it in place</b>, the chevron turns › → ⌄, and the folder's latest sessions show indented under it. The folder page stays, reached from the last row, <b>Show all N</b>. Web, iPhone and iPad all use the same rule. On iPhone it follows the trailing-chevron groups in Reminders and the nested mailboxes in Mail. Session titles below are sample data.</p>
+
+<div class="row">
+  <!-- 1 web now -->
+  <div class="col">
+    <h2><span class="num">1</span> Web, now</h2>
+    <div class="web" id="web-now"></div>
+    <p class="cap">› means "go to a page". Clicking iOS replaces the sidebar with the iOS folder page, so you lose your place among the other folders.</p>
+  </div>
+  <!-- 2 web expanded -->
+  <div class="col">
+    <h2><span class="num">2</span> Web, expanded <span class="rec">Recommended</span></h2>
+    <div class="web" id="web-open"></div>
+    <p class="cap">iOS and Workspace are open. Children are single-line rows (title · time · status dot), indented to line up with the folder name. You can open more than one folder at once. Open folders are remembered per workspace on this device.</p>
+  </div>
+  <!-- 3 iPhone now -->
+  <div class="col">
+    <h2><span class="num">3</span> iPhone, now</h2>
+    <div class="phone" id="ph-now"></div>
+    <p class="cap">Every folder is a push. Checking on one session in iOS takes three taps there and back.</p>
+  </div>
+  <!-- 4 iPhone expanded -->
+  <div class="col">
+    <h2><span class="num">4</span> iPhone, expanded <span class="rec">Recommended</span></h2>
+    <div class="phone" id="ph-open"></div>
+    <p class="cap">The whole row toggles (a 58pt target, not just the chevron). It expands with the standard List disclosure animation. Children are 46pt rows without an icon, inset to the title so the folder still reads as their parent.</p>
+  </div>
+</div>
+
+<div class="cards">
+  <div class="card">
+    <h3>Interaction rules (same on web, iPhone and iPad)</h3>
+    <table>
+      <tr><th>Action</th><th>Result</th></tr>
+      <tr><td>Tap / click folder row</td><td>Expand or collapse. The chevron rotates 90°.</td></tr>
+      <tr><td>Tap a child</td><td>Opens that session. Web: the row gets the selected background and the folder stays open. iPhone: pushes the chat, and Back returns with the folder still open.</td></tr>
+      <tr><td>Show all N</td><td>Opens the existing folder page (search, filter, paging). Shown only when the folder holds more than 5 sessions.</td></tr>
+      <tr><td>Empty folder</td><td>Expands to one grey row, <i>No sessions</i>, and no Show all.</td></tr>
+      <tr><td>⋯ / long press / right-click</td><td>Same folder menu as today, plus <b>Open Folder</b>.</td></tr>
+      <tr><td>Web keyboard</td><td>→ expands, ← collapses, ↑↓ move through folders and children (tree pattern, <code>aria-expanded</code>).</td></tr>
+      <tr><td>Status while collapsed</td><td>Unchanged: blue dot on the folder icon, orange Needs-you capsule.</td></tr>
+      <tr><td>Status while expanded</td><td>The folder keeps its dot or capsule, and each child shows its own dot, so you can see <i>which</i> session is running.</td></tr>
+      <tr><td>Session dragged onto a folder</td><td>Unchanged: it is filed into the folder. Holding over a collapsed folder for 0.8 s opens it (spring-loaded, like Finder).</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>Why the whole row toggles, and not a chevron/name split</h3>
+    <ul>
+      <li>A split target (chevron expands, name opens the page) is what Finder and the VS Code tree do on desktop. On iPhone a 12pt chevron is too small to hit, and the two halves of a row would do different things with nothing to show it.</li>
+      <li>One rule everywhere means the web and iOS boards cannot drift apart.</li>
+      <li>The folder page is still one tap away (Show all, or ⋯ → Open Folder), so nothing is lost.</li>
+      <li>Children are capped at 5, most recent first. A folder with 41 sessions doesn't swallow the list, and the loose Today/Yesterday sessions stay in reach.</li>
+    </ul>
+    <h3 style="margin-top:16px">Where it would change</h3>
+    <ul>
+      <li>Web: the folder rows in <code>src/web/src/components/WorkspaceView.tsx</code>. Children come from the same listing read with the folder named, limited to 5.</li>
+      <li>iOS/iPad: the folder row branch in OrbitApp (currently a <code>NavigationLink</code>). It becomes a disclosure with the open set kept per workspace.</li>
+      <li>macOS and Android follow afterwards, on their own boards.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card ask" style="margin-top:24px">
+  <h3>For you to decide</h3>
+  <ol>
+    <li>Whole row toggles (recommended), or the split target: chevron expands, name opens the page?</li>
+    <li>Cap of 5 children before Show all, or a different number?</li>
+    <li>On a fresh device, all folders collapsed (as drawn), or folders with something running or waiting on you start open?</li>
+    <li>On iPhone, children as single-line rows (drawn) or the full two-line session row with preview?</li>
+  </ol>
+</div>
+</div>
+
+<script>
+const F = ['Android','Cloud','Drive','Infrastructure','iOS','Product','Project','Runner','Task','Team','Web','Wiki','Workspace'];
+const dotted = { Android: 1, Workspace: 1 };
+const kids = {
+  iOS: { total: 41, rows: [
+    ['Folder rows expand in place','2m','run',1],
+    ['TestFlight build 0.2.2-beta.36','18m','you'],
+    ['Share extension App Group check','1h',''],
+    ['Session list first header spacing','3h',''],
+    ['Composer keyboard inset on iPad','5h',''],
+  ]},
+  Workspace: { total: 7, rows: [
+    ['Move sessions to another workspace','14m','run'],
+    ['Disk low mark on the machine row','2h',''],
+    ['Default model per workspace','1d',''],
+    ['Workspace settings redesign','2d',''],
+    ['Machine icon in the header','3d',''],
+  ]},
+};
+const el = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.children.length === 1 ? d.firstElementChild : d; };
+
+function web(id, open) {
+  let h = `<div class="ws"><span class="g"></span>orbit-ws01<span class="open">Open ⌄</span></div>
+    <div class="newbtn">＋ New session</div><div class="search">⌕&nbsp; Search sessions<span>⌘K</span></div>`;
+  for (const f of F) {
+    const isOpen = open && kids[f];
+    h += `<div class="f${isOpen ? ' open' : ''}"><span class="ic"></span>${dotted[f] ? '<span class="dot"></span>' : ''}${f}<span class="chev">›</span></div>`;
+    if (isOpen) {
+      for (const [t, tm, st, sel] of kids[f].rows)
+        h += `<div class="kid${sel ? ' sel' : ''}"><span class="st ${st}"></span><span class="t">${t}</span><span class="tm">${tm}</span></div>`;
+      h += `<div class="more">Show all ${kids[f].total} ›</div>`;
+    }
+    if (open && f === 'Task') break; // keep the frame height comparable
+  }
+  if (!open) h += `<div class="sec">Today</div><div class="sess"><span class="b"></span><div><div class="tt">Task: Sandbox checkout seed stall…</div><div class="pv">Fixed queued seed stall on main</div></div></div>`;
+  else h += `<div class="f ghost"><span class="ic"></span>Team<span class="chev">›</span></div><div class="f ghost"><span class="ic"></span>Web<span class="chev">›</span></div>`;
+  document.getElementById(id).innerHTML = h;
+}
+
+const PF = [
+  ['Android','Android page transition missing · 1d ago','blue',1],
+  ['Cloud','Task: Store a per-account Cloud… · 12m ago','blue'],
+  ['Drive','No sessions','gray'],
+  ['Infrastructure','Cloudflare environment setup · 2d ago','blue'],
+  ['iOS','Folder rows expand in place · 2m ago','blue',1],
+  ['Lark','<b>Needs you</b> · Agent capability design','orange',0,2],
+  ['Project','Smooth project spin-off from an… · 54m ago','blue'],
+  ['Runner','NATS stability checks · 22m ago','blue'],
+  ['Workspace','Move sessions to another… · 14m ago','blue',1],
+];
+function phone(id, open) {
+  let h = `<div class="nav"><span class="circ">≡</span><span class="ttl">orbit-ws01</span><span class="pill">⚟ ✎</span></div>`;
+  let n = 0;
+  for (const [name, sub, color, dot, badge] of PF) {
+    const isOpen = open && kids[name];
+    h += `<div class="pf${isOpen ? ' open' : ''}"><span class="fi ${color}"></span>${dot ? '<span class="pd"></span>' : ''}
+      <div class="tx"><div class="n">${name}</div>${isOpen ? '' : `<div class="s">${sub}</div>`}</div>
+      ${badge ? `<span class="badge">${badge}</span>` : ''}<span class="ch">›</span></div>`;
+    if (isOpen) {
+      kids[name].rows.slice(0, 5).forEach(([t, tm, st]) =>
+        h += `<div class="pk"><span class="st ${st || 'none'}"></span><span class="t">${t}</span><span class="tm">${tm}</span></div>`);
+      h += `<div class="pmore">Show all ${kids[name].total}</div>`;
+    }
+    if (open && name === 'Workspace') break;
+    if (++n >= 9) break;
+  }
+  document.getElementById(id).innerHTML = h;
+}
+web('web-now', false); web('web-open', true);
+phone('ph-now', false); phone('ph-open', true);
+</script>
+</body></html>

@@ -187,7 +187,10 @@ private struct CircleSwipeRow: ViewModifier {
             // taken up only some of the time and not always given back when it shut (iOS 26.5
             // simulator).
             .listRowSeparator(.hidden)
-            .gesture(SidewaysPan(began: began, moved: moved, ended: ended))
+            .gesture(SidewaysPan(hasLeading: !leading.isEmpty,
+                                 hasTrailing: !trailing.isEmpty,
+                                 isOpen: offset != 0,
+                                 began: began, moved: moved, ended: ended))
             .onChange(of: shared?.openID) { _, open in
                 if open != id, offset != 0, dragStart == nil { settle(.closed) }
             }
@@ -407,19 +410,33 @@ private struct CirclePress: ButtonStyle {
 
 /// A sideways drag on a row, as a UIKit pan so it can decline to start on anything that moves more
 /// up or down than across: the list keeps every vertical scroll, and a swipe that does start takes
-/// the touch from the row's tap and the list's scroll, the way the system's swipe does.
+/// the touch from the row's tap and the list's scroll, the way the system's swipe does. On a pushed
+/// page, rightward drags near the leading screen edge (and `interactivePopGestureRecognizer` itself)
+/// yield to the enclosing `UINavigationController` so back-swiping from the left side never gets
+/// intercepted by a row's leading swipe actions.
 @available(iOS 18.0, *)
 private struct SidewaysPan: UIGestureRecognizerRepresentable {
+    let hasLeading: Bool
+    let hasTrailing: Bool
+    let isOpen: Bool
     let began: () -> Void
     let moved: (CGFloat) -> Void
     let ended: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(hasLeading: hasLeading, hasTrailing: hasTrailing, isOpen: isOpen)
+    }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.delegate = context.coordinator
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.hasLeading = hasLeading
+        context.coordinator.hasTrailing = hasTrailing
+        context.coordinator.isOpen = isOpen
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
@@ -431,6 +448,7 @@ private struct SidewaysPan: UIGestureRecognizerRepresentable {
         case .changed:
             moved(dx)
         case .ended, .cancelled:
+            context.coordinator.startLeadingDistance = nil
             ended(dx, pan.velocity(in: nil).x)
         default:
             break
@@ -438,10 +456,86 @@ private struct SidewaysPan: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var hasLeading: Bool
+        var hasTrailing: Bool
+        var isOpen: Bool
+        /// Distance from the window's leading edge where the finger first touched down, captured
+        /// before the pan moves far enough to ask `gestureRecognizerShouldBegin`.
+        var startLeadingDistance: CGFloat?
+
+        init(hasLeading: Bool, hasTrailing: Bool, isOpen: Bool) {
+            self.hasLeading = hasLeading
+            self.hasTrailing = hasTrailing
+            self.isOpen = isOpen
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if recognizer.state == .possible, recognizer.numberOfTouches == 0 {
+                let window = touch.window
+                let x = touch.location(in: window).x
+                let width = window?.bounds.width ?? 0
+                let isRTL = recognizer.view?.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                startLeadingDistance = isRTL && width > 0 ? width - x : x
+            }
+            return true
+        }
+
+        /// Wait for the enclosing navigation controller's edge-pop recognizer to fail before claiming
+        /// a touch. Matched by identity rather than `is UIScreenEdgePanGestureRecognizer`: on iOS 26+
+        /// `interactiveContentPopGestureRecognizer` also matches that class, and requiring its
+        /// failure would give content pop priority over mid-row leading swipes.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            guard let nav = Self.nearestNav(from: gestureRecognizer.view),
+                  Self.canPop(nav),
+                  let edgePop = nav.interactivePopGestureRecognizer else { return false }
+            return other === edgePop
+        }
+
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: nil)
-            return abs(velocity.x) > abs(velocity.y)
+            let window = pan.view?.window
+            let isRTL = pan.view?.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let velocity = pan.velocity(in: window)
+            let velocityX = isRTL ? -velocity.x : velocity.x
+            let leadingDistance: Double
+            if let start = startLeadingDistance {
+                leadingDistance = Double(start)
+            } else {
+                let originX = pan.location(in: window).x - pan.translation(in: window).x
+                let width = window?.bounds.width ?? 0
+                leadingDistance = Double(isRTL && width > 0 ? width - originX : originX)
+            }
+            return RowSwipeGeometry.shouldBeginPan(
+                velocityX: Double(velocityX),
+                velocityY: Double(velocity.y),
+                leadingDistance: leadingDistance,
+                canPopNavigation: Self.canPop(Self.nearestNav(from: pan.view)),
+                hasLeading: hasLeading,
+                hasTrailing: hasTrailing,
+                isOpen: isOpen
+            )
+        }
+
+        private static func nearestNav(from view: UIView?) -> UINavigationController? {
+            var responder: UIResponder? = view
+            while let r = responder {
+                if let nav = r as? UINavigationController { return nav }
+                if let vc = r as? UIViewController, let nav = vc.navigationController { return nav }
+                responder = r.next
+            }
+            return nil
+        }
+
+        /// True only when the stack actually has a page to pop and its interactive pop gesture has
+        /// not been disabled (e.g. a drawer destination page managed by `SwipeBackGestureToggle`).
+        private static func canPop(_ nav: UINavigationController?) -> Bool {
+            guard let nav, nav.viewControllers.count > 1 else { return false }
+            if nav.interactivePopGestureRecognizer?.isEnabled == true { return true }
+            if #available(iOS 26.0, *), nav.interactiveContentPopGestureRecognizer?.isEnabled == true {
+                return true
+            }
+            return false
         }
     }
 }

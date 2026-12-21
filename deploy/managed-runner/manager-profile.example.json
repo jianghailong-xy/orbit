@@ -12,7 +12,8 @@
   },
   "storage": {
     "className": "runner-data",
-    "capacity": "REPLACE_ME"
+    "capacity": "REPLACE_ME",
+    "diskGiBPerCore": 128
   },
   "files": {
     "namespace": "orbit-drive-system"

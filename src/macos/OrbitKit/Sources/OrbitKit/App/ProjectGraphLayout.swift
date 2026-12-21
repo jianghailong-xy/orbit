@@ -300,6 +300,21 @@ public enum ProjectGraph {
             .joined(separator: " · ")
     }
 
+    /// Said in the Task graph section when the project has no tasks — the web's `<Empty>`.
+    public static let emptyNotice = "No tasks to draw yet"
+
+    /// What the project page's Task graph section draws: nothing until the graph has been read, then
+    /// the graph card, or — like the web — the section with `emptyNotice` when there is nothing to draw.
+    public enum Section: Equatable, Sendable {
+        case card
+        case empty
+    }
+
+    public static func section(_ graph: ProjectDependencyGraph?) -> Section? {
+        guard let graph else { return nil }
+        return graph.marks.isEmpty ? .empty : .card
+    }
+
     /// Said under the canvas when the server read less than the whole project.
     public static func truncatedNotice(maxTasks: Int?) -> (title: String, detail: String) {
         let size = maxTasks.map { " (\(OrbitLinkCopy.number($0)) tasks)" } ?? ""

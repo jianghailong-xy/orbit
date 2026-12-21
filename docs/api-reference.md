@@ -75,7 +75,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Field | Meaning |
 | --- | --- |
-| `folders` | The folder rows, `{ folderId, rowCount, needsYou, running, jobs, waiting, queued }`: only on a first page without `folderId`; `waiting` is a full runner's free-slot wait, `queued` any queued turn in the folder. |
+| `folders` | The folder rows, `{ folderId, rowCount, needsYou, running, jobs, waiting, queued, waitingCount, preview }`: only on a first page without `folderId`; `waiting` is a full runner's free-slot wait, `queued` any queued turn in the folder; `waitingCount` how many of its sessions a full runner holds (0 while one in it runs or has a job moving); `preview` `{ title, timestamp, needsYou }`, the session its second line names (the newest that needs you, with a null `timestamp`; else the newest running; else the newest), or `null` for an empty folder. |
 | `entries` | `{ kind: "session", session }` or `{ kind: "project", projectId, placedAt, spokeAt, memberCount, running, jobs, coordinator }`, in list order (in Open: Pinned, then Needs you, then Working, then the rest, each newest listed first, as the web's sections draw them); a project's `running` / `jobs` say whether a member it holds runs / has a background job moving. |
 | `next` | The `after` of the following page, or `null` at the end. |
 | `restarted` | `true` when `after` was written under an order the list no longer has (Completed switches order on whether any session is held by a project): this is the first page again, with its `folders`, and replaces the pages already read. Absent otherwise. |
@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 48 |
 | `user` | 630 |
-| `admin` | 48 |
-| `runner` | 289 |
+| `admin` | 50 |
+| `runner` | 290 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1019** |
+| **Total** | **1022** |
 
 ## Public routes
 
@@ -373,6 +373,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/done` | body `DoneProjectDto`; path `id` | `ProjectsController.done` |
 | `GET` | `/api/projects/:id/done-check` | path `id` | `ProjectsController.doneCheck` |
 | `POST` | `/api/projects/:id/done-requests/:itemId/decline` | body `DeclineDoneRequestDto`; path `id`, `itemId` | `ProjectDoneNotYetController.decline` |
+| `POST` | `/api/projects/:id/done/decline` | body `DeclineProjectDoneDto`; path `id` | `ProjectDoneNotYetController.declineProjectDone` |
 | `POST` | `/api/projects/:id/fuse/:episodeId/resume` | body `ResumeProjectFuseDto`; path `episodeId`, `id` | `ProjectsController.resumeFuse` |
 | `GET` | `/api/projects/:id/handoffs` | path `id`; query `limit`, `state` | `ProjectsController.listHandoffs` |
 | `POST` | `/api/projects/:id/handoffs/:handoffId/decision` | body `DecideProjectHandoffDto`; path `handoffId`, `id` | `ProjectsController.decideHandoff` |
@@ -430,6 +431,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/providers/mine/:id/key` | path `id` | `ProvidersController.revealMineKey` |
 | `POST` | `/api/providers/mine/:id/key-check` | path `id` | `ProvidersController.recheckMineKey` |
 | `PATCH` | `/api/providers/mine/:id/model-tier` | body `UpdateProviderModelTierDto`; path `id` | `ProvidersController.setModelTier` |
+| `POST` | `/api/providers/mine/:id/test` | body `TestStoredProviderDto`; path `id` | `ProvidersController.testMine` |
 | `GET` | `/api/providers/mine/:id/usage` | path `id` | `ProvidersController.usageMine` |
 | `GET` | `/api/providers/pools` | — | `ProvidersController.listPools` |
 | `POST` | `/api/providers/pools` | body `CreateProviderPoolDto` | `ProvidersController.createPool` |
@@ -515,7 +517,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
 | `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
-| `GET` | `/api/sandboxes/usage` | — | `OwnerSandboxController.usage` |
+| `GET` | `/api/sandboxes/usage` | query `tz` | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
 | `POST` | `/api/schedule-requests/:id/allow` | body `ScheduleDecisionDto`; path `id` | `SchedulesController.allow` |
@@ -702,7 +704,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/wiki/changesets/:id/decide` | body `WikiDecideDto`; path `id` | `WikiController.decide` |
 | `POST` | `/api/wiki/changesets/:id/revert` | body `WikiRevertDto`; path `id` | `WikiController.revert` |
 | `GET` | `/api/wiki/chat-drafts/:id` | path `id` | `WikiChatController.draft` |
-| `POST` | `/api/wiki/chat-drafts/:id/apply` | path `id` | `WikiChatController.apply` |
+| `POST` | `/api/wiki/chat-drafts/:id/apply` | body `Object`; path `id` | `WikiChatController.apply` |
+| `POST` | `/api/wiki/chat-drafts/:id/check` | body `Object`; path `id` | `WikiChatController.check` |
 | `POST` | `/api/wiki/chat-drafts/:id/discard` | path `id` | `WikiChatController.discard` |
 | `POST` | `/api/wiki/chat-drafts/:id/edit` | body `Object`; path `id` | `WikiChatController.edit` |
 | `POST` | `/api/wiki/chat-drafts/:id/retry` | path `id` | `WikiChatController.retry` |
@@ -811,6 +814,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/admin/providers/:id` | body `UpdateModelProviderDto`; path `id` | `AdminProvidersController.update` |
 | `GET` | `/api/admin/sandboxes` | — | `SandboxAdminController.settings` |
 | `PUT` | `/api/admin/sandboxes` | body `SetSandboxAdminDto` | `SandboxAdminController.setLargest` |
+| `GET` | `/api/admin/sandboxes/usage` | — | `SandboxAdminController.usage` |
+| `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
@@ -844,6 +849,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/browser/clear` | body `Object` | `RunnerBrowserController.clear` |
 | `POST` | `/api/runner/browser/open` | body `Object` | `RunnerBrowserController.open` |
 | `POST` | `/api/runner/browser/sign-in-requests` | body `BrowserSignInRequestDto` | `RunnerBrowserController.requestSignIn` |
+| `POST` | `/api/runner/browser/sign-in-result` | body `CloudBrowserSignInResultDto` | `RunnerBrowserController.signInResult` |
 | `POST` | `/api/runner/claude-account-swap-result` | body `Object` | `RunnerApiController.claudeAccountSwapResult` |
 | `POST` | `/api/runner/claude-history-result` | body `Object` | `RunnerApiController.claudeHistoryResult` |
 | `POST` | `/api/runner/codex-account-remove-result` | body `Object` | `RunnerApiController.codexAccountRemoveResult` |
@@ -959,6 +965,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/providers` | body `CreateModelProviderDto` | `RunnerProvidersController.create` |
 | `DELETE` | `/api/runner/providers/:slug` | path `slug` | `RunnerProvidersController.remove` |
 | `PATCH` | `/api/runner/providers/:slug` | body `UpdateModelProviderDto`; path `slug` | `RunnerProvidersController.update` |
+| `POST` | `/api/runner/providers/:slug/test` | body `TestStoredProviderDto`; path `slug` | `RunnerProvidersController.test` |
 | `GET` | `/api/runner/region-check` | query `viaProxy` | `RunnerApiController.regionCheck` |
 | `GET` | `/api/runner/release` | query `latest`, `previous` | `RunnerReleaseController.assign` |
 | `POST` | `/api/runner/repo-cleanup-result` | body `Object` | `RunnerApiController.repoCleanupResult` |

@@ -19,6 +19,10 @@ change, the affected surface, and the upgrade or migration impact.
 
 ### Added
 
+- A public front page on the hosted service (web): a signed-out visitor to `orbitd.io/` now sees what Orbit is
+  (every machine, many agents, one project, Orbit Cloud, and the requests that reach a person) instead of the sign-in
+  page, with links to sign in, the downloads, the help center and the source. A server you run yourself is unchanged:
+  its root still goes to sign in, or to first-run setup. **Upgrade impact:** none; no setting.
 - The `monitoring` Compose profile now collects the web gateway's (nginx), the runner link's NATS' and the database
   proxy's (HAProxy) metrics, with alerts on the gateway's 5xx rate, NATS slow consumers and lost connections, a proxy
   backend with no healthy server and an unreachable target, and an Edge dashboard. **Upgrade impact:** because
@@ -27,6 +31,9 @@ change, the affected surface, and the upgrade or migration impact.
   hand). Recreate `prometheus` and `grafana` and start `nginx-exporter` and `nats-exporter` where monitoring is on, a
   two-stage release's host included
   ([Monitoring](docs/self-hosting.md#the-edge)). Two images are added to `deploy/two-stage/base-images.env`.
+- Each apiserver's metrics now say how busy its main thread is: event-loop delay (median, 99th percentile and longest),
+  the event loop's active and idle time, and the process's CPU time
+  ([Monitoring](docs/self-hosting.md#monitoring)). **Upgrade impact:** none; no setting.
 - A maintainer-curated public changelog, linked from the README, the documentation index, the community
   guide, and the website.
 - A fixed [release feedback discussion](https://github.com/jianghailong-xy/orbit/discussions/159) for

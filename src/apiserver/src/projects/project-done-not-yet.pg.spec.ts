@@ -478,4 +478,31 @@ test('the owner sends a done request back with a note', {
     const stored = await item(noSessionItemId);
     assert.equal(stored.resolution, 'DECLINED');
   });
+
+  await t.test('unified POST /projects/:id/done/decline handles requestId: null with optional note', async () => {
+    const escProjectId = randomUUID();
+    await prisma.project.create({ data: { id: escProjectId, ownerId, title: 'Escalated done' } });
+    await prisma.projectRuntime.upsert({
+      where: { projectId: escProjectId },
+      create: { projectId: escProjectId },
+      update: {},
+    });
+    const response = await fetch(
+      `${base}/api/projects/${uuidToBase62(escProjectId)}/done/decline`,
+      {
+        method: 'POST',
+        headers: { authorization: 'Bearer owner', 'content-type': 'application/json' },
+        body: JSON.stringify({ requestId: null, note: '' }),
+      },
+    );
+    assert.equal(response.status, 201);
+    const body = await response.json() as { itemId: string; state: string; resolution: string; note: string };
+    assert.equal(body.state, 'RESOLVED');
+    assert.equal(body.resolution, 'DECLINED');
+    assert.ok(body.note.length > 0, 'synthesizes a default note when blank');
+    const openView = await openItems.list(ownerId, escProjectId);
+    assert.equal(openView.doneRequest, null);
+    assert.equal(openView.recordAsDone, null);
+    assert.equal(openView.latestDoneRequestDecline?.note, body.note);
+  });
 });

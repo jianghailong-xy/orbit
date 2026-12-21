@@ -404,10 +404,11 @@ private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.Sta
             val facts = ScheduleDisplay.runFindingFacts(run, state.detail(s.id)?.findings.orEmpty())
             val minutes = if (run.state == "RUNNING") run.startedAt?.let(ScheduleDisplay::parse)
                 ?.let { maxOf(0L, (now.epochSecond - it.epochSecond) / 60).toInt() } else null
-            ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.runCircle(run.state, facts.newFinding), s.title,
-                if (underWay) ScheduleDisplay.phoneRowLine(s.rule, s.workspaceName, s.accessLevel, s.state, s.heldReason, runningMinutes = minutes)
-                else ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, facts.notified),
-                underWay && ScheduleDisplay.ruleRepeats(s.rule), scheduleClock(run.plannedAt, zone), draft = false, paused = false) {
+            ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.runCircle(run.state, facts.newFinding, behind = item.ahead != null),
+                s.title,
+                ScheduleDisplay.runRowLine(s, run, zone, runningMinutes = minutes, ahead = item.ahead, notified = facts.notified, phone = true),
+                underWay && run.trigger != "MANUAL" && ScheduleDisplay.ruleRepeats(s.rule), scheduleClock(run.plannedAt, zone),
+                draft = false, paused = false) {
                 val session = run.sessionId
                 if (session != null) openRun(session)
                 else { store.inspect(s.id); store.loadDetail(s.id) }
@@ -711,7 +712,11 @@ private fun HistorySection(store: ScheduledStore, s: ScheduleView, detail: Sched
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(whenText + if (late) "${SC.separator}${SC.Inspector.late}" else "", style = MaterialTheme.typography.bodyMedium)
-                            Text(ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, facts.notified),
+                            // A slot run early (§8.4) says so beside its Skipped chip.
+                            val reason = run.reasonText
+                            val line = if (run.state == "SKIPPED" && !reason.isNullOrEmpty()) reason
+                            else ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, facts.notified)
+                            Text(line,
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                             ConditionDisplay.refusedText(run)?.let {
                                 Text(it, Modifier.testTag("schedule-history-refused"), style = MaterialTheme.typography.bodySmall,

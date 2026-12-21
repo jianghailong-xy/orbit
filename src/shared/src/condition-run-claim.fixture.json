@@ -127,6 +127,7 @@
         "mcp__orbit__provider_create",
         "mcp__orbit__provider_delete",
         "mcp__orbit__provider_list",
+        "mcp__orbit__provider_test",
         "mcp__orbit__provider_update",
         "mcp__orbit__request_owner_action",
         "mcp__orbit__runner_delete",

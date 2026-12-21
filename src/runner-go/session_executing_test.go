@@ -103,6 +103,34 @@ func TestTheExecutingFoldFollowsTheEngineTurn(t *testing.T) {
 	}
 }
 
+// A delegate call whose socket exchange timed out comes back as an error while the run it opened goes on (here, on
+// another machine): the fold drops the call, and the probe still states it from the runner's own registry until it ends.
+func TestTheProbeStatesADelegateRunWhoseLaunchCallFailed(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	bg := newBgTailer(ctx, (&bgJobEvents{}).emit, nil)
+	svc := &bgJobService{bg: bg}
+	bg.runningSubagentCalls = svc.runningSubagentCalls
+	run := &subagentRun{id: "run_mac", toolUseID: "toolu_delegate", status: subagentStatusRunning, background: true, workspace: "mac"}
+	svc.subagents.add(run)
+	svc.subagents.add(&subagentRun{id: "run_wf", toolUseID: "toolu_wf_call", status: subagentStatusRunning, workflowID: "wf1"})
+	svc.subagents.add(&subagentRun{id: "run_done", toolUseID: "toolu_done", status: subagentStatusDone})
+
+	fold := newExecutingFold()
+	fold.observe(evToolUse, map[string]interface{}{"id": "toolu_delegate", "name": "mcp__orbit__delegate"})
+	fold.observe(evToolResult, map[string]interface{}{"toolUseId": "toolu_delegate", "content": "delegate failed: i/o timeout"})
+	probe := executingProbeFor(fold, bg)
+	if got := probe(true).subagents; !reflect.DeepEqual(got, []string{"toolu_delegate"}) {
+		t.Fatalf("while the run goes on, subagents = %v, want [toolu_delegate]", got)
+	}
+	svc.subagents.mu.Lock()
+	run.status = subagentStatusDone
+	svc.subagents.mu.Unlock()
+	if got := probe(true).subagents; len(got) != 0 {
+		t.Fatalf("after the run ended, subagents = %v", got)
+	}
+}
+
 func TestTheTailerStatesItsJobsAndShells(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	bg := newBgTailer(ctx, (&bgJobEvents{}).emit, nil)

@@ -54,7 +54,7 @@ test('the block says who sent the message, in the contract’s words and the pub
     block,
     `<orbit-session-message from-session="${uuidToBase62(SENDER)}" from-title="Worker: criterion 3" `
       + `from-agent="orbit" from-mode="auto" task="${uuidToBase62(TASK)}">\n`
-      + 'This message comes from another Orbit session, not from the account owner.\n'
+      + 'The text above this block is the message; it comes from another Orbit session, not from the account owner.\n'
       + '</orbit-session-message>',
   );
 });
@@ -158,7 +158,7 @@ test('the sentence goes after the first line and before a request’s own lines'
     { mode: 'auto', engine: 'claude' },
   );
   const lines = block.split('\n');
-  assert.match(lines[1], /^This message comes from another Orbit session/);
+  assert.match(lines[1], /^The text above this block is the message; it comes from another Orbit session/);
   assert.match(lines[2], /^The sender runs in default/);
   assert.match(lines[3], /^The sender is waiting for your reply/);
 });

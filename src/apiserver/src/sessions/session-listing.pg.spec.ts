@@ -45,7 +45,11 @@ interface FixtureSession {
   activity?: string; pinnedAt?: string; listedAt?: string; createdAt?: string; lastTurnAt?: string;
   completedAt?: string; archivedAt?: string;
 }
-interface ExpectedFolder { folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean }
+interface FolderPreview { title: string; timestamp: string | null; needsYou: boolean }
+interface ExpectedFolder {
+  folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean;
+  waitingCount: number; preview: FolderPreview | null;
+}
 interface Read {
   view: 'open' | 'completed';
   folderId: string | null;
@@ -61,7 +65,7 @@ interface Case {
 }
 const FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'contracts/session-listing.fixtures.json'), 'utf8')) as {
   defaultCreatedAt: string;
-  rows: Record<string, { status: string; phase: string; released: boolean; pendingApprovals: number }>;
+  rows: Record<string, { status: string; phase: string; released: boolean; pendingApprovals: number; sandboxQueued: boolean }>;
   cases: Case[];
 };
 
@@ -214,6 +218,21 @@ async function seed(c: Case): Promise<Seeded> {
         },
       });
     }
+    if (s.activity === 'sandboxQueued') {
+      await h.db.managedSandbox.create({
+        data: {
+          accountId: ownerId,
+          runsForSessionId: id,
+          deploymentId: 'listing-test',
+          imageRef: 'ubuntu:24.04',
+          pvcName: `pvc-${id}`,
+          cpu: 1,
+          memoryMiB: 1024,
+          diskGiB: 10,
+          state: 'QUEUED',
+        },
+      });
+    }
     // The clocks last: a settled status or a first completed_at stamps listed_at (migration 1490), and the
     // fixture names it. completed_at is already set here, so moving it does not stamp it again.
     // An archived-only row is a legacy one: since migration 0076 session_completed_at_compat mirrors each column
@@ -236,7 +255,7 @@ async function seed(c: Case): Promise<Seeded> {
 }
 
 interface Page {
-  folders?: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean }>;
+  folders?: ExpectedFolder[];
   entries: Array<
     | { kind: 'session'; session: { id: string } }
     | { kind: 'project'; projectId: string; placedAt: string; spokeAt: string; memberCount: number; running: boolean; jobs: boolean;
@@ -263,6 +282,7 @@ function named(s: Seeded, page: Page) {
     // The fields the contract names; the response also carries `folderPublicId`, the twin every id gets.
     folders: page.folders?.map((f) => ({
       folderId: name(f.folderId), rowCount: f.rowCount, needsYou: f.needsYou, running: f.running, jobs: f.jobs, waiting: f.waiting, queued: f.queued,
+      waitingCount: f.waitingCount, preview: f.preview,
     })),
     entries: page.entries.map((entry) => entry.kind === 'session'
       ? { kind: 'session', id: name(entry.session.id) }
@@ -324,14 +344,14 @@ for (const c of FIXTURE.cases) {
       headers: { authorization: `Bearer ${s.bearer}` },
     });
     assert.equal(res.status, 200);
-    const rows = await res.json() as Array<{ id: string; status: string; phase: string; released: boolean; pendingApprovals: number }>;
+    const rows = await res.json() as Array<{ id: string; status: string; phase: string; released: boolean; pendingApprovals: number; sandboxQueued: boolean }>;
     const open = c.sessions.filter((f) => (f.workspace ?? 'here') === 'here' && (f.lifecycle ?? 'open') === 'open');
     assert.equal(rows.length, open.length);
     for (const row of rows) {
       const name = s.names.get(toUuid(row.id))!;
       const fixture = open.find((f) => f.id === name)!;
       assert.deepEqual(
-        { status: row.status, phase: row.phase, released: row.released, pendingApprovals: row.pendingApprovals },
+        { status: row.status, phase: row.phase, released: row.released, pendingApprovals: row.pendingApprovals, sandboxQueued: row.sandboxQueued },
         FIXTURE.rows[fixture.activity ?? 'none'],
         `${name}'s row`,
       );
@@ -409,9 +429,57 @@ test('a cursor from before the Completed order switched starts again from the fi
   assert.equal(fresh.restarted, undefined);
   assert.deepEqual(named(s, second).entries, named(s, fresh).entries, "a restart's entries are a fresh first page's");
   assert.deepEqual(named(s, second).entries, whole.slice(0, 2), 'the new order from the top');
-  assert.deepEqual(named(s, second).folders, [{ folderId: 'F10', rowCount: 1, needsYou: 0, running: false, jobs: false, waiting: false, queued: false }],
+  assert.deepEqual(named(s, second).folders, [{
+    folderId: 'F10', rowCount: 1, needsYou: 0, running: false, jobs: false, waiting: false, queued: false,
+    waitingCount: 0, preview: { title: 'kg', timestamp: '2026-11-20T13:00:00.000Z', needsYou: false },
+  }],
     'a restart carries the folder rows a first page does');
   assert.deepEqual(named(s, second).folders, named(s, fresh).folders);
   assert.equal(second.next, fresh.next);
   assert.ok(second.next?.startsWith('p.'));
+});
+
+test('a folder row carries its preview (needs you, then running, then newest) and how many a full runner holds', { skip }, async () => {
+  const s = await seed({
+    name: 'folder previews and waiting counts',
+    folders: [{ id: 'FE', name: 'Empty' }, { id: 'FN', name: 'Needs' }, { id: 'FR', name: 'Running' }, { id: 'FW', name: 'Waiting' }],
+    foreignFolders: [],
+    projects: [],
+    sessions: [
+      { id: 'n1', folder: 'FN', activity: 'needsYou', listedAt: '2026-11-20T07:00:00.000Z' },
+      { id: 'n2', folder: 'FN', activity: 'running', listedAt: '2026-11-20T14:00:00.000Z' },
+      { id: 'r1', folder: 'FR', activity: 'running', listedAt: '2026-11-20T09:00:00.000Z' },
+      { id: 'r2', folder: 'FR', listedAt: '2026-11-20T13:00:00.000Z' },
+      { id: 'r3', folder: 'FR', activity: 'queued', listedAt: '2026-11-20T08:00:00.000Z' },
+      { id: 'w1', folder: 'FW', activity: 'queued', listedAt: '2026-11-20T10:00:00.000Z' },
+      { id: 'w2', folder: 'FW', activity: 'queued', listedAt: '2026-11-20T11:00:00.000Z' },
+      { id: 'w3', folder: 'FW', listedAt: '2026-11-20T12:00:00.000Z' },
+    ],
+    reads: [],
+  });
+  // A runner with no free slot, beating: every queued session assigned to it is held by a full runner.
+  const { runnerId } = await s.h.db.workspace.findUniqueOrThrow({ where: { id: s.here }, select: { runnerId: true } });
+  await s.h.db.runner.update({ where: { id: runnerId! }, data: { maxConcurrent: 0, lastHeartbeatAt: new Date() } });
+  await s.h.db.runnerPresence.create({ data: { runnerId: runnerId!, lastBeatAt: new Date(), linkState: 'LINK', backgroundJobSessionIds: [] } });
+  await s.h.db.session.updateMany({
+    where: { id: { in: ['r3', 'w1', 'w2'].map((name) => s.ids.get(name)!) } },
+    data: { assignedRunnerId: runnerId! },
+  });
+  await s.h.db.session.update({ where: { id: s.ids.get('w3')! }, data: { title: '   ' } });
+
+  const folders = named(s, await read(s, { workspaceId: uuidToBase62(s.here), view: 'open' })).folders!;
+  const by = new Map(folders.map((f) => [f.folderId, f]));
+  assert.deepEqual(folders.map((f) => f.folderId), ['FE', 'FN', 'FR', 'FW']);
+  assert.deepEqual(by.get('FE')!.preview, null, 'an empty folder previews nothing');
+  assert.equal(by.get('FE')!.waitingCount, 0);
+  assert.deepEqual(by.get('FN')!.preview, { title: 'n1', timestamp: null, needsYou: true },
+    'the session that needs you wins over a newer running one, with no timestamp');
+  assert.deepEqual(by.get('FR')!.preview, { title: 'r1', timestamp: '2026-11-20T09:00:00.000Z', needsYou: false },
+    'then the running one, over a newer idle one');
+  assert.equal(by.get('FR')!.waitingCount, 0, 'no waiting count while something in the folder runs');
+  assert.equal(by.get('FR')!.waiting, true, 'the boolean is unchanged: a session in it is held');
+  assert.deepEqual(by.get('FW')!.preview, { title: 'Untitled session', timestamp: '2026-11-20T12:00:00.000Z', needsYou: false },
+    'else the newest, a blank title read as Untitled session');
+  assert.equal(by.get('FW')!.waitingCount, 2, 'both queued sessions a full runner holds');
+  assert.equal(by.get('FW')!.waiting, true);
 });

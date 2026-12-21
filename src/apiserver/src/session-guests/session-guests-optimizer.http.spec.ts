@@ -74,6 +74,8 @@ const sessions = {
     return sharedTurns;
   },
   getSharedTranscript: async () => ({ title: 'A shared conversation', events: [], hasMore: false }),
+  // No message waiting to be delivered (SessionsService.guestQueuedMessages, which the page head lists).
+  guestQueuedMessages: async () => [],
   getSharedEventsAfter: async () => ({ title: 'A shared conversation', events: [], before: null, after: null, hasMore: false }),
 };
 

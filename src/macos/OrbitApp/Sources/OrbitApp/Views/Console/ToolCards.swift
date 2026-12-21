@@ -171,6 +171,349 @@ extension EnvironmentValues {
     }
 }
 
+private struct CreatedLinkKeysKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
+private struct NoteCreatedLinksKey: EnvironmentKey {
+    static let defaultValue: (@MainActor ([String]) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// The objects this conversation's create rows draw as cards (`OrbitLinkTarget.key`): a reply's lone
+    /// link to one stays a link rather than drawing the card twice. Empty where no console sets it.
+    var createdLinkKeys: Set<String> {
+        get { self[CreatedLinkKeysKey.self] }
+        set { self[CreatedLinkKeysKey.self] = newValue }
+    }
+
+    /// Where a create row adds what it read off a result it had to fetch whole (`ConsoleModel.noteCreatedLinks`).
+    var noteCreatedLinks: (@MainActor ([String]) -> Void)? {
+        get { self[NoteCreatedLinksKey.self] }
+        set { self[NoteCreatedLinksKey.self] = newValue }
+    }
+}
+
+/// Unified create-tool card (docs/mocks/task-create-card-polish, Option A): replaces the stacked
+/// tool row + indented card with one purple-railed card for Create task, Create project and Create
+/// tasks. The top bar toggles the call's prompt/goal/graph detail inline; the title row(s) open
+/// the created object(s) directly, with zero duplicate title or conflicting green check.
+private struct UnifiedCreateCardView<Detail: View>: View {
+    let display: ToolDisplay
+    let fallbackTitle: String?
+    let batchSummary: String?
+    let refs: [OrbitLinkRef]
+    let hasDetail: Bool
+    let expanded: Bool
+    let isOpen: Bool
+    let onToggle: () -> Void
+    let detail: () -> Detail
+
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.opensPagesOverConsole) private var overConsole
+    @Environment(\.opensTasksOverPage) private var overPage
+    @State private var runFailure: String?
+
+    private var cards: OrbitLinkCards? { app?.linkCards }
+    private var isBatch: Bool { refs.count > 1 && refs.allSatisfy { $0.kind == .task } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if isBatch {
+                batchBody
+            } else if let ref = refs.first {
+                singleBody(ref)
+            }
+            if isOpen {
+                Divider().opacity(0.6)
+                detail()
+                    .padding(.leading, 14)
+                    .padding(.trailing, 12)
+                    .padding(.vertical, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.editorSurface)
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(display.tone.color)
+                .frame(width: 3)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+        }
+        .animation(nil, value: isOpen)
+        #if os(macOS)
+        .background { RowHeightNudge(open: isOpen) }
+        #endif
+        .task(id: refs.map(\.target.key)) { app?.linkCards?.note(refs) }
+    }
+
+    @ViewBuilder
+    private func header<Meta: View, Trailing: View>(
+        @ViewBuilder meta: () -> Meta,
+        @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        HStack(spacing: 7) {
+            if hasDetail {
+                Image(systemName: "chevron.right")
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+            }
+            Image(systemName: display.symbol)
+                .font(.orbitMeta)
+                .foregroundStyle(display.tone.color)
+                .frame(width: 20, height: 20)
+                .background(display.tone.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+            Text(display.label)
+                .font(.orbitMono.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .fixedSize()
+            Text("·")
+                .font(.orbitLabel)
+                .foregroundStyle(.tertiary)
+                .fixedSize()
+            meta()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            trailing()
+        }
+        .padding(.leading, 11)
+        .padding(.trailing, 12)
+        .padding(.vertical, 6)
+        .background(Color.primary.opacity(0.035))
+        .overlay(alignment: .bottom) { VStack(spacing: 0) { Divider().opacity(0.6) } }
+        .contentShape(Rectangle())
+        .onTapGesture { if hasDetail { onToggle() } }
+    }
+
+    @ViewBuilder
+    private func singleBody(_ ref: OrbitLinkRef) -> some View {
+        let content = cards?.content(for: ref) ?? .loading(ref, host: "")
+        if ref.kind == .project {
+            singleProjectBody(ref, content: content)
+        } else {
+            singleTaskBody(ref, content: content)
+        }
+    }
+
+    @ViewBuilder
+    private func singleTaskBody(_ ref: OrbitLinkRef, content: OrbitLinkCardContent) -> some View {
+        let task = content.state == .ready ? content.taskRow : nil
+        let loading = content.state == .loading
+        let shownTitle = task?.title ?? fallbackTitle ?? OrbitLinkCopy.notAvailable
+        let clickable = task != nil || loading
+
+        header {
+            if loading {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.primary.opacity(0.07))
+                    .frame(width: 120, height: 9)
+            } else if let task {
+                Text(task.cardLine)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                Text(OrbitLinkCopy.unavailableReason)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        } trailing: {
+            HStack(spacing: 6) {
+                if let task, task.startable {
+                    OrbitLinkRunPress(ref: ref, row: task, failure: $runFailure)
+                }
+                if let task {
+                    HStack(spacing: 4) {
+                        TaskStateGlyph(pill: task.pill)
+                        Text(task.pill.label)
+                            .font(.orbitLabel.weight(.medium))
+                            .foregroundStyle(TaskStateGlyph.color(task.pill.kind))
+                    }
+                    .lineLimit(1)
+                    .fixedSize()
+                } else if !loading {
+                    Text(OrbitLinkCopy.notAvailable)
+                        .font(.orbitLabel.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+
+        titleRow(title: shownTitle, clickable: clickable) { open(ref) }
+
+        if let runFailure {
+            Text(runFailure)
+                .font(.orbitLabel)
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+        }
+    }
+
+    @ViewBuilder
+    private func singleProjectBody(_ ref: OrbitLinkRef, content: OrbitLinkCardContent) -> some View {
+        let project = content.state == .ready ? content.projectRow : nil
+        let loading = content.state == .loading
+        let shownTitle = project?.title ?? fallbackTitle ?? OrbitLinkCopy.notAvailable
+        let clickable = project != nil || loading
+
+        header {
+            if loading {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.primary.opacity(0.07))
+                    .frame(width: 120, height: 9)
+            } else if let project {
+                Text(project.headerFacts)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else {
+                Text(OrbitLinkCopy.unavailableReason)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        } trailing: {
+            if let coord = project?.coordinator {
+                let tone = SessionStatusPill.color(coord.tone)
+                HStack(spacing: 4) {
+                    switch coord.shape {
+                    case .spinner:
+                        SpinnerGlyph(color: tone).frame(width: 12, height: 12)
+                    case .symbol(let name):
+                        Image(systemName: name).font(.orbitMeta).foregroundStyle(tone)
+                    }
+                    Text(coord.label)
+                        .font(.orbitLabel.weight(.medium))
+                        .foregroundStyle(tone)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: coord.label.count > 24 ? 140 : nil, alignment: .trailing)
+                        .fixedSize(horizontal: coord.label.count <= 24, vertical: false)
+                }
+                .help(coord.label)
+            } else if !loading, project == nil {
+                Text(OrbitLinkCopy.notAvailable)
+                    .font(.orbitLabel.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+
+        titleRow(title: shownTitle, clickable: clickable) { open(ref) }
+
+        if let stalled = project?.stalled {
+            HStack(spacing: 5) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.orbitMeta)
+                    .foregroundStyle(Color.orange)
+                Text(stalled)
+                    .font(.orbitLabel)
+                    .foregroundStyle(Color.orange)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+        }
+    }
+
+    @ViewBuilder
+    private var batchBody: some View {
+        let contents = refs.map { cards?.content(for: $0) ?? .loading($0, host: "") }
+        let list = OrbitLinkTaskList.make(contents)
+        let metaText: String = {
+            var parts: [String] = []
+            if let project = list.sharedProject { parts.append(project) }
+            parts.append(list.count)
+            if let done = list.aggregate?.doneSummary {
+                parts.append(done)
+            } else if list.aggregate == nil, let batchSummary, !batchSummary.isEmpty {
+                parts.append(batchSummary)
+            }
+            return parts.joined(separator: OrbitLinkCopy.separator)
+        }()
+
+        header {
+            Text(metaText)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        } trailing: {
+            if let agg = list.aggregate, !agg.label.isEmpty {
+                HStack(spacing: 4) {
+                    TaskStateGlyph(pill: agg.pill)
+                    Text(agg.label)
+                        .font(.orbitLabel.weight(.medium))
+                        .foregroundStyle(TaskStateGlyph.color(agg.kind))
+                }
+                .lineLimit(1)
+                .fixedSize()
+            }
+        }
+
+        ForEach(refs.indices, id: \.self) { index in
+            if index > 0 { Divider().opacity(0.6) }
+            OrbitLinkTaskListRow(
+                ref: refs[index],
+                content: contents[index],
+                sharedProject: list.sharedProject != nil,
+                showChevron: true,
+                open: { open(refs[index]) }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func titleRow(title: String, clickable: Bool, action: @escaping () -> Void) -> some View {
+        let rowContent = HStack(spacing: 8) {
+            Text(title)
+                .font(.orbitProse.weight(clickable ? .medium : .regular))
+                .foregroundStyle(clickable ? .primary : .secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 6)
+            if clickable {
+                Image(systemName: "chevron.right")
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+
+        if clickable {
+            Button(action: action) { rowContent }
+                .buttonStyle(.plain)
+        } else {
+            rowContent
+        }
+    }
+
+    private func open(_ ref: OrbitLinkRef) {
+        guard let app, let cards else { return }
+        app.open(cards.destination(for: ref), overConsole: overConsole, overPage: overPage)
+    }
+}
+
 struct ToolCardView: View {
     let card: ToolCard
     /// Workflow rows provide their own labeled disclosure and reuse this card's full detail.
@@ -212,6 +555,8 @@ struct ToolCardView: View {
     /// A SubAgent's end turns, joined to their cards by run id (`SubagentCardEnd`).
     @Environment(\.subagentWakes) private var subagentWakes
     @Environment(\.subagentQueuedWakes) private var subagentQueuedWakes
+    @Environment(\.noteCreatedLinks) private var noteCreatedLinks
+    @Environment(AppModel.self) private var app: AppModel?
 
     init(card: ToolCard, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil, showsHeader: Bool = true) {
         self.card = card
@@ -379,9 +724,14 @@ struct ToolCardView: View {
     /// screenshot is a step, and the picture waits for a click like any other output; opening is
     /// what fetches back bytes the server clipped (web parity). An answered question opens only
     /// when its answer cannot be read.
+    private var unifiedCreate: Bool {
+        showsHeader && !createdRefs.isEmpty && app?.linkCards != nil
+    }
+
     private var defaultOpen: Bool {
         if !showsHeader { return true }
         if !questions.isEmpty { return questionUnread }
+        if unifiedCreate && card.name == "mcp__orbit__task_create_batch" { return false }
         return d.autoOpen && hasDetail
     }
     private var expanded: Bool { manualOpen ?? defaultOpen }
@@ -410,8 +760,15 @@ struct ToolCardView: View {
         guard LandingCandidateCall.isToolName(card.name) else { return nil }
         return LandingCandidateCall.parse(name: card.name, input: card.input, result: result)
     }
+    /// What an Orbit create wrote, read off its receipt even while folded: drawn under the row
+    /// (`CreatedCardsView`, docs/mocks/task-create-card A; web `OrbitLinkCreated`).
+    private var createdRefs: [OrbitLinkRef] {
+        guard ToolReceiptLinks.createTools.contains(card.name), card.status == .ok else { return [] }
+        return ToolReceiptLinks.refs(result)
+    }
     private var needsWholeResult: Bool {
         card.name == "mcp__orbit__session_create"
+            || ToolReceiptLinks.createTools.contains(card.name)
             || LandingCandidateCall.isToolName(card.name)
             || WikiChatLogic.isDraftingCall(card.name, command: card.input["command"]?.stringValue)
     }
@@ -430,6 +787,19 @@ struct ToolCardView: View {
                 WikiDraftCardSlot(draftID: draft)
             } else if card.resultTruncated, needsWholeResult, fullResult == nil {
                 EmptyView()   // nothing to show until the untrimmed JSON lands
+            } else if unifiedCreate {
+                UnifiedCreateCardView(
+                    display: d,
+                    fallbackTitle: summaryText,
+                    batchSummary: card.name == "mcp__orbit__task_create_batch" ? summaryText : nil,
+                    refs: createdRefs,
+                    hasDetail: hasDetail,
+                    expanded: expanded,
+                    isOpen: isOpen,
+                    onToggle: { manualOpen = !expanded },
+                    detail: { detail }
+                )
+                .task(id: createdRefs.map(\.target.key)) { noteCreatedLinks?(createdRefs.map(\.target.key)) }
             } else if showsHeader {
                 // An answered question is a card (its record), so it ends where the cards end;
                 // every other tool call is tool output and keeps the column.

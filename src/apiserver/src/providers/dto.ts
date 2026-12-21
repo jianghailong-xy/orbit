@@ -70,6 +70,12 @@ export class TestModelProviderDto {
   @IsOptional() @IsIn(RUNTIMES) runtime?: string;
 }
 
+/** Testing a saved key (POST /providers/mine/:id/test, POST /runner/providers/:slug/test): the key and
+ *  endpoint are the row's own; only the model to ask with may be named. */
+export class TestStoredProviderDto {
+  @IsOptional() @IsString() model?: string;
+}
+
 export class UpdateModelProviderDto {
   @IsOptional() @IsString() @MinLength(1) label?: string;
   @IsOptional() @IsIn(RUNTIMES) runtime?: string;

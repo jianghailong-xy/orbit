@@ -42,6 +42,13 @@ val updateApi = providers.gradleProperty("orbitUpdateApi").orElse(defaultUpdateA
 require(updateApi == defaultUpdateApi || updateApi.matches(Regex("http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}")) && packageId.endsWith(".upgradetest")) {
     "orbitUpdateApi is $defaultUpdateApi, or http://127.0.0.1:<port> for a *.upgradetest rehearsal build"
 }
+// Where the release is distributed: "github" (the APK on GitHub Releases, which updates itself from dl.orbitd.io) or
+// "play" (the Google Play bundle). Play updates its own installs and forbids self-updating, so a play build has no
+// updater and merges src/play, which drops REQUEST_INSTALL_PACKAGES and the install receiver.
+val distribution = providers.environmentVariable("ORBIT_ANDROID_DISTRIBUTION")
+    .orElse(providers.gradleProperty("orbitDistribution")).orElse("github").get()
+require(distribution == "github" || distribution == "play") { "orbitDistribution must be github or play" }
+require(distribution == "github" || updateApi == defaultUpdateApi) { "A play build has no updater to rehearse" }
 
 // Environment only: no credential files or passwords in Gradle properties or source control.
 val signingValues = listOf("KEYSTORE_PATH", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD").associateWith {
@@ -68,6 +75,7 @@ android {
         buildConfigField("boolean", "SOURCE_DIRTY", sourceDirty.toString())
         buildConfigField("String", "UPDATE_REPOSITORY", "\"$updateRepository\"")
         buildConfigField("String", "UPDATE_API", "\"$updateApi\"")
+        buildConfigField("boolean", "SELF_UPDATE", (distribution == "github").toString())
         // Firebase client values are supplied per build, independently of signing/release settings.
         // An empty or mismatched configuration keeps push disabled; no credential is required by CI.
         mapOf("APP_ID" to "AppId", "API_KEY" to "ApiKey", "PROJECT_ID" to "ProjectId",
@@ -111,6 +119,7 @@ android {
         manifest.srcFile("src/updateRehearsal/AndroidManifest.xml")
         res.srcDir("src/updateRehearsal/res")
     }
+    if (distribution == "play") sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
 
     // Opt-in for upgrade verification against a non-debuggable, test-signed release APK.
     testBuildType = providers.gradleProperty("orbitTestBuildType").orElse("debug").get()

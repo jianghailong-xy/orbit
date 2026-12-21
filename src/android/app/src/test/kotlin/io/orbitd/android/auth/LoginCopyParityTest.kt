@@ -30,6 +30,7 @@ class LoginCopyParityTest {
 
     @Test fun aFailedPasswordSignInSaysWhatIosSays() {
         assertEquals(swift("rejected"), text(R.string.auth_credentials_error))
+        assertEquals(swift("tooManyAttempts"), text(R.string.auth_too_many_attempts))
         assertEquals(swift("unreachable"), text(R.string.auth_network_error))
         assertEquals(swift("serverError"), text(R.string.auth_server_error))
         assertEquals(swift("unexpected"), text(R.string.auth_unexpected_error))

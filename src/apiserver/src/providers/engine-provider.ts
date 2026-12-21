@@ -7,8 +7,9 @@
  *
  *   engine + provider  the pair, when the credential can run on that engine (shared providerEngines.ts);
  *   provider only      the engine the credential ran on before the split — the one every old caller got;
- *   engine only        that engine's own sign-in on the runner, OpenCode's own configuration, or for
- *                      DeepSeek Harness the owner's first enabled DeepSeek key;
+ *   engine only        that engine's own sign-in on the runner, OpenCode's own configuration, for
+ *                      DeepSeek Harness the owner's first enabled DeepSeek key, and for Pi the owner's
+ *                      first enabled key it runs (its own config when there is none);
  *   neither            what the workspace last ran a session on (workspace-provider.ts).
  *
  * Two old spellings are read here and written in the new one: an OpenCode model naming a key
@@ -282,6 +283,15 @@ export async function defaultDeepSeekKey(db: Prisma.TransactionClient, ownerId: 
   return rows.find((row) => isEngineCompatible(AgentProvider.DSH, keyCredential(row))) ?? null;
 }
 
+/** The owner's first enabled key Pi can run, in the order /providers lists them, or null. */
+async function defaultPiKey(db: Prisma.TransactionClient, ownerId: string): Promise<KeyRow | null> {
+  const rows = await db.modelProvider.findMany({
+    where: { enabled: true, ...(await usableProviderScope(db, ownerId)) },
+    orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
+  });
+  return rows.find((row) => resolvedCredentialEngines({ kind: 'key', row, slug: row.slug, alias: null }).includes(AgentProvider.PI)) ?? null;
+}
+
 // ---------------------------------------------------------------------------------------------------
 // The resolution (§3.2–§3.4).
 // ---------------------------------------------------------------------------------------------------
@@ -443,8 +453,9 @@ async function resolveEngineProviderPair(
   return fromSeed(deps, ownerId, seed, model);
 }
 
-/** Only an engine was named (§3.2): its own sign-in, OpenCode's own configuration, or for DeepSeek
- *  Harness the default DeepSeek key. */
+/** Only an engine was named (§3.2): its own sign-in, OpenCode's own configuration, for DeepSeek
+ *  Harness the default DeepSeek key, and for Pi the first key it runs — its own config (`~/.pi/agent`),
+ *  rarely set up on a runner, only when there is none. */
 async function engineOnly(
   db: Prisma.TransactionClient,
   ownerId: string,
@@ -452,6 +463,13 @@ async function engineOnly(
   model: string | null | undefined,
 ): Promise<EngineProviderResolution> {
   if (engine === AgentProvider.DSH) return dshOnDefaultKey(db, ownerId, model);
+  if (engine === AgentProvider.PI) {
+    const row = await defaultPiKey(db, ownerId);
+    if (row) {
+      const credential: ResolvedCredential = { kind: 'key', row, slug: row.slug, alias: null };
+      return { engine, ...storedSlug(credential), credential, model };
+    }
+  }
   const credential: ResolvedCredential =
     engine === AgentProvider.OPENCODE
       ? { kind: 'opencode' }

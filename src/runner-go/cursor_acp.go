@@ -750,6 +750,11 @@ func cursorLaunchIdentity(env map[string]string) string {
 // them (initialize's promptCapabilities.image); any other attachment, and an image when it does not, is
 // saved beside the session and named in the text. A person's shell commands since the last turn come
 // first, as on every other engine, and Orbit's agent instructions, when given, ahead of everything.
+// cursorRefusalWords is what Cursor CLI tells the agent about a call it was refused, whoever refused it
+// (6136.index.js: "User rejected" for reject-once, "Cancelled" for cancelled, "Request failed" for an error):
+// no answer carries Orbit's own words through (measured 2026-12-17).
+const cursorRefusalWords = `"Rejected: User rejected" or "Cancelled"`
+
 func prepareCursorPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, images bool, shellContext []string, instructions string) ([]map[string]interface{}, []map[string]interface{}) {
 	var blocks, refs []map[string]interface{}
 	var paths []string
@@ -1192,6 +1197,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		return cursorPreApproved(preApproved, ask)
 	}, bridgeCursorCard(p.t, p.job.SessionID), p.emitFor, launch.Cwd)
 	bridge.uploads = uploadsDir(p.job.SessionID)
+	bridge.explain = mapper.explain
 	bridge.prepareSandbox(p.ctx, p.job, runnerCursorSandboxInstaller, detectCursorSandbox, installCursorBubblewrap)
 	app, err := startCursorACP(p.ctx, *launch, mapper, bridge, p.emit)
 	if err != nil {
@@ -1403,6 +1409,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		activeID = resp.TurnID
 		p.setTurn(activeID)
 		blocks, refs := prepareCursorPrompt(p.ctx, p.t, p.job, resp, app.images, shellContext, instructions)
+		blocks = withModeRefusalNote(blocks, modeRefusalNote(cursorModeName(bridge.policy().Mode), cursorRefusalWords))
 		shellContext = nil
 		userEvent := map[string]interface{}{"text": resp.Content}
 		if len(refs) > 0 {

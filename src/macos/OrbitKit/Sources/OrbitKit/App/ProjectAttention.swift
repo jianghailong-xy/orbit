@@ -630,13 +630,6 @@ public enum ProjectAttention {
         return oldest
     }
 
-    /// How many projects have something waiting on the reader in person — the drawer's count.
-    /// Deliberately not the Needs attention lane's size: a project that merely went quiet is not
-    /// something the reader was asked for.
-    public static func needsYouCount(_ all: [ProjectSummary]) -> Int {
-        all.filter(needsYou).count
-    }
-
     /// Work in flight: a task running, the coordinator working, or a queued/running integration job
     /// — the web's `projectIsWorking`.
     public static func isWorking(_ project: ProjectSummary,

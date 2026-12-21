@@ -1,11 +1,19 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { AimOutlined } from '@ant-design/icons';
 import { MD } from './Transcript';
 import './ui/Typography.css';
 
-export function ProjectGoalCard({ goal }: { goal?: string | null }) {
+/**
+ * The goal the owner handed over. It leads the project page, under the title, so `folded` shows its
+ * first two lines with a disclosure for the rest: the goal is what every other block reports on, and
+ * the owner's definition of success should not cost a scroll past the work to reach.
+ */
+export function ProjectGoalCard({ goal, folded = false }: { goal?: string | null; folded?: boolean }) {
   const headingId = useId();
+  const contentId = useId();
+  const [expanded, setExpanded] = useState(false);
   const body = goal?.trim();
+  const clamp = folded && !expanded;
 
   return (
     <section className="project-goal-card" aria-labelledby={headingId}>
@@ -19,9 +27,22 @@ export function ProjectGoalCard({ goal }: { goal?: string | null }) {
       </header>
 
       {body ? (
-        <div className="project-goal-content">
-          <MD breaks>{body}</MD>
-        </div>
+        <>
+          <div id={contentId} className={`project-goal-content${clamp ? ' is-folded' : ''}`}>
+            <MD breaks>{body}</MD>
+          </div>
+          {folded ? (
+            <button
+              type="button"
+              className="project-goal-toggle"
+              aria-expanded={expanded}
+              aria-controls={contentId}
+              onClick={() => setExpanded((open) => !open)}
+            >
+              {expanded ? 'Show less' : 'Show full goal'}
+            </button>
+          ) : null}
+        </>
       ) : (
         <div className="project-goal-empty orbit-typography orbit-typography-secondary">
           No goal set

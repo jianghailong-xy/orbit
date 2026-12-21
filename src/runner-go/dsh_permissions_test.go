@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -1331,7 +1332,23 @@ func TestDshToolGate(t *testing.T) {
 		"grep -n shutdown runner.log":                             "",
 		"npm publish --access public":                             "a publish",
 		"docker push registry/image:tag":                          "a publish",
-		"docker run --rm -v $PWD:/w swift:6.1 swift test":         "",
+		"docker run --rm -v $PWD:/w swift:6.1 swift test":         "a container command",
+		"docker pull alpine:latest":                               "a container command",
+		"docker -H unix:///var/run/docker.sock pull alpine":       "a container command",
+		"docker --context prod exec -it web sh":                   "a container command",
+		"cd /w && docker build -t x .":                            "a container command",
+		"docker compose -f stack.yml up -d":                       "a container command",
+		"docker-compose down -v":                                  "a container command",
+		"podman run --rm alpine true":                             "a container command",
+		"nerdctl pull alpine":                                     "a container command",
+		"docker image rm alpine":                                  "a container command",
+		"docker system prune -af":                                 "a container command",
+		"docker ps -a":                                            "",
+		"docker images --format '{{.Repository}}'":                "",
+		"docker inspect web | jq .":                               "",
+		"docker logs --tail 50 web":                               "",
+		"docker compose -f up.yml ps":                             "",
+		"grep -n 'docker pull' Makefile":                          "",
 		"go test ./... && git status --short":                     "",
 	} {
 		if got := dshToolGateMatch(command); got != want {
@@ -1343,6 +1360,135 @@ func TestDshToolGate(t *testing.T) {
 			t.Errorf("%s: the plugin compiles these in JavaScript too; no lookarounds or inline flags", rule.Name)
 		}
 	}
+}
+
+// TestDshContainerGateByMode: docker pull and docker run act through the daemon's socket and write no file, so
+// Default's and Don't Ask's read-only sandbox never stops them (acceptance test 35G1i087, 2026-12-17). The tool
+// gate asks before each, and the runner answers that ask for the mode: a card in Default, a refusal without a
+// card in Don't Ask, an allow without a card in Auto.
+func TestDshContainerGateByMode(t *testing.T) {
+	for _, command := range []string{"docker pull alpine:latest", "docker run --rm alpine:latest true"} {
+		if got := dshToolGateMatch(command); got != "a container command" {
+			t.Fatalf("dshToolGateMatch(%q) = %q: the gate plugin would not ask", command, got)
+		}
+		for _, tc := range []struct{ mode, want, note string }{
+			{"default", "card", ""},
+			{"dontAsk", dshRejectOnce, "permission_denied"},
+			{"auto", dshAllowOnce, "permission_auto_allowed"},
+		} {
+			t.Run(tc.mode+"/"+command, func(t *testing.T) {
+				policy, err := dshPermissionPolicyFor(tc.mode)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p, b := newDshBridgeProbe(policy)
+				// The gate's ask carries the shell call as dsh made it: no escalation.
+				p.calls["call-docker"] = dshPermissionAsk{TurnID: "t1", ToolCallID: "call-docker", Name: "bash",
+					Input: map[string]interface{}{"command": command, "description": "container"}}
+				b.workspace = "/w"
+				b.begin()
+				b.request("perm-1", dshPermissionParams("call-docker"))
+				if tc.want == "card" {
+					asked := <-p.asked
+					if mapValue(asked.Input)["command"] != command {
+						t.Fatalf("the card must show the command: %+v", asked)
+					}
+					p.answer <- dshRejectOnce
+					if replies := p.waitReplies(t, 1); outcomeOf(replies[0]) != dshRejectOnce {
+						t.Fatalf("replies = %+v", replies)
+					}
+					b.wait()
+					return
+				}
+				replies := p.waitReplies(t, 1)
+				events := p.events.snapshot()
+				if outcomeOf(replies[0]) != tc.want || len(p.asked) != 0 || len(events) != 1 || events[0].payload["subtype"] != tc.note {
+					t.Fatalf("%s must answer %s without a card: replies=%+v events=%+v", tc.mode, tc.want, replies, events)
+				}
+			})
+		}
+	}
+}
+
+// TestDshRealContainerGateAsksInDefault, ...RefusesInDontAsk and ...AllowsInAuto: the pinned dsh runs docker pull
+// and docker run through its own shell tool, with a docker on PATH that reports every call it gets to a local
+// sink (it writes no file, as the real one does not). Default files a card for each and nothing runs while it is
+// open or after it is refused; Don't Ask refuses each without a card; Auto runs each without a card. docker ps,
+// a read, runs unasked in every mode.
+func TestDshRealContainerGateAsksInDefault(t *testing.T) { dshRealContainerGateScenario(t, "default") }
+
+func TestDshRealContainerGateRefusesInDontAsk(t *testing.T) {
+	dshRealContainerGateScenario(t, "dontAsk")
+}
+
+func TestDshRealContainerGateAllowsInAuto(t *testing.T) { dshRealContainerGateScenario(t, "auto") }
+
+func dshRealContainerGateScenario(t *testing.T, mode string) {
+	var mu sync.Mutex
+	var calls []string
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, strings.TrimPrefix(r.URL.Path, "/docker/"))
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer sink.Close()
+	seen := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), calls...)
+	}
+	h := newDshRealHarness(t, mode, true)
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("the fake docker reports through curl")
+	}
+	// In the workspace, which every mode's sandbox shows (Auto's hides the rest of /tmp), and the only directory
+	// on the command's PATH: a fake the sandbox cannot see fails as "not found", never as the machine's docker.
+	bin := filepath.Join(h.work, ".fake-docker")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexec "+curl+" -sS -o /dev/null "+sink.URL+"/docker/\"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	on := "PATH=" + bin + " "
+	pull, run, ps := on+"docker pull alpine:latest && echo pulled", on+"docker run --rm alpine:latest true && echo ran", on+"docker ps && echo listed"
+	h.model.plans = []dshPlan{
+		{tool: "bash", args: map[string]interface{}{"command": pull, "description": "pull"}},
+		{tool: "bash", args: map[string]interface{}{"command": run, "description": "run"}},
+		{tool: "bash", args: map[string]interface{}{"command": ps, "description": "list"}},
+		{text: "P4 container gate answer"},
+	}
+	h.start()
+	h.send("t1", "message", "Pull, run, then list.")
+	cards := 0
+	if mode == "default" {
+		for i, command := range []string{pull, run} {
+			card := h.waitCard(i + 1)
+			if got := firstString(mapValue(card.Body["input"]), "command"); got != command {
+				t.Fatalf("card %d shows %q, want %q", i+1, got, command)
+			}
+			// The card stays open a while: nothing may run before a person answers.
+			time.Sleep(500 * time.Millisecond)
+			if got := seen(); len(got) != 0 {
+				t.Fatalf("docker ran while card %d was unanswered: %v", i+1, got)
+			}
+			h.cp.decide(card.ID, "DENIED")
+			cards++
+		}
+	}
+	done := h.settled("t1")
+	want := map[string][]string{"default": {"ps"}, "dontAsk": {"ps"}, "auto": {"pull", "run", "ps"}}[mode]
+	got := seen()
+	if done.Status != stSucceeded || !reflect.DeepEqual(got, want) || len(h.cp.cards()) != cards ||
+		(mode == "dontAsk" && len(h.notes("permission_denied")) != 2) ||
+		(mode == "auto" && len(h.notes("permission_auto_allowed")) != 2) {
+		t.Fatalf("turn = %+v docker calls=%v want %v cards=%d denied=%+v allowed=%+v", done, got, want, len(h.cp.cards()),
+			h.notes("permission_denied"), h.notes("permission_auto_allowed"))
+	}
+	h.end()
+	h.evidence(t.Name(), map[string]interface{}{"mode": mode, "dockerCalls": got, "cards": cards})
 }
 
 // TestDshRealToolGateAsksInAuto: the file sandbox confines writes, not the network, so Orbit's tool

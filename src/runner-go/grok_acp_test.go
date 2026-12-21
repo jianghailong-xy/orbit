@@ -278,6 +278,7 @@ func TestGrokFakeCLIHelper(t *testing.T) {
 
 	pendingPermID := ""
 	var pendingPromptID interface{}
+	prompts := 0
 	sessionID := "grok-sess-1111"
 	curModel := "grok-4.6"
 	curEffort := "high"
@@ -352,10 +353,29 @@ func TestGrokFakeCLIHelper(t *testing.T) {
 					},
 				})
 			} else {
-				write(map[string]interface{}{
-					"jsonrpc": "2.0", "id": pendingPromptID,
-					"result": map[string]interface{}{"stopReason": "cancelled"},
-				})
+				if scenario == "refused_call" {
+					// As grok 2.0.13 does with any answer but an allow: the call fails as the user's, and the
+					// prompt ends cancelled (measured 2026-12-17: reject-once, cancelled, an RPC error, _meta).
+					write(map[string]interface{}{
+						"jsonrpc": "2.0", "method": "session/update",
+						"params": map[string]interface{}{
+							"sessionId": sessionID,
+							"update": map[string]interface{}{
+								"sessionUpdate": "tool_call_update", "toolCallId": "call_refused_1", "status": "failed",
+								"content": []interface{}{map[string]interface{}{"type": "content", "content": map[string]interface{}{
+									"type": "text", "text": "User rejected the execution for tool `run_terminal_command`"}}},
+							},
+						},
+					})
+				}
+				result := map[string]interface{}{"stopReason": "cancelled"}
+				if scenario == "refused_call" {
+					result["_meta"] = map[string]interface{}{
+						"modelId": "grok-4.6", "totalTokens": 7,
+						"usage": map[string]interface{}{"inputTokens": 5, "outputTokens": 2, "numTurns": 1},
+					}
+				}
+				write(map[string]interface{}{"jsonrpc": "2.0", "id": pendingPromptID, "result": result})
 			}
 			continue
 		}
@@ -451,6 +471,75 @@ func TestGrokFakeCLIHelper(t *testing.T) {
 			})
 			write(map[string]interface{}{"jsonrpc": "2.0", "id": id, "result": map[string]interface{}{}})
 		case "session/prompt":
+			prompts++
+			if scenario == "refused_call" && prompts > 1 {
+				// The agent reads the prompt that carried the turn on, and quotes it.
+				said := ""
+				for _, block := range params["prompt"].([]interface{}) {
+					said += firstString(mapValue(block), "text")
+				}
+				write(map[string]interface{}{
+					"jsonrpc": "2.0", "method": "session/update",
+					"params": map[string]interface{}{
+						"sessionId": sessionID,
+						"update": map[string]interface{}{
+							"sessionUpdate": "agent_message_chunk",
+							"content":       map[string]interface{}{"type": "text", "text": "Refused. I was told: " + said},
+						},
+					},
+				})
+				write(map[string]interface{}{
+					"jsonrpc": "2.0", "id": id,
+					"result": map[string]interface{}{
+						"stopReason": "end_turn",
+						"_meta": map[string]interface{}{
+							"modelId": "grok-4.6", "totalTokens": 15,
+							"usage": map[string]interface{}{"inputTokens": 12, "outputTokens": 3, "numTurns": 1},
+						},
+					},
+				})
+				continue
+			}
+			if scenario == "refused_call" {
+				toolCall := map[string]interface{}{
+					"toolCallId": "call_refused_1", "kind": "execute", "title": "run_terminal_command",
+					"rawInput": map[string]interface{}{"variant": "bash", "command": "docker pull alpine:latest"},
+				}
+				if os.Getenv("GROK_FAKE_REFUSED_TOOL") == "bg_run" {
+					toolCall = map[string]interface{}{
+						"toolCallId": "call_refused_1", "kind": "other", "title": "bg_run",
+						"rawInput": map[string]interface{}{"command": "docker pull alpine:latest", "kind": "job"},
+						"_meta": map[string]interface{}{"x.ai/tool": map[string]interface{}{
+							"namespace": "orbit", "name": "bg_run",
+							"input": map[string]interface{}{"command": "docker pull alpine:latest", "kind": "job"},
+						}},
+					}
+				}
+				update := map[string]interface{}{"sessionUpdate": "tool_call", "status": "pending"}
+				for key, value := range toolCall {
+					update[key] = value
+				}
+				write(map[string]interface{}{
+					"jsonrpc": "2.0", "method": "session/update",
+					"params": map[string]interface{}{"sessionId": sessionID, "update": update},
+				})
+				pendingPermID = "perm-refused"
+				pendingPromptID = id
+				write(map[string]interface{}{
+					"jsonrpc": "2.0", "id": pendingPermID, "method": "session/request_permission",
+					"params": map[string]interface{}{
+						"sessionId": sessionID,
+						"toolCall":  toolCall,
+						"options": []interface{}{
+							map[string]interface{}{"optionId": "always-allow", "kind": "allow_always"},
+							map[string]interface{}{"optionId": "allow-once", "kind": "allow_once"},
+							map[string]interface{}{"optionId": "reject-once", "kind": "reject_once"},
+							map[string]interface{}{"optionId": "reject-always", "kind": "reject_always"},
+						},
+					},
+				})
+				continue
+			}
 			if scenario == "permission_and_compact" {
 				// Emit compaction notifications, a tool call, and a permission request.
 				write(map[string]interface{}{
@@ -1004,5 +1093,209 @@ func TestGrokAutoRunsEveryShellCommandUnasked(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// runGrokRefusedCallTurn runs one message turn through runGrokSessionProcess against the fake CLI's
+// refused_call scenario, in the given mode, and returns the turn's completion and every event.
+func runGrokRefusedCallTurn(t *testing.T, mode, tool string) (TurnCompleteRequest, []grokEmittedEvent) {
+	t.Helper()
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	t.Setenv("GROK_FAKE_REFUSED_TOOL", tool)
+	prevMCP := grokOrbitMCPCommand
+	grokOrbitMCPCommand = func() (string, []string) { return testOrbitExe, []string{} }
+	t.Cleanup(func() { grokOrbitMCPCommand = prevMCP })
+
+	cwd := t.TempDir()
+	spec := fakeGrokLaunchSpec(t, cwd, "refused_call", mode)
+	msgDone := make(chan struct{})
+	var once sync.Once
+	var inboxMu sync.Mutex
+	sent, ended := false, false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		if !strings.Contains(r.URL.Path, "/inbox") {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		inboxMu.Lock()
+		if !sent {
+			sent = true
+			inboxMu.Unlock()
+			_ = json.NewEncoder(w).Encode(&RunInboxResponse{Kind: "message", TurnID: "turn-refused-1", Content: "run docker pull alpine:latest"})
+			return
+		}
+		inboxMu.Unlock()
+		select {
+		case <-msgDone:
+			inboxMu.Lock()
+			if !ended {
+				ended = true
+				inboxMu.Unlock()
+				_ = json.NewEncoder(w).Encode(&RunInboxResponse{Kind: "end", TurnID: "turn-end-1"})
+				return
+			}
+			inboxMu.Unlock()
+		case <-r.Context().Done():
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	var mu sync.Mutex
+	var completions []TurnCompleteRequest
+	var emitted []grokEmittedEvent
+	job := &ClaimedSession{
+		SessionID:   "01950000-0000-7000-8000-000000000002",
+		SessionUUID: "01950000-0000-7000-8000-000000000002",
+		Provider:    providerGrok,
+		Agent:       AgentExecConfig{Provider: providerGrok, PermissionMode: mode},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	status, _, _ := runGrokSessionProcess(sessionProcessArgs{
+		ctx:             ctx,
+		shutdownCtx:     context.Background(),
+		t:               NewTransport(srv.URL, "runner-token"),
+		job:             job,
+		leaseGeneration: "gen-1",
+		execDir:         cwd,
+		scratchDir:      t.TempDir(),
+		emit: func(typ string, payload map[string]interface{}) {
+			mu.Lock()
+			emitted = append(emitted, grokEmittedEvent{typ: typ, payload: payload})
+			mu.Unlock()
+		},
+		emitFor: func(turnID, typ string, payload map[string]interface{}) {
+			mu.Lock()
+			emitted = append(emitted, grokEmittedEvent{turnID: turnID, typ: typ, payload: payload})
+			mu.Unlock()
+		},
+		setTurn: func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			mu.Lock()
+			completions = append(completions, req)
+			mu.Unlock()
+			once.Do(func() { close(msgDone) })
+			return nil
+		},
+		waitTurnPermit: func(context.Context) bool { return true },
+		onLeaseLost:    func(error) {},
+		grokLaunchSpec: &spec,
+	})
+	if status != stSucceeded {
+		t.Fatalf("runGrokSessionProcess status = %q, want SUCCEEDED", status)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(completions) != 1 {
+		t.Fatalf("completions = %+v, want one", completions)
+	}
+	return completions[0], append([]grokEmittedEvent(nil), emitted...)
+}
+
+// F3 (acceptance 35G1i087ddD4DGh8neG5x): in Plan and Don't Ask, Grok Build ends a prompt whose shell or bg_run
+// call Orbit refused as cancelled. The turn is not Interrupted: the next prompt tells the agent which mode
+// refused the call and why, the agent's reply quotes it, the call's result says the same, and the turn counts
+// both prompts' usage.
+func TestGrokModeRefusalCarriesTheTurnOn(t *testing.T) {
+	for _, mode := range []string{"plan", "dontAsk"} {
+		for _, tool := range []string{"bash", "bg_run"} {
+			t.Run(mode+"/"+tool, func(t *testing.T) {
+				name := "Bash"
+				if tool == "bg_run" {
+					name = "mcp__orbit__bg_run"
+				}
+				want := modeRefusal(grokModeName(mode), name)
+				req, events := runGrokRefusedCallTurn(t, mode, tool)
+				if req.Status != stSucceeded || req.Subtype != "completed" {
+					t.Fatalf("turn settled %s/%s (error %q), want SUCCEEDED/completed", req.Status, req.Subtype, req.Error)
+				}
+				if !strings.Contains(req.Result, "Refused. I was told: <orbit-refusal>") || !strings.Contains(req.Result, want) {
+					t.Fatalf("reply %q does not quote the refusal %q", req.Result, want)
+				}
+				if req.Usage == nil || req.Usage.InputTokens != 17 || req.Usage.OutputTokens != 5 || req.NumTurns != 2 {
+					t.Fatalf("usage %+v over %d model turns, want both prompts' (17 in, 5 out, 2 turns)", req.Usage, req.NumTurns)
+				}
+				var results, denials []map[string]interface{}
+				for _, event := range events {
+					switch {
+					case event.typ == evToolResult && event.payload["toolUseId"] == "call_refused_1":
+						results = append(results, event.payload)
+					case event.typ == evSystem && event.payload["subtype"] == "permission_denied":
+						denials = append(denials, event.payload)
+					case event.typ == evTurnEnd && event.payload["subtype"] != "completed":
+						t.Fatalf("turn_end %+v, want completed", event.payload)
+					}
+				}
+				if len(results) != 1 || results[0]["content"] != want || results[0]["isError"] != true {
+					t.Fatalf("tool results %+v, want one error result %q", results, want)
+				}
+				if len(denials) != 1 || denials[0]["reason"] != want || denials[0]["name"] != name {
+					t.Fatalf("permission_denied notes %+v, want one for %s with %q", denials, name, want)
+				}
+			})
+		}
+	}
+}
+
+// The refusal names the mode that refused, says no person did, and is English.
+func TestModeRefusalNamesTheModeNotAPerson(t *testing.T) {
+	for _, mode := range []string{"Plan", "Don't Ask"} {
+		text := modeRefusal(mode, "Bash")
+		for _, want := range []string{"permission mode is " + mode, "refuses Bash without asking anyone", "No person refused it"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("modeRefusal(%q) = %q, want it to say %q", mode, text, want)
+			}
+		}
+		if strings.Contains(strings.ToLower(text), "user") {
+			t.Errorf("modeRefusal(%q) = %q names a user", mode, text)
+		}
+	}
+}
+
+// Only a refusal Orbit made without asking anyone carries a turn on: a person's no on a card ends it as
+// Grok Build ends it, so the person can say what to do instead.
+func TestGrokBridgeKeepsOnlyUnaskedRefusals(t *testing.T) {
+	options := []interface{}{
+		map[string]interface{}{"optionId": "allow-once", "kind": "allow_once"},
+		map[string]interface{}{"optionId": "reject-once", "kind": "reject_once"},
+	}
+	for _, mode := range []string{"default", "plan", "dontAsk"} {
+		t.Run(mode, func(t *testing.T) {
+			emitFor, _ := collectGrokEvents()
+			mapper := newGrokEventMapper(emitFor, nil)
+			mapper.bind("s1")
+			_ = mapper.begin("t1", false)
+			policy, _ := grokPermissionPolicyFor(mode)
+			bridge := newGrokPermissionBridge(policy, mapper.permissionAsk, mapper.refuse, mapper.withdraw,
+				func(grokPermissionAsk) bool { return false },
+				func(context.Context, string, interface{}, string) (*ApprovalDecisionResponse, error) {
+					return &ApprovalDecisionResponse{Status: "DENIED"}, nil
+				}, emitFor, "/tmp/grok-work")
+			bridge.explain = mapper.explain
+			bridge.reply = func(interface{}, map[string]interface{}) {}
+			bridge.begin("t1")
+			bridge.permission(0, map[string]interface{}{"sessionId": "s1", "options": options, "toolCall": map[string]interface{}{
+				"toolCallId": "call_shell", "kind": "execute", "title": "docker pull alpine",
+				"rawInput": map[string]interface{}{"variant": "bash", "command": "docker pull alpine"},
+			}})
+			bridge.wait()
+			got := bridge.takeUnasked()
+			if mode == "default" {
+				if len(got) != 0 {
+					t.Fatalf("a person's no was kept as unasked: %v", got)
+				}
+				return
+			}
+			if want := "Bash: " + modeRefusal(grokModeName(mode), "Bash"); len(got) != 1 || got[0] != want {
+				t.Fatalf("unasked = %v, want [%q]", got, want)
+			}
+			if again := bridge.takeUnasked(); len(again) != 0 {
+				t.Fatalf("takeUnasked kept %v after it was taken", again)
+			}
+		})
 	}
 }

@@ -1,5 +1,6 @@
 package io.orbitd.android.watch
 
+import io.orbitd.android.directory.SessionDisplay
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.*
 
@@ -145,13 +146,16 @@ internal sealed interface WatchPredicate {
     }
 }
 
-/** One target's own standing: a task's status with its `running`/`queued` overlays, or a session's run state. */
-internal data class WatchTargetStatus(val status: String, val running: Boolean, val queued: Boolean) {
+/** One target's own standing: a task's status with its `running`/`queued` overlays, or a session's run state. A session
+ * target also carries its row's phase facts ([facts]; OrbitKit `WatchTargetStatus.displayFacts`), so the strip words it as the
+ * session list does; on a task target and from an older server they say nothing, and [SessionDisplay.state] answers null. */
+internal data class WatchTargetStatus(val status: String, val running: Boolean, val queued: Boolean,
+    val facts: SessionDisplay.Facts = SessionDisplay.Facts(phase = null, released = null)) {
     companion object {
         fun decode(element: JsonElement?): WatchTargetStatus? {
             val c = element as? JsonObject ?: return null
             val status = c["status"].watchText() ?: return null
-            return WatchTargetStatus(status, c["running"].bool() ?: false, c["queued"].bool() ?: false)
+            return WatchTargetStatus(status, c["running"].bool() ?: false, c["queued"].bool() ?: false, SessionDisplay.facts(c))
         }
     }
 }

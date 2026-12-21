@@ -563,7 +563,7 @@ for (const upgrade of UPGRADES) {
     assert.ok(readFileSync(path.join(fixture.target, '.env'), 'utf8').startsWith(TARGET_ENV));
 
     // The rollback: the first release again, from the registry, its own files with it, and nothing built anywhere.
-    run = fixture.run(upgrade, ['--deploy', first]);
+    run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(run.build.filter((call) => /^(compose build|build|push|tag) /.test(call.args)), [], run.output);
     assert.ok(!run.target.some((call) => /^(build|compose (.* )?build)\b/.test(call.args)), run.output);
@@ -610,7 +610,7 @@ test('a release replaces the apiserver and web without a gap, and a plan says wh
   assert.deepEqual(readdirSync(path.join(fixture.state, 'run')), []);
   assert.deepEqual(readdirSync(path.join(fixture.state, 'handover')), []);
   // A rollback is handed over the same way.
-  run = fixture.run(upgrade, ['--deploy', first]);
+  run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(handover(run), WITHOUT_A_GAP);
   assert.equal(releaseLines(readFileSync(path.join(fixture.target, '.env'), 'utf8'))[2], `ORBIT_IMAGE_TAG=${first}`);
@@ -653,7 +653,7 @@ test('a release from before handovers is replaced by stop, then start; going bac
   assert.deepEqual(upped(run), DEPLOY_ORDER.filter((service) => service !== 'postgres'), 'its gateway is recreated where it always was');
   assert.ok(ups(run).includes('compose up -d --wait --no-deps --no-build --force-recreate gateway'), ups(run).join('\n'));
   // Back to the first release: its gateway comes first, and hands the apiserver and web over.
-  run = fixture.run(upgrade, ['--deploy', first]);
+  run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.match(run.stdout, /The web gateway is recreated first, ahead of the apiserver/);
   assert.deepEqual(upped(run), GATEWAY_FIRST.filter((service) => service !== 'postgres'));
@@ -709,7 +709,7 @@ test('what a deploy that did not finish left is put back once the apiserver it w
   ]);
   // Without a gap, what was left goes first, and the release is handed over as any other.
   left();
-  run = fixture.run(upgrade, ['--deploy', first]);
+  run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(handover(run), ['removed apiserver.conf', 'reload', 'stop orbit-apiserver-next', 'rm orbit-apiserver-next', ...WITHOUT_A_GAP]);
   assert.deepEqual(readdirSync(path.join(fixture.state, 'run')), []);
@@ -788,6 +788,64 @@ test('a deploy that cannot run changes nothing on either host', { skip: !compose
   run = fixture.run(upgrade, ['--deploy', commit, '--pull-base']);
   assert.equal(run.status, 0, run.output);
   assert.equal(upped(run)[0], 'postgres');
+});
+
+test('a deploy that does not contain the commit the target runs is refused, unless --rollback', { skip: !compose && 'needs docker compose' }, (t) => {
+  const fixture = makeFixture(t);
+  const upgrade = UPGRADES[0];
+  const history = () => readFileSync(path.join(fixture.target, '.upgrade/history'), 'utf8').trim().split('\n').map((line) => line.split(' ')[1]);
+
+  // A missing history passes: the first deploy.
+  const first = fixture.commit('the first release');
+  let run = fixture.run(upgrade);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, /runs no release yet \(.*\.upgrade\/history is missing or empty\): its first deploy/);
+  assert.deepEqual(history(), [first]);
+
+  // A descendant deploys: the commit the target runs is an ancestor of it.
+  const second = fixture.commit('the second release');
+  run = fixture.run(upgrade);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, new RegExp(`runs ${first}, an ancestor of ${second}`));
+  assert.deepEqual(history(), [first, second]);
+
+  // A diverged commit is refused, naming both commits and the ones it would drop, before the deploy stage runs.
+  fixture.git('checkout', '-q', '-b', 'diverged', first);
+  const side = fixture.commit('a diverged change');
+  run = fixture.run(upgrade, ['--build-only']);
+  assert.equal(run.status, 0, run.output);
+  run = fixture.run(upgrade, ['--deploy', side]);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`refusing to deploy ${side}: root@target\\.invalid runs ${second}, which is not an ancestor of it`));
+  assert.match(run.stderr, /would roll root@target\.invalid back, dropping:\n {9}[0-9a-f]+ the second release\n/);
+  assert.match(run.stderr, /deploy again with --rollback\. Nothing was changed on root@target\.invalid/);
+  assert.deepEqual(run.ssh.filter((call) => call.includes('deploy-stage.sh')), [], 'the deploy stage never runs');
+  assert.deepEqual(history(), [first, second]);
+  assert.equal(releaseLines(readFileSync(path.join(fixture.target, '.env'), 'utf8'))[2], `ORBIT_IMAGE_TAG=${second}`);
+
+  // With --rollback the same deploy goes ahead.
+  run = fixture.run(upgrade, ['--deploy', side, '--rollback']);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, new RegExp(`--rollback: deploying ${side} over ${second}, which root@target\\.invalid runs now`));
+  assert.deepEqual(history(), [first, second, side]);
+
+  // An older commit is refused without --rollback, and allowed with it.
+  run = fixture.run(upgrade, ['--deploy', first]);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`refusing to deploy ${first}: root@target\\.invalid runs ${side}, which is not an ancestor of it`));
+  assert.match(run.stderr, / {9}[0-9a-f]+ a diverged change\n/);
+  assert.deepEqual(history(), [first, second, side]);
+  run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(history(), [first, second, side, first]);
+
+  // A running commit the checkout does not have is fetched once; still unknown, the deploy is refused.
+  appendFileSync(path.join(fixture.target, '.upgrade/history'), `2026-12-17T00:00:00Z ${'f'.repeat(40)} link-gateway=${'e'.repeat(40)}\n`);
+  run = fixture.run(upgrade, ['--deploy', second]);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`runs ${'f'.repeat(40)}, which this checkout does not have even after fetching origin`));
+  assert.match(run.stderr, /deploy again with\s+--rollback\. Nothing was changed on root@target\.invalid/);
+  assert.deepEqual(run.ssh.filter((call) => call.includes('deploy-stage.sh')), [], 'the deploy stage never runs');
 });
 
 test('a build short of room removes earlier release images, then prunes, and stops if that is not enough', { skip: !compose && 'needs docker compose' }, (t) => {
@@ -879,7 +937,7 @@ test('a deploy keeps the last 3 releases\' images on the target and removes the 
   writeFileSync(images, `${[...kept, ...removable, ...others].join('\n')}\n`);
   writeFileSync(inUseFile, `${inUse}\n`);
 
-  const run = fixture.run(upgrade, [], { FAKE_TARGET_IMAGES: images, FAKE_TARGET_IN_USE: inUseFile });
+  const run = fixture.run(upgrade, ['--rollback'], { FAKE_TARGET_IMAGES: images, FAKE_TARGET_IN_USE: inUseFile });
   assert.equal(run.status, 0, run.output);
   const rmis = run.target.filter((call) => call.args.startsWith('rmi ')).map((call) => call.args.slice(4));
   assert.deepEqual(rmis.sort(), [...removable].sort(), 'only images outside the last 3 releases are asked to go');
@@ -1138,7 +1196,7 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
   assert.equal(backups().length, 2);
 
   // The rollback to the commit between the releases: the first release's image again, and nothing built.
-  run = fixture.run(upgrade, ['--deploy', c2]);
+  run = fixture.run(upgrade, ['--deploy', c2, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(run.build.filter((call) => /^(compose build|build|push) /.test(call.args)), [], run.output);
   assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0', digestOf(image('0.2.0'))));
@@ -1172,8 +1230,8 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
   // two, though the one it names is the one the deploy is going to.
   const oneLine = `{"backend":"kubernetes","runner":{"image":"${OLD}","maxConcurrent":2}}\n`;
   writeFileSync(profilePath, oneLine);
-  for (const [commit, to, from] of [[c2, '0.1.0', OLD], [c3, '0.2.0', digestOf(image('0.1.0'))], [c2, '0.1.0', digestOf(image('0.2.0'))]]) {
-    run = fixture.run(upgrade, ['--deploy', commit]);
+  for (const [commit, to, from, extra] of [[c2, '0.1.0', OLD, []], [c3, '0.2.0', digestOf(image('0.1.0')), []], [c2, '0.1.0', digestOf(image('0.2.0')), ['--rollback']]]) {
+    run = fixture.run(upgrade, ['--deploy', commit, ...extra]);
     assert.equal(run.status, 0, run.output);
     assert.equal(profile().split('\n').length, 2, profile());
     assert.equal(runnerOf().image, digestOf(image(to)));
@@ -1356,7 +1414,7 @@ test('beside a beta, the hosted runners\' profile pins the newest stable release
   for (const field of ['stableImage', 'stableImageRevision', 'stableImageVersion']) {
     assert.match(run.stdout, new RegExp(` {4}${field} +none: this release pins no stable image beside runner\\.image\\n`));
   }
-  run = deploy(['--deploy', beta1]);
+  run = deploy(['--deploy', beta1, '--rollback']);
   assert.deepEqual(runnerOf(), { imageRevision: beta1, imageVersion: '0.1.0-beta.1', previousImage: pinned('0.3.0-beta.1'), image: pinned('0.1.0-beta.1'), maxConcurrent: 2 });
   assert.deepEqual(renamed(), [profile()], 'in one rename');
   writeFileSync(profilePath, `${JSON.stringify({ backend: 'kubernetes', runner: { stableImage: pinned('0.2.0'), image: pinned('0.3.0-beta.1'), stableImageRevision: stable2, maxConcurrent: 2, stableImageVersion: '0.2.0' } })}\n`);
@@ -1460,7 +1518,7 @@ test('a stable image pinned in the profile survives deploys, is refused when the
   assert.match(run.stdout, new RegExp(`names ${escaped(pinned('0.3.0-beta.1'))} at ${beta2}, version 0\\.3\\.0-beta\\.1 \\(the one before`));
 
   // A release that pins no stable image of its own (the stable release itself) does not take the pinned one away.
-  run = deploy(['--deploy', stable1]);
+  run = deploy(['--deploy', stable1, '--rollback']);
   assert.match(run.stdout, /This release pins no stable image of its own; the pinned one is not taken away while the pin is there/);
   assert.deepEqual(runnerOf(), { ...kept, image: pinned('0.1.0'), imageRevision: stable1, imageVersion: '0.1.0', previousImage: pinned('0.3.0-beta.1') });
 
@@ -1654,7 +1712,7 @@ test('the deploy pulls the hosted runners\' images onto the k3s node before the 
   assert.deepEqual(pulls(run).length, 1, 'the failed pull is the only one tried: runner.image comes first');
 
   // The rollback to the first beta: both images are on the node, so nothing is pulled, and the profile moves back.
-  run = fixture.run(upgrade, ['--deploy', beta1]);
+  run = fixture.run(upgrade, ['--deploy', beta1, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(pulls(run), []);
   assert.equal(runnerOf().image, pinned('0.2.0-beta.1'));

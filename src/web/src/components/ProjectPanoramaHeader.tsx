@@ -955,49 +955,6 @@ export function Glyph({
   );
 }
 
-/** One bucket: shape, name, the number, and a line saying what the number counts. */
-function Kpi({
-  label,
-  value,
-  footnote,
-  glyph,
-  color,
-}: {
-  label: string;
-  value: number;
-  footnote: string;
-  glyph: BucketGlyph;
-  color: string;
-}) {
-  return (
-    <div
-      style={{
-        background: 'var(--bg-raised)',
-        padding: '14px 15px 15px',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 7,
-          fontSize: 12.5,
-          color: 'var(--text-2)',
-          marginBottom: 3,
-          whiteSpace: 'nowrap',
-        }}
-      >
-        <Glyph shape={glyph} color={color} />
-        {label}
-      </div>
-      <div style={{ fontSize: 28, fontWeight: 650, letterSpacing: '-0.025em', lineHeight: 1.12, fontVariantNumeric: 'tabular-nums' }}>
-        {value}
-      </div>
-      <div style={{ fontSize: 11.5, lineHeight: 1.4, color: 'var(--text-4)', marginTop: 2 }}>{footnote}</div>
-    </div>
-  );
-}
-
 /** 4px on the bar's outer ends, 2px everywhere the 2px surface gap does the separating. */
 function segmentRadius(index: number, total: number): string {
   if (total === 1) return '4px';
@@ -1138,7 +1095,7 @@ function WrappingUpBanner({ settled }: { settled: number }) {
 
 /** The card chrome, so the loading, error and loaded states are the same block on the page rather
  *  than three differently-sized ones. */
-function Card({ hint, children }: { hint?: string; children: ReactNode }) {
+function Card({ children }: { children: ReactNode }) {
   return (
     <section
       className="project-work-overview"
@@ -1148,16 +1105,10 @@ function Card({ hint, children }: { hint?: string; children: ReactNode }) {
         background: 'var(--bg-raised)',
         border: '1px solid var(--border-subtle)',
         borderRadius: 10,
-        padding: '18px 20px',
-        height: '100%',
+        padding: '12px 14px',
+        marginBottom: 10,
       }}
     >
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-        <h5 className="orbit-typography" style={{ margin: 0 }}>
-          Work overview
-        </h5>
-        {hint ? <span style={{ fontSize: 12, color: 'var(--text-3)' }}>{hint}</span> : null}
-      </header>
       {children}
     </section>
   );
@@ -1316,41 +1267,31 @@ export function ProjectPanoramaCard({
   }));
 
   return (
-    <Card
-      hint={`${shape.taskCount} task${shape.taskCount === 1 ? '' : 's'} · ${shape.edgeCount} dependenc${
-        shape.edgeCount === 1 ? 'y' : 'ies'
-      }`}
-    >
-      <div
-        className={lanes ? 'project-overview-grid' : undefined}
-        style={{
-          display: 'grid',
-          // Integration lanes use three columns on desktop and two on a phone (in CSS).
-          // The older, unsplit lanes retain their auto-fit layout.
-          gridTemplateColumns: lanes
-            ? undefined
-            : 'repeat(auto-fit, minmax(132px, 1fr))',
-          gap: 2,
-          background: 'var(--border-subtle)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 8,
-          overflow: 'hidden',
-        }}
-      >
-        {cells.map((lane) => (
-          <Kpi
-            key={lane.key}
-            label={lane.label}
-            value={lane.value}
-            footnote={lane.footnote}
-            glyph={lane.glyph}
-            color={lane.color}
-          />
-        ))}
-      </div>
+    <Card>
+      {/* One line of counts, the server's own, for every bucket that holds something: the owner
+          reads where the work stands in a sentence rather than across seven tiles of zeros. Each
+          count keeps the footnote that says what it counts. */}
+      <p className="project-status-line">
+        {shape.taskCount === 0 ? (
+          <span className="project-status-total">No tasks yet</span>
+        ) : (
+          <>
+            <span className="project-status-total">{`${shape.taskCount} task${shape.taskCount === 1 ? '' : 's'}`}</span>
+            {cells.filter((cell) => cell.value > 0).map((cell) => (
+              <span key={cell.key} className="project-status-count" title={cell.footnote}>
+                <Glyph shape={cell.glyph} color={cell.color} />
+                {`${cell.value} ${cell.label.toLowerCase()}`}
+                {/* Ready work that waits on the owner's start, or on a pause, says so in the line:
+                    a bare "4 ready" would read as work about to run. */}
+                {cell.key === 'ready' && (notStarted || paused) ? ` · ${cell.footnote}` : null}
+              </span>
+            ))}
+          </>
+        )}
+      </p>
 
-      <div style={{ marginTop: 14 }}>
-        <BucketMeter buckets={loaded} segments={cells} />
+      <div style={{ marginTop: 8 }}>
+        <BucketMeter buckets={loaded} segments={cells} height={6} />
       </div>
 
       {banners && manual && projectId ? (

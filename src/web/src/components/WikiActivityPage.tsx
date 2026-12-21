@@ -34,13 +34,11 @@ import {
   WIKI_RECENT_DECISIONS,
   WIKI_RECENT_DECISIONS_HINT,
   WIKI_RECENTLY_CHANGED,
-  WIKI_REVIEW_PATH,
   WIKI_TITLE,
   moveWikiSeen,
   readWikiSeenBefore,
   wikiActivityPath,
   wikiEntriesOfKind,
-  wikiInSpace,
   wikiNewSinceLastLooked,
   wikiSeenKey,
   wikiSpacePath,
@@ -49,7 +47,7 @@ import {
   type WikiSpaceRow,
 } from '../lib/wiki';
 import { wikiRecentRows } from '../lib/wikiReviewMode';
-import { wikiProposalsBanner, wikiProposalsElsewhere, wikiProposalsWaiting, wikiSpaceNames } from '../lib/wikiSpace';
+import { wikiProposalsBanner, wikiSpaceNames } from '../lib/wikiSpace';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
@@ -61,13 +59,10 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * head is Review's: `← Wiki` and the big title on a phone, with the space's name beside it; on a desktop
  * the page stands in the Wiki's frame under `Wiki › Activity`, the directory beside it with no row lit.
  *
- * WHAT WAITS IS COUNTED ACROSS EVERY SPACE (§12.3.3). The first banner is every space's proposals, each
- * other space's share said on its line, and it opens Review over all of them; the plan's banners follow,
- * one for each kind of thing waiting, another space's saying which space. Together they are the number
- * on the head's Activity badge and the sidebar's Wiki row (`wikiWaiting`), each banner's part of it in
- * `data-waiting`. A desktop draws cards for this space instead (mock 33 ④ ⑤), so nothing waiting
- * elsewhere may hide behind them: its Review card counts every space's proposals and says the other
- * spaces' shares as the banner does, and the other spaces' plan banners stand over the cards.
+ * WHAT WAITS IS THIS SPACE'S ALONE. Each wiki is an independent space: the sidebar's Wiki row still counts
+ * across every space (`wikiWaiting`), while Activity's badge (`wikiWaitingIn`), banners and cards show only
+ * what waits in the space on screen — its proposals in Review, its plan banners or card, and its applied chat
+ * cards whose rewrite waits, each amber banner's part of the badge in `data-waiting`.
  *
  * WHAT IS NEW is what came after the reader last looked at this space (`wikiSeenKey(space, 'home')`, the
  * stamp the home keeps): those rows of Recently changed wear a blue dot and are counted beside its title.
@@ -119,12 +114,8 @@ export function WikiActivityPage({
   const fresh = (at: string): boolean => seen <= 0 || Date.parse(at) > seen;
   const freshRows = rows.filter((row) => fresh(row.at)).length;
 
-  const proposals = wikiProposalsBanner(spaces, space.id, names);
-  const elsewhere = spaces.filter((row) => row.id !== space.id && (row.planWaiting ?? 0) > 0);
-  const reviewElsewhere = wikiProposalsElsewhere(spaces, space.id, names);
-  // W's chat part (contract `chat.waiting.banner`): this space's rewrites that wait, then every other space's.
+  const proposals = wikiProposalsBanner(spaces, space.id);
   const here = spaces.find((row) => row.id === space.id) ?? space;
-  const chatElsewhere = spaces.filter((row) => row.id !== space.id && (row.chatWaiting ?? 0) > 0);
 
   return (
     <div className="wk-act">
@@ -142,26 +133,19 @@ export function WikiActivityPage({
       </div>
       {status}
 
-      {/* A phone's banners (mock 31 ②): the proposals of every space, then what each plan waits for — another
-          space's on a desktop too, over the cards. */}
+      {/* A phone's banners (mock 31 ②): this space's proposals, into its own Review, then what its plan and chats wait for. */}
       {proposals && (
-        <Link className="wk-banner" to={WIKI_REVIEW_PATH} data-waiting={wikiProposalsWaiting(spaces)}>
+        <Link className="wk-banner" to={`${wikiSpacePath(space.slug)}/review`} data-waiting={here.pendingOps ?? 0}>
           <WikiDot tone="amber" />
           <span className="t">{proposals}</span>
           <RightOutlined className="ic" />
         </Link>
       )}
       <WikiPlanBanners space={space} />
-      {elsewhere.map((row) => (
-        <WikiPlanBanners key={row.id} space={row} elsewhere={names.get(row.id) ?? row.title} />
-      ))}
       <WikiChatWaitingBanner space={here} />
-      {chatElsewhere.map((row) => (
-        <WikiChatWaitingBanner key={row.id} space={row} elsewhere={names.get(row.id) ?? row.title} />
-      ))}
 
       <div className="wk-act-cards">
-        <ReviewCard space={space} pending={pending} changesets={review.data ?? []} elsewhere={reviewElsewhere} />
+        <ReviewCard space={space} pending={pending} changesets={review.data ?? []} />
         <WikiPlanCard space={space} />
         <WikiRunsCard space={space} />
         <WikiCard
@@ -272,22 +256,21 @@ function WikiDocChangeTimelineRow({ change, space, fresh }: { change: WikiDocCha
 }
 
 /**
- * W's chat part on Activity (contract `chat.waiting.banner`): one amber banner for a space's applied cards whose rewrite
- * waits on the owner — `1 rewrite needs you` — opening the chat at the first such card. Another space's says which space,
- * and opens that space's Activity, where its own banner opens its chat. Its count is `data-waiting`, so the banners still
- * add up to W.
+ * W's chat part on Activity (contract `chat.waiting.banner`): one amber banner for this space's applied cards whose
+ * rewrite waits on the owner — `1 rewrite needs you` — opening the chat at the first such card. Its count is
+ * `data-waiting`, so this space's amber banners add up to its Activity badge.
  */
-function WikiChatWaitingBanner({ space, elsewhere = null }: { space: WikiSpaceRow; elsewhere?: string | null }) {
+function WikiChatWaitingBanner({ space }: { space: WikiSpaceRow }) {
   const chat = useWikiChat();
   const qc = useQueryClient();
-  const chats = useQuery({ ...wikiChatsQuery(space.id), enabled: elsewhere === null && (space.chatWaiting ?? 0) > 0 });
+  const chats = useQuery({ ...wikiChatsQuery(space.id), enabled: (space.chatWaiting ?? 0) > 0 });
   const waiting = space.chatWaiting ?? 0;
   const text = wikiChatWaitingBanner(waiting);
   if (!text) return null;
   const first = wikiChatToOpen(chats.data?.chats);
-  const to = elsewhere ? wikiActivityPath(space.slug) : `${wikiActivityPath(space.slug)}?${WIKI_CHAT_PARAM}=${encodeURIComponent(first)}`;
+  const to = `${wikiActivityPath(space.slug)}?${WIKI_CHAT_PARAM}=${encodeURIComponent(first)}`;
   const open = async (event: MouseEvent<HTMLAnchorElement>) => {
-    if (elsewhere || !chat) return;
+    if (!chat) return;
     event.preventDefault();
     // The chat holding the first card whose rewrite waits, newest chat first, at that card.
     const list = await qc.fetchQuery(wikiChatsQuery(space.id)).catch(() => null);
@@ -300,13 +283,13 @@ function WikiChatWaitingBanner({ space, elsewhere = null }: { space: WikiSpaceRo
   };
   return (
     <Link
-      className={`wk-banner wk-chat-banner${elsewhere ? ' elsewhere' : ''}`}
+      className="wk-banner wk-chat-banner"
       data-waiting={waiting}
       to={to}
       onClick={(event) => void open(event)}
     >
       <WikiDot tone="amber" />
-      <span className="t">{elsewhere ? `${text} ${wikiInSpace(elsewhere)}` : text}</span>
+      <span className="t">{text}</span>
       <RightOutlined className="ic" />
     </Link>
   );
@@ -315,7 +298,7 @@ function WikiChatWaitingBanner({ space, elsewhere = null }: { space: WikiSpaceRo
 /**
  * The head's way into Activity (design §12.3.2): the history mark — with its word on a desktop, alone on
  * a phone, as Settings is — and, in its corner, the collapsed sidebar's amber badge with the number
- * waiting on the owner (`wikiWaiting`, the sidebar's own count), none at zero. Pressed on Activity.
+ * waiting on the owner in this space (`wikiWaitingIn`), none at zero. Pressed on Activity.
  */
 export function WikiActivityButton({ spaceSlug, waiting, on }: { spaceSlug: string; waiting: number; on: boolean }) {
   const navigate = useNavigate();

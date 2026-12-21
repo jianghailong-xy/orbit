@@ -489,6 +489,11 @@ private struct RunnerEngineContent: View {
                 Text("env key · runs on your Gemini key")
                     .font(.orbitLabel)
                     .foregroundStyle(Color.secondary)
+            } else if let failure = RunnerPageFormat.accountQuotaReadFailure(runner, engine: engine, account: line.id,
+                                                                            auth: line.auth ?? "unknown", now: now) {
+                // Antigravity's quota read ended without an answer: why, in agy's words, instead of
+                // "No quota reported" beside a sign-in that still holds (board 08).
+                quotaReadFailure(failure)
             } else if line.auth == "yes", engine == CursorRuntime.engine {
                 // Cursor reports no share of this account's usage, or only 0%, which is no reading
                 // (contract §11): under the plan's name, no number at all rather than one Orbit made up.
@@ -563,10 +568,12 @@ private struct RunnerEngineContent: View {
                     // Paused is the row's state; Resume and a new duration are its swipe's and menu's.
                     AccountPauseLine(pausedUntil: line.pausedUntil)
                 }
-                if !regionBlocked, let note = RunnerPageFormat.signedOutNote(line, alone: alone, engine: engine) {
+                if !regionBlocked, let note = RunnerPageFormat.signedOutNote(line, alone: alone, engine: engine)
+                    ?? RunnerPageFormat.keychainUnreadableNote(line) {
                     Text(note)
                         .font(.orbitLabel)
                         .foregroundStyle(Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 // A Default that runs on the machine's Gemini key is not signed in to Google. Alone it
                 // offers that sign-in, as it always has — on a runner too old to add accounts it is the
@@ -689,10 +696,11 @@ private struct RunnerEngineContent: View {
         } label: {
             Label("Rename…", systemImage: "pencil")
         }
-        if (line.auth == "yes" || line.auth == "unknown") && !line.envKey
+        if (line.auth == "yes" || (line.auth == "unknown" && !line.keychainUnreadable)) && !line.envKey
             && RunnerPageFormat.canSignIn(runner, engine: engine) {
             // The row's own sign-in, where the check couldn't answer and the row shows no button: an
-            // escape hatch, not the fix. On a signed-in account it is the old Sign In Again.
+            // escape hatch, not the fix. On a signed-in account it is the old Sign In Again. Not where the
+            // Mac's Keychain is locked: a new sign-in would go into the same Keychain.
             Button { signingIn = line.id } label: {
                 Label(line.auth == "yes" ? "Sign In Again" : "Sign In", systemImage: "arrow.clockwise")
             }
@@ -804,6 +812,29 @@ private struct RunnerEngineContent: View {
         return Text(line)
             .font(.orbitLabel)
             .foregroundStyle(Color.secondary)
+    }
+
+    /// A quota read that ended without an answer (board 08): the amber verdict, agy's own error — two
+    /// lines at most, selectable so it can be copied — and what to check with when it was tried.
+    private func quotaReadFailure(_ failure: RunnerPageFormat.QuotaReadFailure) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(failure.title, systemImage: "exclamationmark.triangle.fill")
+                .font(.orbitListSubtitle.weight(.semibold))
+                .foregroundStyle(RunnerInk.amber)
+            Text(failure.message)
+                .font(.orbitMono)
+                .foregroundStyle(Color.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .textSelection(.enabled)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            Text(failure.hint)
+                .font(.orbitLabel)
+                .foregroundStyle(Color.secondary)
+        }
     }
 
     /// `2.1.284 · checked 6m ago` — the updater's own footnote, amber when this machine has drifted.

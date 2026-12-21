@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WikiActivityPage } from '../components/WikiActivityPage';
 import type { WikiArticleDirectory, WikiDocsDirectory } from '@orbit/shared';
 import type { WikiChangeset, WikiEntry, WikiSpaceWithUsage, WikiTimeline } from '../lib/wiki';
-import { WIKI_DISABLED_NOTE, WIKI_NO_ENTRIES, WIKI_NO_SPACES } from '../lib/wiki';
+import { WIKI_DISABLED_NOTE, WIKI_NO_ENTRIES, WIKI_NO_SPACES, WIKI_NO_SUCH_SPACE } from '../lib/wiki';
 import { wikiBrowseCategories } from '../lib/wikiArticles';
 import { WIKI_NO_DOCUMENTS } from '../lib/wikiDocs';
-import { WIKI_FROM_WORKSPACE_KEY, WIKI_LAST_SPACE_KEY, wikiWaiting } from '../lib/wikiSpace';
+import { wikiWaiting, wikiWaitingIn } from '../lib/wikiSpace';
 import { WikiPage } from './WikiPage';
 
 // The app Tooltip draws its words only while open: this file reads them off the trigger, as `data-tip`.
@@ -293,7 +293,6 @@ function paint(
             URL here exactly as it is in `App.tsx`. */}
         <Routes>
           <Route path="/wiki" element={<WikiPage route="home" />} />
-          <Route path="/wiki/review" element={<WikiPage route="review" />} />
           <Route path="/wiki/:space" element={<WikiPage route="home" />} />
           <Route path="/wiki/:space/activity" element={<WikiPage route="activity" />} />
           <Route path="/wiki/:space/t/:topic" element={<WikiPage route={route} />} />
@@ -488,12 +487,20 @@ describe('a topic page', () => {
 
 describe('the Wiki, for an account the server has not switched it on for', () => {
   it('says so on every route, instead of drawing a wiki with nothing in it', () => {
-    for (const path of ['/wiki', '/wiki/orbit', '/wiki/review', '/wiki/orbit/t/tasks-dispatch']) {
+    for (const path of ['/wiki', '/wiki/orbit', '/wiki/orbit/t/tasks-dispatch']) {
       const html = paint('topic', path, { spaces: null });
       expect(html, path).toContain(WIKI_DISABLED_NOTE);
       expect(html, path).not.toContain(WIKI_NO_SPACES);
       expect(html, path).not.toContain('>Principles<');
     }
+  });
+});
+
+describe('Review across every wiki, which is gone', () => {
+  it('reads `/wiki/review` as a wiki named review: there is none, and no Review over every space', () => {
+    const html = paint('home', '/wiki/review');
+    expect(html).toContain(WIKI_NO_SUCH_SPACE);
+    expect(html).not.toContain('rv-sub');
   });
 });
 
@@ -545,7 +552,7 @@ describe('the Wiki head', () => {
     expect(html).not.toContain('wk-space-tag');
   });
 
-  it('puts Contents, Activity and Settings in that order, with no New entry (board 45), Activity carrying every space’s number', () => {
+  it('puts Contents, Activity and Settings in that order, with no New entry (board 45), Activity carrying this space’s number alone', () => {
     const html = paint('home', '/wiki/orbit', { spaces: THREE_SPACES });
     const at = (needle: string) => html.indexOf(needle);
     expect(at('wk-contents-btn')).toBeGreaterThan(-1);
@@ -553,21 +560,25 @@ describe('the Wiki head', () => {
     expect(at('aria-label="Settings"')).toBeGreaterThan(at('wk-activity-btn'));
     expect(html).not.toContain('New entry');
     expect(wikiWaiting(THREE_SPACES)).toBe(7);
-    expect(html).toMatch(/class="tp-rail-badge needs-you" aria-label="7 waiting on you"[^>]*>7<\/span>/);
+    expect(wikiWaitingIn(THREE_SPACES[0])).toBe(3);
+    expect(html).toMatch(/class="tp-rail-badge needs-you" aria-label="3 waiting on you"[^>]*>3<\/span>/);
+    expect(html).not.toContain('aria-label="7 waiting on you"');
   });
 
-  it('heads the directory column and the head row with the space’s name alone: no Wiki title, no search line in the column (board wiki-rail-name B)', () => {
+  it('heads the directory column with ← All wikis over the space’s name, and no search line in the column (board wiki-index Variant 1)', () => {
     for (const spaces of [undefined, THREE_SPACES]) {
       const html = paint('home', '/wiki/orbit', spaces ? { spaces } : {});
       const rail = html.slice(html.indexOf('class="wk-rail-top"'), html.indexOf('class="wk-toc'));
-      expect(rail).toMatch(/^class="wk-rail-top"><h1 class="page-title wk-name-title wk-rail-head"><(span class="wk-space-tag"|button[^>]*class="wk-select")/);
+      expect(rail).toContain('class="wk-all-wikis-back" href="/wiki"');
+      expect(rail).toMatch(/<h1 class="page-title wk-name-title wk-rail-head"><(span class="wk-space-tag"|button[^>]*class="wk-select")/);
       expect(rail).not.toContain('>Wiki<');
       expect(rail).not.toContain('wk-search');
       // The search line above the column stays, for a phone and a docked chat that folds the column away.
       expect(html.indexOf('class="wk-search"')).toBeLessThan(html.indexOf('class="wk-dir-col'));
-      // The head row a phone draws is headed by the name too, with no Wiki title beside it.
+      // The head row a phone draws is headed by ← All wikis over the name, with no Wiki title beside it.
       const head = html.slice(html.indexOf('class="wk-title-row"'), html.indexOf('class="wk-actions"'));
-      expect(head).toMatch(/^class="wk-title-row"><h1 class="page-title wk-name-title"><(span class="wk-space-tag"|button[^>]*class="wk-select")/);
+      expect(head).toContain('class="wk-all-wikis-back" href="/wiki"');
+      expect(head).toMatch(/<h1 class="page-title wk-name-title"><(span class="wk-space-tag"|button[^>]*class="wk-select")/);
       expect(head).not.toContain('>Wiki<');
     }
   });
@@ -585,34 +596,26 @@ describe('the Wiki head', () => {
   });
 });
 
-describe('the space /wiki opens (design §12.3.4)', () => {
+describe('the /wiki directory route (board docs/mocks/wiki-index, Option A)', () => {
   beforeEach(() => {
     browser.local.clear();
     browser.session.clear();
   });
 
-  const opened = (path = '/wiki'): string | null =>
-    // The space on screen is the name the head's menu button shows (its spaces' names are their slugs here).
-    paint('home', path, { spaces: THREE_SPACES }).match(/<span class="v">([^<]+)<\/span>/)?.[1] ?? null;
-
-  it('is the one bound to the workspace the reader came from, ahead of the last one looked at', () => {
-    browser.session.set(WIKI_FROM_WORKSPACE_KEY, 'ws-wikova-develop');
-    browser.local.set(WIKI_LAST_SPACE_KEY, 'orbit');
-    expect(opened()).toBe('wikova');
+  it('lists all wikis instead of auto-entering one space, grouping waiting wikis first', () => {
+    const html = paint('home', '/wiki', { spaces: THREE_SPACES });
+    expect(html).toContain('wk-index-page');
+    expect(html).toContain('Waiting on you');
+    expect(html).toContain('href="/wiki/wikova"');
+    expect(html).toContain('href="/wiki/orbit"');
+    expect(html).toContain('href="/wiki/wikids"');
+    // Does not jump into a single space's rail chrome.
+    expect(html).not.toContain('wk-page--railed');
   });
 
-  it('else the one last looked at', () => {
-    browser.session.set(WIKI_FROM_WORKSPACE_KEY, 'ws-bound-to-nothing');
-    browser.local.set(WIKI_LAST_SPACE_KEY, 'wikids');
-    expect(opened()).toBe('wikids');
-  });
-
-  it('else the one with the most documents written', () => {
-    expect(opened()).toBe('wikova');
-  });
-
-  it('is never asked when the URL names a space', () => {
-    browser.session.set(WIKI_FROM_WORKSPACE_KEY, 'ws-wikova-develop');
-    expect(opened('/wiki/orbit')).toBe('orbit');
+  it('opens a specific space directly when the URL names one', () => {
+    const html = paint('home', '/wiki/orbit', { spaces: THREE_SPACES });
+    expect(html).toContain('<span class="v">orbit</span>');
+    expect(html).toContain('wk-page--railed');
   });
 });

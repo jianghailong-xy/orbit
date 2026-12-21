@@ -12,7 +12,7 @@ import OrbitKit
 struct WikiActivityActions {
     var openEntry: (String) -> Void = { _ in }
     var openRun: (String) -> Void = { _ in }
-    /// A banner: Review over every space, a space's plan page, or its Wiki settings.
+    /// A banner: this space's Review, a space's plan page, or its Wiki settings.
     var openBanner: (WikiSpaceLogic.ActivityBanner) -> Void = { _ in }
     /// The status line's Set up and View run.
     var openSettings: () -> Void = {}
@@ -23,9 +23,8 @@ struct WikiActivityActions {
     var openChat: () -> Void = {}
 }
 
-/// Activity's page: the status line; the banners — every space's proposals, the space's plan, the plans of
-/// the other spaces that wait on the owner; the server's runs; then Recent decisions, Recently changed with what
-/// came after the reader last looked, and Agents used the wiki.
+/// Activity's page: the status line; the banners — this space's proposals and plan; the server's runs; then
+/// Recent decisions, Recently changed with what came after the reader last looked, and Agents used the wiki.
 struct WikiActivityPage: View {
     let content: WikiHomeContent
     /// The space's name, under the title.
@@ -85,13 +84,13 @@ struct WikiActivityPage: View {
         case .status:
             statusLine
                 .listRowSeparator(.hidden)
-        case .reviewBanner, .planBanners, .otherPlanBanners:
+        case .reviewBanner, .planBanners:
             ForEach(banners.filter { $0.band == band }) { banner in
                 WikiActivityBannerRow(banner: banner) { actions.openBanner(banner) }
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
             }
-            // The chat's rewrites that wait on the owner: one line, after the proposals', W's banners still adding up to W.
+            // This space's chat rewrites that wait on the owner: one line, after the proposals'.
             if band == .reviewBanner, let chatBanner {
                 WikiActivityBannerRow(text: chatBanner, amber: true) { actions.openChat() }
                     .listRowInsets(EdgeInsets())
@@ -253,8 +252,8 @@ private struct WikiActivityBannerRow: View {
 }
 
 /// Activity over the model: the home's reads for the space on screen, its plan and the documents its blue
-/// banner counts, and the plans of the other spaces where something waits — and when the reader last
-/// looked, read as the page opens from before the home moved it, then moved to now.
+/// banner counts — and when the reader last looked, read as the page opens from before the home moved it,
+/// then moved to now.
 struct WikiActivityView: View {
     @Environment(AppModel.self) private var model
 
@@ -268,7 +267,7 @@ struct WikiActivityView: View {
                     WikiActivityPage(content: content, spaceName: name(of: space, in: wiki),
                                      banners: banners(wiki, space: space, now: context.date),
                                      seen: seen, jobs: wiki.currentJobs, now: context.date, actions: actions(wiki))
-                        .environment(\.wikiChatBanner, WikiChatLogic.waitingBanner(WikiSpaceLogic.chatWaiting(wiki.spaces)))
+                        .environment(\.wikiChatBanner, WikiChatLogic.waitingBanner(max(0, space.chatWaiting ?? 0)))
                 } else {
                     WikiHomePlaceholder(wiki: wiki, state: wiki.activityState) { await wiki.loadActivity() }
                 }
@@ -281,7 +280,6 @@ struct WikiActivityView: View {
                 if wiki.activity == nil || wiki.activity?.space.id != wiki.currentSpace?.id { await wiki.loadActivity() }
                 await wiki.loadPlan()
                 await wiki.loadDocsDirectory()
-                await wiki.loadOtherPlans()
                 await wiki.loadJobs()
                 // A run on its way is read again every few seconds, as the web card reads it.
                 while !Task.isCancelled, wiki.jobsUnderWay {
@@ -292,7 +290,6 @@ struct WikiActivityView: View {
             .refreshable {
                 await wiki.loadActivity()
                 await wiki.loadPlan()
-                await wiki.loadOtherPlans()
                 await wiki.loadJobs()
             }
         } else {
@@ -305,11 +302,9 @@ struct WikiActivityView: View {
         WikiSpaceLogic.names(wiki.spaces)[space.id] ?? space.title ?? space.slug
     }
 
-    /// What waits on the owner across every space, and what the space's plan is doing — the drawer's number,
-    /// banner by banner.
+    /// What waits on the owner in this space, and what this space's plan is doing, banner by banner.
     private func banners(_ wiki: WikiModel, space: WikiSpace, now: Date) -> [WikiSpaceLogic.ActivityBanner] {
-        var plans = wiki.otherPlans
-        if let plan = wiki.plan { plans[space.id] = plan }
+        let plans = wiki.plan.map { [space.id: $0] } ?? [:]
         let docs = wiki.docsDirectory.flatMap { directory in
             directory.plan != nil ? directory.docs.map { (written: $0.written, total: $0.total) } : nil
         }
@@ -328,20 +323,16 @@ struct WikiActivityView: View {
             openChat: { openChat(wiki) })
     }
 
-    /// The chat banner's way: the space on screen when a rewrite of its waits, else the first space where one does —
-    /// made the one on screen — and its chat holding something that needs the owner (`WikiChatLogic.toOpen`).
+    /// The chat banner's way: the space on screen's chat holding something that needs the owner (`WikiChatLogic.toOpen`).
     private func openChat(_ wiki: WikiModel) {
-        guard let chat = model.wikiChat else { return }
-        let waits: (WikiSpace) -> Bool = { ($0.chatWaiting ?? 0) > 0 }
-        guard let space = wiki.currentSpace.flatMap({ waits($0) ? $0 : nil }) ?? wiki.spaces.first(where: waits) else { return }
-        if wiki.currentSpace?.id != space.id { wiki.selectedSlug = space.slug }
+        guard let chat = model.wikiChat, let space = wiki.currentSpace, (space.chatWaiting ?? 0) > 0 else { return }
         Task {
             await chat.load(spaceID: space.id)
             chat.openFromButton(spaceID: space.id)
         }
     }
 
-    /// A banner's way: Review over every space; or a space's plan, or its settings — another space's first
+    /// A banner's way: this space's Review; or a space's plan, or its settings — another space's first
     /// becoming the one on screen, as the web's link to its page does.
     private func open(_ to: WikiSpaceLogic.ActivityBanner.To, _ wiki: WikiModel) {
         switch to {

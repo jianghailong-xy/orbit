@@ -14,8 +14,16 @@ class SessionDisplayCopyParityTest {
 
     @Test fun theStateWordsAndIconsAreTheWebs() {
         SessionDisplayState.entries.forEach { state ->
-            val phase = when (state) { SessionDisplayState.QUEUED -> "PENDING"; SessionDisplayState.RUNNING -> "RUNNING"; SessionDisplayState.IDLE -> "IDLE" }
-            val line = "  $phase: { word: '${state.word}', icon: '${state.icon.name.lowercase()}' },"
+            val icon = state.icon.name.lowercase()
+            val line = when (state) {
+                SessionDisplayState.QUEUED -> "  PENDING: { word: '${state.word}', icon: '$icon' },"
+                SessionDisplayState.RUNNING -> "  RUNNING: { word: '${state.word}', icon: '$icon' },"
+                SessionDisplayState.IDLE -> "  IDLE: { word: '${state.word}', icon: '$icon' },"
+                SessionDisplayState.SANDBOX_QUEUED -> {
+                    assertTrue(web.contains("return { phase, word: SANDBOX_QUEUED_LINE, icon: '$icon' }"))
+                    "export const SANDBOX_QUEUED_LINE = '${state.word}';"
+                }
+            }
             assertTrue("sessionDisplay.ts no longer says \"$line\"", web.contains(line))
         }
     }

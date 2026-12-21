@@ -375,7 +375,7 @@ func TestBrowserReservedForTheOwnersEngineSignIn(t *testing.T) {
 	if err := r.b.Acquire("sess-b", ""); err == nil {
 		t.Fatal("another session's call was taken during the owner's sign-in")
 	}
-	if _, err := r.b.YieldForSignIn("sess-b", ""); err == nil {
+	if _, _, err := r.b.YieldForSignIn("sess-b", ""); err == nil {
 		t.Fatal("a sign-in request was taken during the owner's sign-in")
 	}
 	// Nor does the browser stop for idleness meanwhile.

@@ -406,12 +406,22 @@ class InlineLandingCardViewTest {
         val tag = "inline-landing:cand-ui-1:evidence"
         compose.onNodeWithTag(tag).assertExists()
         compose.onNodeWithTag("$tag:s3").assertExists()
-        compose.onNodeWithTag("$tag:s3:name").assertTextEquals("menu-bar.png +1")
-        compose.onNodeWithTag("$tag:s3:caption").assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
+        compose.onNodeWithTag("$tag:s3:name", useUnmergedTree = true).assertTextEquals("menu-bar.png +1")
+        compose.onNodeWithTag("$tag:s3:caption", useUnmergedTree = true).assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
         // One tile per step: no second tile for the same text, none for a step whose only file is not a picture.
-        compose.onAllNodes(hasTestTagStartingWith("$tag:s3")).assertCountEquals(3)
+        compose.onAllNodes(hasTestTagStartingWith("$tag:s3"), useUnmergedTree = true).assertCountEquals(3)
         compose.onNodeWithTag("$tag:s5").assertDoesNotExist()
         assertEquals(listOf("shot-1", "shot-2", "notes-1", "notes-2"), asked)
+
+        // Tapping a tile opens the screenshot preview with position and full caption, and Done closes it.
+        compose.onNodeWithTag("$tag:s3").assertHasClickAction().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:preview").assertExists()
+        compose.onNodeWithTag("$tag:preview:position").assertTextEquals("1 / 2")
+        compose.onNodeWithTag("$tag:preview:caption").assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
+        compose.onNodeWithTag("$tag:preview:done").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:preview").assertDoesNotExist()
 
         // Nothing stored as a picture: no row at all.
         show(candidate, hasCoordinator = true) { null }
@@ -720,7 +730,7 @@ class InlineLandingCardViewTest {
         val failed = sampleCandidate(LandingCandidateStates.FAILED).let { it.copy(plan = it.plan!!.copy(steps = listOf(failedStep))) }
         assertEquals(LandingChatLine.Failed("✕ Web typecheck & affected vitest — 3 failed"), InlineLandingCalls.chatLine(failed, now))
         val quiet = sampleCandidate(LandingCandidateStates.VERIFYING).copy(quiet = true, quietSeconds = 360)
-        assertEquals(LandingChatLine.Quiet("Quiet for 6m"), InlineLandingCalls.chatLine(quiet, now))
+        assertEquals(LandingChatLine.Quiet("Quiet · no output for 6m"), InlineLandingCalls.chatLine(quiet, now))
         val running = sampleCandidate(LandingCandidateStates.VERIFYING)
         assertEquals(LandingChatLine.Running("Browser visual check · Settings & Start Card", "2m 22s", 0), InlineLandingCalls.chatLine(running, now))
     }

@@ -205,11 +205,11 @@ const text = (selector: string) =>
   [...container.querySelectorAll(selector)].map((node) => node.textContent ?? '');
 
 /** One card, on its own: the four contents and the two states are each a render of this. */
-async function renderCard(linkRef: OrbitLinkRef, preview?: LinkPreview, stateWord = statusLabel) {
+async function renderCard(linkRef: OrbitLinkRef, preview?: LinkPreview, stateWord = statusLabel, compact = false) {
   await act(async () => {
     root.render(
       <MemoryRouter>
-        <OrbitLinkCard link={linkRef} preview={preview} host={HOST} stateWord={stateWord} />
+        <OrbitLinkCard link={linkRef} preview={preview} host={HOST} stateWord={stateWord} compact={compact} />
       </MemoryRouter>,
     );
   });
@@ -230,15 +230,79 @@ describe('the cards, one per kind', () => {
     // The relative time is `relTime`'s (the transcript's own), so only what precedes it is pinned
     // here; the sentences themselves are asserted whole in their own case below.
     expect(text('.olc-meta')[0]).toContain(
-      'Codex 多账户：一台机器上登录多个 Codex · orbit · 2 runs · last Finished, 93 turns · ',
+      'Codex 多账户：一台机器上登录多个 Codex · orbit · 2 runs · 93 turns · ',
     );
   });
 
-  it('says a running task in the task list’s word, in the live tone', async () => {
-    await renderCard(link('task', TASK, `${BASE}/tasks/${TASK}`), previews.task({ status: 'IN_PROGRESS', running: true, project: null }));
+  it('says a running task in the task list’s word, in the live tone, without repeating Running', async () => {
+    await renderCard(
+      link('task', TASK, `${BASE}/tasks/${TASK}`),
+      previews.task({
+        status: 'IN_PROGRESS',
+        running: true,
+        project: null,
+        runs: 1,
+        lastRun: { status: 'RUNNING', runState: 'RUNNING', numTurns: 0, endedAt: null },
+      }),
+    );
     expect(text('.olc-word')).toEqual(['Running']);
     expect(container.querySelector('.olc-word')?.className).toContain('is-live');
-    expect(text('.olc-meta')[0]).toMatch(/^orbit · 2 runs/);
+    expect(text('.olc-meta')[0]).toMatch(/^orbit · run 1 · /);
+    expect(text('.olc-meta')[0]).not.toContain('last Running');
+
+    // Active run with turns shows `run N · M turns`.
+    await renderCard(
+      link('task', TASK, `${BASE}/tasks/${TASK}`),
+      previews.task({
+        status: 'IN_PROGRESS',
+        running: true,
+        project: null,
+        runs: 2,
+        lastRun: { status: 'RUNNING', runState: 'RUNNING', numTurns: 4, endedAt: null },
+      }),
+    );
+    expect(text('.olc-meta')[0]).toMatch(/^orbit · run 2 · 4 turns · /);
+  });
+
+  it('keeps failure reasons concise without repeating Failed, and keeps lastRun for reopened tasks', async () => {
+    await renderCard(
+      link('task', TASK, `${BASE}/tasks/${TASK}`),
+      previews.task({
+        status: 'FAILED',
+        project: null,
+        runs: 1,
+        lastRun: { status: 'FAILED', runState: 'FAILED', numTurns: 0, error: 'merge check red', endedAt: AT },
+      }),
+      orbitLinkStateWord,
+    );
+    expect(text('.olc-meta')[0]).toMatch(/^orbit · 1 run · merge check red · /);
+    expect(text('.olc-meta')[0]).not.toContain('last Failed');
+
+    await renderCard(
+      link('task', TASK, `${BASE}/tasks/${TASK}`),
+      previews.task({
+        status: 'FAILED',
+        project: null,
+        runs: 1,
+        lastRun: { status: 'FAILED', runState: 'FAILED', numTurns: 0, error: null, endedAt: AT },
+      }),
+      orbitLinkStateWord,
+    );
+    expect(text('.olc-meta')[0]).toMatch(/^orbit · 1 run · /);
+    expect(text('.olc-meta')[0]).not.toContain('Failed');
+
+    // A reopened task whose current status differs from its prior run still reports how that run ended.
+    await renderCard(
+      link('task', TASK, `${BASE}/tasks/${TASK}`),
+      previews.task({
+        status: 'OPEN',
+        project: null,
+        runs: 1,
+        lastRun: { status: 'FAILED', runState: 'FAILED', numTurns: 5, error: null, endedAt: AT },
+      }),
+      orbitLinkStateWord,
+    );
+    expect(text('.olc-meta')[0]).toContain('orbit · 1 run · last Failed, 5 turns');
   });
 
   it('draws a session: the page’s own word, and the Coordinator badge it coordinates with', async () => {
@@ -326,6 +390,32 @@ describe('the cards, one per kind', () => {
     );
     expect(text('.olc-line')).toEqual(['Done 0 / 4 · Open 4 · Running 2']);
     expect(text('.olc-foot-text')).toEqual([]);
+  });
+
+  // Under a "Create project" row (docs/mocks/task-create-card, A): the task card's two lines, the
+  // coordinator's state where a task's is, and an empty project says so instead of counting zeros.
+  it('draws a project in two lines when asked to', async () => {
+    const projectLink = link('project', PROJECT, `${BASE}/projects/${PROJECT}`);
+    const card = await renderCard(projectLink, previews.project(), statusLabel, true);
+    expect(card.className).toContain('is-compact');
+    expect(text('.olc-kind')).toEqual([]);
+    expect(text('.olc-foot-text')).toEqual([]);
+    expect(container.querySelector('.olc-meter')).toBeNull();
+    expect(container.querySelector('.olc-title a')?.getAttribute('href')).toBe(`/projects/${PROJECT}`);
+    expect(text('.olc-word')).toEqual(['Waiting for your reply']);
+    expect(container.querySelector('.olc-glyph')?.className).toContain('is-attention');
+    expect(text('.olc-meta')[0]).toContain('Done 7 / 8 · Open 1 · Coordinator · ');
+    expect(text('.olc-meta.is-warning')).toEqual(['1 task is ready, but nothing is running.']);
+
+    const empty = { running: 0, ready: 0, blocked: 0, awaitingVerification: 0, done: 0, failed: 0, cancelled: 0 };
+    await renderCard(
+      projectLink,
+      previews.project({ total: 0, buckets: empty, coordinatorSessionId: null, coordinator: null }),
+      statusLabel,
+      true,
+    );
+    expect(text('.olc-meta')).toEqual(['No tasks yet']);
+    expect(text('.olc-word')).toEqual([]);
   });
 
   it('draws a task list, counting the way the tasks page counts', async () => {
@@ -432,7 +522,7 @@ describe('task cards in a row, as one list', () => {
     expect(text('.olc-group-count')).toEqual(['2 tasks']);
     expect(text('.olc-group-row .olc-title')).toEqual(['runner + web：配额按账户归属', 'Second']);
     expect(text('.olc-group-row .olc-word')).toEqual(['Done', 'Failed']);
-    expect(text('.olc-group-body .olc-meta')).toEqual(['orbit · 2 runs · last Finished, 93 turns', 'orbit · never run']);
+    expect(text('.olc-group-body .olc-meta')).toEqual(['orbit · 2 runs · 93 turns', 'orbit · never run']);
     expect([...container.querySelectorAll('.olc-group-row .olc-title a')].map((a) => a.getAttribute('href'))).toEqual([
       `/tasks/${TASK}`,
       `/tasks/${OTHER}`,
@@ -442,8 +532,8 @@ describe('task cards in a row, as one list', () => {
   it('puts each row’s own project on it when they differ, and holds a row still being read', async () => {
     await renderGroup((id) => (id === decodeId(OTHER) ? previews.task({ project: null }) : previews.task()));
     expect(text('.olc-group-project')).toEqual([]);
-    expect(text('.olc-group-body .olc-meta')[0]).toBe('Codex 多账户：一台机器上登录多个 Codex · orbit · 2 runs · last Finished, 93 turns');
-    expect(text('.olc-group-body .olc-meta')[1]).toBe('orbit · 2 runs · last Finished, 93 turns');
+    expect(text('.olc-group-body .olc-meta')[0]).toBe('Codex 多账户：一台机器上登录多个 Codex · orbit · 2 runs · 93 turns');
+    expect(text('.olc-group-body .olc-meta')[1]).toBe('orbit · 2 runs · 93 turns');
 
     await renderGroup((id) => (id === decodeId(OTHER) ? undefined : previews.task()));
     expect(container.querySelectorAll('.olc-group-row.is-loading .olc-skeleton')).toHaveLength(1);

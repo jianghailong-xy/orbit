@@ -1,0 +1,201 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Create task: show the task card once it is filed</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eceef1; font: 15px/1.5 -apple-system, BlinkMacSystemFont, Inter, "PingFang SC", "Noto Sans SC", sans-serif; color: #1f2329; }
+  .b-part { padding: 32px 36px 36px; width: 1960px; }
+  .b-h1 { font-size: 26px; font-weight: 700; margin: 0 0 6px; }
+  .b-lede { color: #555; margin: 0 0 24px; max-width: 1500px; }
+  .b-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .b-grid + .b-grid { margin-top: 30px; }
+  .b-col h2 { font-size: 17px; margin: 0 0 4px; display: flex; gap: 8px; align-items: center; }
+  .b-tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: #d6f0dd; color: #1d7a3a; }
+  .b-sub { color: #666; font-size: 13.5px; margin: 0 0 10px; }
+  .b-notes { font-size: 13.5px; color: #333; margin: 10px 0 0; padding-left: 18px; }
+  .b-notes li { margin: 0 0 3px; } .pro { color: #1d7a3a; } .con { color: #b3261e; } .neu { color: #444; }
+
+  .chat { --bg: #fff; --raised: #fff; --subtle: #fafbfc; --border: #dee0e3; --hair: #eceef1; --t1: #1f2329; --t2: #646a73; --t3: #8f959e;
+          --brand: #3370ff; --brand-tint: #eaf1ff; --agent: #7c5cff; --agent-tint: #efeaff;
+          --ok: #1a7f37; --err: #cf3b35; --warn: #c2710c;
+          background: var(--bg); color: var(--t1); border-radius: 14px; padding: 22px 26px; width: 920px; }
+  .chat.dark { --bg: #1e1e20; --raised: #2b2b2e; --subtle: #252528; --border: #424246; --hair: #38383c; --t1: #c9ced5; --t2: #a7adb6; --t3: #8a9099;
+               --brand: #5b8cff; --brand-tint: rgba(91,140,255,.16); --agent: #a08cff; --agent-tint: rgba(160,140,255,.16);
+               --ok: #4ac26b; --err: #f0837b; --warn: #e0a23b; }
+  svg { display: block; }
+  .steps { font-size: 14px; color: var(--t3); margin: 0 0 10px; }
+  .prose { font-size: 15px; margin: 10px 0 0; }
+
+  /* The tool row as the screenshot draws it */
+  .tool { border-left: 3px solid var(--agent); padding: 6px 0 6px 14px; }
+  .tool-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+  .caret { color: var(--t3); width: 12px; font-size: 14px; }
+  .tile { width: 26px; height: 26px; border-radius: 7px; background: var(--agent-tint); color: var(--agent); display: flex; align-items: center; justify-content: center; flex: none; }
+  .label { font: 600 15px/1 "SF Mono", Menlo, ui-monospace, monospace; color: var(--t1); flex: none; }
+  .summary { color: var(--t2); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .summary.wait { color: var(--warn); }
+  .summary.err { color: var(--err); }
+  .status { flex: none; }
+
+  /* The compact task card (docs/mocks/task-link-card, A) */
+  .glyph { flex: none; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; }
+  .g-done { color: var(--ok); } .g-run { color: var(--brand); } .g-fail { color: var(--err); } .g-wait { color: var(--warn); } .g-idle { color: var(--t3); }
+  .title { min-width: 0; flex: 1; font-size: 14.5px; font-weight: 500; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .word { flex: none; font-size: 12.5px; font-weight: 500; }
+  .meta { font-size: 12.5px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta b { font-weight: 500; color: var(--t2); }
+  .chev { flex: none; color: var(--t3); font-size: 15px; margin-left: 2px; }
+  .a-card { display: block; padding: 8px 12px 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
+  .a-row { display: flex; align-items: center; gap: 8px; }
+  .a-card .meta { padding-left: 26px; margin-top: 1px; }
+  .start { flex: none; font-size: 12.5px; font-weight: 600; color: var(--brand); border: 1px solid var(--border); border-radius: 7px; padding: 1px 9px; margin-left: 4px; }
+
+  /* A: the card under the row, inside the same rail */
+  .under { margin: 6px 0 2px 48px; }
+  /* B: the card is the row */
+  .b-cap { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--t3); margin: 0 0 5px 2px; }
+  .b-cap .tile { width: 18px; height: 18px; border-radius: 5px; }
+  /* C: the card behind the disclosure */
+  .open-body { margin: 8px 0 2px 48px; font-size: 14px; color: var(--t2); }
+  .open-body p { margin: 0 0 8px; }
+
+  .states { display: flex; flex-direction: column; gap: 16px; }
+  .st-h { font-size: 12px; font-weight: 600; color: var(--t3); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; }
+</style></head>
+<body>
+<section class="b-part" id="board">
+  <p class="b-h1">Create task: show the task card once it is filed</p>
+  <p class="b-lede">The conversation from the screenshot. Today the call is one folded row: "Create task" plus the title. Nothing says whether the task was filed, what state it is in, or where to open it. Once the receipt comes back <code>ok: true, outcome: written</code> with the task's id, the row can show the task card the app already draws for a lone <code>[title](orbit-task:&lt;id&gt;)</code> reference (docs/mocks/task-link-card, A). That card has the same glyph, title, state word, facts line and live updates, and it opens the task. Three ways to place it, then every state of the recommended one.</p>
+
+  <div class="b-grid">
+    <div class="b-col">
+      <h2>Today</h2>
+      <p class="b-sub">One row, folded. The green check means only that the tool call returned.</p>
+      <div class="chat" id="today"></div>
+      <ul class="b-notes">
+        <li class="con">Says nothing of the task after it is filed: not whether it is running, queued or never run.</li>
+        <li class="con">To open it, you wait for the agent to write a link, or go to the Tasks page.</li>
+      </ul>
+    </div>
+    <div class="b-col">
+      <h2>A · Card under the row <span class="b-tag">Recommended</span></h2>
+      <p class="b-sub">The row stays as it is, so the call can still be opened to read the description. The task card sits right under it, inside the same purple rail, lined up with the label. It is always visible, not behind the disclosure.</p>
+      <div class="chat" id="a"></div>
+      <ul class="b-notes">
+        <li class="pro">The row records what was asked; the card shows what exists now. Each does one job.</li>
+        <li class="pro">Same card and same words as a link in prose, and as the Tasks page. Clicking it opens the task.</li>
+        <li class="con">About 50 px more per created task.</li>
+        <li class="neu">If the agent then writes the same link on its own line, the reply's duplicate card is dropped. The link stays inline text.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="b-grid">
+    <div class="b-col">
+      <h2>B · The card replaces the row</h2>
+      <p class="b-sub">Once filed, the row is drawn as a small "Created task" caption over the card. Before that, while it waits on confirmation or fails, it is today's row.</p>
+      <div class="chat" id="b"></div>
+      <ul class="b-notes">
+        <li class="pro">The most compact: one object, not a row and a card.</li>
+        <li class="con">The call's input (the description) can no longer be opened from the transcript.</li>
+        <li class="con">The row changes shape when the receipt arrives, so the transcript jumps.</li>
+      </ul>
+    </div>
+    <div class="b-col">
+      <h2>C · The card inside the opened row</h2>
+      <p class="b-sub">Nothing changes when the row is folded. Opening it shows the card above the description.</p>
+      <div class="chat" id="c"></div>
+      <ul class="b-notes">
+        <li class="pro">No extra height in the transcript.</li>
+        <li class="con">Folded (the default), it still says nothing, and that is what the screenshot is asking about.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="b-grid">
+    <div class="b-col">
+      <h2>A, every state (light)</h2>
+      <p class="b-sub">The card follows the task live, just as a link card does.</p>
+      <div class="chat states" id="states"></div>
+    </div>
+    <div class="b-col">
+      <h2>A, dark, and a batch</h2>
+      <p class="b-sub">"Create tasks" (task_create_batch) uses the task-link-card's list B under its row. "Create project" uses the project card the same way.</p>
+      <div class="chat dark states" id="dark"></div>
+    </div>
+  </div>
+</section>
+
+<script>
+const ICON = {
+  done: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="currentColor" opacity=".14"/><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 8.2l2.2 2.2 4.3-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  run: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  fail: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="currentColor" opacity=".14"/><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  wait: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="currentColor" opacity=".14"/><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.6v4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="11.2" r="1" fill="currentColor"/></svg>',
+  open: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  queued: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  tool: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.8 8.2l2.2 2.2 4.3-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  stack: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="3.5" y="1.5" width="11" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.5 5v7.5a2 2 0 0 0 2 2H11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  ok: '<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#2f9e44"/><path d="M6 10.3l2.6 2.6 5.4-5.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pending: '<svg width="18" height="18" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#c2710c" stroke-opacity=".25" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="#c2710c" stroke-width="2" stroke-linecap="round"/></svg>',
+  bad: '<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#cf3b35"/><path d="M7 7l6 6M13 7l-6 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+};
+const TITLE = 'Wiki challenge research: the second reader objects to a retire that rests only on a missing file';
+const STEPS = '<p class="steps">Thought, ran 3 shell commands, used 1 tool</p>';
+const REPLY = '<p class="prose">轨道维护运行仍在进行中。它已经完成了对挑战的审查，现在正在检查文件发生变更的条目。自 04:10 部署以来尚未应用…</p>';
+const STATE = {
+  open:   { g: 'g-idle', i: ICON.open,   w: 'Open',      wc: 'var(--t3)',    meta: 'Unassigned · never run · just now' },
+  run:    { g: 'g-run',  i: ICON.run,    w: 'Running',   wc: 'var(--brand)', meta: 'orbit-ws01 · run 1 · 4 turns so far · now' },
+  queued: { g: 'g-idle', i: ICON.queued, w: 'Queued',    wc: 'var(--t3)',    meta: 'orbit-ws01 · starts at 09:00 · never run' },
+  wait:   { g: 'g-wait', i: ICON.wait,   w: 'Needs you', wc: 'var(--warn)',  meta: 'orbit-ws01 · 1 run · asks you to confirm' },
+  done:   { g: 'g-done', i: ICON.done,   w: 'Done',      wc: 'var(--ok)',    meta: 'orbit-ws01 · 1 run · last Finished, 38 turns · 2h ago' },
+  fail:   { g: 'g-fail', i: ICON.fail,   w: 'Failed',    wc: 'var(--err)',   meta: 'orbit-ws01 · 1 run · last Failed: merge check red' },
+};
+const row = (opts = {}) => `
+  <div class="tool-row">
+    <span class="caret">${opts.open ? '⌄' : '›'}</span>
+    <span class="tile">${opts.icon || ICON.tool}</span>
+    <span class="label">${opts.label || 'Create task'}</span>
+    <span class="summary ${opts.cls || ''}">${opts.summary || TITLE}</span>
+    <span class="status">${opts.status || ICON.ok}</span>
+  </div>`;
+const card = (s, opts = {}) => {
+  const st = STATE[s];
+  return `<a class="a-card">
+    <div class="a-row"><span class="glyph ${st.g}">${st.i}</span><span class="title">${opts.title || TITLE}</span>
+      <span class="word" style="color:${st.wc}">${st.w}</span>${opts.start ? '<span class="start">Start</span>' : ''}<span class="chev">›</span></div>
+    <div class="meta">${opts.project ? '<b>Wiki second reader</b> · ' : ''}${opts.meta || st.meta}</div></a>`;
+};
+const unavailable = `<a class="a-card"><div class="a-row"><span class="glyph g-idle">${ICON.open}</span><span class="title" style="color:var(--t3)">Not available</span><span class="chev">›</span></div>
+  <div class="meta">Deleted, or not in this account.</div></a>`;
+const A = (s, o) => `<div class="tool">${row()}<div class="under">${s === 'na' ? unavailable : card(s, o)}</div></div>`;
+const st = (h, body) => `<div><p class="st-h">${h}</p>${body}</div>`;
+
+today.innerHTML = STEPS + `<div class="tool">${row()}</div>` + REPLY;
+a.innerHTML = STEPS + A('open', { start: true, project: true }) + REPLY;
+b.innerHTML = STEPS + `<div class="b-cap"><span class="tile">${ICON.tool}</span>Created task</div>${card('open', { start: true, project: true })}` + REPLY;
+c.innerHTML = STEPS + `<div class="tool">${row({ open: true })}<div class="open-body">${card('open', { start: true, project: true })}<p style="margin-top:10px">Research whether the second reader should object when a retire's only evidence is that the anchored file no longer exists…</p></div></div>` + REPLY;
+
+states.innerHTML = [
+  st('Just filed, never run: Start is offered when it is runnable', A('open', { start: true })),
+  st('startNow: running', A('run')),
+  st('runAt or waiting on dependencies: queued', A('queued')),
+  st('Waiting on your confirmation card: no card yet', `<div class="tool">${row({ summary: TITLE, status: ICON.pending })}</div>`),
+  st('Declined or refused: no card, the row says why', `<div class="tool">${row({ summary: 'Declined: ' + TITLE, cls: 'err', status: ICON.bad })}</div>`),
+  st('Done later; deleted later', A('done') + '<div style="height:10px"></div>' + A('na')),
+].join('');
+
+const BATCH = ['Server: record the second reader’s objection on the challenge', 'Web: show the objection under a retire', 'macOS: show the objection under a retire'];
+dark.innerHTML = [
+  st('Running', A('run')),
+  st('Failed', A('fail')),
+  st('Create tasks: one list under the row', `<div class="tool">${row({ label: 'Create tasks', icon: ICON.stack, summary: '3 tasks · 2 wait on the first' })}
+    <div class="under" style="border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--raised)">
+      <div style="display:flex;padding:7px 14px;background:var(--subtle);border-bottom:1px solid var(--hair);font-size:12.5px;color:var(--t2)">Wiki second reader<span style="margin-left:auto;color:var(--t3)">3 tasks</span></div>
+      ${BATCH.map((t, i) => `<div style="display:flex;align-items:center;gap:10px;padding:9px 14px 9px 12px;${i ? 'border-top:1px solid var(--hair)' : ''}">
+        <span class="glyph ${i ? 'g-idle' : 'g-run'}">${i ? ICON.queued : ICON.run}</span>
+        <div style="min-width:0;flex:1"><span class="title" style="display:block">${t}</span><span class="meta">${i ? 'Unassigned · waits on 1 task' : 'orbit-ws01 · run 1 · 2 turns so far'}</span></div>
+        <span class="word" style="color:${i ? 'var(--t3)' : 'var(--brand)'}">${i ? 'Queued' : 'Running'}</span></div>`).join('')}
+    </div></div>`),
+].join('');
+</script>
+</body></html>

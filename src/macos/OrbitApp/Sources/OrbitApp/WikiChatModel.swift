@@ -221,6 +221,14 @@ final class WikiChatModel {
         spaceID.flatMap { lists[$0] }
     }
 
+    /// Orthogonal counts (`working`, `needsYou`, `updated`) for the unified `PageChatButton` across Wiki, Drive, and Scheduled.
+    func chatButtonCounts(_ spaceID: String?) -> WikiChatFabCounts {
+        guard origin == .drive else { return list(spaceID)?.fab ?? WikiChatFabCounts() }
+        guard let read = driveRead else { return WikiChatFabCounts() }
+        let waiting = DriveChatLogic.needYou(groups: driveGroups.values.flatMap { $0 }, questions: driveQuestions.values.flatMap { $0 })
+        return WikiChatFabCounts(needsYou: read.fab.needsYou + waiting, working: read.fab.working, updated: driveUpdated ? 1 : 0)
+    }
+
     /// The round button's look, from the space's chats read; at rest before it is read. Drive's counts the held groups
     /// and the open questions beside the approvals, and its check is the drive's (`driveChatFab`).
     func fab(_ spaceID: String?) -> WikiChatLogic.FabLook {
@@ -691,9 +699,10 @@ final class WikiChatModel {
 
     // MARK: a new chat (contract `chat.create`)
 
-    /// Where the panel says a new chat will run, from the space's chats read.
-    func runsIn(_ spaceID: String) -> WikiChatLogic.RunsIn? {
-        list(spaceID).map { WikiChatLogic.runsIn($0, picked: pickedWorkspace) }
+    /// Where the panel says a new chat will run, from the space's chats read. A Wiki chat starts on `defaultID`, the
+    /// account's default workspace, when it may run there (owner 12-18); the other origins work out their own.
+    func runsIn(_ spaceID: String, defaultID: String?) -> WikiChatLogic.RunsIn? {
+        list(spaceID).map { WikiChatLogic.runsIn($0, picked: pickedWorkspace, defaultID: origin == .wiki ? defaultID : nil) }
     }
 
     /// Make the chat in `workspaceID` with the composer's first message — the owner's words, the page and the

@@ -1,6 +1,7 @@
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { SidePanel } from './ui/SidePanel';
 import { useSideFit } from '../lib/panelLayout';
+import { rehypeReferenceGaps } from '../lib/markdownLinks';
 import { useIsMobile } from '../lib/useMediaQuery';
 import {
   ArrowRightOutlined,
@@ -1150,15 +1151,17 @@ export function TaskDetailPanel({
       ? currentProviderChoice(runEngine, pinnedProvider, pinCredentials, choiceSources)
       : null;
   const assigneeRunnerName = assigneeRunner ? machineNameOf(assigneeRunner) || undefined : undefined;
-  /** What "Engine default" runs a task on (§3.2, only an engine named): the runner's own sign-in, OpenCode's own configuration, the first DeepSeek key. */
+  /** What "Engine default" runs a task on (§3.2, only an engine named): the runner's own sign-in, OpenCode's own configuration, the first DeepSeek key, Pi's first key (else its own config). */
   const engineDefaultLabel =
     runEngine === AgentProvider.DSH
       ? (engineDefaultKey?.label ?? 'first DeepSeek key')
       : runEngine === AgentProvider.OPENCODE
         ? "OpenCode's own sign-in"
-        : assigneeRunnerName
-          ? `sign-in on ${assigneeRunnerName}`
-          : 'runner sign-in';
+        : runEngine === AgentProvider.PI
+          ? (engineProviders(AgentProvider.PI, choiceSources).find((c) => c.kind === 'key')?.label ?? "Pi's own config")
+          : assigneeRunnerName
+            ? `sign-in on ${assigneeRunnerName}`
+            : 'runner sign-in';
   // What a pool's row risks (ProviderChoice.notice: a Codex pool of one's own under Claude Code), said once
   // under the list, as the session picker says it under its pools.
   const pinNotices = [
@@ -1795,7 +1798,7 @@ export function TaskDetailPanel({
         <div className="tdp-comment-text md">
           <Markdown
             remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeHighlight, mentionPlugin]}
+            rehypePlugins={[rehypeHighlight, mentionPlugin, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{ a: MarkdownLink, img: MarkdownImage }}
           >

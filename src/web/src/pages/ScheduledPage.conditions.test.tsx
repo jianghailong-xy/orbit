@@ -222,7 +222,12 @@ describe('the cards (board ② ③) and the widen card for a changed command', (
     expect(text(host.querySelector('.sched-card-head'))).toBe('Let Ceph capacity guard check with a new command?');
     expect(text(host.querySelector('[data-fact="now"] code'))).toBe('ceph df -f json | jq .stats.total_used_raw_ratio');
     expect(text(host.querySelector('[data-fact="asked"] code'))).toBe("ceph df -f json | jq '.stats.total_used_raw_ratio * 100'");
-    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Keep the approved command', 'Allow']);
+    // The words on each button, without the Enter hint the asking card draws inside Allow (`CardHotkey.ts`).
+    expect([...host.querySelectorAll('button')].map((b) => {
+      const words = b.cloneNode(true) as Element;
+      words.querySelectorAll('.approval-kbd').forEach((k) => k.remove());
+      return words.textContent;
+    })).toEqual(['Keep the approved command', 'Allow']);
   });
 
   it('draws the diagnostic commands on their own line under the probe command, and nothing when there are none', async () => {

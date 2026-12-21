@@ -16,22 +16,15 @@ import {
 } from '@orbit/shared';
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
+import { getToken } from '../api';
 import { Button, LinkButton } from '../components/ui/Button';
+import { servesPublicHome } from '../lib/publicHome';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
+import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { OrbitAppIcon } from './LoginPage';
 import './DownloadPage.css';
 
-export type VisitorPlatform = 'macos' | 'ios' | 'android' | 'other';
-
-/** Best-effort platform detection for highlighting the card that matches this device. */
-export function detectVisitorPlatform(userAgent: string, maxTouchPoints = 0): VisitorPlatform {
-  if (/Android/i.test(userAgent)) return 'android';
-  if (/iPhone|iPad|iPod/i.test(userAgent)) return 'ios';
-  // iPadOS Safari reports a Macintosh user agent with touch points.
-  if (/Macintosh/i.test(userAgent) && maxTouchPoints > 1) return 'ios';
-  if (/Macintosh|Mac OS X/i.test(userAgent)) return 'macos';
-  return 'other';
-}
+export { detectVisitorPlatform, type VisitorPlatform };
 
 export function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -91,8 +84,9 @@ export function DownloadPage() {
   );
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
-  const showSelfHostedNote = Boolean(origin && hostname && hostname !== 'orbitd.io');
+  const showHostedLinks = servesPublicHome();
+  const showSelfHostedNote = Boolean(origin && !showHostedLinks);
+  const authed = Boolean(getToken());
 
   useEffect(() => {
     const prev = document.title;
@@ -331,10 +325,43 @@ export function DownloadPage() {
   };
 
   return (
-    <main className="download-page">
-      <div className="download-shell">
+    <div className="download-page">
+      <header className="download-bar">
+        <div className="download-wrap">
+          <nav className="download-nav" aria-label="Orbit">
+            <Link className="download-nav-brand" to="/">
+              <OrbitAppIcon />
+              Orbit
+            </Link>
+            <div className="download-nav-links">
+              <Link to="/download" aria-current="page">
+                Download
+              </Link>
+              <Link to="/help">Docs</Link>
+              {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
+            </div>
+            <div className="download-nav-right">
+              {authed ? (
+                <Link className="download-pill download-pill--solid" to="/">
+                  Open Orbit
+                </Link>
+              ) : (
+                <>
+                  <Link className="download-pill" to="/login">
+                    Sign in
+                  </Link>
+                  <Link className="download-pill download-pill--solid" to="/login">
+                    Get started
+                  </Link>
+                </>
+              )}
+            </div>
+          </nav>
+        </div>
+      </header>
+
+      <main className="download-shell">
         <section className="download-hero">
-          <OrbitAppIcon />
           <h1>Download Orbit</h1>
           <p className="download-hero-sub">
             Native apps for Mac, iPhone, iPad, and Android. Follow projects, sessions, and approvals from any device.
@@ -370,13 +397,7 @@ export function DownloadPage() {
             </span>
           </aside>
         )}
-
-        <footer className="download-footer">
-          <Link to="/help">Help center</Link>
-          <span aria-hidden="true">·</span>
-          <Link to="/privacy">Privacy</Link>
-        </footer>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

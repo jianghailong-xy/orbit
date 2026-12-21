@@ -29,7 +29,7 @@ class GuestDisplayRowsTest {
 
     private fun matchesWeb(case: String, state: SessionDisplayState, marks: List<String>) {
         val tone = when (state) {
-            SessionDisplayState.QUEUED -> GuestTone.QUEUED
+            SessionDisplayState.QUEUED, SessionDisplayState.SANDBOX_QUEUED -> GuestTone.QUEUED
             SessionDisplayState.RUNNING -> GuestTone.RUNNING
             SessionDisplayState.IDLE -> GuestTone.IDLE
         }

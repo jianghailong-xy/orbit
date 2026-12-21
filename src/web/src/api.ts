@@ -1,4 +1,5 @@
 import type {
+  GuestQueuedMessage,
   ApprovalInfo as SharedApprovalInfo,
   ApprovalTranslation,
   GuestPromptOptimizationRequest,
@@ -82,6 +83,7 @@ import type { ProjectDependencyGraphResponse } from './lib/projectDependencyGrap
 import type { CodexLogin } from './lib/codexLogin';
 import { ExpiredAttachmentError, type EvidenceFilePinAnswer } from './lib/evidenceFiles';
 import type { TrashHold } from './lib/trashNote';
+import type { SkippedMachine } from './lib/machinePlacement';
 import { userFileUrl } from './lib/userFile';
 import { clearTranscriptStore, setTranscriptUser } from './lib/transcriptStore';
 import type { Me } from './lib/queries';
@@ -564,8 +566,9 @@ export const listAccountSandboxesPage = (params?: {
 export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
   api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
 
-/** The account's core-hours, per calendar month and per sandbox (§9). */
-export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageView>('/sandboxes/usage');
+/** The account's core-hours, per calendar month, per day and per sandbox (§9): days and months in this browser's time zone. */
+export const sandboxUsage = (): Promise<SandboxUsageView> =>
+  api<SandboxUsageView>(`/sandboxes/usage?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
@@ -769,6 +772,16 @@ export const removeImportedSessions = (workspaceId: string) =>
  */
 export type OptimizedSend = { skipTranslation: true } | { optimizedTranslation: string };
 
+export interface SendTurnResponse {
+  turnId: string;
+  seq: number;
+  kind: ConversationTurnKind;
+  placement: SessionTurnPlacement;
+  targetTurnId?: string;
+  /** Settings › Translation: TRANSLATING when the message is held to be translated first. */
+  translation?: TurnTranslation;
+}
+
 export const sendTurn = (
   sessionId: string,
   content: string,
@@ -783,16 +796,10 @@ export const sendTurn = (
   optimized?: OptimizedSend,
   /** Ends the request: the composer gives up on an answer after SEND_ANSWER_TIMEOUT_MS. */
   signal?: AbortSignal,
+  /** Page context riding beside the words (e.g. `{ wikiContext }`, `{ driveContext }`). */
+  extra?: Record<string, unknown>,
 ) =>
-  api<{
-    turnId: string;
-    seq: number;
-    kind: ConversationTurnKind;
-    placement: SessionTurnPlacement;
-    targetTurnId?: string;
-    /** Settings › Translation: TRANSLATING when the message is held to be translated first. */
-    translation?: TurnTranslation;
-  }>(`/sessions/${sessionId}/turns/current-work-routing`, {
+  api<SendTurnResponse>(`/sessions/${encodeURIComponent(sessionId)}/turns/current-work-routing`, {
     method: 'POST',
     body: {
       clientTurnId,
@@ -801,6 +808,7 @@ export const sendTurn = (
       ...(attachmentIds?.length ? { attachmentIds } : {}),
       ...(kind === 'shell' ? { kind } : {}),
       ...optimized,
+      ...extra,
     },
     signal,
   });
@@ -1047,7 +1055,7 @@ export interface ActiveSessionTurn extends TurnCards {
   delivery?: 'failed' | 'unconfirmed';
   deliveryCode?: string;
   deliveryReason?: string;
-  attachments?: { id: string; mimeType: string }[];
+  attachments?: { id: string; mimeType: string; name?: string }[];
   /** The control plane wrote this turn itself — an acceptance round, a task's brief, a wake, a
    *  delivery — so nobody typed its words. Absent on every turn somebody sent. */
   authoredByOrbit?: true;
@@ -1432,8 +1440,19 @@ export const unpinSession = (sessionId: string) =>
 // re-send, so a re-send is not what this session is waiting on: the card swaps its verb for
 // Continue (`CONTINUE_MESSAGE`, @orbit/shared) instead of offering a Retry that has nothing to
 // carry. Empty `text` without it means the sweep re-sends a reply or confirmation turn itself.
+export interface SessionRetryAttachment {
+  id: string;
+  mime?: string;
+  name?: string;
+}
+
 export const getSessionRetryMessage = (sessionId: string) =>
-  api<{ text: string; sessionMessage?: SessionMessageCard; nothingToResend?: boolean }>(
+  api<{
+    text: string;
+    attachments?: SessionRetryAttachment[];
+    sessionMessage?: SessionMessageCard;
+    nothingToResend?: boolean;
+  }>(
     `/sessions/${sessionId}/retry-message`,
   );
 
@@ -1448,7 +1467,7 @@ export const getSessionRetryMessage = (sessionId: string) =>
 // goes where the session is, which is what a Retry pressed with nothing chosen must do.
 export const resendSessionRetryMessage = (
   sessionId: string,
-  identity: { provider?: string; account?: string } = {},
+  identity: { provider?: string; account?: string; model?: string } = {},
 ) =>
   api<{ turnId: string; placement?: string }>(`/sessions/${sessionId}/retry-message`, {
     method: 'POST',
@@ -2067,12 +2086,14 @@ export const listGuestSessions = () => api<{ sessions: GuestSessionSummary[] }>(
 export const leaveGuestSession = (id: string) =>
   api<{ ok: true }>(`/guest-sessions/${encodeURIComponent(id)}/leave`, { method: 'POST' });
 
-/** What the guest door adds to the public page's reads: who shared it, and whether its agent waits on them. */
+/** What the guest door adds to the public page's reads: who shared it, whether its agent waits on them, and the
+ *  messages still waiting to be delivered (`queued`; absent from an older server). */
 export interface GuestSession extends SharedSession, GuestSessionLimits {
   ownerName: string;
   waitingOnOwner?: boolean;
+  queued?: GuestQueuedMessage[];
 }
-export type GuestSessionNow = SharedSessionNow & GuestSessionLimits & { waitingOnOwner?: boolean };
+export type GuestSessionNow = SharedSessionNow & GuestSessionLimits & { waitingOnOwner?: boolean; queued?: GuestQueuedMessage[] };
 
 const guestPath = (id: string) => `/guest-sessions/${encodeURIComponent(id)}`;
 /** The guest page's root: the header and the newest `limit` events, as a session link's page reads them. */
@@ -2329,6 +2350,9 @@ export interface SessionDetail {
   endReason?: string | null;
   source?: string | null;
   assignedRunnerId: string | null;
+  /** The workspace machine it was placed on, and the ones it did not start on and why (lib/machinePlacement.ts). */
+  workspaceMachineId?: string | null;
+  skippedMachines?: SkippedMachine[] | null;
   /** The engine the session runs on, fixed for its life; `provider` is the credential it spends,
    *  which can move to another one the engine runs (docs/provider-engine-contract.md §6.1). */
   engine?: string | null;

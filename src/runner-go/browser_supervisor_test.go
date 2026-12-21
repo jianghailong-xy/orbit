@@ -572,7 +572,7 @@ func TestBrowserSignInReleasesTheLeaseWhileWaitingAndTakesItBack(t *testing.T) {
 	if err := r.b.Acquire("sess-a", "Export the monthly report"); err != nil {
 		t.Fatal(err)
 	}
-	held, err := r.b.YieldForSignIn("sess-a", "")
+	wait, held, err := r.b.YieldForSignIn("sess-a", "")
 	if err != nil || !held {
 		t.Fatalf("yield = %v, %v; want held, nil", held, err)
 	}
@@ -601,7 +601,7 @@ func TestBrowserSignInReleasesTheLeaseWhileWaitingAndTakesItBack(t *testing.T) {
 	if !r.b.Running() || len(r.starter.started) != 3 {
 		t.Fatalf("the browser stopped or restarted while the owner was asked to sign in: %v", r.starter.live())
 	}
-	if err := r.b.EndSignIn("sess-a", "", true); err != nil {
+	if err := r.b.EndSignIn(wait, true); err != nil {
 		t.Fatalf("take back after the answer: %v", err)
 	}
 	if h := r.b.Holder(); h != "sess-a" {
@@ -627,22 +627,22 @@ func TestBrowserSignInReleasesTheLeaseWhileWaitingAndTakesItBack(t *testing.T) {
 func TestBrowserSignInRefusedUnderAnotherHolderOrASecondWait(t *testing.T) {
 	r := newBrowserRig(t)
 	_ = r.b.Acquire("sess-b", "Other work")
-	if _, err := r.b.YieldForSignIn("sess-a", ""); err == nil || !strings.Contains(err.Error(), "Other work") {
+	if _, _, err := r.b.YieldForSignIn("sess-a", ""); err == nil || !strings.Contains(err.Error(), "Other work") {
 		t.Fatalf("a sign-in under another session's lease = %v; want refused naming the holder", err)
 	}
 	if r.b.Holder() != "sess-b" {
 		t.Fatal("a refused sign-in took the other session's lease")
 	}
 	r.b.Release("sess-b")
-	held, err := r.b.YieldForSignIn("sess-a", "Asker")
+	wait, held, err := r.b.YieldForSignIn("sess-a", "Asker")
 	if err != nil || held {
 		t.Fatalf("a sign-in with no lease held = %v, %v; want not held, nil", held, err)
 	}
-	if _, err := r.b.YieldForSignIn("sess-b", ""); err == nil || !strings.Contains(err.Error(), "already waiting") {
+	if _, _, err := r.b.YieldForSignIn("sess-b", ""); err == nil || !strings.Contains(err.Error(), "already waiting") {
 		t.Fatalf("a second sign-in while one waits = %v", err)
 	}
 	// Ending without retake (the asker did not hold it, or filing failed) frees the browser for anyone.
-	if err := r.b.EndSignIn("sess-a", "", false); err != nil {
+	if err := r.b.EndSignIn(wait, false); err != nil {
 		t.Fatal(err)
 	}
 	if r.b.SignInWaiting() != "" || r.b.Holder() != "" {
@@ -652,7 +652,52 @@ func TestBrowserSignInRefusedUnderAnotherHolderOrASecondWait(t *testing.T) {
 		t.Fatalf("acquire after the wait ended: %v", err)
 	}
 	var none *browserSupervisor
-	if _, err := none.YieldForSignIn("sess-a", ""); !errors.Is(err, errBrowserUnavailable) {
+	if _, _, err := none.YieldForSignIn("sess-a", ""); !errors.Is(err, errBrowserUnavailable) {
 		t.Fatalf("yield with no supervisor = %v", err)
+	}
+}
+
+func TestBrowserSignInExpiresAfterInterruptedCaller(t *testing.T) {
+	r := newBrowserRig(t)
+	if err := r.b.Acquire("sess-a", "Asker"); err != nil {
+		t.Fatal(err)
+	}
+	if _, held, err := r.b.YieldForSignIn("sess-a", ""); err != nil || !held {
+		t.Fatalf("yield = %v, %v; want held, nil", held, err)
+	}
+
+	// The caller disappears before filing the card and never calls EndSignIn.
+	r.clock.Advance(2*time.Hour - time.Second)
+	if err := r.b.Acquire("sess-b", ""); err == nil {
+		t.Fatal("another session acquired the browser during the reservation")
+	}
+	if _, _, err := r.b.YieldForSignIn("sess-b", ""); err == nil {
+		t.Fatal("another sign-in took over the reservation")
+	}
+
+	r.clock.Advance(time.Second)
+	if err := r.b.Acquire("sess-b", ""); err != nil {
+		t.Fatalf("acquire after the abandoned sign-in expired: %v", err)
+	}
+	if len(r.starter.started) != 3 {
+		t.Fatal("recovering the browser restarted its processes")
+	}
+}
+
+func TestBrowserSignInLateEndCannotRetakeDuringNewWait(t *testing.T) {
+	r := newBrowserRig(t)
+	first, _, err := r.b.YieldForSignIn("sess-a", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.clock.Advance(browserSignInLimit)
+	if _, _, err := r.b.YieldForSignIn("sess-a", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.b.EndSignIn(first, true); err == nil {
+		t.Fatal("a late completion took the browser back during a new sign-in")
+	}
+	if r.b.Holder() != "" || r.b.SignInWaiting() != "sess-a" {
+		t.Fatal("a late completion changed the new reservation")
 	}
 }

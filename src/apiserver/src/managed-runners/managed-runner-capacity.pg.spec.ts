@@ -20,7 +20,10 @@
  *       and until when; nothing was deleted, evicted or resized;
  *   (5) a provisioning that fails for good gives its compute back (no Pod existed), so another owner
  *       is admitted, and an explicit retry is admitted again — or waits;
- *   (6) a restart with a larger budget moves the pool, and the waiting intent is admitted.
+ *   (6) a restart with a larger budget moves the pool, and the waiting intent is admitted;
+ *   (7) each runner reserves its own volume, its cores × storage.diskGiBPerCore (128 GiB per core), not one fixed
+ *       storage.capacity: a 1-core runner 128 GiB and a 2-core one 256 GiB, each claim that size, and a third that
+ *       the pool's 400 GiB less 10 GiB has no room for waits short of storage.
  *
  * Not destructive: every row belongs to a user this run creates.
  */
@@ -29,6 +32,8 @@ import { test } from 'node:test';
 
 import { MANAGED_RUNNER_CAPACITY_UNAVAILABLE } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
+
+import type { PersistentVolumeClaim } from './kube-client';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -234,5 +239,35 @@ test('managed runner capacity admission: persistent, atomic reservations of a fi
       }
     }
     assert.equal(outcomes.at(-1), 'READY', outcomes.join(' → '));
+  });
+  await t.test('(7) each runner reserves its own volume, its cores × 128 GiB, not one fixed storage.capacity', async () => {
+    const GiB = 2 ** 30;
+    // 400 GiB less 10 GiB: room for 128 + 256 GiB, not for another 128 or 256.
+    const w = managedRunnerWorld(db, { diskGiBPerCore: 128, capacity: { storage: { usable: '400Gi', headroom: '10Gi' } } });
+    const claimOf = (m: { pvcName: string }) => w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', m.pvcName)!.spec.resources?.requests?.storage;
+    const durableOf = (m: { reservation: unknown }) => (m.reservation as { storage: { durableBytes: number } }).storage.durableBytes;
+
+    // One sized 1 core before it is first admitted (as the administrator's endpoint stores it).
+    const smallOwner = await w.makeUser('per-core-1');
+    await w.service.ensure(smallOwner, 'ensure-per-core-1');
+    await db.managedRunner.update({ where: { ownerId: smallOwner }, data: { sizeCpuMillis: 1000, sizeMemoryMiB: 4096, sizeSetBy: smallOwner, sizeSetAt: new Date(), revision: { increment: 1 } } });
+    assert.equal((await w.drive(smallOwner)).at(-1), 'READY');
+    const small = await w.mappingOf(smallOwner);
+    assert.equal(durableOf(small), 128 * GiB, '1 core × 128 GiB, not storage.capacity\'s 20 GiB');
+    assert.equal(claimOf(small), '128Gi');
+
+    // One at the profile's default size, 2 cores.
+    const { mapping: large } = await w.readyRunner('per-core-2');
+    assert.equal(durableOf(large), 256 * GiB);
+    assert.equal(claimOf(large), '256Gi');
+    const { pool, shares } = await w.ledger();
+    assert.deepEqual(pool, shares);
+    assert.equal(pool.durable, 384 * GiB, 'the pool counts each runner\'s own volume');
+
+    const thirdOwner = await w.makeUser('per-core-3');
+    await w.service.ensure(thirdOwner, 'ensure-per-core-3');
+    assert.equal((await w.drive(thirdOwner, ['WAITING_CAPACITY'])).at(-1), 'WAITING_CAPACITY');
+    assert.deepEqual(((await w.mappingOf(thirdOwner)).lastError as { short: string[] }).short, ['storage']);
+    assert.equal(w.cluster.all('persistentvolumeclaims').length, 2, 'no volume made for the third');
   });
 });

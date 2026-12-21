@@ -409,7 +409,7 @@ describe('a project link’s public page', { timeout: 60_000 }, () => {
     expect(requests).toEqual([`${SHARE}?limit=200&maxPayload=2048`]);
     // The public page: the app's order with the owner's blocks taken out, and nothing moved.
     expect(blocks()).toEqual(app.filter((key) => (PUBLIC_BLOCKS as readonly string[]).includes(key)));
-    expect(blocks()).toEqual(['header', 'work-overview', 'goal', 'task-graph', 'chain-progress', 'acceptance-criteria', 'tasks']);
+    expect(blocks()).toEqual(['header', 'goal', 'work-overview', 'task-graph', 'chain-progress', 'acceptance-criteria', 'tasks']);
     for (const key of OWNER_BLOCKS) {
       expect(container.querySelector(`[data-project-block="${key}"]`), key).toBeNull();
     }
@@ -434,10 +434,11 @@ describe('a project link’s public page', { timeout: 60_000 }, () => {
     expect(header).toContain('Last activity 1m ago');
 
     const overview = container.querySelector('[data-project-block="work-overview"]')!.textContent!;
-    for (const lane of ['Running', 'Ready', 'Waiting', 'Pending landing', 'On project branch', 'On main']) {
+    // The status line names only the lanes that hold work.
+    for (const lane of ['1 running', '1 waiting', '1 on project branch', '1 on main']) {
       expect(overview).toContain(lane);
     }
-    expect(overview).toContain('4 tasks · 3 dependencies');
+    expect(overview).toContain('4 tasks');
     expect(container.querySelector('[data-project-block="goal"]')!.textContent).toContain('可派发的池身份');
     expect(container.querySelector('[data-project-block="chain-progress"]')!.textContent).toContain('Step 3 / 4 · T3 claim 接线');
 
@@ -565,7 +566,7 @@ describe('a project link’s public page', { timeout: 60_000 }, () => {
     stubViewport(true);
     criteriaCount = 7;
     await mount(`/s/${TOKEN}`);
-    expect(blocks()).toEqual(['header', 'work-overview', 'goal', 'task-graph', 'chain-progress', 'acceptance-criteria', 'tasks']);
+    expect(blocks()).toEqual(['header', 'goal', 'work-overview', 'task-graph', 'chain-progress', 'acceptance-criteria', 'tasks']);
     const card = container.querySelector('[data-project-block="acceptance-criteria"]')!;
     expect(card.querySelectorAll('.acceptance-row')).toHaveLength(4);
     expect(card.textContent).toContain('View all 7 criteria');

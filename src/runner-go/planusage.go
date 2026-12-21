@@ -87,6 +87,15 @@ type PlanUsageBucket struct {
 	ResetTime         string  `json:"resetTime,omitempty"`
 }
 
+// PlanUsageReadError is a quota read that ended without an answer: agy's own error (one line, at most
+// planUsageReadErrorMax bytes), whether it looks like the machine could not reach Google, and when it
+// was tried. Mirrors @orbit/shared PlanUsageReadError.
+type PlanUsageReadError struct {
+	Message string `json:"message"`
+	Network bool   `json:"network"`
+	At      string `json:"at"`
+}
+
 // PlanUsageIncludedUsage is one Cursor CLI account's included usage this period, as Cursor's dashboard
 // reports it (cursor_usage.go). Mirrors @orbit/shared PlanUsageIncludedUsage, which says what each
 // field means; every one is omitted when Cursor did not send it.
@@ -117,6 +126,9 @@ type PlanUsage struct {
 	IncludedUsage *PlanUsageIncludedUsage `json:"includedUsage,omitempty"`
 	// Antigravity Google account buckets from the independent /usage command.
 	Buckets []PlanUsageBucket `json:"buckets,omitempty"`
+	// Antigravity only: why the latest /usage read gave no buckets, when it ended without an answer
+	// (antigravityUsageReadError). Never beside buckets.
+	ReadError *PlanUsageReadError `json:"readError,omitempty"`
 
 	// Claude windows; Kimi Code's 5-hour and 7-day limits land in the first two too.
 	FiveHour       *PlanUsageWindow `json:"fiveHour,omitempty"`
@@ -182,7 +194,6 @@ func newClaudePlanUsageProbe() *planUsageProbe {
 	fetch := func(ctx context.Context, client *http.Client) (*PlanUsage, error) { return read.fetch(ctx, client, "") }
 	return &planUsageProbe{client: &http.Client{}, name: read.name, fetch: fetch}
 }
-
 
 // newCodexPlanUsageProbe reads Codex usage for the runner process whose heartbeat leaseOwner is
 // leaseOwner: the generation of every rate-limit reset block the probe reads.

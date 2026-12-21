@@ -36,8 +36,9 @@ class WikiSettingsPageTest {
     private val route = OrbitRoute(Destination.WIKI_SETTINGS)
     private val calls = mutableListOf<String>()
     private val actions = WikiSettingsActions(moveToTrash = { calls += "move to trash" }, openTrash = { calls += "open trash" },
-        setMode = { calls += "mode $it" }, setSpotChecks = { calls += "spot checks $it" },
-        setWorkspace = { id, inWiki -> calls += "workspace $id $inWiki" }, setUp = { calls += "set up" }, turnOff = { calls += "turn off" })
+        setMode = { calls += "mode $it" },
+        setWorkspace = { id, inWiki -> calls += "workspace $id $inWiki" }, setUp = { calls += "set up" }, turnOff = { calls += "turn off" },
+        runNow = { calls += "run now $it" })
 
     @Before fun quiet() { OrbitToasts.clear() }
 
@@ -57,24 +58,16 @@ class WikiSettingsPageTest {
     @Test fun theReviewModeIsOneChoiceOfThreeAndAnotherIsWritten() {
         show { WikiSettingsPage(route, space("""{"reviewMode":"tiered"}"""), actions = actions) }
         compose.onNodeWithTag("wiki-settings-space").assertTextEquals("orbit · github.com/orbit/orbit")
-        compose.onNodeWithTag("wiki-settings-mode:tiered").assertIsSelected().assertTextContains(WikiModeCopy.modeDefault, substring = true)
+        compose.onNodeWithTag("wiki-settings-mode:tiered").assertIsSelected()
         compose.onNodeWithTag("wiki-settings-mode:manual").assertIsNotSelected()
             .assertTextContains(WikiModeCopy.modeNote("manual"), substring = true)
-        compose.onNodeWithTag("wiki-settings-mode:automatic").assertIsNotSelected().performClick()
+        compose.onNodeWithTag("wiki-settings-mode:automatic").assertIsNotSelected()
+            .assertTextContains(WikiModeCopy.modeDefault, substring = true).performClick()
         // The mode already on is not written again.
         compose.onNodeWithTag("wiki-settings-mode:tiered").performClick()
         assertEquals(listOf("mode automatic"), calls)
         says("wiki-settings-floors", "${WikiModeCopy.floorsLead} ${WikiModeCopy.floorsNote}")
-    }
-
-    @Test fun spotChecksAreOnlyOfferedWhileTheSpaceIsAutomatic() {
-        show { WikiSettingsPage(route, space("""{"reviewMode":"tiered","automaticSpotChecks":true}"""), actions = actions) }
-        compose.onNodeWithTag("wiki-settings-spot-checks").assertIsNotEnabled().assertIsOn()
-        show { WikiSettingsPage(route, space("""{"reviewMode":"manual"}"""), actions = actions) }
-        compose.onNodeWithTag("wiki-settings-spot-checks").assertIsNotEnabled().assertIsOff()
-        show { WikiSettingsPage(route, space("""{"reviewMode":"automatic"}"""), actions = actions) }
-        compose.onNodeWithTag("wiki-settings-spot-checks").assertIsEnabled().assertIsOff().performClick()
-        assertEquals(listOf("spot checks true"), calls)
+        compose.onAllNodesWithTag("wiki-settings-spot-checks").assertCountEquals(0)
     }
 
     @Test fun maintenanceOffSaysSoAndOffersSetUp() {
@@ -102,6 +95,24 @@ class WikiSettingsPageTest {
         // A workspace this client does not hold is named by its id.
         show { WikiSettingsPage(route, space("""{"maintenance":{"enabled":true,"workspaceId":"w9"}}"""), actions = actions) }
         says("wiki-settings-workspace-row", "w9")
+    }
+
+    /** Nothing to set right (git, the last run not failed): Run now stands between Edit… and Turn off, and is off with its
+     * reason while a run is under way. */
+    @Test fun aHealthyCardOffersRunNowAndSaysWhyWhenItCannot() {
+        val on = space("""{"maintenance":{"enabled":true,"workspaceId":"w1"}}""")
+        fun health(more: String) = WikiSpaceHealth.decode(Wire.json.parseToJsonElement(
+            """{"spaceId":"sp1","entries":9,"maintenance":{"look":"ok","enabled":true,"dailyLimitReached":false$more}}"""))
+        show { WikiSettingsPage(route, on, actions = actions, health = health("")) }
+        compose.onAllNodesWithTag("wiki-settings-run-blocked").assertCountEquals(0)
+        compose.onNodeWithTag("wiki-settings-run-now").assertTextContains(WikiRepoCardCopy.runNow).performClick()
+        assertEquals(listOf("run now false"), calls)
+        show { WikiSettingsPage(route, on, actions = actions, health = health(""","running":{"sessionId":null,"jobId":"j","startedAt":"2026-12-18T00:00:00.000Z"}""")) }
+        compose.onNodeWithTag("wiki-settings-run-now").assertIsNotEnabled()
+        says("wiki-settings-run-blocked", WikiRepoCardCopy.runUnderWay)
+        // Health not read yet: no button to press blind.
+        show { WikiSettingsPage(route, on, actions = actions) }
+        compose.onAllNodesWithTag("wiki-settings-run-now").assertCountEquals(0)
     }
 
     @Test fun theWorkspacesSectionListsWhoIsInAndWritesEachSwitch() {
@@ -141,7 +152,6 @@ class WikiSettingsPageTest {
     @Test fun aWriteInFlightTakesNoSecondPress() {
         show { WikiSettingsPage(route, space("""{"reviewMode":"automatic","maintenance":{"enabled":true,"workspaceId":"w1"}}"""), busy = true, actions = actions) }
         compose.onNodeWithTag("wiki-settings-mode:manual").assertIsNotEnabled().performClick()
-        compose.onNodeWithTag("wiki-settings-spot-checks").assertIsNotEnabled()
         compose.onNodeWithTag("wiki-settings-edit").assertIsNotEnabled()
         compose.onNodeWithTag("wiki-settings-turn-off").assertIsNotEnabled()
         assertTrue(calls.isEmpty())
@@ -297,17 +307,15 @@ class WikiSettingsPageTest {
         assertEquals(listOf(write, write), patches())
     }
 
-    @Test fun theModeTheSpotChecksAndTurnOffAreWrittenAtOnce() {
+    @Test fun theModeAndTurnOffAreWrittenAtOnce() {
         spaceRead = """{"id":"sp1","slug":"orbit","settings":{"reviewMode":"automatic","maintenance":{"enabled":true,"workspaceId":"w1"}}}"""
         screen()
-        compose.onNodeWithTag("wiki-settings-spot-checks").performClick()
-        compose.waitForIdle()
         compose.onNodeWithTag("wiki-settings-mode:manual").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("wiki-settings-page").performScrollToNode(hasTestTag("wiki-settings-turn-off"))
         compose.onNodeWithTag("wiki-settings-turn-off").performClick()
         compose.waitForIdle()
-        assertEquals(listOf("""PATCH /api/wiki/spaces/sp1 {"automaticSpotChecks":true}""", """PATCH /api/wiki/spaces/sp1 {"reviewMode":"manual"}""",
+        assertEquals(listOf("""PATCH /api/wiki/spaces/sp1 {"reviewMode":"manual"}""",
             """PATCH /api/wiki/spaces/sp1 {"maintenance":{"enabled":false}}"""), patches())
         assertEquals(WikiCopy.settingsSaved, OrbitToasts.feed.value.transient?.message)
     }
@@ -322,7 +330,7 @@ class WikiSettingsPageTest {
     @Test fun moveToTrashIsTheLastSectionAndOnlyAsks() {
         show { WikiSettingsPage(route, space("""{"reviewMode":"tiered"}"""), actions = actions) }
         compose.onNodeWithTag("wiki-settings-page").performScrollToNode(hasTestTag("wiki-settings-move-to-trash-open"))
-        compose.onNode(isHeading() and hasText(WikiModeCopy.trashTitle)).assertExists()
+        compose.onNode(isHeading() and hasText(WikiModeCopy.dangerZone)).assertExists()
         says("wiki-settings-move-to-trash", WikiModeCopy.trashOpen)
         compose.onNodeWithText(WikiModeCopy.trashNote).assertExists()
         // With nothing in Trash, the page has no way to it.

@@ -9,6 +9,7 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -59,7 +60,7 @@ import {
 } from '../common/transaction-retry';
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
-import { resolveWorkspaceMachineStart } from '../sessions/session-machine-start';
+import { resolveWorkspaceMachineStart, type SkippedMachineRecord } from '../sessions/session-machine-start';
 import { multiMachineReads } from '../workspaces/workspace-machine';
 import type { SeedMachine } from '../workspaces/workspace-provider';
 import { modelRoutingEnabled, modelRoutingEnabledSql, optimizeForOf } from '../common/model-routing-switch';
@@ -2905,6 +2906,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   reconcileTick(): Promise<void> {
     if (this.leader && !this.leader.leads()) return Promise.resolve();
+    return timeLoopTick('task_reconcile', (tick) => this.reconcileSweeps(tick));
+  }
+
+  private reconcileSweeps(tick: LoopTick): Promise<void> {
+    const failed = (what: string) => (e: unknown) => {
+      tick.failed();
+      this.logger.error(`${what} sweep failed: ${e instanceof Error ? e.message : e}`);
+    };
     // All three sweeps ride this one timer. A second setInterval is how the reconciler once
     // ended up running twice a minute (TasksService was provided by two modules), and the
     // symptom — duplicate dispatch — took a production incident to spot. Sequential, not
@@ -2913,35 +2922,25 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // The runs held for their lost runner whose own retry is spent are replaced first (replaceLostRuns): each
     // replacement takes the held run's place, so the scans after it find its task occupied, as they should. Failing
     // there costs this tick those replacements and nothing else; the next tick finds them again.
-    return this.replaceLostRuns()
-      .catch((e) =>
-        this.logger.error(`lost-run replacement sweep failed: ${e instanceof Error ? e.message : e}`),
-      )
-      .then(() => this.reconcileReadyTasks())
-      .catch((e) =>
-        this.logger.error(`reconcile sweep failed: ${e instanceof Error ? e.message : e}`),
-      )
+    return this.replaceLostRuns(tick)
+      .catch(failed('lost-run replacement'))
+      .then(() => this.reconcileReadyTasks(tick))
+      .catch(failed('reconcile'))
       // The clock trigger rides the same timer, for the reason above and one of its own: a task
       // can be both due and dependency-ready, and running the two sweeps sequentially means the
       // second sees what the first already dispatched. A schedule is therefore honoured within
       // one RECONCILE_INTERVAL_MS of coming due, which is the resolution the field promises —
       // `run_at` is the earliest start, not an alarm.
-      .then(() => this.dispatchDueScheduledTasks())
-      .catch((e) =>
-        this.logger.error(`scheduled sweep failed: ${e instanceof Error ? e.message : e}`),
-      )
-      .then(() => this.dispatchStalledListForemen())
-      .catch((e) =>
-        this.logger.error(`foreman sweep failed: ${e instanceof Error ? e.message : e}`),
-      )
+      .then(() => this.dispatchDueScheduledTasks(tick))
+      .catch(failed('scheduled'))
+      .then(() => this.dispatchStalledListForemen(tick))
+      .catch(failed('foreman'))
       // §13.8: the @-mention delivery ledger. On this timer and not one of its own, for the
       // reason written above — a second `setInterval` is how this service once ran its sweeps
       // twice a minute. The comment write kicks this directly too; the kick is the latency and
       // the timer is the guarantee.
-      .then(() => this.deliverMentions())
-      .catch((e) =>
-        this.logger.error(`mention delivery sweep failed: ${e instanceof Error ? e.message : e}`),
-      )
+      .then(() => this.deliverMentions(undefined, tick))
+      .catch(failed('mention delivery'))
       // The pause projector's catch-up, on this timer and not one of its own — the reason is the
       // one written at the top of this block, and it applies twice over here. A second
       // `setInterval` is how this service once ran its sweeps twice a minute; and a pause
@@ -2956,9 +2955,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // missed kick leaves work the scan can still see, which is why nothing here has to be
       // durable.
       .then(() => this.pauseProjector?.catchUp())
-      .catch((e) =>
-        this.logger.error(`pause projection sweep failed: ${e instanceof Error ? e.message : e}`),
-      )
+      .catch(failed('pause projection'))
       // The evidence an idle coordinator was not handed while it was paused, on this timer and not
       // one of its own, for the reason at the top of this block. A coordinator's own turn ending
       // hands it over too; that is the latency, and this is the guarantee that one which is back and
@@ -2973,9 +2970,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       .then(() => this.evidenceReviews?.deliverSendBacksOwedTo())
       .then(() => this.confirmationReviews?.deliverOwedTo())
       .then(() => this.confirmationReviews?.deliverPendingFor())
-      .catch((e) =>
-        this.logger.error(`waiting evidence sweep failed: ${e instanceof Error ? e.message : e}`),
-      )
+      .catch(failed('waiting evidence'))
       // The orphan sweep, last and on this timer for the reason at the top of this block: it reads
       // what the sweeps before it have just delivered, so it does not report as untold what this
       // same tick handed over. It runs every few ticks (`ORPHAN_SWEEP_INTERVAL_MS`) and never rejects.
@@ -12362,7 +12357,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * pass reaches it (runnerOfflineSql's negation, presence read as every reader reads it) is not replaced. Its retry is
    * armed again instead, due at once, so the auto-retry's next sweep resumes the same session in the same worktree.
    */
-  private async replaceLostRuns(): Promise<void> {
+  private async replaceLostRuns(tick?: LoopTick): Promise<void> {
     const lost = await this.prisma.$queryRaw<Array<{
       sessionId: string; ownerId: string; taskId: string; epoch: bigint; runSource: string; runnerAway: boolean;
     }>>(Prisma.sql`
@@ -12388,6 +12383,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
          AND ${Prisma.raw(taskNotObsoleteSql('t'))}
        ORDER BY s."runner_lost_at"
        LIMIT ${LOST_RUN_REPLACEMENTS_PER_PASS}`);
+    tick?.handled(lost.length);
     for (const run of lost) {
       try {
         if (!run.runnerAway) {
@@ -12552,7 +12548,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * (rearmEndedAutoRuns). However the moment moves on, the quota gate and the failure backoff below
    * are what bound the next attempt — without them this is an unbounded respawn loop.
    */
-  private async reconcileReadyTasks(): Promise<void> {
+  private async reconcileReadyTasks(tick?: LoopTick): Promise<void> {
     // First, so the scans below read the moments it re-arms: a retry that is due starts in the pass
     // that decided it. Failing here costs this pass its retries and nothing else; the next pass
     // decides them again.
@@ -12572,6 +12568,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // task's provider pin and whether smart selection is on for its run — its account's switch
     // (there is no per-Agent one) — which say which engine the quota gate judges (dispatchEngines).
     const ready = await this.autoRunCandidates();
+    tick?.handled(ready.length);
     if (ready.length === 0) return;
     // Two independent brakes. The quota gate comes first because it is the one that knows
     // *when* work can resume, and it prevents the doomed run rather than reacting to it.
@@ -12812,7 +12809,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * is, by the run doors' own session dedup (`planWorkspaceRun`). Both sweeps also ride the same timer, sequentially,
    * so in practice the second one runs after the first has already taken the task out of scope.
    */
-  private async dispatchDueScheduledTasks(): Promise<void> {
+  private async dispatchDueScheduledTasks(tick?: LoopTick): Promise<void> {
     // Ordered by when they came due, so a sweep that cannot dispatch everything takes the
     // longest-overdue work first rather than an arbitrary slice; `id` only breaks ties, so the
     // order is total and the same list twice in a row means the same decisions twice in a row.
@@ -12835,6 +12832,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       WHERE ${SCHEDULED_DUE_SQL()}
       ORDER BY t.run_at ASC, t.id ASC
       LIMIT ${SCHEDULED_DISPATCH_MAX_PER_SWEEP}`;
+    tick?.handled(due.length);
     if (due.length === 0) return;
     // Only now — the query above is one partial-index scan that finds nothing on almost every
     // sweep, and a deployment with no schedules should pay for exactly that and no more.
@@ -13017,7 +13015,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * process that watches the list; it is a run that happens once and ends, and if it dies the
    * condition simply still holds and the next sweep files another.
    */
-  private async dispatchStalledListForemen(): Promise<void> {
+  private async dispatchStalledListForemen(tick?: LoopTick): Promise<void> {
     // Anchored on `foreman_workspace_id IS NOT NULL`, which is highly selective — the scan is
     // proportional to the lists that opted in, not to the task table.
     const stalled = await this.prisma.$queryRaw<
@@ -13059,6 +13057,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           WHERE t.list_id = tl.id AND t.is_foreman = true
             AND t.status NOT IN ('DONE'::task_status, 'CANCELLED'::task_status)
         )`;
+    tick?.handled(stalled.length);
     // How many foremen have already run for this stall, and when the last one did. "For this
     // stall" is anchored on the newest session of a NON-foreman task: anything a coordinator
     // actually got moving resets the count, so the escalation measures repeated failure to fix
@@ -14891,7 +14890,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (!ids.length) return;
     const sources = await tx.attachment.findMany({
       where: { ownerId, id: { in: ids } },
-      select: { id: true, mimeType: true, sizeBytes: true, fileName: true, sha256: true, data: true, fileBundleId: true, expiredAt: true },
+      select: { id: true, mimeType: true, sizeBytes: true, width: true, height: true, fileName: true, sha256: true, data: true, fileBundleId: true, expiredAt: true },
     });
     // Rechecked in the task's transaction: deletion after preflight must roll back the task too.
     if (sources.length !== ids.length) throw new NotFoundException('attachment not found');
@@ -14911,6 +14910,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           ownerId, taskId,
           mimeType: source.mimeType,
           sizeBytes: source.sizeBytes,
+          width: source.width,
+          height: source.height,
           fileName: source.fileName,
           // The same stored bytes as the source; only a row from before Drive carries `data`.
           sha256: source.sha256,
@@ -14943,7 +14944,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const inputs = await this.prisma.attachment.findMany({
       where: { taskId },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, ownerId: true, mimeType: true, sizeBytes: true, fileName: true, sha256: true },
+      select: { id: true, ownerId: true, mimeType: true, sizeBytes: true, width: true, height: true, fileName: true, sha256: true },
     });
     const copies: string[] = [];
     for (const a of inputs) {
@@ -14953,6 +14954,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           sessionId,
           mimeType: a.mimeType,
           sizeBytes: a.sizeBytes,
+          width: a.width,
+          height: a.height,
           fileName: a.fileName,
           sha256: await this.files.referenceOf(a),
         },
@@ -15425,7 +15428,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * Runs on the same timer as the other three sweeps (see `onModuleInit`) and is kicked directly
    * after a comment commits. The kick is an optimisation; the timer is the guarantee.
    */
-  async deliverMentions(now = new Date()): Promise<void> {
+  async deliverMentions(now = new Date(), tick?: LoopTick): Promise<void> {
     const holder = `${process.pid}:${randomUUID()}`;
     // Claim with SKIP LOCKED so two apiservers sweep the same table without either waiting, and
     // with a lease so a worker that dies mid-delivery frees its rows by expiry rather than
@@ -15485,6 +15488,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       `);
       if (!row) break;
       claimed.push(row);
+      tick?.handled(1);
       try {
         const landed = await this.deliverOneMention(row, holder);
         // CAS on the lease. Zero rows means this worker's lease expired and somebody else owns the
@@ -16276,7 +16280,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async applyWorkspaceRun(
     ownerId: string,
     task: TaskRunTarget,
-    workspace: { id: string; runnerId: string | null; machineId?: string },
+    workspace: { id: string; runnerId: string | null; machineId?: string; skippedMachines?: SkippedMachineRecord[] },
     prompt: string,
     newSessionTitle: string,
     batch: { id: string; maxConcurrent: number } | undefined,
@@ -16382,6 +16386,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // The run held for its lost runner this one replaces, released in the insert's own transaction
         // (sessions/lost-runner-run.ts).
         ...(plan.releasesLostRunId ? { releasesLostRun: plan.releasesLostRunId } : {}),
+        ...(workspace.skippedMachines?.length ? { skippedMachines: workspace.skippedMachines } : {}),
       },
     );
     await this.reclaimFailedRuns({
@@ -17018,6 +17023,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       workspaceId: task.assignee!.id,
       runnerId: runWorkspace.runnerId,
       ...(runWorkspace.machineId && { workspaceMachineId: runWorkspace.machineId }),
+      ...(runWorkspace.skippedMachines?.length ? { skippedMachines: runWorkspace.skippedMachines } : {}),
       ...taskRunDispatch(task, route),
       ...(autoModel ? { autoModel } : {}),
       route: withAutoModelReason(route, autoModel),
@@ -17088,7 +17094,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       sessionId = await this.runTaskWorkTranslatingFences(() => this.applyWorkspaceRun(
         ownerId,
         task,
-        { id: target.workspaceId, runnerId: target.runnerId, machineId: target.workspaceMachineId },
+        { id: target.workspaceId, runnerId: target.runnerId, machineId: target.workspaceMachineId, skippedMachines: target.skippedMachines },
         target.prompt,
         target.title,
         target.batch ?? undefined,
@@ -17320,7 +17326,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (plan.kind === 'CREATE') {
         const start = await this.machineForFreshRun(reads, task, workspace.id, prompt);
         return { id: workspace.id, runnerId: start.runnerId, machineId: start.machineId, machine: start.seedMachine,
-          runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
+          skippedMachines: start.skippedMachines, runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
       }
       const session = await this.prisma.session.findUniqueOrThrow({
         where: { id: plan.sessionId }, select: { assignedRunnerId: true, workspaceMachineId: true },
@@ -17341,8 +17347,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   ) {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
+    const codebase = await this.prisma.projectCodebase.findFirst({
+      where: { ownerId: reads.ownerId, slot: 'primary', project: { tasks: { some: { id: task.id, codeless: false } } } },
+      select: { canonicalRepoUrl: true, remoteName: true, refAuthority: true },
+    });
     return resolveWorkspaceMachineStart(this.prisma, this.sessions.engineProviderDeps(), {
       ownerId: reads.ownerId, workspace, freeTrial: null, worktree: task.forkRunnerId ? 'fork' : undefined,
+      sourceRepoUrl: codebase?.canonicalRepoUrl,
+      sourceRemote: codebase?.refAuthority === 'REMOTE' ? codebase.remoteName ?? 'origin' : undefined,
       dto: { workspaceId, taskId: task.id, prompt, engine: task.engine ?? undefined, provider: task.provider ?? undefined,
         model: task.model ?? undefined, permissionMode: PermissionMode.AUTO },
       anchor: () => taskRunAnchor(this.prisma, task.id),
@@ -17652,6 +17664,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       workspaceId: workspace.id,
       runnerId: runWorkspace.runnerId,
       ...(runWorkspace.machineId && { workspaceMachineId: runWorkspace.machineId }),
+      ...(runWorkspace.skippedMachines?.length ? { skippedMachines: runWorkspace.skippedMachines } : {}),
       ...taskRunDispatch(t, route),
       ...(autoModel ? { autoModel } : {}),
       route: withAutoModelReason(route, autoModel),
@@ -17962,7 +17975,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const sessionId = await this.runTaskWorkTranslatingFences(() => this.applyWorkspaceRun(
           ownerId,
           task,
-          { id: item.workspaceId, runnerId: item.runnerId, machineId: item.workspaceMachineId },
+          { id: item.workspaceId, runnerId: item.runnerId, machineId: item.workspaceMachineId, skippedMachines: item.skippedMachines },
           item.prompt,
           item.title,
           plan.batchId != null && plan.maxConcurrent != null

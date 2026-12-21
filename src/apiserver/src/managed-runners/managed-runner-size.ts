@@ -1,6 +1,6 @@
 import type { ManagedRunner } from '@prisma/client';
 
-import { quantityUnits, readReservation, wholeQuantityUnits } from './managed-runner-capacity';
+import { quantityUnits, readReservation, storageShare, wholeQuantityUnits } from './managed-runner-capacity';
 import type { AnyManagedRunnerProfile, ManagedRunnerResourceAmounts } from './managed-runner-profile';
 import { coresText } from './sandbox-sizes';
 
@@ -10,6 +10,10 @@ import { coresText } from './sandbox-sizes';
  * may be, and (`sizedProfile`) what a runner of a mapping is built with: each new Pod or container, and the compute
  * share it reserves, are made from the size stored when it is made. A running one keeps the size it was made with
  * until the manager recreates it at the new one (`pendingResize`): once it is idle, by the drain an image roll takes.
+ *
+ * Its data volume follows its CPU on Kubernetes (`runnerVolumeBytes`): `storage.diskGiBPerCore` GiB per core, 128 unless
+ * the profile says otherwise, and at least `storage.capacity`. A resize to more cores grows the volume (its share in the
+ * size's own transaction, the claim before the next instance mounts it); a smaller size keeps the volume it has.
  *
  * Bounds: at most MAX (8 cores, 64 GiB); at least what the runner needs to run, which is the profile's runner request
  * on Kubernetes (a limit below the request is not a Pod) and 1 GiB of memory, one session's worth
@@ -74,6 +78,17 @@ export function sizedProfile<P extends AnyManagedRunnerProfile>(profile: P, mapp
     limits: { cpu, memory },
   };
   return { ...profile, runner: { ...profile.runner, resources: { ...profile.runner.resources, runner } } } as P;
+}
+
+/**
+ * The data volume a runner of `mapping` is given, in bytes: on Kubernetes, its size's CPU (its own, or the profile's
+ * default) × `storage.diskGiBPerCore`, at least `storage.capacity` (managed-runner-capacity.ts `storageShare`). On
+ * Docker, `storage.capacity` whatever the size: a local volume's limit is set when it is made, and a resize does not
+ * change it.
+ */
+export function runnerVolumeBytes(profile: AnyManagedRunnerProfile, mapping: ManagedRunnerSized | null | undefined): number {
+  if (profile.backend === 'docker') return profileUnits(profile.storage.capacity);
+  return storageShare(profile, (mappingSize(mapping) ?? profileDefaultSize(profile)).cpuMillis).durableBytes;
 }
 
 /** Whether two sizes are the same; null (the profile's) only equals null. */

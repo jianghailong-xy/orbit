@@ -236,6 +236,19 @@ public final class APIClient: @unchecked Sendable {
                                       includeLanding: includeLanding, limit: limit)
     }
 
+    /// One page of a workspace's list, or of one folder's with `folderId`, as top-level entries
+    /// (`GET /sessions/listing`, ``SessionListingPage``). Pass a page's `next` back as `after` for the
+    /// one that follows. `view` is Open, Completed or All: the server answers 400 to Trash.
+    public func sessionListing(workspaceId: String, view: SessionView, folderId: String? = nil,
+                               limit: Int = SessionListPage.size, after: String? = nil) async throws -> SessionListingPage {
+        var q = [URLQueryItem(name: "workspaceId", value: workspaceId),
+                 URLQueryItem(name: "view", value: view.queryValue)]
+        if let folderId { q.append(URLQueryItem(name: "folderId", value: folderId)) }
+        q.append(URLQueryItem(name: "limit", value: String(limit)))
+        if let after { q.append(URLQueryItem(name: "after", value: after)) }
+        return try await get("sessions/listing", query: q)
+    }
+
     /// Where a workspace list's project rows go (`GET /sessions/project-placement`), for the projects
     /// `projectIds` names, in `view` (Trash is read as Open, as the web reads it). See
     /// ``ProjectPlacement``. An empty list asks nothing.
@@ -594,9 +607,10 @@ public final class APIClient: @unchecked Sendable {
         return try await get("sandboxes/account/page", query: query)
     }
 
-    /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
+    /// This account's core-hours, per calendar month, per day and per sandbox (Settings → Sandboxes, §9): days and
+    /// months in this device's time zone.
     public func sandboxUsage() async throws -> SandboxUsage {
-        try await get("sandboxes/usage")
+        try await get("sandboxes/usage", query: [URLQueryItem(name: "tz", value: TimeZone.current.identifier)])
     }
 
     /// One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (Settings → Sandboxes, §9).
@@ -1173,6 +1187,18 @@ public final class APIClient: @unchecked Sendable {
                                    note: String, sendAsWritten: Bool = false) async throws -> ProjectDoneRequestDeclined {
         try await post("projects/\(projectID)/done-requests/\(itemID)/decline",
                        body: ProjectDoneDeclineBody(note: note, sendAsWritten: sendAsWritten))
+    }
+
+    /// Unified owner "Not yet…" door: routes to the item endpoint for a named `DONE_REQUEST` and
+    /// `POST /projects/:id/done/decline` when `requestID` is nil (`RECORD_AS_DONE`).
+    public func declineProjectDone(projectID: String, requestID: String?,
+                                   note: String = "", sendAsWritten: Bool = false) async throws -> ProjectDoneRequestDeclined {
+        if let requestID {
+            return try await declineDoneRequest(projectID: projectID, itemID: requestID,
+                                                note: note, sendAsWritten: sendAsWritten)
+        }
+        return try await post("projects/\(projectID)/done/decline",
+                              body: ProjectDoneUnifiedDeclineBody(requestId: nil, note: note, sendAsWritten: sendAsWritten))
     }
 
     // MARK: the done card's follow-ups (`ProjectDoneFollowUps.swift`)
@@ -2306,6 +2332,18 @@ public final class APIClient: @unchecked Sendable {
     /// Delete one of the account's own keys (DELETE /api/providers/mine/:id).
     public func deletePersonalProvider(_ id: String) async throws { try await deleteRaw("providers/mine/\(id)") }
 
+    /// Test a key before it is saved (POST /api/providers/test): one tiny request to its endpoint with the key
+    /// typed. Saves nothing (docs/mocks/provider-connect-fix-with-agent).
+    public func testProvider(_ request: ProviderTestRequest) async throws -> ProviderTestAnswer {
+        try await post("providers/test", body: request)
+    }
+
+    /// Test one of the account's own saved keys with the key it holds, turned off or not (POST
+    /// /api/providers/mine/:id/test): Test and enable asks it before turning a key back on. Changes nothing.
+    public func testPersonalProvider(_ id: String) async throws -> ProviderTestAnswer {
+        try await post("providers/mine/\(id)/test", body: Empty())
+    }
+
     /// Check Again on one of the account's own Cursor keys (POST /api/providers/mine/:id/key-check): one
     /// of its runners asks Cursor CLI's `agent models` with the key, which never comes here, and the
     /// answer is kept on the key when it can be.
@@ -2582,6 +2620,12 @@ public final class APIClient: @unchecked Sendable {
         return try await post("runners/\(runnerID)/install", body: Request(engine: engine))
     }
 
+    /// Cancel an engine install in flight, or dismiss a failed install / finished engine update report
+    /// (DELETE /runners/:id/install).
+    public func cancelRunnerInstall(_ runnerID: String) async throws {
+        try await deleteRaw("runners/\(runnerID)/install")
+    }
+
     @discardableResult
     public func refreshRunnerModels(_ id: String) async throws -> RunnerModelRefresh {
         try await postEmpty("runners/\(id)/refresh-models")
@@ -2667,6 +2711,12 @@ public final class APIClient: @unchecked Sendable {
     public func setDefaultRunnerAccount(_ id: String, engine: LoginEngine,
                                         account: String) async throws -> RunnerClaudeAccountSwapState {
         try await postEmpty("runners/\(id)/accounts/\(engine.rawValue)/\(account)/set-default")
+    }
+
+    /// Dismiss a failed Set as default banner on the runner's record
+    /// (DELETE /runners/:id/accounts/:engine/:account/set-default).
+    public func dismissSetDefaultFailure(_ id: String, engine: LoginEngine, account: String) async throws {
+        try await deleteRaw("runners/\(id)/accounts/\(engine.rawValue)/\(account)/set-default")
     }
 
     /// Bring back the Default `removeRunnerAccount` took off Orbit's list: Orbit's own record, as the

@@ -25,6 +25,6 @@
     "csi.storage.k8s.io/node-stage-secret-namespace": "${csi.secretRefs.nodeStage.namespace}"
   },
   "reclaimPolicy": "Retain",
-  "allowVolumeExpansion": false,
+  "allowVolumeExpansion": true,
   "volumeBindingMode": "Immediate"
 }

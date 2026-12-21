@@ -1010,6 +1010,11 @@ func prepareGrokPrompt(
 
 var grokStopGrace = 10 * time.Second
 
+// grokRefusalEndedPrompt is whether a prompt ended the way Grok Build ends one whose call was refused.
+func grokRefusalEndedPrompt(done grokPromptResult) bool {
+	return done.err == nil && firstString(done.result, "stopReason") == "cancelled"
+}
+
 const grokExitGrace = 2 * time.Second
 
 type grokPromptResult struct {
@@ -1169,6 +1174,7 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		launch.Cwd,
 	)
 	bridge.uploads = uploadsDir(p.job.SessionID)
+	bridge.explain = mapper.explain
 
 	app, err := startGrokACP(p.ctx, *launch, mapper, bridge, p.emit)
 	if err != nil {
@@ -1261,6 +1267,7 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 
 	var activeID string
 	stopped := false
+	refusalPrompts := 0
 	var stopDeadline <-chan time.Time
 	var queued []*RunInboxResponse
 	var shellContext []string
@@ -1360,6 +1367,15 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		})
 	}
 
+	send := func(turnID string, blocks []map[string]interface{}) {
+		promptWG.Add(1)
+		go func() {
+			defer promptWG.Done()
+			result, err := app.prompt(p.ctx, sessionID, blocks)
+			promptDone <- grokPromptResult{turnID: turnID, result: result, err: err}
+		}()
+	}
+
 	start := func(resp *RunInboxResponse) bool {
 		if !p.waitTurnPermit(p.ctx) {
 			return false
@@ -1409,12 +1425,8 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			instructions = ""
 		}
 		bridge.begin(turnID)
-		promptWG.Add(1)
-		go func() {
-			defer promptWG.Done()
-			result, err := app.prompt(p.ctx, sessionID, blocks)
-			promptDone <- grokPromptResult{turnID: turnID, result: result, err: err}
-		}()
+		refusalPrompts = 0
+		send(turnID, blocks)
 		return true
 	}
 
@@ -1503,6 +1515,16 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			app.fail(errors.New("Grok Build did not answer a stopped prompt"))
 			stopDeadline = nil
 		case done := <-promptDone:
+			// Grok Build ends a prompt as cancelled when a call in it is refused, whatever the answer says. When
+			// Orbit refused one without asking anyone, and nobody stopped the turn, the turn goes on: the next
+			// prompt tells the agent why, as a refusal it can read and quote.
+			if reasons := bridge.takeUnasked(); !stopped && grokRefusalEndedPrompt(done) && len(reasons) > 0 &&
+				refusalPrompts < modeRefusalPromptLimit {
+				refusalPrompts++
+				mapper.carry(done.turnID, done.result)
+				send(done.turnID, []map[string]interface{}{{"type": "text", "text": modeRefusalPrompt("Grok Build", `"User rejected the execution"`, reasons)}})
+				continue
+			}
 			if status := settle(done); app.connectionClosed() {
 				return exited(status)
 			}

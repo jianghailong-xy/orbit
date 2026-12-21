@@ -8,11 +8,14 @@ import {
   readWikiFromWorkspace,
   readWikiLastSpace,
   wikiDefaultSpace,
+  wikiDirectorySections,
+  wikiDirectorySummary,
   wikiProposalsBanner,
-  wikiProposalsWaiting,
+  wikiSpaceDocsSummary,
   wikiSpaceNames,
   wikiSpaceOption,
   wikiWaiting,
+  wikiWaitingBreakdown,
   writeWikiFromWorkspace,
   writeWikiLastSpace,
 } from './wikiSpace';
@@ -39,7 +42,6 @@ interface Fixture {
     spaces: Row[];
     current: string;
     waiting: number;
-    proposals: number;
     banner: string | null;
     options: string[];
   }>;
@@ -84,20 +86,22 @@ describe('what waits on the owner', () => {
     it(one.name, () => {
       const names = wikiSpaceNames(one.spaces);
       expect(wikiWaiting(one.spaces)).toBe(one.waiting);
-      expect(wikiProposalsWaiting(one.spaces)).toBe(one.proposals);
-      expect(wikiProposalsBanner(one.spaces, one.current, names)).toBe(one.banner);
+      expect(wikiProposalsBanner(one.spaces, one.current)).toBe(one.banner);
       expect(one.spaces.map((space) => wikiSpaceOption(names.get(space.id)!, space))).toEqual(one.options);
     });
   }
 
-  it('counts every proposal and every thing a plan waits on, and the first banner the proposals alone', () => {
+  it('counts every space in the number, and only the current space’s proposals in the first banner', () => {
     // At least two spaces, one of them with its plan waiting — the case criterion 4 names.
     const both = shared.waiting.filter((one) => one.spaces.length > 1 && one.spaces.some((space) => (space.planWaiting ?? 0) > 0));
     expect(both.length).toBeGreaterThan(0);
     for (const one of both) {
       expect(one.waiting).toBe(one.spaces.reduce((sum, space) => sum + space.pendingOps + (space.planWaiting ?? 0), 0));
-      expect(one.proposals).toBe(one.spaces.reduce((sum, space) => sum + space.pendingOps, 0));
-      expect(one.waiting).toBeGreaterThan(one.proposals);
+    }
+    // Each space is reviewed in its own Review (owner, 2026-12-17): another space's proposals are in no banner here.
+    for (const one of shared.waiting) {
+      const here = one.spaces.find((space) => space.id === one.current)!.pendingOps;
+      expect(one.banner === null ? 0 : Number.parseInt(one.banner, 10)).toBe(here);
     }
   });
 });
@@ -157,5 +161,34 @@ describe('where the reader came from and what they last looked at', () => {
     expect(() => writeWikiFromWorkspace('ws')).not.toThrow();
     expect(readWikiLastSpace()).toBeNull();
     expect(readWikiFromWorkspace()).toBeNull();
+  });
+});
+
+describe('the /wiki directory helpers', () => {
+  it('partitions waiting wikis ahead of the rest, ordered by waiting count then recency', () => {
+    const spaces = [
+      { id: '1', title: 'orbit', repoUrlNorm: 'github.com/o/orbit', pendingOps: 2, planWaiting: 0, chatWaiting: 0, updatedAt: '2026-12-18T00:00:00.000Z' },
+      { id: '2', title: 'wikova', repoUrlNorm: 'github.com/o/wikova', pendingOps: 4, planWaiting: 1, chatWaiting: 0, updatedAt: '2026-12-19T00:00:00.000Z' },
+      { id: '3', title: 'docs', repoUrlNorm: 'github.com/o/docs', pendingOps: 0, planWaiting: 0, chatWaiting: 0, updatedAt: '2026-12-20T00:00:00.000Z' },
+      { id: '4', title: 'billing', repoUrlNorm: 'github.com/o/billing', pendingOps: 0, planWaiting: 0, chatWaiting: 0, updatedAt: '2026-12-15T00:00:00.000Z' },
+    ];
+    const result = wikiDirectorySections(spaces);
+    expect(result.totalWaiting).toBe(7);
+    expect(result.waiting.map((s) => s.id)).toEqual(['2', '1']);
+    expect(result.rest.map((s) => s.id)).toEqual(['3', '4']);
+  });
+
+  it('formats waiting breakdowns, document progress, and footer totals', () => {
+    expect(wikiWaitingBreakdown({ pendingOps: 0, planWaiting: 0, chatWaiting: 0 })).toBeNull();
+    expect(wikiWaitingBreakdown({ pendingOps: 1, planWaiting: 0, chatWaiting: 0 })).toBe('1 proposal');
+    expect(wikiWaitingBreakdown({ pendingOps: 4, planWaiting: 1, chatWaiting: 2 })).toBe('4 proposals · 1 plan · 2 chat');
+
+    expect(wikiSpaceDocsSummary(null)).toBe('No documents yet');
+    expect(wikiSpaceDocsSummary({ written: 0, total: 12 })).toBe('12 documents · Not written yet');
+    expect(wikiSpaceDocsSummary({ written: 14, total: 20 })).toBe('14 of 20 written');
+    expect(wikiSpaceDocsSummary({ written: 35, total: 35 })).toBe('35 documents');
+
+    expect(wikiDirectorySummary([{ docs: null }])).toBe('1 wiki');
+    expect(wikiDirectorySummary([{ docs: { written: 35, total: 35 } }, { docs: { written: 10, total: 20 } }])).toBe('2 wikis · 45 documents written');
   });
 });

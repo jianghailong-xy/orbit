@@ -25,6 +25,16 @@
   .legend { display: flex; gap: 34px; align-items: center; }
   .legend div { display: flex; gap: 8px; align-items: center; }
   .legend .i { font-size: 16px; }
+  /* Part 2: session list rows, drawn with the list's own classes in a sidebar-wide panel. */
+  .side { width: 330px; padding: 8px; border-radius: 12px; background: var(--bg-base); }
+  .side .session-row { cursor: default; }
+  .opts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
+  .opt h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 650; color: #1f2329; }
+  .opt h4 span { font-weight: 400; color: #646a73; margin-left: 6px; }
+  .opt ul { margin: 8px 4px 0; padding-left: 16px; font-size: 12px; color: #646a73; line-height: 1.55; }
+  .opt ul b { color: #1f2329; }
+  .q { margin-top: 22px; max-width: 1500px; background: #fff; border: 1px solid #d5d8dd; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #4a4f57; }
+  .q ol { margin: 4px 0 0; padding-left: 18px; }
 </style>
 </head>
 <body>
@@ -119,6 +129,89 @@
     <div><svg class="i" style="color: var(--scrollbar-hover)"><use href="#clock"/></svg> Queued</div>
     <div><svg class="i" style="color: var(--brand)"><use href="#spinner"/></svg> Running</div>
     <div><svg class="i" style="color: var(--text-3)"><use href="#bubble"/></svg> Idle (waiting for your reply)</div>
+  </div>
+</section>
+
+<section class="b-part" id="part-2">
+  <h1>Session list: what the row of a session with a queued sandbox could show</h1>
+  <p class="bsub">
+    Today the session list shows nothing about a session's sandboxes. The session in the screenshot is parked, so its row
+    shows the grey speech bubble ("Waiting for your reply"), the eye for its live watch, and its recap, while its sandbox
+    waits for room. Any option but D needs the session list payload to say a sandbox is queued (apiserver, shared, web), and
+    the same rows on macOS, iOS and Android. The orange dashed boxes mark what changes. Choose one.
+  </p>
+  <div class="opts">
+    <div class="opt"><h4>A · Clock and line<span>the strip's clock</span></h4>
+      <div class="side"><div class="session-row active"><div class="session-swipe">
+      <span class="session-icon"><svg class="i bnew" style="color: var(--scrollbar-hover); font-size: 16px"><use href="#clock"/></svg></span>
+      <div class="session-main">
+        <div class="session-title-row"><div class="session-title">Task: Run Swift core on Linux before landing</div><span class="session-row-icon" data-icon="WILL_RESUME"><svg class="session-mark-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg></span><span class="session-time">13m ago</span></div>
+        <div class="session-sub"><div class="session-preview tone-queued bnew">Sandbox waiting for room · position 2</div></div>
+      </div></div></div>
+      <div class="session-row"><div class="session-swipe">
+      <span class="session-icon"><svg class="i" style="color: var(--text-3); font-size: 16px"><use href="#bubble"/></svg></span>
+      <div class="session-main">
+        <div class="session-title-row"><div class="session-title">Task: Sandbox checkout seed state</div><span class="session-time">9h ago</span></div>
+        <div class="session-sub"><div class="session-preview">Seeded the checkout from the last good snapshot</div></div>
+      </div></div></div></div>
+      <ul><li><b>Same icon and words as the strip</b>, so the list and the panel agree.</li>
+        <li>The recap is hidden while it waits, the way any wait replaces it today.</li>
+        <li>Only while the session is parked: if the session is running, its spinner wins.</li></ul>
+    </div>
+    <div class="opt"><h4>B · Line only<span>icon unchanged</span></h4>
+      <div class="side"><div class="session-row active"><div class="session-swipe">
+      <span class="session-icon"><svg class="i" style="color: var(--text-3); font-size: 16px"><use href="#bubble"/></svg></span>
+      <div class="session-main">
+        <div class="session-title-row"><div class="session-title">Task: Run Swift core on Linux before landing</div><span class="session-row-icon" data-icon="WILL_RESUME"><svg class="session-mark-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg></span><span class="session-time">13m ago</span></div>
+        <div class="session-sub"><div class="session-preview tone-queued bnew">Sandbox waiting for room · position 2</div></div>
+      </div></div></div>
+      <div class="session-row"><div class="session-swipe">
+      <span class="session-icon"><svg class="i" style="color: var(--text-3); font-size: 16px"><use href="#bubble"/></svg></span>
+      <div class="session-main">
+        <div class="session-title-row"><div class="session-title">Task: Sandbox checkout seed state</div><span class="session-time">9h ago</span></div>
+        <div class="session-sub"><div class="session-preview">Seeded the checkout from the last good snapshot</div></div>
+      </div></div></div></div>
+      <ul><li><b>The icon stays "waiting for your reply"</b>, which is true: the agent is parked.</li>
+        <li>The wait shows only in the line, so it's easy to miss in a long list.</li></ul>
+    </div>
+    <div class="opt"><h4>C · Title-line icon<span>recap kept</span></h4>
+      <div class="side"><div class="session-row active"><div class="session-swipe">
+      <span class="session-icon"><svg class="i" style="color: var(--text-3); font-size: 16px"><use href="#bubble"/></svg></span>
+      <div class="session-main">
+        <div class="session-title-row"><div class="session-title">Task: Run Swift core on Linux before landing</div><span class="session-row-icon bnew" data-icon="SANDBOX_QUEUED"><svg class="i" style="font-size: 12px"><use href="#cloud"/></svg></span><span class="session-row-icon" data-icon="WILL_RESUME"><svg class="session-mark-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg></span><span class="session-time">13m ago</span></div>
+        <div class="session-sub"><div class="session-preview">Added a pre-land Swift core check (92d111…</div></div>
+      </div></div></div>
+      <div class="session-row"><div class="session-swipe">
+      <span class="session-icon"><svg class="i" style="color: var(--text-3); font-size: 16px"><use href="#bubble"/></svg></span>
+      <div class="session-main">
+        <div class="session-title-row"><div class="session-title">Task: Sandbox checkout seed state</div><span class="session-time">9h ago</span></div>
+        <div class="session-sub"><div class="session-preview">Seeded the checkout from the last good snapshot</div></div>
+      </div></div></div></div>
+      <ul><li><b>A small sandbox glyph beside the eye</b>, tip "Sandbox waiting for room".</li>
+        <li>Least change; the recap stays. You have to hover to see what the glyph means.</li></ul>
+    </div>
+    <div class="opt"><h4>D · Unchanged<span>today</span></h4>
+      <div class="side"><div class="session-row active"><div class="session-swipe">
+      <span class="session-icon"><svg class="i" style="color: var(--text-3); font-size: 16px"><use href="#bubble"/></svg></span>
+      <div class="session-main">
+        <div class="session-title-row"><div class="session-title">Task: Run Swift core on Linux before landing</div><span class="session-row-icon" data-icon="WILL_RESUME"><svg class="session-mark-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/></svg></span><span class="session-time">13m ago</span></div>
+        <div class="session-sub"><div class="session-preview">Added a pre-land Swift core check (92d111…</div></div>
+      </div></div></div>
+      <div class="session-row"><div class="session-swipe">
+      <span class="session-icon"><svg class="i" style="color: var(--text-3); font-size: 16px"><use href="#bubble"/></svg></span>
+      <div class="session-main">
+        <div class="session-title-row"><div class="session-title">Task: Sandbox checkout seed state</div><span class="session-time">9h ago</span></div>
+        <div class="session-sub"><div class="session-preview">Seeded the checkout from the last good snapshot</div></div>
+      </div></div></div></div>
+      <ul><li><b>The list stays about the session;</b> sandboxes show only in the session panel's strip.</li>
+        <li>No server change.</li></ul>
+    </div>
+  </div>
+  <div class="q"><b>Open questions for A–C</b>
+    <ol>
+      <li>A session with one sandbox running and one queued: show nothing, the way the strip keeps its spinner (A–C draw only queued-only)?</li>
+      <li>Show the position ("· position 2") or only "Sandbox waiting for room"?</li>
+    </ol>
   </div>
 </section>
 </body>

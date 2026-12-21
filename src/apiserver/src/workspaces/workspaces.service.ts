@@ -314,8 +314,8 @@ export class WorkspacesService {
     };
     const deps = this.sessions.engineProviderDeps();
     if (multiMachineReads()) {
-      const { machineId, runnerId, reason, machines } = await resolveWorkspaceMachineStart(this.prisma, deps, input, { ownerPick: false }, explain);
-      return { machineId: machineId ?? null, runnerId, reason, machines };
+      const { machineId, runnerId, reason, machines, full } = await resolveWorkspaceMachineStart(this.prisma, deps, input, { ownerPick: false }, explain);
+      return { machineId: machineId ?? null, runnerId, reason, machines, full };
     }
     // Until the rollout flag flips, session creation still places on the legacy workspace runner.
     if (!workspace.runnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');

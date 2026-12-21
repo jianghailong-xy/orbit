@@ -37,13 +37,28 @@ export const WIKI_REPO_OP_FOLDER_CAPABILITY = 'wiki-repo-op-folder/v1';
 export const WIKI_REPO_OP_PROBE_CAPABILITY = 'wiki-repo-op-probe/v1';
 
 /**
+ * The capability a runner declares when it answers the `grep` kind (contract `repoOps.grepCapability`): which lines of the
+ * files at the snapshot hold a text, for wiki research's content search. Its Go twin is `wikiRepoOpGrepCapabilityV1` in
+ * `src/runner-go/wiki_repo_grep.go`. A runner that does not declare it is handed none, and research says content search is not
+ * available there.
+ */
+export const WIKI_REPO_OP_GREP_CAPABILITY = 'wiki-repo-op-grep/v1';
+
+/**
+ * The bounds of one content search (contract `repoOps.grep`), as the runner applies them: at most `maxHits` lines answered,
+ * `fileHits` of any one file, each cut to `lineChars`; the search stops once `maxFiles` files have a hit and says it stopped.
+ * A pattern is one line of at most `patternChars`.
+ */
+export const WIKI_REPO_GREP = { maxHits: 40, fileHits: 4, maxFiles: 200, lineChars: 240, patternChars: 200 } as const;
+
+/**
  * The version of the snapshot index a current runner builds (contract `repoOps.indexVersion`; 1: the eight languages'
- * symbols, T13/T14). Its Go twin is `wikiRepoIndexVersion` in `src/runner-go/wiki_repo_ops.go`. A runner reports it with
+ * symbols, T13/T14; 2: what test files declare, as `testSymbols`, which wiki research searches by name). Its Go twin is `wikiRepoIndexVersion` in `src/runner-go/wiki_repo_ops.go`. A runner reports it with
  * every snapshot it builds and the server keeps it on the snapshot; one kept before that, or by a runner that reports
  * none, is 0. A snapshot below this is not held for skipping (`wikiRepoSnapshotIsCurrent`): the next job asks for the
  * same commit again and its new index replaces the old.
  */
-export const WIKI_REPO_INDEX_VERSION = 1;
+export const WIKI_REPO_INDEX_VERSION = 2;
 
 /** Whether a snapshot built at `indexVersion` may be skipped by commit: it is the current index, or a newer one. */
 export function wikiRepoSnapshotIsCurrent(indexVersion: number | null | undefined): boolean {
@@ -150,11 +165,11 @@ export const WIKI_REPO_SOURCE: {
 };
 
 /**
- * What a repository operation asks for (contract `repoOps.kinds`). Four questions a job asks, and the probe the
- * maintenance settings ask (P3): which tier a working directory would be read on, with no job behind it. A pipeline
- * that needs more than these changes this list first.
+ * What a repository operation asks for (contract `repoOps.kinds`). Four questions a job asks, the probe the
+ * maintenance settings ask (P3): which tier a working directory would be read on, with no job behind it, and the content
+ * search wiki research asks (`grep`, method 8). A pipeline that needs more than these changes this list first.
  */
-export const WIKI_REPO_OP_KINDS = ['snapshot', 'read', 'diff', 'anchors', 'probe'] as const;
+export const WIKI_REPO_OP_KINDS = ['snapshot', 'read', 'diff', 'anchors', 'probe', 'grep'] as const;
 export type WikiRepoOpKind = (typeof WIKI_REPO_OP_KINDS)[number];
 
 /** Where an operation is (contract `repoOps.states`). A settled row is terminal; the row is the record. */

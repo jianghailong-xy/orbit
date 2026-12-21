@@ -16,6 +16,7 @@ ALLOW_DIRTY=0
 TWO_STAGE_MODE=""
 TWO_STAGE_COMMIT=""
 STOP_THEN_START=0
+ROLLBACK=0
 
 usage() {
   cat <<'EOF'
@@ -41,8 +42,11 @@ and ORBIT_DEPLOY_HOST (in ORBIT_DEPLOY_DIR, default /root/orbit) pulls them over
 ssh and recreates what changed, building nothing.
   --build-only build, check and push the release of this checkout; deploy nothing
   --deploy <commit>
-               deploy a release already in the registry, building nothing: a
-               rollback is the deploy of an earlier release
+               deploy a release already in the registry, building nothing.
+               Refused when the commit the target runs is not an ancestor of
+               it: that would roll the target back
+  --rollback   let --deploy roll the target back to an earlier or diverged
+               release: the way to mean that
   --plan <commit>
                print what --deploy <commit> would change on the target, and
                change nothing there
@@ -65,6 +69,7 @@ while [ $# -gt 0 ]; do
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --build-only) TWO_STAGE_MODE=build ;;
     --stop-then-start) STOP_THEN_START=1 ;;
+    --rollback)  ROLLBACK=1 ;;
     --deploy|--plan)
       if [ $# -lt 2 ]; then echo "$1 needs the commit of the release to deploy" >&2; usage >&2; exit 2; fi
       TWO_STAGE_MODE="${1#--}"; TWO_STAGE_COMMIT="$2"; shift ;;
@@ -786,6 +791,7 @@ if [ -n "${ORBIT_REGISTRY:-}" ]; then
   if [ "$PULL_BASE" -eq 1 ]; then TWO_STAGE_ARGS+=(--pull-base); fi
   if [ "$PRUNE" -eq 1 ]; then TWO_STAGE_ARGS+=(--prune); fi
   if [ "$STOP_THEN_START" -eq 1 ]; then TWO_STAGE_ARGS+=(--stop-then-start); fi
+  if [ "$ROLLBACK" -eq 1 ]; then TWO_STAGE_ARGS+=(--rollback); fi
   bash "$REPO_ROOT/deploy/two-stage/release.sh" ${TWO_STAGE_ARGS[@]+"${TWO_STAGE_ARGS[@]}"}
   exit 0
 fi

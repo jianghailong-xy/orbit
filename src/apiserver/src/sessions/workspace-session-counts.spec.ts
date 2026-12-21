@@ -42,20 +42,14 @@ test('workspace counts separate queued activity from Session-list spinner work',
   ];
   const rawCalls: any[] = [];
   const prisma = {
-    // The fold read: which failures the list folds into a project row. `s-failed-member` is a task run
-    // in a project whose coordinator shares its workspace.
     $queryRaw: async (...args: unknown[]) => {
       const sql = args[0] as any;
       // The full-runner read: of the queued candidates, those the list's CASE names runner_at_capacity.
       if (renderRawQuery(args).text.includes("END = 'runner_at_capacity'")) return [{ id: 's-capacity-held', workspaceId: 'w-queued' }];
       // The disk-hold read: of the queued candidates, those the list's CASE names disk_below_floor.
       if (renderRawQuery(args).text.includes('LEFT JOIN runner')) return [{ workspaceId: 'w-disk-held' }];
-      // The COORDINATOR_ENDED paused projects read: one paused project in `w-coord-ended`.
-      if (renderRawQuery(args).text.includes("paused_reason = 'COORDINATOR_ENDED'")) {
-        return [{ projectId: 'p-ended', workspaceId: 'w-coord-ended', coordinatorId: 'c-ended' }];
-      }
       rawCalls.push(sql);
-      return [{ id: 's-failed-member' }];
+      return [];
     },
     session: {
       groupBy: async (args: any) => {
@@ -83,24 +77,15 @@ test('workspace counts separate queued activity from Session-list spinner work',
         if (args?.where?.startedAt === null) return [{ id: 's-disk-held' }];
         // The full-runner candidates: every queued session not being cancelled, whether or not it ever ran.
         if (args?.where?.cancelRequestedAt === null) return [{ id: 's-capacity-held' }];
-        findManyCalls.push(args);
-        // Five different questions reach this method, told apart by what they ask for rather than
-        // by call order. The first is the jobs-only set — work in flight with nobody generating,
-        // which is neither of the others: a workspace whose only live session is parked with a
-        // `bg_run` job and no turn in it. The second is the blocked-on-a-tool-call population; the
-        // third is the cards a runner-hosted JOB is still reading — the one population a turn rule
-        // cannot see, since there need not be a live turn at all — the fourth is the spinner
-        // population, and the fifth resolves the conversations an owner DECISION is waiting on
-        // (`projects/owner-decision-signal.ts`) to the workspaces they run in.
-        if (args?.where?.lastTurnOutcome) {
-          // Failures nobody is retrying: one alone in its workspace, and one beside a blocked turn
-          // in `w-needs-you` — still one place to go, so it adds nothing there.
-          return [
-            { id: 's-failed', workspaceId: 'w-failed' },
-            { id: 's-needs-you', workspaceId: 'w-needs-you' },
-            { id: 's-failed-member', workspaceId: 'w-failed-member' },
-          ];
+        // The parked sessions with a queued sandbox: one whose only sandbox waits for room, one with another running.
+        if (args?.where?.runningManagedSandboxes) {
+          return [{ id: 's-sandbox-queued', workspaceId: 'w-sandbox-queued' }, { id: 's-sandbox-busy', workspaceId: 'w-sandbox-busy' }];
         }
+        findManyCalls.push(args);
+        // Four different questions reach this method, told apart by what they ask for rather than
+        // by call order: jobs-only work in flight, blocked-on-a-tool-call, cards a runner-hosted
+        // job is reading, spinner population, and owner decisions. Failed sessions are NOT queried
+        // or counted in needsYou (matching iOS `NeedsYouLogic.isCounted`).
         if (args?.where?.runningBgJobs && !args?.where?.OR) {
           return sessionsWithJobs;
         }
@@ -186,6 +171,13 @@ test('workspace counts separate queued activity from Session-list spinner work',
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
+    managedSandbox: {
+      findMany: async () => [
+        { runsForSessionId: 's-sandbox-queued', state: 'QUEUED' },
+        { runsForSessionId: 's-sandbox-busy', state: 'QUEUED' },
+        { runsForSessionId: 's-sandbox-busy', state: 'RUNNING' },
+      ],
+    },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
 
@@ -202,6 +194,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 1,
     queued: 1,
+    sandboxQueued: 0,
   });
   // A queued turn with no capacity gate: the workspace row's plain queued clock, where capacityHeld stays 0.
   assert.deepEqual(byWorkspace.get('w-plain-queued'), {
@@ -214,6 +207,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
     queued: 1,
+    sandboxQueued: 0,
   });
   // Two turns in flight, one of them blocked on you: the count says the blocked one and the spinner
   // tally says the other — the sidebar draws them side by side, so neither may say both.
@@ -227,6 +221,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
     queued: 0,
+    sandboxQueued: 0,
   });
   // The third tally, and the only row here that is neither generating nor waiting on anyone: the
   // rail draws its own quieter mark for it rather than borrowing either of theirs.
@@ -240,6 +235,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
     queued: 0,
+    sandboxQueued: 0,
   });
   // The same session shape with one thing changed — the job stopped producing long enough ago. It is
   // still executing (common/session-working.ts), so the workspace is still counted; the flag beside
@@ -254,6 +250,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
     queued: 0,
+    sandboxQueued: 0,
   });
   // And the third: nobody has said when this job last produced output, which is not the same claim
   // as "it has produced nothing for ten minutes". Counting it either way is a choice; counting it
@@ -268,9 +265,14 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
     queued: 0,
+    sandboxQueued: 0,
   });
   // Keep Free holds this queued session for low disk: the row's amber badge. Its `active` is 0 only
   // because the groupBy fixture above does not list it; in production a held session is in `active`.
+  // A parked session whose only sandbox waits for room reads "Sandbox waiting for room": the header chip counts it.
+  // One with another sandbox running keeps the strip's spinner, so it is not counted.
+  assert.equal(byWorkspace.get('w-sandbox-queued')?.sandboxQueued, 1);
+  assert.equal(byWorkspace.get('w-sandbox-busy'), undefined);
   assert.deepEqual(byWorkspace.get('w-disk-held'), {
     workspaceId: 'w-disk-held',
     active: 0,
@@ -281,6 +283,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 1,
     capacityHeld: 0,
     queued: 0,
+    sandboxQueued: 0,
   });
   assert.equal(byWorkspace.get('w-engine-turn')?.running, 1);
   assert.equal(byWorkspace.get('w-subagent')?.running, 1);
@@ -296,6 +299,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
     queued: 0,
+    sandboxQueued: 0,
   });
   // The third source, and the one the other two cannot see: a card a runner-hosted job is still
   // reading on a conversation that is parked — no turn in flight, a live process polling for the
@@ -313,6 +317,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
     queued: 0,
+    sandboxQueued: 0,
   });
   assert.equal(byWorkspace.get('w-job-gone'), undefined);
   assert.equal(byWorkspace.get('w-turn-card'), undefined);
@@ -329,44 +334,12 @@ test('workspace counts separate queued activity from Session-list spinner work',
     diskHeld: 0,
     capacityHeld: 0,
     queued: 0,
+    sandboxQueued: 0,
   });
-  // A failed session with no retry armed sits in the Session list's Needs you section, so the rail
-  // counts it there too, by the failure facts (common/session-release.ts) over the same Open scope.
-  assert.deepEqual(byWorkspace.get('w-failed'), {
-    workspaceId: 'w-failed',
-    active: 0,
-    running: 0,
-    jobs: 0,
-    stalledJobs: 0,
-    needsYou: 1,
-    diskHeld: 0,
-    capacityHeld: 0,
-    queued: 0,
-  });
-  // A failed non-coordinator member of a project is folded into its project's row, while a failed
-  // coordinator is excluded from the fold so it lights Needs you. A project paused for COORDINATOR_ENDED
-  // lights its workspace's Needs you too.
-  assert.equal(byWorkspace.get('w-failed-member'), undefined);
-  assert.deepEqual(byWorkspace.get('w-coord-ended'), {
-    workspaceId: 'w-coord-ended',
-    active: 0,
-    running: 0,
-    jobs: 0,
-    stalledJobs: 0,
-    needsYou: 1,
-    diskHeld: 0,
-    capacityHeld: 0,
-    queued: 0,
-  });
-  assert.equal(rawCalls.length, 1);
-  assert.ok(renderRawQuery([rawCalls[0]]).text.includes('m.id <> p.coordinator_session_id'));
-  assert.deepEqual(rawCalls[0].values.find(Array.isArray), ['s-failed', 's-needs-you', 's-failed-member']);
-  const failedQuery = findManyCalls.find((call) => call?.where?.lastTurnOutcome);
-  assert.deepEqual(failedQuery.where.finishedAt, { not: null });
-  assert.equal(failedQuery.where.endReason, null);
-  assert.equal(failedQuery.where.retryAt, null);
-  assert.equal(failedQuery.where.completedAt, null);
-  assert.equal(failedQuery.where.deletedAt, null);
+  // Failed sessions and COORDINATOR_ENDED paused projects do not count in workspace needsYou
+  // (matching iOS `NeedsYouLogic.isCounted`, which counts only pending approvals / owner decisions).
+  assert.equal(rawCalls.length, 0);
+  assert.equal(findManyCalls.find((call) => call?.where?.lastTurnOutcome), undefined);
   // And it is scoped to the Open list the same way the blocked query is, so a decision waiting on
   // a conversation the owner filed away does not light a workspace they are not looking at.
   const decisionQuery = findManyCalls.find(

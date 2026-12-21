@@ -81,6 +81,7 @@ import {
   runnerEngineAccountsUnchecked,
   runnerEngineCouldntCheckAccounts,
   runnerEngineCouldntCheckNote,
+  RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE,
   runnerEngineNext,
 } from '../lib/runnerCopy';
 import {
@@ -443,7 +444,7 @@ function statusOf(
     if (kind === 'unknown') {
       if (!signIn) {
         if (health?.openCodeOrbitKeys) return { color: 'default', label: RUNNER_ENGINE_USES_API_KEYS };
-        if (health?.openCodeNoKey) return { color: 'default', label: RUNNER_ENGINE_NO_PROVIDER_KEY };
+        if (health?.openCodeNoKey || health?.piNoKey) return { color: 'default', label: RUNNER_ENGINE_NO_PROVIDER_KEY };
       }
       return { color: 'default', label: RUNNER_ENGINE_COULDNT_CHECK };
     }
@@ -868,6 +869,8 @@ function EngineRow({
   const unchecked = kept.filter(
     (account) => !runsOnEnvKey(health, account) && accountKindOf(account) === 'unknown',
   ).length;
+  // Of those, the ones whose Mac would not open its Keychain: each says so on its own row.
+  const keychainLocked = kept.filter((account) => accountKindOf(account) === 'unknown' && account.keychainUnreadable).length;
   // "Add account" is how a machine gets from one account to two, so it is not the group's to hold:
   // the Codex row offers it whether it heads a group yet or not — but only once a first account is
   // signed in. A signed-out row's way to the first is its own Sign in, and an unanswered check may
@@ -909,10 +912,11 @@ function EngineRow({
     }
     if (cursorBlocked) return null;
     // OpenCode runs on a key, and keys live on Providers: an installed OpenCode's row opens it to add
-    // one. Nothing here touches the machine, so an offline one keeps the button.
+    // one. Nothing here touches the machine, so an offline one keeps the button. It is DeepSeek
+    // Harness's + Add key, the board's blue text link, not Add account's tinted button.
     if (loginEngine === null && health?.installed && kind !== 'installing' && kind !== 'install-failed') {
       return (
-        <Button size="small" className="re-action re-add-account" icon={<PlusOutlined aria-hidden />} onClick={() => navigate('/settings/providers/new')}>
+        <Button size="small" variant="link" className="re-action re-add-key" icon={<PlusOutlined aria-hidden />} onClick={() => navigate('/settings/providers/new')}>
           Add key
         </Button>
       );
@@ -1132,7 +1136,7 @@ function EngineRow({
             moreRef={more}
             onSignOut={signOut.available ? signOut.ask : undefined}
             signingOut={signOut.pending}
-            onSignIn={!regionBlocked && loginEngine !== null && (kind === 'in' || kind === 'unknown') && (loginEngine !== 'antigravity' || (googleLogin === 'available' && !envKey))
+            onSignIn={!regionBlocked && loginEngine !== null && (kind === 'in' || (kind === 'unknown' && !single?.keychainUnreadable)) && (loginEngine !== 'antigravity' || (googleLogin === 'available' && !envKey))
               ? () => onSignIn(signIn === engine ? null : engine)
               : undefined}
             signInLabel={kind === 'unknown' ? 'Sign in' : undefined}
@@ -1150,7 +1154,7 @@ function EngineRow({
 
       {/* The check got no answer: said once under the head, with what it does and does not mean.
           The rows above keep their own badges; signing in is not the fix for a timeout. */}
-      {grouped && !folded && unchecked > 0 && !regionBlocked && (
+      {grouped && !folded && unchecked > keychainLocked && !regionBlocked && (
         <div className="re-dup">
           <span>{runnerEngineCouldntCheckNote()}</span>
         </div>
@@ -1175,7 +1179,7 @@ function EngineRow({
           provider's, said under the row by openCodeHint. */}
       {!grouped && kind === 'unknown' && loginEngine !== null && !loginHint && !cursorBlocked && !regionBlocked && !envKey && (
         <div className="re-dup">
-          <span>{runnerEngineCouldntCheckNote()}</span>
+          <span>{single?.keychainUnreadable ? RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE : runnerEngineCouldntCheckNote()}</span>
         </div>
       )}
       {/* Why, and what still runs here; then when it was checked and where Claude's connection came out. */}
@@ -1601,7 +1605,7 @@ function AccountRow({
       removesInOrbit={isDefault}
       moreRef={more}
       onRename={() => setEditing(true)}
-      onSignIn={(kind === 'in' || kind === 'unknown') && !envKey && !regionBlocked ? toggle : undefined}
+      onSignIn={(kind === 'in' || (kind === 'unknown' && !account.keychainUnreadable)) && !envKey && !regionBlocked ? toggle : undefined}
       signInLabel={kind === 'unknown' ? 'Sign in' : undefined}
       onSetDefault={canSetDefault ? () => setConfirmingDefault(true) : undefined}
       setDefaultBlocked={setDefaultBlocked}
@@ -1714,6 +1718,12 @@ function AccountRow({
           <button className="re-link" type="button" disabled={!runner.online} onClick={toggle}>
             {RUNNER_ENGINE_RENEW}
           </button>
+        </div>
+      )}
+      {/* Why its check came back unknown, when the Mac's Keychain is the reason, and the fix. */}
+      {kind === 'unknown' && account.keychainUnreadable && !removing && !regionBlocked && (
+        <div className="re-dup">
+          <span>{RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE}</span>
         </div>
       )}
       {/* What its being signed out costs, under its Sign in. */}

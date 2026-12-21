@@ -143,8 +143,9 @@ describe('nginx: the pages\' Content-Security-Policy', () => {
     );
   const loads = directivesOf(pages[0]);
 
-  it('is on every answer of both blocks that serve the shell, and says the same in each', () => {
+  it('is on every answer of every block that serves the shell, and says the same in each', () => {
     expect(pages).toHaveLength(1);
+    expect(policyOf(locationDirectives('= /'))).toEqual(pages);
     expect(policyOf(locationDirectives('/s/'))).toEqual(pages);
   });
 
@@ -235,6 +236,37 @@ describe('nginx: the managed runner browser\'s viewer', () => {
  * JSON, never as the SPA shell, and naming the apps the stores ship — the Team ID the release signs with, the
  * Android release certificate (the GitHub release's android-identity.json `certificateSha256`).
  */
+describe('nginx: homepage prerender and crawl/AI discovery files', () => {
+  const root = locationDirectives('= /');
+
+  it('serves prerendered home.html on orbitd.io/ and bare index.html on self-hosted roots', () => {
+    expect(conf).toMatch(/map \$host \$home_doc \{\s*orbitd\.io\s+\/home\.html;\s*default\s+\/index\.html;\s*\}/);
+    expect(root).toContain('add_header Cache-Control "no-cache" always');
+    expect(root).toContain('try_files $home_doc /index.html =404');
+    expect(locationDirectives('= /home.html')).toEqual(['return 301 /']);
+  });
+
+  it('serves robots.txt per host, sitemap.xml, llms.txt, and og-image.png without SPA fallback', () => {
+    expect(conf).toMatch(/map \$host \$robots_file \{\s*orbitd\.io\s+\/robots\.txt;\s*default\s+\/robots-private\.txt;\s*\}/);
+    const robots = locationDirectives('= /robots.txt');
+    expect(robots).toContain('default_type "text/plain; charset=utf-8"');
+    expect(robots).toContain('try_files $robots_file =404');
+    expect(locationDirectives('= /robots-private.txt')).toEqual(['return 404']);
+
+    const sitemap = locationDirectives('= /sitemap.xml');
+    expect(sitemap).toContain('default_type "application/xml; charset=utf-8"');
+    expect(sitemap).toContain('try_files $uri =404');
+
+    const llms = locationDirectives('= /llms.txt');
+    expect(llms).toContain('default_type "text/markdown; charset=utf-8"');
+    expect(llms).toContain('try_files $uri =404');
+
+    const og = locationDirectives('= /og-image.png');
+    expect(og).toContain('add_header Cache-Control "public, max-age=86400"');
+    expect(og).toContain('try_files $uri =404');
+  });
+});
+
 describe('nginx: the app link files', () => {
   const read = (name: string) => JSON.parse(readFileSync(new URL(`../well-known/${name}`, import.meta.url), 'utf8'));
 
@@ -258,10 +290,12 @@ describe('nginx: the app link files', () => {
     expect(order.indexOf('/settings/machines/new')).toBeLessThan(order.indexOf('/settings/machines/*'));
   });
 
-  it('names the Android release app by its signing certificate', () => {
+  it('names the Android release app by its signing certificates: the GitHub APK and Google Play', () => {
     const [link] = read('assetlinks.json');
     expect(link.target.package_name).toBe('io.orbitd.android');
+    // Google Play re-signs its installs with Play App Signing's key, so the two channels carry different certificates.
     expect(link.target.sha256_cert_fingerprints.map((f: string) => f.replace(/:/g, '').toLowerCase()))
-      .toEqual(['1535cc478f09a4209585518569428c9a0f12bd14add7309fba3547609ca82310']);
+      .toEqual(['1535cc478f09a4209585518569428c9a0f12bd14add7309fba3547609ca82310',
+        '01dd5f791b473b7ad18de7472df430d01fd8f45b3b4e2dd6fd3b6dcd53192ecd']);
   });
 });

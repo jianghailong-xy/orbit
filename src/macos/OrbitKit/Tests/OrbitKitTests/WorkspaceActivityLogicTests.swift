@@ -31,8 +31,8 @@ final class WorkspaceActivityLogicTests: XCTestCase {
         XCTAssertEqual(ids, ["running", "self-driven"])
     }
 
-    /// The waiting clock and the header chip count only what a full runner holds (board
-    /// queue-on-folder-and-workspace): not plain Queued, not a full run or batch.
+    /// The waiting clock counts only what a full runner holds (board queue-on-folder-and-workspace): not plain
+    /// Queued, not a full run or batch.
     func testCapacityHeldByWorkspaceCountsOnlyAFullRunnersHolds() {
         func queued(_ id: String, _ workspace: String, _ reason: String?) -> Session {
             var s = session(id, state: .queued, agentID: workspace)
@@ -48,6 +48,26 @@ final class WorkspaceActivityLogicTests: XCTestCase {
             queued("batch", "android", "batch_at_capacity"),
             session("running", state: .running, agentID: "android"),
         ]), ["ios": 2, "web": 1])
+    }
+
+    /// The header chip counts every queued session of its workspace, whatever holds it, and says how many of
+    /// them a full runner holds.
+    func testWaitingTallyCountsEveryQueuedSessionOfTheWorkspace() {
+        func queued(_ id: String, _ workspace: String, _ reason: String?) -> Session {
+            var s = session(id, state: .queued, agentID: workspace)
+            s.queuedReason = reason
+            return s
+        }
+        let list = [
+            queued("held", "ios", "runner_at_capacity"),
+            queued("plain", "ios", nil),
+            queued("run", "ios", "tree_at_capacity"),
+            queued("elsewhere", "web", "runner_at_capacity"),
+            session("running", state: .running, agentID: "ios"),
+        ]
+        XCTAssertEqual(WorkspaceActivityLogic.waitingTally(list, workspaceID: "ios"),
+                       QueuedCapacity.WaitingTally(queued: 3, capacityHeld: 1))
+        XCTAssertEqual(WorkspaceActivityLogic.waitingTally(list, workspaceID: "android").total, 0)
     }
 
     func testRunningWorkspaceIDsPrefersNestedOwnerAndFallsBackToFlatID() {

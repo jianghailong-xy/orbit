@@ -125,6 +125,8 @@ import {
 
 /** The longest reason a BROWSER_SIGN_IN may carry: the card quotes it whole. */
 const MAX_BROWSER_SIGN_IN_REASON = 1_000;
+// The browser supervisor holds its reservation for up to two hours.
+const BROWSER_SIGN_IN_LIFETIME_MS = 90 * 60 * 1000;
 
 /** How often the expiry sweep runs. A deadline is honoured to the minute. */
 const EXPIRY_TICK_MS = 60_000;
@@ -1175,6 +1177,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         why,
         browserSite: site,
         browserRunnerId: runnerId,
+        expiresAt: new Date(Date.now() + BROWSER_SIGN_IN_LIFETIME_MS),
         clientRequestId,
       }],
       skipDuplicates: true,
@@ -1700,10 +1703,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const rows = await tx.ownerRequest.updateManyAndReturn({
         where: { state: 'PENDING', expiresAt: { lte: now } },
         data: { state: 'EXPIRED', resolvedAt: now },
-        select: { id: true, ownerId: true, askedBySessionId: true },
+        select: { id: true, kind: true, ownerId: true, askedBySessionId: true },
       });
       const ids = rows.map((row) => row.id);
-      await enqueueResolutions(tx, ids);
+      // The runner reads the sign-in card's outcome directly.
+      await enqueueResolutions(tx, rows.filter((row) => row.kind !== BROWSER_SIGN_IN_KIND).map((row) => row.id));
       await endUndeliveredGrants(tx, ids, 'EXPIRED');
       return rows;
     }, loggedRetry(this.logger, 'ownerRequests.expireDue'));

@@ -45,6 +45,8 @@ data class SessionSandbox(
     val failure: String? = null,
     /** An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux. */
     val profile: String? = null,
+    /** When its latest run started; null until it has run, or from an older apiserver. */
+    val runStartedAt: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
 
@@ -118,7 +120,7 @@ data class SessionSandbox(
             return "$size of $diskGiB GB"
         }
 
-    /** "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
+    /** "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that sends no start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
      *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
     fun timeLine(now: Instant): String? {
         if (state == "QUEUED") {
@@ -130,10 +132,12 @@ data class SessionSandbox(
         }
         if (state == "RUNNING" && stopsAt != null) {
             val at = parse(stopsAt) ?: return null
+            val started = runStartedAt?.let(::parse)?.let { "started " + CLOCK.format(it.atZone(ZoneId.systemDefault())) }
             val minutes = ceil((at.toEpochMilli() - now.toEpochMilli()) / 60_000.0).toInt()
-            if (minutes < 1) return "Stops now"
             val h = minutes / 60
-            return (if (h > 0) "${h}h " else "") + "${minutes % 60}m left"
+            val left = if (minutes < 1) (if (started == null) "Stops now" else "stops now")
+                else (if (h > 0) "${h}h " else "") + "${minutes % 60}m left"
+            return listOfNotNull(started, left).joinToString(" · ")
         }
         if (!isEphemeral && state == "STOPPED" && purgeAt != null) {
             val at = parse(purgeAt) ?: return null
@@ -191,6 +195,7 @@ data class SessionSandbox(
             kind = row.text("kind"),
             failure = row.text("failure"),
             profile = row.text("profile"),
+            runStartedAt = row.text("runStartedAt"),
         )
 
         /** The session's own rows (an apiserver from before the query answers the whole account's), in the panel's order:

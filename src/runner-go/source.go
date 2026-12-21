@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // The SOURCE handshake's runner half (docs/project-source-contract.md §6.3).
@@ -49,6 +51,8 @@ const (
 	// §10.1's codes, spelled here only where the runner can actually report one: a resolution refusal
 	// is sent to /source/pin, a checkout refusal is setupSourceWorktree's.
 	sourceRefusalAuthorityUnreachable = "SOURCE_AUTHORITY_UNREACHABLE"
+	sourceRefusalRemoteMissing        = "SOURCE_REMOTE_MISSING"
+	sourceRefusalWorkDirNotGit        = "SOURCE_WORK_DIR_NOT_GIT"
 	sourceRefusalRefNotFound          = "BASE_REF_NOT_FOUND"
 	sourceRefusalShaUnavailable       = "BASE_SHA_UNAVAILABLE"
 	sourceRefusalDependencyNotLanded  = "DEPENDENCY_BASE_NOT_LANDED"
@@ -191,17 +195,7 @@ func resolveSourceSha(job *ClaimedSession) (string, *SourcePinRefusal) {
 	// refused SOURCE_AUTHORITY_UNREACHABLE by a repository this machine holds (2026-10-07).
 	dir := expandTilde(job.WorkDir)
 	if dir == "" || !isGitRepo(dir) {
-		// Not "the ref is missing" and not "the object is gone": this machine cannot ask the
-		// authority at all, which is gate G2 (§5). Keeping it separate from G3 is what lets a
-		// retry mean something — an unreachable authority may work on the next attempt, a ref that
-		// does not exist will not.
-		return "", &SourcePinRefusal{
-			Code: sourceRefusalAuthorityUnreachable,
-			Detail: map[string]interface{}{
-				"refAuthority": src.RefAuthority,
-				"reason":       "this runner has no git checkout to ask the authority through",
-			},
-		}
+		return "", workDirNotGitRefusal(dir, src)
 	}
 	switch src.RefAuthority {
 	case refAuthorityRunnerLocal:
@@ -247,25 +241,19 @@ func resolveSourceSha(job *ClaimedSession) (string, *SourcePinRefusal) {
 	// The fetch still moves `refs/remotes/<remote>/<branch>` too, as git does for a branch the
 	// remote's refspec maps, and that ref is shared with every other fetch of the line here: losing
 	// its lock to one of them is retried the way an integration job's fetch retries it.
+	if remoteErr := checkSourceRemoteExists(dir, remote); remoteErr != nil {
+		return "", &SourcePinRefusal{
+			Code: sourceRefusalRemoteMissing,
+			Detail: map[string]interface{}{
+				"ref": src.Ref, "refAuthority": src.RefAuthority, "remoteName": remote,
+				"stderr": gitStderr(remoteErr),
+			},
+		}
+	}
 	pinRef := sourcePinRefName(job.SessionID)
 	defer func() { _, _ = git(dir, "update-ref", "-d", pinRef) }()
 	if err := fetchSourcePin(dir, remote, src.Ref, pinRef); err != nil {
-		// One fetch failure, two possible meanings, and the codes have to stay apart because the
-		// answers differ: "I could not ask" is retryable and "that ref is not there" is a
-		// configuration error that will fail identically forever (§10.2). git says which by
-		// naming the ref it could not find. A ref lock another process held past every retry is
-		// the first kind, whatever else the message says.
-		code := sourceRefusalAuthorityUnreachable
-		if mentionsMissingRef(err) && !isRefLockConflict(err) {
-			code = sourceRefusalRefNotFound
-		}
-		return "", &SourcePinRefusal{
-			Code: code,
-			Detail: map[string]interface{}{
-				"ref": src.Ref, "refAuthority": src.RefAuthority, "remoteName": remote,
-				"stderr": gitStderr(err),
-			},
-		}
+		return "", classifySourceFetchRefusal(dir, remote, src.Ref, src.RefAuthority, err)
 	}
 	out, err := git(dir, "rev-parse", "--verify", pinRef+"^{commit}")
 	if err != nil || !fullSha.MatchString(strings.ToLower(out)) {
@@ -307,13 +295,7 @@ func resolveCandidateCommitSha(job *ClaimedSession) (string, *SourcePinRefusal) 
 	}
 	dir := expandTilde(job.WorkDir)
 	if dir == "" || !isGitRepo(dir) {
-		return "", &SourcePinRefusal{
-			Code: sourceRefusalAuthorityUnreachable,
-			Detail: map[string]interface{}{
-				"ref": src.Ref, "refAuthority": src.RefAuthority,
-				"reason": "this runner has no git checkout to fetch the candidate holding ref through",
-			},
-		}
+		return "", workDirNotGitRefusal(dir, src)
 	}
 	switch src.RefAuthority {
 	case refAuthorityRunnerLocal:
@@ -351,20 +333,19 @@ func resolveCandidateCommitSha(job *ClaimedSession) (string, *SourcePinRefusal) 
 	if remote == "" {
 		remote = "origin"
 	}
+	if remoteErr := checkSourceRemoteExists(dir, remote); remoteErr != nil {
+		return "", &SourcePinRefusal{
+			Code: sourceRefusalRemoteMissing,
+			Detail: map[string]interface{}{
+				"ref": src.Ref, "refAuthority": src.RefAuthority, "remoteName": remote,
+				"stderr": gitStderr(remoteErr),
+			},
+		}
+	}
 	pinRef := sourcePinRefName(job.SessionID)
 	defer func() { _, _ = git(dir, "update-ref", "-d", pinRef) }()
 	if err := fetchSourcePin(dir, remote, src.Ref, pinRef); err != nil {
-		code := sourceRefusalAuthorityUnreachable
-		if mentionsMissingRef(err) && !isRefLockConflict(err) {
-			code = sourceRefusalRefNotFound
-		}
-		return "", &SourcePinRefusal{
-			Code: code,
-			Detail: map[string]interface{}{
-				"ref": src.Ref, "refAuthority": src.RefAuthority, "remoteName": remote,
-				"stderr": gitStderr(err),
-			},
-		}
+		return "", classifySourceFetchRefusal(dir, remote, src.Ref, src.RefAuthority, err)
 	}
 	out, err := git(dir, "rev-parse", "--verify", pinRef+"^{commit}")
 	if err != nil || !fullSha.MatchString(strings.ToLower(out)) {
@@ -389,9 +370,75 @@ func resolveCandidateCommitSha(job *ClaimedSession) (string, *SourcePinRefusal) 
 	return expectedSha, nil
 }
 
+func workDirNotGitRefusal(dir string, src *SessionSource) *SourcePinRefusal {
+	folder := fmt.Sprintf("The work folder %q", dir)
+	if dir == "" {
+		folder = "The workspace's unset work folder"
+	}
+	return &SourcePinRefusal{
+		Code: sourceRefusalWorkDirNotGit,
+		Detail: map[string]interface{}{
+			"workDir": dir, "repoUrl": src.RepoURL, "ref": src.Ref, "refAuthority": src.RefAuthority,
+			"reason": fmt.Sprintf("%s is not a git checkout of the project's repository (%s).", folder, src.RepoURL),
+		},
+	}
+}
+
+var (
+	sourceFetchNetworkAttempts = 3
+	sourceFetchNetworkWait     = 500 * time.Millisecond
+	sourceFetchNetworkPause    = time.Sleep
+)
+
 // fetchSourcePin is resolveSourceSha's fetch: ref, from remote, into the session's own pinRef.
+// Transient network faults are retried; missing remotes, missing refs, and refused credentials fail at once.
 func fetchSourcePin(dir, remote, ref, pinRef string) error {
-	return fetchRetryingRefLock(dir, "--no-tags", remote, "+"+ref+":"+pinRef)
+	var err error
+	for attempt := 0; attempt < sourceFetchNetworkAttempts; attempt++ {
+		if attempt > 0 {
+			sourceFetchNetworkPause(sourceFetchNetworkWait << (attempt - 1))
+		}
+		err = fetchRetryingRefLock(dir, "--no-tags", remote, "+"+ref+":"+pinRef)
+		if err == nil || isRefLockConflict(err) || isMissingRemote(err) || mentionsMissingRef(err) || errors.Is(err, errGitAuthFailed) {
+			return err
+		}
+	}
+	return err
+}
+
+func checkSourceRemoteExists(dir, remote string) error {
+	_, err := git(dir, "remote", "get-url", remote)
+	return err
+}
+
+func isMissingRemote(err error) bool {
+	if err == nil {
+		return false
+	}
+	text := strings.ToLower(gitStderr(err))
+	return strings.Contains(text, "does not appear to be a git repository") ||
+		strings.Contains(text, "no such remote")
+}
+
+func classifySourceFetchRefusal(dir, remote, ref, refAuthority string, err error) *SourcePinRefusal {
+	code := sourceRefusalAuthorityUnreachable
+	detail := map[string]interface{}{
+		"ref":          ref,
+		"refAuthority": refAuthority,
+		"remoteName":   remote,
+		"stderr":       gitStderr(err),
+	}
+	switch {
+	case checkSourceRemoteExists(dir, remote) != nil:
+		code = sourceRefusalRemoteMissing
+	case mentionsMissingRef(err) && !isRefLockConflict(err):
+		code = sourceRefusalRefNotFound
+	case errors.Is(err, errGitAuthFailed):
+		detail["cause"] = "credentials_refused"
+	default:
+		detail["cause"] = "network"
+	}
+	return &SourcePinRefusal{Code: code, Detail: detail}
 }
 
 // sourcePinRefName is the ref one session's resolution fetches into: the session's own, so no other

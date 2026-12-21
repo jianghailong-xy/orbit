@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
  * `WikiRepoCardLogic`, all three held to `src/shared/src/wiki-repo-card.fixture.json` (`WikiRepoCardTest`). */
 internal object WikiRepoCardCopy {
     const val checkAndRun = "Check again and run now"
+    const val runNow = "Run now"
     const val changeWorkspace = "Change workspace…"
     const val useFolder = "Use this folder"
     const val dailyLimit = "Daily limit reached"
@@ -32,6 +33,8 @@ internal data class WikiRepoCard(
     enum class Tone { MUTED, WARN, ERROR }
 }
 
+internal data class WikiRunNow(val canRun: Boolean, val blocked: String?)
+
 internal object WikiRepoCardLogic {
     /** The web's `wikiRepoCard`: null while maintenance is off, or the last run read git and did not fail. */
     fun card(health: WikiSpaceHealth, now: Instant): WikiRepoCard? {
@@ -54,12 +57,22 @@ internal object WikiRepoCardLogic {
         }
         val `when` = repo?.checkedAt ?: maintenance.lastRun?.endedAt
         val line = if (`when` != null) "$said · checked ${WikiHealthLogic.ago(`when`, now)}" else said
-        val blocked = when {
-            maintenance.running != null -> WikiRepoCardCopy.runUnderWay
-            maintenance.dailyLimitReached -> WikiRepoCardCopy.dailyLimit
-            else -> null
-        }
+        val blocked = runBlocked(maintenance)
         return WikiRepoCard(tag, tone, line, blocked == null, blocked, repo?.reason == "path_overlap")
+    }
+
+    private fun runBlocked(maintenance: WikiMaintenanceHealth): String? = when {
+        maintenance.running != null -> WikiRepoCardCopy.runUnderWay
+        maintenance.dailyLimitReached -> WikiRepoCardCopy.dailyLimit
+        else -> null
+    }
+
+    /** The web's `wikiRunNow`: Run now under a card with nothing to set right — whether it may be pressed and why not.
+     * Null while maintenance is off, or while [card] draws Check again and run now. */
+    fun runNow(health: WikiSpaceHealth, now: Instant): WikiRunNow? {
+        if (!health.maintenance.enabled || card(health, now) != null) return null
+        val blocked = runBlocked(health.maintenance)
+        return WikiRunNow(blocked == null, blocked)
     }
 }
 

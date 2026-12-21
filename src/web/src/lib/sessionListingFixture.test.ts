@@ -109,8 +109,10 @@ describe('session listing fixture (contracts/session-listing.fixtures.json)', ()
           line: (s) => ({ text: '', tone: (s.pendingApprovals ?? 0) > 0 ? 'approval' : 'preview' }),
         });
         // The server keeps `running` and `jobs` apart; the web draws both as running (a row with a job in flight spins).
-        const merged = <E extends { running?: boolean; jobs?: boolean }>({ jobs, ...rest }: E) =>
-          'running' in rest ? { ...rest, running: !!rest.running || !!jobs } : rest;
+        // `waitingCount` and `preview` are the Apple clients' (the web draws its own), so they are not compared here.
+        const merged = <E extends { running?: boolean; jobs?: boolean; waitingCount?: number; preview?: unknown }>(
+          { jobs, waitingCount: _waitingCount, preview: _preview, ...rest }: E,
+        ) => 'running' in rest ? { ...rest, running: !!rest.running || !!jobs } : rest;
         expect(listing.folders.map((f) => ({
           folderId: f.folder.id, rowCount: f.sessionCount, needsYou: f.needsYou, running: f.running, waiting: f.waiting, queued: f.queued,
         }))).toEqual((read.expected.folders ?? []).map(merged));
@@ -144,17 +146,19 @@ describe('the server reads a row into the attention sections as sessionGrouping.
   const endReasons = [undefined, null, '', 'user'];
   const retries = [undefined, null, '2026-11-26T00:00:00.000Z'];
   const approvals = [undefined, null, 0, 1];
+  const sandboxQueuedValues = [undefined, null, false, true];
   it('over every combination', () => {
     let n = 0;
     for (const phase of phases) for (const status of statuses) for (const rel of released) for (const lastTurnOutcome of outcomes)
-      for (const endReason of endReasons) for (const retryAt of retries) for (const pendingApprovals of approvals) {
-        const facts = { phase, status, released: rel, lastTurnOutcome, endReason, retryAt, pendingApprovals };
-        const web = { id: 'x', ...facts } as Parameters<typeof sessionNeedsOwner>[0];
-        expect([listingRowNeedsOwner(facts as ListingRowFacts), listingRowIsWorking(facts as ListingRowFacts),
-          listingRowIsRunning(facts as ListingRowFacts)], JSON.stringify(facts))
-          .toEqual([sessionNeedsOwner(web), sessionIsWorking(web), sessionIsRunning(web)]);
-        n += 1;
-      }
-    expect(n).toBe(phases.length * statuses.length * released.length * outcomes.length * endReasons.length * retries.length * approvals.length);
+      for (const endReason of endReasons) for (const retryAt of retries) for (const pendingApprovals of approvals)
+        for (const sandboxQueued of sandboxQueuedValues) {
+          const facts = { phase, status, released: rel, lastTurnOutcome, endReason, retryAt, pendingApprovals, sandboxQueued };
+          const web = { id: 'x', ...facts } as Parameters<typeof sessionNeedsOwner>[0];
+          expect([listingRowNeedsOwner(facts as ListingRowFacts), listingRowIsWorking(facts as ListingRowFacts),
+            listingRowIsRunning(facts as ListingRowFacts)], JSON.stringify(facts))
+            .toEqual([sessionNeedsOwner(web), sessionIsWorking(web), sessionIsRunning(web)]);
+          n += 1;
+        }
+    expect(n).toBe(phases.length * statuses.length * released.length * outcomes.length * endReasons.length * retries.length * approvals.length * sandboxQueuedValues.length);
   });
 });

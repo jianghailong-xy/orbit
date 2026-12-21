@@ -425,13 +425,15 @@ struct SessionFolderPage: View {
         var folder: SessionFolder?
         var tags: [SessionTag]
         var sessionsLoading: Bool
+        var listEnd: SessionListEnd?
     }
 
     private var freshReadings: Readings {
-        Readings(agent: app.agents?.agent(address.agentID),
-                 view: seededView ? app.sessionListView(for: address.agentID) : address.view,
-                 folder: app.sessionFolders.first { $0.id == address.folderID },
-                 tags: app.sessionTags, sessionsLoading: app.agents?.sessionsLoading ?? false)
+        let scope = listScope(seededView ? app.sessionListView(for: address.agentID) : address.view)
+        return Readings(agent: app.agents?.agent(address.agentID), view: scope.view,
+                        folder: app.sessionFolders.first { $0.id == address.folderID },
+                        tags: app.sessionTags, sessionsLoading: app.agents?.isLoading(scope) ?? false,
+                        listEnd: app.agents?.listEnd(scope))
     }
 
     /// Whether the page is on screen. Only the phone's stack covers it: a wide shell's column never
@@ -453,7 +455,13 @@ struct SessionFolderPage: View {
         #if os(iOS)
         if let covered { return covered.sessionsLoading }
         #endif
-        return app.agents?.sessionsLoading ?? false
+        return app.agents?.isLoading(listScope(view)) ?? false
+    }
+    private var listEnd: SessionListEnd? {
+        #if os(iOS)
+        if let covered { return covered.listEnd }
+        #endif
+        return app.agents?.listEnd(listScope(view))
     }
     /// A row being dragged onto the page's head, out of the folder (the Mac's shortcut for Move, see
     /// `SessionFolderDrop`).
@@ -474,9 +482,10 @@ struct SessionFolderPage: View {
     /// rows outside are never hidden by a filter set in here (board Q4, web's rule).
     @State private var tagFilter: String?
     @State private var groupByTag = false
-    /// The page's address in that scope, for the loads keyed by an address.
-    private var shown: SessionFolderAddress {
-        SessionFolderAddress(folderID: address.folderID, agentID: address.agentID, view: view)
+    /// The page's list in `view`, and how it is read.
+    private func listScope(_ view: SessionView) -> SessionListScope {
+        SessionListScope(agentID: address.agentID, view: view, folderID: address.folderID,
+                         byTag: tagFilter != nil || groupByTag)
     }
 
     private var agent: Agent? {
@@ -495,6 +504,8 @@ struct SessionFolderPage: View {
     /// workspace list's `listInputs`).
     private var listInputs: SessionListInputs {
         SessionListInputs(workspaceID: address.agentID, sessions: app.agents?.agentSessions ?? [],
+                          pages: app.agents?.pages(listScope(view)),
+                          placements: app.agents?.placements(listScope(view)) ?? [],
                           tagFilter: tagFilter, folderID: address.folderID, accountSessions: app.openProjectSessions,
                           allSessions: app.agents?.allProjectSessions ?? [], folders: app.sessionFolders,
                           projects: app.projects?.sidebarProjects ?? [], watches: app.watches?.summaries ?? [:],
@@ -520,6 +531,7 @@ struct SessionFolderPage: View {
         return projectListing.entries.map(\.timeGroupingSession)
     }
     private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {
+        if let paged = inputs.pagedListing(line: { lines.line(for: $0, watching: inputs.watch(for: $0.id)) }) { return paged }
         // The grouping reads only the coordinators out of these, so only they are copied out of the
         // account's lists — not several hundred sessions each, concatenated whole on every pass.
         let isCoordinator = { (session: Session) in session.projectMembership?.role == .coordinator }
@@ -605,7 +617,9 @@ struct SessionFolderPage: View {
         }
         .sheet(item: $movingSession) { s in
             if let workspace = app.agents?.agent(s.agent?.id ?? s.agentId ?? address.agentID) {
-                SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? []).environment(app)
+                SessionMoveSheet(session: s, workspace: workspace, listed: app.agents?.allSessions ?? [],
+                                 folderCounts: app.agents?.pages(SessionListScope(agentID: workspace.id, view: view))?.folderCounts)
+                    .environment(app)
             }
         }
         // Keep the page's rows fresh while it is the page on screen: pushing it cancels the list
@@ -627,12 +641,12 @@ struct SessionFolderPage: View {
             app.setSessionListView(address.view, for: address.agentID)
             seededView = true
         }
-        .task(id: shown) {
-            await app.agents?.loadSessions(agentID: address.agentID, view: view)
+        .task(id: listScope(view).source) {
+            await app.agents?.loadSessions(listScope(view))
             await app.projects?.load()
             guard view != .open else { return }
             await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
-                await app.agents?.loadSessions(agentID: address.agentID, view: view)
+                await app.agents?.loadSessions(listScope(view))
             }
         }
         .task(id: query) { await runSearch() }
@@ -683,8 +697,8 @@ struct SessionFolderPage: View {
                     folderSection(index: index, section: section, projects: projectRows, marks: projectMarks)
                 }
             }
-            if view != .open && !isSearching, let agents = app.agents, agents.hasMoreSessions {
-                SessionListShowMoreRow(agents: agents)
+            if !isSearching, let listEnd, let agents = app.agents {
+                SessionListEndRow(agents: agents, end: listEnd).id(listEnd)
             }
         }
         .listStyle(.plain)
@@ -715,7 +729,7 @@ struct SessionFolderPage: View {
         }
         #endif
         .refreshable {
-            await app.agents?.loadSessions(agentID: address.agentID, view: view)
+            await app.agents?.loadSessions(listScope(view))
         }
         .overlay {
             if isSearching {

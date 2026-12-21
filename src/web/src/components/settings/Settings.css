@@ -175,6 +175,15 @@
   font-size: 14px;
   text-decoration: none;
 }
+/* The Wikis group's Trash row opens a dialog, not a page: a button drawn as a row. */
+.settings-nav-row--button {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .settings-nav-row:hover {
   background: var(--bg-hover);
   color: var(--text-1);
@@ -226,12 +235,10 @@
   touch-action: none;
   opacity: 0;
 }
-.settings-nav-sortable:hover .settings-nav-grip,
 .settings-nav-sortable.dragging .settings-nav-grip,
 .settings-nav-grip:focus-visible {
   opacity: 1;
 }
-.settings-nav-sortable:hover .settings-nav-icon,
 .settings-nav-sortable.dragging .settings-nav-icon,
 .settings-nav-sortable:has(.settings-nav-grip:focus-visible) .settings-nav-icon {
   visibility: hidden;
@@ -394,6 +401,9 @@
   font-size: 15px;
   font-weight: 600;
   color: var(--text-1);
+}
+.settings-section--danger .settings-section-title {
+  color: var(--error);
 }
 .settings-section-description {
   margin: -4px 0 10px;
@@ -1203,13 +1213,10 @@
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12.5px;
 }
-/* A workspace's page (docs/mocks/workspace-settings-redesign): Open console beside the ⋮ menu, and a red Danger zone. */
+/* A workspace's page (docs/mocks/workspace-settings-redesign): Open console beside the ⋮ menu. */
 .workspace-header-actions {
   display: flex;
   gap: 8px;
-}
-.workspace-section-danger .settings-section-title {
-  color: var(--error);
 }
 .workspace-machine-link {
   display: inline-flex;
@@ -1789,6 +1796,36 @@ button.sandbox-chart-slot {
   border-radius: 3px;
   background: var(--brand);
 }
+/* A History row's strip: when it ran, then what it holds, under its first line (no indent: the row has no share bar). */
+.sandbox-history-meters {
+  /* Each column in proportion to its longest reading (Disk: "999.9 / 1024 GB" and its track), the same on every row so
+     the columns line up. When it ran wraps rather than run into CPU, and the disk's track shrinks rather than leave the
+     strip. */
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 12px;
+  margin: 6px 0 0;
+  padding: 6px 12px;
+}
+.sandbox-history-meters [data-resource="when"] .sandbox-meter-value {
+  white-space: normal;
+}
+.sandbox-history-meters .sandbox-meter-track {
+  min-width: 12px;
+}
+/* Four columns need about 550px: where the row's text is narrower (a narrow window, not only a phone), two. */
+.sandbox-trouble-row > .settings-row-text {
+  container: sandbox-history-row / inline-size;
+}
+@container sandbox-history-row (max-width: 560px) {
+  .sandbox-history-meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container sandbox-history-row (max-width: 300px) {
+  .sandbox-history-meters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .sandbox-meter.warn .sandbox-meter-value {
   color: var(--warning);
 }
@@ -1832,5 +1869,9 @@ button.sandbox-chart-slot {
     grid-template-columns: 1fr;
     gap: 10px;
     margin-top: 12px;
+  }
+  .sandbox-history-meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 8px;
   }
 }

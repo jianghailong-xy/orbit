@@ -39,6 +39,7 @@ import io.orbitd.android.core.guests.GuestCopy
 import io.orbitd.android.core.guests.GuestImage
 import io.orbitd.android.core.guests.GuestOwnTurn
 import io.orbitd.android.core.guests.GuestQueuedTurn
+import io.orbitd.android.core.guests.GuestQueuedMessages
 import io.orbitd.android.core.guests.GuestReply
 import io.orbitd.android.core.guests.live
 import io.orbitd.android.composer.GuestSessionComposer
@@ -112,13 +113,14 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
                         .filterIsInstance<kotlinx.serialization.json.JsonObject>()
                 }.associateBy { io.orbitd.android.navigation.ObjectId.canonical(it.string("id").orEmpty()) }
             })
+            val guestSizes by rememberUpdatedState(remember(view.events) { ImageSizes.of(view.events) })
             CompositionLocalProvider(LocalReaderResources provides remember(handle, id) {
                 ReaderResources(app.session, handle, guestSessionId = id, metadata = { source ->
                     guestMeta[io.orbitd.android.navigation.ObjectId.canonical(source.removePrefix("orbit-attachment:"))]?.let {
                         (it.string("name") ?: it.string("fileName") ?: "Attachment") to
                             (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
                     }
-                }, images = { guestImages }, imageCache = app.imageCache(handle))
+                }, images = { guestImages }, imageCache = app.imageCache(handle), imageSize = { ImageSizes.lookup(guestSizes, it) })
             }) {
                 GuestConversationView(model)
             }
@@ -171,6 +173,12 @@ internal fun GuestConversationView(model: GuestConversation) {
                     val held = view.held[row.event.seq]
                     val quote = guestReplyQuote(row.event)
                     if (held != null) GuestHeldMessage(held, model)
+                    // Someone else's message no runner has taken yet, drawn as its echo will be, with the queue's word under it.
+                    else if (view.queuedFromOthers(row.event.seq)) Column(Modifier.fillMaxWidth().testTag("guest-others-queued"),
+                        horizontalAlignment = Alignment.End) {
+                        TranscriptRowView(row, full, null, {})
+                        io.orbitd.android.cards.QueuedWord(GuestQueuedMessages.TAG)
+                    }
                     else if (queued != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                         TranscriptRowView(row, full, null, {})
                         GuestQueuedLine(queued, steering = queued.turnId in view.steering,

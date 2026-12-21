@@ -98,14 +98,14 @@ class DirectoryGroupingTest {
     @Test fun anEndTheRunnerNeverConfirmedIsNotUnderNeedsYou() =
         assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED", "endReason" to "user_ended")))
 
-    @Test fun aRealFailureIsUnderNeedsYou() =
-        assertTrue(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED")))
+    @Test fun aRealFailureIsNotUnderNeedsYou() =
+        assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED")))
 
     @Test fun aFailureBeingRetriedIsNotUnderNeedsYou() =
         assertFalse(needsYou(failed("a", "phase" to "IDLE", "released" to true, "outcome" to "FAILED", "retryAt" to "2026-10-04T01:00:00Z")))
 
-    @Test fun factsAbsentGroupsAsBefore() {
-        assertTrue(needsYou(failed("a", "endReason" to "user_ended")))
+    @Test fun factsAbsentAFailureIsNotUnderNeedsYou() {
+        assertFalse(needsYou(failed("a", "endReason" to "user_ended")))
         assertFalse(needsYou(failed("a", "retryAt" to "2026-10-04T01:00:00Z")))
     }
 
@@ -127,6 +127,7 @@ class DirectoryGroupingTest {
     @Test fun queuedSessionsSortBelowRunningOnesInWorking() {
         val rows = listOf(
             DirectorySession("q-newer", status = "PENDING", phase = "PENDING", listedAt = "2026-10-04T00:25:00Z"),
+            DirectorySession("sb-mid", status = "AWAITING_INPUT", phase = "IDLE", sandboxQueued = true, listedAt = "2026-10-04T00:20:00Z"),
             DirectorySession("r-older", status = "RUNNING", phase = "RUNNING", listedAt = "2026-10-04T00:10:00Z"),
             DirectorySession("bg-older", status = "AWAITING_INPUT", phase = "RUNNING", listedAt = "2026-10-04T00:05:00Z"),
             DirectorySession("q-older", status = "PENDING", phase = "PENDING", listedAt = "2026-10-04T00:15:00Z"),
@@ -134,6 +135,6 @@ class DirectoryGroupingTest {
         )
         val groups = directoryGroups(rows, SessionView.OPEN, Grouping.RECENCY, now, ZoneId.of("UTC"))
         assertEquals(listOf("Working"), groups.map { it.title })
-        assertEquals(listOf("r-newer", "r-older", "bg-older", "q-newer", "q-older"), groups[0].sessions.map { it.id })
+        assertEquals(listOf("r-newer", "r-older", "bg-older", "q-newer", "sb-mid", "q-older"), groups[0].sessions.map { it.id })
     }
 }

@@ -461,7 +461,7 @@ class ProjectSessionsShellTest {
     /** A05f: the drawer's projects as M2's iOS draws them (`CompactShell.projectRows`, `projectRow`, `projectsRow`): under "Projects" and
      * how many there are; the one waiting on you first, though the server lists it last (`ProjectAttention.drawerProjects`); the other
      * marked running, its coordinator's turn under way in the Open list (`drawerMark`, `coordinatorPulses`); and the Projects row
-     * counting the projects waiting on you, not their items (`needsYouCount`). The spinner turns only while the drawer is on screen. */
+     * with no count, as the web's has none. The spinner turns only while the drawer is on screen. */
     @Test fun theDrawersProjectsAreHeadedOrderedMarkedAndCountedAsOnIOS() {
         ProjectShell.coordinatorWorking = true
         ProjectShell.quietAttention = """{"ownerItems":[{"kind":"COORDINATOR_QUESTION","count":2,"oldestWaitingSince":"2026-10-05T00:00:00Z"}]}"""
@@ -472,8 +472,7 @@ class ProjectSessionsShellTest {
         assertEquals(listOf("Quiet", "Launch"), drawerProjectRows())
         compose.onNode(drawerRow("Launch")).assert(hasContentDescription("Running"))
         compose.onNode(drawerRow("Quiet")).assert(hasContentDescription("2 waiting for you"))
-        compose.onNodeWithTag("projects-drawer-count", useUnmergedTree = true).assert(hasText("1")).assert(hasContentDescription("1 waiting on you"))
-        compose.onNode(drawerRow("Projects")).assert(hasContentDescription("1 waiting on you"))
+        compose.onAllNodesWithTag("projects-drawer-count", useUnmergedTree = true).assertCountEquals(0)
         // Closed, the drawer stays composed: its spinner goes, its counts stay.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()

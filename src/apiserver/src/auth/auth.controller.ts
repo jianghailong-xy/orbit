@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Inject, Optional, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Optional, Post, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { MANAGED_RUNNER_CONTRACT_VERSION, type ServerCapabilities } from '@orbit/shared';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { documentsEnabled } from '../drive/drive-switch';
 import { MANAGED_RUNNER_GATE, MANAGED_RUNNERS_OFF, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
+import { visitorAddress } from '../shared/public-surface.guard';
 import { AuthService } from './auth.service';
 import { BootstrapDto, ChangePasswordDto, LoginDto, RefreshDto } from './dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -24,8 +26,8 @@ export class AuthController {
   }
 
   @Post('login')
-  login(@Body() dto: LoginDto) {
-    return this.auth.login(dto.email, dto.password);
+  login(@Req() req: Request, @Body() dto: LoginDto) {
+    return this.auth.login(dto.email, dto.password, visitorAddress(req));
   }
 
   /** Public: the ways this deployment signs people in, so a login page offers Google only when it

@@ -219,7 +219,7 @@ struct SandboxesSettingsPage: View {
         }()
         let today: Int? = {
             guard isCurrentMonth, let usage else { return nil }
-            return AccountSandboxes.utcDayOfMonth(usage.asOf)
+            return AccountSandboxes.dayOfMonth(usage.asOf)
         }()
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -412,18 +412,14 @@ struct SandboxesSettingsPage: View {
         let headline = purpose ?? machine ?? AccountSandboxes.imageParts(row).image
         let busy = model.sandboxes?.busyID == row.id
 
+        // First line: what it is. Its strip under it: when it ran, and what it holds (web SandboxRow,
+        // docs/mocks/sandbox-run-start-native/history-rows.png).
         let factsText: String = {
-            if isQueued {
-                return [AccountSandboxes.queuedLine(row), AccountSandboxes.accountDiskLine(row)]
-                    .compactMap { $0 }
-                    .joined(separator: " · ")
-            }
+            if isQueued { return AccountSandboxes.queuedLine(row) }
             let lead = row.deleted
                 ? [AccountSandboxes.deletedLine(row)]
-                : [AccountSandboxes.stateLine(row), AccountSandboxes.timeLine(row, now: now)]
-            return (lead + [AccountSandboxes.accountDiskLine(row)])
-                .compactMap { $0 }
-                .joined(separator: " · ")
+                : [AccountSandboxes.stateLine(row), AccountSandboxes.timeLine(row, now: now, withStart: false)]
+            return lead.compactMap { $0 }.joined(separator: " · ")
         }()
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -444,6 +440,8 @@ struct SandboxesSettingsPage: View {
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                     }
+                    SandboxHistoryStrip(row: row, now: now)
+                        .padding(.top, 3)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -634,6 +632,74 @@ private struct SandboxStateDot: View {
     }
 }
 
+/// A History row's strip, two by two at phone width (web `.sandbox-history-meters`): when it ran, then its CPU,
+/// memory and disk. A cell with nothing to say (a queued row's time, an Android or Windows disk) stays empty.
+private struct SandboxHistoryStrip: View {
+    let row: AccountSandbox
+    let now: Date
+
+    var body: some View {
+        let ran = AccountSandboxes.runWhen(row, now: now)
+        let res = AccountSandboxes.historyResources(row)
+        let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+            cell(ran?.label, ran?.value)
+            cell("CPU", res.cpu)
+            cell(res.memory == nil ? nil : "Memory", res.memory)
+            HStack(spacing: 6) {
+                cell(res.disk == nil ? nil : "Disk", res.disk?.detail, warn: res.disk?.warn == true)
+                if let percent = res.disk?.percent {
+                    SandboxDiskTrack(percent: percent, warn: res.disk?.warn == true)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(Color.secondary.opacity(0.18), lineWidth: 0.5))
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func cell(_ label: String?, _ value: String?, warn: Bool = false) -> some View {
+        if let label, let value {
+            HStack(spacing: 5) {
+                Text(label)
+                    .foregroundStyle(.secondary)
+                Text(value)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(warn ? Color.orange : Color.primary)
+                    .lineLimit(1)
+            }
+            .font(.orbitLabel)
+        } else {
+            Color.clear.frame(height: 1).accessibilityHidden(true)
+        }
+    }
+}
+
+private struct SandboxDiskTrack: View {
+    let percent: Int
+    let warn: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.18))
+                if percent > 0 {
+                    Capsule()
+                        .fill(warn ? Color.orange : Color.accentColor)
+                        .frame(width: max(2, proxy.size.width * CGFloat(min(100, percent)) / 100.0))
+                }
+            }
+        }
+        .frame(width: 36, height: 4)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct SandboxShareBar: View {
     let fraction: Double
 
@@ -655,7 +721,7 @@ private struct SandboxShareBar: View {
 
 // MARK: - Daily chart
 
-/// A month's core-hours by UTC day: 3 round gridlines, peak & Today values printed, Today in lighter tint,
+/// A month's core-hours by day (the device's time zone's): 3 round gridlines, peak & Today values printed, Today in lighter tint,
 /// and tap-to-inspect callout pill (since iOS has no hover).
 struct SandboxDailyChart: View {
     let month: String

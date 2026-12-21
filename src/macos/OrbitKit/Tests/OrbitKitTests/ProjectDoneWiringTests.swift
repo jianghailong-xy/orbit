@@ -119,7 +119,7 @@ final class ProjectDoneWiringTests: XCTestCase {
         XCTAssertTrue(record.contains("statusMessage = \"\\(ProjectDone.notRecorded) — "))
         let decline = code(try section(console, from: "func declineDoneRequest(note: String, sendAsWritten: Bool = false) async -> Bool {",
                                        to: "func reopenProject() async {"))
-        XCTAssertTrue(decline.contains("api.declineDoneRequest(projectID: projectID, itemID: row.itemId, note: note, sendAsWritten: sendAsWritten)"))
+        XCTAssertTrue(decline.contains("api.declineProjectDone(projectID: projectID, requestID: requestID, note: note, sendAsWritten: sendAsWritten)"))
         let reopen = code(try section(console, from: "func reopenProject() async {",
                                       to: "func askCoordinatorAboutDone() async {"))
         XCTAssertTrue(reopen.contains("api.updateProjectStatus(projectID, to: .open) doneRecord = nil doneRecordAt = nil"))
@@ -140,8 +140,8 @@ final class ProjectDoneWiringTests: XCTestCase {
                                     to: "private struct ProjectNotDoneCardView: View {"))
         XCTAssertTrue(card.contains("request: row?.shownDoneRequest(owner: owner, showOriginal: showOriginal),"))
         XCTAssertTrue(card.contains("onRecord: { await console.recordProjectDone() },"))
-        XCTAssertTrue(card.contains("onNotYet: row == nil ? nil : { await console.declineDoneRequest(note: $0) },"),
-                      "Not yet… is offered only on a card the coordinator asked for")
+        XCTAssertTrue(card.contains("onNotYet: (row != nil || escalated) ? { await console.declineDoneRequest(note: $0) } : nil,"),
+                      "Not yet… is offered on both coordinator requests and RECORD_AS_DONE escalations")
         XCTAssertTrue(card.contains("onReopen: { await console.reopenProject() },"))
         XCTAssertTrue(card.contains("followUps: followUps,"),
                       "Open, Change, Move to a follow-up… and Confirm… are wired at this conversation's doors")
@@ -179,8 +179,8 @@ final class ProjectDoneWiringTests: XCTestCase {
         let done = code(try section(cards, from: "struct ProjectDoneCard: View {",
                                     to: "struct ProjectDoneGapList: View {"))
         XCTAssertTrue(done.contains("if ProjectDone.recorded(subject, record: record) {"))
-        XCTAssertTrue(done.contains("ApprovalReviewLayout(title: ProjectDone.heading,"))
-        for call in ["ProjectDone.meta(projectTitle: subject.title, asked: request != nil, waiting: waiting)",
+        XCTAssertTrue(done.contains("ApprovalReviewLayout(title: manualMode ? ProjectDone.recordHeading : ProjectDone.heading,"))
+        for call in ["ProjectDone.meta(projectTitle: subject.title, asked: request != nil, waiting: waiting, escalated: escalated, ownerInitiated: ownerInitiated)",
                      "return ProjectDone.requestWaiting(askedAt)",
                      "Text(request.judgment)", "ProjectDone.doneWhenHead(count)",
                      "Text(ProjectDone.cardTally(subject))",
@@ -193,9 +193,10 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "ProjectDoneGapList(subject: subject, gaps: gaps)",
                      "ProjectDone.orbitCheckedLine(counts: counts, confirmedAt: confirmedAt,",
                      "Text(ProjectDone.recordingExplanation)", "Text(ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck))",
-                     "Text(ProjectDone.notYet)", "TextField(ProjectDone.missingBeforeDone, text: $note, axis: .vertical)",
-                     "Text(ProjectDone.notYetHint)", "Text(ProjectDone.sendToCoordinator)", "Text(ProjectDone.back)",
-                     "if request != nil, onNotYet != nil { notYetButton }",
+                     "Text(ProjectDone.notYet)", "ProjectDone.missingBeforeDone",
+                     "ProjectDone.notYetHint", "ProjectDone.notYetEscalatedHint",
+                     "ProjectDone.sendToCoordinator", "Text(ProjectDone.back)",
+                     "if canNotYet { notYetButton }",
                      "ProjectDone.declineNote(note)"] {
             XCTAssertTrue(done.contains(call), "the done card no longer draws \(call)")
         }
@@ -223,8 +224,8 @@ final class ProjectDoneWiringTests: XCTestCase {
 
     // MARK: the project page and the list
 
-    /// Open items lead with the closing row; Review and Record as done… open the same card over the
-    /// page; the menu's Record as done does too on a current server; the header and the list say who
+    /// Open items lead with the coordinator's closing request; its Review and the ⋯ menu's Record as
+    /// done… open the same card over the page on a current server; the header and the list say who
     /// recorded a done project, and Ready to close while the coordinator asks.
     func testTheProjectPageAndTheListCarryTheClosingRows() throws {
         let page = try source(Self.projects)
@@ -236,7 +237,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                       "the request is not drawn twice should a server list it among the owner's rows")
         let row = code(try section(page, from: "private func doneItem(", to: "private func reviewStart("))
         XCTAssertTrue(row.contains("ProjectDoneRequestRow(row: row, now: now, busy: store.busy) { pageSheet = .done }"))
-        XCTAssertTrue(row.contains("ProjectOwnDoneRow(busy: store.busy) { pageSheet = .done }"))
+        XCTAssertFalse(page.contains("ProjectOwnDoneRow"), "the owner's own Record as done… is the ⋯ menu's, not a row")
         let sheets = code(try section(page, from: ".sheet(item: $pageSheet) { sheet in", to: "case .mainBranch:"))
         XCTAssertTrue(sheets.contains("case .done: ProjectDoneSheet(store: store, openTask: { taskID in"))
         let sheet = code(try section(page, from: "private struct ProjectDoneSheet: View {",
@@ -246,10 +247,12 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "ProjectDone.body(subject: subject, requestID: row?.itemId,",
                      "openItems: ProjectDone.openItemsCount(store.openItems),",
                      "switch await store.recordDone(body) {",
-                     "store.declineDone(itemID: row.itemId, note: note, sendAsWritten: sendAsWritten)", "store.setStatus(.open)"] {
+                     "store.declineDone(itemID: row?.itemId, note: note, sendAsWritten: sendAsWritten)", "store.setStatus(.open)"] {
             XCTAssertTrue(sheet.contains(call), "the card over the page no longer \(call)")
         }
-        let menu = code(try section(page, from: "private func menu(", to: "OrbitMenuAction(\"Record as cancelled\""))
+        let menu = code(try section(page, from: "private func menu(",
+                                    to: "OrbitMenuAction(ProjectPage.MenuAction.cancelled.label"))
+        XCTAssertTrue(menu.contains("OrbitMenuAction(ProjectPage.MenuAction.done.label"))
         XCTAssertTrue(menu.contains("if document.derivedDone?.counts != nil { pageSheet = .done } else { confirmingStatus = .done }"),
                       "Record as done opens the owner's door on a current server and keeps the old one on an older")
         let header = code(try section(page, from: "private func header(", to: "// MARK: open items"))
@@ -264,24 +267,22 @@ final class ProjectDoneWiringTests: XCTestCase {
         let record = code(try section(model, from: "func recordDone(", to: "func declineDone("))
         XCTAssertTrue(record.contains("try await api.recordProjectDone(projectID: projectID, body)"))
         XCTAssertTrue(code(try section(model, from: "func declineDone(", to: "func delete()"))
-            .contains("api.declineDoneRequest(projectID: self.projectID, itemID: itemID, note: note, sendAsWritten: sendAsWritten)"))
+            .contains("api.declineProjectDone(projectID: self.projectID, requestID: itemID, note: note, sendAsWritten: sendAsWritten)"))
     }
 
-    /// The two rows a project page draws, in OrbitKit's words.
+    /// The row a project page draws for the coordinator's request, in OrbitKit's words. The owner's
+    /// own Record as done… is the header's ⋯ menu's, so it has no row of its own.
     func testThePageRowsSayOrbitKitsWords() throws {
         let cards = try source(Self.cards)
         let asked = code(try section(cards, from: "struct ProjectDoneRequestRow: View {",
-                                     to: "struct ProjectOwnDoneRow: View {"))
+                                     to: "// MARK: - the pieces"))
         for call in ["Text(ProjectDone.readyToClose)", "Text(ProjectDone.heading)",
                      "Text(ProjectDone.requestRowDetail(row))",
                      "Text(\"\\(ProjectPage.who(row)) · \\(ProjectPage.waitingLabel(row, now: now))\")",
                      "Text(ProjectPage.actionLabel(.review) ?? \"\")"] {
             XCTAssertTrue(asked.contains(call), "the request's row no longer draws \(call)")
         }
-        let own = code(try section(cards, from: "struct ProjectOwnDoneRow: View {", to: "// MARK: - the pieces"))
-        XCTAssertTrue(own.contains("Text(ProjectDone.recordAsDoneRow) .font(.orbitSubtext.weight(.semibold)) .foregroundStyle(.secondary)"),
-                      "nobody asked: the owner's own row is a grey hint, title and dot alike")
-        XCTAssertTrue(own.contains("Text(ProjectDone.notAskedYet)"))
+        XCTAssertFalse(cards.contains("struct ProjectOwnDoneRow"))
     }
 
     // MARK: Settings › Translation of the project's words

@@ -7,8 +7,11 @@ import {
   capacityHeldWaited,
   heldByFullRunner,
   isCapacityHeld,
+  waitingChipHint,
+  waitingChipLines,
   waitingChipText,
   waitingMarkHint,
+  waitingTotal,
   type CapacityGate,
 } from './queuedCapacity';
 
@@ -153,5 +156,21 @@ describe('the waiting clock and chip (board queue-on-folder-and-workspace)', () 
     expect(waitingMarkHint(2, 'orbit-ws01')).toBe('2 sessions waiting for a free slot · orbit-ws01 is full');
     expect(waitingMarkHint(1, ' ')).toBe('1 session waiting for a free slot');
     expect(waitingChipText(2)).toBe('2 waiting');
+  });
+});
+
+describe('the list header chip counts every row drawn with the waiting clock', () => {
+  // The owner's screenshot: one row held by a full runner, one plain Queued, one parked on a sandbox waiting for room.
+  const tally = { queued: 2, capacityHeld: 1, sandboxQueued: 1 };
+
+  it('adds queued turns of any reason to the sandboxes waiting for room', () => {
+    expect(waitingTotal(tally)).toBe(3);
+    expect(waitingTotal({ queued: 0, capacityHeld: 0, sandboxQueued: 0 })).toBe(0);
+  });
+
+  it('says one line a reason, leaving out a reason with none', () => {
+    expect(waitingChipLines(tally)).toEqual(['1 waiting for a free slot', '1 queued', '1 sandbox waiting for room']);
+    expect(waitingChipLines({ queued: 2, capacityHeld: 0, sandboxQueued: 0 })).toEqual(['2 queued']);
+    expect(waitingChipHint(tally)).toBe('3 sessions waiting: 1 waiting for a free slot, 1 queued, 1 sandbox waiting for room');
   });
 });

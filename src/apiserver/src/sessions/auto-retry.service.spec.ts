@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
 import { CONTINUE_MESSAGE, type PlanUsageSnapshot } from '@orbit/shared';
+import { loopTicks, resetBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import { encryptSecret } from '../providers/provider-crypto';
 import { QueueService } from '../queue/queue.service';
 import { AutoRetryService, RetryClaimLost } from './auto-retry.service';
+import { resumeBlockedRefusal } from './session-recovery';
+import { retryRecords } from './session-request';
 import type { SessionsService } from './sessions.service';
 import { AUTO_RETRY_TURN_KEY_PREFIX } from './watch-turn-key';
 import { turnStateOf, type TurnStateFacts } from './session-turn-state';
@@ -138,6 +141,8 @@ function makeService(
     attachments?: Array<Record<string, unknown>>;
     /** The id of the seeded first turn, when the fixture has one (the prompt's own uploads). */
     seedTurnId?: string;
+    /** A seq-1 opening message turn filed without `initial-` (such as a wiki or Drive chat opening). */
+    seq1OpeningTurn?: { id: string; content: string; clientTurnId?: string };
     /** Original, pre-delivery text keyed by conversation turn id. */
     turnContents?: Record<string, string | null>;
     /** Routing/receipt metadata for durable turns; omitted rows are ordinary messages. */
@@ -375,16 +380,24 @@ function makeService(
         id: opts.seedTurnId,
         content: 'opening prompt',
       } : null),
-      // The latest message a runner took (`retryRecords`'s lost delivery): these fixtures model the
-      // runner's records alone, and no turn the runner went away with.
-      findFirst: async () => null,
+      // The latest message a runner took (`retryRecords`'s lost delivery), or a chat's seq-1 opening turn.
+      findFirst: async (args?: { where?: { seq?: number } }) =>
+        args?.where?.seq === 1 && opts.seq1OpeningTurn
+          ? {
+              id: opts.seq1OpeningTurn.id,
+              content: opts.seq1OpeningTurn.content,
+              clientTurnId: opts.seq1OpeningTurn.clientTurnId ?? opts.seq1OpeningTurn.id,
+            }
+          : null,
     },
     attachment: {
       // The turn scope is the whole question — "which images went with THIS message" — so the
       // fake answers it rather than handing back everything the session ever carried.
-      findMany: async (args: { where: { sessionId: string; turnId?: string } }) =>
+      findMany: async (args: { where: { sessionId: string; turnId?: string | null; expiredAt?: null } }) =>
         attachments.filter((a) =>
-          a.sessionId === args.where.sessionId && a.turnId === args.where.turnId),
+          a.sessionId === args.where.sessionId
+          && (a.turnId ?? null) === (args.where.turnId ?? null)
+          && (args.where.expiredAt !== null || (a.expiredAt ?? null) === null)),
       create: async (args: { data: Record<string, unknown> }) => {
         const copy = { id: `copy-${++copied}`, turnId: null, ...args.data };
         attachments.push(copy);
@@ -1467,4 +1480,169 @@ test('an account pool session with every member spent is re-armed for the EARLIE
   assert.deepEqual(resumed, [], 'every member would refuse the re-send');
   assert.deepEqual(rows[0].retryAt, new Date(sooner), 'the first member to reset, not the last');
   assert.equal(rows[0].retryAttempts, 0, 'a deferral is not a failed attempt');
+});
+
+test('retryRecords recovers a follow-up turn that failed at runner preflight before inbox delivery, but not a cancel-drained turnComplete without receipt', async () => {
+  const turn1 = '11111111-1111-4111-8111-111111111111';
+  const turn2 = '22222222-2222-4222-8222-222222222222';
+  const makeDb = (cancelRequestedAt: Date | null) => {
+    const seenWheres: Array<Record<string, unknown>> = [];
+    const db = {
+      runEvent: {
+        findMany: async (args: { where: { type?: string } }) =>
+          args.where.type === 'user'
+            ? [{ seq: 1, turnId: turn1, payload: { text: 'turn 1 question' } }]
+            : [],
+        findFirst: async () => null,
+      },
+      conversationTurn: {
+        findFirst: async (args: { where: Record<string, unknown> }) => {
+          seenWheres.push(args.where);
+          // First call is `taken` (OR includes outcome: 'FAILED'); second call is `after` (seq > taken.seq).
+          if (Array.isArray(args.where.OR)) {
+            return { id: turn2, seq: 2, kind: 'message', status: 'ANSWERED', deliveredAt: null };
+          }
+          return null;
+        },
+      },
+      session: {
+        findUnique: async () => ({ finishedAt: NOW, cancelRequestedAt }),
+      },
+    };
+    return { db, seenWheres };
+  };
+
+  const preflight = makeDb(null);
+  const preflightRecords = await retryRecords(preflight.db as never, 'session-1');
+  assert.deepEqual(preflightRecords.map((r) => r.turnId), [turn1, turn2]);
+  assert.equal(Array.isArray(preflight.seenWheres[0].OR), true);
+
+  // §8 criterion 23 negative control: turnComplete sets cancelRequestedAt while clearing deliveredAt,
+  // so a failure reported through turnComplete with no echo and no delivery receipt is not recovered.
+  const turnCompleteNoReceipt = makeDb(NOW);
+  const unrecovered = await retryRecords(turnCompleteNoReceipt.db as never, 'session-1');
+  assert.deepEqual(unrecovered.map((r) => r.turnId), [turn1]);
+});
+
+test('retryMessage returns the attachments of the turn it re-sends, including a never-echoed first run', async () => {
+  const { service: firstRun } = makeService([row({ numTurns: 0 })], {
+    events: [],
+    seedTurnId: 'turn-seed',
+    attachments: [
+      image({ id: 'att-seed', turnId: 'turn-seed', fileName: 'help.png' }),
+      image({ id: 'att-expired', turnId: 'turn-seed', fileName: 'gone.png', expiredAt: PAST }),
+    ],
+  });
+  assert.deepEqual(await firstRun.retryMessage('owner-1', 'session-1'), {
+    text: 'opening prompt',
+    attachments: [{ id: 'att-seed', mime: 'image/png', name: 'help.png' }],
+  });
+
+  const { service: unseeded } = makeService([row({ numTurns: 0 })], {
+    events: [],
+    attachments: [image({ id: 'att-unseeded', turnId: null, fileName: 'draft.png' })],
+  });
+  assert.deepEqual(await unseeded.retryMessage('owner-1', 'session-1'), {
+    text: 'opening prompt',
+    attachments: [{ id: 'att-unseeded', mime: 'image/png', name: 'draft.png' }],
+  });
+
+  const { service: chatOpening, resumedAttachments } = makeService([row({ numTurns: 0 })], {
+    events: [],
+    seq1OpeningTurn: { id: 'turn-chat-1', content: 'migrate this mock' },
+    attachments: [image({ id: 'att-chat', turnId: 'turn-chat-1', fileName: 'mock.png' })],
+  });
+  assert.deepEqual(await chatOpening.retryMessage('owner-1', 'session-1'), {
+    text: 'migrate this mock',
+    attachments: [{ id: 'att-chat', mime: 'image/png', name: 'mock.png' }],
+  });
+  await chatOpening.sweep(NOW);
+  assert.deepEqual(resumedAttachments, [['copy-1']], 'sweep also carries a chat opening turn’s images');
+});
+
+test('sweep disarms non-Claude MISSING_CONTEXT immediately without calling resume or burning attempts', async () => {
+  const { service, rows, resumed, settled } = makeService([
+    row({
+      status: RunStatus.FAILED,
+      provider: 'antigravity',
+      numTurns: 1,
+      runtimeSessionId: null,
+      retryAttempts: 1,
+    }),
+  ]);
+
+  await service.sweep(NOW);
+
+  assert.deepEqual(resumed, [], 'never calls resume on a permanently unresumable session');
+  assert.equal(rows[0].retryAt, null, 'retry is disarmed immediately');
+  assert.equal(rows[0].retryAttempts, 1, 'no attempt was spent');
+  assert.deepEqual(settled(), ['session-1'], 'settlement is announced once');
+});
+
+test('sweep still resumes Claude rows that qualify for runtimeSessionId repair', async () => {
+  const { service, rows, resumed } = makeService([
+    row({
+      status: RunStatus.FAILED,
+      provider: 'claude',
+      numTurns: 1,
+      runtimeSessionId: null,
+      retryAttempts: 0,
+    }),
+  ]);
+
+  await service.sweep(NOW);
+
+  assert.equal(resumed.length, 1, 'Claude runtime-repair row is handed to resume()');
+  assert.equal(rows[0].retryAttempts, 1);
+});
+
+test('sweep gives up its claim without re-arming when resume throws a retryPolicy:NEVER refusal', async () => {
+  const { service, rows, settled } = makeService(
+    [row({ status: RunStatus.FAILED, provider: 'antigravity', numTurns: 0, runtimeSessionId: null, retryAttempts: 1 })],
+    {
+      resume: async () => {
+        throw resumeBlockedRefusal('MISSING_CONTEXT', 'session-1');
+      },
+    },
+  );
+
+  await service.sweep(NOW);
+
+  assert.equal(rows[0].retryAt, null, 'does not re-arm backoff on retryPolicy:NEVER');
+  assert.equal(rows[0].retryClaimedAt, null, 'drops the claim');
+  assert.equal(rows[0].retryAttempts, 1, 'hands back the claimed attempt');
+  assert.deepEqual(settled(), ['session-1'], 'announces settlement');
+});
+
+test('a tick is timed once, its items the sessions its reads returned, and a failed read makes it a failed tick', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  resetBackgroundLoopMetrics();
+  const ticks = () => {
+    const { count, items, failed } = loopTicks('auto_retry');
+    return { count, items, failed };
+  };
+  const { service, resumed } = makeService([row()]);
+  // The fake leaves `retryAt` out of its filter, so the tick's three reads are told apart here: the row is due, and is
+  // neither an expired claim nor a retry held for another account.
+  const { session } = (service as unknown as {
+    prisma: { session: { findMany(args: { where: { retryAt?: { lte?: Date } | null } }): Promise<unknown[]> } };
+  }).prisma;
+  const findMany = session.findMany;
+  session.findMany = async (args) => (args.where.retryAt?.lte ? findMany(args) : []);
+  await service.tick();
+  assert.deepEqual(resumed.map((r) => r.id), ['session-1']);
+  assert.deepEqual(ticks(), { count: 1, items: 1, failed: 0 });
+
+  const errors: string[] = [];
+  (service as unknown as { log: unknown }).log = {
+    log: () => undefined, warn: () => undefined, error: (message: string) => errors.push(message),
+  };
+  service.sweep = async () => { throw new Error('the database went away'); };
+  await service.tick();
+  assert.deepEqual(errors, ['sweep failed: the database went away'], 'logged as it was, and not thrown');
+  assert.deepEqual([ticks().count, ticks().failed], [2, 1]);
+
+  (service as unknown as { leader: unknown }).leader = { leads: () => false };
+  await service.tick();
+  assert.equal(ticks().count, 2, 'a process that does not hold the lock records no tick');
 });

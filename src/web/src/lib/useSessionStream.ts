@@ -1,6 +1,6 @@
 import type { SessionTurnPlacement, TurnTranslation } from '@orbit/shared';
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionReach } from './sessionReach';
 import {
   type ActiveSessionTurn,
@@ -370,6 +370,12 @@ export function useSessionStream({
   // session effect would say so a render later. Starting there means no render reads "loaded" early
   // (the boot splash waits on it, see reportChatOnScreen).
   const [seeding, setSeeding] = useState(() => !!selectedId && !landingSession);
+  // True from the moment a session with no cached transcript is selected until its first window is
+  // final: its tail page drawn whole (the rows firstPaintSlice held back included), or its stored
+  // copy drawn and caught up with what happened since. Until then the rows on screen may still be
+  // swapped — a stale stored window appended to or replaced outright — which is what the cold-open
+  // reveal hold (useRevealHeld) waits out.
+  const [settling, setSettling] = useState(() => !!selectedId && !landingSession);
   // Re-opens the transcript SSE after a `final` event paused it and the session was
   // resumed in place (set by the SSE effect, called by the liveness watcher below).
   const resumeStreamRef = useRef<(() => void) | null>(null);
@@ -578,7 +584,11 @@ export function useSessionStream({
   }, [thinkStartedAt]);
 
   // Subscribe to the session's event stream; reset only when the selection changes.
-  useEffect(() => {
+  // A layout effect so its reset lands before the browser paints: the render that switched
+  // `selectedId` still holds the last session's events (scoped away to nothing) and its settled
+  // `seeding`, and as a passive effect that frame was painted — an empty pane flashing between
+  // the old transcript and the new one, or its skeleton.
+  useLayoutEffect(() => {
     setEventsSessionId(selectedId);
     setQueuedSessionId(selectedId);
     // Keep API-accepted turns across navigation. Rendering is session-scoped above, the list is
@@ -618,6 +628,7 @@ export function useSessionStream({
       hasMoreOlderRef.current = false;
       followedRecordRef.current = null;
       setSeeding(false);
+      setSettling(false);
       return;
     }
     const isSeq = (s: unknown): s is number =>
@@ -643,6 +654,7 @@ export function useSessionStream({
     accRef.current = cached;
     setEvents(cached);
     setSeeding(cached.length === 0); // nothing to paint yet — show the skeleton, not a blank pane
+    setSettling(cached.length === 0);
     setServerBgShells([]); // clear the previous session's list until the fetch below repopulates it
     seen.current = new Set(cached.map((e) => e.seq).filter(isSeq));
     oldestSeqRef.current = entry ? entry.oldestSeq : null;
@@ -689,7 +701,7 @@ export function useSessionStream({
     // row. The snapshot is authoritative for rows known when its request began; reconcile below
     // preserves a local POST that committed while that older request was in flight.
     let queuedRefreshGeneration = 0;
-    const refreshQueued = (): void => {
+    const refreshQueued = (opts?: { authoritative?: boolean }): void => {
       const generation = ++queuedRefreshGeneration;
       const knownBefore = new Set(queuedRef.current.map((turn) => turn.turnId));
       const knownAcceptedBefore = new Set(
@@ -715,6 +727,7 @@ export function useSessionStream({
               attachments: (row.attachments ?? []).map((attachment) => ({
                 id: attachment.id,
                 mime: attachment.mimeType || 'application/octet-stream',
+                ...(attachment.name ? { name: attachment.name } : {}),
               })),
               // Every card the snapshot carried, so the placeholder this row paints is the card the
               // runner's echo will replace it with.
@@ -726,13 +739,18 @@ export function useSessionStream({
               (turn) => !acceptedUserTurnLanded(turn, selectedId, accRef.current),
             );
           setAcceptedUserTurns((current) =>
-            reconcileAcceptedUserTurnSnapshot(
-              accepted,
-              current,
-              selectedId,
-              knownAcceptedBefore,
-              rows.some((row) => row.opening && turnPlacementOf(row) !== 'accepted'),
-            ),
+            opts?.authoritative
+              ? [
+                  ...current.filter((turn) => turn.sessionId !== selectedId || !!turn.pending),
+                  ...accepted,
+                ].slice(-32)
+              : reconcileAcceptedUserTurnSnapshot(
+                  accepted,
+                  current,
+                  selectedId,
+                  knownAcceptedBefore,
+                  rows.some((row) => row.opening && turnPlacementOf(row) !== 'accepted'),
+                ),
           );
           const serverQueued = rows.flatMap((row) => {
             const queued = queuedTurnFromActiveSnapshot(row);
@@ -792,6 +810,14 @@ export function useSessionStream({
     const seedAbort = new AbortController();
     // Pending release of the events the first paint held back (see firstPaintSlice).
     let paintRest: ReturnType<typeof setTimeout> | undefined;
+    // The seed has resolved while that release was still pending: the release is what settles it.
+    let settleAfterRest = false;
+    const releaseRest = (): void => {
+      paintRest = undefined;
+      if (closed) return;
+      setEvents(accRef.current);
+      if (settleAfterRest) setSettling(false);
+    };
     const stop = (): void => {
       closed = true;
       if (retry) clearTimeout(retry);
@@ -993,9 +1019,16 @@ export function useSessionStream({
           // A snapshot started before this terminal signal must not resurrect an accepted/queued
           // fallback after the terminal cleanup below.
           queuedRefreshGeneration += 1;
-          setAcceptedUserTurns((current) =>
-            clearAcceptedUserTurnsForSession(current, selectedId),
-          );
+          if (ev.payload?.status === 'FAILED') {
+            // A run that died before echoing its user message still lists that turn in view=active
+            // so the reader keeps seeing what they sent above RunNeverStartedCard. Refresh from
+            // the post-final server state instead of wiping locally.
+            refreshQueued({ authoritative: true });
+          } else {
+            setAcceptedUserTurns((current) =>
+              clearAcceptedUserTurnsForSession(current, selectedId),
+            );
+          }
           return;
         }
         // Streaming increment: append to the in-progress assistant bubble. Don't
@@ -1214,6 +1247,9 @@ export function useSessionStream({
       if (closed || !paused) return;
       paused = false;
       fails = 0;
+      // Refresh active turns on revive so any un-echoed failed turn from the previous run retires
+      // immediately even when another client or auto-retry revived the session.
+      refreshQueued();
       // A window opened at a record stays off the stream until it reaches the tail (joinLiveRef).
       if (newerCursorRef.current !== null) return;
       connect();
@@ -1354,9 +1390,7 @@ export function useSessionStream({
         // Into L1 too, so switching away and back in this page load is synchronous again.
         cache.set(selectedId, stored);
         if (deferred) {
-          paintRest = setTimeout(() => {
-            if (!closed) setEvents(accRef.current);
-          }, 0);
+          paintRest = setTimeout(releaseRest, 0);
         }
         await catchUp();
         return;
@@ -1389,9 +1423,7 @@ export function useSessionStream({
           if (deferred) {
             // A macrotask, not rAF: rAF callbacks run BEFORE the paint they're queued for,
             // which would merge the two renders and defeat the split.
-            paintRest = setTimeout(() => {
-              if (!closed) setEvents(accRef.current);
-            }, 0);
+            paintRest = setTimeout(releaseRest, 0);
           }
           return;
         } catch {
@@ -1427,6 +1459,12 @@ export function useSessionStream({
       : cached.length === 0
         ? seedTail()
         : catchUp();
+    const seeded = (): void => {
+      if (closed) return;
+      if (paintRest) settleAfterRest = true;
+      else setSettling(false);
+    };
+    void seed.then(seeded, seeded);
     // Debounce the rest of the network work: scrubbing the list with the arrow keys shouldn't
     // open (and tear down) a connection — nor re-fetch approvals/queued turns — for each
     // session skipped past. The cached transcript above is already on screen meanwhile.
@@ -1544,6 +1582,7 @@ export function useSessionStream({
     transcriptEvents,
     visibleQueuedTurns,
     seeding,
+    settling,
     detached,
     loadingOlder,
     loadingNewer,

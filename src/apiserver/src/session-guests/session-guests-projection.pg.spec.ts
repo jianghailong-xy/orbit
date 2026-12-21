@@ -12,8 +12,8 @@
  *       session, workspace and runner — shown in the owner's own read first — are absent, as values and as field
  *       names, from every read the public link to the session gives AND from every guest read route: Shared with me,
  *       the guest page, its events (tail, before, after) and one event whole. The guest's user id and email are absent
- *       from all of them; only the guest's name appears, and on the guest door, the owner's name and the session's
- *       permission mode (project 3504qZwKVUy7ccEQYo3HR, D3), which the public link does not carry;
+ *       from all of them; only the guest's name appears, and on the guest door, the owner's name, the queue and the
+ *       session's permission mode (project 3504qZwKVUy7ccEQYo3HR, D3), which the public link does not carry;
  *   (5) the same doors pushed (docs/session-viewer-stream-design.md §3–§4): the guest's stream, a session link's (Tool
  *       output on) and a task link's conversation stream (Tool output off), open while the owner's session emits every
  *       event type — durable and live-only, deltas, tool_output, background_output, approvals, queued_turns_changed,
@@ -333,11 +333,13 @@ test('session guests: the guest door shows only what the public link may, and th
     assert.deepEqual(echo?.payload?.externalSender, ORBIT_GUEST, 'the guest page names the guest on the echo');
     const [, shared] = guestAnswers[0]!;
     assert.deepEqual(shared.json.sessions.map((x: Json) => x.ownerName), [OWNER_NAME]);
-    // The guest door's page is the public link's page, field for field, plus who shared it.
+    // The guest door's page is the public link's page, field for field, plus who shared it and the messages still
+    // waiting to be delivered (`queued`, session-guests.pg.spec.ts (6)), which no public page lists.
     const [, publicRoot] = publicAnswers[0]!;
     const fieldsOf = (json: Json) => Object.keys(json).sort();
+    assert.ok(Array.isArray(page.json.queued), 'the guest page lists what waits to be delivered');
     // D3 (project 3504qZwKVUy7ccEQYo3HR): the guest composer's read-only limits line reads the session's permission mode, and nothing else of the owner's limits.
-    const { ownerName: _ownerName, permissionMode: _permissionMode, ...guestPage } = page.json;
+    const { ownerName: _ownerName, queued: _queued, permissionMode: _permissionMode, ...guestPage } = page.json;
     assert.equal(typeof page.json.waitingOnOwner, 'boolean', 'the guest page says only whether the agent waits on the owner');
     assert.equal(page.json.permissionMode, 'acceptEdits', "the guest page's permission mode is the session's mode word");
     assert.equal('permissionMode' in publicRoot.json, false, 'the public page carries the permission mode');

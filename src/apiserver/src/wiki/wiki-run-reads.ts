@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { WikiChangesetCounts, WikiReviewMode, WikiRevertPlan } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { wikiMaintenanceChallenges } from './wiki-owner-queue';
+import { wikiAutomaticSpotChecks, wikiMaintenanceChallenges } from './wiki-owner-queue';
 import {
   CHANGESET_SELECT,
   ENTRY_SELECT,
@@ -61,8 +61,8 @@ export class WikiRunReads {
       where: { ownerId, idempotencyKey: `revert:${row.id}` },
       select: { id: true },
     });
-    // What maintenance settled about one challenged entry is undone alone (`revert:<id>:<op>`) until it or the run is,
-    // and stays named as undone alone after the run is.
+    // What maintenance settled about one challenged entry, or about a spot check, is undone alone (`revert:<id>:<op>`) until
+    // it or the run is, and stays named as undone alone after the run is.
     const prefix = `revert:${row.id}:`;
     const alone = (await this.prisma.wikiChangeset.findMany({
       where: { ownerId, idempotencyKey: { startsWith: prefix } }, select: { idempotencyKey: true },
@@ -70,13 +70,17 @@ export class WikiRunReads {
     const left = row.ops.filter((op) => !alone.includes(op.id));
     const plan = reverted ? { adds: 0, amends: 0 } : revertPlan(left, byId);
     const revertible = plan.adds + plan.amends + (plan.retires ?? 0) + (plan.supersedes ?? 0) > 0;
-    const undoableOpIds = reverted ? [] : left.filter((op) => typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string'
+    const undoableOpIds = reverted ? [] : left.filter((op) => wikiSettledByMaintenance(op)
       && Object.values(revertPlan([op], byId)).some((count) => count > 0)).map((op) => op.id);
+    const [handledChallenges, autoSpotChecks] = await Promise.all([
+      wikiMaintenanceChallenges(this.prisma, ownerId, { changesetId: row.id }),
+      wikiAutomaticSpotChecks(this.prisma, ownerId, { changesetId: row.id }),
+    ]);
     return {
       ...changesetView(row),
       appliedByMode: runMode(row.ops),
       entries: entries.map(entryView),
-      counts: runCounts(row.ops, byId, await wikiMaintenanceChallenges(this.prisma, ownerId, { changesetId: row.id })),
+      counts: runCounts(row.ops, byId, new Set([...handledChallenges, ...autoSpotChecks])),
       revertible,
       revert: revertible ? plan : null,
       undoableOpIds,
@@ -126,6 +130,16 @@ export async function entryAppliedBy(
 }
 
 type RunOp = ChangesetRow['ops'][number];
+
+/**
+ * An op maintenance settled itself, which Undo takes back alone: what it settled about a challenged entry (`answersChallenge`)
+ * or about a spot check (`settlesSpotCheck`, `reviewModes.spotChecks.settled`), and a spot check it kept, whose op stands.
+ */
+function wikiSettledByMaintenance(op: Pick<RunOp, 'payload' | 'spotCheck' | 'decision'>): boolean {
+  const payload = (op.payload ?? {}) as { answersChallenge?: unknown; settlesSpotCheck?: unknown; spotCheckResearch?: unknown };
+  return typeof payload.answersChallenge === 'string' || typeof payload.settlesSpotCheck === 'string'
+    || (op.spotCheck && op.decision === 'auto_applied' && payload.spotCheckResearch !== undefined);
+}
 
 /** The review mode that applied any op of a run — a verdict's `automatic` over `tiered` — or null. */
 export function runMode(ops: readonly Pick<RunOp, 'appliedByMode'>[]): Exclude<WikiReviewMode, 'manual'> | null {

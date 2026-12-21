@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -76,18 +77,20 @@ type fakeSignInLease struct {
 	b       *browserSupervisor
 	session string
 	events  *[]string
+	wait    *browserLease
 }
 
-func (l fakeSignInLease) yield() (bool, error) {
-	held, err := l.b.YieldForSignIn(l.session, "")
+func (l *fakeSignInLease) yield() (bool, error) {
+	wait, held, err := l.b.YieldForSignIn(l.session, "")
+	l.wait = wait
 	if err == nil {
 		*l.events = append(*l.events, "lease released")
 	}
 	return held, err
 }
 
-func (l fakeSignInLease) end(retake bool) error {
-	err := l.b.EndSignIn(l.session, "", retake)
+func (l *fakeSignInLease) end(retake bool) error {
+	err := l.b.EndSignIn(l.wait, retake)
 	if err == nil && retake {
 		*l.events = append(*l.events, "lease taken back")
 	}
@@ -166,7 +169,7 @@ func TestBrowserSignInRefusedOffTheOrbitCloudRunner(t *testing.T) {
 	srv.fileStatus = http.StatusForbidden
 	srv.fileBody = `{"code":"BROWSER_SIGN_IN_NOT_ORBIT_CLOUD","message":"browser_request_sign_in is only for sessions on the account's Orbit Cloud runner","statusCode":403}`
 	_, err := runBrowserRequestSignIn(NewTransport(srv.srv.URL, "tok"), "sess-a", "github.com", "r",
-		fakeSignInLease{b: r.b, session: "sess-a", events: &events}, time.Millisecond)
+		&fakeSignInLease{b: r.b, session: "sess-a", events: &events}, time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "BROWSER_SIGN_IN_NOT_ORBIT_CLOUD") {
 		t.Fatalf("the server's refusal = %v", err)
 	}
@@ -191,7 +194,7 @@ func TestBrowserSignInWaitsForTheAnswerWithTheLeaseReleased(t *testing.T) {
 				t.Fatal(err)
 			}
 			started := len(r.starter.started)
-			lease := fakeSignInLease{b: r.b, session: "sess-a", events: &events}
+			lease := &fakeSignInLease{b: r.b, session: "sess-a", events: &events}
 			// While the call waits, another call of the asker's (or anyone's) is refused, and nobody holds the lease.
 			var duringWait []string
 			out, err := runBrowserRequestSignIn(NewTransport(srv.srv.URL, "tok"), "sess-a", "https://github.com/login",
@@ -235,7 +238,7 @@ func TestBrowserSignInWaitsForTheAnswerWithTheLeaseReleased(t *testing.T) {
 
 // probingLease runs probe once the lease is released, i.e. while the owner is being asked.
 type probingLease struct {
-	fakeSignInLease
+	*fakeSignInLease
 	probe func()
 }
 
@@ -262,5 +265,60 @@ func TestBrowserSignInToolResultAndArguments(t *testing.T) {
 	// An engine with its own call deadline hands the wait to a runner-hosted job, as for every owner wait.
 	if !waitsForTheOwner(browserRequestSignInTool, nil) {
 		t.Fatal("browser_request_sign_in is not a call that waits for the owner")
+	}
+}
+
+func TestBrowserSignInAnswerReleasesReservationAfterCallerDisconnects(t *testing.T) {
+	b := useSpawnBrowser(t, true, true)
+	if err := b.Acquire("sess-a", "Asker"); err != nil {
+		t.Fatal(err)
+	}
+
+	filed, answer := make(chan struct{}), make(chan struct{})
+	var answerOnce sync.Once
+	finishAnswer := func() { answerOnce.Do(func() { close(answer) }) }
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodPost:
+			close(filed)
+			select {
+			case <-answer:
+				_, _ = io.WriteString(w, `{"id":"REQ1","state":"PENDING"}`)
+			case <-req.Context().Done():
+			}
+		case http.MethodGet:
+			_, _ = io.WriteString(w, `{"id":"REQ1","state":"DONE"}`)
+		}
+	}))
+	defer server.Close()
+	defer finishAnswer()
+	conn, caller := net.Pipe()
+	defer caller.Close()
+	service := &bgJobService{sessionID: "sess-a", t: NewTransport(server.URL, "tok")}
+	disconnected := make(chan struct{})
+	go func() {
+		defer close(disconnected)
+		defer conn.Close()
+		service.serveBrowserSignIn(conn, map[string]interface{}{"site": "orbitd.io", "reason": "Read the board"})
+	}()
+
+	select {
+	case <-filed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sign-in card was not filed")
+	}
+	_ = caller.Close()
+	<-disconnected
+	if err := b.Acquire("sess-b", ""); err == nil {
+		t.Fatal("caller disconnect let another session in before the owner answered")
+	}
+	finishAnswer()
+
+	deadline := time.Now().Add(2 * browserSignInPoll)
+	for b.SignInWaiting() != "" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := b.Acquire("sess-b", ""); err != nil {
+		t.Fatalf("owner answered but the browser is still reserved: %v", err)
 	}
 }

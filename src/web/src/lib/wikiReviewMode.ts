@@ -33,7 +33,8 @@ import { machineName } from './machineSetup';
 
 // ── Routes ──────────────────────────────────────────────────────────────────────────────────────
 
-export const wikiSettingsPath = (spaceSlug: string): string => `/wiki/${spaceSlug}/settings`;
+/** A wiki's settings: its page in Settings' Wikis group (docs/mocks/wiki-settings-to-settings). */
+export const wikiSettingsPath = (spaceSlug: string): string => `/settings/wikis/${spaceSlug}`;
 export const wikiRunPath = (spaceSlug: string, changesetId: string): string =>
   `/wiki/${spaceSlug}/run/${encodeId(changesetId)}`;
 
@@ -62,6 +63,7 @@ export const WIKI_ADD_WORKSPACE_GROUP = 'Workspaces with no repository';
  * The wiki's Trash (docs/mocks/wiki-trash, contract `space.trash`): the foot of Wiki settings, the question Move to Trash
  * asks, the ways to Trash, and Trash itself. Every client says these words; `wiki-review-mode.fixture.json` holds them.
  */
+export const WIKI_DANGER_ZONE = 'Danger Zone';
 export const WIKI_TRASH_TITLE = 'Move to Trash';
 export const WIKI_TRASH_OPEN = 'Move to Trash…';
 export const WIKI_TRASH_CONFIRM = 'Move to Trash';
@@ -133,17 +135,13 @@ export const WIKI_MODE_NOTES: Record<WikiReviewMode, string> = {
     'The System model checks each change against its sources first: supported ones apply, partly supported ones show as Unreviewed, the rest are rejected with a reason.',
 };
 /** The mode a space is made with, which the list tags `default`. */
-export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'tiered';
+export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'automatic';
 export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', 'automatic'];
-
-export const WIKI_SPOT_CHECK = 'Spot-check Automatic';
-export const WIKI_SPOT_CHECK_NOTE =
-  'Send 1 in 200 of the changes it applies to Review, to see what it lets through. Off by default; spot checks do not count toward the 30 waiting in Review.';
 
 /** The floors, said once under the three modes: what no mode lets through. */
 export const WIKI_FLOORS_LEAD = 'Always asks you, in any mode:';
 export const WIKI_FLOORS_NOTE =
-  'principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops.';
+  'principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops.';
 
 /**
  * What the page says when the space changed its own mode: Automatic's verification sent it back to
@@ -252,7 +250,7 @@ export function wikiWorkspaceLabel(
  * The sections of the settings page, top to bottom — the order both clients draw them in, which
  * `WikiReviewModeCopyParityTests` reads out of the page and holds `WikiLogic.SettingsSection` to.
  */
-export const WIKI_SETTINGS_SECTIONS = [WIKI_REVIEW_MODE, WIKI_WORKSPACES, WIKI_MAINTENANCE, WIKI_TRASH_TITLE] as const;
+export const WIKI_SETTINGS_SECTIONS = [WIKI_REVIEW_MODE, WIKI_WORKSPACES, WIKI_MAINTENANCE, WIKI_DANGER_ZONE] as const;
 
 // ── The marks an entry wears, and the owner's two answers (mocks 17–18) ─────────────────────────
 
@@ -405,7 +403,7 @@ export interface WikiRunSummary {
   added: WikiRunRow[];
   amended: WikiRunRow[];
   reinforced: WikiRunRow[];
-  /** What it settled about challenged entries, in their own group rather than Amended. */
+  /** What it settled about challenged entries and spot checks, in their own group rather than Amended. */
   settled: WikiSettledRow[];
   /** Whether the server says Revert run… would take anything back now. */
   revertible: boolean;
@@ -452,7 +450,9 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
   };
   for (const op of [...changeset.ops].sort((a, b) => a.seq - b.seq)) {
     if (!wikiOpApplied(op)) continue;
-    if (typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string' && (op.op === 'amend' || op.op === 'retire')) {
+    const settles = (op.payload ?? {}) as { answersChallenge?: unknown; settlesSpotCheck?: unknown };
+    // What maintenance settled about a challenged entry, or about a spot check (`reviewModes.spotChecks.settled`).
+    if ((typeof settles.answersChallenge === 'string' || typeof settles.settlesSpotCheck === 'string') && (op.op === 'amend' || op.op === 'retire')) {
       summary.settled.push(settledRow(op, entries, changeset.undoableOpIds ?? [], changeset.undoneOpIds ?? []));
       continue;
     }
@@ -678,8 +678,6 @@ export function wikiChallengeRef(anchors: readonly WikiAnchor[] | null | undefin
 
 /** The numbers the settings sentences quote, kept here so a test can hold the words to the rules. */
 export const WIKI_SETTINGS_NUMBERS = {
-  automaticSpotCheckEvery: WIKI_REVIEW_RULES.automaticSpotCheckEvery,
-  pendingOpsPerSpace: WIKI_LIMITS.pendingOpsPerSpace,
   breakerMaxChangedPercent: WIKI_REVIEW_RULES.breakerMaxChangedPercent,
   verificationWindow: WIKI_REVIEW_RULES.verificationWindow,
   verificationMaxUnsupportedPercent: WIKI_REVIEW_RULES.verificationMaxUnsupportedPercent,

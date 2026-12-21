@@ -35,6 +35,14 @@ describe('the desktop Wiki', () => {
   it('keeps the directory beside every page, scrolling on its own', () => {
     expect(block).toMatch(/\.wk-layout > \.wk-dir-col \{ position: sticky; top: 0; max-height: [^;]+; overflow-y: auto;/);
   });
+
+  it('pins home-state to row 1 and main to row 2 beside the railed directory so the chat corner never pushes main below the viewport', () => {
+    expect(block).toContain('.wk-page--railed > .wk-home-state { grid-column: 2; grid-row: 1; }');
+    expect(block).toContain('.wk-page--railed > .wk-layout > .wk-main { grid-column: 2; grid-row: 2; }');
+    expect(css).toContain('.wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1 / span 2; }');
+    expect(css).toContain('.wk-page--railed:not(.wk-page--activity):has(> .wk-chat-corner) > .wk-home-state');
+    expect(css).toContain('.wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back)');
+  });
 });
 
 /**
@@ -97,9 +105,9 @@ describe('Activity on a desktop', () => {
     expect(wide).toContain('.wk-act-cards > .wk-decisions-card, .wk-act-cards > .wk-changed-card { grid-column: auto; grid-row: 2; }');
   });
 
-  it('draws another space’s plan banners on a desktop too, where the cards stand for its own banners', () => {
+  it('hides the phone’s banners on a desktop, where the cards stand for them', () => {
     expect(css).toContain('\n.wk-banner { display: none;');
-    expect(css).toContain('\n.wk-banner.wk-plan-banner.elsewhere { display: flex; }');
+    expect(css).not.toContain('.wk-banner.wk-plan-banner.elsewhere');
   });
 
   it('breaks a long word in a Review row where the card ends, rather than cutting it off', () => {
@@ -171,5 +179,26 @@ describe('the home on a phone', () => {
     expect(css).not.toContain('\n  .wk-pl-doc.phone {');
     expect(css).toContain('.wk-pl-doc .main > .q.lead { color: var(--text-2); }');
     expect(css).toContain('.wk-pl-doc.todo .main > .t { color: var(--text-3); }');
+  });
+});
+
+describe("the home's Run now", () => {
+  it("takes the 32px Agent button's box beside it, not a small button's", () => {
+    expect(css).toContain(
+      ':is(.wk-home-state, .wk-chat-corner) .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }',
+    );
+    // The tooltip's wrapper around an off button adds no line box of its own.
+    expect(css).toContain(':is(.wk-home-state, .wk-chat-corner) span.wk-status-run { display: inline-flex; }');
+  });
+
+  it('stands 8px from Agent in the corner, whatever width Agent has (board docs/mocks/page-chat-trigger ⑤)', () => {
+    expect(css).toContain('.wk-chat-corner { gap: 8px; align-items: flex-start; }');
+    expect(css).toContain('.wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }');
+  });
+
+  it('stays the blue button when it is off, faded rather than grey (board docs/mocks/queued-run-now ③)', () => {
+    expect(css).toContain(
+      '.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }',
+    );
   });
 });

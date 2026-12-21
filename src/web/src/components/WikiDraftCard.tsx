@@ -7,6 +7,7 @@ import {
   ClockCircleOutlined,
   CloseCircleFilled,
   ExclamationCircleFilled,
+  RightOutlined,
   SyncOutlined,
   UndoOutlined,
 } from '@ant-design/icons';
@@ -18,7 +19,10 @@ import { Textarea } from './ui/Textarea';
 import { wikiChatDraftQuery, wikiSpacesQuery } from '../lib/queries';
 import { wikiEntryPath } from '../lib/wiki';
 import { wikiDocSectionPath } from '../lib/wikiDocs';
-import { wikiPlanDocPath, wikiPlanPath } from '../lib/wikiPlan';
+import { wikiPlanDocPath, wikiPlanPath, wikiPlanPreviewPath } from '../lib/wikiPlan';
+import { useWikiPlanPreview, WikiPlanCardSummary, wikiPlanApplyLabel } from './WikiPlanPreview';
+import { clearWikiPlanReview, useWikiPlanReview } from '../lib/wikiPlanDecisions';
+import { wikiPlanDroppedIds } from '../lib/wikiPlanPreview';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import {
   WIKI_CHAT_ACTION_PRESS,
@@ -71,6 +75,8 @@ export interface WikiDraftCardHost {
   openSettings: () => void;
   /** The plan page — at a plan card's document, when it names one. */
   openPlan: (docSlug?: string) => void;
+  /** Preview in wiki (board wiki-plan-change-diff ③): the plan page with a plan card's draft laid over it. */
+  previewPlan?: (draftId: string) => void;
   /** The owner's next message in this chat: Redo sends the contract's sentence (`chat.drafts.states.changed`). */
   send: (text: string) => Promise<void>;
   /** The card the round button or Activity opened the chat at: it scrolls itself into view. */
@@ -111,6 +117,7 @@ export function useWikiChatSessionCards(sessionId: string | null, spaceId: strin
       openReview: (changesetId, seq) => beside(wikiChatReviewPath(slug, changesetId, seq)),
       openSettings: () => navigate(wikiSettingsPath(slug)),
       openPlan: (docSlug) => beside(docSlug ? wikiPlanDocPath(slug, docSlug) : wikiPlanPath(slug)),
+      previewPlan: (draftId) => beside(wikiPlanPreviewPath(slug, draftId)),
       send: async (text) => {
         await sendWikiChatTurn(sessionId, text, undefined);
       },
@@ -151,6 +158,19 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
   const qc = useQueryClient();
   const look = wikiChatCardLook(view);
   const face = wikiChatCardFace(view);
+  // An open plan card whose change carries its draft is a compact card (board wiki-plan-change-diff 02 ②): its counts,
+  // a change map and two lines of Why, the whole of it opening Preview in wiki, where the outline and its Rewrites are.
+  const planPreview = useWikiPlanPreview(host.spaceId, view);
+  const previewing = planPreview !== null && (view.state === 'draft' || view.state === 'changed') && !!host.previewPlan;
+  const openPreview = () => host.previewPlan!(view.id);
+  // The review its preview keeps (board 04 ① g): the card says where it is, and its Apply sends the same drops.
+  const [review] = useWikiPlanReview(view.id, previewing ? planPreview!.stops : null);
+  const stops = planPreview?.stops ?? [];
+  const droppedIds = previewing ? wikiPlanDroppedIds(stops, review.decisions) : [];
+  const droppedStops = [...review.decisions.values()].filter((one) => one === 'dropped').length;
+  const reviewing = previewing && (review.open || review.decisions.size > 0);
+  // Two or more documents are counted in the heading; each has its row below it (board 04 ① b).
+  const planHeading = planPreview && planPreview.docs.length > 1 ? `${planPreview.docs.length} documents` : face.heading;
   const result = wikiChatResultLook(view);
   const open = view.state === 'draft' || view.state === 'changed';
   const [busy, setBusy] = useState<WikiChatAction | null>(null);
@@ -215,13 +235,17 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
     }
     if (action === 'settings') return host.openSettings();
     // A plan card opens its first document on the plan page (C17: a card may change several).
-    if (action === 'open_in_plan') return host.openPlan(view.change?.docs[0]?.slug);
+    if (action === 'open_in_plan') return previewing ? openPreview() : host.openPlan(view.change?.docs[0]?.slug);
     setBusy(action);
     try {
       if (action === 'redo') await host.send(WIKI_CHAT_REDO_MESSAGE);
       else {
         const kind = WIKI_CHAT_ACTION_PRESS[action];
-        if (kind) await press(kind);
+        if (kind) {
+          await press(kind, kind === 'apply' && droppedIds.length > 0 ? { dropped: droppedIds } : undefined);
+          // Applied or discarded, nothing is left to review.
+          if (previewing && (kind === 'apply' || kind === 'discard')) clearWikiPlanReview(view.id);
+        }
       }
     } catch (error) {
       setFailed({ line: wikiChatPressError(error), details: wikiChatPressDetails(error) });
@@ -236,10 +260,30 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
 
   return (
     <div className="wk-draft" data-draft={view.id} data-state={view.state} ref={rootRef} id={`wk-draft-${view.id}`}>
-      <div className={`wk-draft-card${look.quiet ? ' quiet' : ''}${focused ? ' focus' : ''}`}>
+      <div
+        className={`wk-draft-card${look.quiet ? ' quiet' : ''}${focused ? ' focus' : ''}${previewing ? ' wk-pv-door' : ''}${review.open ? ' previewing' : ''}`}
+        // Anywhere on the compact card opens the preview but its own controls, a refusal's text, and a click that ends a
+        // selection; the keyboard reaches it by its heading's button.
+        onClick={
+          previewing
+            ? (event) => {
+                const target = event.target as HTMLElement;
+                if (target.closest('button, a, input, textarea, .wk-draft-failed')) return;
+                if ((window.getSelection?.()?.toString() ?? '') !== '') return;
+                openPreview();
+              }
+            : undefined
+        }
+      >
         <div className={`wk-draft-k ${look.tone}`}>
           {(view.state === 'applied' || view.state === 'rewritten') && !look.inReview && <CheckOutlined className="ic" />}
           <span>{look.title}</span>
+          {reviewing && (
+            <span className="wk-pv-pill">
+              {review.open ? `Previewing · ${Math.min(review.at, stops.length - 1) + 1} of ${stops.length}` : `${review.decisions.size} of ${stops.length} reviewed`}
+              {droppedStops > 0 && ` · ${droppedStops} dropped`}
+            </span>
+          )}
         </div>
         {look.held && <div className="wk-draft-note" data-held={view.held ?? undefined}>{look.held}</div>}
         {look.note &&
@@ -260,8 +304,31 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
             <b>{WIKI_CHAT_WEB}</b> · {WIKI_CHAT_WEB_NOTE}
           </div>
         )}
-        {face.heading && <div className={`wk-draft-ti${open ? '' : ' settled'}`}>{face.heading}</div>}
-        {open && (face.diff.length > 0 || face.rows.length > 0 || face.sources.length > 0 || view.rewrites.length > 0) && (
+        {previewing ? (
+          <button
+            type="button"
+            className="wk-pv-door-b"
+            onClick={openPreview}
+            aria-label={`Preview in wiki: ${planHeading}`}
+            aria-describedby={`wk-pv-sum-${view.id}`}
+          >
+            <span className="wk-draft-ti">
+              <span className="t">{planHeading}</span>
+              <RightOutlined className="chev" />
+            </span>
+            <WikiPlanCardSummary preview={planPreview!} id={`wk-pv-sum-${view.id}`} />
+            {/* While its preview is open the card is the preview's tab: the rows and the Why are beside it. */}
+            {!review.open && face.rows.find((row) => row.label === 'Why') && (
+              <span className="wk-pv-why">
+                <b>Why</b>
+                {face.rows.find((row) => row.label === 'Why')!.value}
+              </span>
+            )}
+          </button>
+        ) : (
+          face.heading && <div className={`wk-draft-ti${open ? '' : ' settled'}`}>{face.heading}</div>
+        )}
+        {open && !previewing && (face.diff.length > 0 || face.rows.length > 0 || face.sources.length > 0 || view.rewrites.length > 0) && (
           <div className="wk-draft-body">
             {face.diff.length > 0 && (
               <div className="wk-draft-diff">
@@ -322,7 +389,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
         )}
         {look.actions.length > 0 && (
           <div className="wk-draft-acts">
-            {look.actions.map((action) => (
+            {look.actions.filter((action) => !(previewing && action === 'open_in_plan')).map((action) => (
               <Button
                 key={action}
                 size="small"
@@ -332,9 +399,11 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
                 disabled={busy !== null && busy !== action}
                 onClick={() => void act(action)}
               >
-                {wikiChatActionLabel(action)}
+                {previewing && WIKI_CHAT_ACTION_PRESS[action] === 'apply' ? wikiPlanApplyLabel(stops.length, droppedStops, true) : wikiChatActionLabel(action)}
               </Button>
             ))}
+            {/* What the card's click does, said where the buttons are; the heading's button is its keyboard way. */}
+            {previewing && <span className="wk-pv-door-lk" aria-hidden="true">{review.open ? 'Back to preview ›' : 'Preview in wiki ›'}</span>}
           </div>
         )}
         {failed && (

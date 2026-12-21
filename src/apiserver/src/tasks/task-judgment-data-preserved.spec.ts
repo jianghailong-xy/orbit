@@ -4031,7 +4031,38 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // the abandoned-checkout feature is gone, so it is not run as a commit. It writes only `session`'s commit_*
       // columns, which no preserved trigger reads; `session` is not a preserved relation, and no `task`, ledger table,
       // trigger, function or DONE fence is named.
-      '2310_abandoned_checkout_discard_unqueue'],
+      '2310_abandoned_checkout_discard_unqueue',
+      // 2311 widens `wiki_changeset_op_answered_by_op_chk` (0488) to admit answered_by 'research' on a spot check, which an
+      // Automatic space's maintenance now settles itself. Catalog-only: DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row
+      // written, and no `task`, preserved relation, trigger, function, or DONE fence is named.
+      '2311_wiki_spot_check_answered_by',
+      // 2312 widens `wiki_repo_op_kind_chk` (0530) to admit the `grep` kind, wiki research's content search. Catalog-only:
+      // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
+      // or DONE fence is named.
+      '2312_wiki_repo_op_grep',
+      // 2313 adds the nullable `session.opening_sender_client` column (no default, backfill, constraint, trigger or
+      // index); 2314 builds the partial index `conversation_turn_person_pending_idx` CONCURRENTLY. Neither names
+      // `task`, a preserved relation, a trigger, a function or the DONE fence.
+      '2313_session_opening_sender_client',
+      '2314_conversation_turn_person_pending_idx',
+      // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
+      // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
+      // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
+      // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
+      '2317_retired_checkout_schema_drop',
+      // 2318 adds a nullable schedule_run column, with no rewrite or preserved ledger change.
+      '2318_schedule_run_covers_slot',
+      // Catalog-only source refusal constraint and machine remote probe column.
+      '2319_source_remote_missing_and_machine_remotes',
+      // Catalog-only widening of the session source refusal constraint.
+      '2320_source_work_dir_not_git',
+      // 2331 replaces session_project_capacity_serialize() (1421) and session_admission_lock_order() (1422) with their
+      // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
+      // preserved relation or DONE fence changes, and no row is written.
+      '2331_session_non_live_trigger_fast_path',
+      // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2335_attachment_image_size'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

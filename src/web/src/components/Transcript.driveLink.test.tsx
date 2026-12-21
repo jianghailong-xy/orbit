@@ -331,11 +331,11 @@ describe('the composer drive picker', () => {
 
   it('sends a picked chip as the file path', () => {
     const refs = { 'brief.md': { kind: 'drive' as const, id: 'e1', path: '/home/orbit/Drive/P/brief.md' } };
-    expect(materializeReferences('Check #brief.md too', refs)).toBe('Check /home/orbit/Drive/P/brief.md too');
+    expect(materializeReferences('Check #\u00a0brief.md too', refs)).toBe('Check /home/orbit/Drive/P/brief.md too');
   });
 
   it('sends a chip without a path as an orbit-drive: link', () => {
     const refs = { 'brief.md': { kind: 'drive' as const, id: 'e1' } };
-    expect(materializeReferences('Check #brief.md too', refs)).toBe('Check [brief.md](orbit-drive:e1) too');
+    expect(materializeReferences('Check #\u00a0brief.md too', refs)).toBe('Check [brief.md](orbit-drive:e1) too');
   });
 });

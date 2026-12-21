@@ -5,6 +5,7 @@ import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.core.protocol.SessionCapabilities
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.wiki.WikiDate
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -134,6 +135,7 @@ data class DirectorySession(
     val runnerUnreachable: Boolean? = null,
     /** Tasks this session created that are still running or queued; null when none and from an older server. */
     val createdTasksActive: SessionCreatedTasksActive? = null,
+    val sandboxQueued: Boolean = false,
     /** What the newest running sub-agent is doing, as its launch call described it; null when none is or it said nothing. */
     val runningSubagentTitle: String? = null,
     /** What a parked session is still doing (`TURN`, `BACKGROUND_JOB`, `WAITING`), as the server decides it; null when none and
@@ -304,7 +306,19 @@ internal data class FolderRowSummary(
     val previewTitle: String? = null,
     val previewTimestamp: String? = null,
     val previewNeedsYou: Boolean = false,
+    /** How many of its sessions a full runner holds while nothing in it runs: the grey clock (OrbitKit `SessionFolderRow.waiting`). */
+    val heldByFullRunner: Int = 0,
+    /** A session in it has a queued turn, for any reason: the same clock while nothing in it runs (OrbitKit `SessionFolderRow.queued`). */
+    val queued: Boolean = false,
 )
+
+/** A turn waiting to be claimed (OrbitKit `SessionFolderGrouping.isQueued`, web `isSessionQueued`): phase PENDING but not a wake or an
+ *  armed retry; from an older server, the run state Queued. */
+internal fun DirectorySession.isQueuedTurn(): Boolean {
+    val phase = phase ?: return effectiveRunState == RunState.QUEUED
+    if (phase != "PENDING" || waitingOn == "WAKE") return false
+    return !(waitingOn == "PERSON" && retryAt != null && effectiveRunState != RunState.QUEUED)
+}
 
 /** Whether this session counts toward the menu badge, the drawer's workspace badge and a folder row's badge
  *  (OrbitKit `NeedsYouLogic.isCounted` + `SessionGrouping.bucket`, Android [NeedsYouLogic.needsYou]): one per waiting
@@ -325,18 +339,16 @@ internal fun DirectorySession.listedInstant(): Instant? = runCatching { Instant.
 internal const val NEEDS_YOU_GROUP = "section:needs-you"
 internal const val WORKING_GROUP = "section:working"
 
-/** Pending approvals, or a failure the server is not retrying. */
-internal fun DirectorySession.needsOwner() = pendingApprovals > 0 || (failedForList() && retryAt == null)
-
-/** With the session facts, the state word's own reading ([displayRunState]); from an older server, the legacy status. */
-private fun DirectorySession.failedForList() = if (phase != null && released != null) displayRunState == RunState.FAILED else status == "FAILED"
+/** Pending approvals, questions, or owner decisions waiting on this row. */
+internal fun DirectorySession.needsOwner() = pendingApprovals > 0
 
 
-/** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns), otherwise the
- * legacy status; or a failure the server is retrying (web `sessionIsWorking`). */
+/** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns; IDLE with
+ * `sandboxQueued` covers a parked session whose sandboxes are all waiting for room), otherwise the legacy status; or a failure
+ * the server is retrying (web `sessionIsWorking`). */
 internal fun DirectorySession.isWorkingForList() = when (phase) {
     "RUNNING", "PENDING" -> true
-    "IDLE" -> false
+    "IDLE" -> sandboxQueued
     else -> status == "RUNNING" || status == "PENDING"
 } || (status == "FAILED" && retryAt != null)
 
@@ -401,6 +413,23 @@ internal fun recencyBucket(at: Instant?, today: java.time.LocalDate, zone: ZoneI
         days <= 7 -> 3
         days <= 30 -> 4
         else -> 5
+    }
+}
+
+/** A session row's "when", counted the way its [recencyBucket] heading counts: by calendar day, with the same day cuts and zone
+ * (OrbitKit `SessionListTime.listed`). [WikiDate.relative] counts elapsed 24-hour periods, so a row listed at 20:00 two days ago
+ * read "1d ago" at 10:00 under "2–7 days ago". Today and Older keep [WikiDate.relative]'s words; Yesterday is hours under 24 h,
+ * else "1d ago" (never "2d", even across a 25-hour day); 2–7 days ago says "2d ago" … "7d ago"; 8–30 days ago says whole weeks of
+ * calendar days, "1w ago" … "4w ago". */
+internal fun sessionRowTime(iso: String?, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
+    val at = io.orbitd.android.wiki.RelativeTime.parse(iso) ?: return null
+    val today = now.atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(at.atZone(zone).toLocalDate(), today)
+    return when (recencyBucket(at, today, zone)) {
+        2 -> if (io.orbitd.android.wiki.RelativeTime.seconds(at, now) >= 86_400) "1d ago" else WikiDate.relative(iso, now, zone)
+        3 -> "${days}d ago"
+        4 -> "${days / 7}w ago"
+        else -> WikiDate.relative(iso, now, zone)
     }
 }
 

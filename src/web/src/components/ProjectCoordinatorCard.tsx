@@ -137,7 +137,7 @@ export type CoordinatorAction =
 
 /** The command-centre parent owns width. The layout marker remains part of the presentational
  *  contract so responsive variants can be introduced without making this card read the viewport. */
-export type CoordinatorCardLayout = 'desktop' | 'narrow';
+export type CoordinatorCardLayout = 'desktop' | 'narrow' | 'row';
 
 type Tone = 'neutral' | 'brand' | 'warning' | 'error';
 
@@ -411,6 +411,24 @@ export function ProjectCoordinatorCard({
   const unavailableSurface = status.state === 'UNAVAILABLE' ? TONES.error : null;
   const liveAccent = live && live.tone !== 'neutral' ? TONES[live.tone] : null;
 
+  // The project page's coordinator row: a conversation that exists, live or completed, is one line
+  // under the status — where it runs, its state, and the same split button. Every other state (never
+  // opened, in Trash, cannot be opened) keeps the whole card, because each of those is a fix the
+  // owner has to make and the card is where its sentence and its button already are.
+  if (layout === 'row' && status.state === 'LIVE' && session) {
+    return (
+      <LiveRow
+        session={session}
+        coordination={coordination}
+        pill={pill}
+        accent={liveAccent?.mark ?? null}
+        needsYou={live?.label === 'Needs you'}
+        finished={finished}
+        onAction={onAction}
+      />
+    );
+  }
+
   return (
     <section
       data-state={status.state}
@@ -649,35 +667,7 @@ function Live({
           completed on the way), so it sits behind the caret, where it is chosen rather than hit.
           The menu states the consequence, and the page asks again before ending a live one.
         */}
-        <div className="project-coordinator-split">
-          <Button variant="primary" className="project-coordinator-lead" style={{ flex: 1 }} onClick={() => onAction?.('open')}>
-            {finished || !needsYou
-              ? 'Open coordinator'
-              : `Review ${session.pendingApprovals} request${session.pendingApprovals === 1 ? '' : 's'}`}
-          </Button>
-          <Menu
-            align="end"
-            popupStyle={{ width: 330 }}
-            items={[
-              {
-                key: 'replace',
-                textValue: 'Start a new coordinator',
-                label: (
-                  <div style={{ padding: '3px 0', maxWidth: 300 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>Start a new coordinator</div>
-                    <div style={{ ...MUTED, whiteSpace: 'normal' }}>
-                      {finished
-                        ? 'Opens empty. This conversation stays completed and readable, and stops being the one this project is coordinated from.'
-                        : 'Completes this conversation first, then opens an empty one here. Nothing is deleted — it stays readable.'}
-                    </div>
-                  </div>
-                ),
-                onSelect: () => onAction?.('replace'),
-              },
-            ]}
-            trigger={<Button variant="primary" className="project-coordinator-caret" aria-label="More coordinator actions" icon={<DownOutlined />} />}
-          />
-        </div>
+        <CoordinatorSplit needsYou={needsYou} pending={session.pendingApprovals} finished={finished} onAction={onAction} />
       </div>
     </>
   );
@@ -764,5 +754,108 @@ function Unavailable({
         </Button>
       </div>
     </>
+  );
+}
+
+/** A coordinator conversation that exists, as the project page's one-line row. */
+function LiveRow({
+  session,
+  coordination,
+  pill,
+  accent,
+  needsYou,
+  finished,
+  onAction,
+}: {
+  session: CoordinatorSession;
+  coordination: CoordinatorStatus['coordination'];
+  pill: { label: string; tone: Tone; glyph: Glyph };
+  accent: string | null;
+  needsYou: boolean;
+  finished: boolean;
+  onAction?: (action: CoordinatorAction) => void;
+}) {
+  return (
+    <section
+      data-state="LIVE"
+      data-layout="row"
+      aria-label="Coordinator"
+      className="project-coordinator-row"
+      style={{ boxShadow: accent ? `inset 3px 0 0 ${accent}` : undefined }}
+    >
+      <span style={{ ...MUTED, fontSize: 13 }}>Coordinator</span>
+      {coordination.workspaceName ? <NameChip name={coordination.workspaceName} tone="neutral" /> : null}
+      <StatusPill {...pill} />
+      <span className="project-coordinator-row-title" title={session.title}>{session.title}</span>
+      <CoordinatorSplit
+        needsYou={needsYou}
+        pending={session.pendingApprovals}
+        finished={finished}
+        changeWorkspace
+        onAction={onAction}
+      />
+    </section>
+  );
+}
+
+/**
+ * The one control a reachable conversation offers, on the card and on the row alike. The lead press
+ * is the safe one — go to the conversation, or review what it waits on. Starting the next
+ * coordinator is a one-way door (the pointer moves, the generation advances, and an open
+ * conversation is completed on the way), so it sits behind the caret, where it is chosen rather than
+ * hit; the menu states the consequence, and the page asks again before ending a live one. On the row
+ * the caret also holds Change workspace…, which the card keeps as its Workspace row's link.
+ */
+function CoordinatorSplit({
+  needsYou,
+  pending,
+  finished,
+  changeWorkspace = false,
+  onAction,
+}: {
+  needsYou: boolean;
+  pending: number;
+  finished: boolean;
+  changeWorkspace?: boolean;
+  onAction?: (action: CoordinatorAction) => void;
+}) {
+  const item = (title: string, line: string) => (
+    <div style={{ padding: '3px 0', maxWidth: 300 }}>
+      <div style={{ fontSize: 13.5, fontWeight: 600 }}>{title}</div>
+      <div style={{ ...MUTED, whiteSpace: 'normal' }}>{line}</div>
+    </div>
+  );
+  return (
+    <div className="project-coordinator-split">
+      <Button variant="primary" className="project-coordinator-lead" style={{ flex: 1 }} onClick={() => onAction?.('open')}>
+        {finished || !needsYou ? 'Open coordinator' : `Review ${pending} request${pending === 1 ? '' : 's'}`}
+      </Button>
+      <Menu
+        align="end"
+        popupStyle={{ width: 330 }}
+        items={[
+          ...(changeWorkspace
+            ? [{
+                key: 'change-workspace',
+                textValue: CHANGE_COPY.button,
+                label: item(CHANGE_COPY.button, CHANGE_COPY.foot),
+                onSelect: () => onAction?.('change-coordinator-workspace'),
+              }]
+            : []),
+          {
+            key: 'replace',
+            textValue: 'Start a new coordinator',
+            label: item(
+              'Start a new coordinator',
+              finished
+                ? 'Opens empty. This conversation stays completed and readable, and stops being the one this project is coordinated from.'
+                : 'Completes this conversation first, then opens an empty one here. Nothing is deleted — it stays readable.',
+            ),
+            onSelect: () => onAction?.('replace'),
+          },
+        ]}
+        trigger={<Button variant="primary" className="project-coordinator-caret" aria-label="More coordinator actions" icon={<DownOutlined />} />}
+      />
+    </div>
   );
 }

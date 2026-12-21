@@ -3,9 +3,11 @@
  * interval (`managed_sandbox_run`: from RUNNING or SEEDING to the moment its stop is recorded, or its Pod's own end
  * for one that ended by itself), never sampled, so the
  * figure is the same after an apiserver restart. A run with no end is still going and counts up to `now`. A run that
- * crosses a month's end is split there: calendar months are UTC's. This month is also split by UTC day, for the day
- * chart of Settings → Sandboxes (docs/mocks/sandboxes-page-rethink board 03).
+ * crosses a month's end is split there, and each month by day, for the day chart of Settings → Sandboxes
+ * (docs/mocks/sandboxes-page-rethink board 03). Days and months are the reader's own: the calendar of the IANA time
+ * zone the client sends (`?tz=`), UTC's when it sends none.
  */
+import { instantOfLocal, offsetAt } from '../schedules/schedule-time';
 
 /** One run as its row has it: the millicores it asked for and its interval. */
 export interface SandboxRunInterval {
@@ -32,25 +34,42 @@ export interface SandboxUsage {
   months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days: SandboxDayUsage[] }>;
   /** Each sandbox's total over all its runs, the largest first. */
   sandboxes: SandboxCoreHours[];
-  /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
+  /** This month's days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
 }
 
 /** 1000 millicores for 3,600,000 ms is one core-hour. */
 const MILLICORE_MS_PER_CORE_HOUR = 3_600_000_000;
 
-const monthOf = (at: Date) => at.toISOString().slice(0, 7);
-const dayOf = (at: Date) => at.toISOString().slice(0, 10);
-const nextDay = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
-const nextMonth = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1));
 const coreHours = (millicoreMs: number) => Math.round((millicoreMs / MILLICORE_MS_PER_CORE_HOUR) * 1000) / 1000;
 
-export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date): SandboxUsage {
+/** The calendar of `timeZone`: an instant's local month and day, and the instant the next local day or month starts. */
+function calendar(timeZone: string) {
+  /** The wall clock at `at`, as if it were UTC. */
+  const local = (at: Date) => new Date(at.getTime() + offsetAt(at.getTime(), timeZone));
+  const startOf = (year: number, month: number, day: number) => new Date(instantOfLocal(Date.UTC(year, month, day), timeZone));
+  return {
+    monthOf: (at: Date) => local(at).toISOString().slice(0, 7),
+    dayOf: (at: Date) => local(at).toISOString().slice(0, 10),
+    nextDay: (at: Date) => {
+      const l = local(at);
+      return startOf(l.getUTCFullYear(), l.getUTCMonth(), l.getUTCDate() + 1);
+    },
+    nextMonth: (at: Date) => {
+      const l = local(at);
+      return startOf(l.getUTCFullYear(), l.getUTCMonth() + 1, 1);
+    },
+  };
+}
+
+/** `timeZone` is an IANA zone the runtime knows (`isTimeZone`). */
+export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date, timeZone = 'UTC'): SandboxUsage {
+  const { monthOf, dayOf, nextDay, nextMonth } = calendar(timeZone);
   const currentMonth = monthOf(now);
   /** Millicore-milliseconds: month → sandbox → sum. Whole numbers, so nothing is lost before the last division. */
   const byMonth = new Map<string, Map<string, number>>([[currentMonth, new Map()]]);
   const bySandbox = new Map<string, number>();
-  /** Millicore-milliseconds by month → UTC day, and the sandboxes that ran in each. */
+  /** Millicore-milliseconds by month → day, and the sandboxes that ran in each. */
   const byMonthDays = new Map<string, Map<string, { used: number; sandboxes: Set<string> }>>([[currentMonth, new Map()]]);
   for (const run of runs) {
     const end = run.endedAt ?? now;
@@ -95,4 +114,45 @@ export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date): Sa
     sandboxes: listed(bySandbox),
     days: listedDays(byMonthDays.get(currentMonth)),
   };
+}
+
+/** One account's core-hours in the current UTC month. */
+export interface SandboxAccountCoreHours {
+  userId: string;
+  coreHours: number;
+}
+
+/**
+ * Admin → Users' Sandbox column: each account's core-hours in the current UTC month, the largest first. Only accounts
+ * with a run in the month are listed; every other account used none this month.
+ */
+export function sandboxMonthUsageByAccount(
+  runs: readonly (SandboxRunInterval & { accountId: string })[],
+  now: Date,
+): { asOf: string; month: string; accounts: SandboxAccountCoreHours[] } {
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const used = new Map<string, number>();
+  for (const run of runs) {
+    const from = Math.max(run.startedAt.getTime(), monthStart.getTime());
+    const to = Math.min((run.endedAt ?? now).getTime(), now.getTime());
+    if (to <= from) continue;
+    used.set(run.accountId, (used.get(run.accountId) ?? 0) + run.cpu * (to - from));
+  }
+  return {
+    asOf: now.toISOString(),
+    month: calendar('UTC').monthOf(now),
+    accounts: [...used]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([userId, sum]) => ({ userId, coreHours: coreHours(sum) })),
+  };
+}
+
+/** Whether the runtime knows `timeZone` as an IANA zone. */
+export function isTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
 }

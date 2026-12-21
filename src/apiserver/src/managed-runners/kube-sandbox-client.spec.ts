@@ -121,6 +121,7 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs, Pods a
   assert.deepEqual(Object.keys(kube).sort(), [
     'exec',
     'getNode',
+    'growPersistentVolumeClaim',
     'listEvents',
     'listVolumeAttachments',
     'namespace',

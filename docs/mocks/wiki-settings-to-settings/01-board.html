@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wiki settings → Settings · Wikis</title>
+<style>
+  :root {
+    --accent: #3356d6; --accent-bg: #edf1fd; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --border: #dee0e3; --border-subtle: #eceef1; --canvas: #f2f3f5; --error: #d83931;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 -apple-system, BlinkMacSystemFont, Inter, sans-serif; color: var(--text-1); }
+  .board { width: 2200px; padding: 48px; background: #fafafb; }
+  h1.b-title { font-size: 34px; margin: 0 0 6px; }
+  .b-sub { color: var(--text-2); font-size: 17px; margin-bottom: 32px; max-width: 1500px; }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .col { display: flex; flex-direction: column; gap: 36px; }
+  .frame { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+  .f-label { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .f-label .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--text-1); color: #fff; align-items: center; justify-content: center; font-size: 14px; }
+  .f-label.new .n { background: var(--accent); }
+  .f-cap { color: var(--text-2); font-size: 13px; margin-top: 10px; max-width: 760px; }
+  .mk { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; position: absolute; box-shadow: 0 0 0 2px #fff; z-index: 5; }
+  .win { position: relative; background: var(--canvas); border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+  .panel { background: #fff; border: 1px solid var(--border-subtle); border-radius: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: 14px; color: var(--text-1); white-space: nowrap; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: var(--error); border-color: #f5b5b1; }
+  svg.i { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  code { font: 12.5px 'JetBrains Mono', monospace; background: #f1f2f4; padding: 1px 4px; border-radius: 4px; }
+
+  /* wiki head */
+  .wk { width: 760px; padding: 8px; }
+  .wk-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+  .wk-head h2 { margin: 0; font-size: 20px; flex: 1; }
+  .wk-head .sp { color: var(--text-3); font-weight: 400; font-size: 15px; }
+  .wk-body { padding: 16px; color: var(--text-3); font-size: 13px; height: 120px; }
+  .wk-body .l { height: 10px; background: var(--border-subtle); border-radius: 5px; margin: 10px 0; }
+
+  /* today page */
+  .tp { width: 760px; padding: 28px 40px; background: #fff; }
+  .crumb { color: var(--text-3); font-size: 13px; margin-bottom: 6px; }
+  .crumb a { color: var(--accent); }
+  .tp h2, .s-main h2 { font-size: 22px; margin: 0; }
+  .sub { color: var(--text-2); font-size: 13px; margin: 2px 0 16px; }
+  .card { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; }
+  .card .ch { display: flex; justify-content: space-between; padding: 11px 16px; border-bottom: 1px solid var(--border-subtle); font-weight: 600; }
+  .card .ch span { font-weight: 400; color: var(--text-3); font-size: 12.5px; }
+  .card .cb { padding: 10px 16px; color: var(--text-2); font-size: 12.5px; }
+  .radio { display: flex; gap: 8px; align-items: center; margin: 4px 0; color: var(--text-1); }
+  .radio i { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--border); display: inline-block; }
+  .radio.on i { border: 4px solid var(--accent); }
+  .sw { width: 30px; height: 17px; border-radius: 9px; background: var(--accent); display: inline-block; position: relative; }
+  .sw::after { content: ''; position: absolute; right: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; }
+  .wsr { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; color: var(--text-1); }
+  .wsr .dim { color: var(--text-3); }
+
+  /* Settings */
+  .settings { width: 1180px; height: 1010px; padding: 8px; display: flex; gap: 8px; }
+  .s-nav { width: 240px; padding: 14px 10px; font-size: 13.5px; position: relative; }
+  .s-nav .back { color: var(--text-2); font-size: 13px; padding: 4px 8px 10px; }
+  .s-nav h3 { font-size: 20px; margin: 0 8px 12px; }
+  .s-nav .sbox { height: 32px; border: 1px solid var(--border); border-radius: 8px; background: #fff; margin: 0 4px 14px; color: var(--text-3); padding: 6px 10px; font-size: 13px; }
+  .s-nav .g { color: var(--text-3); font-size: 12px; font-weight: 600; margin: 12px 8px 4px; display: flex; justify-content: space-between; }
+  .s-nav .r { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 7px; color: var(--text-1); position: relative; }
+  .s-nav .r .m { margin-left: auto; color: var(--text-3); font-size: 12px; }
+  .s-nav .r.on { background: #fff; font-weight: 600; box-shadow: 0 0 0 1px var(--border-subtle); }
+  .s-nav .r.new::after { content: 'new'; margin-left: 6px; font-size: 10.5px; color: var(--accent); background: var(--accent-bg); border-radius: 4px; padding: 0 5px; font-weight: 600; }
+  .s-nav .r.dim { color: var(--text-2); }
+  .s-main { flex: 1; padding: 28px 48px; overflow: hidden; position: relative; }
+  .s-main .hd { display: flex; justify-content: space-between; align-items: flex-start; }
+  .s-main .hd a { color: var(--accent); font-size: 13px; margin-top: 6px; }
+
+  .notes h3 { margin: 0 0 10px; font-size: 18px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+  th { background: #f6f7f9; color: var(--text-2); font-weight: 600; }
+  .q { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  .q h4 { margin: 0 0 8px; font-size: 15px; }
+  .q .opt { margin: 4px 0; }
+  .q .opt.rec b::after { content: ' (recommended)'; color: var(--accent); font-weight: 600; }
+  .q .opt span { color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Wiki settings → the global Settings page</h1>
+  <div class="b-sub">Board 01 · web · 2026-12-17. Today each wiki keeps a Settings page of its own at <code>/wiki/:space/settings</code>, opened from <b>⚙ Settings</b> in the wiki head: Settings-styled cards on a page that sits outside Settings. A wiki is a thing the account owns and configures, like a workspace, so its settings move to a new <b>Wikis</b> group in Settings, one row per wiki, at <code>/settings/wikis/:space</code>. The four cards move unchanged.</div>
+
+  <div class="row">
+    <div class="col">
+      <div class="frame">
+        <div class="f-label"><span class="n">1</span>Today: the wiki head</div>
+        <div class="win wk">
+          <div class="panel">
+            <div class="wk-head" style="position:relative">
+              <h2>Wiki <span class="sp">· orbit</span></h2>
+              <span class="btn">Share</span>
+              <span class="btn" style="position:relative"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings<span class="mk" style="right:-10px;top:-10px">1</span></span>
+            </div>
+            <div class="wk-body"><div class="l" style="width:60%"></div><div class="l" style="width:85%"></div><div class="l" style="width:40%"></div></div>
+          </div>
+        </div>
+        <div class="f-cap"><b>1</b> The only door to a wiki's settings, beside Share. The Draft card, the Plan page and the wiki chat's "open settings" links lead to the same page.</div>
+      </div>
+
+      <div class="frame">
+        <div class="f-label"><span class="n">2</span>Today: <code>/wiki/:space/settings</code> (your screenshot)</div>
+        <div class="win tp">
+          <div class="crumb"><a>Wiki</a> › Settings</div>
+          <h2>Wiki settings</h2>
+          <div class="sub">github-com-jianghailong-xy-orbit · github.com/jianghailong-xy/orbit</div>
+          <div class="card"><div class="ch">Review mode <span>Only you can switch it</span></div>
+            <div class="cb"><div class="radio"><i></i>Manual</div><div class="radio"><i></i>Tiered</div><div class="radio on"><i></i>Automatic · Spot-check Automatic</div></div></div>
+          <div class="card"><div class="ch">Workspaces</div>
+            <div class="cb"><div class="wsr">orbit-austin <span class="sw"></span></div><div class="wsr">orbit-prod <span class="sw"></span></div><div class="wsr dim">… 6 more</div></div></div>
+          <div class="card"><div class="ch">Wiki maintenance</div><div class="cb">Status · Repository from · Model · Runs a day · Looks back</div></div>
+          <div class="card"><div class="ch">Move to Trash</div><div class="cb">It stays in Trash for 365 days… · Trash holds 2 wikis. Open Trash</div></div>
+        </div>
+        <div class="f-cap">A Settings-styled page outside Settings, with its own "Wiki › Settings" crumb as the way back. Its title says "Wiki settings" and its sub-line repeats the slug and the repository.</div>
+      </div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">3</span>Proposal: Settings → Wikis → orbit (<code>/settings/wikis/github-com-jianghailong-xy-orbit</code>)</div>
+      <div class="win settings">
+        <div class="s-nav">
+          <div class="back">‹ Back to Orbit</div>
+          <h3>Settings</h3>
+          <div class="sbox">Search settings</div>
+          <div class="g">Personal</div>
+          <div class="r">General</div><div class="r">Notifications</div><div class="r">Appearance</div><div class="r">Shared links</div><div class="r">Access tokens</div><div class="r">Secrets</div>
+          <div class="g">Resources</div>
+          <div class="r">Storage</div><div class="r">Sandboxes</div>
+          <div class="g">Integrations</div>
+          <div class="r">Feishu</div><div class="r">GitHub</div>
+          <div class="g">Machines <span>+</span></div>
+          <div class="r">Orbit Cloud</div><div class="r">HPC</div>
+          <div class="g">Providers <span>+</span></div>
+          <div class="r">Model routing</div><div class="r">API keys</div>
+          <div class="g">Workspaces <span>+</span></div>
+          <div class="r">orbit-prod</div><div class="r">orbit-ws01</div><div class="r dim">…</div>
+          <div class="g" style="position:relative">Wikis<span class="mk" style="left:44px;top:-2px">3</span></div>
+          <div class="r on new">orbit</div>
+          <div class="r">docs-site</div>
+          <div class="r dim" style="position:relative"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Trash <span class="m">2</span><span class="mk" style="left:76px;top:3px">4</span></div>
+        </div>
+        <div class="panel s-main">
+          <div class="hd">
+            <div>
+              <h2 style="position:relative;display:inline-block">orbit<span class="mk" style="right:-30px;top:2px">5</span></h2>
+              <div class="sub">github.com/jianghailong-xy/orbit</div>
+            </div>
+            <a style="position:relative">Open wiki ›<span class="mk" style="right:-28px;top:-2px">6</span></a>
+          </div>
+          <div class="card"><div class="ch">Review mode <span>Only you can switch it</span></div>
+            <div class="cb">Who has to look at a change before agents get it.
+              <div class="radio"><i></i>Manual</div><div class="radio"><i></i>Tiered <span style="color:var(--text-3)">default</span></div><div class="radio on"><i></i>Automatic</div>
+              <div style="margin:6px 0 6px 22px;padding:8px 10px;border:1px solid var(--border-subtle);border-radius:8px;display:flex;justify-content:space-between">Spot-check Automatic <span class="sw" style="background:#c9ccd1"></span></div>
+              <div style="background:#f2f3f5;border-radius:8px;padding:8px 10px"><b style="color:var(--text-1)">Always asks you, in any mode:</b> principles, anything a session proposed after reading the web…</div>
+            </div></div>
+          <div class="card"><div class="ch">Workspaces</div>
+            <div class="cb">Agents in these workspaces read this wiki, and maintenance learns from their sessions.
+              <div class="wsr">orbit-austin <span class="dim">· orbit@austin</span><span class="sw" style="margin-left:auto"></span></div>
+              <div class="wsr">orbit-prod <span class="dim">· orbit</span><span class="sw" style="margin-left:auto"></span></div>
+              <div class="wsr">orbit-ws01 <span class="dim">· Orbit Cloud</span><span class="sw" style="margin-left:auto"></span></div>
+              <div class="wsr dim">… orbit-ws02 to orbit-ws05</div>
+              <div style="display:flex;justify-content:flex-end"><span class="btn">Add a workspace</span></div>
+            </div></div>
+          <div class="card"><div class="ch">Wiki maintenance</div>
+            <div class="cb" style="display:grid;grid-template-columns:150px 1fr;gap:4px">
+              <span>Status</span><span style="color:var(--text-1)">● On</span>
+              <span>Repository from</span><span style="color:var(--text-1)">orbit-ws01</span>
+              <span>Model</span><span style="color:var(--text-1)">System model</span>
+              <span>Runs a day</span><span style="color:var(--text-1)">Up to 4</span>
+              <span>Looks back</span><span style="color:var(--text-1)">7 days</span>
+            </div></div>
+          <div class="card"><div class="ch">Move to Trash</div>
+            <div class="cb" style="display:flex;justify-content:space-between;align-items:center">It stays in Trash for 365 days and can be restored until then. <span class="btn danger">Move to Trash…</span></div></div>
+        </div>
+      </div>
+      <div class="f-cap"><b>3</b> A new group after Workspaces: every wiki in the account by name, as the wiki picker names them. Hidden when there is no wiki and Trash is empty. <b>4</b> The wikis' Trash as the group's last row, with its count, only while it holds something; it opens today's Trash. The "Trash holds N wikis" line leaves the card. <b>5</b> The title is the wiki's name, the sub-line its repository (or nothing for a wiki with no repository); the slug and the crumb go, since the Settings nav is the way back. <b>6</b> New: "Open wiki ›" goes to the wiki itself. The four cards and every control in them are today's, unchanged, and still write at once through the owner's door.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="frame" style="width:760px">
+      <div class="f-label new"><span class="n">7</span>Proposal: the wiki head (Q2 A)</div>
+      <div class="win wk">
+        <div class="panel">
+          <div class="wk-head">
+            <h2>Wiki <span class="sp">· orbit</span></h2>
+            <span class="btn">Share</span>
+            <span class="btn" style="position:relative"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>Settings<span class="mk" style="right:-10px;top:-10px">7</span></span>
+          </div>
+          <div class="wk-body"><div class="l" style="width:60%"></div><div class="l" style="width:85%"></div></div>
+        </div>
+      </div>
+      <div class="f-cap"><b>7</b> The button stays where people look for it, and opens Settings → Wikis → this wiki, as a workspace's own "Settings" opens its page in Settings. The Draft card, Plan page and wiki chat links go to the same address.</div>
+    </div>
+
+    <div class="notes" style="width:1300px">
+      <h3>Rules</h3>
+      <table>
+        <tr><th style="width:38%">Case</th><th>What happens</th></tr>
+        <tr><td>Old link <code>/wiki/:space/settings</code></td><td>Redirects to <code>/settings/wikis/:space</code>.</td></tr>
+        <tr><td>An address naming a wiki that is gone or in Trash</td><td>"Not found" inside Settings; the nav stays.</td></tr>
+        <tr><td>Move to Trash… confirmed</td><td>The row leaves the group, the Trash row appears or counts up, and the page goes to the next wiki, or to Settings home when none is left (today it goes to <code>/wiki</code>).</td></tr>
+        <tr><td>A wiki with no repository (a folder wiki)</td><td>Same row and page; no sub-line under the title.</td></tr>
+        <tr><td>Settings search "Review mode", "Spot-check", "Wiki maintenance"</td><td>One hit per wiki, labelled "orbit · Review mode".</td></tr>
+        <tr><td>Who can change it</td><td>Unchanged: only the owner, and <code>PATCH /wiki/spaces/:id</code> still refuses any request that carries a session header.</td></tr>
+      </table>
+
+      <h3 style="margin-top:24px">Files it would touch (web)</h3>
+      <table>
+        <tr><th style="width:44%">File</th><th>Change</th></tr>
+        <tr><td><code>App.tsx</code></td><td>Route <code>settings/wikis/:space</code>; <code>wiki/:space/settings</code> becomes a redirect</td></tr>
+        <tr><td><code>components/settings/SettingsLayout.tsx</code>, <code>pages/settings/settingsIndex.ts</code></td><td>The Wikis group with its Trash row; search entries</td></tr>
+        <tr><td><code>components/WikiSettingsPage.tsx</code></td><td>Crumb and slug out; title = wiki name; "Open wiki ›"; Trash line out of the card; after Move to Trash, go to the next wiki</td></tr>
+        <tr><td><code>lib/wikiReviewMode.ts</code> (<code>wikiSettingsPath</code>)</td><td>Points at <code>/settings/wikis/:space</code>, so the head button, Draft card, Plan page and chat follow</td></tr>
+        <tr><td><code>components/WikiPage</code> route <code>settings</code></td><td>Removed</td></tr>
+        <tr><td>tests: <code>WikiSettingsPage.test</code>, <code>routes.test</code>, settings nav tests</td><td>Follow the move</td></tr>
+      </table>
+
+      <h3 style="margin-top:24px">Decisions for you</h3>
+      <div class="q"><h4>Q1 · Where in Settings?</h4>
+        <div class="opt rec"><b>A · A "Wikis" group, one row per wiki</b> <span>after Workspaces (③)</span></div>
+        <div class="opt"><b>B · One "Wiki" row under Resources</b> <span>with a wiki picker at the top of the page</span></div>
+        <div class="opt"><b>C · Inside each workspace's settings</b> <span>no: a wiki is shared by several workspaces, so it would show up on each of them</span></div></div>
+      <div class="q"><h4>Q2 · What happens to ⚙ Settings in the wiki head?</h4>
+        <div class="opt rec"><b>A · It stays and opens Settings → Wikis → this wiki</b> <span>(⑦)</span></div>
+        <div class="opt"><b>B · It goes</b> <span>Settings is the only door</span></div></div>
+      <div class="q"><h4>Q3 · Where is the wikis' Trash?</h4>
+        <div class="opt rec"><b>A · Last row of the Wikis group, while it holds something</b> <span>(④)</span></div>
+        <div class="opt"><b>B · As today, a line under each wiki's Move to Trash card</b></div></div>
+      <div class="q"><h4>Q4 · Which clients?</h4>
+        <div class="opt rec"><b>A · Web now</b> <span>iOS, Mac and Android each get their own board after this one is approved</span></div>
+        <div class="opt"><b>B · All four together</b> <span>one native board next, then build everything at once</span></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

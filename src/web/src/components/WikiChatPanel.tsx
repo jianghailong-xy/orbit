@@ -27,6 +27,7 @@ import {
   EllipsisOutlined,
   FileOutlined,
   FolderOutlined,
+  HistoryOutlined,
   LoadingOutlined,
   PlusOutlined,
   ReadOutlined,
@@ -67,7 +68,8 @@ import { modeChangeInserts } from './PermissionModeLine';
 import { SessionConversation } from './SessionConversation';
 import { useRunNowInserts } from './ScheduleChatExtras';
 import { ScheduleChatHostContext, type ScheduleChatHost } from '../lib/scheduleChatHost';
-import type { TurnImage } from './Transcript';
+import { QueuedUserTurn, type TurnImage } from './Transcript';
+import { TranslationCtx } from './TranslationParts';
 import {
   composerModelMenuItems,
   composerSlashItems,
@@ -85,6 +87,7 @@ import {
   type SessionComposerProps,
 } from './WorkspaceView';
 import { wikiChatReviewPath, type WikiDraftCardHost } from './WikiDraftCard';
+import { WikiPlanDraftsWaiting } from './WikiPlanPreview';
 import { approvalRememberOffered } from '../lib/dshRuntime';
 import { composerDraftAfterSend, isCurrentWorkUnavailable } from '../lib/composerSendState';
 import { materializeReferences, type ReferenceMap } from '../lib/composerRefs';
@@ -110,8 +113,11 @@ import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
 import { sharedPoolAsProviderPool, sharedPoolsQuery } from '../lib/sharedPools';
 import { isLocalSlashCommand, localStatusRows, slashCommandName, supportsRunnerSlashAssets } from '../lib/slashCommands';
 import { useToast } from '../lib/toast';
+import { queuedTurnEvent } from '../lib/acceptedUserTurn';
+import { heldForTranslation } from '../lib/translation';
 import { turnPlacementOf } from '../lib/turnPlacement';
 import { useSessionStream } from '../lib/useSessionStream';
+import { mergeQueuedTurn, useSessionTranslation } from '../lib/useSessionTranslation';
 import {
   WIKI_CHAT_CLOSE,
   WIKI_CHAT_ENDED,
@@ -141,7 +147,6 @@ import {
   sendWikiChatTurn,
   wikiChatCapped,
   wikiChatCardOf,
-  wikiChatDocks,
   wikiChatHistoryGroups,
   wikiChatHistoryLine,
   wikiChatOffline,
@@ -178,13 +183,13 @@ import {
   type ConfiguredProvider,
 } from '../lib/workspaceDefaults';
 import { wikiEntryPath, type WikiSpaceRow } from '../lib/wiki';
-import { HeaderNewIcon } from './SessionHeaderIcons';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import { sessionResumeBlockedReasonOf, sessionSendBlockedMessage, sessionSendDispositionOf } from '../lib/sessionCapabilities';
 import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import { wikiDocSectionPath } from '../lib/wikiDocs';
-import { wikiPlanDocPath, wikiPlanPath } from '../lib/wikiPlan';
+import { wikiPlanDocPath, wikiPlanPath, wikiPlanPreviewPath } from '../lib/wikiPlan';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
+import { firstOpenableWorkspace } from '../lib/workspaceOrder';
 
 /**
  * What a page that docks the chat makes it (board drive-chat 01, owner Q1 A): its words, where its chats are read and
@@ -232,12 +237,12 @@ export interface ChatOrigin {
   /** The history the title opens, one page at a time, searched by title; absent, the Wiki space's or the Drive chats. */
   history?: (q: string) => ChatHistoryOptions;
   /**
-   * Drive's quiet panel (board drive-chat 03 ②, owner 12-02 Q1–Q3 A): no ↗, and no ✕ where it docks (the page's Agents
-   * button opens and closes it); no Runs on line; a new chat's examples alone, over the composer; the session page's
-   * whole composer (owner 12-02: the mode and the model stay), with no chips. What a message carries is said instead in
-   * one grey line under the box, `scope` of the attachments: `In all of Drive`, `In Scans · 3 files selected`.
+   * Optional scope footer rendered under the composer in place of attachment chips (Drive: `In all of Drive`,
+   * `In Scans · 3 files selected`). Also suppresses the redundant `Runs on Orbit Cloud` banner.
    */
-  quiet?: { scope: (attachments: WikiChatAttachments) => string | null };
+  scopeFooter?: (attachments: WikiChatAttachments) => string | null;
+  /** How a new chat's example prompts render: `'bullets'` (default, under emptyHint) or `'cards'` (Drive's outlined rows). */
+  exampleStyle?: 'bullets' | 'cards';
 }
 
 /** One page of a chats history at a time, by its offset. */
@@ -255,7 +260,8 @@ const noHistory = (q: string): ChatHistoryOptions => ({
  * The panel the round button opens (design §4.1, board 42 ①): docked on the right of the page, or over it, or a
  * sheet, by the window's width (`wikiChatLayout`). Its head is the chat's title — pressed, the space's chats —
  * then `+` a new chat, `↗` the full session page, `✕` hide it (the chat goes on). A new chat's one line under the
- * head is Runs in, the workspace alone (board 43 ②); once the chat runs no workspace is shown, as on the session page.
+ * head is Runs in, the workspace alone (board 43 ②), but not a Wiki chat's, which runs in the account's default workspace
+ * (owner 12-18); once the chat runs no workspace is shown, as on the session page.
  * The conversation is the session page's own (`SessionConversation`, with the approval cards answerable here), and
  * so is the composer (`SessionComposer`, board 43 ② ④ ⑤): the page and the selection are the first chips of its
  * attachment row, and everything else in it — pictures and files, the slash menu, the mode, the model with its effort
@@ -312,9 +318,8 @@ export function WikiChatPanel({
   const chatTitle = (fresh ? null : (session.data?.title || row?.title)) || WIKI_CHAT_NEW;
   const [history, setHistory] = useState(false);
   const viewed = view !== null;
-  const quiet = origin.quiet !== undefined;
-  // While the history shows, the title names it (board 45 ④ ①); on the quiet panel a view's title is the menu's too.
-  const title = history ? WIKI_CHAT_HISTORY_TITLE : quiet && viewed ? view.title : chatTitle;
+  // While the history shows, the title names it (board 45 ④ ①); while an inline view (Drive Activity) shows, its title is the menu's too.
+  const title = history ? WIKI_CHAT_HISTORY_TITLE : viewed ? view.title : chatTitle;
   const count = activity?.count ?? 0;
   const pick = (picked: string) => {
     setHistory(false);
@@ -350,54 +355,64 @@ export function WikiChatPanel({
         </button>
       )}
       <div className="wk-chat-head">
-        {viewed && !quiet ? (
-          <span className="wk-chat-title is-static"><span className="t">{view.title}</span></span>
-        ) : (
-          <Tooltip content={origin.copy.history} side="bottom" align="start">
+        <Tooltip content={origin.copy.history} side="bottom" align="start">
+          <button
+            type="button"
+            className="wk-chat-title"
+            aria-expanded={history}
+            onClick={() => setHistory((open) => !open)}
+          >
+            <span className="t">{title}</span>
+            {count > 0 && (
+              <span className="wk-chat-count" aria-label={`${count} need you`}>
+                {count > 99 ? '99+' : count}
+              </span>
+            )}
+            <CaretDownOutlined className="caret" />
+          </button>
+        </Tooltip>
+        {activity && (
+          <Tooltip content={activity.label} side="bottom">
             <button
               type="button"
-              className="wk-chat-title"
-              aria-expanded={history}
-              onClick={() => setHistory((open) => !open)}
+              className={`wk-chat-ib${viewed && !history ? ' is-active' : ''}`}
+              aria-label={activity.label}
+              aria-pressed={viewed && !history}
+              data-chat-activity=""
+              onClick={() => {
+                setHistory(false);
+                if (viewed) view?.onLeave?.();
+                else activity.onOpen();
+              }}
             >
-              <span className="t">{title}</span>
-              {count > 0 && (
-                <span className="wk-chat-count" aria-label={`${count} need you`}>
-                  {count > 99 ? '99+' : count}
-                </span>
-              )}
-              <CaretDownOutlined className="caret" />
+              <HistoryOutlined />
             </button>
           </Tooltip>
         )}
         <Tooltip content={WIKI_CHAT_NEW} side="bottom">
-          <button type="button" className={`wk-chat-ib${quiet ? ' is-header' : ''}`} aria-label={WIKI_CHAT_NEW} onClick={() => pick(WIKI_CHAT_NEW_PARAM)}>
-            {quiet ? <HeaderNewIcon /> : <PlusOutlined />}
+          <button type="button" className="wk-chat-ib" aria-label={WIKI_CHAT_NEW} onClick={() => pick(WIKI_CHAT_NEW_PARAM)}>
+            <PlusOutlined />
           </button>
         </Tooltip>
-        {!quiet && (
-          <Tooltip content={WIKI_CHAT_OPEN_SESSION} side="bottom">
-            <button
-              type="button"
-              className="wk-chat-ib"
-              aria-label={WIKI_CHAT_OPEN_SESSION}
-              disabled={fresh || history || viewed}
-              onClick={() => navigate(`/sessions/${encodeId(sessionId!)}`)}
-            >
-              <ArrowRightOutlined />
-            </button>
-          </Tooltip>
-        )}
-        {(!quiet || !wikiChatDocks(layout)) && (
-          <Tooltip content={WIKI_CHAT_CLOSE} side="bottom" align="end">
-            <button type="button" className="wk-chat-ib" aria-label={WIKI_CHAT_CLOSE} onClick={onClose}>
-              <CloseOutlined />
-            </button>
-          </Tooltip>
-        )}
+        <Tooltip content={WIKI_CHAT_OPEN_SESSION} side="bottom">
+          <button
+            type="button"
+            className="wk-chat-ib"
+            aria-label={WIKI_CHAT_OPEN_SESSION}
+            disabled={fresh || history || viewed}
+            onClick={() => navigate(`/sessions/${encodeId(sessionId!)}`)}
+          >
+            <ArrowRightOutlined />
+          </button>
+        </Tooltip>
+        <Tooltip content={WIKI_CHAT_CLOSE} side="bottom" align="end">
+          <button type="button" className="wk-chat-ib" aria-label={WIKI_CHAT_CLOSE} onClick={onClose}>
+            <CloseOutlined />
+          </button>
+        </Tooltip>
       </div>
       {viewed && !history && <div className="wk-chat-view">{view.body}</div>}
-      {history && (quiet || !viewed) && (
+      {history && (
         <WikiChatHistory
           origin={origin}
           current={viewed ? null : chat}
@@ -445,7 +460,7 @@ const SESSION_ORIGIN: ChatOrigin = {
   listKey: ['session-chat'],
   create: () => Promise.reject(new Error('This conversation already exists.')),
   turnContext: () => undefined,
-  quiet: { scope: () => null },
+  scopeFooter: () => null,
 };
 
 /**
@@ -1126,8 +1141,12 @@ function WikiChatNew({
   // A new Drive chat runs on Claude Code only (S7c): a seed naming another engine is read as Claude Code's, so the
   // composer never offers another engine's models (the server would refuse the create DRIVE_CHAT_ENGINE_UNSUPPORTED).
   const seed = cloud?.seed ? (driveChatEngineSupported(cloud.seed.engine) ? cloud.seed : { ...cloud.seed, engine: 'claude', provider: 'claude', model: null }) : null;
-  const runsIn = list && !cloud
-    ? wikiChatRunsIn(origin.choices ? { workspace: list.workspace, choices: origin.choices } : list, picked)
+  const workspaces = useQuery(workspacesQuery());
+  // A Wiki chat starts on the account's default workspace when it may run there (owner 12-18); held until the
+  // workspaces are read, so Runs in does not open on the remembered one and then move.
+  const defaultId = origin.space ? firstOpenableWorkspace(workspaces.data ?? [])?.id ?? null : null;
+  const runsIn = list && !cloud && !(origin.space && workspaces.isPending)
+    ? wikiChatRunsIn(origin.choices ? { workspace: list.workspace, choices: origin.choices } : list, picked, defaultId)
     : null;
   const workspace = runsIn?.kind === 'chosen' ? runsIn.workspace : null;
   // Where a message may be typed and sent: a chosen workspace, or Orbit Cloud awake or asleep (the first message wakes it).
@@ -1135,7 +1154,6 @@ function WikiChatNew({
   // The model, mode, effort and speed a chat on `workspace` starts with unless the owner picks others, read as a new
   // session of that workspace reads them: the workspace's provider and model, the runner's catalogue, the account's
   // mode and effort.
-  const workspaces = useQuery(workspacesQuery());
   const me = useQuery(meQuery());
   const workspaceRow = cloud ? undefined : workspaces.data?.find(w => w.id === workspace?.id);
   const row = cloud ? seed : workspaceRow;
@@ -1260,7 +1278,8 @@ function WikiChatNew({
 
   return (
     <>
-      {runsIn?.kind === 'chosen' && !lead && (
+      {/* A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18). */}
+      {runsIn?.kind === 'chosen' && !lead && !origin.space && (
         <div className="wk-chat-run">
           <span className="k">{WIKI_CHAT_RUNS_IN}</span>
           <WikiChatPick
@@ -1279,7 +1298,7 @@ function WikiChatNew({
         <div className="wk-chat-note">{wikiChatOffline(machine.runner ? machineNameOf(machine.runner) : runsIn.workspace.runner)}</div>
       )}
       {runsIn?.kind === 'choose' && <WikiChatChoose title={origin.copy.chooseWorkspace ?? ''} choices={runsIn.choices} onPick={setPicked} />}
-      {frame?.kind === 'composer' && !origin.quiet && (
+      {frame?.kind === 'composer' && !origin.scopeFooter && (
         <div className="wk-chat-run">
           <span className="k">{DRIVE_CHAT_CLOUD_COPY.runsOnCloud}</span>
         </div>
@@ -1291,7 +1310,7 @@ function WikiChatNew({
           <DriveChatCloudMessage frame={frame} />
         ) : runsIn?.kind === 'none' || list === null ? (
           <div className="wk-chat-empty">{origin.copy.noWorkspace}</div>
-        ) : origin.quiet ? (
+        ) : origin.exampleStyle === 'cards' ? (
           // Drive's quiet panel: the examples alone, over the composer (board drive-chat 03 ② ②).
           origin.copy.examples && draft.text === '' && canStart && (
             <ul className="wk-chat-examples is-rows">
@@ -1354,7 +1373,7 @@ function WikiChatNew({
             {...sharedComposerProps(draft, toolbar, modelMenu)}
             selectedId={null}
             canAttach={cloud ? open : !!workspace && online}
-            attachmentsBefore={origin.quiet ? null : wikiChatChips(attachments, dispatch)}
+            attachmentsBefore={origin.scopeFooter ? null : wikiChatChips(attachments, dispatch)}
             composerPlaceholder={origin.copy.placeholder}
             offeredSuggestion={null}
             acceptSuggestion={() => undefined}
@@ -1389,9 +1408,9 @@ function WikiChatNew({
   );
 }
 
-/** The quiet panel's one grey line under the box: what a message carries (board drive-chat 03 ② ④). */
+/** The scope line under the composer: what a message carries (board drive-chat 03 ② ④). */
 function WikiChatScope({ origin, attachments }: { origin: ChatOrigin; attachments: WikiChatAttachments }) {
-  const scope = origin.quiet?.scope(attachments) ?? null;
+  const scope = origin.scopeFooter?.(attachments) ?? null;
   if (scope === null) return null;
   return (
     <div className="wk-chat-scope">
@@ -1661,8 +1680,8 @@ export function WikiChatSession({
         ? null
         : (text: string, files?: readonly { id: string; mime?: string; mimeType?: string; name?: string }[]) => {
             const body = text.trim();
-            if (!body) return;
-            draft.setText((typed) => (typed.trim() ? `${typed}\n\n${body}` : body));
+            if (!body && !files?.length) return;
+            if (body) draft.setText((typed) => (typed.trim() ? `${typed}\n\n${body}` : body));
             draft.stageRestored(files);
             setTimeout(() => draft.taRef.current?.focus(), 0);
           },
@@ -1685,6 +1704,20 @@ export function WikiChatSession({
     shownEngine: engine,
     steerOffered,
   });
+  const translationActions = useSessionTranslation({
+    sessionId,
+    me: me.data,
+    queued,
+    setQueued,
+    onRestoreUndelivered: (text, files) => restoreUndelivered?.(text, files),
+  });
+  const heldTranslationTurns = useMemo(
+    () =>
+      visibleQueuedTurns
+        .filter((turn) => heldForTranslation(turn.translation))
+        .map((turn) => ({ turn, event: queuedTurnEvent(turn) })),
+    [visibleQueuedTurns],
+  );
 
   // ── Sending, by the session page's rules: into the running turn unless held or ⌥Enter, Stop with nothing typed ──
   const defaultSendIntent = defaultSessionTurnIntent({
@@ -1698,9 +1731,12 @@ export function WikiChatSession({
   const queueOffered = defaultSendIntent === 'CURRENT_WORK' && !showStop && runtimeTakesMidTurnSteer(engine);
 
   /** Where a message landed: the next turn now (a bubble), or the tray — waiting for the next turn, or into this one. */
-  const placed = (res: Pick<Awaited<ReturnType<typeof sendChatTurn>>, 'turnId' | 'placement' | 'targetTurnId'>, vars: Pick<ChatSendVars, 'content' | 'images' | 'shell'>) => {
+  const placed = (
+    res: Pick<Awaited<ReturnType<typeof sendChatTurn>>, 'turnId' | 'placement' | 'targetTurnId' | 'translation'>,
+    vars: Pick<ChatSendVars, 'content' | 'images' | 'shell'>,
+  ) => {
     const placement = turnPlacementOf(res);
-    if (placement === 'accepted') {
+    if (placement === 'accepted' && !res.translation) {
       setIdle(false);
       if (!vars.shell) {
         setAcceptedUserTurns((current) =>
@@ -1727,15 +1763,12 @@ export function WikiChatSession({
       turnId: res.turnId,
       content: vars.content,
       shell: vars.shell,
-      placement,
+      placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
       ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
       ...(files.length ? { attachments: files } : {}),
+      ...(res.translation ? { translation: res.translation } : {}),
     };
-    setQueued((current) =>
-      current.some((turn) => turn.turnId === item.turnId)
-        ? current.map((turn) => (turn.turnId === item.turnId ? { ...turn, ...item } : turn))
-        : [...current, item],
-    );
+    setQueued((current) => mergeQueuedTurn(current, item));
   };
 
   const send = useMutation({
@@ -1965,6 +1998,7 @@ export function WikiChatSession({
         openReview: (changesetId, seq) => navigate(wikiChatReviewPath(space.slug, changesetId, seq)),
         openSettings: () => navigate(wikiSettingsPath(space.slug)),
         openPlan: (docSlug) => navigate(docSlug ? wikiPlanDocPath(space.slug, docSlug) : wikiPlanPath(space.slug)),
+        previewPlan: (draftId) => navigate(wikiPlanPreviewPath(space.slug, draftId)),
         send: async (text) => placed(await sendWikiChatTurn(sessionId, text, undefined), { content: text, images: [] }),
         focus: focusCard,
       },
@@ -1990,7 +2024,7 @@ export function WikiChatSession({
       return;
     }
     body.scrollTop = body.scrollHeight;
-  }, [shown, approvals.length, focusCard, statusCards.length]);
+  }, [shown, approvals.length, heldTranslationTurns.length, focusCard, statusCards.length]);
 
   // A chat that takes no more messages says so, and offers a new one (C8 review); one the server retries by itself does not.
   const resumable = resumes && !!session && !live && !session.deletedAt
@@ -2011,6 +2045,7 @@ export function WikiChatSession({
         runner && runner.online === false && <div className="wk-chat-note">{wikiChatOffline(machineNameOf(runner))}</div>
       )}
       <div className="wk-chat-body" ref={bodyRef}>
+        <TranslationCtx.Provider value={translationActions}>
         <ScheduleChatHostContext.Provider value={schedules?.host ?? null}>
         <SessionConversation
           sessionId={sessionId}
@@ -2039,9 +2074,19 @@ export function WikiChatSession({
               rememberable={approvalRememberOffered(engine ?? '')}
             />
           ))}
+        {!session?.deletedAt &&
+          heldTranslationTurns.map(({ turn, event }) => (
+            <QueuedUserTurn
+              key={turn.turnId}
+              event={event}
+              turnImages={turnImages}
+              queued={null}
+            />
+          ))}
         {statusCards.map((card) => (
           <SessionStatusCard card={card} key={card.id} />
         ))}
+        </TranslationCtx.Provider>
       </div>
       {hasNoWorkspaceMachine(workspaceRow) ? <EmptyMachineComposer workspaceId={workspaceRow.id} /> : ended ? (
         <div className="wk-chat-ended" role="status">
@@ -2055,6 +2100,7 @@ export function WikiChatSession({
         </div>
       ) : (
         <div className="wk-chat-composer">
+          {wikiCards?.previewPlan && <WikiPlanDraftsWaiting cards={cards} onReview={wikiCards.previewPlan} />}
           <PendingTray rows={pendingTrayRows} note={engine === AgentProvider.CURSOR ? CURSOR_QUEUE_NOTE : null} />
           {failed && (
             <div className="wk-chat-failed" role="alert">
@@ -2065,7 +2111,7 @@ export function WikiChatSession({
             {...sharedComposerProps(draft, toolbar, modelMenu)}
             selectedId={sessionId}
             canAttach={live && online}
-            attachmentsBefore={origin.quiet ? null : wikiChatChips(attachments, dispatch)}
+            attachmentsBefore={origin.scopeFooter ? null : wikiChatChips(attachments, dispatch)}
             composerPlaceholder={draftOpen ? (origin.copy.placeholderDraft ?? origin.copy.placeholder) : origin.copy.placeholder}
             offeredSuggestion={offeredSuggestion}
             acceptSuggestion={acceptSuggestion}

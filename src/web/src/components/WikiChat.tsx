@@ -13,6 +13,7 @@ import { useLocation, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CommentOutlined } from '@ant-design/icons';
 import { useChatHost } from './ChatHost';
+import { PageChatButton, type PageChatButtonProps } from './PageChatButton';
 import { WIKI_DOC_SECTION_EVENT } from './WikiDirectory';
 import type { ChatOrigin } from './WikiChatPanel';
 import { routeId } from '../lib/idCodec';
@@ -60,6 +61,11 @@ interface WikiChatApi {
   /** `<doc>#<key>` of every section an open card of the shown chat would rewrite. */
   wouldRewrite: ReadonlySet<string>;
   open: (chat: string, card?: string | null) => void;
+  /** Props for the page's top-right `<PageChatButton />`; null when chat is unavailable on this route. */
+  button: PageChatButtonProps | null;
+  /** Whether a docked chat currently folds the Wiki directory column away (re-showing `.wk-title-row`). */
+  folds: boolean;
+  windowWidth: number;
 }
 
 /** A section as `wouldRewrite` names it. */
@@ -69,6 +75,13 @@ const WikiChatCtx = createContext<WikiChatApi | null>(null);
 
 export const useWikiChat = (): WikiChatApi | null => useContext(WikiChatCtx);
 
+/** Renders the Wiki's shared top-right `<PageChatButton />` when the active route hosts chat. */
+export function WikiChatTrigger({ className }: { className?: string }) {
+  const chat = useWikiChat();
+  if (!chat?.button) return null;
+  return <PageChatButton {...chat.button} className={className} data-wiki-chat="" />;
+}
+
 /**
  * The chat's place on every page of a space but its Settings (design §3, §4): the round button, the panel it opens, and
  * the composer's attachments, which the pages feed. Where it stands and when it opens is the shared host's
@@ -77,15 +90,19 @@ export const useWikiChat = (): WikiChatApi | null => useContext(WikiChatCtx);
  */
 export function WikiChatHost({ space, route, children }: { space: WikiSpaceRow; route: string; children: ReactNode }) {
   const list = useQuery(wikiChatsQuery(space.id));
+  const shown = wikiChatFabShown(route, true);
+  const fabCounts = list.data?.fab;
+  const fabMeta = wikiChatFab(fabCounts);
+  const needsYouCount = fabCounts?.needsYou ?? 0;
   const host = useChatHost({
     scope: space.slug,
     store: WIKI_CHAT_STORE,
     list,
-    shown: wikiChatFabShown(route, true),
-    fab: wikiChatFab(list.data?.fab),
+    shown,
+    needsYou: needsYouCount > 0,
     toOpen: wikiChatToOpen,
   });
-  const { open, openChat, chats, shownChat } = host;
+  const { open, openChat, toggle, chats, shownChat, folds, windowWidth } = host;
 
   const [attachments, dispatch] = useReducer(wikiChatAttach, WIKI_CHAT_NO_ATTACHMENTS);
   const page = useWikiChatPage(space, route);
@@ -102,6 +119,21 @@ export function WikiChatHost({ space, route, children }: { space: WikiSpaceRow; 
       ),
     [cards.data],
   );
+  const buttonShown = shown && list.data !== null;
+  const button = useMemo<PageChatButtonProps | null>(
+    () =>
+      buttonShown
+        ? {
+            open,
+            onToggle: toggle,
+            working: fabCounts?.working ?? false,
+            needsYouCount,
+            updated: (fabCounts?.updated ?? 0) > 0,
+            label: fabMeta.label,
+          }
+        : null,
+    [buttonShown, open, toggle, fabCounts?.working, needsYouCount, fabCounts?.updated, fabMeta.label],
+  );
   const api = useMemo<WikiChatApi>(
     () => ({
       ask: (quote) => {
@@ -111,8 +143,11 @@ export function WikiChatHost({ space, route, children }: { space: WikiSpaceRow; 
       quoted: new Set(attachments.quote?.sentenceIds ?? []),
       wouldRewrite,
       open: openChat,
+      button,
+      folds,
+      windowWidth,
     }),
-    [attachments.quote, open, chats, wouldRewrite, openChat],
+    [attachments.quote, open, chats, wouldRewrite, openChat, button, folds, windowWidth],
   );
   const origin = useMemo<ChatOrigin>(
     () => ({

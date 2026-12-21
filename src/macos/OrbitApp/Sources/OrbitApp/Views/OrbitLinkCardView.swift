@@ -18,6 +18,9 @@ struct OrbitLinkCardView: View {
     let ref: OrbitLinkRef
     /// Inside the person's bubble: the card fills the bubble at its 5pt inset, and wears the tint.
     var inBubble: Bool = false
+    /// A project in the task card's two lines, as under a "Create project" row
+    /// (docs/mocks/project-create-card, A). Tasks are always two lines.
+    var compact: Bool = false
 
     @Environment(AppModel.self) private var app: AppModel?
     /// In a phone's conversation, what the card opens is pushed over it (see `opensPagesOverConsole`).
@@ -56,6 +59,8 @@ struct OrbitLinkCardView: View {
         let content = self.content
         if content.state == .ready, let row = content.taskRow {
             compactTask(row)
+        } else if compact, content.state == .ready, let row = content.projectRow {
+            compactProject(row)
         } else {
             fullCard(content)
         }
@@ -86,6 +91,54 @@ struct OrbitLinkCardView: View {
             if let runFailure {
                 Text(runFailure).font(.orbitLabel).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 26)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.leading, 10)
+        .padding(.trailing, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(OrbitLinkCardFrame(inBubble: inBubble))
+    }
+
+    /// A project that has been read, in the task card's two lines (docs/mocks/project-create-card, A):
+    /// the project glyph and the coordinator's state word in that state's tone, the title between
+    /// them, and the counts, the coordinator and the time under it. The stall, when there is one,
+    /// is a third line in the warning tone.
+    private func compactProject(_ row: OrbitLinkProjectRow) -> some View {
+        let tone = row.coordinator.map { SessionStatusPill.color($0.tone) } ?? Color.secondary
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Image(systemName: Self.symbol(OrbitLinkKind.project))
+                    .font(.orbitLabel)
+                    .foregroundStyle(tone)
+                    .frame(width: 18)
+                Text(row.title)
+                    .font(.orbitProse.weight(.medium))
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 6)
+                if let word = row.coordinator?.label {
+                    // A failed coordinator's word is its whole error: past a short word it gives way
+                    // to the title, and the rest is kept for the hover.
+                    Text(word)
+                        .font(.orbitLabel.weight(.medium))
+                        .foregroundStyle(tone)
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(maxWidth: word.count > 24 ? 140 : nil, alignment: .trailing)
+                        .fixedSize(horizontal: word.count <= 24, vertical: false)
+                        .help(word)
+                }
+            }
+            Text(row.facts)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.tail)
+                .padding(.leading, 26)
+            if let stalled = row.stalled {
+                Text(stalled)
+                    .font(.orbitLabel)
+                    .foregroundStyle(Color.orange)
+                    .lineLimit(1).truncationMode(.tail)
                     .padding(.leading, 26)
             }
         }
@@ -395,9 +448,11 @@ struct SessionStatusPill: View {
         .foregroundStyle(color)
     }
 
+    private var color: Color { Self.color(glyph.tone) }
+
     /// The same tone mapping the session rows use (`StatusGlyphView`).
-    private var color: Color {
-        switch glyph.tone {
+    static func color(_ tone: SessionStatusGlyph.Tone) -> Color {
+        switch tone {
         case .brand:   return .blue
         case .success: return .green
         case .warning: return .orange

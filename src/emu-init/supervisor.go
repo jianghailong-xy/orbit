@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rsa"
 	"errors"
+	"fmt"
+	"os"
 	"sync"
 	"time"
 )
@@ -135,21 +137,7 @@ func (s *supervisor) validate(ctx context.Context, d virtualDevice, reset bool, 
 		pid, err = d.ready(boot)
 	}
 	if err == nil {
-		for attempt := 0; attempt < 3; attempt++ {
-			err = d.isolation(boot)
-			if err == nil || failureOf(err).Reason != "PROBE_FAILED" || attempt == 2 {
-				break
-			}
-			// SLIRP can reconnect a restored guest shortly after adbd is ready.
-			// A positive breach is terminal on the first observation.
-			select {
-			case <-boot.Done():
-			case <-time.After(300 * time.Millisecond):
-			}
-			if boot.Err() != nil {
-				break
-			}
-		}
+		err = proveIsolation(boot, d)
 	}
 	if boot.Err() == context.DeadlineExceeded {
 		if reset {
@@ -226,5 +214,42 @@ func (s *supervisor) watch(ctx context.Context, d virtualDevice, once bool, budg
 				return err
 			}
 		}
+	}
+}
+
+// proofWindow bounds how long a proof that could not be completed is retried.
+// adbd answers as soon as the clean snapshot resumes, but the guest clock still
+// reads the bake time until Android syncs it, some seconds later and later
+// still on a loaded node; until then the guest's public HTTPS check fails
+// certificate validity. proveIsolation asks for network time before each
+// attempt; the window covers a lost or slow NTP answer. It stays inside the
+// boot budget (120 s by default), which bounds the whole startup.
+// Each attempt is the full proof, both sides.
+var proofWindow = 60 * time.Second
+
+// proveIsolation asks the guest to sync its clock, then runs the full isolation
+// proof, and repeats both while the proof reports only PROBE_FAILED, within
+// proofWindow. A breach is terminal on first observation.
+func proveIsolation(ctx context.Context, d virtualDevice) error {
+	start := time.Now()
+	wait := 300 * time.Millisecond
+	for attempt := 1; ; attempt++ {
+		if e := d.syncClock(ctx); e != nil && ctx.Err() == nil {
+			fmt.Fprintf(os.Stderr, "Android network time refresh before proof attempt %d: %s\n", attempt, printable(e.Error(), 300))
+		}
+		err := d.isolation(ctx)
+		if err == nil || failureOf(err).Reason != "PROBE_FAILED" {
+			return err
+		}
+		f := failureOf(err)
+		if ctx.Err() != nil || time.Since(start)+wait >= proofWindow {
+			return failed(f.Reason, fmt.Sprintf("%s Attempts: %d in %s.", f.Message, attempt, time.Since(start).Round(100*time.Millisecond)))
+		}
+		fmt.Fprintf(os.Stderr, "Android isolation proof attempt %d: %s\n", attempt, f.Message)
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, 2*time.Second)
 	}
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -58,6 +58,7 @@ import {
 } from '../lib/schedules';
 import { sameResourceId } from '../lib/watches';
 import { Button } from './ui/Button';
+import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { useScheduleChatHost } from '../lib/scheduleChatHost';
 import type { TranscriptInsert } from './Transcript';
 import './Scheduled.css';
@@ -188,8 +189,16 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
   const condition = card.when.rule.kind === 'WHEN' && card.when.condition
     ? { lines: card.when.condition, text: card.when.rule.condition.text }
     : null;
+  // Enter creates, as on every decision card in the chat (`CardHotkey.ts`); the inspector's copy holds no keys.
+  const anchor = useRef<HTMLElement>(null);
+  const keys = useDecisionCardKeys({
+    confirmEnabled: layout === 'chat' && pending && !isStale(decide.error) && !decide.isPending,
+    onConfirm: () => decide.mutate('allow'),
+    anchor,
+  });
   return (
     <section
+      ref={anchor}
       className="sched-card"
       data-schedule-card="create"
       data-state={card.state}
@@ -233,6 +242,7 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
               <Button size="small" disabled={decide.isPending} onClick={() => decide.mutate('decline')}>{C.actions.notNow}</Button>
               <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
                 {C.actions.create}
+                {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
               </Button>
             </>
           ) : null}
@@ -293,8 +303,14 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
   const side = (s: typeof sides.asked, bold: boolean) => (command
     ? <code className="sched-command">{s.text}</code>
     : <SideText {...s} bold={bold} />);
+  const anchor = useRef<HTMLElement>(null);
+  const keys = useDecisionCardKeys({
+    confirmEnabled: pending && !isStale(decide.error) && !decide.isPending,
+    onConfirm: () => decide.mutate('allow'),
+    anchor,
+  });
   return (
-    <section className="sched-card is-widen" data-schedule-card="envelope" data-state={card.state} id={scheduleCardElementId(card.id)}>
+    <section ref={anchor} className="sched-card is-widen" data-schedule-card="envelope" data-state={card.state} id={scheduleCardElementId(card.id)}>
       <div className="sched-card-head"><WarnIcon />{scheduleEnvelopeTitle(title, widens, askedName, asked.accessLevel)}</div>
       <dl className="sched-card-facts">
         {sides.now ? (
@@ -315,6 +331,7 @@ export function ScheduleEnvelopeCardView({ card }: { card: ScheduleEnvelopeCard 
           </Button>
           <Button size="small" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('allow')}>
             {C.actions.allow}
+            {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </Button>
         </div>
       ) : null}

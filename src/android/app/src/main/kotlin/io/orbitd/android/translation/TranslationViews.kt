@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.text.ChippedText
+import io.orbitd.android.text.LocalCreatedTasks
 import io.orbitd.android.text.LocalTaskLinkCards
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.text.markdownInlineOnly
@@ -178,8 +179,9 @@ fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> U
     // In a conversation view a pair whose translation is nothing but a task reference is its card (no bullet beside it), and two or
     // more in a row one task list, drawn once from the translation (TaskLinkPlacement.interleaved).
     val taskCards = LocalTaskLinkCards.current != null
-    val runs = remember(pairs, taskCards) {
-        if (taskCards) TaskLinkPlacement.interleaved(pairs) else pairs.map { TaskLinkPlacement.Run.Item(it) }
+    val created = LocalCreatedTasks.current?.ids.orEmpty()
+    val runs = remember(pairs, taskCards, created) {
+        if (taskCards) TaskLinkPlacement.interleaved(pairs, created) else pairs.map { TaskLinkPlacement.Run.Item(it) }
     }
     // The tail ends the last pair's original; a reply ending in a task list or a pair with none (code, a table) has it on its own line.
     val lastPair = (runs.lastOrNull() as? TaskLinkPlacement.Run.Item)?.item?.takeIf { it.original != null }

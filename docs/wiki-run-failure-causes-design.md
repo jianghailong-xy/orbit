@@ -46,7 +46,7 @@ error, and some with no retry scheduled.
 | `model_busy` | HTTP 429; SSE `overloaded_error` / `rate_limit_error` | The System model is busy. | infra |
 | `model_queue_wait` | the request waited past its step's limit | The System model's queue was too long to wait. | infra |
 | `model_key_refused` | 401 / `authentication_error` | The System model refused the key. | infra |
-| `model_call_budget` | the call ran out of its budget | The call ran past its N-minute budget. | content |
+| `model_call_budget` | the call ran out of its budget | The call ran past its N-minute budget. | infra (content until 2026-12-19: a model too slow to finish a call is the platform's, contract `modelQueue.retry.timedOut`; an answer stuck in a repetition loop is stopped before its budget and stays content) |
 | `model_answer_unusable` | the answer could not be parsed or was refused (HTTP 4xx other than 401/429) | The model's answer could not be used. | content |
 | `repo_unavailable` | `REPO_OP_*`, `REPO_NOT_READY`, runner offline | The repository could not be read. | infra |
 | `interrupted` | `LEASE_EXPIRED`, `WIKI_JOB_HANDED_BACK` | The run was interrupted. | infra |

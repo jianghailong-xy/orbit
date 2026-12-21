@@ -1,0 +1,91 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Connecting an API key fails — Fix with an agent</title><link rel="stylesheet" href="board.css">
+<style>
+.fail{border:1px solid #ffccc7;background:#fffafa;border-radius:10px;padding:10px 12px;margin-top:4px;font-size:12.5px;line-height:1.55}
+.fail .t{font-weight:600;color:var(--error);margin-bottom:2px}
+.fail .e{color:var(--text-2);overflow-wrap:anywhere}
+.fail .a{display:flex;align-items:center;gap:14px;margin-top:10px}
+.fail .q{color:var(--text-2);font-size:12.5px;text-decoration:underline;text-underline-offset:2px}
+.fail .w{margin-top:6px;font-size:11.5px;color:var(--text-3)}
+.crowd{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+</style></head><body>
+<h1>连接 API key 失败 · 让 Agent 去修（简化版 · 跳到会话区）</h1>
+<div class="sub">
+测试失败时，表单底部出现一个失败面板：<b>一个按钮</b> Fix with an agent，Save anyway 是旁边的文字链接；底部操作栏仍是 <b>Cancel / Connect</b>。
+按下 Fix with an agent <b>跳到会话区的 New Session 并预填</b>一段话，由你选 workspace 和模型再发送。<b>Key 本身绝不进 prompt</b>；
+agent 用 <code>provider_update</code> 提修改，会弹确认卡，你点了才生效。<br>
+已按 GPT-6.3-Astra 的评审修订：文案改为 “Connection test failed”；预填里带上 key 的 slug 并清洗报错；关闭保存的 key 有 “Off · Needs a test” 状态和 “Test and enable”；
+写清楚预填交接的规则；编辑时换了新 key 也先存下来。黄色虚线框是新增，灰色虚线框是上一版。界面文字为英文，说明为中文。
+</div>
+<div class="grid">
+
+<div class="f"><div class="fh"><b>1</b>上一版：一排五个按钮</div>
+<div class="fc">失败后底部同时有 Fix with an agent、Save anyway、Cancel、Connect；新 key 还要换成更长的按钮。</div>
+<div class="form today">
+  <div class="err">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
+  <div class="crowd"><button class="btn">Save turned off &amp; fix with an agent</button><button class="btn">Save anyway</button><button class="btn">Cancel</button><button class="btn pri">Connect</button></div>
+</div></div>
+
+<div class="f"><div class="fh"><b>2</b>失败面板：一个按钮</div>
+<div class="fc">标题写 <b>Connection test failed</b>（端点可能连上了，只是模型不对）。小字说清楚按下去会发生什么：存成关闭、准备一段话给你看、由你发。
+Save anyway 是文字按钮，手机上点击区域够大。Cursor 拒绝 key、换区域、key 已接受这几种今天的特殊情况照旧。</div>
+<div class="form">
+  <div class="lbl">Endpoint</div><div class="input">https://llm.example.internal/v1</div>
+  <div class="fail new">
+    <div class="t">Connection test failed</div>
+    <div class="e">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
+    <div class="a"><button class="btn pri">Fix with an agent</button><a class="q">Save anyway</a></div>
+    <div class="w">Saves this key as disabled and prepares a message for you to review and send.</div>
+  </div>
+  <div class="acts"><button class="btn">Cancel</button><button class="btn">Connect</button></div>
+</div></div>
+
+<div class="f" style="grid-column:1/-1"><div class="fh"><b>3</b>按下之后：跳到会话区的 New Session，由你来配</div>
+<div class="fc">页面跳到 New Session（最近用过的 workspace），composer 里预填给 agent 的话；workspace、engine、provider、模型照常可改，你看过再按 Send。
+预填里带上 key 的 <b>slug</b>——它关闭后不在 provider 列表里，agent 要靠 slug 去改。endpoint 和报错原文<b>先清洗</b>再放进去（报错可能把凭证回显出来）。不含 key。</div>
+<div class="composer new" style="width:100%">
+  <div style="font-size:13px;line-height:1.6;color:var(--text-1);min-height:90px">The API key “My endpoint” (slug <code>my-endpoint</code>, custom endpoint, Anthropic Messages protocol, base URL https://llm.example.internal/v1) failed its connection test with model qwen3.8-27b:
+  <i>404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</i>.
+  It is saved as disabled. Find out why and fix its settings with provider_update (endpoint, protocol or models). You cannot see the key itself: if the key is what's wrong, tell me instead.</div>
+  <div class="bar"><span class="chip">orbit-develop ▾</span><span class="chip">Claude Code ▾</span><span class="chip">Default ▾</span><span class="chip">Claude Opus 5 ▾</span><span class="send">↑</span></div>
+</div>
+</div>
+
+<div class="f"><div class="fh"><b>4</b>预填怎么交接</div>
+<div class="fc">
+• <b>只用一次</b>：发出去或你清空后就不再出现；刷新页面不会再填一遍。<br>
+• <b>不盖掉已有草稿</b>：New Session 里已经有你写了一半的话时，composer 上方出一条：<br>
+<span class="new" style="display:inline-block;margin:6px 0;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-subtle);color:var(--text-1)">A message to fix “My endpoint” is ready. <a class="link">Use it</a> · <a class="link" style="color:var(--text-3)">Dismiss</a></span><br>
+• <b>换 workspace 也跟着走</b>：在 New Session 里换 workspace，预填的话还在。<br>
+• <b>没有 workspace</b>：落到 New Session 自己的 “Add a workspace” 状态，预填保留到你建好为止。
+</div></div>
+
+<div class="f"><div class="fh"><b>5</b>回来之后：关闭的 key 不会被忘掉</div>
+<div class="fc">关闭保存的 key 在 key 列表和 key 页上都标 <b>Off · Needs a test</b>。key 页上的主按钮是 <b>Test and enable</b>：拿<b>存着的 key</b> 重测（今天没改 key 时不会重测，这里要补上），通过才打开。不会因为别的保存被悄悄打开。</div>
+<div class="form new">
+  <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:10px">
+    <div class="tile" style="background:#8f959e;width:26px;height:26px;border-radius:7px;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px">M</div>
+    <div style="flex:1">My endpoint<div style="font-size:11.5px;color:var(--warning)">Off · Needs a test</div></div>
+    <a class="link" style="font-size:12px">Open →</a>
+  </div>
+  <div class="acts"><button class="btn">Cancel</button><button class="btn pri">Test and enable</button></div>
+</div></div>
+
+<div class="f"><div class="fh"><b>6</b>编辑已有 key、其它客户端</div>
+<div class="fc">
+• <b>编辑时没换 key</b>：同一个面板和按钮；key 本来是开着的就保持开着，小字只说 <i>Prepares a message for you to review and send.</i><br>
+• <b>编辑时换了新 key 且测试失败</b>：按下去先把新 key 存成关闭，否则 agent 测的是旧 key。小字同 ②。<br>
+• <b>iOS / macOS / Android</b>：同一个面板放在表单底部，按钮占满一行，Save anyway 在它下面；按下去跳到各自的 New Session 并预填，交接规则同 ④。
+</div></div>
+</div>
+
+<div class="dec"><h2>需要你定的</h2>
+<div class="d"><div><b>A. Save anyway 放哪</b></div>
+<div class="opt rec"><span class="tag">推荐</span><b>面板里的文字按钮</b>如 ②：主次分明，一眼只看到一个按钮；手机上给足点击区域。GPT-6.3-Astra 同意。</div>
+<div class="opt"><b>收进 Connect 的下拉</b>失败后 Connect 变成 “Connect ▾”，下拉里是 Save anyway。更干净，但不容易被发现。</div>
+<div class="opt"><b>去掉 Save anyway</b>只留 Fix with an agent。最简单，但测不了的端点就存不进来了。</div></div>
+<div class="d"><div><b>B. agent 能不能自己测</b></div>
+<div class="opt rec"><span class="tag">推荐</span><b>给 agent 一个按 slug 测试的工具</b>只能测自己的 key，关闭的也能测；服务端拿存着的 key 去探测，只回清洗过的结果，<strong>不改开关</strong>。agent 改完能自己验证。GPT-6.3-Astra 同意。</div>
+<div class="opt"><b>不给，只靠报错推理</b>agent 改完由你回 key 页按 Test and enable 验证。</div>
+<div class="opt"><b>—</b></div></div>
+</div>
+</body></html>

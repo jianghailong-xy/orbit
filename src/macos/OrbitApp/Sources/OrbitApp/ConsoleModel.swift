@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -31,10 +32,20 @@ struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// A small PNG thumbnail for an inline image, downsampled once at attach time so SwiftUI
     /// isn't re-decoding the full-resolution source on every body pass; nil for a non-image file.
     let previewImageData: Data?
+    /// A small PNG of a staged video's first frame, filled in shortly after attach time so the chip
+    /// draws like an image's (with a play badge); nil for anything else, or until the frame is read.
+    var videoPosterData: Data? = nil
+    /// Where a staged video's bytes sit on this device, so its thumbnail can play it before the upload
+    /// lands; nil for anything else, or until they're written.
+    var localVideoURL: URL? = nil
+    /// A video picked from Photos goes up to Drive, not to the attachments route (`attachDriveVideo`): once
+    /// it's in, this is its path on the agent's mount, which the message carries in its text instead of an
+    /// attachment id. Such a chip never gets a `remoteID`.
+    var drivePath: String? = nil
 
     /// True until the background upload resolves — drives the chip's spinner and makes a send that
     /// lands in this window wait for the bytes (mirrors the web composer's `status === 'uploading'`).
-    var isUploading: Bool { remoteID == nil }
+    var isUploading: Bool { remoteID == nil && drivePath == nil }
 }
 
 /// An armed reply: the composer's next send answers one open question instead of starting a fresh
@@ -231,6 +242,9 @@ final class ConsoleModel {
     private(set) var workspaceEnv: [String: String]?
     private var workspaceAntigravityKeys: [String: Bool]?
     private(set) var runnerAntigravity: RunnerAntigravityState?
+    private(set) var runnerLastHeartbeatAt: String?
+    private(set) var runnerLoginState: RunnerLoginState?
+    private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
     /// The SOURCE refusal this session's row carries, adopted by name like `sessionError` — the
@@ -425,10 +439,27 @@ final class ConsoleModel {
         api.baseURL.appendingPathComponent("providers/\(providerID)")
     }
 
+    /// The key this composer is on when it offers no model (docs/mocks/provider-key-no-models): the chip names
+    /// no model for it, the note under the composer says so, and nothing is sent on it until one is added.
+    /// DeepSeek Harness and Cursor CLI list their own catalogues whatever the key's list says.
+    var noModelsKey: ConfiguredProvider? {
+        KeyNoModels.shown(engine: engine, provider: provider, configured: configuredProviders)
+    }
+
+    /// Add a model →: the key's page in the web app, where its models are — by id where it is one of the
+    /// account's own keys (GET /providers carries none), else by its slug.
+    func addModelURL(_ key: ConfiguredProvider) async -> URL {
+        let keys = try? await api.personalProviders()
+        if let id = keys?.first(where: { $0.slug == key.slug })?.providerID { return webKeyURL(id) }
+        return api.baseURL.appendingPathComponent("settings/providers/keys/\(key.slug)")
+    }
+
     /// The web page a picker row's `fixEngine` is fixed on — connecting a DeepSeek key for DeepSeek
-    /// Harness, which these clients don't do themselves — or nil when the fix is that engine's page on the
+    /// Harness, or any key for "Pi's own config" that holds none, which these clients don't do themselves — or nil when the fix is that engine's page on the
     /// runner, in the app (`AppModel.openRunnerEngine`), where an engine is signed in and installed.
     func webFixURL(engine: String) -> URL? {
+        // "Pi's own config — No API key": connecting any API key Pi runs on (web `PI_CONNECT_KEY_HREF`).
+        if engine == SessionProviderChoices.piConnectFix { return api.baseURL.appendingPathComponent("providers/new") }
         guard engine == DshRuntime.connectFix else { return nil }
         return api.baseURL.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")
     }
@@ -477,6 +508,85 @@ final class ConsoleModel {
         if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
         _ = await refreshServerStatus()
         await refreshAntigravityRunner()
+    }
+
+    /// Refresh runner, providers, session detail, and relay login state for an open `AuthErrorCardView`.
+    func refreshAuthErrorContext() async {
+        if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
+        _ = await refreshServerStatus()
+        await refreshRetryState()
+        await refreshAntigravityRunner()
+        if let runnerID {
+            runnerLoginState = try? await api.runnerLoginState(runnerID)
+            recordSignedOutScopeIfNeeded()
+        }
+    }
+
+    /// Account slot of the current login engine for `AuthErrorCardView`'s sign-in relay.
+    var authRepairAccount: String? {
+        guard let login = LoginEngine(rawValue: provider), accountEngine != nil else { return nil }
+        return account(for: login.rawValue)
+    }
+
+    /// Display label of a non-default account once signed back in, or nil for the default slot.
+    var authReadyAccountLabel: String? {
+        guard let label = accountLabel, let engine = accountEngine, account(for: engine) != "default" else {
+            return nil
+        }
+        return label
+    }
+
+    /// Friendly name of the currently picked provider (for `AuthErrorCardView` after a key switch).
+    var currentProviderDisplayName: String {
+        SessionProviderChoices.providerName(
+            on: engine,
+            SessionProviderChoices.current(engine: engine, provider: provider,
+                                           in: engineProviders, sources: choiceSources)
+        )
+    }
+
+    /// Effective timestamp of a sign-in failure (`ts` from the transcript event, else the session's `updatedAt`).
+    func authFailureDate(at ts: String?) -> Date? {
+        (ts ?? sessionUpdatedAt).flatMap(RelativeTime.parse)
+    }
+
+    private func recordSignedOutScopeIfNeeded() {
+        guard let runnerID, let login = LoginEngine(rawValue: provider) else { return }
+        let slot = EngineAuth.normalizedAccountSlot(authRepairAccount)
+        if EngineAuth.probeAuth(engines: runnerEngines, engine: login, account: slot) == "no" {
+            sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
+        }
+    }
+
+    /// Whether an open `AuthErrorCardView` has been satisfied by re-authentication or a credential switch.
+    func isSignInFailureResolved(at ts: String?, message: String, signedInHere: Bool) -> Bool {
+        let login = LoginEngine(rawValue: provider)
+        let acct = authRepairAccount
+        let slot = EngineAuth.normalizedAccountSlot(acct)
+        let probe = login.flatMap { EngineAuth.probeAuth(engines: runnerEngines, engine: $0, account: acct) }
+        if probe == "no", let runnerID, let login {
+            sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
+        }
+        let flipped: Bool = {
+            guard let runnerID, let login else { return false }
+            return sawSignedOutScopes.contains("\(runnerID):\(login.rawValue):\(slot)") && probe == "yes"
+        }()
+        let available = providerSwitchChoices.contains { $0.slug == provider && $0.unavailable == nil }
+        let switchedAccount = !isLive && pendingResumeProvider == provider && pendingResumeAccount != nil
+        return EngineAuth.isReauthenticated(
+            failedProvider: outageProvider,
+            currentProvider: provider,
+            currentProviderAvailable: available,
+            targetAccount: acct,
+            signedInHere: signedInHere,
+            flippedToSignedIn: flipped,
+            switchedAccount: switchedAccount,
+            probeAuthState: probe,
+            failureAt: authFailureDate(at: ts),
+            errorMessage: message,
+            loginState: runnerLoginState,
+            heartbeatAt: runnerLastHeartbeatAt.flatMap(RelativeTime.parse)
+        )
     }
 
     func refreshAntigravityRunner() async {
@@ -562,6 +672,9 @@ final class ConsoleModel {
     /// (auto-scroll, sticky-header recompute) observe this O(1) counter instead of an
     /// `onChange(of: state.items)` that Equatable-compares the whole item array every publish.
     private(set) var stateRevision = 0
+    /// `state.imageSizes`, published apart from `state` and only when it changes, so the transcript's host can hand
+    /// it down (`attachmentImageSizes`) without re-rendering on every streamed delta.
+    private(set) var imageSizes: [String: ImageSize] = [:]
     /// Bumped only when a published `state` snapshot changed structurally (not a pure top-level
     /// `text_delta` / `thinking_delta` publish without window trimming), so derived caches that only
     /// inspect user bubbles, tool calls, or queues survive streaming deltas untouched.
@@ -627,7 +740,15 @@ final class ConsoleModel {
     private var serverCapabilities: SessionCapabilities?
 
     // composer
-    var composerText = ""
+    var composerText = "" {
+        didSet {
+            guard composerText != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
+    /// Notifies `ConsoleRegistry` whenever unsent text or staged attachments change so the session
+    /// list row updates and text drafts persist across launches.
+    @ObservationIgnored var onDraftChanged: ((String, [String]) -> Void)?
     /// Picked inline `@` / `#` references keyed by their visible title after the sigil.
     /// Materialised into canonical `[title](orbit-<kind>:<id>)` links on send (web `composerRefs.ts`).
     var composerRefs: [String: ComposerPickedReference] = [:]
@@ -735,7 +856,12 @@ final class ConsoleModel {
     /// (web parity — `fastModeUsable`), and the value travels the way effort does: onto a live
     /// session's config, or into the payload of the create/resume that builds the process.
     var fastMode = false
-    private(set) var pendingAttachments: [PendingAttachment] = []
+    private(set) var pendingAttachments: [PendingAttachment] = [] {
+        didSet {
+            guard pendingAttachments != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
     /// The in-flight `attach` uploads, keyed by their chip's local id, so a send that lands while
     /// the bytes are still going up can wait for them instead of leaving them behind. Each upload
     /// clears its own entry when it resolves.
@@ -2183,6 +2309,7 @@ final class ConsoleModel {
         stateRevision &+= 1
         state = reducer.state
         if structural {
+            if state.imageSizes != imageSizes { imageSizes = state.imageSizes }
             keepQuestionTranslations()
             refreshSubagentRunsIfNeeded()
         }
@@ -2577,9 +2704,13 @@ final class ConsoleModel {
                                       tick: scrollTick)
     }
 
-    /// Scroll the transcript to a bg_run job's card, from the Background list (R1): the call whose receipt
-    /// names the job. Whether there is one to scroll to; a job whose call the loaded window no longer holds
-    /// keeps its row's own accordion.
+    /// Whether the loaded conversation holds a bg_run job's card: its opened Background row offers Go to card.
+    func hasJobCard(_ jobID: String) -> Bool {
+        BgJobCard.card(forJob: jobID, in: reducer.state.items) != nil
+    }
+
+    /// Scroll the transcript to a bg_run job's card, from its opened Background row's Go to card: the call
+    /// whose receipt names the job. Whether there was one to scroll to.
     @discardableResult
     func revealJob(_ jobID: String) -> Bool {
         guard let cardID = BgJobCard.card(forJob: jobID, in: reducer.state.items) else { return false }
@@ -2610,6 +2741,23 @@ final class ConsoleModel {
                            live: isLive, place: place, consoleID: ObjectIdentifier(self),
                            tail: { try await api.backgroundJobTail(sessionID: sessionID, jobID: $0) },
                            stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
+    }
+
+    /// The objects this conversation's create rows draw as cards: read off the loaded results, plus what a
+    /// row read off a result it fetched whole (`noteCreatedLinks`). A reply's lone link to one stays a link.
+    @ObservationIgnored private var createdLinkKeysCache: (revision: Int, keys: Set<String>)?
+    private var lateCreatedLinkKeys: Set<String> = []
+    var createdLinkKeys: Set<String> {
+        if let cached = createdLinkKeysCache, cached.revision == structuralStateRevision {
+            return cached.keys.union(lateCreatedLinkKeys)
+        }
+        let keys = ToolReceiptLinks.createdKeys(in: state.items)
+        createdLinkKeysCache = (structuralStateRevision, keys)
+        return keys.union(lateCreatedLinkKeys)
+    }
+    func noteCreatedLinks(_ keys: [String]) {
+        let missing = keys.filter { !createdLinkKeys.contains($0) }
+        if !missing.isEmpty { lateCreatedLinkKeys.formUnion(missing) }
     }
 
     @ObservationIgnored private var jobWakesCache: (revision: Int, wakes: [String: [BgJobCard.WakeSeen]])?
@@ -2845,6 +2993,8 @@ final class ConsoleModel {
         guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || canSendAttachmentsAlone || replyContext?.target.sendsAlone == true else { return false }
         if replyContext != nil { return true }   // a question reply always sends (deny+message)
+        // A key with no model starts nothing until one is added (docs/mocks/provider-key-no-models ③).
+        if noModelsKey != nil { return false }
         return availability != .blocked
     }
 
@@ -2907,6 +3057,7 @@ final class ConsoleModel {
         runtimeDefaultModels = runner.runtimeDefaultModels
         runnerEngines = runner.engines
         runnerAntigravity = runner.antigravity
+        runnerLastHeartbeatAt = runner.lastHeartbeatAt
         runnerVersion = runner.version
         runnerInstall = runner.install
         runnerAgentFix = runner.agentFix
@@ -2926,6 +3077,7 @@ final class ConsoleModel {
         runtimeDefaultModels = nil
         runnerEngines = nil
         runnerAntigravity = nil
+        runnerLastHeartbeatAt = nil
         runnerVersion = nil
         runnerInstall = nil
         runnerAgentFix = nil
@@ -3210,6 +3362,7 @@ final class ConsoleModel {
         guard let session, session.id == sessionID else { return }
         adoptPermissionMode(session)
         if conversationCreatedAt != session.createdAt { conversationCreatedAt = session.createdAt }
+        if sessionUpdatedAt != session.updatedAt { sessionUpdatedAt = session.updatedAt }
         // A list row carries no flag, so only the detail moves this; it never goes back to false.
         if let agent = session.agent, agent.cloneState != nil {
             cloneWorkspace = agent
@@ -3884,6 +4037,16 @@ final class ConsoleModel {
         ComposerReferences.materialize(text: source ?? composerText, refs: composerRefs)
     }
 
+    /// The message's words followed by the Drive paths of the videos staged beside them (picked from Photos,
+    /// `attachDriveVideo`), as Drive's picker would have typed them: the agent reads a video there, by path.
+    /// Only for the text that goes out: a draft kept or handed back keeps its chips, and these with them.
+    private func withDriveVideoPaths(_ text: String) -> String {
+        let paths = pendingAttachments.compactMap(\.drivePath)
+        guard !paths.isEmpty else { return text }
+        let lead = text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " "
+        return text + lead + paths.joined(separator: " ")
+    }
+
     private func clearComposerDraft() {
         composerText = ""
         composerRefs = [:]
@@ -3977,14 +4140,20 @@ final class ConsoleModel {
         // A leading `!` runs the remainder as a raw shell command on the runner, bypassing claude
         // (mirrors the web composer). A bare `!` with nothing after it is a no-op.
         let (parsedText, shell) = ComposerLogic.parseShell(overrideText ?? composerText)
-        let text = fromComposer ? materializedComposerText(parsedText) : parsedText
+        let typed = fromComposer ? materializedComposerText(parsedText) : parsedText
+        let text = takesChips && !shell ? withDriveVideoPaths(typed) : typed
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
-        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || replyContext?.target.sendsAlone == true)) else {
+        let carriesOverrideAttachments = overrideAttachments?.isEmpty == false && replyContext == nil && wikiChat?.create == nil
+        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || carriesOverrideAttachments || replyContext?.target.sendsAlone == true)) else {
             if shell, fromComposer { clearComposerDraft() }
             return
         }
+        // Return reaches here without Send's `canSend`: on a key with no model only a local command answers
+        // (docs/mocks/provider-key-no-models ③, web parity). The draft stays as typed.
+        if fromComposer, replyContext == nil, noModelsKey != nil,
+           !(ComposerHostCommand.commandName(in: text).map(ComposerHostCommand.isLocal) ?? false) { return }
         if let command = ComposerHostCommand.commandName(in: text) {
             if ComposerHostCommand.isLocal(command) {
                 showStatusCommand()
@@ -4422,8 +4591,11 @@ final class ConsoleModel {
     /// are — the sending session's card, when they are another Orbit session's (`RetryRoute`).
     var lastUserMessage: (text: String, attachments: [TurnAttachment], sessionMessage: SessionMessage?) {
         for item in state.items.reversed() {
-            if case .user(let b) = item, !b.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return (b.text, b.attachments, b.sessionMessage)
+            if case .user(let b) = item {
+                let words = (b.translation?.original ?? b.text)
+                if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return (words, b.attachments, b.sessionMessage)
+                }
             }
         }
         return ("", [], nil)
@@ -4440,11 +4612,10 @@ final class ConsoleModel {
     /// alone hid the Retry button entirely on exactly the sessions a provider outage kills.
     /// Fetched by `refreshRetryText`, from the same chooser the automatic retry re-sends with
     /// (auto-retry.service `messageToResend`). Web parity: `AutoRetryHelp.onNeedRetryText`.
-    ///
-    /// Words only. The files a message went out with are read off its bubble, and a session with no
-    /// bubble to read has none to offer — so this stands in for `lastUserMessage.text` alone and
-    /// never for its attachments.
     private(set) var serverRetryText = ""
+    /// Attachments carried by the failed turn when the loaded window holds no echoed `user` bubble
+    /// (for example a first-turn startup failure, a pre-inbox follow-up failure, or a buried turn).
+    private(set) var serverRetryAttachments: [TurnAttachment] = []
     /// Whose those words are, when the server's answer says they are another Orbit session's
     /// (`RetryMessage.sessionMessage`): what routes the Retry to the server (`RetryRoute`).
     private(set) var serverRetrySender: SessionMessage?
@@ -4463,6 +4634,7 @@ final class ConsoleModel {
     /// the answer the asking produces.
     var retryWordsAreTheReaders: Bool {
         !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil
+            && !state.failureFollowsAnsweredMessage
     }
 
     /// What a retry sends: what is on screen when the reader sent it, and the server's answer when
@@ -4484,9 +4656,11 @@ final class ConsoleModel {
     /// on 2026-10-07 a card quoting the window's bubble (another session's, with the failure on a
     /// turn nobody sent) had its press answered with 'no message for a retry to re-send'.
     func refreshRetryText() async {
-        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetrySender == nil else { return }
+        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty,
+              serverRetrySender == nil, !serverNothingToResend else { return }
         let answer = try? await api.retryMessage(sessionID: sessionID)
         serverRetryText = answer?.text ?? ""
+        serverRetryAttachments = answer?.attachments ?? []
         serverRetrySender = answer?.sessionMessage
         serverNothingToResend = answer?.nothingToResend ?? false
     }
@@ -4498,13 +4672,16 @@ final class ConsoleModel {
     /// the user is part-way through typing having to be moved aside and put back.
     func retryLastMessage() async {
         // The bubble when this client holds one: its words AND the files they went out with, off
-        // the same bubble. When it holds none — a run's message is thousands of events behind the
-        // window — the server's words stand in, and there are no files to carry with them.
+        // the same bubble. When it holds none — a first run before its user echo, or a run whose
+        // message is thousands of events behind the window — the server's answer supplies both.
         let last = lastUserMessage
         // Whose words this press may carry: the reader's own off their bubble, and otherwise the
         // server's answer — the only thing that knows what its chooser would re-send.
         let readers = retryWordsAreTheReaders
         guard !sending, !retryInFlight else { return }
+        if !readers, serverRetryText.isEmpty, serverRetryAttachments.isEmpty, serverRetrySender == nil, !serverNothingToResend {
+            await refreshRetryText()
+        }
         // Nothing of anybody's to re-send — the failure landed on a turn nobody sent, and the server
         // said so. The press sends the platform's own sentence in the reader's name
         // (`AutoRetryLogic.continueMessage`, quoted under the button they pressed), through the same
@@ -4531,9 +4708,9 @@ final class ConsoleModel {
             defer { retryInFlight = false }
             sendingAutoRetry = true
             defer { sendingAutoRetry = false }
-            // The files of the bubble THOSE words came from — and none at all when they came from
-            // the server's answer, which this client holds no bubble for.
-            await send(overrideText: text, overrideAttachments: readers ? last.attachments : [])
+            // The files of the bubble THOSE words came from — or the attachments the server's
+            // chooser found on the turn when this window holds no echoed bubble for it.
+            await send(overrideText: text, overrideAttachments: readers ? last.attachments : serverRetryAttachments)
         }
     }
 
@@ -4828,7 +5005,7 @@ final class ConsoleModel {
             sending = true
             defer { sending = false }
             let made = await create(WikiChatLogic.FirstMessage(
-                words: composerText, attachmentIds: pendingAttachments.compactMap(\.remoteID),
+                words: withDriveVideoPaths(composerText), attachmentIds: pendingAttachments.compactMap(\.remoteID),
                 model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
                 permissionMode: permissionMode.rawValue,
                 effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))
@@ -4843,7 +5020,7 @@ final class ConsoleModel {
         }
         guard let agent = draftAgent else { return }
         let (text, shell) = ComposerLogic.parseShell(composerText)
-        let materializedText = materializedComposerText(text)
+        let materializedText = shell ? materializedComposerText(text) : withDriveVideoPaths(materializedComposerText(text))
         let materializedDraft = materializedComposerText()
         guard !materializedText.isEmpty || (!shell && canSendAttachmentsAlone) else {
             if shell { clearComposerDraft() }
@@ -5287,7 +5464,7 @@ final class ConsoleModel {
             waitingForUploads = false
         }
         let (parsedText, shell) = ComposerLogic.parseShell(composerText)
-        let text = materializedComposerText(parsedText)
+        let text = withDriveVideoPaths(materializedComposerText(parsedText))
         // A `!cmd` runs on the runner beside the engine, so it is not something the engine is
         // stopped for; the button is not offered for one, and this is the backstop.
         guard !shell, !text.isEmpty || canSendAttachmentsAlone else { return }
@@ -5579,6 +5756,30 @@ final class ConsoleModel {
         }
     }
 
+    /// The press that puts `bubble`'s words back, or nil where it is not offered: one rule for the
+    /// conversation's rows and the queued tail's.
+    func putBackAction(_ bubble: UserBubble) -> (() -> Void)? {
+        guard SteerDelivery.offersPutBack(bubble) else { return nil }
+        return { Task { await self.putBack(bubble) } }
+    }
+
+    /// The session as the list holds it, when its runner's update is what holds what it queued — or a full
+    /// runner, run or batch, which is said in the same places by the same rules
+    /// (docs/mocks/queued-card-runner-full): the foot row, the queued page and the tray's waiting rows.
+    func heldSession(in app: AppModel) -> Session? {
+        guard let session = app.session(id: sessionID),
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
+        return session
+    }
+
+    /// What the waiting card of a session its GitHub workspace's clone holds draws, or nil (web `useCloneWait`).
+    func cloneWaitCard(in app: AppModel) -> QueuedClone.Card? {
+        guard let session = app.session(id: sessionID) else { return nil }
+        return QueuedClone.card(session: session, workspace: cloneWorkspace,
+                                heard: app.cloneLedger.heard(cloneWorkspace?.id),
+                                storedAt: cloneWorkspaceReadAt)
+    }
+
     /// An interrupt drops the still-queued (not-yet-leased) follow-ups server-side, and the reducer
     /// clears them locally to match (web parity). Rather than silently lose what the user typed, fold
     /// that queued text back into the composer so it can be edited and resent. Called just before the
@@ -5667,6 +5868,20 @@ final class ConsoleModel {
         pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename,
                                                     mimeType: mimeType, byteCount: data.count,
                                                     previewImageData: preview))
+        if mimeType.lowercased().hasPrefix("video/") {
+            Task {
+                guard let url = await writeStagedVideo(data, id: uid, mimeType: mimeType, filename: filename) else { return }
+                // Removed (or failed) while the bytes were being written: nothing will play them.
+                guard let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
+                pendingAttachments[idx].localVideoURL = url
+                guard let poster = await composerVideoPoster(url: url),
+                      let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
+                pendingAttachments[idx].videoPosterData = poster
+            }
+        }
         uploadTasks[uid] = Task {
             defer {
                 uploadTasks[uid] = nil
@@ -5681,8 +5896,50 @@ final class ConsoleModel {
                 if isImage { attachments.seed(id, data: data) }
                 pendingAttachments[idx].remoteID = id
             } catch {
+                if let url = pendingAttachments.first(where: { $0.id == uid })?.localVideoURL {
+                    try? FileManager.default.removeItem(at: url)
+                }
                 pendingAttachments.removeAll { $0.id == uid }
                 statusMessage = "Upload failed — \(filename): \(APIClient.failureReason(error))"
+            }
+        }
+    }
+
+    /// Stage a video picked from Photos: a chip like any staged video's (its first frame, tap to play), whose
+    /// bytes go up to Drive through `upload` rather than to the attachments route — a video is past the inline
+    /// caps — and whose Drive path the message then carries in its text (`withDriveVideoPaths`). `file` is the
+    /// picker's staged copy, which Drive removes once it's in, so the chip plays a copy of its own. A send
+    /// waits for the upload, as it does for an image's.
+    func attachDriveVideo(file: URL, upload: @escaping (URL) async -> String?) {
+        let uid = UUID().uuidString
+        let filename = file.lastPathComponent
+        let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "video/quicktime"
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename, mimeType: mime,
+                                                    byteCount: size, previewImageData: nil))
+        uploadTasks[uid] = Task {
+            defer { uploadTasks[uid] = nil }
+            // The chip's copy first: Drive removes `file` once it's in.
+            if let url = await copyStagedVideo(file, id: uid, mimeType: mime, filename: filename) {
+                if let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) {
+                    pendingAttachments[idx].localVideoURL = url
+                    Task {
+                        guard let poster = await composerVideoPoster(url: url),
+                              let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
+                        pendingAttachments[idx].videoPosterData = poster
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            let path = await upload(file)
+            guard let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
+            if let path {
+                pendingAttachments[idx].drivePath = path
+            } else {
+                if let url = pendingAttachments[idx].localVideoURL { try? FileManager.default.removeItem(at: url) }
+                pendingAttachments.remove(at: idx)
+                statusMessage = "Couldn\u{2019}t upload \(filename) to Drive"
             }
         }
     }
@@ -5699,6 +5956,9 @@ final class ConsoleModel {
     }
 
     func removeAttachment(_ att: PendingAttachment) {
+        if let url = pendingAttachments.first(where: { $0.id == att.id })?.localVideoURL {
+            try? FileManager.default.removeItem(at: url)
+        }
         pendingAttachments.removeAll { $0.id == att.id }
         stagedUploadingImages[att.id] = nil
     }
@@ -5729,8 +5989,11 @@ final class ConsoleModel {
                 }
                 await upload.value
                 guard let idx = pendingAttachments.firstIndex(where: { $0.id == chip.id }) else { return }
-                if let id = other.pendingAttachments.first(where: { $0.id == chip.id })?.remoteID {
+                let settled = other.pendingAttachments.first(where: { $0.id == chip.id })
+                if let id = settled?.remoteID {
                     pendingAttachments[idx].remoteID = id
+                } else if let path = settled?.drivePath {
+                    pendingAttachments[idx].drivePath = path
                 } else {
                     pendingAttachments.remove(at: idx)
                     statusMessage = other.statusMessage
@@ -5930,12 +6193,18 @@ final class ConsoleModel {
     /// read has not come back. Nil is `unread` here too, for the reason the two above give: a card
     /// that quietly claimed its question went away would be indistinguishable from a broken read.
     private(set) var openItems: ProjectOpenItemsView?
+    /// The newest Agent-First Landing candidate waiting on the owner's merge decision, read off
+    /// `openItems.awaitingLandingCandidate` so the nav-bar waiting capsule works even while the
+    /// `landing_submit_candidate` row is off-screen.
+    private(set) var awaitingLandingCandidate: ProjectLandingCandidate?
     /// The merge this project is asking its owner to confirm (§3.6). Two nils, and they mean
     /// different things: the property is nil while unread, and the read answers nil when this
     /// project is asking nothing — which is the ordinary case and draws no card.
     private(set) var promotion: ProjectPromotionView?
     private var mergedPromotions: [ProjectPromotionView] = []
     private(set) var conversationCreatedAt: String?
+    /// The session's last `updatedAt` from a server snapshot; the fallback time of a sign-in failure.
+    private(set) var sessionUpdatedAt: String?
 
     func coordinatorHistoryCounts(createdAt: String?) -> CoordinatorCleanStart.Counts {
         var decisions = openItems?.closedQuestions.map(\.resolvedAt) ?? []
@@ -6003,7 +6272,7 @@ final class ConsoleModel {
     private var waitingSignal: String?
     /// What that row says the owner is waiting on — `RECORD_AS_DONE` puts "Is this project done?" up
     /// with no request behind it (`ProjectDone.slot`).
-    private var sessionWaitingKind: SessionWaitingKind?
+    private(set) var sessionWaitingKind: SessionWaitingKind?
 
     // MARK: closing the project — "Is this project done?" and "Why is this project not done?"
 
@@ -6249,7 +6518,7 @@ final class ConsoleModel {
         guard let top = topVisibleItemID,
               let item = state.items.firstIndex(where: { $0.id == top }) else { return nil }
         // A landing card is its call's own row, so it lies where that item does.
-        if waitingLandingIDs.contains(rowID) {
+        if waitingLandingRowIDs.contains(rowID) {
             return state.items.firstIndex { $0.id == rowID }.map { $0 < item ? .above : .below }
         }
         guard let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
@@ -6262,17 +6531,42 @@ final class ConsoleModel {
     /// while it is drawn; one recycled off screen keeps its last answer until it is drawn again.
     private(set) var waitingLandingIDs: Set<String> = []
 
+    /// The mounted `landing_submit_candidate` item in `state.items` for `awaitingLandingCandidate`,
+    /// when one is waiting on the owner and its call is inside the loaded transcript window.
+    private var mountedAwaitingLandingItemID: String? {
+        guard let awaiting = awaitingLandingCandidate, OwnerReviewLanding.waitsOnOwner(awaiting) else { return nil }
+        return LandingCandidateCall.mountedItemID(for: awaiting, in: state.items)
+    }
+
+    /// All mounted `landing_submit_candidate` item IDs currently waiting on the owner: reported by
+    /// rendered cards (`waitingLandingIDs`) plus the server-hydrated `awaitingLandingCandidate`
+    /// matched against `state.items` even when that row has not been scrolled into view.
+    private var waitingLandingRowIDs: Set<String> {
+        var ids = waitingLandingIDs
+        if let mounted = mountedAwaitingLandingItemID { ids.insert(mounted) }
+        return ids
+    }
+
     /// What one landing card read of its candidate (`InlineLandingCandidateCardView`).
     func noteLandingCard(_ rowID: String, waitsOnOwner: Bool) {
-        guard waitingLandingIDs.contains(rowID) != waitsOnOwner else { return }
-        if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+        if waitingLandingIDs.contains(rowID) != waitsOnOwner {
+            if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+        }
+        // When a rendered landing card transitions out of waiting (e.g. after pressing Merge or
+        // Decline), clear the cached awaiting candidate immediately so the nav-bar capsule updates
+        // without waiting for the next poll, and refresh openItems from the server.
+        if !waitsOnOwner, rowID == mountedAwaitingLandingItemID {
+            awaitingLandingCandidate = nil
+            Task { await refreshRulerQuestions(force: true) }
+        }
     }
 
     /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
     /// out of the window: a press must scroll to a row that is there.
     private var waitingLandingRows: [BelowRow] {
-        guard !waitingLandingIDs.isEmpty else { return [] }
-        return state.items.filter { waitingLandingIDs.contains($0.id) }
+        let ids = waitingLandingRowIDs
+        guard !ids.isEmpty else { return [] }
+        return state.items.filter { ids.contains($0.id) }
             .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
     }
 
@@ -6352,6 +6646,15 @@ final class ConsoleModel {
         // that fails leaves the last answer standing, and neither may close a card.
         if let items = try? await api.projectOpenItems(projectID: projectID) {
             openItems = items
+            let nextAwaiting = items.awaitingLandingCandidate.flatMap {
+                OwnerReviewLanding.waitsOnOwner($0) ? $0 : nil
+            }
+            awaitingLandingCandidate = nextAwaiting
+            if nextAwaiting == nil {
+                // Server reports no owner-awaiting candidate: clear any stale off-screen reports
+                // left from a card that was recycled before the merge settled elsewhere.
+                waitingLandingIDs.removeAll()
+            }
             // The questions that have ended first, each as the record it became where it ended,
             // with its question card let go of (`adoptQuestionRecords`). Then the open ones — but
             // not one this console already holds a record of: a read that left before an answer
@@ -6525,7 +6828,7 @@ final class ConsoleModel {
         let live = ProjectDone.live(openItems: openItems, status: projectDone?.status)
         doneRequestRow = live
         switch ProjectDone.slot(subject: projectDone, request: live, waitingKind: sessionWaitingKind,
-                                record: doneRecord) {
+                                record: doneRecord, recordAsDone: openItems?.recordAsDone != nil) {
         case .none:
             if projectDone != nil {
                 decisionCards.removeAll { $0.kind == .projectDone || $0.kind == .projectNotDone }
@@ -6537,10 +6840,10 @@ final class ConsoleModel {
     }
 
     /// Whether the done card is asking the owner right now: the project is not recorded done, and the
-    /// coordinator's request stands or the row says Record as done….
+    /// coordinator's request stands or Orbit escalated Record as done….
     private var doneCardAsking: Bool {
         guard let subject = projectDone, !ProjectDone.recorded(subject, record: doneRecord) else { return false }
-        return doneRequestRow != nil || sessionWaitingKind == .recordAsDone
+        return doneRequestRow != nil || openItems?.recordAsDone != nil || sessionWaitingKind == .recordAsDone
     }
 
     /// Where the done card goes when it arrives: a request — the question — where it arrived, like
@@ -6581,11 +6884,19 @@ final class ConsoleModel {
     /// conversation's agent with the card's facts; the card gives way to why the project is not done.
     /// Says whether the note went.
     func declineDoneRequest(note: String, sendAsWritten: Bool = false) async -> Bool {
-        guard let projectID, let row = doneRequestRow else { return false }
+        guard let projectID else { return false }
+        let requestID = doneRequestRow?.itemId
+        if requestID == nil && openItems?.recordAsDone == nil && sessionWaitingKind != .recordAsDone {
+            return false
+        }
         do {
-            _ = try await api.declineDoneRequest(projectID: projectID, itemID: row.itemId, note: note,
+            _ = try await api.declineProjectDone(projectID: projectID, requestID: requestID, note: note,
                                                  sendAsWritten: sendAsWritten)
             doneDeclineRefusedUntranslated = nil
+            if requestID == nil {
+                // Immediately clear the local RECORD_AS_DONE card while the server refresh catches up.
+                decisionCards.removeAll { $0.kind == .projectDone }
+            }
         } catch {
             // A note that could not be translated was not sent: the card says why, with Retry and Send as written.
             doneDeclineRefusedUntranslated = OwnerCardTranslations.refused(error)
@@ -7797,10 +8108,14 @@ final class ConsoleModel {
             let id = DeliveredDecisionCard(kind: .coordinatorQuestion(itemID: item.itemId)).id
             return decisionCards.contains { $0.id == id } ? id : nil
         case .promotionApproval:
-            return decisionCards.first {
+            if let legacy = decisionCards.first(where: {
                 if case .promotionApproval = $0.kind { return true }
                 return false
-            }?.id
+            })?.id {
+                return legacy
+            }
+            return LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)
+                ?? mountedAwaitingLandingItemID
         // The exception that became the owner's, and the pause they lift: both by their own item's
         // id, which is the address the card was delivered under (`ExceptionCards.cards`). A pause
         // is drawn as the pause card because that is the card it is; every other item the owner's
@@ -7970,6 +8285,7 @@ final class ConsoleModel {
     func resumeCoordinator(failed: Bool) async {
         guard !sending, !retryInFlight else { return }
         if failed {
+            await refreshRetryText()
             let readers = retryWordsAreTheReaders
             let last = lastUserMessage
             switch RetryRoute.of(loadedText: readers ? last.text : "",
@@ -8358,6 +8674,40 @@ func composerThumbnail(from data: Data, maxDimension: CGFloat = 96) -> Data? {
     #elseif os(iOS)
     let renderer = UIGraphicsImageRenderer(size: target)
     return renderer.pngData { _ in source.draw(in: CGRect(origin: .zero, size: target)) }
+    #endif
+}
+
+/// Writes a staged video's bytes to a temporary file, named with the extension its type names because
+/// AVFoundation tells a container by it, for its thumbnail to read the first frame from and to play.
+/// Off the main actor: a video can be tens of MB.
+func writeStagedVideo(_ data: Data, id: String, mimeType: String, filename: String) async -> URL? {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("orbit-staged-video-\(id)")
+        .appendingPathExtension(ChatAttachmentVideo.fileExtension(mime: mimeType, name: filename))
+    return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+}
+
+/// The chip's own copy of a video Drive is uploading from a file it will remove: a hard link where it can
+/// be (no bytes copied), a copy otherwise. Off the main actor: a copy can be hundreds of MB.
+func copyStagedVideo(_ file: URL, id: String, mimeType: String, filename: String) async -> URL? {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("orbit-staged-video-\(id)")
+        .appendingPathExtension(ChatAttachmentVideo.fileExtension(mime: mimeType, name: filename))
+    if (try? FileManager.default.linkItem(at: file, to: url)) != nil { return url }
+    return (try? FileManager.default.copyItem(at: file, to: url)) != nil ? url : nil
+}
+
+/// A staged video's first frame as a small PNG for the composer chip. Best-effort: nil leaves the
+/// name + size chip.
+func composerVideoPoster(url: URL, maxDimension: CGFloat = 96) async -> Data? {
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: maxDimension, height: maxDimension)
+    guard let frame = try? await generator.image(at: .zero).image else { return nil }
+    #if os(macOS)
+    return NSBitmapImageRep(cgImage: frame).representation(using: .png, properties: [:])
+    #elseif os(iOS)
+    return UIImage(cgImage: frame).pngData()
     #endif
 }
 

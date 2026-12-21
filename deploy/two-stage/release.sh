@@ -15,11 +15,15 @@
 # Both copies of /upgrade's script start this once they hold the upgrade lock and have checked and pulled the checkout,
 # whenever ORBIT_REGISTRY is set; run it through them.
 #
-#   release.sh [--build-only | --deploy <commit> | --plan <commit>] [--no-cache] [--pull-base] [--prune] [--stop-then-start]
+#   release.sh [--build-only | --deploy <commit> | --plan <commit>] [--no-cache] [--pull-base] [--prune] [--stop-then-start] [--rollback]
 #
 # --plan prints what deploying the commit would change on the target, from its .env and files as they are, and leaves
 # the target as it found it: the files it puts in place to render the release are put back, no image is pulled, and
 # nothing is written to .env or brought up.
+#
+# A deploy is refused, before anything is pulled or changed, when the commit the target runs — the second field of
+# .upgrade/history's last line there — is not an ancestor of the commit being deployed, or that commit itself:
+# deploying anything else would roll the target back (deploy_guard). --rollback is the way to mean that.
 #
 # The deploy replaces the apiserver and web without a gap: the release's container starts beside the running one, and
 # the web gateway is handed over to it before the running one stops (deploy/two-stage/deploy-stage.sh). The running
@@ -40,6 +44,7 @@ NO_CACHE=0
 PULL_BASE=0
 PRUNE=0
 STOP_THEN_START=0
+ROLLBACK=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --build-only) MODE=build ;;
@@ -53,6 +58,7 @@ while [ $# -gt 0 ]; do
     --pull-base) PULL_BASE=1 ;;
     --prune) PRUNE=1 ;;
     --stop-then-start) STOP_THEN_START=1 ;;
+    --rollback) ROLLBACK=1 ;;
     *) echo "error: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -407,6 +413,54 @@ build_stage() {
   fi
 }
 
+# A deploy that would roll the target back is refused unless --rollback says it is meant. What the target runs is
+# the second field of .upgrade/history's last line there; it must be an ancestor of the commit being deployed, or
+# that commit itself — anything else would drop the commits between. The ancestry answer is read here, where the
+# commit graph is, and the deploy stage reads the history again on the target under its lock and stops, changing
+# nothing, if it has moved since (RUNNING_CHECK): the answer this guard gives holds only for the history it read.
+# No history yet (a first deploy) passes. A running commit this checkout does not have is fetched once; still
+# unknown, the guard cannot answer, and the deploy is refused unless --rollback is given.
+RUNNING_CHECK=""
+deploy_guard() {
+  local running dropped
+  if ! running="$(on_target "if [ -s $DIR/.upgrade/history ]; then tail -n 1 $DIR/.upgrade/history | cut -d' ' -f2; fi")"; then
+    echo "error: could not read what $HOST runs ($DIR/.upgrade/history there). Nothing was changed on $HOST." >&2
+    exit 1
+  fi
+  if [ "$ROLLBACK" -eq 1 ]; then
+    echo "==> --rollback: deploying $COMMIT over ${running:-no release}, which $HOST runs now"
+    return 0
+  fi
+  RUNNING_CHECK="ORBIT_DEPLOY_RUNNING=$running"
+  if [ -z "$running" ]; then
+    echo "==> $HOST runs no release yet ($DIR/.upgrade/history is missing or empty): its first deploy"
+    return 0
+  fi
+  if ! [[ "$running" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "error: the last line of $HOST:$DIR/.upgrade/history names no commit (its second field is \"$running\")." >&2
+    echo "       Nothing was changed on $HOST." >&2
+    exit 1
+  fi
+  if ! git cat-file -e "$running^{commit}" 2>/dev/null; then
+    git fetch --quiet origin || true
+  fi
+  if ! git cat-file -e "$running^{commit}" 2>/dev/null; then
+    echo "error: $HOST runs $running, which this checkout does not have even after fetching origin, so whether" >&2
+    echo "       deploying $COMMIT would roll it back cannot be told. If that is meant, deploy again with" >&2
+    echo "       --rollback. Nothing was changed on $HOST." >&2
+    exit 1
+  fi
+  if ! git merge-base --is-ancestor "$running" "$COMMIT"; then
+    dropped="$(git log --oneline "$COMMIT..$running" | head -10)"
+    echo "error: refusing to deploy $COMMIT: $HOST runs $running, which is not an ancestor of it." >&2
+    echo "       Deploying it would roll $HOST back, dropping:" >&2
+    printf '%s\n' "$dropped" | sed 's/^/         /' >&2
+    echo "       If this rollback is meant, deploy again with --rollback. Nothing was changed on $HOST." >&2
+    exit 1
+  fi
+  echo "==> $HOST runs $running, an ancestor of $COMMIT"
+}
+
 deploy_stage() {
   local image stage=".upgrade/release-$COMMIT" status=0 plan=0
   if [ "$MODE" = plan ]; then plan=1; fi
@@ -424,6 +478,9 @@ deploy_stage() {
     fi
   done
   managed_runner_published
+  # Before anything is pulled (the prepull below) or the target is changed: the ancestry guard. A plan reads what
+  # it would change and nothing else, so it is not held to it — a rollback is planned before it is deployed.
+  if [ "$MODE" != plan ]; then deploy_guard; fi
   # A hosted runner's profile on the target names this image by digest, with the tag's commit and release version, and
   # its runners move onto it once idle.
   MR_REF=""
@@ -460,6 +517,7 @@ ORBIT_NGINX_IMAGE=$ORBIT_NGINX_IMAGE ORBIT_NATS_IMAGE=$ORBIT_NATS_IMAGE \
 ORBIT_PROMETHEUS_IMAGE=$ORBIT_PROMETHEUS_IMAGE ORBIT_NODE_EXPORTER_IMAGE=$ORBIT_NODE_EXPORTER_IMAGE ORBIT_POSTGRES_EXPORTER_IMAGE=$ORBIT_POSTGRES_EXPORTER_IMAGE ORBIT_GRAFANA_IMAGE=$ORBIT_GRAFANA_IMAGE ORBIT_LOKI_IMAGE=$ORBIT_LOKI_IMAGE ORBIT_ALLOY_IMAGE=$ORBIT_ALLOY_IMAGE ORBIT_NGINX_EXPORTER_IMAGE=$ORBIT_NGINX_EXPORTER_IMAGE ORBIT_NATS_EXPORTER_IMAGE=$ORBIT_NATS_EXPORTER_IMAGE ORBIT_MANAGED_RUNNER_IMAGE=$MR_REF ORBIT_MANAGED_RUNNER_REVISION=$MR_REVISION ORBIT_MANAGED_RUNNER_VERSION=$MR_VERSION \
 ORBIT_MANAGED_RUNNER_STABLE_IMAGE=$MR_STABLE_REF ORBIT_MANAGED_RUNNER_STABLE_REVISION=$MR_STABLE_REVISION ORBIT_MANAGED_RUNNER_STABLE_VERSION=$MR_STABLE_VERSION \
 ORBIT_DEPLOY_PULL_BASE=$PULL_BASE ORBIT_DEPLOY_PRUNE=$PRUNE ORBIT_DEPLOY_PLAN=$plan ORBIT_DEPLOY_STOP_THEN_START=$STOP_THEN_START \
+$RUNNING_CHECK \
 bash $DIR/.upgrade/deploy-stage.sh" || status=$?
   if [ "$status" -eq 255 ]; then
     echo "error: the connection to $HOST was lost (ssh exit 255). If the deploy stage had started, it goes on there and" >&2
@@ -477,7 +535,7 @@ case "$MODE" in
   build) echo "✓ Release $COMMIT is in $REGISTRY. Deploy it with: upgrade.sh --deploy $COMMIT" ;;
   plan) echo "✓ Planned release $COMMIT on $HOST, and changed nothing there. Deploy it with: upgrade.sh --deploy $COMMIT" ;;
   *)
-    echo "✓ Release $COMMIT runs on $HOST. To roll back, deploy the one before it (its commit is in"
-    echo "  $HOST:$DIR/.upgrade/history): upgrade.sh --deploy <commit>, with the same ORBIT_REGISTRY and ORBIT_DEPLOY_HOST."
+    echo "✓ Release $COMMIT runs on $HOST. To roll back, deploy the one before it with --rollback (its commit is in"
+    echo "  $HOST:$DIR/.upgrade/history): upgrade.sh --deploy <commit> --rollback, with the same ORBIT_REGISTRY and ORBIT_DEPLOY_HOST."
     ;;
 esac

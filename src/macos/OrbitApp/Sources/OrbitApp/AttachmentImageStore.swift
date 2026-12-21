@@ -8,6 +8,14 @@ import AppKit
 import UIKit
 #endif
 
+/// A fetched file with the name and type to open it under.
+struct ResolvedAttachmentFile {
+    let data: Data
+    let name: String
+    let mime: String?
+    let kind: FilePreviewKind?
+}
+
 /// Shared, per-instance cache of decoded attachment images, keyed by attachment id. The transcript
 /// fetches a user turn's images via the bearer-guarded GET /attachments/:id (an `<img src>` can't
 /// carry the JWT), so the bytes are pulled once and the decoded `PlatformImage` is reused across re-renders
@@ -149,6 +157,20 @@ final class AttachmentImageStore {
             if let expired = ExpiredAttachment(error) { remember(id, nil, expired: expired) }
             return nil
         }
+    }
+
+    /// `id`'s file, ready to open under `name`. With `probe`, for a name that says nothing about its kind,
+    /// the server's headers say what it is called and what it is. Nil when the bytes can't be had.
+    func resolveAttachmentFile(_ id: String, name: String, mime: String?, probe: Bool) async -> ResolvedAttachmentFile? {
+        if probe {
+            guard let fetched = await attachment(for: id) else { return nil }
+            let resolved = FilePreviewLogic.resolveAttachmentName(label: name, headerFileName: fetched.fileName)
+            return ResolvedAttachmentFile(data: fetched.data, name: resolved, mime: fetched.mime,
+                                          kind: FilePreviewLogic.previewKind(name: resolved, mime: fetched.mime))
+        }
+        guard let data = await self.data(for: id) else { return nil }
+        return ResolvedAttachmentFile(data: data, name: name, mime: mime,
+                                      kind: FilePreviewLogic.previewKind(name: name, mime: mime))
     }
 
     /// Bytes recently fetched by `attachment(for:)`, if still resident in the bounded byte cache.

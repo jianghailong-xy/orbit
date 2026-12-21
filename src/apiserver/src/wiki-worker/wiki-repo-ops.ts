@@ -6,6 +6,7 @@ import {
   WIKI_REPO_FOLDER,
   WIKI_REPO_OP_CAPABILITY,
   WIKI_REPO_OP_FOLDER_CAPABILITY,
+  WIKI_REPO_OP_GREP_CAPABILITY,
   WIKI_REPO_OP_KINDS,
   WIKI_REPO_OP_PROBE_CAPABILITY,
   WIKI_REPO_OP_READ_CAPABILITY,
@@ -192,6 +193,8 @@ export interface WikiRepoReadiness {
     folder: boolean;
     /** It declared `wiki-repo-op-probe/v1`: the settings' probe can ask it which tier a folder is on (design §7.3). */
     probe: boolean;
+    /** It declared `wiki-repo-op-grep/v1`: wiki research can search what its files say (contract `repoOps.kindRuns.grep`). */
+    grep: boolean;
     online: boolean;
   } | null;
   /** Operations of this space that have not settled: what a reader is waiting on. */
@@ -632,7 +635,8 @@ export async function claimWikiRepoOps(
   const claims: WikiRepoOpClaim[] = [];
   for (let i = 0; i < WIKI_REPO_OPS.perHeartbeat; i += 1) {
     const probes = heartbeat.capabilities.includes(WIKI_REPO_OP_PROBE_CAPABILITY);
-    const row = await claimOne(prisma, heartbeat.runnerId, heartbeat.leaseOwner, probes).catch((error: unknown) => {
+    const greps = heartbeat.capabilities.includes(WIKI_REPO_OP_GREP_CAPABILITY);
+    const row = await claimOne(prisma, heartbeat.runnerId, heartbeat.leaseOwner, probes, greps).catch((error: unknown) => {
       log?.warn(`wiki repo op claim failed: ${(error as Error)?.message ?? String(error)}`);
       return null;
     });
@@ -656,6 +660,8 @@ async function claimOne(
   leaseOwner: string,
   /** The process answers `probe` (wiki-repo-op-probe/v1); one that does not is handed none. */
   probes: boolean,
+  /** The process answers `grep` (wiki-repo-op-grep/v1); one that does not is handed none. */
+  greps: boolean,
 ): Promise<WikiRepoOpClaim | null> {
   const staleBefore = new Date(Date.now() - WIKI_REPO_OPS.staleSeconds * 1000);
   const rows = await prisma.$queryRaw<WikiRepoOpClaim[]>(Prisma.sql`
@@ -667,6 +673,7 @@ async function claimOne(
        WHERE m."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL
          AND m."work_dir" <> ''
          AND (o."kind" <> 'probe' OR ${probes})
+         AND (o."kind" <> 'grep' OR ${greps})
          AND (
            o."state" = 'queued'
            -- Or one this process may take over: claimed, and quiet for longer than the stale window. Its
@@ -1652,7 +1659,8 @@ export async function readWikiRepoReadiness(
   const wholeFile = reported && runnerRow.capabilities.includes(WIKI_REPO_OP_READ_CAPABILITY);
   const folder = reported && runnerRow.capabilities.includes(WIKI_REPO_OP_FOLDER_CAPABILITY);
   const probe = reported && runnerRow.capabilities.includes(WIKI_REPO_OP_PROBE_CAPABILITY);
-  const runner = { id: runnerRow.id, name: runnerRow.name, version: runnerRow.version, capability, wholeFile, folder, probe, online };
+  const grep = reported && runnerRow.capabilities.includes(WIKI_REPO_OP_GREP_CAPABILITY);
+  const runner = { id: runnerRow.id, name: runnerRow.name, version: runnerRow.version, capability, wholeFile, folder, probe, grep, online };
   // A machine that cannot be handed repository work at all, and one that can but reads only the old
   // bounded window, are both the runner to upgrade: the reason the status line gives is the same one, and
   // the second still runs the steps (cut short) while the first would make them wait.
@@ -1660,7 +1668,7 @@ export async function readWikiRepoReadiness(
   return { look, workspace: { id: workspace.id, workDir: machine.workDir }, runner, pending };
 }
 
-/** One operation's kind is one of the five the contract names; anything else is a caller's mistake. */
+/** One operation's kind is one of the six the contract names; anything else is a caller's mistake. */
 export function isWikiRepoOpKind(kind: string): kind is WikiRepoOpKind {
   return (WIKI_REPO_OP_KINDS as readonly string[]).includes(kind);
 }

@@ -7,7 +7,7 @@ import OrbitKit
 // Send as written / Cancel. What each line says is `SessionTranslation.userFoot` / `replyFoot` in OrbitKit, where it
 // is tested; these only draw it and call the console's doors.
 
-/// What the open conversation can do about a translation, provided by `ConsoleView`. `on` is the
+/// What the open conversation can do about a translation, provided by `TranscriptHost`. `on` is the
 /// account's switch with the server able to translate: a reply streaming then is greyed (2A).
 struct TranslationActions: Equatable {
     var on: Bool
@@ -137,11 +137,13 @@ struct InterleavedReplyView: View {
 
     /// Cards are drawn only where the app's card store is; elsewhere a reference stays its link.
     @Environment(AppModel.self) private var app: AppModel?
+    /// The tasks this conversation's create rows already draw: a lone link to one stays a link.
+    @Environment(\.createdLinkKeys) private var createdLinkKeys
 
     var body: some View {
         let runs = OrbitLinkPlacement.taskRuns(pairs) { pair -> OrbitLinkRef? in
             guard app?.linkCards != nil, pair.kind == .item || pair.kind == .paragraph else { return nil }
-            return OrbitLinkPlacement.loneTaskReference(pair.text)
+            return OrbitLinkPlacement.loneTaskReference(pair.text, shown: createdLinkKeys)
         }
         #if os(macOS)
         let groups = interleavedGroups(runs)
@@ -261,10 +263,10 @@ struct InterleavedReplyView: View {
         guard pair.kind == .heading || pair.kind == .paragraph || pair.kind == .item || pair.kind == .quote else {
             return nil
         }
-        if pair.kind == .item, app?.linkCards != nil, OrbitLinkPlacement.loneTaskReference(pair.text) != nil {
+        if pair.kind == .item, app?.linkCards != nil, OrbitLinkPlacement.loneTaskReference(pair.text, shown: createdLinkKeys) != nil {
             return nil
         }
-        let blocks = orbitRenderBlocks(pair.text, cards: app?.linkCards)
+        let blocks = orbitRenderBlocks(pair.text, cards: app?.linkCards, shown: createdLinkKeys)
         guard !blocks.isEmpty else { return nil }
 
         let pairGap: CGFloat
@@ -375,7 +377,7 @@ struct InterleavedReplyView: View {
 
     @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
         switch pair.kind {
-        case .item where app?.linkCards != nil && OrbitLinkPlacement.loneTaskReference(pair.text) != nil:
+        case .item where app?.linkCards != nil && OrbitLinkPlacement.loneTaskReference(pair.text, shown: createdLinkKeys) != nil:
             // An item that is only a task card: the card, with no bullet floating beside it.
             words(pair, last: last)
         case .item:

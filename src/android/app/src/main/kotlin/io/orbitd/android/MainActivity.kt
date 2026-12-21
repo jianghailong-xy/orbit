@@ -469,7 +469,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         val scheduled = remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) }
                         val scheduledState by scheduled.state.collectAsState()
                         LaunchedEffect(scheduled, revision) { scheduled.load() }
-                        listOfNotNull(Triple("Projects", Destination.PROJECTS, R.drawable.ic_project), Triple("Tasks", Destination.TASKS, R.drawable.ic_task),
+                        listOfNotNull(Triple("Projects", Destination.PROJECTS, R.drawable.ic_grid), Triple("Tasks", Destination.TASKS, R.drawable.ic_task),
                             Triple(ScheduleCopy.Nav.scheduled, Destination.SCHEDULED, R.drawable.ic_calendar).takeUnless { scheduledState.unsupported },
                             Triple("Wiki", Destination.WIKI, R.drawable.ic_wiki)).forEach { (name, dest, icon) ->
                             val row = @Composable {
@@ -480,7 +480,6 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                     },
                                     trailing = when (dest) {
                                         Destination.WIKI -> ({ WikiDrawerCount(app, signedIn.handle) })
-                                        Destination.PROJECTS -> ({ ProjectsDrawerCount(projects) })
                                         Destination.SCHEDULED -> ({ ScheduledDrawerCount(scheduledState.needsYouCount) })
                                         else -> null
                                     },
@@ -677,12 +676,23 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                                 Destination.WIKI_RUN, Destination.WIKI_JOB, Destination.WIKI_PLAN, Destination.WIKI_PLAN_DOC, Destination.WIKI_PLAN_SECTION,
                                                 Destination.WIKI_ACTIVITY, Destination.WIKI_TRASH ->
                                                     WikiDestination(app, signedIn.handle, pageRoute, data, ::open) { change -> navigation = change(navigation) }
-                                                Destination.SETTINGS -> SettingsScreen(management, pageRoute, revision, ::open, { navigation = navigation.back() }, auth::logout,
-                                                    changed = { app.realtime.refreshDirectory() },
-                                                    workspaceDeleted = { deletedWorkspace = pageRoute.workspaceId; land("workspaces", OrbitRoute(Destination.WORKSPACES)) },
-                                                    deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
-                                                    notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
-                                                    driveStorage = driveStorageValue(app, signedIn.handle))
+                                                Destination.SETTINGS -> {
+                                                    val fromSettingsHome = pageRoute.id == "workspace" &&
+                                                        navigation.frames.dropLast(1).lastOrNull()?.let { it.destination == Destination.SETTINGS && it.id == null } == true
+                                                    SettingsScreen(management, pageRoute, revision, ::open, { navigation = navigation.back() }, auth::logout,
+                                                        changed = { app.realtime.refreshDirectory() },
+                                                        workspaceDeleted = {
+                                                            deletedWorkspace = pageRoute.workspaceId
+                                                            if (fromSettingsHome) navigation = navigation.back()
+                                                            else land("workspaces", OrbitRoute(Destination.WORKSPACES))
+                                                        },
+                                                        deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
+                                                        notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
+                                                        deleteAccount = { auth.deleteAccount(management.handle) },
+                                                        driveStorage = driveStorageValue(app, signedIn.handle), newSession = { openNewSession() },
+                                                        fromSettings = fromSettingsHome,
+                                                        openWorkspace = { id -> land(id, OrbitRoute(Destination.WORKSPACE, id, id)) })
+                                                }
                                                 Destination.RUNNER -> RunnerScreen(management, pageRoute.id, pageRoute.recordId, revision, ::open, { navigation = navigation.back() }) {
                                                     land(it, OrbitRoute(Destination.WORKSPACE, it, it))
                                                 }

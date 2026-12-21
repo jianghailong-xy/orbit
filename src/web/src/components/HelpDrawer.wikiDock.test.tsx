@@ -267,7 +267,6 @@ async function open(path: string): Promise<void> {
           <HelpDrawerProvider>
           <HelpToggle />
           <Routes>
-            <Route path="/wiki/review" element={<WikiPage route="review" />} />
             <Route path="/wiki/:space" element={<WikiPage route="home" />} />
             <Route path="/wiki/:space/activity" element={<WikiPage route="activity" />} />
             <Route path="/wiki/:space/review" element={<WikiPage route="review" />} />
@@ -279,7 +278,6 @@ async function open(path: string): Promise<void> {
             <Route path="/wiki/:space/browse" element={<WikiPage route="browse" />} />
             <Route path="/wiki/:space/az" element={<WikiPage route="index" />} />
             <Route path="/wiki/:space/e/:entry" element={<WikiPage route="entry" />} />
-            <Route path="/wiki/:space/settings" element={<WikiPage route="settings" />} />
             <Route path="/wiki/:space/run/:run" element={<WikiPage route="run" />} />
             <Route path="/sessions/:id" element={<span className="session-page">session</span>} />
           </Routes>
@@ -294,7 +292,7 @@ async function open(path: string): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.wk-chat-fab');
+const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('[data-wiki-chat]');
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-panel');
 const press = async (node: Element | null | undefined): Promise<void> => {
   expect(node).toBeTruthy();

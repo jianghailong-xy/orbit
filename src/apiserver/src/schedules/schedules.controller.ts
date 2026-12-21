@@ -23,6 +23,7 @@
  * may not press a card (OWNER_INTERACTIVE_CREDENTIAL_REQUIRED). A request carrying an acting session
  * (`X-Orbit-Session-*`) is that session, and a session never presses a card (SCHEDULE_DECISION_OWNER_CHANNEL_ONLY).
  */
+import { senderClientOfHeaders } from '../sessions/turn-sender-client';
 import {
   BadRequestException,
   Body,
@@ -190,7 +191,7 @@ export class SchedulesController {
     @Req() req: Headers,
   ) {
     await refusePageChatFromSession(req, user, this.pageChats);
-    return this.pageChats.open(user, dto.workspaceId, dto.text);
+    return this.pageChats.open(user, dto.workspaceId, dto.text, senderClientOfHeaders(user.credential, req.headers));
   }
 
   /**
@@ -224,7 +225,7 @@ export class SchedulesController {
       });
     }
     const { text, ...picks } = dto;
-    return this.changes.open(user, id, text, picks);
+    return this.changes.open(user, id, text, picks, senderClientOfHeaders(user.credential, req.headers));
   }
 
   @Get('schedules/:id')

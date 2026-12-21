@@ -110,10 +110,11 @@ describe('sessionTimeSections', () => {
     ).toEqual(['2–7 days ago', '8–30 days ago', 'Older']);
   });
 
-  it('orders queued sessions below running ones inside Working', () => {
+  it('orders queued and sandbox-queued sessions below running ones inside Working', () => {
     const out = sessionTimeSections(
       [
         { id: 'q-newer', status: 'PENDING', phase: 'PENDING', listedAt: at(2026, 7, 8, 11) },
+        { id: 'sb-mid', status: 'AWAITING_INPUT', phase: 'IDLE', sandboxQueued: true, listedAt: at(2026, 7, 8, 10) },
         { id: 'r-older', status: 'RUNNING', phase: 'RUNNING', listedAt: at(2026, 7, 8, 8) },
         { id: 'bg-older', status: 'AWAITING_INPUT', phase: 'RUNNING', listedAt: at(2026, 7, 8, 7) },
         { id: 'q-older', status: 'PENDING', phase: 'PENDING', listedAt: at(2026, 7, 8, 9) },
@@ -122,7 +123,7 @@ describe('sessionTimeSections', () => {
       { attention: true, now: NOW },
     );
     expect(out.map((s) => s.title)).toEqual(['Working']);
-    expect(out[0].sessions.map((s) => s.id)).toEqual(['r-newer', 'r-older', 'bg-older', 'q-newer', 'q-older']);
+    expect(out[0].sessions.map((s) => s.id)).toEqual(['r-newer', 'r-older', 'bg-older', 'q-newer', 'sb-mid', 'q-older']);
   });
 });
 
@@ -243,8 +244,7 @@ describe('session list order fixture', () => {
   });
 });
 
-// A failure in "Needs you" is read from the session facts when the payload carries them (the same rule as the state
-// word); from the legacy status when it does not. Rows are shaped as the server sends them.
+// Failed sessions stay out of "Needs you" (retrying ones go to "Working", others to their date bucket).
 describe('Needs you failure reading', () => {
   const row = (o: Record<string, unknown>) => ({
     id: 's',
@@ -254,21 +254,21 @@ describe('Needs you failure reading', () => {
     ...o,
   });
   const facts = { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED' };
-  const needs = (o: Record<string, unknown>) =>
-    sessionTimeSections([row(o)], { attention: true, now: NOW }).map((x) => x.title)[0] === 'Needs you';
+  const section = (o: Record<string, unknown>) =>
+    sessionTimeSections([row(o)], { attention: true, now: NOW }).map((x) => x.title)[0];
 
   it('keeps an end the runner never confirmed out of Needs you', () => {
-    expect(needs({ ...facts, endReason: 'user_ended' })).toBe(false);
+    expect(section({ ...facts, endReason: 'user_ended' })).toBe('Today');
   });
-  it('puts a real failure under Needs you', () => {
-    expect(needs({ ...facts, endReason: null })).toBe(true);
+  it('keeps a failed session with no retry out of Needs you', () => {
+    expect(section({ ...facts, endReason: null })).toBe('Today');
   });
-  it('keeps a failure being retried out of Needs you', () => {
-    expect(needs({ ...facts, endReason: null, retryAt: at(2026, 7, 8, 13) })).toBe(false);
+  it('places a failure being retried in Working, not Needs you', () => {
+    expect(section({ ...facts, endReason: null, retryAt: at(2026, 7, 8, 13) })).toBe('Working');
   });
-  it('groups as before when the facts are absent', () => {
-    expect(needs({})).toBe(true);
-    expect(needs({ endReason: 'user_ended' })).toBe(true);
-    expect(needs({ retryAt: at(2026, 7, 8, 13) })).toBe(false);
+  it('keeps failed sessions out of Needs you when the facts are absent too', () => {
+    expect(section({})).toBe('Today');
+    expect(section({ endReason: 'user_ended' })).toBe('Today');
+    expect(section({ retryAt: at(2026, 7, 8, 13) })).toBe('Working');
   });
 });

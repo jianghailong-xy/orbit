@@ -424,6 +424,10 @@ class RealtimeStore(
                             hinted = true
                             hints.trySend(Unit)
                         } else {
+                            if (event.type == "session.updated" || event.type == "session.created") {
+                                val open = state.value.directory?.sessions?.get("open")
+                                if (rest.resetOpenForSandboxQueue(handle, event.data, open)) want(setOf(DirectoryList.OPEN))
+                            }
                             if (event.concerns(state.value.session)) touched.value = true
                             held.update { it + event.type }
                             window.trySend(Unit)

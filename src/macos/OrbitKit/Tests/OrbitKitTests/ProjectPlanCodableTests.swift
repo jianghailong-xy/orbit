@@ -87,7 +87,6 @@ final class ProjectPlanCodableTests: XCTestCase {
         """)
         let session = try XCTUnwrap(status.coordination.session)
         XCTAssertEqual(session.lastTurnAt, "2026-08-24T04:06:15.883Z")
-        XCTAssertEqual(ProjectPage.lastActive(session, readAt: status.readAt), "last active 31d ago")
     }
 
     func testTheResumeWriteLiftsThePauseAndSaysWhere() throws {

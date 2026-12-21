@@ -1,0 +1,243 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Folder rows with two targets: open in place, and open the page</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.45 -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; color: #1d1d1f; }
+  .board { width: 1600px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 26px; max-width: 1450px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; }
+  .col h2 { font-size: 16px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .rec { background: #e7f0ff; color: #2563eb; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .tag { background: #eceef2; color: #555; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .cap { color: #666; font-size: 12.5px; margin: 8px 2px 0; max-width: 350px; }
+  .meas { color: #7c3aed; font-weight: 600; }
+
+  .web { width: 350px; background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 18px 14px 10px; }
+  .ws { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; margin: 0 4px 12px; }
+  .ws .g { width: 9px; height: 9px; border-radius: 5px; background: #3c9a3c; }
+  .ws .open { margin-left: auto; font-weight: 400; color: #999; font-size: 13px; }
+  .newbtn { border: 1px solid #b9cdf8; background: #eef3ff; color: #2f6bf0; border-radius: 9px; padding: 7px 12px; font-size: 14px; margin-bottom: 8px; }
+  .search { border: 1px solid #e6e7ea; background: #f6f7f8; color: #999; border-radius: 9px; padding: 7px 12px; font-size: 14px; margin-bottom: 6px; display: flex; }
+  .search span { margin-left: auto; font-size: 11px; border: 1px solid #ddd; border-radius: 5px; padding: 0 5px; }
+
+  /* Folder row as built: 8px pad | 24px triangle | -8px | 12px gap | 16px icon at 36 | 12px | name at 64. No line between folders. */
+  .f { display: flex; align-items: center; height: 44px; padding: 0 8px; font-size: 14px; position: relative; background: #fff; border-radius: 0; }
+  .f .tri { width: 24px; height: 24px; flex: none; display: flex; align-items: center; justify-content: center; color: #8a8a8e; font-size: 9px; border-radius: 5px; margin-right: 4px; }
+  .f .tri.none { visibility: hidden; }
+  .f.open .tri span { transform: rotate(90deg); display: inline-block; }
+  .f .ic { width: 16px; height: 13px; border: 1.6px solid #5b5bd6; border-radius: 2px 2px 3px 3px; position: relative; flex: none; margin-right: 12px; margin-left: 4px; }
+  .f .ic::before { content: ""; position: absolute; left: -1.6px; top: -4px; width: 7px; height: 3px; border: 1.6px solid #5b5bd6; border-bottom: none; border-radius: 2px 2px 0 0; }
+  .f .dot { position: absolute; left: 49px; top: 25px; width: 6px; height: 6px; border-radius: 3px; background: #3b7bf6; box-shadow: 0 0 0 1.5px #fff; }
+  .f .name { flex: 1; }
+  .f .chev { color: #b5b5ba; font-size: 12px; }
+  .f .badge { background: #fff3dc; color: #b26a00; font-weight: 600; font-size: 12px; padding: 0 7px; border-radius: 9px; line-height: 18px; margin-right: 6px; }
+  .f .more { width: 24px; height: 24px; border-radius: 5px; display: flex; align-items: center; justify-content: center; color: #555; font-weight: 700; letter-spacing: 1px; font-size: 13px; }
+
+  /* Hover states */
+  .f.rowhover { background: #f5f6f7; }
+  .f.rowhover .dot { box-shadow: 0 0 0 1.5px #f5f6f7; }
+  .f .tri.hover { background: #e3e6eb; color: #1d1d1f; }
+  /* ② the wider target: triangle + icon as one pill */
+  .f .zone { display: flex; align-items: center; height: 32px; border-radius: 7px; padding: 0 4px 0 0; margin-left: -2px; margin-right: 8px; }
+  .f .zone .tri { margin-right: 4px; }
+  .f .zone .ic { margin-right: 6px; margin-left: 4px; }
+  .f .zone.hover { background: #e3e6eb; }
+  .f .zone.hover .tri { color: #1d1d1f; }
+  .f .zone.hover ~ .dotwrap .dot, .f .zone.hover .dot { box-shadow: 0 0 0 1.5px #e3e6eb; }
+
+  .f.sel { background: #eaf1ff; }
+  .s { display: flex; align-items: center; min-height: 32px; margin-left: 28px; padding: 0 8px; font-size: 13.5px; border-radius: 0; }
+  .s .g { width: 16px; flex: none; margin-right: 12px; display: flex; justify-content: center; color: #8a8a8e; font-size: 12px; }
+  .s .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s .tm { color: #999; font-size: 12px; margin-left: 8px; }
+  .s.active { background: #eaf1ff; }
+  .showall { padding: 6px 0 6px 64px; color: #8f959e; font-size: 13px; }
+  .gap { height: 8px; }
+  .sec { color: #999; font-size: 12px; font-weight: 600; padding: 12px 2px 4px; }
+  .ls { display: flex; align-items: center; min-height: 52px; padding: 0 8px; font-size: 13.5px; border-bottom: 1px solid #f0f0f2; }
+  .ls .g { width: 16px; margin-right: 12px; color: #8a8a8e; font-size: 12px; text-align: center; }
+  .ls .t { flex: 1; } .ls .tm { color: #999; font-size: 12px; }
+
+  /* Annotation */
+  .anno { position: absolute; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .tgt { position: absolute; top: 4px; bottom: 4px; border: 1.5px dashed; border-radius: 6px; pointer-events: none; }
+  .tgt.tog { border-color: #16a34a; background: rgba(22,163,74,.06); }
+  .tgt.page { border-color: #7c3aed; background: rgba(124,58,237,.05); }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: #555; margin: 10px 2px 0; }
+  .legend i { display: inline-block; width: 14px; height: 10px; border: 1.5px dashed; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .cursor { position: absolute; width: 14px; height: 18px; pointer-events: none; z-index: 3; }
+
+  .card { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 14px; width: 350px; margin-bottom: 18px; }
+  .card h3 { font-size: 14px; margin: 0 0 2px; }
+  .card p { margin: 0 0 10px; color: #666; font-size: 12.5px; }
+  .pagehead { display: flex; align-items: center; gap: 8px; height: 40px; font-weight: 700; font-size: 15px; }
+  .pagehead .back { width: 26px; height: 26px; border-radius: 7px; background: #f2f3f5; display: flex; align-items: center; justify-content: center; color: #555; font-weight: 400; }
+  .pagehead .scope { margin-left: auto; font-weight: 400; color: #999; font-size: 13px; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  th { color: #666; font-weight: 600; }
+  .panel { background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 18px 22px; }
+  .decide { background: #fffaf0; border: 1px solid #f1d9a6; border-radius: 14px; padding: 18px 22px; margin-top: 28px; }
+  .decide h3, .panel h3 { margin: 0 0 8px; font-size: 16px; }
+  .decide ol { margin: 0; padding-left: 20px; }
+  .decide li { margin: 3px 0; }
+</style></head>
+<body><div class="board">
+  <h1>Folder rows with two targets: open in place, and open the page</h1>
+  <p class="lede">Web sidebar, drawn as built today: no line between folders, regular-weight names, up to 8 sessions under an open folder, a grey
+  <b>Show all</b>, and space where an open folder ends. Each folder row does two things: <b>open the folder in place</b> under its row, and
+  <b>open the folder's page</b> (search, Completed, tags, every session). Board v2 (<code>session-folder-expand/02-board</code>) gave the
+  first to the triangle alone. This board asks whether the folder icon should join it. Session titles are sample data.</p>
+
+  <div class="row">
+    <!-- ① As built -->
+    <div class="col">
+      <h2><span class="num">1</span> Triangle only <span class="tag">Built today · board v2</span></h2>
+      <div class="web">
+        <div class="ws"><span class="g"></span>orbit-ws01<span class="open">Open ⌄</span></div>
+        <div class="newbtn">+ New session</div>
+        <div class="search">⌕&nbsp; Search sessions <span>⌘K</span></div>
+        <div class="f"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="dot"></span><span class="name">Product</span></div>
+        <div class="f" style="position:relative">
+          <div class="tri"><span>▶</span></div><div class="ic"></div><span class="dot"></span><span class="name">Project</span>
+          <div class="tgt tog" style="left:6px;width:28px"></div>
+          <div class="tgt page" style="left:38px;right:4px"></div>
+        </div>
+        <div class="f"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="name">Task</span></div>
+        <div class="f open"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="dot"></span><span class="name">Web</span><span class="badge">1</span></div>
+        <div class="s"><span class="g" style="color:#f59e0b">●</span><span class="t">TestFlight build 0.2.2-beta.36</span><span class="tm" style="color:#b26a00">Needs you</span></div>
+        <div class="s active"><span class="g" style="color:#3b7bf6">◌</span><span class="t">Folder rows expand in place</span><span class="tm">2m</span></div>
+        <div class="s"><span class="g">◯</span><span class="t">Share extension App Group check</span><span class="tm">1h</span></div>
+        <div class="s"><span class="g">◯</span><span class="t">Session list first header spacing</span><span class="tm">3h</span></div>
+        <div class="showall">Show all 12 ›</div>
+        <div class="gap"></div>
+        <div class="f"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="name">Wiki</span></div>
+        <div class="f"><div class="tri none"></div><div class="ic"></div><span class="name">Drive</span><span class="chev">›</span></div>
+        <div class="sec">Today</div>
+        <div class="ls"><span class="g">◯</span><span class="t">Task: Sandbox checkout seed stall</span><span class="tm">8m</span></div>
+      </div>
+      <div class="legend"><span><i style="border-color:#16a34a"></i>Opens in place: <span class="meas">24 px</span></span><span><i style="border-color:#7c3aed"></i>Opens the folder's page</span></div>
+      <p class="cap">The triangle is the only way to open a folder in place; the icon, the name and the rest of the row open its page.
+      Drive is empty: no triangle, and its › says the row opens a page. A miss of a few pixels to the right opens the page instead of the folder.</p>
+    </div>
+
+    <!-- ② Wider target -->
+    <div class="col">
+      <h2><span class="num">2</span> Triangle and icon <span class="rec">Proposed</span></h2>
+      <div class="web">
+        <div class="ws"><span class="g"></span>orbit-ws01<span class="open">Open ⌄</span></div>
+        <div class="newbtn">+ New session</div>
+        <div class="search">⌕&nbsp; Search sessions <span>⌘K</span></div>
+        <div class="f"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="dot"></span><span class="name">Product</span></div>
+        <div class="f" style="position:relative">
+          <div class="tri"><span>▶</span></div><div class="ic"></div><span class="dot"></span><span class="name">Project</span>
+          <div class="tgt tog" style="left:6px;width:52px"></div>
+          <div class="tgt page" style="left:62px;right:4px"></div>
+        </div>
+        <div class="f"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="name">Task</span></div>
+        <div class="f open"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="dot"></span><span class="name">Web</span><span class="badge">1</span></div>
+        <div class="s"><span class="g" style="color:#f59e0b">●</span><span class="t">TestFlight build 0.2.2-beta.36</span><span class="tm" style="color:#b26a00">Needs you</span></div>
+        <div class="s active"><span class="g" style="color:#3b7bf6">◌</span><span class="t">Folder rows expand in place</span><span class="tm">2m</span></div>
+        <div class="s"><span class="g">◯</span><span class="t">Share extension App Group check</span><span class="tm">1h</span></div>
+        <div class="s"><span class="g">◯</span><span class="t">Session list first header spacing</span><span class="tm">3h</span></div>
+        <div class="showall">Show all 12 ›</div>
+        <div class="gap"></div>
+        <div class="f"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="name">Wiki</span></div>
+        <div class="f"><div class="tri none"></div><div class="ic"></div><span class="name">Drive</span><span class="chev">›</span></div>
+        <div class="sec">Today</div>
+        <div class="ls"><span class="g">◯</span><span class="t">Task: Sandbox checkout seed stall</span><span class="tm">8m</span></div>
+      </div>
+      <div class="legend"><span><i style="border-color:#16a34a"></i>Opens in place: <span class="meas">52 px</span></span><span><i style="border-color:#7c3aed"></i>Opens the folder's page</span></div>
+      <p class="cap">The triangle and the folder icon are one target, more than twice as wide. The name and the rest of the row still open the page.
+      Nothing moves: the row is drawn as in ①, only the target and its hover change. An empty folder (Drive) has no triangle, so its icon opens the page with the row.</p>
+    </div>
+
+    <!-- ③ Hover and click, side by side -->
+    <div class="col">
+      <h2><span class="num">3</span> What the pointer shows</h2>
+      <div class="card">
+        <h3>① Hovering the triangle</h3>
+        <p>Only the 24 px box lights.</p>
+        <div class="f"><div class="tri hover"><span>▶</span></div><div class="ic"></div><span class="dot"></span><span class="name">Project</span></div>
+      </div>
+      <div class="card">
+        <h3>② Hovering the triangle or the icon</h3>
+        <p>One rounded pill lights behind both; the tooltip says <b>Expand</b> (or <b>Collapse</b>).</p>
+        <div class="f"><div class="zone hover"><div class="tri"><span>▶</span></div><div class="ic"></div></div><span class="dot" style="left:47px"></span><span class="name">Project</span></div>
+      </div>
+      <div class="card">
+        <h3>Both: hovering the name</h3>
+        <p>The whole row lights and its ⋯ takes the trailing place: a click opens the page.</p>
+        <div class="f rowhover"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="dot"></span><span class="name">Project</span><span class="more">⋯</span></div>
+      </div>
+      <div class="card">
+        <h3>Both: a click on the name opens the page</h3>
+        <p>The list becomes the folder's page, with Back, search in the folder and the Open / Completed scope.</p>
+        <div class="pagehead"><span class="back">‹</span>Project<span class="scope">Open ⌄</span></div>
+        <div class="search" style="margin-top:4px">⌕&nbsp; Search in Project</div>
+      </div>
+    </div>
+
+    <!-- ④ Keyboard and edges -->
+    <div class="col">
+      <h2><span class="num">4</span> Same in both</h2>
+      <div class="card">
+        <h3>Keyboard</h3>
+        <p>→ opens in place, ← closes, Enter opens the page. Focus stays on the row.</p>
+        <div class="f" style="background:#f5f6f7"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="name">Infrastructure</span></div>
+      </div>
+      <div class="card">
+        <h3>Inside an open folder</h3>
+        <p>Show all N opens the page, as the name does. It appears only when the folder holds more than 8.</p>
+        <div class="f open"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="name">Web</span></div>
+        <div class="s"><span class="g">◯</span><span class="t">Web item 8</span><span class="tm">1d</span></div>
+        <div class="showall">Show all 12 ›</div>
+      </div>
+      <div class="card">
+        <h3>Your open chat in a closed folder</h3>
+        <p>The folder row takes the selected tint; nothing else is highlighted.</p>
+        <div class="f sel"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="name">Runner</span></div>
+      </div>
+      <div class="card">
+        <h3>Dragging a session onto a folder</h3>
+        <p>The whole row is the drop target, icon included; neither click target changes that.</p>
+        <div class="f" style="background:rgba(88,86,214,.14);box-shadow:inset 0 0 0 1.5px #5856d6;border-radius:6px"><div class="tri"><span>▶</span></div><div class="ic"></div><span class="name">Team</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:28px">
+    <div class="panel" style="flex:1">
+      <h3>The two targets</h3>
+      <table>
+        <tr><th></th><th>① Triangle only (built)</th><th>② Triangle and icon</th></tr>
+        <tr><td>Opens in place</td><td>The 24 × 24 px triangle</td><td>The triangle and the folder icon, 52 × 32 px</td></tr>
+        <tr><td>Opens the page</td><td>The icon, the name and the rest of the row; Show all</td><td>The name and the rest of the row; Show all</td></tr>
+        <tr><td>Hover</td><td>The triangle's box alone, or the whole row</td><td>One pill behind triangle and icon, or the whole row</td></tr>
+        <tr><td>Empty folder</td><td colspan="2">No triangle: the whole row, icon included, opens the page, with a trailing ›</td></tr>
+        <tr><td>Keyboard</td><td colspan="2">→ / ← open and close in place, Enter opens the page</td></tr>
+        <tr><td>Cost</td><td>None: as shipped</td><td>CSS and the row's click: the icon joins the toggle's button. No change on the list's rows or the page.</td></tr>
+      </table>
+    </div>
+    <div class="panel" style="width:520px">
+      <h3>Why not the other ways</h3>
+      <table>
+        <tr><td><b>Click opens in place, double-click the page</b></td><td>Double-click can't be seen, and every click waits to learn whether a second follows.</td></tr>
+        <tr><td><b>Row opens in place, a › at the end opens the page</b></td><td>Two arrows on one row (▸ and ›) that mean different things; board v2 removed it for that reason.</td></tr>
+        <tr><td><b>Row opens in place, page only from ⋯ and Show all</b></td><td>Tried on 2026-12-21 and reverted: a folder of 8 or fewer has no visible way to its page.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="decide">
+    <h3>For you to decide</h3>
+    <ol>
+      <li>Keep ① (the triangle alone opens in place, as built), or widen it to ② (triangle and icon)?</li>
+      <li>With ②, should the icon still open the page for an empty folder, which has no triangle (drawn: yes)?</li>
+    </ol>
+  </div>
+</div></body></html>

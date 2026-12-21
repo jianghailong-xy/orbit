@@ -103,7 +103,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
     return reply(200, {});
   }
   if (url.startsWith('/api/wiki/review')) return reply(200, queue());
-  if (url.startsWith('/api/wiki/spaces')) return reply(200, []);
+  if (url.startsWith('/api/wiki/spaces')) return reply(200, [{ id: SPACE_ID, slug: 'orbit', title: 'orbit', pendingOps: 0 }]);
   if (url.startsWith(`/api/wiki/entries/${ENTRY_ID}`)) return reply(200, { ...ENTRY, kind: entryKind });
   return reply(404, { message: `${url} is not in this fixture` });
 }
@@ -146,7 +146,7 @@ async function mount(): Promise<HTMLElement> {
     root.render(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <WikiReviewPage spaceSlug={null} />
+          <WikiReviewPage spaceSlug="orbit" />
         </MemoryRouter>
       </QueryClientProvider>,
     );

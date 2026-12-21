@@ -36,7 +36,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope, workspaceConfinement } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { untilStopping } from '../common/graceful-stop';
-import { senderClientOfRequest } from './turn-sender-client';
+import { personSenderClient, senderClientOfRequest } from './turn-sender-client';
 import { actingSession } from '../wiki/wiki.controller';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -132,14 +132,23 @@ export class SessionsController {
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId', 'agentId', 'assignedRunnerId', 'machineId', 'taskId', 'attachmentIds', 'folderId'))
     dto: CreateSessionDto,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+    @Headers('x-orbit-client') client?: string,
+    @Headers('x-orbit-device') device?: string,
   ) {
     // `agentId` is the pre-rename name every shipped client still sends.
     return this.sessions.create(
       user.userId,
       { ...dto, workspaceId: dto.workspaceId ?? dto.agentId },
       // The owner's own words: Settings › Translation applies (sessions/turn-translation.ts), and the opening is
-      // their send (session-owner-last-sent.ts).
-      { credential: user.credential, translate: true, ownerSent: true },
+      // their send (session-owner-last-sent.ts). A person in the app, not a token or a session on their behalf, goes
+      // first in the runner's queue, and over a full runner's limit, as Run now would (run-now.ts).
+      {
+        credential: user.credential,
+        translate: true,
+        ownerSent: true,
+        openingSenderClient: personSenderClient(user.credential, actingSession(request.headers), client, device),
+      },
     );
   }
 

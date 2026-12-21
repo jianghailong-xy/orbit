@@ -155,25 +155,24 @@ final class AgentListLogicTests: XCTestCase {
     }
 
     /// The work rows the Mac rail opens with: the Wiki's visibility is the server's answer carried as
-    /// data, and each row carries the drawer's amber count (0 when nothing waits).
+    /// data, and the Wiki row carries its amber count (0 when nothing waits). Projects carries none, as
+    /// the web's Projects row carries none.
     func testSidebarSectionsCarryTheWikisVisibilityAndWaitingCountsAsData() {
-        let shown = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true,
-                                                   projectsWaiting: 3, wikiWaiting: 2)
+        let shown = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true, wikiWaiting: 2)
         XCTAssertEqual(shown.map(\.id), ["section:projects", "section:tasks", "section:wiki"])
-        XCTAssertEqual(shown.map(\.waiting), [3, 0, 2])
-        let hidden = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false,
-                                                    projectsWaiting: 0, wikiWaiting: 0)
+        XCTAssertEqual(shown.map(\.waiting), [0, 0, 2])
+        let hidden = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false, wikiWaiting: 0)
         XCTAssertEqual(hidden.map(\.id), ["section:projects", "section:tasks"])
     }
 
     /// Scheduled sits right under Tasks on the Mac rail, with the schedules that need the owner as its count, and
     /// only while the server serves scheduled tasks: never among the workspaces.
     func testSidebarSectionsPutScheduledUnderTasksWithItsNeedsYouCount() {
-        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true, projectsWaiting: 1,
+        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true,
                                                   wikiWaiting: 0, scheduled: true, scheduledNeedsYou: 2)
         XCTAssertEqual(rows.map(\.id), ["section:projects", "section:tasks", "section:scheduled", "section:wiki"])
-        XCTAssertEqual(rows.map(\.waiting), [1, 0, 2, 0])
-        XCTAssertFalse(AgentListLogic.sidebarSections(AppSection.workSections, wiki: true, projectsWaiting: 0,
+        XCTAssertEqual(rows.map(\.waiting), [0, 0, 2, 0])
+        XCTAssertFalse(AgentListLogic.sidebarSections(AppSection.workSections, wiki: true,
                                                       wikiWaiting: 0, scheduledNeedsYou: 2)
             .contains { $0.section == .scheduled })
     }

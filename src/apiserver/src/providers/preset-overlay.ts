@@ -80,6 +80,33 @@ export function followsRuntimeCatalog(row: PresetBackedRow): boolean {
 }
 
 /**
+ * Whether this key offers no model at all: its list is its own — a custom endpoint, or a vendor key
+ * whose list was edited by hand — and that list is empty, with no default model named either. Saving
+ * one is allowed; running a session on it is not, since the only model left to send would be the
+ * engine's own default (Claude Opus on Claude Code), which the key's endpoint does not serve. A key whose models are the runtime CLI's own,
+ * or a vendor catalogue's, always has some (docs/mocks/provider-key-no-models).
+ */
+export function ownsNoModels(row: PresetBackedRow): boolean {
+  if (followsRuntimeCatalog(row)) return false;
+  const preset = governing(row);
+  // A default model named on the row is a model to run, list or no list.
+  if (!preset && row.defaultModel?.trim()) return false;
+  const models = preset ? catalogModels(preset) : row.models;
+  return !(
+    Array.isArray(models) &&
+    models.some(
+      (entry) =>
+        !!entry && typeof entry === 'object' && typeof (entry as { value?: unknown }).value === 'string' &&
+        ((entry as { value: string }).value.trim() !== ''),
+    )
+  );
+}
+
+/** What every door that would run a session on such a key answers. */
+export const noModelsRefusal = (slug: string): string =>
+  `provider "${slug}" has no models configured: add one to it in Settings → Providers`;
+
+/**
  * Whether this row's model space contains `model` — what a provider switch on a live session asks
  * before deciding whether the session keeps the model it is running or restarts on the new
  * provider's default.

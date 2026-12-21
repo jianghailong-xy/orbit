@@ -31,6 +31,7 @@ import {
   type WikiKind,
   type WikiOpDecision,
   type WikiRejectReason,
+  type WikiReviewMode,
   type WikiSource,
   type WikiSpace,
   type WikiTrust,
@@ -200,7 +201,6 @@ export const wikiTopicPath = (spaceSlug: string, topicSlug: string): string =>
   `${WIKI_PATH}/${spaceSlug}/t/${topicSlug}`;
 export const wikiEntryPath = (spaceSlug: string, entryId: string): string =>
   `${WIKI_PATH}/${spaceSlug}/e/${encodeId(entryId)}`;
-export const WIKI_REVIEW_PATH = `${WIKI_PATH}/review`;
 /** The space's Activity page (design §12.3.2): what used to stand on the home besides its content. */
 export const wikiActivityPath = (spaceSlug: string): string => `${WIKI_PATH}/${spaceSlug}/activity`;
 
@@ -223,10 +223,6 @@ export const WIKI_ACTIVITY = 'Activity';
 export const wikiWaitingOnYou = (count: number): string => `${count} waiting on you`;
 /** Beside Recently changed: how many of its rows came after the reader last looked. */
 export const wikiNewSinceLastLooked = (count: number): string => `${count} new since you last looked`;
-/** The share of Activity's first banner that is another space's: `3 proposals to review · 2 in wikova`. */
-export const wikiCountInSpace = (count: number, space: string): string => `· ${count} in ${space}`;
-/** After another space's plan banner, which space it is: `Plan draft ready to confirm · in wikova`. */
-export const wikiInSpace = (space: string): string => `· in ${space}`;
 /** After a space's name in the picker, what waits on the owner in it: `wikova · 2 waiting`. */
 export const wikiSpaceWaiting = (count: number): string => `· ${count} waiting`;
 /**
@@ -469,6 +465,12 @@ export const WIKI_CHALLENGE_NOTE = 'Flags an entry for re-check; changes nothing
 export const WIKI_ALWAYS_ASKS = 'Always asks you';
 export const WIKI_ALWAYS_ASKS_NOTE =
   'Add, Amend and Retire, and anything a session proposed after reading the web.';
+/** What still asks in an Automatic space, where the System model decides the rest (contract `reviewModes.floors`). */
+export const WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC =
+  'Principles, and anything a session proposed after reading the web. The System model decides every other change, to entries you wrote or confirmed too.';
+/** The panel's note for the space's review mode. */
+export const wikiAlwaysAsksNote = (mode: WikiReviewMode): string =>
+  mode === 'automatic' ? WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC : WIKI_ALWAYS_ASKS_NOTE;
 
 /** The phone's card pager (mock 09): one card at a time, with the position and two plain buttons. */
 export const WIKI_PREVIOUS = 'Previous';

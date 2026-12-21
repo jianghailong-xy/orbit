@@ -35,10 +35,12 @@ final class WikiRepoCardParityTests: XCTestCase {
             let blocked: String?
             let useFolder: Bool
         }
+        struct RunNow: Decodable { let canRun: Bool; let blocked: String? }
         struct Case: Decodable {
             let name: String
             let health: WikiSpaceHealth
             let card: Card?
+            let runNow: RunNow?
         }
         let now: String
         let copy: [String: String]
@@ -55,6 +57,8 @@ final class WikiRepoCardParityTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(shared.cases.count, 10)
         for one in shared.cases {
             let card = WikiRepoCardLogic.card(one.health, now: now)
+            XCTAssertEqual(WikiRepoCardLogic.runNow(one.health, now: now),
+                           one.runNow.map { WikiRunNow(canRun: $0.canRun, blocked: $0.blocked) }, one.name)
             guard let want = one.card else {
                 XCTAssertNil(card, one.name)
                 continue
@@ -72,6 +76,7 @@ final class WikiRepoCardParityTests: XCTestCase {
     func testTheButtonsAndTheConfirmationAreTheFixturesWords() throws {
         let copy = try fixture().copy
         XCTAssertEqual(copy["checkAndRun"], WikiRepoCardCopy.checkAndRun)
+        XCTAssertEqual(copy["runNow"], WikiRepoCardCopy.runNow)
         XCTAssertEqual(copy["changeWorkspace"], WikiRepoCardCopy.changeWorkspace)
         XCTAssertEqual(copy["useFolder"], WikiRepoCardCopy.useFolder)
         XCTAssertEqual(copy["useFolderTitle"], WikiRepoCardCopy.useFolderTitle)
@@ -90,6 +95,7 @@ final class WikiRepoCardParityTests: XCTestCase {
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         let words: [(String, String)] = [
             ("WIKI_CHECK_AND_RUN", WikiRepoCardCopy.checkAndRun),
+            ("WIKI_RUN_NOW", WikiRepoCardCopy.runNow),
             ("WIKI_CHANGE_WORKSPACE", WikiRepoCardCopy.changeWorkspace),
             ("WIKI_USE_FOLDER", WikiRepoCardCopy.useFolder),
             ("WIKI_DAILY_LIMIT_HIT", WikiRepoCardCopy.dailyLimit),

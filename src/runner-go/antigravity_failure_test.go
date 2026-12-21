@@ -20,6 +20,8 @@ const (
 	agyIndividualQuota = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
 	// Production, 2026-12-04: the session's error event after a runner's fake-IP proxy cut a six-minute upload.
 	agyBrokenPipe = `agent executor error: generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe`
+	// Production ACP restart, 2026-12-21: Google's availableModels refresh failed, so agy rejected the catalog's model.
+	agyUnknownModel = `failed to start Antigravity: set model "gemini-4-neon": Unknown model ID: gemini-4-neon`
 )
 
 // antigravityFailureSamples is one recorded error per row of antigravityFailureRules.
@@ -33,6 +35,7 @@ var antigravityFailureSamples = []failureSample{
 	{where: "production agy acp individual quota, 2026-12-07", said: agyIndividualQuota,
 		kind: failureUsageLimit, text: agyIndividualQuota},
 	{where: "production session error, 2026-12-04", said: agyBrokenPipe, kind: failureTransport, text: agyBrokenPipe},
+	{where: "production ACP restart, 2026-12-21", said: agyUnknownModel, kind: failureCapacity, scope: failureScopeModel, text: agyUnknownModel},
 }
 
 func classifyAntigravitySample(s failureSample) engineFailure {
@@ -73,6 +76,18 @@ func TestAntigravityFailureRulesFromRecordedReports(t *testing.T) {
 	} {
 		if got.Kind != "" || got.Text != agyEntityNotFoundText || !strings.Contains(got.Text, agyEntityNotFound) || isAuthError(got.Text) {
 			t.Fatalf("404 = %+v", got)
+		}
+	}
+	// agy with no model list from Google (production 2026-12-16) says so in English and what to do, with agy's words
+	// kept; it stays unclassified, as it says nothing of the account.
+	const noCatalog = "failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found"
+	for _, got := range []engineFailure{
+		antigravityTurnFailureOf(&agyErrorReport{ShortError: noCatalog}, "", now),
+		antigravityTurnFailureOf(nil, " "+noCatalog+"\n", now),
+	} {
+		if got.Kind != "" || !strings.HasPrefix(got.Text, "Antigravity couldn't load its model list from Google") ||
+			!strings.Contains(got.Text, noCatalog) || isAuthError(got.Text) {
+			t.Fatalf("no model list = %+v", got)
 		}
 	}
 }

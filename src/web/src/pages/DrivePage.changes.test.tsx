@@ -227,7 +227,7 @@ async function reread(): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.files-head-actions button.files-agents');
+const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.files-head-actions [data-drive-chat]');
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-panel');
 const frame = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-frame');
 const title = (): string | null => document.querySelector('.wk-chat-title .t')?.textContent ?? null;
@@ -281,11 +281,11 @@ describe('the selection (board ③ note 1, drive-chat 03 ② ④)', () => {
     chats.chats = [row({ sessionId: 'S1' })];
     await open('/drive');
     const scope = () => text(document.querySelector('.wk-chat-scope'));
-    expect(scope()).toBe('In all of Drive');
+    expect(document.querySelector('.wk-chat-scope')).toBeNull();
     await clickWith(rowOf('a.pdf'), { ctrlKey: true });
     await clickWith(rowOf('c.pdf'), { ctrlKey: true });
     expect(chips()).toEqual([]);
-    expect(scope()).toBe('In all of Drive · 2 files selected');
+    expect(scope()).toBe('2 files selected');
     await type('Put these in Receipts');
     await press(byLabel('Send'));
     const sent = writes.find((w) => w.path === '/api/sessions/S1/turns/current-work-routing')!;
@@ -293,7 +293,7 @@ describe('the selection (board ③ note 1, drive-chat 03 ② ④)', () => {
 
     await clickWith(rowOf('a.pdf'), {});
     await clickWith(rowOf('c.pdf'), { shiftKey: true });
-    expect(scope()).toBe('In all of Drive · 3 files selected');
+    expect(scope()).toBe('3 files selected');
   });
 });
 
@@ -485,8 +485,8 @@ describe('the Agents button count (board ⑤)', () => {
     questions = [{ id: 'q1', sessionId: 'S1', status: 'OPEN', createdAt: AT, moving: { entryId: 'm', path: '/m', sizeBytes: 1, modifiedAt: AT, lastWriter: { kind: 'OWNER' } }, existing: { entryId: 'x', path: '/x', sizeBytes: 1, modifiedAt: AT, lastWriter: { kind: 'OWNER' } } }];
     await open('/drive');
     await press(fab());
-    expect(text(fab()?.querySelector('.files-agents-count'))).toBe('3');
-    expect(fab()?.querySelector('.files-agents-count')?.getAttribute('aria-label')).toBe('3 need you');
+    expect(text(fab()?.querySelector('.page-chat-btn-count'))).toBe('3');
+    expect(fab()?.querySelector('.page-chat-btn-count')?.getAttribute('aria-label')).toBe('3 need you');
   });
 
   const sync = (over: Record<string, unknown>) => ({
@@ -505,13 +505,13 @@ describe('the Agents button count (board ⑤)', () => {
       sync({ id: 's6', status: 'DONE', failed: [], failedCount: 0 }),
     ];
     await open('/drive');
-    expect(text(fab()?.querySelector('.files-agents-count'))).toBe('2');
-    expect(fab()?.querySelector('.files-agents-ring')).toBeNull();
+    expect(text(fab()?.querySelector('.page-chat-btn-count'))).toBe('2');
+    expect(fab()?.querySelector('.page-chat-btn-ring')).toBeNull();
 
     syncList = [sync({ id: 's4', status: 'UPLOADING', failed: [], failedCount: 0, endedAt: null })];
     await act(async () => refreshDriveSyncs());
     await settle();
-    expect(fab()?.querySelector('.files-agents-ring')).toBeTruthy();
-    expect(fab()?.querySelector('.files-agents-count')).toBeNull();
+    expect(fab()?.querySelector('.page-chat-btn-ring')).toBeTruthy();
+    expect(fab()?.querySelector('.page-chat-btn-count')).toBeNull();
   });
 });

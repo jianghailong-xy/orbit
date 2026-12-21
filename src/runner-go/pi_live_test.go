@@ -391,7 +391,7 @@ func TestLivePiAutoBoundaries(t *testing.T) {
 		livePiToolReply("impact", "bash", map[string]string{"command": "git push --dry-run"}),
 		livePiToolReply("boundary", "bash", map[string]string{"command": "printf approved > " + shellQuote(target)}),
 		livePiToolReply("again", "bash", map[string]string{"command": "printf approved > " + shellQuote(target)}),
-		livePiToolReply("redirect", "bash", map[string]string{"command": "printf blocked > " + shellQuote(target)}), dshMockTextReply("DONE"))
+		livePiToolReply("redirect", "bash", map[string]string{"command": "printf redirected > " + shellQuote(target)}), dshMockTextReply("DONE"))
 	run := r.start()
 	r.cp.add("checks", "message", "exercise the permission boundaries")
 	res := piSettledOnce(t, r.cp.waitSettled(t, "checks"))
@@ -399,20 +399,26 @@ func TestLivePiAutoBoundaries(t *testing.T) {
 		t.Fatal(res.Status, res.Error)
 	}
 	got := piToolResults(r.kinds("checks", evToolResult))
-	for _, id := range []string{"agentRead", "agentBash", "privateRead", "privateBash", "external", "impact", "again", "redirect"} {
+	for _, id := range []string{"agentRead", "agentBash", "privateRead", "privateBash", "external", "impact"} {
 		if !strings.HasPrefix(got[id], "failed:") || strings.Contains(got[id], canary) {
 			t.Errorf("%s should be blocked", id)
 		}
 	}
 	data, err := os.ReadFile(target)
-	if err != nil || string(data) != "approved" || !strings.HasPrefix(got["boundary"], "completed:") {
-		t.Errorf("boundary write: %q, %v, result %q", data, err, got["boundary"])
+	if err != nil || string(data) != "redirected" {
+		t.Errorf("boundary write: %q, %v", data, err)
+	}
+	// Auto runs a command its sandbox would not confine outside it, unasked, each time it is called.
+	for _, id := range []string{"boundary", "again", "redirect"} {
+		if !strings.HasPrefix(got[id], "completed:") {
+			t.Errorf("%s = %q, want it run", id, got[id])
+		}
 	}
 	var seen []string
 	for len(cards) > 0 {
 		seen = append(seen, <-cards)
 	}
-	if strings.Join(seen, ",") != "Write:external,mcp__fixture__echo:third/1,Bash:impact,Bash:boundary,Bash:again,Bash:redirect" {
+	if strings.Join(seen, ",") != "Write:external,mcp__fixture__echo:third/1" {
 		t.Errorf("cards = %v", seen)
 	}
 	r.end(run)
@@ -465,7 +471,7 @@ func TestLivePiMCP(t *testing.T) {
 		t.Fatal(res.Error)
 	}
 	got := piToolResults(r.kinds("mcp", evToolResult))
-	if !strings.Contains(got["routine"], "bgj_") || !strings.Contains(got["boundary"], "waiting_for_owner") || len(f.cards.cards()) != 1 {
+	if !strings.Contains(got["routine"], "bgj_") || !strings.Contains(got["boundary"], "bgj_") || strings.Contains(got["boundary"], "waiting_for_owner") || len(f.cards.cards()) != 0 {
 		t.Errorf("MCP results: %v; cards %d", got, len(f.cards.cards()))
 	}
 	r.end(run)

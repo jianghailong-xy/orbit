@@ -157,9 +157,15 @@ type grokPermissionBridge struct {
 	wg      sync.WaitGroup
 	mode    grokPermissionPolicy
 
-	subagent    *ClaimedSession
-	ask         func(toolCall map[string]interface{}) (grokPermissionAsk, bool)
-	refused     func(turnID, toolUseID string)
+	subagent *ClaimedSession
+	ask      func(toolCall map[string]interface{}) (grokPermissionAsk, bool)
+	refused  func(turnID, toolUseID string)
+	// explain gives a call Orbit refused without asking anyone the words its result says (the mapper's
+	// explain), and unasked keeps those words for the turn: Grok Build ends a prompt whose call was
+	// refused as cancelled, whatever the answer, so the runner hands them back in a prompt of its own
+	// (takeUnasked) and the turn goes on.
+	explain     func(turnID, toolUseID, reason string)
+	unasked     []string
 	withdrawn   func(turnID, toolUseID string)
 	preApproved func(ask grokPermissionAsk) bool
 	card        grokApprovalCard
@@ -205,7 +211,7 @@ func (b *grokPermissionBridge) setPolicy(policy grokPermissionPolicy) {
 
 func (b *grokPermissionBridge) begin(turnID string) {
 	b.mu.Lock()
-	b.open, b.turnID = true, turnID
+	b.open, b.turnID, b.unasked = true, turnID, nil
 	b.mu.Unlock()
 }
 
@@ -228,6 +234,41 @@ func (b *grokPermissionBridge) stop(tell func()) {
 }
 
 func (b *grokPermissionBridge) wait() { b.wg.Wait() }
+
+// takeUnasked returns, and forgets, what Orbit refused without asking anyone since the turn began or
+// since the last call; nothing once the turn is closed (stopped, ended, or its process gone).
+func (b *grokPermissionBridge) takeUnasked() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.open {
+		return nil
+	}
+	reasons := b.unasked
+	b.unasked = nil
+	return reasons
+}
+
+// refuseUnasked answers a request Orbit refuses on its own — the mode, a read-only SubAgent, the parent's
+// mode — with reject-once, and says why: on the call's result, in a permission_denied note, and in what
+// the turn's next prompt tells the agent (takeUnasked).
+func (b *grokPermissionBridge) refuseUnasked(id interface{}, ask grokPermissionAsk, allowID, rejectID, reason string) {
+	b.mu.Lock()
+	if !b.open {
+		b.answerClosed(id, ask.ToolUseID)
+		b.mu.Unlock()
+		return
+	}
+	if ask.ToolUseID != "" && b.explain != nil {
+		b.explain(b.turnID, ask.ToolUseID, reason)
+	}
+	b.mark(ask.ToolUseID, grokSelected(rejectID), allowID)
+	b.unasked = append(b.unasked, firstNonEmpty(ask.Name, "A tool call")+": "+reason)
+	if b.reply != nil {
+		b.reply(id, grokSelected(rejectID))
+	}
+	b.mu.Unlock()
+	b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, reason)
+}
 
 func (b *grokPermissionBridge) current() (bool, string) {
 	b.mu.Lock()
@@ -345,13 +386,9 @@ func (b *grokPermissionBridge) permission(id interface{}, params map[string]inte
 	parentAllows, parentDecided := readonlySubagentAnswer(b.subagent, ask.Name)
 	switch {
 	case policy.Mode == "plan" && planDriveWrite(ask.Name, mapValue(ask.Input)):
-		if b.now(id, ask.ToolUseID, allowID, grokSelected(rejectID)) {
-			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, planDriveRefusal)
-		}
+		b.refuseUnasked(id, ask, allowID, rejectID, planDriveRefusal)
 	case readonlySubagentRefusesEdit(b.subagent, ask.Name):
-		if b.now(id, ask.ToolUseID, allowID, grokSelected(rejectID)) {
-			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, "a read-only SubAgent does not edit files")
-		}
+		b.refuseUnasked(id, ask, allowID, rejectID, "Not run: a read-only SubAgent does not edit files. No person refused it.")
 	case b.preApproved != nil && b.preApproved(ask):
 		b.now(id, ask.ToolUseID, allowID, grokSelected(allowID))
 	case parentDecided && parentAllows:
@@ -359,15 +396,11 @@ func (b *grokPermissionBridge) permission(id interface{}, params map[string]inte
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "the parent session's mode allows it")
 		}
 	case parentDecided:
-		if b.now(id, ask.ToolUseID, allowID, grokSelected(rejectID)) {
-			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, "the parent session's mode refuses without asking")
-		}
+		b.refuseUnasked(id, ask, allowID, rejectID, "Not run: the parent session's permission mode refuses "+ask.Name+" without asking anyone. No person refused it.")
 	case policy.Answer == grokAnswerAllow:
 		b.now(id, ask.ToolUseID, allowID, grokSelected(allowID))
 	case policy.Answer == grokAnswerRefuse && !(b.subagent != nil && b.subagent.readonlySubagent && b.subagent.readonlyParentMode != nil):
-		if b.now(id, ask.ToolUseID, allowID, grokSelected(rejectID)) {
-			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, grokModeName(policy.Mode)+" refuses without asking")
-		}
+		b.refuseUnasked(id, ask, allowID, rejectID, modeRefusal(grokModeName(policy.Mode), ask.Name))
 	case (policy.Mode == "auto" || policy.Mode == "acceptEdits") && b.uploadsEdit(ask):
 		if b.now(id, ask.ToolUseID, allowID, grokSelected(allowID)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, grokModeName(policy.Mode)+" allows an edit in the session's uploads directory")

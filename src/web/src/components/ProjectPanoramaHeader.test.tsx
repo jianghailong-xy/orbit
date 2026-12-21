@@ -98,27 +98,16 @@ describe('ProjectPanoramaHeader', () => {
     qc.setQueryData(panoramaKey, panorama());
     const html = render(qc);
 
-    // Every bucket's own label, as text...
-    for (const label of [
-      'Running',
-      'Ready',
-      // What the lane is CALLED, since contract §7.2 V6: the number counts tasks waiting on a
-      // prerequisite, which is not the same claim as "blocked" — nobody has to do anything about
-      // most of them.
-      'Waiting',
-      'Awaiting verification',
-      'Done',
-      'Failed',
-      'Cancelled',
-    ]) expect(html).toContain(label);
-    // ...and every number, as visible text in its cell rather than only inside the meter's label.
-    const cells = [...html.matchAll(/font-size:28px[^"]*">(\d+)<\/div>/g)].map((m) => m[1]);
-    expect(cells).toEqual(['0', '4', '30', '0', '5', '0', '0']);
+    // The status line: the total, then every bucket that holds something, each with its count and
+    // its own word. Buckets at zero are left out of the line (the meter's label still names them).
+    const counts = [...html.matchAll(/class="project-status-count"[^>]*>[\s\S]*?<\/svg>([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(counts).toEqual(['4 ready', '30 waiting', '5 done']);
+    expect(html).toContain('39 tasks');
 
-    // The whole point of the card: 4 and 30 are two numbers, and the 34 that today's `OPEN` tally
+    // The whole point of the line: 4 and 30 are two numbers, and the 34 that today's `OPEN` tally
     // would report in their place appears nowhere.
     expect(html).not.toContain('OPEN');
-    expect(cells).not.toContain('34');
+    expect(html).not.toContain('34 ');
     // Each number says what it counts, so "4" is not a bare figure the reader has to interpret.
     expect(html).toContain('can start now');
     expect(html).toContain('waiting on dependencies');
@@ -144,19 +133,24 @@ describe('ProjectPanoramaHeader', () => {
     qc.setQueryData(panoramaKey, panorama({ running: 2 }));
     const html = render(qc);
 
+    // Every count in the status line wears its bucket's mark: the four that hold something here.
     const marks = glyphs(html);
-    expect(marks).toHaveLength(7);
+    expect(marks).toHaveLength(4);
     // Pairwise distinct as whole marks — a repeated shape in a different colour would collapse here.
-    expect(new Set(marks).size).toBe(7);
+    expect(new Set(marks).size).toBe(4);
     // ...and distinct in the shape channel specifically, which is what survives CVD and greyscale.
     const shapes = marks.map((mark) => mark.match(/data-glyph="([^"]*)"/)![1]);
-    expect(shapes).toEqual(['disc', 'triangle', 'square', 'hourglass', 'check', 'cross', 'slash']);
+    expect(shapes).toEqual(['disc', 'triangle', 'square', 'check']);
     // The geometry backs each name: a filled disc, a right-pointing triangle, a HOLLOW square
     // (stroked, not filled — the one pair that could otherwise read alike at 12px), and a check.
     expect(marks[0]).toContain('<circle');
     expect(marks[1]).toContain('<polygon');
     expect(marks[2]).toMatch(/<rect[^>]*fill="none"/);
-    for (const mark of marks.slice(3)) expect(mark).toContain('<path');
+    expect(marks[3]).toContain('<path');
+    // The seven buckets keep seven distinct shapes, for whichever of them a project fills.
+    expect(new Set(PANORAMA_BUCKETS.map((bucket) => bucket.glyph))).toEqual(
+      new Set(['disc', 'triangle', 'square', 'hourglass', 'check', 'cross', 'slash']),
+    );
 
     // Colour is a SECOND channel and the tokens are the measured ones: Done wears --success (not
     // --success-solid, ΔE 2.4 from amber under protanopia) and Blocked wears a neutral.
@@ -209,7 +203,7 @@ describe('ProjectPanoramaHeader', () => {
       'Task status: 0 running, 0 ready, 0 waiting, 0 awaiting verification, 0 done, 0 failed, 0 cancelled',
     );
     expect(html).toContain('var(--fill-muted)');
-    expect(html).toContain('no tasks yet'); // not "NaN% of 0"
+    expect(html).toContain('No tasks yet'); // not "NaN% of 0"
     expect(html).not.toContain('NaN');
   });
 
@@ -1034,7 +1028,8 @@ describe('the project’s main branch, by name', () => {
     expect(lanes.find((lane) => lane.key === 'onUpstream')).toMatchObject({ label: 'On main', footnote: 'landed on main' });
     expect(integrationLanes(landed.buckets, 'PROJECT_BRANCH', 'main')).toEqual(lanes);
     const html = header('main');
-    for (const words of ['On main', 'landed on main', 'not on main yet']) expect(html).toContain(words);
+    // The counts name the lane in the line, and each keeps its footnote as what it counts.
+    for (const words of ['1 on main', 'landed on main', 'not on main yet']) expect(html).toContain(words);
   });
 
   it('names master in the lanes, off the integration read, for a project on master', () => {
@@ -1042,13 +1037,13 @@ describe('the project’s main branch, by name', () => {
     expect(lanes.find((lane) => lane.key === 'onIntegrationLine')?.footnote).toBe('not on master yet');
     expect(lanes.find((lane) => lane.key === 'onUpstream')).toMatchObject({ label: 'On master', footnote: 'landed on master' });
     const html = header('master');
-    for (const words of ['On master', 'landed on master', 'not on master yet']) expect(html).toContain(words);
+    for (const words of ['1 on master', 'landed on master', 'not on master yet']) expect(html).toContain(words);
     expect(html).not.toContain('on main');
     // A public page carries no read that names the branch, and says main.
     const shared = renderToStaticMarkup(
       <MemoryRouter><ProjectPanoramaCard panorama={landed} integrationLine="PROJECT_BRANCH" banners={false} /></MemoryRouter>,
     );
-    expect(shared).toContain('On main');
+    expect(shared).toContain('1 on main');
   });
 
   it('names the branch a merge goes into and a sync takes in, and nothing else', () => {

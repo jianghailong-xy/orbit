@@ -362,9 +362,9 @@ public enum WorktreeBarLogic {
 // MARK: - the Background list's bg_run jobs (job-card board, rulings R1 and R3 of 2026-11-21)
 
 extension WorktreeBarLogic {
-    /// A row the opened Background list scrolls to its Job card instead of opening in place: a bg_run
-    /// job's (web parity: `BackgroundShellsTray` `s.kind === 'job'`).
-    public static func jobRowScrollsToCard(_ proc: BackgroundProc) -> Bool { proc.kind == "job" }
+    /// A row that, opened in place, offers Go to card to its Job card: a bg_run job's (owner, 2026-12-17,
+    /// replacing R1's tap-to-scroll; web parity: `BgShellRow` `shell.kind === 'job'`).
+    public static func jobRowOffersCard(_ proc: BackgroundProc) -> Bool { proc.kind == "job" }
 
     /// A row that offers Stop: a running bg_run job its runner can stop. A job the list marks not
     /// stoppable (an older runner) offers none (web parity: `s.kind === 'job' && s.status === 'running' &&

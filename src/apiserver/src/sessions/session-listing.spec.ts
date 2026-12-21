@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import {
-  buildSessionListing, compareListingKeys, decodeListingCursor, encodeListingCursor, listingPage, listingRowIsQueued,
+  buildSessionListing, compareListingKeys, decodeListingCursor, encodeListingCursor, folderPreview, listingPage, listingRowIsQueued,
   listingRowIsRunning, listingRowIsWorking, listingRowNeedsOwner, type ListingCoordinator, type ListingRowFacts,
   type ListingSession,
 } from './session-listing';
@@ -47,7 +47,7 @@ for (const c of FIXTURE.cases) {
       const session = (s: FixtureSession): ListingSession => ({
         id: s.id, folderId: s.folder ?? null, pinnedAt: date(s.pinnedAt), listedAt: date(s.listedAt),
         createdAt: new Date(s.createdAt ?? FIXTURE.defaultCreatedAt), lastTurnAt: date(s.lastTurnAt),
-        projectId: s.project ?? null,
+        projectId: s.project ?? null, title: s.id,
         completedAt: s.lifecycle === 'completed' ? date(s.completedAt ?? s.archivedAt ?? s.listedAt) : null,
         row: (s.lifecycle ?? 'open') === 'open' ? FIXTURE.rows[s.activity ?? 'none'] : null,
       });
@@ -132,8 +132,8 @@ test('the attention sections read a row as sessionGrouping.ts does', () => {
     working: listingRowIsWorking(facts),
     running: listingRowIsRunning(facts),
   });
-  // With the phase fields: a release by a failed turn nobody ended needs you, unless a retry is armed (Working).
-  assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED' }), { needs: true, working: false, running: false });
+  // Failed sessions with no retry stay out of Needs you; a failure with a retry armed is Working.
+  assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED' }), { needs: false, working: false, running: false });
   assert.deepEqual(row({ phase: 'RUNNING', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED', retryAt: new Date() }),
     { needs: false, working: true, running: true });
   assert.deepEqual(row({ phase: 'PENDING', released: true, lastTurnOutcome: 'FAILED', status: 'FAILED', retryAt: new Date() }),
@@ -142,10 +142,14 @@ test('the attention sections read a row as sessionGrouping.ts does', () => {
   assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: 'user', status: 'CANCELLED' }),
     { needs: false, working: false, running: false });
   assert.deepEqual(row({ phase: 'PENDING', released: false, status: 'QUEUED' }), { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: false, status: 'AWAITING_INPUT', sandboxQueued: true }),
+    { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: false, status: 'AWAITING_INPUT', sandboxQueued: false }),
+    { needs: false, working: false, running: false });
   // Without them (an unknown phase reads as none), the status word decides.
   assert.deepEqual(row({ phase: 'LATER', status: 'PENDING' }), { needs: false, working: true, running: false });
   assert.deepEqual(row({ phase: 'LATER', status: 'RUNNING' }), { needs: false, working: true, running: true });
-  assert.deepEqual(row({ status: 'FAILED' }), { needs: true, working: false, running: false });
+  assert.deepEqual(row({ status: 'FAILED' }), { needs: false, working: false, running: false });
   assert.deepEqual(row({ status: 'AWAITING_INPUT', pendingApprovals: 2 }), { needs: true, working: false, running: false });
 });
 
@@ -226,12 +230,17 @@ test('a project with a failed coordinator (no retry) or paused COORDINATOR_ENDED
   };
   const failedRow: ListingRowFacts = { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: null, retryAt: null };
   const retryingRow: ListingRowFacts = { ...failedRow, retryAt: new Date('2026-12-09T12:00:00Z'), status: 'FAILED' };
+  const plainFailed: ListingSession = {
+    id: 'plain-failed', folderId: null, pinnedAt: null, listedAt: newer, createdAt: newer, lastTurnAt: newer,
+    projectId: null, completedAt: null, row: failedRow,
+  };
   const built = buildSessionListing({
     view: 'open',
     workspaceId: 'here',
     folderId: null,
     sessions: [
       plain,
+      plainFailed,
       coord('c-failed', 'p-failed', null, failedRow),
       worker('w-failed', 'p-failed'),
       coord('c-retrying', 'p-retrying', null, retryingRow),
@@ -253,5 +262,53 @@ test('a project with a failed coordinator (no retry) or paused COORDINATOR_ENDED
   assert.equal(byId.get('p-ended'), 1, 'COORDINATOR_ENDED paused project lands in Needs you');
   assert.equal(byId.get('p-retrying'), 4, 'retrying coordinator stays out of Needs you');
   assert.equal(byId.get('plain-newer'), 4, 'healthy newer plain session stays in Today behind Needs you');
-  assert.equal(built.folders.find((f) => f.folderId === 'f1')?.needsYou, 1, 'folder tallies COORDINATOR_ENDED project');
+  assert.equal(byId.get('plain-failed'), 4, 'failed plain session stays in its date section, not Needs you');
+  assert.equal(built.folders.find((f) => f.folderId === 'f1')?.needsYou, 0, 'folder badge counts pending approvals only, matching iOS');
+});
+
+test('a folder previews the session that needs you, then one running, then the newest (SessionFolderGrouping.preview)', () => {
+  const at = (hour: number) => new Date(`2026-12-03T${String(hour).padStart(2, '0')}:00:00Z`);
+  const session = (id: string, listedAt: Date | null, more: Partial<ListingSession> = {}): ListingSession => ({
+    id, folderId: 'f', pinnedAt: null, listedAt, createdAt: at(1), lastTurnAt: null, projectId: null, completedAt: null,
+    title: id, row: FIXTURE.rows.none, ...more,
+  });
+  const none = { needsYou: new Set<string>(), running: new Set<string>(), jobs: new Set<string>() };
+  const sessions = [session('old-asks', at(2)), session('runs', at(3)), session('jobs', at(4)), session('idle-newest', at(9))];
+
+  assert.equal(folderPreview([], none), null, 'an empty folder');
+  assert.deepEqual(folderPreview(sessions, { ...none, needsYou: new Set(['old-asks']), running: new Set(['runs']) }),
+    { title: 'old-asks', timestamp: null, needsYou: true }, 'needs you first, with no timestamp');
+  assert.deepEqual(folderPreview(sessions, { ...none, running: new Set(['runs']), jobs: new Set(['jobs']) }),
+    { title: 'jobs', timestamp: at(4).toISOString(), needsYou: false }, 'then the newest running or with a job moving');
+  assert.deepEqual(folderPreview(sessions, none),
+    { title: 'idle-newest', timestamp: at(9).toISOString(), needsYou: false }, 'else the newest of all');
+  assert.deepEqual(folderPreview(sessions, null),
+    { title: 'idle-newest', timestamp: at(9).toISOString(), needsYou: false }, 'without activity, the newest');
+
+  // listedAt ?? lastTurnAt ?? updatedAt ?? createdAt dates it; a blank title is Untitled session.
+  const clocks = [
+    session('turned', null, { lastTurnAt: at(5) }),
+    session('updated', null, { updatedAt: at(6), title: '  \n ' }),
+    session('created', null, { createdAt: at(4) }),
+  ];
+  assert.deepEqual(folderPreview(clocks, none), { title: 'Untitled session', timestamp: at(6).toISOString(), needsYou: false });
+  assert.deepEqual(folderPreview([session('padded', at(2), { title: '  Fix it  ' })], none)?.title, 'Fix it');
+});
+
+test('a folder counts the sessions a full runner holds, and none while one in it runs or has a job', () => {
+  const at = new Date('2026-12-03T00:00:00Z');
+  const session = (id: string, folderId: string): ListingSession => ({
+    id, folderId, pinnedAt: null, listedAt: at, createdAt: at, lastTurnAt: at, projectId: null, completedAt: null,
+    row: FIXTURE.rows.none,
+  });
+  const build = (running: string[], jobs: string[], capacityHeld?: string[]) => buildSessionListing({
+    view: 'open', workspaceId: 'here', folderId: null,
+    sessions: [session('h1', 'a'), session('h2', 'a'), session('busy', 'a'), session('h3', 'b')],
+    coordinators: new Map(), folders: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
+    activity: { needsYou: new Set(), running: new Set(running), jobs: new Set(jobs), ...(capacityHeld ? { capacityHeld: new Set(capacityHeld) } : {}) },
+  }).folders.map((f) => [f.folderId, f.waitingCount, f.waiting]);
+  assert.deepEqual(build([], [], ['h1', 'h2', 'h3']), [['a', 2, true], ['b', 1, true]]);
+  assert.deepEqual(build(['busy'], [], ['h1', 'h2', 'h3']), [['a', 0, true], ['b', 1, true]], 'running: no count, the boolean kept');
+  assert.deepEqual(build([], ['busy'], ['h1', 'h2', 'h3']), [['a', 0, true], ['b', 1, true]], 'a job moving counts as running');
+  assert.deepEqual(build([], []), [['a', 0, false], ['b', 0, false]], 'without the set, none');
 });

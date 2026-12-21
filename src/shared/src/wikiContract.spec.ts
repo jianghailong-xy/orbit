@@ -126,6 +126,8 @@ import {
   WIKI_REPO_PROBE,
   WIKI_REPO_PROBE_COPY,
   WIKI_REPO_OP_PROBE_CAPABILITY,
+  WIKI_REPO_OP_GREP_CAPABILITY,
+  WIKI_REPO_GREP,
   wikiRepoFailureReason,
   wikiRepoReasonIsPremise,
   WIKI_REPO_OP_CAPABILITY,
@@ -397,6 +399,25 @@ describe('wiki contract', () => {
     expect(steps[at('docs:')]).toMatch(/docs\.skipped no_repository/u);
     expect(job.docs.skipped).toContain('no_repository');
     expect(job.report).toMatch(/repo \{tier, reason\}/u);
+  });
+
+  it('searches what the files at the snapshot say, bounded, for wiki research (grep, method 8)', () => {
+    const repoOps = CONTRACT.repoOps;
+    expect(repoOps.grepCapability).toBe(WIKI_REPO_OP_GREP_CAPABILITY);
+    expect(WIKI_REPO_OP_KINDS).toContain('grep');
+    const { rule, ...numbers } = repoOps.grep;
+    expect(numbers).toEqual({ ...WIKI_REPO_GREP });
+    expect(rule).toMatch(/at most maxHits lines answered and fileHits of any one file/u);
+    const runner = readFileSync(path.join(ROOT, 'src/runner-go/wiki_repo_grep.go'), 'utf8');
+    expect(runner).toContain(`const wikiRepoOpGrepCapabilityV1 = "${WIKI_REPO_OP_GREP_CAPABILITY}"`);
+    const rows = runner.replace(/\s+/gu, ' ');
+    for (const [key, name] of [['maxHits', 'MaxHits'], ['fileHits', 'FileHits'], ['maxFiles', 'MaxFiles'], ['lineChars', 'LineChars'], ['patternChars', 'PatternChars']] as const) {
+      expect(rows, key).toContain(`wikiRepoGrep${name} = ${WIKI_REPO_GREP[key]}`);
+    }
+    expect(readFileSync(path.join(ROOT, 'src/runner-go/transport.go'), 'utf8')).toContain('wikiRepoOpGrepCapabilityV1,');
+    expect(repoOps.kindRuns.grep).toMatch(/git grep -n -I.*on a folder it reads the folder as it is now/u);
+    const sql = readFileSync(path.join(ROOT, repoOps.grepMigration), 'utf8');
+    expect(sql).toContain(`'anchors', 'probe', 'grep'`);
   });
 
   it('probes a workspace for the settings and runs maintenance at the owner\'s ask (repo tiers P3)', () => {
@@ -689,7 +710,7 @@ describe('wiki contract', () => {
       spotCheckMaxRejectPercent: 30,
       breakerMaxChangedPercent: 10,
       breakerMinActiveEntries: 100,
-      // Automatic verifies first, draws a spot check only when the owner asks, one in 200,
+      // Automatic verifies first, always draws 1 in 200 as a background spot check settled by maintenance,
       // and enters a 24h extraction cooldown (staying Automatic) once more than 40% of its latest 50
       // maintenance add/amend verdicts are unsupported.
       automaticSpotCheckEvery: 200,
@@ -701,21 +722,20 @@ describe('wiki contract', () => {
       verificationListMax: 50,
       verificationSourceMaxChars: 8_000,
     });
-    // A new space is Tiered; a stored one that names no mode predates the setting and stays Manual.
+    // A new space is Automatic; a stored one that names no mode predates the setting and stays Manual.
     const setting = CONTRACT.space.settings.reviewMode;
     expect(setting.default).toBe(WIKI_DEFAULT_SPACE_SETTINGS.reviewMode);
-    expect(setting.default).toBe('tiered');
+    expect(setting.default).toBe('automatic');
     expect(setting.unset).toBe(WIKI_UNSET_REVIEW_MODE);
     expect(setting.unset).toBe('manual');
     expect(wikiSpaceSettings({}).reviewMode).toBe('manual');
     expect(wikiSpaceSettings({ reviewMode: 'sometimes' }).reviewMode).toBe('manual');
-    expect(wikiSpaceSettings({ ...WIKI_DEFAULT_SPACE_SETTINGS }).reviewMode).toBe('tiered');
+    expect(wikiSpaceSettings({ ...WIKI_DEFAULT_SPACE_SETTINGS }).reviewMode).toBe('automatic');
     expect(wikiSpaceSettings({ reviewMode: 'automatic', push: false })).toMatchObject({ reviewMode: 'automatic', push: false, autoAcceptReinforce: true });
-    // Automatic sends the owner no spot-check card unless they ask for them.
-    expect(CONTRACT.space.settings.automaticSpotChecks.default).toBe(WIKI_DEFAULT_SPACE_SETTINGS.automaticSpotChecks);
-    expect(WIKI_DEFAULT_SPACE_SETTINGS.automaticSpotChecks).toBe(false);
-    expect(wikiSpaceSettings({ reviewMode: 'automatic' }).automaticSpotChecks).toBe(false);
-    expect(wikiSpaceSettings({ reviewMode: 'automatic', automaticSpotChecks: true }).automaticSpotChecks).toBe(true);
+    // automaticSpotChecks was merged into reviewMode = automatic: deprecated in contract and stripped on read.
+    expect(CONTRACT.space.settings.automaticSpotChecks.deprecated).toBe(true);
+    expect('automaticSpotChecks' in WIKI_DEFAULT_SPACE_SETTINGS).toBe(false);
+    expect('automaticSpotChecks' in wikiSpaceSettings({ reviewMode: 'automatic', automaticSpotChecks: true })).toBe(false);
     expect(CONTRACT.space.settings.reviewModeChangedBy.type).toBe('owner | spot_checks | verification');
 
     const effect = (over: Partial<Parameters<typeof wikiReviewEffect>[0]>) =>
@@ -743,20 +763,29 @@ describe('wiki contract', () => {
         const tainted = mode === 'automatic' ? { effect: 'verifying', byMode: { mode, trust: null } } : { effect: 'pending', byMode: null };
         expect(effect({ origin, mode, tainted: true }), `${mode}: tainted`).toEqual(tainted);
         expect(effect({ origin, mode, tainted: true, op: 'amend', target: machine }), `${mode}: a tainted amend`).toEqual(tainted);
-        expect(effect({ origin, mode, tainted: true, op: 'amend', target: { ownerVouched: true, machineWritten: true } }).effect).toBe('pending');
+        const owners = { ownerVouched: true, machineWritten: false, live: true };
+        const vouched = { ownerVouched: true, machineWritten: true, live: true };
+        const gone = { ownerVouched: true, machineWritten: false, live: false };
+        // In Automatic the agent decides changes to the owner's entries too (2026-12-21), never on a tainted op's word.
+        const onVouched = mode === 'automatic' ? 'verifying' : 'pending';
+        expect(effect({ origin, mode, tainted: true, op: 'amend', target: vouched }).effect).toBe('pending');
+        expect(effect({ origin, mode, tainted: true, op: 'amend', target: owners }).effect).toBe('pending');
         expect(effect({ origin, mode, tainted: true, op: 'reinforce', target: machine }).effect, `${mode}: a tainted reinforce`).toBe('pending');
         for (const op of ['supersede', 'retire'] as const) expect(effect({ origin, mode, tainted: true, op, target: machine }).effect).toBe('pending');
+        expect(effect({ origin, mode, op: 'amend', target: owners }).effect).toBe(onVouched);
+        expect(effect({ origin, mode, op: 'amend', target: vouched }).effect).toBe(onVouched);
+        expect(effect({ origin, mode, op: 'amend', target: gone }).effect).toBe('pending');
         expect(effect({ origin, mode, op: 'amend', target: { ownerVouched: true, machineWritten: false } }).effect).toBe('pending');
-        expect(effect({ origin, mode, op: 'amend', target: { ownerVouched: true, machineWritten: true } }).effect).toBe('pending');
         // Negative ops (retire/supersede): Tiered NEVER instant-applies them; Automatic routes non-tainted
-        // Machine-Tier targets to verifying while Vouched-Tier targets always stay pending.
+        // live targets to verifying, the owner's own among them.
         for (const op of ['supersede', 'retire'] as const) {
           const expectedNegative = mode === 'automatic'
             ? { effect: 'verifying', byMode: { mode: 'automatic', trust: null } }
             : { effect: 'pending', byMode: null };
           expect(effect({ origin, mode, op, target: machine }), `${mode}: ${op} on Machine-Tier`).toEqual(expectedNegative);
-          expect(effect({ origin, mode, op, target: { ownerVouched: true, machineWritten: false } }).effect, `${mode}: ${op} owner`).toBe('pending');
-          expect(effect({ origin, mode, op, target: { ownerVouched: true, machineWritten: true } }).effect, `${mode}: ${op} vouched`).toBe('pending');
+          expect(effect({ origin, mode, op, target: owners }).effect, `${mode}: ${op} owner`).toBe(onVouched);
+          expect(effect({ origin, mode, op, target: vouched }).effect, `${mode}: ${op} vouched`).toBe(onVouched);
+          expect(effect({ origin, mode, op, target: gone }).effect, `${mode}: ${op} not live`).toBe('pending');
           expect(effect({ origin, mode, op, target: null }).effect, `${mode}: ${op} null target`).toBe('pending');
         }
         // And what the effect policy already applies, it applies as before: no mode is recorded against it.
@@ -1101,6 +1130,30 @@ describe('wiki contract', () => {
     // Spot-check cards and verifying ops leave the 30-op queue to what the owner has to decide.
     expect(CONTRACT.limitNotes.quota).toMatch(/a spot-check card does not count/u);
     expect(CONTRACT.reviewModes.spotChecks.card).toMatch(/does NOT count toward pendingOpsPerSpace/u);
+    // Owner, 2026-12-17 (Agent First): an Automatic space's maintenance settles its spot checks itself, as its own decisions.
+    const settled = CONTRACT.reviewModes.spotChecks.settled;
+    expect(Object.keys(settled)).toEqual(['who', 'research', 'keep', 'amend', 'retire', 'conflict', 'noAnswer', 'room', 'record', 'rate']);
+    expect(settled.who).toMatch(/In an Automatic space, maintenance — never the owner — settles every pending spot check/u);
+    expect(settled.who).toMatch(/A Tiered space's spot checks are never taken up/u);
+    expect(settled.research).toMatch(/the same evidence, looks, checks, answers and second reading, on the same System model/u);
+    expect(settled.keep).toMatch(/auto_applied with answered_by research.*keeps the trust its verdict gave it.*not the owner's Accept/u);
+    expect(settled.amend).toMatch(/Maintenance's own revision.*spot-check-triage:<job id>/u);
+    expect(settled.retire).toMatch(/an add's entry is retired, an amend's entry put back to the revision the amend replaced.*rejected \(not_true\) with answered_by research/u);
+    expect(settled.noAnswer).toMatch(/leaves the card pending.*failuresMax runs in a row/u);
+    expect(settled.room).toMatch(/circuit breaker and opsPerChangeset/u);
+    expect(settled.record).toMatch(/Undo alone \(undoableOpIds\)/u);
+    expect(settled.rate).toMatch(/out of the reject rate's window, and nothing it rejects trips the space to manual/u);
+    expect(CONTRACT.reviewModes.spotChecks.window).toMatch(/answered_by NULL/u);
+    expect(CONTRACT.trust.onApply.spotCheckSettledByMaintenance).toMatch(/^unchanged/u);
+    expect(CONTRACT.trust.onApply.spotCheckAccepted).toBe('confirmed');
+    // automaticSpotChecks is merged into Automatic mode: no separate toggle, and never shown in the owner's Review queue.
+    expect(CONTRACT.space.settings.automaticSpotChecks.deprecated).toBe(true);
+    expect(CONTRACT.space.settings.automaticSpotChecks.means).toMatch(/Merged into reviewMode = automatic/u);
+    expect(CONTRACT.reviewModes.spotChecks.automatic).toMatch(/excluded from the owner's Review queue/u);
+    const fromPending = (CONTRACT.states.op.transitions as Array<{ from: string; to: string; trigger: string }>)
+      .filter((t) => t.from === 'pending');
+    expect(fromPending.find((t) => t.to === 'auto_applied')?.trigger).toMatch(/maintenance settled a spot check itself/u);
+    expect(existsSync(path.join(ROOT, CONTRACT.storage.spotCheckAnsweredByMigration.split(':')[0]))).toBe(true);
     // The session that proposed asks for its ops' verification over the runner door, and reports no verdict.
     const runner = CONTRACT.agentSurface.doors.runner;
     expect(runner.verificationRoutes).toEqual([verification.routes.list, verification.routes.request]);
@@ -1384,8 +1437,13 @@ describe('wiki contract', () => {
     expect(docsStep).toMatch(/no_confirmed_plan/u);
     const triage = steps.findIndex(step => step.startsWith('triageChallenges:'));
     expect(triage).toBe(steps.findIndex(step => step.startsWith('anchors:')) + 1);
+    // An Automatic space's spot checks are settled by its run right after the challenges, with the same investigation.
+    const spotChecks = steps.findIndex(step => step.startsWith('settleSpotChecks:'));
+    expect(spotChecks).toBe(triage + 1);
+    expect(steps[spotChecks]).toMatch(/reviewModes\.spotChecks\.settled.*researchWikiSpotCheck calling investigate.*A Tiered space's spot checks are never taken up/u);
     const staleness = steps.findIndex(step => step.startsWith('stalenessSweep:'));
-    expect(staleness).toBe(triage + 1);
+    expect(staleness).toBe(spotChecks + 1);
+    expect(steps[staleness]).toMatch(/the second reading of reviewModes\.challenge\.triage \(the same investigation, researchWikiStaleness calling investigate\)/u);
     expect(steps.indexOf(docsStep!)).toBe(staleness + 1);
     expect(job.stalenessSweep.maxEntriesPerRun).toBe(WIKI_STALENESS_SWEEP.maxEntriesPerRun);
     expect(job.docs.rules).toEqual(WIKI_MAINTENANCE_DOCS_RULES);
@@ -1571,6 +1629,29 @@ describe('wiki contract', () => {
     expect(challenge.triage.ends).toMatch(/Nothing ends as an escalation\. A question is a pause/u);
     expect(challenge.triage.checks).toMatch(/^Facts and safety alone, never the judgment/u);
     expect(challenge.triage.secondReading).toMatch(/can object, never overrule/u);
+    expect(challenge.triage.secondReading).toMatch(/objects to a retire whose only grounds are that its files, its example or a function or name it mentions are gone/u);
+    // Method 7: a retire no live file backs is re-asked whatever its anchors, and a general rule is looked up where it is enforced.
+    expect(challenge.triage.method).toBe(8);
+    expect(challenge.triage.answers).toMatch(/A retire whose quotes are in what it was shown but none of them in a file that is there now or in the owner's answer \(one with no quote that was shown is refused as any answer first\) — whatever its anchors are/u);
+    expect(challenge.triage.answers).toMatch(/finds where that rule is enforced or followed today \(a census or spec asserting it\) before retiring/u);
+    expect(challenge.triage.secondReading).toMatch(/looked up where that rule is enforced or followed today/u);
+    // Method 7: only part gone is an amend, never a retire.
+    expect(challenge.triage.answers).toMatch(/a retire needs all of what the entry says to be gone: when only part of it is — one of several things it lists, one case of its rule — the agent amends it/u);
+    expect(challenge.triage.secondReading).toMatch(/it objects to a retire when only part of it is/u);
+    // Method 8: research searches what files say (grep), the agent is told it is how to find where a rule is enforced, a retire
+    // with no grep is re-asked once, and the second reader objects to a retire resting on "no search found it" without one.
+    expect(challenge.triage.looks).toMatch(/grep \(method 8, repoOps\.kindRuns\.grep\) — the lines of the files that hold a text/u);
+    expect(challenge.triage.looks).toMatch(/how the agent is told to find where a rule is enforced or followed/u);
+    expect(challenge.triage.looks).toMatch(/the names of test files included \(repoOps\.source\.testSymbols\)/u);
+    expect(challenge.triage.answers).toMatch(/a retire concluded with no grep look in the investigation is shown back once in an investigation/u);
+    expect(challenge.triage.answers).toMatch(/a look that is none of the five/u);
+    expect(challenge.triage.secondReading).toMatch(/objects to a retire that rests on a search, a read or a history finding nothing .* when no grep look searched what the files say for the rule's key text \(method 8; production, method 7, 2026-12-17/u);
+    for (const production of ['TestEverySessionLoopThatCannotSteerRefusesOne', 'src/android/app/src/test', 'src/android/build/evidence/']) {
+      expect(challenge.triage.secondReading, production).toContain(production);
+    }
+    expect(CONTRACT.repoOps.kinds).toContain('grep');
+    expect(CONTRACT.repoOps.source.testSymbols).toMatch(/indexVersion 2/u);
+    expect(CONTRACT.repoOps.indexVersion.current).toBe(2);
     for (const key of ['max', 'method', 'roundsMax', 'looksPerRound', 'lookMaxChars', 'textMaxChars', 'roundsAfterReply', 'questionsMax',
       'answersMin', 'answersMax', 'failuresMax', 'answerMaxTokens', 'evidenceMaxChars'] as const) {
       expect(challenge.triage[key], key).toBe(WIKI_CHALLENGE_TRIAGE[key]);
@@ -2673,6 +2754,24 @@ describe('wiki contract', () => {
     expect(queue.lease.renewSeconds).toBe(WIKI_MODEL_QUEUE.renewSeconds);
     expect(queue.lease.partialSeconds).toBe(WIKI_MODEL_QUEUE.partialSeconds);
     expect(queue.retry.backoffSeconds).toEqual([...WIKI_MODEL_QUEUE.retryBackoffSeconds]);
+    expect(queue.retry.streamServerErrorMaxAttempts).toBe(WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts);
+    // A call out of its budget is the platform's and made once, its job's attempts bounded by it (2026-12-18); an answer that
+    // fell into a repetition loop is the work's, caught as it streams, and ends its own piece of work; and a wait counts only when the
+    // model makes it, never for the time in line behind other calls.
+    expect(CONTRACT.systemModel.request.errors.retryable).toMatch(/the call's own budget running out/u);
+    expect(CONTRACT.systemModel.request.errors.other).not.toMatch(/budget/u);
+    expect(CONTRACT.systemModel.request.errors.other).toMatch(/fell into a repetition loop \(repetition\)/u);
+    const { rule: repetitionRule, ...repetition } = CONTRACT.systemModel.request.repetition;
+    expect(repetition).toEqual(WIKI_SYSTEM_MODEL.repetition);
+    expect(repetitionRule).toMatch(/disconnected at once, not at its budget/u);
+    expect(queue.retry.rule).toMatch(/Nothing else is retried: [^.]*fell into a repetition loop/u);
+    expect(queue.retry.timedOut).toMatch(/is made once[^]*error_kind retryable[^]*jobs\.retry\.timedOutMaxAttempts/u);
+    expect(CONTRACT.jobs.retry.timedOutMaxAttempts).toBe(WIKI_JOB.timedOutMaxAttempts);
+    expect(CONTRACT.jobs.retry.limit).toMatch(/ran out of its budget, at the attempt that makes timedOutMaxAttempts/u);
+    expect(CONTRACT.maintenance.job.server.loops.rule).toMatch(/Extraction: the session yields nothing[^]*stalenessSweep: the entry is counted unsettled[^]*The run goes on\.$/u);
+    expect(CONTRACT.maintenance.job.server.loops.guard).toMatch(/rules\.loopedSessionsMax or more[^]*before the cursor moves, and ends failed \/ content/u);
+    expect(queue.waitLimit.rule).toMatch(/Time in line behind other calls never counts/u);
+    expect(CONTRACT.maintenance.job.server.failureKinds).toMatch(/^infra: [^]*a call the model server kept failing[^]*a call that ran out of its budget[^]*content: [^]*answered with a repetition loop/u);
     expect(queue.waitLimit.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultWaitLimitSeconds);
     expect(queue.waitLimit.byStep).toEqual({ ...WIKI_MODEL_QUEUE.waitLimitSeconds });
     expect(queue.callBudget.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultCallBudgetSeconds);

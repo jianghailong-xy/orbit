@@ -877,6 +877,23 @@ final class DriveModel {
         upload(staged, into: folder)
     }
 
+    /// Upload one staged file to the drive's root and wait until it is in: its entry (with its `path`), or nil
+    /// once it failed or was cancelled. A paused upload is still waited for; it goes on when the connection is back.
+    func uploadToRoot(_ file: URL) async -> DriveEntry? {
+        guard let root = try? await read(folder: nil) else { return nil }
+        upload([file], into: root.folder)
+        while true {
+            guard let item = uploads.last(where: { $0.filePath == file.path }) else { return nil }
+            switch item.state {
+            case .done:
+                guard let id = item.entryID else { return nil }
+                return await entry(id)
+            case .failed: return nil
+            default: try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
     /// Remove a staged copy once its upload is in or cancelled; a file picked on the Mac is the owner's and stays.
     private nonisolated static func dropStaged(_ path: String) {
         let root = stagingFolder.standardizedFileURL.path

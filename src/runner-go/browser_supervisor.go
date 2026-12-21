@@ -29,6 +29,8 @@ import (
 const (
 	browserIdleStop  = 15 * time.Minute
 	browserLeaseIdle = 5 * time.Minute
+	// Longer than the card lifetime, so its answer controls normal release.
+	browserSignInLimit = 2 * time.Hour
 
 	browserDisplay       = ":1"
 	browserScreen        = "1280x800x24"
@@ -240,27 +242,26 @@ func (b *browserSupervisor) acquireLocked(sessionID, title string) error {
 }
 
 // YieldForSignIn is the start of sessionID's sign-in request: it gives up the lease if sessionID holds it (held says
-// whether it did) and reserves the browser for the owner until EndSignIn. The browser is not stopped, so its page
-// stays. Refused while another session holds the lease or another sign-in is waiting: the owner would sign in under
-// someone else's clicks.
-func (b *browserSupervisor) YieldForSignIn(sessionID, title string) (held bool, err error) {
+// whether it did) and reserves the browser for the owner until EndSignIn or the reservation expires. The page stays
+// open for the owner. Another session's lease or an existing sign-in prevents a new reservation.
+func (b *browserSupervisor) YieldForSignIn(sessionID, title string) (wait *browserLease, held bool, err error) {
 	if b == nil {
-		return false, errBrowserUnavailable
+		return nil, false, errBrowserUnavailable
 	}
 	sessionID = publicID(sessionID)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.offered {
-		return false, errBrowserUnavailable
+		return nil, false, errBrowserUnavailable
 	}
 	if b.signIn != nil {
-		return false, fmt.Errorf("The browser is already waiting for the owner to sign in, asked by session %s; try again after they answer", b.signIn.name())
+		return nil, false, fmt.Errorf("The browser is already waiting for the owner to sign in, asked by session %s; try again after they answer", b.signIn.name())
 	}
 	if b.engineSignIn != "" {
-		return false, errors.New("The browser is in use while the owner signs an engine in on this runner; try again in a few minutes")
+		return nil, false, errors.New("The browser is in use while the owner signs an engine in on this runner; try again in a few minutes")
 	}
 	if b.lease != nil && b.lease.sessionID != sessionID {
-		return false, fmt.Errorf("The browser is in use by session %s; try again after it finishes", b.lease.name())
+		return nil, false, fmt.Errorf("The browser is in use by session %s; try again after it finishes", b.lease.name())
 	}
 	held = b.lease != nil
 	if held {
@@ -270,35 +271,34 @@ func (b *browserSupervisor) YieldForSignIn(sessionID, title string) (held bool, 
 		b.lease.timer.Stop()
 		b.lease = nil
 	}
-	b.signIn = &browserLease{sessionID: sessionID, title: title}
+	wait = &browserLease{sessionID: sessionID, title: title}
+	b.signIn = wait
+	wait.timer = b.clock.AfterFunc(browserSignInLimit, func() { _ = b.EndSignIn(wait, false) })
 	b.touchLocked()
 	b.log("browser: lease released while the owner is asked to sign in")
-	return held, nil
+	return wait, held, nil
 }
 
-// EndSignIn ends sessionID's sign-in wait, once the owner answered (or the request could not be filed). With retake the
-// session takes the lease back, as Acquire would; an error says why it could not.
-func (b *browserSupervisor) EndSignIn(sessionID, title string, retake bool) error {
-	if b == nil {
-		return errBrowserUnavailable
-	}
-	sessionID = publicID(sessionID)
+// EndSignIn releases this specific reservation. A late completion cannot retake the browser or end a newer wait.
+func (b *browserSupervisor) EndSignIn(wait *browserLease, retake bool) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.signIn != nil && b.signIn.sessionID == sessionID {
-		if title == "" {
-			title = b.signIn.title
-		}
-		b.signIn = nil
-		b.touchLocked()
+	if wait == nil || b.signIn != wait {
+		return errors.New("The browser sign-in wait has already ended")
 	}
+	wait.timer.Stop()
+	b.signIn = nil
+	b.touchLocked()
 	if !retake {
 		return nil
 	}
-	if !b.offered && !b.stopAfterTurn {
+	if !b.offered {
 		return errBrowserUnavailable
 	}
-	if err := b.acquireLocked(sessionID, title); err != nil {
+	if b.engineSignIn != "" {
+		return errors.New("The browser is in use while the owner signs an engine in on this runner")
+	}
+	if err := b.acquireLocked(wait.sessionID, wait.title); err != nil {
 		return err
 	}
 	b.log("browser: lease taken back after the owner answered")

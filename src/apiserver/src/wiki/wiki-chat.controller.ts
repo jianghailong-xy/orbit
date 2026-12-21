@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { senderClientOfHeaders } from '../sessions/turn-sender-client';
 import { WIKI_CHAT_LIST_QUERY_MAX, type WikiChatListPage } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
@@ -27,6 +28,11 @@ import { WikiRolloutGuard } from './wiki-rollout';
 /** An Edit's body (contract `chat.presses.edit`): `{ ops: [{ seq, changes }] }`, held to that shape by `WikiChatDrafts.edit`. No id. */
 interface WikiChatEditBody {
   ops?: unknown;
+}
+
+/** An Apply's or a check's body (contract `chat.presses.apply`, dropped): `{ dropped? }`, held to that shape by `WikiChatDrafts`. No id. */
+interface WikiChatDroppedBody {
+  dropped?: unknown;
 }
 
 @UseGuards(JwtAuthGuard, WikiRolloutGuard)
@@ -60,7 +66,8 @@ export class WikiChatController {
     if (typeof assignedRunnerId === 'string' && assignedRunnerId.trim() === '') {
       throw new BadRequestException('assignedRunnerId names a machine attached to the workspace, or is left out');
     }
-    return this.chats.create(user.userId, id, body, actingSession(request.headers), user.credential);
+    return this.chats.create(user.userId, id, body, actingSession(request.headers), user.credential,
+      senderClientOfHeaders(user.credential, request.headers));
   }
 
   @PatScope('wiki:read', { workspaceConfinable: false })
@@ -104,9 +111,23 @@ export class WikiChatController {
   apply(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
+    @Body() body: WikiChatDroppedBody | undefined,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.apply(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.apply(user.userId, user.userId, id, actingSession(request.headers), body);
+  }
+
+  /** Check (contract `chat.presses.check`): whether a plan card without the changes in `{ dropped }` passes the plan's gate. Writes nothing. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post('chat-drafts/:id/check')
+  @HttpCode(HttpStatus.OK)
+  check(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() body: WikiChatDroppedBody | undefined,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+  ) {
+    return this.drafts.check(user.userId, id, body, actingSession(request.headers));
   }
 
   /** Edit (contract `chat.presses.edit`): `{ ops: [{ seq, changes }] }` laid over the card's ops, then Apply's. */

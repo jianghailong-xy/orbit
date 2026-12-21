@@ -37,6 +37,33 @@ export function feishuTroublePrompt(origin: string): string {
   return `Setting up my Feishu or Lark bot in Orbit at ${origin} isn't working. Follow ${origin}/feishu-setup.md#troubleshooting and help me fix it.`;
 }
 
+/** Context-aware prompt for configuring, fixing, or replacing an already-connected Feishu/Lark app. */
+export function feishuManagePrompt(origin: string, app: FeishuAppSettings): string {
+  const platform = PLATFORM_NAMES[app.platform];
+  const label = app.botName ? `${platform} bot "${app.botName}" (${app.appId})` : `${platform} app (${app.appId})`;
+  const issues: string[] = [];
+  if (app.secretUnreadable) issues.push('the saved App Secret can no longer be decrypted');
+  if (app.enabled && app.connectedReplicas === 0) {
+    issues.push(app.lastError ? `it is not connected (${app.lastError})` : 'it is not connected');
+  }
+  if (app.ownerOpenId && !app.ownerName) {
+    issues.push('Orbit could not read my Feishu user name (check contact:user.base:readonly)');
+  }
+  const detail = issues.length > 0 ? ` Current issue: ${issues.join('; ')}.` : '';
+  return `Help me configure or troubleshoot my ${label} in Orbit at ${origin}.${detail} Follow ${origin}/feishu-setup.md#troubleshooting and tell me when anything needs my approval.`;
+}
+
+/** Targeted fix prompt for the unreadable owner name warning (`contact:user.base:readonly`). */
+export function feishuOwnerNameFixPrompt(origin: string, app: FeishuAppSettings): string {
+  const platform = PLATFORM_NAMES[app.platform];
+  return `My ${platform} app (${app.appId}) in Orbit at ${origin} says "Connected as a Feishu user whose name Orbit could not read." Follow ${origin}/feishu-setup.md#troubleshooting to grant and publish contact:user.base:readonly and verify my name shows up.`;
+}
+
+/** Targeted fix prompt when a Feishu group route was disabled because the bot was removed. */
+export function feishuGroupRemovedFixPrompt(origin: string, groupName: string): string {
+  return `My Orbit Feishu bot was removed from the group "${groupName}" (BOT_REMOVED) on ${origin}. Follow ${origin}/feishu-setup.md#troubleshooting and walk me through reconnecting it.`;
+}
+
 /** Extract a setup code from either a bare code (`WXYZ4-8K2QP`) or a full `?setup=…` URL. */
 export function feishuSetupCodeOf(raw: string): string {
   const text = raw.trim();
@@ -302,6 +329,95 @@ export function FeishuAgentSetupHero({ agentSetupReady }: { agentSetupReady: boo
       </div>
       <div className="runner-ways-or" aria-hidden>
         <span>or</span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Day-2 Agent-First card shown when an app is already connected: gives owners an immediate copyable prompt
+ * tailored to their live app (including any active health warnings), a conditional Orbit Cloud Browser launch
+ * button, and inline setup-code entry for agent-assisted app replacement.
+ */
+export function FeishuAgentManageCard({
+  app,
+  agentSetupReady,
+  activeCode,
+  onSelectCode,
+}: {
+  app: FeishuAppSettings;
+  agentSetupReady: boolean;
+  activeCode: string | null;
+  onSelectCode: (code: string) => void;
+}) {
+  const navigate = useNavigate();
+  const message = useToast();
+  const { copied, copy } = useCopiedState();
+  const origin = feishuOrigin();
+  const prompt = feishuManagePrompt(origin, app);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+
+  const launch = useMutation({
+    mutationFn: () => api<FeishuAgentSetupResponse>('/integrations/feishu/agent-setup', { method: 'POST' }),
+    onSuccess: (res) => {
+      navigate(`/sessions/${routeId(res.sessionId)}`);
+    },
+    onError: (err) => {
+      message.error("Couldn't start Orbit setup agent", (err as Error).message);
+    },
+  });
+
+  const submitCode = (event: FormEvent) => {
+    event.preventDefault();
+    const extracted = feishuSetupCodeOf(codeInput);
+    if (!extracted) return;
+    onSelectCode(extracted);
+    setCodeInput('');
+    setCodeOpen(false);
+  };
+
+  return (
+    <div className="feishu-agent-setup">
+      <div className="runner-way runner-way-agent" aria-label="Configure with an agent">
+        <div className="runner-way-title">
+          <span className="runner-way-spark" aria-hidden>✦</span>
+          Configure or troubleshoot with an agent
+        </div>
+        <p className="runner-way-help">
+          Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot connections, or replace this
+          app — Orbit pauses whenever it needs your approval or App Secret.
+        </p>
+        {agentSetupReady && (
+          <div className="feishu-agent-launch">
+            <Button variant="primary" loading={launch.isPending} onClick={() => launch.mutate()}>
+              Configure with Orbit agent
+            </Button>
+            <span className="feishu-hint">Opens a session with Orbit Cloud Browser</span>
+          </div>
+        )}
+        <AgentPromptBox text={prompt} copied={copied === 'manage'} onCopy={() => copy('manage', prompt)} />
+        {!activeCode && (
+          <div className="feishu-agent-code-entry">
+            <button type="button" className="runner-link" onClick={() => setCodeOpen((v) => !v)}>
+              Have a setup code from an agent? Enter it here
+            </button>
+            {codeOpen && (
+              <form className="runner-code-row" onSubmit={submitCode}>
+                <Input
+                  className="runner-code-input"
+                  value={codeInput}
+                  placeholder="XXXXX-XXXXX"
+                  aria-label="Feishu setup code"
+                  onChange={(e) => setCodeInput(e.target.value)}
+                />
+                <Button type="submit" variant="primary" size="small" disabled={!codeInput.trim()}>
+                  Check code
+                </Button>
+              </form>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

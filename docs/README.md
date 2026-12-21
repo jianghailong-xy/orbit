@@ -104,6 +104,9 @@ This is the entry point for Orbit's user, operator, contributor, and maintainer 
 - [Session lifecycle](session-lifecycle-design.md) — run state, lifecycle state, and task state.
 - [Suggested replies](prompt-suggestions-design.md) — Claude Code's guess at the next message after a turn,
   how it reaches the transcript, and where the clients offer it.
+- [A guide in Ask](guide-in-ask-design.md) — proposed: the help drawer's Ask opens at a failure, proposes fixes as
+  owner-approved cards, and explains named probes from the person's machine; research on other products and two
+  model reviews included.
 - [Realtime control-plane stream](realtime-control-plane-stream.md) — user-level SSE events and replay.
 - [Watch contract](watch-contract.md) — the frozen domain and product semantics for persistent cross-Session
   and cross-Task watching: the versioned typed predicate, the Watch/Match/Delivery state machines, why

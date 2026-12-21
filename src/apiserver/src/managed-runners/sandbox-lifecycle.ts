@@ -56,7 +56,7 @@ import {
   type ResolvedSandboxImage,
   type SandboxImageResolver,
 } from './sandbox-registry';
-import type { AndroidRefusal, SandboxRefusal, WindowsRefusal } from './sandbox-readiness';
+import type { AndroidRefusal, KvmProfile, SandboxRefusal, WindowsRefusal } from './sandbox-readiness';
 import {
   noSmaller,
   queuedAheadNoLarger,
@@ -78,6 +78,13 @@ import {
 import { eventClause, quoteKubernetes, readStuckPod, type StuckReasonContext } from './sandbox-stuck-reason';
 
 export { quotaRefused };
+
+/** A claim's storage quantity in whole GiB (`50Gi`, `1Ti`), or null when it is in another unit. */
+export function gibOf(quantity: string | undefined): number | null {
+  const match = /^(\d+)(Gi|Ti)$/.exec(quantity ?? '');
+  if (!match) return null;
+  return Number(match[1]) * (match[2] === 'Ti' ? 1024 : 1);
+}
 
 /**
  * A sandbox's lifecycle (docs/sandbox-design.md §4.2, §4.3, §4.5, §6), as the manager drives it:
@@ -254,10 +261,18 @@ type DeadlineState = 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | '
 
 /**
  * What a session is told without asking (§6): its sandbox is RUNNING or FAILED after a create or a wake, it ran out of
- * memory, the cluster had no room to wake it (NO_CAPACITY: STOPPED again, its storage kept), or it joined the queue
- * for room after its receipt said RESOLVING or WAKING (QUEUED, §16.5).
+ * memory, the cluster had no room to wake it (NO_CAPACITY: STOPPED again, its storage kept), it joined the queue
+ * for room after its receipt said RESOLVING or WAKING (QUEUED, §16.5), or it stopped for a reason no one asked for
+ * (STOPPED: one of UNREQUESTED_STOPS, with the row's `failure` saying why).
  */
-export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY' | 'NO_CAPACITY' | 'QUEUED';
+export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY' | 'NO_CAPACITY' | 'QUEUED' | 'STOPPED';
+
+/**
+ * The stops neither the agent nor the owner asked for, and no notice came before (TTL and IDLE are warned five minutes
+ * ahead; SESSION_ENDED and ACCOUNT_DISABLED leave no one to tell): each is told to the session as a STOPPED event.
+ * OUT_OF_MEMORY has its own event and words.
+ */
+export const UNREQUESTED_STOPS: readonly ManagedSandboxStopReason[] = ['LOST', 'NETWORK_UNCONFINED', 'SWITCHED_OFF'];
 
 /** What one queue pass did (§16.3): for the log, and what the specs read. */
 export interface SandboxQueuePass {
@@ -302,6 +317,7 @@ export interface SandboxLifecycleReadiness {
   windowsCanaryPending?(profile: 'win11-dev'): boolean;
   windowsWaitingForRoom?(profile: 'win11-dev'): boolean;
   windowsRefusal?(profile?: string): Promise<WindowsRefusal | null>;
+  afterQueuePass?(gating: KvmProfile[]): Promise<void>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
   canaryIsDueForQueue?(): boolean;
@@ -325,7 +341,7 @@ export class SandboxLifecycle {
   private readonly waiting = new Map<string, string>();
   /** Told when a sandbox wants a step now: a create, a wake, a stop. The worker sets it. */
   onChange: (sandboxId: string) => void = () => undefined;
-  /** Told when a sandbox became RUNNING or FAILED, or ran out of memory: the sweep tells its session (§6). */
+  /** Told when a sandbox became RUNNING or FAILED, ran out of memory, or stopped unasked: the sweep tells its session (§6). */
   onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
   /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
   readonly enabled: boolean;
@@ -589,7 +605,7 @@ export class SandboxLifecycle {
    * What the sweep found about a sandbox, written only if it is still in the state the sweep read: when it was last
    * active (S12), or when its supervisor reached a probe target (NETWORK_UNCONFINED). Whether it was written.
    */
-  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date; diskUsedBytes?: bigint; diskMeasuredAt?: Date }): Promise<boolean> {
+  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date; diskUsedBytes?: bigint; diskMeasuredAt?: Date; failure?: string }): Promise<boolean> {
     return inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, data));
   }
 
@@ -878,6 +894,7 @@ export class SandboxLifecycle {
           this.waiting.set(row.id, `waiting for its volume's previous attachment to go (${held.join(', ')})`);
           return true;
         }
+        if ((await this.growVolume(row)) === 'refused') return false;
         if (row.podName !== runName && !(await this.transition(row, { podName: runName }))) return true;
       }
       pod = await this.createPod(row, expected);
@@ -944,21 +961,22 @@ export class SandboxLifecycle {
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
     // A Windows machine that was ready records its watchdog's reason as LOST, unless it is a proven network breach or a
-    // kubelet OOM kill, which keep their own stop reasons (docs/windows-sandbox-design.md §6).
-    const detail = !pod || nodeLost ? null : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : null;
-    const breach = row.kind === 'WINDOWS' ? !!pod && !nodeLost && windowsReason(pod) === 'NETWORK_UNCONFINED' : detail?.includes('NETWORK_UNCONFINED');
+    // kubelet OOM kill, which keep their own stop reasons (docs/windows-sandbox-design.md §6). Every kind records what
+    // its Pod said, so the reason is readable after the stop.
+    const detail = !pod || nodeLost ? RUN_POD_GONE : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : podFailure(pod, 'The sandbox supervisor');
+    const breach = row.kind === 'WINDOWS' ? !!pod && !nodeLost && windowsReason(pod) === 'NETWORK_UNCONFINED' : row.kind === 'ANDROID' && !!pod && detail.includes('NETWORK_UNCONFINED');
     const reason: ManagedSandboxStopReason = breach ? 'NETWORK_UNCONFINED' : pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const now = this.now();
     // Its run is billed to the moment its Pod ended, when Kubernetes says when, not to the moment this step saw it.
     const ended = pod ? podEndedAt(pod, row.runStartedAt, now) : now;
     const moved = await inSandboxAccount(this.prisma, row.accountId, async tx => {
       if (!(await this.stopIn(tx, row, reason, now, ended))) return false;
-      if (detail) await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: detail.slice(0, 4000), ...(breach && { networkBreachAt: now }) } });
+      await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: detail.slice(0, 4000), ...(breach && { networkBreachAt: now }) } });
       return true;
     });
     if (moved) this.waiting.delete(row.id);
     if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${nodeLost ? `on a node that has not reported since ${lostAt!.toISOString()}` : pod ? describePod(pod) : 'gone'}`);
-    if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
+    if (moved) await this.tell(row.id, reason === 'OUT_OF_MEMORY' ? 'OUT_OF_MEMORY' : 'STOPPED');
     return true;
   }
 
@@ -1018,14 +1036,19 @@ export class SandboxLifecycle {
           && (await this.kube.pods.get(pod.metadata.name))?.metadata.uid === pod.metadata.uid;
       } finally { clearTimeout(timer); exec.close(); }
     }
-    await inSandboxAccount(this.prisma, row.accountId, async tx => {
+    const lost = await inSandboxAccount(this.prisma, row.accountId, async tx => {
       const current = await tx.managedSandbox.findUniqueOrThrow({ where: { id: row.id } });
-      if (current.state !== 'STOPPING' || current.stopReason !== null) return;
+      if (current.state !== 'STOPPING' || current.stopReason !== null) return false;
       if (pending && !(await tx.managedSandboxExec.updateMany({ where: { id: pending.id, state: 'RUNNING' },
-        data: { state: 'EXITED', endedAt: this.now(), exitCode: ready ? 0 : 1, attachedCount: 0 } })).count) return;
+        data: { state: 'EXITED', endedAt: this.now(), exitCode: ready ? 0 : 1, attachedCount: 0 } })).count) return false;
       if (ready) await this.move(tx, current, { state: 'RUNNING', stateDeadlineAt: null });
-      else await this.stopIn(tx, current, 'LOST', this.now());
+      else if (await this.stopIn(tx, current, 'LOST', this.now())) {
+        await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: RESET_NOT_READY } });
+        return true;
+      }
+      return false;
     });
+    if (lost) await this.tell(row.id, 'STOPPED');
     return true;
   }
 
@@ -1498,7 +1521,9 @@ export class SandboxLifecycle {
    *      row expects;
    *   3. given the object, or finding it already there, the row goes back to the state it left; refused, it stays and
    *      its size is noted for the skip rule;
-   *   4. the lease is cleared.
+   *   4. the lease is cleared;
+   *   5. the KVM canaries that are due are asked for, in what room is left, and not waited for: each gates only its
+   *      own profile's queued sandboxes, which step 2 passed over.
    *
    * Nothing but the order rests on the lease: the names are the rows', every move is a compare-and-set, and the cap is
    * counted under the account's lock. A holder that is killed leaves its lease to run out, and the next pass finds
@@ -1516,6 +1541,8 @@ export class SandboxLifecycle {
     if (!hasAndroid && !canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
     if (!(await this.takePassLease())) return { ...pass, outcome: 'not-due' };
     let retryNow = false;
+    /** The KVM profiles with a queued sandbox held back by their canary, in the queue's order. */
+    const gating: KvmProfile[] = [];
     try {
       const canary = canaryDue() ? this.readiness!.startCanary?.() : hasLinux && this.readiness?.canaryRun?.();
       if (canary) await this.holdingPassLease(canary);
@@ -1536,13 +1563,23 @@ export class SandboxLifecycle {
       for (const row of queued) {
         if (row.kind === 'ANDROID') {
           const profile = row.androidProfile;
-          if ((profile !== 'api36-phone' && profile !== 'api36-tablet') || !this.readiness?.androidRefusal
-              || this.readiness.androidCanaryPending?.(profile) || await this.readiness.androidRefusal(profile) || this.readiness.androidWaitingForRoom?.(profile)) continue;
+          if ((profile !== 'api36-phone' && profile !== 'api36-tablet') || !this.readiness?.androidRefusal) continue;
+          if (this.readiness.androidCanaryPending?.(profile)) {
+            gating.push({ kind: 'ANDROID', profile });
+            await this.behindItsCanary(row);
+            continue;
+          }
+          if (await this.readiness.androidRefusal(profile) || this.readiness.androidWaitingForRoom?.(profile)) continue;
         } else if (row.kind === 'WINDOWS') {
           // A queued Windows Pod may start only after a successful proof of its profile.
           const profile = windowsProfiles.find(known => known === row.windowsProfile);
-          if (!profile || !this.readiness?.windowsRefusal
-              || this.readiness.windowsCanaryPending?.(profile) || await this.readiness.windowsRefusal(profile) || this.readiness.windowsWaitingForRoom?.(profile)) continue;
+          if (!profile || !this.readiness?.windowsRefusal) continue;
+          if (this.readiness.windowsCanaryPending?.(profile)) {
+            gating.push({ kind: 'WINDOWS', profile });
+            await this.behindItsCanary(row);
+            continue;
+          }
+          if (await this.readiness.windowsRefusal(profile) || this.readiness.windowsWaitingForRoom?.(profile)) continue;
         } else if (linuxWaiting || linuxRefused) continue;
         const room = roomQueuedFor(row.queuedFrom);
         // The node's KVM slots are shared by Android and Windows: one refused by the scheduler holds back the other.
@@ -1566,7 +1603,16 @@ export class SandboxLifecycle {
       return pass;
     } finally {
       await this.clearPassLease(retryNow);
+      void this.readiness?.afterQueuePass?.(gating);
     }
+  }
+
+  /**
+   * A queued Android or Windows sandbox the pass went by waits for its canary and no longer for the room it was
+   * refused, so it holds back no request of another kind until it is tried again (`queuedAheadNoLarger`).
+   */
+  private async behindItsCanary(row: ManagedSandbox): Promise<void> {
+    if (row.queueCause === 'QUOTA') await this.transition(row, { queueCause: 'BEHIND' });
   }
 
   /**
@@ -1622,6 +1668,7 @@ export class SandboxLifecycle {
         // Its volume is gone: WAKING is where that is said.
         if (held === null) return (await this.dequeue(row)) ? 'room' : 'none';
         if (held.length > 0) return 'none';
+        if ((await this.growVolume(row, true)) !== 'ready') return 'none';
         if (row.podName !== name && !(await this.transition(row, { podName: name }))) return 'none';
       }
     }
@@ -1854,6 +1901,36 @@ export class SandboxLifecycle {
     return (await this.kube.listVolumeAttachments()).filter((va) => va.spec.source.persistentVolumeName === volume).map((va) => va.metadata.name);
   }
 
+  /**
+   * A wake that grew the sandbox's disk (S26, managed-sandbox-capacity.ts `grownDisk`): its claim's requested storage is
+   * raised to `diskGiB` before the run Pod mounts it. The CSI resizer grows the RBD image, and the kubelet grows the XFS
+   * filesystem when the Pod mounts the volume. A claim already as large is `ready` with nothing asked; one smaller is
+   * patched, and `ready` once the API server has taken the patch. Refused by the namespace's quota (no room for the extra disk), the wake
+   * is queued for room as a refused Pod would be (QUOTA, §16.1), its volume kept at the size it had: a queue pass asks
+   * again before it makes the Pod (`tryQueued`), and no stopped sandbox is deleted to make room for a growth. From the
+   * queue, `queued`, the refusal only marks why it waits. Any other refusal is thrown, and the step is tried again.
+   */
+  private async growVolume(row: ManagedSandbox, queued = false): Promise<'ready' | 'refused'> {
+    if (!row.pvcName || row.diskGiB <= 0) return 'ready';
+    const claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
+    if (!claim || !this.ours(claim.metadata, row)) return 'ready';
+    const asked = gibOf(claim.spec.resources?.requests?.storage);
+    if (asked === null || asked >= row.diskGiB) return 'ready';
+    try {
+      await this.kube.growPersistentVolumeClaim(row.pvcName, claim.metadata.uid!, `${row.diskGiB}Gi`);
+    } catch (error) {
+      if (!quotaRefused(error)) throw error;
+      if (queued) {
+        if (row.queueCause !== 'QUOTA') await this.transition(row, { queueCause: 'QUOTA', queueEmptyRefusedAt: null });
+      } else {
+        await this.refusedRoom(row, `its volume's growth from ${asked} GiB to ${row.diskGiB} GiB`, error, false);
+      }
+      return 'refused';
+    }
+    this.log.log(`sandbox ${row.id}: its volume ${row.pvcName} asked to grow from ${asked} GiB to ${row.diskGiB} GiB for its wake`);
+    return 'ready';
+  }
+
   /** The supervisor's own state, from `ctl status` (T4): `confined` once it accepts commands. */
   private async supervisorState(podName: string, kind: ManagedSandbox['kind']): Promise<string> {
     const status = await this.supervisorStatus(podName, kind);
@@ -2044,6 +2121,11 @@ function checkedTtl(minutes: number | undefined): number {
   }
   return ttl;
 }
+
+/** A LOST stop's failure when its run Pod was not there to say anything. */
+const RUN_POD_GONE = 'Its run Pod is gone: it was deleted, or its node was lost.';
+/** A LOST stop's failure when a reset did not bring the machine back ready before its deadline. */
+const RESET_NOT_READY = 'Its reset did not bring it back ready before its deadline.';
 
 /** How a running command ends when its sandbox stops for `reason`. */
 function execEndOf(reason: ManagedSandboxStopReason | null): ManagedSandboxExecState {

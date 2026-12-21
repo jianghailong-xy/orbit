@@ -38,7 +38,10 @@ final class RunnersModel {
 
     func runner(_ id: String) -> Runner? { runners.first { $0.id == id } }
     func agentName(_ id: String) -> String { agents.first { $0.id == id }?.name ?? id }
-    func agents(forRunner id: String) -> [Agent] { agents.filter { $0.attachedRunnerIDs.contains(id) } }
+    func agents(forRunner id: String) -> [Agent] {
+        let key = PublicID.storageKey(id)
+        return agents.filter { $0.attachedRunnerIDs.contains { PublicID.storageKey($0) == key } }
+    }
 
     /// Seed the list from the shared runner snapshot before `load()` has answered, so opening a
     /// machine directly from the account menu shows its page immediately without a blank flash.
@@ -137,6 +140,12 @@ final class RunnersModel {
     @discardableResult
     func installEngine(_ id: String, engine: String) async -> String? {
         await press { _ = try await self.api.installEngine(id, engine: engine) }
+    }
+
+    /// Cancel an engine install in flight or dismiss a failed install / finished update report.
+    @discardableResult
+    func cancelInstall(_ id: String) async -> String? {
+        await press { try await self.api.cancelRunnerInstall(id) }
     }
 
     /// The machine re-reads its CLIs' model lists; the new ones arrive on a later check-in.
@@ -281,6 +290,12 @@ final class RunnersModel {
             await load()
             return APIClient.failureReason(error)
         }
+    }
+
+    /// Dismiss a failed Set as default banner on the runner's record.
+    @discardableResult
+    func dismissSetDefaultFailure(_ id: String, engine: LoginEngine, account: String) async -> String? {
+        await press { try await self.api.dismissSetDefaultFailure(id, engine: engine, account: account) }
     }
 
     /// Use again: the Default removed from Orbit back in its use. Orbit's own record, as the removal is,

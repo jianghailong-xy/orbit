@@ -79,82 +79,11 @@ private enum WikiChatInk {
 }
 #endif
 
-// MARK: - the round button (design §3)
-
-/// The round button: an icon alone in the brand's blue — a ring going round while a turn runs or a section is being
-/// rewritten, an amber number while something needs the owner, a green check once a rewrite came out. Its words are
-/// the web's hover, as its accessibility label.
-struct WikiChatFab: View {
-    let look: WikiChatLogic.FabLook
-    let diameter: CGFloat
-    /// The page's name for it: the Wiki's, or Drive's (`drive-chat-fab`).
-    var identifier = "wiki-chat-fab"
-    let action: () -> Void
-
-    @State private var turning = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor)
-                    .shadow(color: .black.opacity(0.22), radius: 9, x: 0, y: 4)
-                Image(systemName: "ellipsis.bubble")
-                    .font(.orbitFabGlyph(diameter))
-                    .foregroundStyle(.white)
-                if look.state == .working {
-                    Circle()
-                        .trim(from: 0, to: 0.3)
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .padding(-5)
-                        .rotationEffect(.degrees(turning ? 360 : 0))
-                        .animation(.linear(duration: 1.2).repeatForever(autoreverses: false), value: turning)
-                        .onAppear { turning = true }
-                        .onDisappear { turning = false }
-                }
-            }
-            .frame(width: diameter, height: diameter)
-            .overlay(alignment: .topTrailing) { badge }
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(look.label)
-        .accessibilityIdentifier(identifier)
-        .help(look.label)
-    }
-
-    @ViewBuilder
-    private var badge: some View {
-        switch look.state {
-        case .needsYou:
-            Text("\(look.count)")
-                .font(.orbitFabBadge.monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 5)
-                .frame(minWidth: 20, minHeight: 20)
-                .background(Color.orange, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white, lineWidth: 1.5))
-                .offset(x: 4, y: -4)
-        case .updated:
-            Image(systemName: "checkmark")
-                .font(.orbitFabBadge)
-                .foregroundStyle(.white)
-                .frame(width: 20, height: 20)
-                .background(Color.green, in: Circle())
-                .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
-                .offset(x: 4, y: -4)
-        case .idle, .working:
-            EmptyView()
-        }
-    }
-}
-
 // MARK: - where the chat lives on a page
 
-/// Puts the chat on a wiki page: the round button at the bottom right while the panel is folded away, the line a
-/// settled rewrite floats at the bottom left, and the panel itself — a two-height sheet on a phone, the third column on
-/// an iPad or a Mac. Hung on the iPhone's Wiki stack and on the wide shells' Wiki detail pane, so every page of the
-/// Wiki section has it and Settings, which the rule leaves out, does not show it.
+/// Hosts the Wiki chat on every Wiki page except Settings: on macOS it places the unified top-right `PageChatButton`
+/// over the detail pane (and the `WikiChatUpdatedPill` at bottom-leading when folded); on iOS the top-bar
+/// `WikiChatToolbarButton` toggles the sheet (iPhone) or side card (iPad).
 struct WikiChatHost: ViewModifier {
     @Environment(AppModel.self) private var model
     #if os(iOS)
@@ -172,7 +101,7 @@ struct WikiChatHost: ViewModifier {
     }
 
     /// Whether the panel stays folded until the button opens it: a phone, and on a Mac a window narrower than the web's
-    /// docking width (`WIKI_CHAT_WIDTH.docked`, 1200), where the web shows only the round button.
+    /// docking width (`WIKI_CHAT_WIDTH.docked`, 1200).
     private func foldedUntilOpened(for chat: WikiChatModel) -> Bool {
         #if os(macOS)
         return MacRightSidebarLayout.chatPlacement(windowWidth: Double(chat.windowWidth)) == .overlay
@@ -192,30 +121,36 @@ struct WikiChatHost: ViewModifier {
     private func hosted(_ content: Content, chat: WikiChatModel, space: WikiSpace) -> some View {
         let shown = WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true)
         let inset = CGFloat(compact ? WikiChatLogic.Fab.phoneInset : WikiChatLogic.Fab.wideInset)
-        // Every page's foot keeps 88 clear for the button (design §3, the web's `.wk-page` padding), so its last line
-        // scrolls above it. A safe-area inset on the pages inside, not on the button's own overlay, which stays where it is.
-        let clear = content.safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: shown ? CGFloat(WikiChatLogic.Fab.footClearance) : 0)
-        }
-        return presented(clear, chat: chat, space: space)
-            .overlay(alignment: .bottomTrailing) {
-                if shown && !chat.presented {
-                    WikiChatFab(look: chat.fab(space.id),
-                                diameter: CGFloat(compact ? WikiChatLogic.Fab.phoneDiameter : WikiChatLogic.Fab.wideDiameter)) {
-                        detent = .medium
-                        chat.openFromButton(spaceID: space.id)
+        let counts = chat.chatButtonCounts(space.id)
+        return presented(content, chat: chat, space: space)
+            #if os(macOS)
+            .overlay(alignment: .topTrailing) {
+                if shown {
+                    PageChatButton(
+                        open: chat.presented,
+                        working: counts.working,
+                        needsYouCount: counts.needsYou,
+                        updated: counts.updated > 0,
+                        identifier: "wiki-chat-button"
+                    ) {
+                        if chat.presented {
+                            chat.closeByOwner()
+                        } else {
+                            detent = .medium
+                            chat.openFromButton(spaceID: space.id)
+                        }
                     }
-                    .padding(.trailing, inset)
-                    .padding(.bottom, inset)
-                    .transition(.scale.combined(with: .opacity))
+                    .padding(.trailing, 20)
+                    .padding(.top, 14)
                 }
             }
+            #endif
             .overlay(alignment: .bottomLeading) {
                 if shown && !chat.presented, let card = chat.updatedCard {
                     WikiChatUpdatedPill(card: card, chat: chat, space: space)
                         .padding(.leading, inset)
-                        .padding(.trailing, inset + CGFloat(compact ? WikiChatLogic.Fab.phoneDiameter : WikiChatLogic.Fab.wideDiameter) + 12)
-                        .padding(.bottom, inset + 2)
+                        .padding(.trailing, inset)
+                        .padding(.bottom, inset)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -490,25 +425,19 @@ struct WikiChatPanel: View {
             } else {
                 headButton("plus", WikiChatCopy.newChat) { chat.newChat() }
             }
-            // Drive's panel has no ↗ (board drive-chat 03 ②): its history row's menu opens a chat as a full session.
-            if chat.origin != .drive {
-                headButton("arrow.right", WikiChatCopy.openSession,
-                           disabled: chat.chat == WikiChatLogic.newChat || chat.history != nil) {
-                    // The full session page, where #-references, model switching and slash commands are (design §4.1).
-                    let session = chat.chat
-                    let folded = chat.foldForSheet()
-                    if !folded { chat.close() }
-                    Task { @MainActor in
-                        if folded { try? await Task.sleep(nanoseconds: 350_000_000) }
-                        model.route(to: .session(session))
-                    }
+            headButton("arrow.right", WikiChatCopy.openSession,
+                       disabled: chat.chat == WikiChatLogic.newChat || chat.history != nil) {
+                // The full session page, where #-references, model switching and slash commands are (design §4.1).
+                let session = chat.chat
+                let folded = chat.foldForSheet()
+                if !folded { chat.close() }
+                Task { @MainActor in
+                    if folded { try? await Task.sleep(nanoseconds: 350_000_000) }
+                    model.route(to: .session(session))
                 }
             }
-            // ✕ is the owner saying no: the page no longer opens with the panel until the button opens it (board 45).
-            // Drive's docked panel has none: the page's Agents button opens and folds it (board drive-chat 03 ② ①).
-            if chat.origin != .drive || chat.asSheet {
-                headButton("xmark", WikiChatCopy.close) { chat.closeByOwner() }
-            }
+            // ✕ is the owner saying no: the page no longer opens with the panel until the Chat button opens it.
+            headButton("xmark", WikiChatCopy.close) { chat.closeByOwner() }
         }
         // The web's `.wk-chat-head`: 9 above and below, 14 in on the left, 10 on the right.
         .padding(.leading, wide ? 14 : 16)
@@ -877,11 +806,15 @@ private struct WikiChatNewBody: View {
     let scope: String
 
     var body: some View {
-        let runsIn = chat.runsIn(scope)
+        // The account's default workspace: the first of the owner's with a machine, in their own order. Held until
+        // the workspaces are read, so Runs in does not open on the remembered one and then move.
+        let runsIn = chat.origin == .wiki && app.agents == nil
+            ? nil : chat.runsIn(scope, defaultID: app.orderedAgents.first { $0.runnerId != nil }?.id)
         VStack(spacing: 0) {
             switch runsIn {
             case .chosen(let workspace, _, let choices)?:
-                runsInLine(workspace, choices: choices)
+                // A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18).
+                if chat.origin != .wiki { runsInLine(workspace, choices: choices) }
                 if !workspace.online, let machine = workspace.runner {
                     note(WikiChatCopy.offline(machine))
                 }
@@ -1098,12 +1031,14 @@ private struct WikiChatRunningBody: View {
                 WikiChatOfflineNote(text: WikiChatCopy.offline(machine))
             }
             if let console {
-                WikiChatConversation(console: console, registry: model.consoleRegistry)
+                // The session page's own transcript, its surroundings the session page's too: `transcriptHost`, outermost.
+                TranscriptView(wikiChat: console)
                     // The Scheduled chat's Run now buttons, each after the answer that offered it (design §4.6): set
                     // nearest the transcript, so it stands over the line below for a Scheduled chat alone.
                     .scheduledChatTranscript(chat.origin == .scheduled ? runNowCards(console) : nil)
                     // Drive's change cards and overwrite questions, each after its turn (board drive-chat 02 ② ③).
                     .environment(\.transcriptChatCards, chat.origin == .drive ? driveCards : nil)
+                    .transcriptHost(console)
                 if waking {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
@@ -1245,30 +1180,6 @@ private struct WikiChatEndedLine: View {
     }
 }
 
-/// The chat's conversation: the session page's own transcript, with what its rows ask the page around them for — the
-/// attachment images, the tasks the session made, and the approval sheet its cards open.
-struct WikiChatConversation: View {
-    let console: ConsoleModel
-    let registry: ConsoleRegistry?
-    @State private var approvalReview: ApprovalReviewTarget?
-    @State private var approvalReviewDrafts = ApprovalReviewDrafts()
-
-    var body: some View {
-        if let registry {
-            TranscriptView(wikiChat: console)
-                .environment(registry.attachments)
-                .environment(console.createdTasks)
-                .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })
-                .sheet(item: $approvalReview) { target in
-                    ApprovalReviewSheet(console: console, target: target)
-                        .environment(approvalReviewDrafts)
-                        .environment(registry.attachments)
-                }
-        }
-    }
-}
-
 // MARK: - the composer (board 43: the session page's, in the panel)
 
 /// The panel's composer is the session page's own (`ComposerView`, board 43 ② ④ ⑤), over the chat's console — a new
@@ -1386,12 +1297,7 @@ struct WikiChatNewComposer: View {
             } else {
                 guard let agent, let agents = model.agents else { return }
                 made = registry.draftModel(
-                    for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
-                    configuredProviders: agents.configuredProviders,
-                    configuredProvidersLoaded: agents.configuredProvidersLoaded,
-                    providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                    modelCatalog: agents.modelCatalog(for: agent.recommendedRunnerID),
-                    accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
+                    for: agent, agents: agents, accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
             }
             made.composerText = chat.draftText
             draft = made

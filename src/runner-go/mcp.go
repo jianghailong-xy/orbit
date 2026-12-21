@@ -220,6 +220,7 @@ func (s *mcpServer) sessionShape() SessionShape {
 		Tools:              toolNameSet(s.listedToolDescriptors()),
 		Role:               role,
 		InsideRecordedWork: s.taskID != "",
+		Standalone:         strings.TrimSpace(s.sessionID) == "",
 		Watches:            !s.watchesOff,
 		Browser:            s.browserOn,
 		Orchestration:      s.orchestrationEnabled(),
@@ -1787,6 +1788,19 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		raw, err := s.t.updateProvider(slug, body)
 		if err != nil {
 			return toolResult("update provider failed: "+err.Error(), true)
+		}
+		return toolResult(prettyJSON(raw), false)
+
+	case "provider_test":
+		slug := getString(args, "slug")
+		if slug == "" {
+			return toolResult("slug is required", true)
+		}
+		body := map[string]interface{}{}
+		copyIfPresent(body, args, "model")
+		raw, err := s.t.testProvider(slug, body)
+		if err != nil {
+			return toolResult("test provider failed: "+err.Error(), true)
 		}
 		return toolResult(prettyJSON(raw), false)
 

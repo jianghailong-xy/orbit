@@ -166,6 +166,7 @@ func probeEngineWith(spec engineSpec, servicePath string, updates map[string]Eng
 		InstallationError: h.installError,
 		KimiRegion:        h.kimiRegion,
 		OpenCodeNoKey:     h.openCodeNoKey,
+		PiNoKey:           h.piNoKey,
 	}
 	if spec.bin == providerPi {
 		report.Auth = "unknown"
@@ -259,6 +260,13 @@ func accountHealthWithUsage(kind accountSlotKind, binPath string, defaultAuth au
 		}
 		if kind.engine == providerClaude && auth == authYes {
 			report.LoginExpiresAt = claudeLoginExpiry(slot)
+		}
+		if kind.engine == providerClaude && auth == authUnknown {
+			var env []string // Default's login is the runner's own
+			if slot.ID != accountSlotDefaultID {
+				env = envWithValue(os.Environ(), kind.varName, slot.Dir)
+			}
+			report.KeychainUnreadable = claudeKeychainUnreadable(env)
 		}
 		if kind.engine == providerKimi {
 			report.KimiRegion = defaultRegion

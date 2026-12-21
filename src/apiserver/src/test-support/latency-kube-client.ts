@@ -72,6 +72,7 @@ export function latencyKubeClient(client: ManagedKubeClient, model: KubeLatencyM
     configMaps: resource('configMaps', client.configMaps),
     getPersistentVolume: (name) => timed('getPersistentVolume', 'persistentvolumes', name, () => client.getPersistentVolume(name)),
     listVolumeAttachments: () => timed('listVolumeAttachments', 'volumeattachments', undefined, () => client.listVolumeAttachments()),
+    growPersistentVolumeClaim: (name, uid, storage) => timed('patch', 'persistentvolumeclaims', name, () => client.growPersistentVolumeClaim(name, uid, storage)),
     ...(client.patchPersistentVolume
       ? { patchPersistentVolume: (name: string, operations: Parameters<NonNullable<ManagedKubeClient['patchPersistentVolume']>>[1]) =>
           timed('patch', 'persistentvolumes', name, () => client.patchPersistentVolume!(name, operations)) }

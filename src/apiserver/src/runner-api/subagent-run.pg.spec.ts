@@ -335,7 +335,7 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     const bob = `bob-${tag}`;
     const [aliceRow, bobRow] = await Promise.all([alice, bob].map((slug, index) => prisma.modelProvider.create({
       data: { slug, label: index === 0 ? 'Alice' : 'Bob', runtime: 'claude', baseUrl: 'https://api.anthropic.com',
-        apiKeyEnc: encryptSecret(`sk-ant-oat01-${slug}`), models: [], ownerId },
+        apiKeyEnc: encryptSecret(`sk-ant-oat01-${slug}`), models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }], ownerId },
     })));
     const team = await prisma.providerPool.create({ data: { slug: `team-${tag}`, label: 'Team', ownerId, engine: 'claude' } });
     await prisma.providerPoolMember.createMany({
@@ -415,7 +415,7 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
       + 'of its quota left until \\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\dZ, used before any metered key$'));
     assert.deepEqual(rest, [
       // Sonnet's tier S row, on the pool and on the sign-in, is two tiers below L: removed, not a candidate.
-      '3 candidates in tier L, 7 more in other tiers or untiered; ties go by the owner\'s provider order',
+      '3 candidates in tier L, 9 more in other tiers or untiered; ties go by the owner\'s provider order',
       `${decision.candidates.length} candidates removed, each with its reason`,
     ]);
     const why = (provider: string) => decision.candidates
@@ -431,8 +431,12 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     ]);
     assert.deepEqual(why(spent.slug), [['codex', null,
       'No account in the pool can run: carol@team.invalid at 96% of its weekly quota']]);
-    // The members are listed on their own too, with an empty model list of their own.
-    assert.deepEqual(why(alice), [['claude', null, 'No models listed for claude']]);
+    // The members are listed on their own too: each on the one model it lists, untiered, Bob's 80% before Alice's 15%.
+    assert.deepEqual(why(alice), []);
+    assert.deepEqual(
+      (decision.fallbacks ?? []).filter((f) => f.provider === bob || f.provider === alice).map((f) => [f.provider, f.level, f.model]),
+      [[bob, null, 'claude-opus-4-7'], [alice, null, 'claude-opus-4-7']],
+    );
     assert.deepEqual(why(deepseek), [
       ['opencode', null, "opencode is not installed on the parent's runner"],
       ['dsh', null, "dsh is not installed on the parent's runner"],

@@ -124,6 +124,9 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
                 catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         return ComposerCatalog(runner, rows, own, runners)
     }
+    /** The id of the account's own key [slug] (GET /providers/mine), which GET /providers leaves out: its page on the web is by id. */
+    suspend fun ownKeyId(slug: String): String? =
+        read(listOf("providers", "mine")).jsonArray.filterIsInstance<JsonObject>().firstOrNull { it.text("slug") == slug }?.text("id")
     /** The `@` menu's sessions: `GET /sessions/search`, a blank [q] answering the most recent ones. */
     suspend fun searchSessions(q: String): List<JsonObject> =
         (read(listOf("sessions", "search"), listOf("q" to q, "limit" to "20")).jsonObject["hits"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()

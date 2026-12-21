@@ -1545,13 +1545,13 @@ struct WikiReviewActions {
 /// (2026-09-25): the same component in the same order on every client.
 struct WikiReviewPage: View {
     let cards: [WikiLogic.ReviewCard]
+    /// The space's review mode, which decides what the Auto-accept card says still asks.
+    var mode: WikiReviewMode = .manual
     /// The entry a card names, once it has been read.
     var entry: (String) -> WikiEntry? = { _ in nil }
     var now: Date = Date()
     var busy = false
     var actions = WikiReviewActions()
-    /// Each space's name, by id: Review lists every space's cards together, so each card names its own.
-    var spaceNames: [String: String] = [:]
 
     @State private var tab: WikiLogic.ReviewTab = .all
     /// Kept across a decision and a tab change, and clamped to the queue that is there — the web
@@ -1571,7 +1571,7 @@ struct WikiReviewPage: View {
 
     var body: some View {
         #if os(macOS)
-        MacWikiReviewPage(cards: cards, entry: entry, now: now, busy: busy, actions: actions, spaceNames: spaceNames)
+        MacWikiReviewPage(cards: cards, mode: mode, entry: entry, now: now, busy: busy, actions: actions)
         #else
         phoneBody
         #endif
@@ -1593,8 +1593,7 @@ struct WikiReviewPage: View {
                     if let at = WikiLogic.clampedIndex(index, count: visible.count) {
                         if visible.count > 1 { pager(at: at, count: visible.count) }
                         WikiReviewCard(card: visible[at], entry: namedEntry(visible[at]), now: now,
-                                       busy: busy, actions: actions,
-                                       spaceName: spaceNames[visible[at].changeset.spaceId ?? ""])
+                                       busy: busy, actions: actions)
                             .id(visible[at].id)
                     } else {
                         Text(WikiCopy.noReview)
@@ -1679,7 +1678,7 @@ struct WikiReviewPage: View {
             Text(WikiCopy.autoAcceptHint).font(.orbitLabel).foregroundStyle(.secondary)
             autoRow(WikiCopy.reinforce, WikiCopy.reinforceNote)
             autoRow(WikiCopy.challenge, WikiCopy.challengeNote)
-            (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNote))
+            (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNoteIn(mode)))
                 .font(.orbitLabel)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1708,8 +1707,6 @@ struct WikiReviewCard: View {
     var now: Date = Date()
     var busy = false
     var actions = WikiReviewActions()
-    /// The space the card is in, named when Review lists more than one space's cards together.
-    var spaceName: String? = nil
 
     private var op: WikiChangesetOp { card.op }
     private var isRetire: Bool { op.op == .retire }
@@ -1828,14 +1825,6 @@ struct WikiReviewCard: View {
         let when = card.changeset.createdAt.flatMap { RelativeTime.format($0, now: now) }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                if let spaceName {
-                    Text(spaceName)
-                        .font(.orbitLabel.weight(.medium))
-                        .lineLimit(1)
-                        .padding(.horizontal, 8).padding(.vertical, 2)
-                        .foregroundStyle(.secondary)
-                        .background(Color.primary.opacity(0.06), in: Capsule())
-                }
                 Text(WikiLogic.cardChip(op.op))
                     .font(.orbitMonoFine.weight(.bold))
                     .padding(.horizontal, 6).padding(.vertical, 2)

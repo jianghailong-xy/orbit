@@ -39,7 +39,7 @@ final class ScheduleDisplayTests: XCTestCase {
             let items = g.items.map { item -> String in
                 switch item {
                 case .schedule(let s, _): return s.title
-                case .run(let s, _, _): return s.title
+                case .run(let s, _, _, _): return s.title
                 case .draft(let c, _): return c.title ?? ""
                 case .task(let t): return t.title
                 }
@@ -114,7 +114,7 @@ final class ScheduleDisplayTests: XCTestCase {
         }
         XCTAssertTrue(ScheduleDisplay.running([run(sweep, "QUEUED", sh("2025-11-14T13:00")),
                                                run(sweep, "RUNNING", sh("2025-11-14T12:00"))]))
-        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false, projectsWaiting: 0,
+        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false,
                                                   wikiWaiting: 0, scheduled: true, scheduledNeedsYou: 2,
                                                   scheduledRunning: true)
         let scheduled = rows.first { $0.section == .scheduled }
@@ -193,8 +193,73 @@ final class ScheduleDisplayTests: XCTestCase {
         let runs = [run(s, "CHANGED", sh("2025-11-14T10:00")), run(s, "NO_CHANGE", sh("2025-11-13T10:00"))]
         let shown = ScheduleDisplay.timeline(schedules: [s], runs: runs, now: Self.now, timezone: Self.tz)
         XCTAssertEqual(names(shown), ["Today|Fri, Nov 14|Codex stable check", "Tomorrow|Sat, Nov 15|Codex stable check"])
-        guard case .run(_, let r, _) = shown[0].items[0] else { return XCTFail("a run") }
+        guard case .run(_, let r, _, _) = shown[0].items[0] else { return XCTFail("a run") }
         XCTAssertEqual(r.state, "CHANGED")
+    }
+
+    /// A Run now: a run with its trigger, the slot it covers, and how it ended.
+    private func manual(_ s: ScheduleView, _ state: String, _ plannedAt: String, covers: String? = nil,
+                        summary: String? = nil, failureReason: String? = nil) -> ScheduleRunView {
+        var r = ScheduleRunView(id: "r-\(s.id)-\(plannedAt)", scheduleId: s.id, plannedAt: plannedAt, trigger: "MANUAL",
+                                state: state, startedAt: plannedAt, summary: summary, failureReason: failureReason)
+        r.coversSlotAt = covers
+        return r
+    }
+
+    /// The shared "shows a slot waiting behind a run under way with that run, unless a Run now covers it (§8.4)".
+    func testASlotWaitingBehindARunUnderWayShowsUnlessARunNowCoversIt() {
+        let s = schedule(title: "Dependabot", rule: .daily(time: "10:00"), nextDueAt: sh("2025-11-15T10:00"))
+        let extra = manual(s, "RUNNING", sh("2025-11-14T08:30"))
+        let slot = ScheduleRunView(id: "slot", scheduleId: s.id, plannedAt: sh("2025-11-14T10:00"), state: "QUEUED")
+        let items = ScheduleDisplay.timeline(schedules: [s], runs: [extra, slot], now: Self.now, timezone: Self.tz)[0].items
+        let ahead = items.compactMap { item -> ScheduleRunView? in
+            if case .run(_, let r, _, let ahead) = item, r.state == "QUEUED" { return ahead }
+            return nil
+        }
+        XCTAssertEqual(ahead.map(\.id), [extra.id])
+        let covering = manual(s, "RUNNING", sh("2025-11-14T09:53"), covers: sh("2025-11-14T10:00"))
+        let shown = ScheduleDisplay.timeline(schedules: [s], runs: [covering, slot], now: Self.now, timezone: Self.tz)[0]
+            .items.compactMap { item -> String? in
+                if case .run(_, let r, _, _) = item { return r.state }
+                return nil
+            }
+        XCTAssertEqual(shown, ["RUNNING"])
+    }
+
+    /// The shared `scheduleRunRowLine` cases (docs/mocks/schedule-run-now-covers-slot).
+    func testRunRowLineSaysWhatARunNowReplaces() {
+        let s = schedule(rule: .daily(time: "10:00"), workspaceName: "orbit-ws02", accessLevel: "LAND")
+        let covering = manual(s, "RUNNING", sh("2025-11-14T09:53"), covers: sh("2025-11-14T10:00"))
+        XCTAssertEqual(ScheduleDisplay.runRowLine(s, covering, timezone: Self.tz, runningMinutes: 3),
+                       "Run now, in place of 10:00 · orbit-ws02 · running for 3 min")
+        XCTAssertEqual(ScheduleDisplay.runRowLine(s, covering, timezone: Self.tz, runningMinutes: 3, phone: true),
+                       "In place of 10:00 · running 3 min")
+        let extra = manual(s, "RUNNING", sh("2025-11-14T08:30"))
+        XCTAssertEqual(ScheduleDisplay.runRowLine(s, extra, timezone: Self.tz, runningMinutes: 3),
+                       "Extra run · orbit-ws02 · running for 3 min")
+
+        let done = manual(s, "CHANGED", sh("2025-11-14T09:53"), covers: sh("2025-11-14T10:00"), summary: "Two bumps landed")
+        XCTAssertEqual(ScheduleDisplay.runRowLine(s, done, timezone: Self.tz),
+                       "Ran early, in place of 10:00 · Two bumps landed · not notified")
+        let failed = manual(s, "FAILED", sh("2025-11-14T09:53"), covers: sh("2025-11-14T10:00"), failureReason: "NO_REPORT")
+        XCTAssertEqual(ScheduleDisplay.runRowLine(s, failed, timezone: Self.tz), "Ended without a report")
+
+        let slot = ScheduleRunView(id: "slot", scheduleId: s.id, plannedAt: sh("2025-11-14T10:00"), state: "QUEUED")
+        let ahead = manual(s, "RUNNING", sh("2025-11-14T08:30"))
+        XCTAssertEqual(ScheduleDisplay.runRowLine(s, slot, timezone: Self.tz, ahead: ahead),
+                       "Every day at 10:00 · orbit-ws02 · Edit and land on main · waiting for the 08:30 run to end")
+        XCTAssertEqual(ScheduleDisplay.runCircle(state: "QUEUED", behind: true).tag,
+                       ScheduleDisplay.Tag(tone: .mute, text: "Waiting"))
+        XCTAssertNil(ScheduleDisplay.runCircle(state: "QUEUED").tag)
+    }
+
+    func testRunViewDecodesCoversSlotAtWhenPresentOrAbsent() throws {
+        let base = #"{"id":"r","scheduleId":"s","plannedAt":"2025-11-14T02:00:00.000Z","state":"RUNNING""#
+        let old = try JSONDecoder().decode(ScheduleRunView.self, from: Data((base + "}").utf8))
+        XCTAssertNil(old.coversSlotAt)
+        let new = try JSONDecoder().decode(ScheduleRunView.self,
+                                           from: Data((base + #","coversSlotAt":"2025-11-14T02:00:00.000Z"}"#).utf8))
+        XCTAssertEqual(new.coversSlotAt, "2025-11-14T02:00:00.000Z")
     }
 
     /// The shared "shows one run per schedule" cases (schedule.spec.ts).
@@ -202,13 +267,13 @@ final class ScheduleDisplayTests: XCTestCase {
         let s = schedule(title: "Ceph guard")
         func shown(_ rs: [ScheduleRunView]) -> [String] {
             ScheduleDisplay.timeline(schedules: [s], runs: rs, now: Self.now, timezone: Self.tz).flatMap(\.items).compactMap {
-                if case .run(_, let r, _) = $0 { return r.state }
+                if case .run(_, let r, _, _) = $0 { return r.state }
                 return nil
             }
         }
         XCTAssertEqual(shown([run(s, "NO_CHANGE", sh("2025-11-14T08:00")), run(s, "RUNNING", sh("2025-11-14T10:00")),
                               run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "SKIPPED", sh("2025-11-14T10:06")),
-                              run(s, "QUEUED", sh("2025-11-14T10:07"))]), ["RUNNING"])
+                              run(s, "QUEUED", sh("2025-11-14T10:07"))]), ["RUNNING", "QUEUED"])
         XCTAssertEqual(shown([run(s, "SKIPPED", sh("2025-11-14T10:05")), run(s, "QUEUED", sh("2025-11-14T10:07"))]), ["QUEUED"])
         XCTAssertEqual(shown([run(s, "FAILED", sh("2025-11-14T08:00")), run(s, "CHANGED", sh("2025-11-14T09:00")),
                               run(s, "SKIPPED", sh("2025-11-14T10:00")), run(s, "CANCELLED", sh("2025-11-14T11:00"))]),

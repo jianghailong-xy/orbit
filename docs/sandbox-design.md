@@ -181,7 +181,7 @@ example 16 cores, and it should support configuration in Admin."
 | S23 | Memory follows CPU | **CPU is the one size an agent chooses**, a positive number of cores in steps of 0.5, 1 by default. Memory is not chosen: it is CPU × `memoryGiBPerCore`, a profile value that is **4** unless the profile says otherwise, so 1 core has 4 GiB and 4 cores have 16 GiB. `memoryGiB` and `--memory` are no longer inputs (§7.1). |
 | S24 | The largest sandbox | **No ceiling is fixed in the profile or the code.** The most CPU one sandbox may ask for is **"Largest sandbox (CPU cores)" in Admin → Sandboxes**, **16** by default, which an administrator raises, lowers or clears (no limit). It holds from the next create and the next wake, with no restart (§5). |
 | S25 | .3's memory total | The quota's memory on .3 is **32 GiB**, raised from 24 GiB (§5, §13 Q8). Its CPU is still 4 cores of requests. |
-| S26 | Disk follows CPU | The owner's decision of 2026-12-05. **A sandbox's disk is not chosen either:** it is CPU × `diskGiBPerCore`, a profile value that is **50** unless the profile says otherwise (10 until the owner raised it on 2026-12-16), so 1 core has 50 GiB, 0.5 cores 25 GiB and 4 cores 200 GiB (rounded up to a whole GiB). It is fixed when the sandbox is created: a wake with another `cpu` resizes memory, never the volume. The disk's default of 10 and ceiling of 20 are gone, and `diskGiB` and `--disk` are no longer inputs (§7.1). |
+| S26 | Disk follows CPU | The owner's decision of 2026-12-05. **A sandbox's disk is not chosen either:** it is CPU × `diskGiBPerCore`, a profile value that is **8** unless the profile says otherwise (the owner's decision of 2026-12-18; it was 10 until 2026-12-16, then briefly 50 and 128), so 1 core has 8 GiB, 0.5 cores 4 GiB and 4 cores 32 GiB (rounded up to a whole GiB). **A wake with more `cpu` grows the volume** (the owner's decision of 2026-12-17) to what that cpu gives, when that is larger: the wake's transaction raises `diskGiB` and `reservedDiskGiB`, and the manager raises the claim's requested storage before the run Pod mounts it (§4.2). A volume never shrinks (XFS cannot), so a wake with the same or less `cpu` keeps the volume it has, and only more `cpu` grows one: a sandbox made at an earlier ratio (10, 50 or 128 GiB per core) keeps its volume, and a wake grows it only when its cpu gives more than the volume has. When the namespace's quota has room for the Pod but not for the extra disk, the wake is **queued** for room (QUOTA, §16), its volume at the size it had, and no stopped sandbox is deleted for a growth (§16.13 is for new volumes). The disk's default of 10 and ceiling of 20 are gone, and `diskGiB` and `--disk` are no longer inputs (§7.1). |
 
 ## Owner decision (2026-12-04): Settings → Sandboxes leads with usage
 
@@ -194,7 +194,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S26 | Usage first | The page opens with **this month's core-hours** as its one large figure, what is adding to it now (the sandboxes running, their cores, the core-hours they add an hour), and last month beside it. Then **this month by sandbox**: each sandbox's share of this month, running ones first, then the largest; five, then "N more" with their sum, then a Total the column adds up to. **Stop** is the one action there. Earlier months follow, each opening to its shares. The switch (S19) comes after, under Access. |
 | S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **All sandboxes** (renamed from "Troubleshooting" the same day: the owner found that name wrong for a list of every sandbox), its fold row "State, disk and history". It is ordered running, stopped and cancelled, failed, deleted; a failure says why on its row and a cancelled one its stop reason; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
 | S28 | Core-hours, not money | Until there is a price, the page shows core-hours only; it names no amount. Only CPU-hours of runs are metered: a stopped sandbox's kept disk adds nothing, and the page says so. |
-| S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by UTC day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are UTC days, like the months. One series in the accent, no chart library. |
+| S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are the reader's own, like the months (UTC's until 2026-12-17, when the owner asked for their own time zone's). One series in the accent, no chart library. |
 | S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". Its mark: filled green for a sandbox adding core-hours (running, copying its checkout), a green ring for one starting, waking or stopping (board 04). |
 | S31 | Enable sandboxes first | The owner, 2026-12-04: the switch is an **Enable** toggle at the very top. It leads the page as "Enable sandboxes", in its own card under the heading, with no Access section: whether agents may use sandboxes at all comes before what they used. Search and the other clients' settings cards still call the setting Sandboxes (PERSONAL_SETTINGS), so only the page's row is renamed. Board 05. |
 | S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). On 2026-12-06 the owner dropped the per-row History button and the `⋯` menu, showing each sandbox's total core-hours (`GET /sandboxes/usage`'s `sandboxes`) on the right instead. |
@@ -335,11 +335,16 @@ written as every account setting is: the owner's `PATCH /users/me/preferences`, 
 
 ### 4.2 Storage on Ceph RBD (S14)
 
-- **One PVC per sandbox,** `sandbox-<id>`, of `diskGiB` (CPU × `diskGiBPerCore`, 50 GiB per core; S26), labelled with the sandbox and the
+- **One PVC per sandbox,** `sandbox-<id>`, of `diskGiB` (CPU × `diskGiBPerCore`, 8 GiB per core; S26), labelled with the sandbox and the
   deployment. Its StorageClass, `sandbox-data-xfs`, is the runners' class but for two settings:
   - same pool, Ceph-CSI build, XFS, `rbd-nbd` mounter and mount options;
   - `reclaimPolicy: Delete`, so the purge removes the RBD image with the claim;
   - `reflink` is not needed.
+- **A wake with more CPU grows it (S26).** `sandbox-data-xfs` has `allowVolumeExpansion: true`. Before a wake's run Pod
+  is made, after the volume's previous attachment has gone, the manager patches the claim's `requests.storage` up to
+  the row's `diskGiB` (the Role's `patch` on persistentvolumeclaims, a JSON Patch that tests the claim's uid). Ceph-CSI's
+  `csi-resizer` grows the RBD image, and the kubelet runs `xfs_growfs` when the run Pod mounts it, so `/work` has the
+  new size on that run with its files as they were. A claim is never patched down.
 - **The size is a hard limit.** A full sandbox gets "No space left on device", as a full disk does. It is not
   stopped. `ctl df` reports the usage that `sandbox_list` and the panel show.
 - **What it holds:**
@@ -398,16 +403,15 @@ with `IMAGE_TOO_LARGE`.
 - user 0, the runtime's default capabilities plus `CAP_SYS_ADMIN` (S16). Kubernetes requires
   `allowPrivilegeEscalation` to be true with that capability, and it applies inside gVisor's kernel;
 - `terminationGracePeriodSeconds: 30`;
-- requests memory and ephemeral storage equal to what the sandbox holds, and CPU equal to `cpuRequestFactor` (0.5 by
-  default) times its nominal CPU for node CPU overcommitment. **Memory request equals limit,** as the ephemeral limit
-  does. gVisor charges file cache to the Pod's memory, and a 2 GiB sandbox sat pinned at its limit during the repo's
-  `tsc`; the sandbox with no request was the first the node's OOM killer took. **The CPU limit is `cpuLimitFactor`
-  (2) times the nominal CPU**, which keeps the Pod **Burstable, never Guaranteed**.
+- requests ephemeral storage equal to what the sandbox holds, CPU equal to `cpuRequestFactor` (0.5 by default) times its
+  nominal CPU, and memory equal to `memoryRequestFactor` (0.5 by default) times its reserved memory for node
+  overcommitment. **Memory limit equals reserved memory,** as the ephemeral limit does. **The CPU limit is
+  `cpuLimitFactor` (2) times the nominal CPU**, which keeps the Pod **Burstable, never Guaranteed**.
   - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. At the defaults, a sandbox
-    of 4 cores requests 2 CPU (`0.5 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
+    of 4 cores requests 2 CPU (`0.5 × 4`) and 8 GiB (`0.5 × 16 GiB`), with a memory limit of 16 GiB and a CPU limit of 8.
   - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core
-    (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 50, so 50 GiB of disk; ephemeral 1 GiB;
-    `cpuRequestFactor` 0.5; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
+    (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 8, so 8 GiB of disk; ephemeral 1 GiB;
+    `cpuRequestFactor` 0.5; `cpuLimitFactor` 2; `memoryRequestFactor` 0.5. The profile holds **no CPU, memory or disk ceiling**: one that still
     names `cpuMillis.ceiling`, `memoryMiB` or `diskGiB` is refused with what replaced it. The largest sandbox is the
     administrator's setting (§5).
   - **What goes first when the node runs short of memory** follows from the requests. A sandbox holds its whole memory
@@ -755,7 +759,7 @@ from their own terminal (S17) runs for no session.
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?` (cores in steps of 0.5, default 1; memory follows at 4 GiB per core and disk at 50 GiB per core), `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
+| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?` (cores in steps of 0.5, default 1; memory follows at 4 GiB per core and disk at 8 GiB per core), `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
 | `sandbox_wake` | `id`, `ttlMinutes?`, `cpu?` (a new size for the run, and its memory with it, up to the largest sandbox; absent, as before) | a receipt at once, state `WAKING`; woken as for create |
 | `sandbox_list` | none | the account's sandboxes that are not purged, this session's first, with purpose, state, disk used (as last measured while running), purge date and the session each runs for |
 | `sandbox_extend` | `id`, `minutes` | the new stop time, or a refusal past 8 h for this run |
@@ -1026,12 +1030,13 @@ secret.
     setting changed from a conversation gets. Turning it off asks first and names how many running sandboxes will stop;
     turning it on saves at once.
   - **This month's figure**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran, for the
-    calendar month (UTC) so far. Under it, what is adding to it now: "2 running now · 3 cores · adds 3 core-hours an
+    calendar month so far. Under it, what is adding to it now: "2 running now · 3 cores · adds 3 core-hours an
     hour" (the sandboxes in `RUNNING` or `SEEDING`, and their `cpuMillis`), or "Nothing running now"; last month's
-    total beside it. Then **by day**: a column for each UTC day of the month, the days to come empty, today the lighter
+    total beside it. Then **by day**: a column for each day of the month, the days to come empty, today the lighter
     step; only the busiest day and today print a value, and every day names its core-hours and how many sandboxes ran
     on hover, on focus and to a screen reader (the answer's `days`, this month only). A footnote says what a core-hour
-    is, that a stopped sandbox adds nothing, and that days and months are UTC's. `GET /sandboxes/usage`.
+    is and that a stopped sandbox adds nothing. `GET /sandboxes/usage?tz=`: days and months are the reader's own, in
+    the IANA time zone the client sends (its device's), UTC's when it sends none.
     - It is **metered from recorded runs, not sampled**: a run is recorded when the sandbox becomes `RUNNING` (or
       `SEEDING`), with the cores of that run, and ended when its stop is recorded (or it is deleted while running).
       A run whose Pod ended by itself (`LOST`, `OUT_OF_MEMORY`, `NETWORK_UNCONFINED`) ends when Kubernetes says the
@@ -1043,7 +1048,7 @@ secret.
       unreachable, so it is not billed on to its stop time. The earliest of these ends is taken.
       A stop and a wake are two runs; the time stopped counts for nothing; a wake at another size counts at that size.
     - A run still going counts up to the moment of the read. A run across a month's end is split there, and this
-      month's runs at each midnight (UTC) for `days`.
+      month's runs at each midnight of that zone for `days`; a day the clocks change in is 23 or 25 hours long.
     - The figure is what was asked for, not what was used, and is a usage figure, not a bill (S28).
   - **Running and pending** (S30): only the sandboxes running or on their way to it (starting, copying the checkout,
     waking, stopping), the running ones first, then the largest share. A row names the sandbox by its purpose (one from
@@ -1482,7 +1487,9 @@ amendment says so.
   Kubernetes for a volume or a Pod:
   - **The gate.** If an earlier request is queued for the same kind of room (a volume, or compute) and is no larger
     than this one, this one joins the queue without asking. A create or a wake applies the compute gate in its own
-    transaction at the call, which is how a receipt can say `QUEUED` at once.
+    transaction at the call, which is how a receipt can say `QUEUED` at once. An Android or Windows request waiting
+    for its canary (`BEHIND`) or for a KVM slot (`SCHEDULER`) could not use the room yet, so it holds back no Linux
+    request; nor, waiting for its canary, one of the other KVM kind.
   - **The skip.** A queue pass (§16.3) tries the queued requests in order. Once one is refused, later ones that are
     no smaller in that kind are not tried in that pass. A request queued at the call has nothing to ask for yet: when
     the pass reaches it and does not skip it, it goes back to `RESOLVING`.
@@ -1506,13 +1513,13 @@ Orbit retries by asking again, on two triggers, both kept in the database.
   release was counted late.
 - **A pass.** Every apiserver's worker (§6; it polls every 5 seconds) looks at the row when it has queued sandboxes.
   If a pass is due and no lease is live, it takes the lease with one conditional UPDATE, and then:
-  1. asks its own readiness (§16.6): a real refusal ends the pass, and a canary that is due runs first;
+  1. asks its own readiness (§16.6): a real refusal ends the pass, and a Linux canary that is due runs first;
   2. reads the queue in order and, for each request the skip rule allows, asks Kubernetes for the object the request
      waits for, under the name its row expects;
   3. given the object (or finding it already there and its own), moves the row from `QUEUED` to `queuedFrom` by
      compare-and-set, adds this wait to its total, and goes on to the next request. Refused, it leaves the row
      queued and notes the size for the skip rule;
-  4. clears the lease.
+  4. clears the lease, and asks for the Android and Windows canaries that are due (§16.6).
 
   The lease is 60 seconds, renewed before each request.
 - **Two apiservers.** Only the lease holder asks for queued sandboxes, so two replicas never try the queue in two
@@ -1700,7 +1707,7 @@ everything else in this section stands.
 The canary Pod (0.1 CPU, 128 MiB, §3) counts in the quota like any Pod (§15). Before S29 a full pool refused it,
 readiness then said `SANDBOX_NETWORK_UNPROVEN`, and every create and wake was refused until room appeared. With a
 queue that would be worse: requests refused that should have been queued, and queued sandboxes taking each bit of
-freed room so the canary never ran. Three rules:
+freed room so the canary never ran. Four rules:
 
 - **A canary the quota refuses is waiting, not failed.** When its Pod's create is `quotaRefused`, readiness records
   "waiting for room" and stays due. It does not record a failure, and logs nothing a failure logs.
@@ -1710,7 +1717,8 @@ freed room so the canary never ran. Three rules:
   no room and writes the request `QUEUED` at the call (§16.1). `SANDBOX_NETWORK_UNPROVEN` is kept for what it
   means: a canary that ran and failed, or a breach (§4.3). Those refuse new requests at once, as now, and so do
   `SANDBOX_RUNTIME_MISSING` and `SANDBOX_STORAGE_MISSING`.
-- **The canary goes first.** A queue pass (§16.3) starts with this apiserver's readiness:
+- **The Linux canary goes first,** for every sandbox its proof gates: all the Linux ones. A queue pass (§16.3) with
+  a Linux sandbox queued starts with this apiserver's readiness:
   - a canary is due (waiting for room, the 10 minutes up, a start, a breach): it is run before any queued sandbox is
     tried. Refused by the quota again, the pass ends there: the canary is smaller than any sandbox, so nothing
     queued would fit either. Given its Pod, it runs (120 seconds at most), its Pod is deleted, and the pass goes on
@@ -1719,9 +1727,39 @@ freed room so the canary never ran. Three rules:
     readiness holds can pass.
   - *Why first:* §11's rule is that no sandbox starts on an unproven network. Run first, the canary takes a tenth of
     a core for two minutes and gives it back; run after, it may never find room.
+- **An Android or Windows canary goes first only ahead of queued sandboxes of its own kind and profile** (since
+  2026-12-15). Those wait for it. Any other queued sandbox that fits is tried before it, wherever the canary is
+  started from: the sweep, a queue pass, or the end of the KVM canary before it. Just before its Pod is asked for, it
+  gives way to every sandbox of another kind or profile that is
+  - on its way (`RESOLVING`, `PROVISIONING`, `UNPACKING`, `STARTING`, `WAKING`): between its volume, its unpack Pod
+    and its run Pod a sandbox may have no Pod, and the room it was given is still its own; or
+  - queued, while a sandbox is stopping, or a pass is being made or is due within the 3 seconds of a release (§16.3):
+    room is being freed and the queue has not been tried against it. (A stopping sandbox's Pod is gone a moment
+    before its release is written; one being reset keeps its Pod and is not counted.) Linux sandboxes held by a real
+    Linux refusal (below) are not counted, since no pass of this apiserver would try them.
 
-So `SANDBOX_NETWORK_UNPROVEN` cannot hold the queue for want of room: a canary that lacks room waits with the queue
-and runs ahead of it. After a deploy onto a full pool, the new apiserver's first canary is in that position.
+  Its own queued sandboxes wait for it and not for room, so a pass that goes by one records `BEHIND` as why it waits,
+  and the gate (§16.2) lets it hold back no request of another kind.
+
+  When a pass has tried the queue and cleared its lease, the KVM canaries that are due are asked for, those that gate
+  queued sandboxes first. What room is left then fits nothing the pass was allowed to try, so a large sandbox that
+  cannot start does not hold them back for good.
+  - *Why not first, as the Linux one is:* the two reasons above do not hold for it. Its proof gates one profile and
+    no Linux sandbox, so §11 asks nothing of it here. And it takes a whole sandbox's room (2 CPU, 8 GiB) for one to
+    two minutes, not a tenth of a core. On 2026-12-15 on `.3`, the room a Windows sandbox gave back went to the
+    Windows canary and then to two Android ones, one after another, for five minutes, while a 2-core Linux sandbox
+    that depended on none of them stayed queued: the minute sweep started them without looking at the queue.
+  - **Giving way is waiting for room, not a failure.** It logs nothing a failure logs, what the profile was found to
+    be stands, and the canary stays due: the next sweep and the next pass ask again, however often it loses the room.
+    A profile not tested since this apiserver started queues its own creates meanwhile, as when the quota refuses its
+    canary; a proven one goes on accepting them; one whose canary failed goes on refusing them. No other kind or
+    profile is affected.
+  - *The cost:* while other sandboxes keep taking the room, a profile's proof grows older than its 10 minutes, and a
+    queued Android or Windows sandbox whose canary is due waits longer. Breaches are still found in running sandboxes
+    (§4.3), and refuse at once.
+
+So `SANDBOX_NETWORK_UNPROVEN` cannot hold the queue for want of room: a Linux canary that lacks room waits with the
+queue and runs ahead of it. After a deploy onto a full pool, the new apiserver's first canary is in that position.
 
 - **A queued sandbox's time runs while a real refusal holds the queue.** If it reaches its limit then, its `failure`
   and its notice carry the readiness refusal's own code and sentence (as read on the apiserver that ends it), not
@@ -1876,6 +1914,7 @@ whose quota refuses by size, as `sandbox-lifecycle.pg.spec.ts` refuses today.
 | `sandbox-queue-limit.pg.spec.ts` | §16.4: at 30 minutes in all a create is `FAILED` `SANDBOX_NO_CAPACITY` with no PVC and its reservation released, and a wake is `STOPPED` `NO_CAPACITY` with its PVC; the clock does not start again on a second entry; deliberate stops (agent/owner stop, session end, account disabled, switches) end a queued create as `CANCELLED` with `stopReason`, a `STOPPED` history line, `QUEUE_ENDED (CANCELLED)`, and released PVC/reservations, while a queued wake ends `STOPPED` (`delete` still `PURGED`); cannot-fit ends on the second lone refusal and not on the first; one running and one queued refuse a third create and a wake with `SANDBOX_RUNNING_LIMIT`; twenty concurrent creates against a full quota leave at most 2 queued or running; a queued sandbox is not recycled |
 | `sandbox-queue-wire.pg.spec.ts` | §16.5: the receipt at both doors when queued at the call and when not; the list fields; each notice's words, sent once; the cap refusal's words; no figure of the quota in any body or notice |
 | `sandbox-queue-canary.pg.spec.ts` | §16.6: a canary the quota refuses leaves readiness "waiting for room" and creates queued, not refused; when room frees the canary's Pod is asked for before any sandbox's, and the queue starts after it passes; a failed canary and a breach refuse at once and hold the queue; a new apiserver on a full pool does not refuse `SANDBOX_NETWORK_UNPROVEN`; a limit reached under a real refusal ends with that refusal's code |
+| `sandbox-queue-kvm-canary.pg.spec.ts` | §16.6: freed room with a Linux sandbox queued and every canary due goes to the Linux canary, then the queued sandbox, and the Android and Windows canaries wait without a failure or a refusal and pass once there is room; a queued Windows sandbox waits for its own canary and no Android one; a new apiserver queues the creates of profiles not yet tested; a sandbox that does not fit, or Linux ones held by a real refusal, hold back no KVM canary |
 | `capacity-metrics.spec.ts` and its pg spec | §16.7: every series, the histogram's buckets, and `orbit_sandbox_reserved` without queued compute |
 | `sandboxRows.test.ts` and the Settings page's tests, on payloads captured from a real apiserver | §16.8's web rows |
 | runner-go: `sandbox_cli_test.go` and the tool contract tests | §16.5's CLI lines, help and schema |

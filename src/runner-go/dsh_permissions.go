@@ -359,8 +359,12 @@ type dshToolGateRule struct {
 //
 // Narrow on purpose. Without a reviewer every match is a person's time: these match none of the
 // 1,518 sandboxed commands in this runner's dsh sessions (2026-10-08), where Codex's Auto list
-// matches about 130, mostly python -c, rm -rf, git fetch and GitHub reads. Containers are left
-// out: here docker runs test stacks.
+// matches about 130, mostly python -c, rm -rf, git fetch and GitHub reads.
+//
+// Containers are in, but only what acts through the daemon (dshContainerChange): a docker pull or
+// run goes through /var/run/docker.sock and writes no file, so Default's and Don't Ask's read-only
+// sandbox let it run unasked (acceptance test 35G1i087, 2026-12-17). Reads — ps, images, inspect,
+// logs — still run unasked, and Auto, which runs test stacks, still allows each without a card.
 var dshToolGateRules = []dshToolGateRule{
 	{"a push", dshCommandAt + `git(?:\s+(?:-C|-c)\s+[^\s;|&]+|\s+--?[a-z][a-z-]*(?:=[^\s;|&]*)?)*\s+push` + dshWordEnd},
 	{"a remote shell or copy", dshCommandAt + `(?:(?:ssh|sftp)\s+[^\s;|&]|(?:scp|rsync)\s[^;|&\n]*[^\s;|&:'"]+:(?:[^/]|/[^/]|$))`},
@@ -371,7 +375,19 @@ var dshToolGateRules = []dshToolGateRule{
 	{"a privilege change", dshCommandAt + `(?:sudo|doas|su|pkexec)` + dshWordEnd},
 	{"a power change", dshCommandAt + `(?:shutdown|reboot|poweroff|halt)` + dshWordEnd},
 	{"a publish", dshCommandAt + `(?:(?:npm|pnpm|yarn|cargo|gem)\s+publish|twine\s+upload|(?:docker|podman)\s+push)` + dshWordEnd},
+	{"a container command", dshCommandAt + dshContainerChange + dshWordEnd},
 }
+
+// dshContainerChange is a docker, podman or nerdctl command that has the daemon (or the registry)
+// act — runs, pulls, builds, starts, stops or removes something — after any global options such as
+// -H host or --context x, and the same verbs of docker-compose and podman-compose.
+const dshContainerChange = `(?:(?:docker|podman|nerdctl)(?:\s+--?[a-zA-Z][a-zA-Z-]*(?:[\s=][^\s;|&-][^\s;|&]*)?)*\s+` +
+	`(?:(?:run|pull|exec|build|create|start|stop|restart|kill|rm|rmi|pause|unpause|cp|commit|load|import|tag|update|rename|attach)` +
+	`|(?:container|image|network|volume|system|builder|buildx)\s+(?:[^;|&\n]*\s)?(?:run|create|start|stop|restart|kill|rm|prune|pull|push|exec|build|bake|load|import|connect|disconnect|tag|commit|cp|update|rename|pause|unpause|attach)` +
+	`|compose\s+(?:[^;|&\n]*\s)?` + dshComposeChange + `)` +
+	`|(?:docker|podman)-compose\s+(?:[^;|&\n]*\s)?` + dshComposeChange + `)`
+
+const dshComposeChange = `(?:up|down|run|exec|build|pull|push|create|start|stop|restart|kill|rm|pause|unpause|cp|scale|watch)`
 
 const (
 	// Where a program is run, not merely named: the start of a command, after a separator or an

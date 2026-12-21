@@ -172,6 +172,8 @@ suite('a reload onto an account pool deleted before the inbox hands it out, on r
       runtime: 'claude',
       baseUrl: 'https://api.anthropic.com',
       apiKeyEnc: encryptSecret(`sk-ant-oat01-${randomUUID()}`),
+      // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+      models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }],
       ownerId: me,
     },
   });

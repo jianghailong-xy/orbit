@@ -33,7 +33,7 @@ describe('a conversation', () => {
     expect(SOURCE).toMatch(
       /const scheduleInserts = useSessionScheduleInserts\(\n\s+selectedTrashed \? null : selectedId,\n\s+scheduleCards,\n\s+transcriptEvents,\n\s+scheduleRun,/,
     );
-    expect(SOURCE).toMatch(/\[\.\.\.decisionReceipts, \.\.\.questionRecords, \.\.\.ownerRequestCards, \.\.\.scheduleInserts,/);
+    expect(SOURCE).toMatch(/\[\.\.\.movedInserts, \.\.\.decisionReceipts, \.\.\.questionRecords, \.\.\.ownerRequestCards, \.\.\.scheduleInserts,/);
   });
 
   it('no longer seeds a new conversation for Change…: that is the schedule’s change conversation (§8.2)', () => {

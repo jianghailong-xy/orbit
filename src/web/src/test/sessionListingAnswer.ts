@@ -50,6 +50,7 @@ interface Row {
   endReason?: string | null;
   pendingApprovals?: number | null;
   runningBgJobCount?: number | null;
+  sandboxQueued?: boolean | null;
   waitingKind?: string | null;
   projectMembership?: { projectId: string; role: string } | null;
 }
@@ -117,7 +118,7 @@ export function answerListing(
       // The row's own fields, which place it in Open's attention sections (ListingRowFacts).
       row: {
         pendingApprovals: row.pendingApprovals, status: row.status ?? row.runStatus, retryAt: row.retryAt, phase: row.phase,
-        released: row.released, lastTurnOutcome: row.lastTurnOutcome, endReason: row.endReason,
+        released: row.released, lastTurnOutcome: row.lastTurnOutcome, endReason: row.endReason, sandboxQueued: row.sandboxQueued,
       },
     })),
     coordinators,

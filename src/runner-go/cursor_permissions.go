@@ -190,6 +190,7 @@ type cursorPermissionBridge struct {
 	// as one whose approval card the turn's end withdrew unanswered (cursorEventMapper.withdraw).
 	ask         func(toolCall map[string]interface{}) (cursorPermissionAsk, bool)
 	refused     func(turnID, toolUseID string)
+	explain     func(turnID, toolUseID, reason string) // the mode's words for a call it refused (cursorEventMapper.explain)
 	withdrawn   func(turnID, toolUseID string)
 	preApproved func(ask cursorPermissionAsk) bool
 	card        cursorApprovalCard
@@ -407,8 +408,12 @@ func (b *cursorPermissionBridge) permission(id interface{}, params map[string]in
 		}
 	// Under a parent that asks, a read-only SubAgent's request is put on the card, as the parent's own would be.
 	case policy.Answer == cursorAnswerRefuse && !(b.subagent != nil && b.subagent.readonlySubagent && b.subagent.readonlyParentMode != nil):
+		reason := modeRefusal(cursorModeName(policy.Mode), ask.Name)
+		if b.explain != nil {
+			b.explain(ask.TurnID, ask.ToolUseID, reason)
+		}
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorRejectOnce)) {
-			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, cursorModeName(policy.Mode)+" refuses without asking")
+			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, reason)
 		}
 	case (policy.Mode == "auto" || policy.Mode == "acceptEdits") && b.uploadsEdit(ask):
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {

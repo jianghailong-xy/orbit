@@ -2,7 +2,6 @@ package io.orbitd.android
 
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.*
-import io.orbitd.android.wiki.WikiDate
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -42,7 +41,14 @@ class SessionListOrderFixtureTest {
     @Test fun aSettledRowShowsWhenItWasListed() {
         val settled = rows().filterNot { it.isRunning() }
         assertTrue(settled.any { it.listedAt != it.lastTurnAt })
-        settled.forEach { assertEquals(it.id, WikiDate.relative((it.listedAt ?: it.createdAt)!!, now), SessionListTime.format(it, now)) }
+        settled.forEach { assertEquals(it.id, sessionRowTime((it.listedAt ?: it.createdAt)!!, now, zone), SessionListTime.format(it, now, zone)) }
+        // Counted by calendar day, as the row's section is.
+        val byId = rows().associateBy { it.id }
+        fun label(id: String) = SessionListTime.format(byId.getValue(id), now, zone)
+        assertEquals("2d ago", label("days-2"))
+        assertEquals("7d ago", label("days-7"))   // 7.5 elapsed days: "1w ago" by WikiDate.relative
+        assertEquals("1w ago", label("days-8"))
+        assertEquals("4w ago", label("days-30"))
     }
 
     @Test fun activityOnlyUpdatesLeaveTheOrderUnchanged() {
@@ -55,7 +61,7 @@ class SessionListOrderFixtureTest {
 
     @Test fun anOwnerMeaningfulChangeMovesTheRow() {
         val moved = rows().map { if (it.id == "work-ci") it.copy(status = "AWAITING_INPUT", pendingApprovals = 1, listedAt = "2026-11-20T11:00:00.000Z") else it }
-        assertEquals(listOf("work-ci", "needs-question", "needs-blocked", "needs-failed"),
+        assertEquals(listOf("work-ci", "needs-question", "needs-blocked"),
             groups(moved).first { it.title == "Needs you" }.sessions.map { it.id })
     }
 }

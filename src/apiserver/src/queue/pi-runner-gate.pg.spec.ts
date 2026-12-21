@@ -144,7 +144,8 @@ test('P1 Pi runner gate on PostgreSQL', { timeout: 300_000 }, async (t) => {
         presetSlug: 'openai',
         baseUrl: 'https://api.openai.com/v1',
         apiKeyEnc: encryptSecret('sk-pi-test-key'),
-        models: [],
+        // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+        models: [{ value: 'gpt-5.5', label: 'GPT-5.5' }],
         enabled: true,
       },
     });

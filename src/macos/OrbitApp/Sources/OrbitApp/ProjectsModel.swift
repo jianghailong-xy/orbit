@@ -42,9 +42,6 @@ final class ProjectsModel {
         return projects.first { PublicID.storageKey($0.id) == key }
     }
 
-    /// How many projects have something waiting on the reader in person — the drawer's count.
-    var needsYouCount: Int { ProjectAttention.needsYouCount(projects) }
-
     /// The drawer's project rows: open projects, the ones waiting on the reader first, then the most
     /// recently active — a coordinator's live turns counted beside the fetched task activity.
     func drawerProjects(coordinators: [String: ProjectCoordinatorPulse]) -> [ProjectSummary] {
@@ -112,6 +109,9 @@ final class ProjectDetailModel {
     private(set) var openItems: ProjectOpenItemsView?
     /// A failed first read must not leave the Open items panel spinning or claim there are none.
     private(set) var openItemsUnread = false
+    /// The last open-items read failed, whatever an earlier one answered: the page then says it
+    /// couldn't check what needs you, never "Nothing needs you" (web's `sayWhenEmpty`).
+    private(set) var openItemsReadFailed = false
     private(set) var coordinator: ProjectCoordinatorStatus?
     /// Sealed Agent-First Landing policy (`GET /projects/:id/landing-policy`).
     private(set) var landingPolicy: ProjectLandingPolicy?
@@ -221,8 +221,10 @@ final class ProjectDetailModel {
         if let items = try? await openItemsRead.value {
             openItems = items
             openItemsUnread = false
+            openItemsReadFailed = false
         } else {
             openItemsUnread = openItems == nil
+            openItemsReadFailed = true
         }
         coordinator = (try? await coordinatorRead.value) ?? coordinator
         if let graphRead {
@@ -420,13 +422,14 @@ final class ProjectDetailModel {
         }
     }
 
-    /// "Not yet…" on the coordinator's request: the note goes to the coordinator, and the request
-    /// ends. Nil when it went through; otherwise the sentence to show.
-    func declineDone(itemID: String, note: String, sendAsWritten: Bool = false) async -> String? {
+    /// "Not yet…" on the coordinator's request or Orbit's RECORD_AS_DONE escalation: the note goes
+    /// to the coordinator, and the request/escalation ends. Nil when it went through; otherwise the
+    /// sentence to show.
+    func declineDone(itemID: String?, note: String, sendAsWritten: Bool = false) async -> String? {
         var untranslated: [SessionTranslation.FootPart]? = nil
         let refused = await runWrite(ProjectDone.notDeclined) {
             do {
-                _ = try await self.api.declineDoneRequest(projectID: self.projectID, itemID: itemID, note: note,
+                _ = try await self.api.declineProjectDone(projectID: self.projectID, requestID: itemID, note: note,
                                                           sendAsWritten: sendAsWritten)
             } catch {
                 untranslated = OwnerCardTranslations.refused(error)

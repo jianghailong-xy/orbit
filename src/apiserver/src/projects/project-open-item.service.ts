@@ -24,6 +24,7 @@ import {
   type OpenItemWorkSession,
   type ProjectDoneNotReadyBody,
   type ProjectClosedQuestion,
+  type ProjectDoneDeclineBody,
   type ProjectDoneRequestDeclineBody,
   type ProjectDoneRequestDeclined,
   type ProjectDoneRequestFiled,
@@ -121,6 +122,7 @@ import {
   type DeadMansSwitchEscalation,
 } from './coordinator-health';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
+import { projectsToRecordAsDone } from './project-looks-finished';
 import { canonicalJson } from './canonical-json';
 import { branchName, mainBranchOf, taskLandingSql } from './project-criterion-landing';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
@@ -620,6 +622,7 @@ export interface ProjectOpenItems {
   withWorkSession: OpenItemRow[];
   startRequest: OpenItemRow | null;
   doneRequest: OpenItemRow | null;
+  recordAsDone: { escalatedAt: Date } | null;
   latestDoneRequestDecline: { note: string; declinedAt: Date } | null;
   latestDoneRequestSuperseded: { reason: string; supersededAt: Date } | null;
   settled: OpenItemRow[];
@@ -1865,17 +1868,32 @@ export class ProjectOpenItemService {
       const declined = await tx.projectOpenItem.findFirst({
         where: { projectId, kind: DONE_REQUEST_KIND, state: 'RESOLVED', resolution: 'DECLINED' },
         orderBy: [{ resolvedAt: 'desc' }, { id: 'desc' }],
-        select: { payload: true, resolutionNote: true },
+        select: { payload: true, resolutionNote: true, resolvedAt: true },
       });
       const declinedRequest = declined?.payload as unknown as DoneRequest | undefined;
-      if (declinedRequest?.stateDigest === state.stateDigest
+      if (declined && declinedRequest?.stateDigest === state.stateDigest
         && declinedRequest.criteriaDigest === state.criteriaDigest) {
-        throw new ConflictException({
-          code: DONE_REQUEST_UNCHANGED_SINCE_DECLINE,
-          message: `The owner said Not yet: "${declined!.resolutionNote}". `
-            + 'Do the missing work first, then ask again once the project has changed and settled.',
-          written: 0,
-        });
+        // A closing task with no criterionKey (as buildLooksFinishedMessage instructs) does not
+        // move `stateDigest`, yet completing one after the decline IS new settled work.
+        const closingWorkAfterDecline = declined.resolvedAt
+          ? await tx.task.findFirst({
+              where: {
+                projectId,
+                criterionDefinitionId: null,
+                status: 'DONE',
+                updatedAt: { gt: declined.resolvedAt },
+              },
+              select: { id: true },
+            })
+          : null;
+        if (!closingWorkAfterDecline) {
+          throw new ConflictException({
+            code: DONE_REQUEST_UNCHANGED_SINCE_DECLINE,
+            message: `The owner said Not yet: "${declined.resolutionNote}". `
+              + 'Do the missing work first, then ask again once the project has changed and settled.',
+            written: 0,
+          });
+        }
       }
       const request = {
         criteriaDigest: state.criteriaDigest,
@@ -2220,6 +2238,150 @@ export class ProjectOpenItemService {
       state: 'RESOLVED',
       resolution: 'DECLINED',
       note,
+      delivery,
+    };
+  }
+
+  /**
+   * Unified owner "Not yet…" door (`POST /projects/:id/done/decline`), symmetric with
+   * `POST /projects/:id/done`:
+   *
+   *   - When `requestId` is named, delegates to `declineDoneRequest` (note required).
+   *   - When `requestId` is null/omitted (escalated `RECORD_AS_DONE`), `note` is optional: a blank
+   *     note synthesizes a concrete note from Orbit's current unlanded/unproven findings (e.g.
+   *     landing the project branch onto `main`). Writes a durable `RESOLVED / DECLINED`
+   *     `DONE_REQUEST` row carrying the current `(criteriaDigest, stateDigest)` so
+   *     `projectsToRecordAsDone` clears immediately, wakes the live coordinator, and syncs badges.
+   */
+  async declineProjectDone(
+    ownerId: string,
+    projectId: string,
+    given: ProjectDoneDeclineBody,
+    actingSessionId?: string,
+  ): Promise<ProjectDoneRequestDeclined> {
+    if (given.requestId) {
+      return this.declineDoneRequest(
+        ownerId,
+        projectId,
+        given.requestId,
+        { note: given.note ?? '', sendAsWritten: given.sendAsWritten },
+        actingSessionId,
+      );
+    }
+    const refusal = refuseProjectStatusWrite('DONE', actingSessionId);
+    if (refusal) throw new ForbiddenException(refusal);
+    const rawNote = typeof given.note === 'string' ? given.note.trim() : '';
+    if (rawNote.length > MAX_DONE_REQUEST_DECLINE_NOTE) {
+      throw new BadRequestException(`note must be at most ${MAX_DONE_REQUEST_DECLINE_NOTE} characters`);
+    }
+    const translation = rawNote.length > 0
+      ? await ownerWordsForAgent(rawNote, await translationLanguages(this.prisma, ownerId), given.sendAsWritten)
+      : null;
+
+    const { itemId, effectiveNote } = await withTransactionRetry(this.prisma, async (tx) => {
+      const [project] = await tx.$queryRaw<Array<{ id: string; status: string }>>(Prisma.sql`
+        SELECT "id", "status"::text AS "status"
+          FROM "project"
+         WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
+           FOR NO KEY UPDATE`);
+      if (!project) throw new NotFoundException('project not found');
+      if (project.status !== 'OPEN') {
+        throw new ConflictException({
+          code: 'PROJECT_NOT_OPEN',
+          message: `This project is ${project.status} now, so there is nothing left to decline.`,
+          written: 0,
+        });
+      }
+
+      const state = await readDoneState(tx, ownerId, projectId, null);
+      const warnings = doneReadiness(state, []);
+      const codebase = await tx.projectCodebase.findFirst({
+        where: { projectId },
+        select: { upstreamRef: true },
+      });
+      const mainBranch = mainBranchOf(codebase) ?? 'main';
+      const allOnProjectBranch = warnings.length > 0
+        && warnings.every((warning) => warning.code === 'DONE_CRITERION_UNLANDED'
+          && warning.reason === 'ON_PROJECT_BRANCH');
+      const note = rawNote.length > 0
+        ? rawNote
+        : allOnProjectBranch
+          ? `Land the project branch onto ${mainBranch} first.`
+          : warnings.length > 0
+            ? 'Resolve the remaining items Orbit could not prove before closing.'
+            : 'Not ready to close yet.';
+
+      const at = new Date();
+      // If a coordinator filed a DONE_REQUEST right before this press arrived, decline it cleanly
+      // in place instead of refusing a race.
+      const [openRequest] = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT "id"
+          FROM "project_open_item"
+         WHERE "project_id" = ${projectId}::uuid
+           AND "owner_id" = ${ownerId}::uuid
+           AND "kind" = ${DONE_REQUEST_KIND}
+           AND "state" = 'OPEN'
+           FOR UPDATE`);
+      if (openRequest) {
+        await tx.projectOpenItem.updateMany({
+          where: { id: openRequest.id, state: 'OPEN' },
+          data: {
+            state: 'RESOLVED',
+            resolution: 'DECLINED',
+            resolvedAt: at,
+            resolvedBy: 'USER',
+            resolvedByUserId: ownerId,
+            answer: { note, ...(translation ? { translation } : {}) } as unknown as Prisma.InputJsonValue,
+            resolutionNote: note,
+          },
+        });
+        return { itemId: openRequest.id, effectiveNote: note };
+      }
+
+      const createdId = randomUUID();
+      const snapshot: DoneRequest = {
+        criteriaDigest: state.criteriaDigest,
+        stateDigest: state.stateDigest,
+        judgment: '',
+        gaps: [],
+        warnings,
+      };
+      await tx.projectOpenItem.create({
+        data: {
+          id: createdId,
+          projectId,
+          ownerId,
+          kind: DONE_REQUEST_KIND satisfies OpenItemKind,
+          state: 'RESOLVED',
+          assignee: 'OWNER' satisfies OpenItemAssignee,
+          assigneeReason: 'ESCALATED' satisfies OpenItemAssigneeReason,
+          askedBySessionId: null,
+          dedupeKey: DONE_REQUEST_DEDUPE_KEY,
+          title: DONE_REQUEST_TITLE,
+          payload: snapshot as unknown as Prisma.InputJsonValue,
+          waitingSince: at,
+          assignedAt: at,
+          escalateAt: null,
+          escalatedAt: at,
+          resolution: 'DECLINED',
+          resolvedAt: at,
+          resolvedBy: 'USER',
+          resolvedByUserId: ownerId,
+          answer: { note, ...(translation ? { translation } : {}) } as unknown as Prisma.InputJsonValue,
+          resolutionNote: note,
+        },
+        select: { id: true },
+      });
+      return { itemId: createdId, effectiveNote: note };
+    }, loggedRetry(this.logger, 'projectOpenItem.declineProjectDone'));
+    this.push?.scheduleBadgeSync(ownerId);
+
+    const delivery = await this.deliverDoneRequestDecline(itemId);
+    return {
+      itemId,
+      state: 'RESOLVED',
+      resolution: 'DECLINED',
+      note: effectiveNote,
       delivery,
     };
   }
@@ -4583,6 +4745,11 @@ export class ProjectOpenItemService {
       && row.kind !== START_REQUEST_KIND && row.kind !== DONE_REQUEST_KIND
       && (synthesizedAwaitingItems.length === 0 || row.kind !== 'PROMOTION_APPROVAL'));
 
+    const doneRequest = view.find((row) => row.kind === DONE_REQUEST_KIND) ?? null;
+    const recordAsDoneAt = doneRequest === null
+      ? (await projectsToRecordAsDone(this.prisma, ownerId, [projectId], new Date())).get(projectId) ?? null
+      : null;
+
     return {
       latestDoneRequestSuperseded: latestRequest?.state === 'SUPERSEDED'
         && latestRequest.resolvedBy === 'PLATFORM' && latestRequest.resolvedAt
@@ -4599,7 +4766,8 @@ export class ProjectOpenItemService {
       withCoordinator: view.filter((row) => row.assignee === 'COORDINATOR' && !heldBySession(row)),
       withWorkSession: view.filter(heldBySession),
       startRequest: view.find((row) => row.kind === START_REQUEST_KIND) ?? null,
-      doneRequest: view.find((row) => row.kind === DONE_REQUEST_KIND) ?? null,
+      doneRequest,
+      recordAsDone: recordAsDoneAt ? { escalatedAt: recordAsDoneAt } : null,
       settled: settledView,
       closedQuestions: await this.closedQuestions(projectId),
       mainBranch,

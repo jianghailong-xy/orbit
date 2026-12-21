@@ -100,31 +100,23 @@ public enum WikiSpaceLogic {
         spaces.reduce(0) { $0 + max(0, $1.chatWaiting ?? 0) }
     }
 
-    /// What waits on the owner across every space (`wikiWaiting`, §12.3.3): the drawer's Wiki row — the
-    /// iPad sidebar's too — and the bar's Activity badge, both from here, and what Activity's amber banners
-    /// add up to.
+    /// What waits on the owner across every space (`wikiWaiting`, §12.3.3): the drawer's Wiki row and the
+    /// iPad sidebar's. Activity's badge inside a wiki uses `waitingIn(_:)` for the space on screen alone.
     public static func waiting(_ spaces: [WikiSpace]) -> Int {
         spaces.reduce(0) { $0 + waitingIn($1) }
     }
 
-    /// The proposals alone, across every space (`wikiProposalsWaiting`): Activity's first banner, and
-    /// Review's head, which counts the same queue.
-    public static func proposalsWaiting(_ spaces: [WikiSpace]) -> Int {
-        spaces.reduce(0) { $0 + max(0, $1.pendingOps ?? 0) }
+    /// The proposals waiting in one space: Activity's first banner, and its Review's head, which counts the
+    /// same queue. Each space is reviewed in its own Review (owner, 2026-12-17).
+    public static func proposalsWaiting(in spaces: [WikiSpace], current currentID: String?) -> Int {
+        max(0, spaces.first { $0.id == currentID }?.pendingOps ?? 0)
     }
 
-    /// Activity's first banner (`wikiProposalsBanner`, mock 31 ⑤): every space's proposals, with each other
-    /// space's share on the same line — `3 proposals to review · 2 in wikova` — and nothing after the count
-    /// when they are all the current space's. Nil with none waiting anywhere.
-    public static func proposalsBanner(_ spaces: [WikiSpace], current currentID: String?,
-                                       names: [String: String]? = nil) -> String? {
-        let total = proposalsWaiting(spaces)
-        guard total > 0 else { return nil }
-        let names = names ?? self.names(spaces)
-        let elsewhere = spaces
-            .filter { $0.id != currentID && ($0.pendingOps ?? 0) > 0 }
-            .map { WikiCopy.countInSpace($0.pendingOps ?? 0, names[$0.id] ?? $0.title ?? $0.slug) }
-        return ([WikiCopy.proposalsToReview(total)] + elsewhere).joined(separator: " ")
+    /// Activity's first banner (`wikiProposalsBanner`, mock 31 ⑤): the current space's proposals —
+    /// `1 proposal to review` — and no other space's. Nil with none waiting here.
+    public static func proposalsBanner(_ spaces: [WikiSpace], current currentID: String?) -> String? {
+        let waiting = proposalsWaiting(in: spaces, current: currentID)
+        return waiting > 0 ? WikiCopy.proposalsToReview(waiting) : nil
     }
 
     /// A space as the web's picker lists it (`wikiSpaceOption`, mock 31 ④): its name, and what waits in it
@@ -140,7 +132,7 @@ public enum WikiSpaceLogic {
     /// the owner it is — none for a blue one — and where a press goes.
     public struct ActivityBanner: Equatable, Sendable, Identifiable {
         public enum To: Equatable, Sendable {
-            /// Review, over every space.
+            /// The current space's Review.
             case review
             /// A space's plan page.
             case plan(slug: String)
@@ -149,7 +141,7 @@ public enum WikiSpaceLogic {
         }
 
         public let id: String
-        /// The band it stands in: the proposals', the space's plan, or another space's plan.
+        /// The band it stands in: this space's proposals or its plan.
         public let band: WikiLogic.ActivityBand
         public let text: String
         public let tone: WikiPlanLogic.Banner.Tone
@@ -157,23 +149,19 @@ public enum WikiSpaceLogic {
         public let to: To
     }
 
-    /// Activity's banners, in its order (`WikiActivityPage.tsx`): every space's proposals, each other
-    /// space's share on the line (`proposalsBanner`), into Review over every space; then the space's plan,
-    /// one banner for each kind of thing that waits (`WikiPlanLogic.waitingBanners`) — or, with nothing
-    /// waiting, the plan's blue banner as the home draws it; then the plans of the other spaces where
-    /// something waits (`planWaiting`), only what waits, each saying which space.
+    /// Activity's banners, in its order (`WikiActivityPage.tsx`): this space's proposals (`proposalsBanner`),
+    /// into its own Review; then this space's plan, one banner for each kind of thing that waits
+    /// (`WikiPlanLogic.waitingBanners`) — or, with nothing waiting, the plan's blue banner as the home draws it.
     ///
-    /// The amber banners' counts add up to `waiting(spaces)` — the drawer's number and the Activity badge's —
-    /// as long as each plan read counts what the server's `planWaiting` counts, which is the one rule. A
-    /// space's plan is in `plans` by the space's id; one not read draws nothing.
+    /// Together with this space's chat banner, the amber banners' counts add up to `waitingIn(current)` — this
+    /// space's Activity badge — as long as its plan read counts what the server's `planWaiting` counts.
     public static func activityBanners(spaces: [WikiSpace], current: WikiSpace, plans: [String: WikiPlanState],
                                        now: Date, docs: (written: Int, total: Int)?,
                                        runnerOnline: (WikiSpace) -> Bool?) -> [ActivityBanner] {
-        let names = self.names(spaces)
         var banners: [ActivityBanner] = []
-        if let text = proposalsBanner(spaces, current: current.id, names: names) {
+        if let text = proposalsBanner(spaces, current: current.id) {
             banners.append(ActivityBanner(id: "review", band: .reviewBanner, text: text, tone: .amber,
-                                          count: proposalsWaiting(spaces), to: .review))
+                                          count: proposalsWaiting(in: spaces, current: current.id), to: .review))
         }
         func plan(_ banner: WikiPlanLogic.Banner, look: WikiPlanLogic.Look, count: Int, space: WikiSpace,
                   band: WikiLogic.ActivityBand, text: String) -> ActivityBanner {
@@ -191,14 +179,6 @@ public enum WikiSpaceLogic {
             for one in waiting {
                 banners.append(plan(one.banner, look: one.look, count: one.count, space: current, band: .planBanners,
                                     text: one.banner.text))
-            }
-        }
-        for space in spaces where space.id != current.id && (space.planWaiting ?? 0) > 0 {
-            guard let state = plans[space.id] else { continue }
-            let name = names[space.id] ?? space.title ?? space.slug
-            for one in WikiPlanLogic.waitingBanners(state, now: now, docs: nil, runnerOnline: runnerOnline(space)) {
-                banners.append(plan(one.banner, look: one.look, count: one.count, space: space, band: .otherPlanBanners,
-                                    text: "\(one.banner.text) \(WikiCopy.inSpace(name))"))
             }
         }
         return banners

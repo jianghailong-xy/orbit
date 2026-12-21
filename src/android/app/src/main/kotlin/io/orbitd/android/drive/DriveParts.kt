@@ -50,11 +50,11 @@ internal object DriveMetrics {
     val uploadBottom = 22.dp
 }
 
-/** The icon a row draws: a filled folder in the brand colour, a file's kind in the variant colour. */
+/** The icon a row draws: a filled folder in iOS's accent #2E6BFF (as iOS Drive's `folder.fill`, light and dark alike), a file's kind in the variant colour. */
 @Composable
 internal fun EntryIcon(icon: DriveLogic.Icon, modifier: Modifier = Modifier) {
     val (res, tint) = when (icon) {
-        DriveLogic.Icon.FOLDER -> R.drawable.ic_folder_filled to MaterialTheme.colorScheme.primary
+        DriveLogic.Icon.FOLDER -> R.drawable.ic_folder_filled to Color(0xFF2E6BFF)
         DriveLogic.Icon.PICTURE -> R.drawable.ic_image to Color(0xFF3B7BD9)
         DriveLogic.Icon.MARKDOWN, DriveLogic.Icon.TEXT -> R.drawable.ic_doc_text to MaterialTheme.colorScheme.onSurfaceVariant
         DriveLogic.Icon.TABLE -> R.drawable.ic_doc_table to Color(0xFF2E8B57)

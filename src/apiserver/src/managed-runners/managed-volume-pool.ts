@@ -6,6 +6,7 @@ import { Prisma, type ManagedVolumePool as VolumePoolRow } from '@prisma/client'
 import type { PrismaService } from '../prisma/prisma.service';
 import { KubeApiError, type ManagedKubeClient, type PersistentVolumeClaim, type Pod } from './kube-client';
 import { MANAGED_ADMISSION_DENIAL_MARKER } from './managed-runner-admission';
+import { storageQuantity, storageShare } from './managed-runner-capacity';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import {
   buildVolumePoolInitPod,
@@ -51,7 +52,8 @@ export interface ManagedVolumePoolOptions {
  * 3.5 s of format, map and mount after it).
  *
  * Making one (`replenish`, from the worker's pass): a `managed_volume_pool` row, PREPARING, under a lease; its own
- * claim `mr-pool-<id>` of the runners' storage class and capacity; the PV it is provisioned, which must be Retained;
+ * claim `mr-pool-<id>` of the runners' storage class, at the volume of the profile's default size (its cores ×
+ * `storage.diskGiBPerCore`, at least `storage.capacity`), which only a runner of that size takes (`fits`); the PV it is provisioned, which must be Retained;
  * the init Pod `mr-pool-init-<id>` (`buildVolumePoolInitPod`), whose first mount formats the volume and whose
  * `init-volume` makes the runner's empty home; the Pod deleted once Succeeded and the volume detached; the claim
  * deleted, which leaves the PV Released and bound to nothing; READY. One fill runs at a time per environment (a partial
@@ -94,7 +96,8 @@ export class ManagedVolumePool {
     this.size = profile.volumePool?.size ?? 0;
     this.holder = options.holder ?? randomUUID();
     this.location = { clusterKey: profile.clusterKey, namespace: profile.kubernetes.namespace };
-    this.shape = { storageClass: profile.storage.className, capacity: profile.storage.capacity };
+    // A runner of the profile's default size: a runner of another size never takes one (`fits`).
+    this.shape = { storageClass: profile.storage.className, capacity: storageQuantity(storageShare(profile).durableBytes) };
     this.now = options.now ?? (() => new Date());
     this.log = options.log ?? new Logger('ManagedVolumePool');
   }
@@ -102,6 +105,14 @@ export class ManagedVolumePool {
   /** Whether a new runner's volume may come from the pool. */
   get enabled(): boolean {
     return this.size > 0;
+  }
+
+  /**
+   * Whether a volume of `bytes` (a new runner's storage share) is the pool's size: the profile's default size's volume.
+   * A runner of another size has its volume provisioned on demand at its own size.
+   */
+  fits(bytes: number): boolean {
+    return storageQuantity(bytes) === this.shape.capacity;
   }
 
   // ── making volumes ────────────────────────────────────────────────────────────────────────────────────────────────

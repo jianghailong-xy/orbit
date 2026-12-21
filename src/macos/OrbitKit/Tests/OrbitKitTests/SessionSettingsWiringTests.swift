@@ -124,6 +124,8 @@ final class SessionSettingsWiringTests: XCTestCase {
         XCTAssertTrue(address.contains("macSessionSettingsID == nil"), "the project column steps aside, folded state kept")
         let toggle = try slice(model, from: "func toggleMacProjectColumn(", to: "nav.enterProjectSessions(")
         XCTAssertTrue(toggle.contains("closeMacSessionSettings()"), "the Project sessions button takes the slot back")
+        let navDidSet = try slice(model, from: "var nav = NavState() {", to: "var selectedSection: AppSection {")
+        XCTAssertTrue(navDidSet.contains("closeMacSessionSettings()"), "switching sessions closes the settings column")
         let sheet = code(try appSource("Views/SessionSettingsSheet.swift"))
         let column = try slice(sheet, from: "struct SessionSettingsColumn: View {", to: "private struct SessionSettingsColumnBody")
         XCTAssertTrue(column.contains("SessionSettingsPanel.columnTitle"))

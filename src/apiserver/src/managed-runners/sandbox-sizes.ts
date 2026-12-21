@@ -1,7 +1,7 @@
 /**
  * What one sandbox is made with (docs/sandbox-design.md §4.3, §5). CPU is the one size an agent chooses; memory
  * follows it at `memoryGiBPerCore` (the owner's decision of 2026-12-04), so a sandbox of 4 cores has 16 GiB, and so
- * does its disk at `diskGiBPerCore` (the owner's decision of 2026-12-16), so the same sandbox's volume is 200 GiB. Every
+ * does its disk at `diskGiBPerCore` (the owner's decision of 2026-12-18), so the same sandbox's volume is 32 GiB. Every
  * figure is a profile value (`sandbox.sizes`, every field optional); where the profile names none, today's value
  * applies. Neither the profile nor this file holds a CPU, memory or disk ceiling: the largest sandbox is an administrator's
  * setting (sandbox-admin-setting.ts), and how much all sandboxes may hold together is the namespace's ResourceQuota,
@@ -29,6 +29,8 @@ export interface SandboxSizeProfile {
   cpuRequestFactor?: number;
   /** A sandbox Pod's CPU limit, as a multiple of the CPU it reserves (managed-sandbox-pods.ts, `rowResources`). */
   cpuLimitFactor?: number;
+  /** A sandbox Pod's memory request, as a fraction of the memory it reserves (managed-sandbox-pods.ts, `rowResources`). */
+  memoryRequestFactor?: number;
 }
 
 /** Every figure, filled. */
@@ -40,6 +42,7 @@ export interface SandboxSizes {
   ephemeralMiB: number;
   cpuRequestFactor: number;
   cpuLimitFactor: number;
+  memoryRequestFactor: number;
 }
 
 /** A sandbox's CPU is asked for in half cores. */
@@ -47,14 +50,16 @@ export const SANDBOX_CPU_STEP_MILLIS = 500;
 export const SANDBOX_DEFAULT_CPU_MILLIS = 1000;
 /** The owner's ratio (2026-12-04): 4 GiB of memory for each core. */
 export const SANDBOX_MEMORY_GIB_PER_CORE = 4;
-/** The owner's ratio (2026-12-16): 50 GiB of disk for each core. */
-export const SANDBOX_DISK_GIB_PER_CORE = 50;
+/** The owner's ratio (2026-12-18): 8 GiB of disk for each core. */
+export const SANDBOX_DISK_GIB_PER_CORE = 8;
 /** The ephemeral storage a sandbox Pod requests for its base root (§4.3). */
 export const SANDBOX_EPHEMERAL_MIB = 1024;
 /** The CPU request as a fraction of the sandbox's CPU, allowing CPU overcommitment on the node. */
 export const SANDBOX_CPU_REQUEST_FACTOR = 0.5;
 /** The CPU limit above the request keeps the Pod out of the Guaranteed class. */
 export const SANDBOX_CPU_LIMIT_FACTOR = 2;
+/** The memory request as a fraction of the sandbox's memory, allowing memory overcommitment on the node. */
+export const SANDBOX_MEMORY_REQUEST_FACTOR = 0.5;
 
 /** Whether `cpuMillis` is a CPU a sandbox can ask for: a positive whole number of half cores. */
 export function isSandboxCpu(cpuMillis: unknown): cpuMillis is number {
@@ -64,6 +69,11 @@ export function isSandboxCpu(cpuMillis: unknown): cpuMillis is number {
 /** The CPU millicores a sandbox Pod requests (or limits to) from its nominal CPU and a profile factor. */
 export function scaledCpuMillis(cpuMillis: number, factor: number): number {
   return Math.max(1, Math.round(cpuMillis * factor));
+}
+
+/** The memory in MiB a sandbox Pod requests from its reserved memory and a profile factor. */
+export function scaledMemoryMiB(memoryMiB: number, factor: number): number {
+  return Math.max(1, Math.round(memoryMiB * factor));
 }
 
 /** The memory that follows a CPU, in MiB: a whole number for any half core and any whole ratio. */
@@ -95,13 +105,14 @@ export function sandboxSizes(sandbox: { sizes?: SandboxSizeProfile } | undefined
     ephemeralMiB: given.ephemeralMiB ?? SANDBOX_EPHEMERAL_MIB,
     cpuRequestFactor: given.cpuRequestFactor ?? SANDBOX_CPU_REQUEST_FACTOR,
     cpuLimitFactor: given.cpuLimitFactor ?? SANDBOX_CPU_LIMIT_FACTOR,
+    memoryRequestFactor: given.memoryRequestFactor ?? SANDBOX_MEMORY_REQUEST_FACTOR,
   };
 }
 
 /**
  * Check `sandbox.sizes` as a profile gives it: absent, or an object of the fields above. The default CPU is a whole
- * number of half cores, the other figures positive whole numbers (`cpuRequestFactor` a number in `(0, 1]`,
- * `cpuLimitFactor` any number of at least 1). A CPU
+ * number of half cores, the other figures positive whole numbers (`cpuRequestFactor` and `memoryRequestFactor` numbers
+ * in `(0, 1]`, `cpuLimitFactor` any number of at least 1). A CPU
  * ceiling, a memory figure or a disk figure, which a profile had before memory and disk followed CPU, is a problem that says what took its place: left unread it would look like a limit Orbit keeps.
  * Every problem is reported; the value is returned as written, for the fallbacks to be filled where it is read.
  */
@@ -118,7 +129,7 @@ export function parseSandboxSizes(value: unknown, problems: string[]): SandboxSi
     return ok;
   };
   const given = value as Record<string, unknown>;
-  const known = ['cpuMillis', 'memoryGiBPerCore', 'diskGiBPerCore', 'ephemeralMiB', 'cpuRequestFactor', 'cpuLimitFactor'];
+  const known = ['cpuMillis', 'memoryGiBPerCore', 'diskGiBPerCore', 'ephemeralMiB', 'cpuRequestFactor', 'cpuLimitFactor', 'memoryRequestFactor'];
   const largestIsAdmins = 'the largest sandbox is set in Admin → Sandboxes';
   for (const key of Object.keys(given)) {
     if (key === 'memoryMiB') {
@@ -155,6 +166,10 @@ export function parseSandboxSizes(value: unknown, problems: string[]): SandboxSi
   const factor = given.cpuLimitFactor;
   if (factor !== undefined && (typeof factor !== 'number' || !Number.isFinite(factor) || factor < 1)) {
     problems.push(`${where}.cpuLimitFactor must be a number of at least 1`);
+  }
+  const memoryRequestFactor = given.memoryRequestFactor;
+  if (memoryRequestFactor !== undefined && (typeof memoryRequestFactor !== 'number' || !Number.isFinite(memoryRequestFactor) || memoryRequestFactor <= 0 || memoryRequestFactor > 1)) {
+    problems.push(`${where}.memoryRequestFactor must be a number greater than 0 and at most 1`);
   }
   return value as SandboxSizeProfile;
 }

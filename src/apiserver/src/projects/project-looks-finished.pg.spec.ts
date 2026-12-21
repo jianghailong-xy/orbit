@@ -139,6 +139,7 @@ interface Stack {
   tasks: TasksService;
   projects: ProjectsService;
   acceptance: ProjectAcceptanceService;
+  openItems: ProjectOpenItemService;
   /** The receipt writer, behind the same router a task write knocks on. */
   receipts: MergeReceiptService;
   /** The route a runner posts an integration job's result on, with every post-commit edge wired. */
@@ -208,7 +209,7 @@ async function connect(): Promise<Stack> {
   );
   Object.assign(api, { coordinatorFacts: recovery });
   const reaper = new ReaperService(prisma, realtime, openItems, undefined, undefined, undefined, undefined, router);
-  return { db, sessions, tasks, projects, acceptance, receipts, api, reaper, jobs };
+  return { db, sessions, tasks, projects, acceptance, openItems, receipts, api, reaper, jobs };
 }
 
 interface World {
@@ -947,34 +948,69 @@ test('(2)(3) a project that looks finished is handed to its coordinator with eve
       'Record as done… stood beside an open request to record the project done');
   });
 
-  await t.test('(3d) a declined request does not reset the delivery turn’s deadline', async () => {
-    // Answered a window ago, and nothing asked since: the owner's again. One statement, because a
-    // finished item is final (`project_open_item` refuses any later write to it).
-    await stack.db.$executeRaw`
-      UPDATE "project_open_item"
-         SET "state" = 'RESOLVED', "resolution" = 'DECLINED', "resolved_by" = 'USER',
-             "resolved_by_user_id" = ${w.ownerId}::uuid,
-             "resolved_at" = now() - make_interval(secs => 7201),
-             "updated_at" = now() - make_interval(secs => 7201)
-       WHERE "id" = ${requestId}::uuid`;
-    assert.deepEqual((await signalsFor(stack, w)).map((signal) => signal.kind), ['RECORD_AS_DONE'],
-      'a window after the answer, with nothing asked since, it is the owner’s again');
-
-    // An open request suppresses the notification; answering it does not change when the
-    // LOOKS_FINISHED turn was taken up.
-    const again = await requestDone();
-    assert.equal(await recordAsDone(), false);
+  await t.test('(3d) declining a request holds RECORD_AS_DONE off for that state, and active coordinator turns suppress it', async () => {
+    // Anchor the prior wake 20s ago and decline 10s ago so both sit cleanly in the past.
+    await stack.db.projectCoordinatorWake.updateMany({
+      where: { projectId: w.projectId, event: 'PROJECT_TASKS_SETTLED' },
+      data: { updatedAt: new Date(Date.now() - 20_000) },
+    });
+    // Declining a DONE_REQUEST holds RECORD_AS_DONE off for the declined (criteriaDigest, stateDigest)
+    // so saying "Not yet…" never immediately flashes into an un-declinable RECORD_AS_DONE card.
     await stack.db.projectOpenItem.update({
-      where: { id: again },
+      where: { id: requestId },
       data: {
         state: 'RESOLVED',
         resolution: 'DECLINED',
-        resolvedAt: new Date(),
+        resolvedAt: new Date(Date.now() - 10_000),
         resolvedBy: 'USER',
         resolvedByUserId: w.ownerId,
+        resolutionNote: 'Wait until the deployment check finishes.',
       },
     });
-    assert.equal(await recordAsDone(), true, 'a request answer must not restart the delivery turn’s elapsed window');
+    assert.equal(await recordAsDone(), false,
+      'declining a DONE_REQUEST must hold RECORD_AS_DONE off for the same project state');
+
+    // A brand-new PROJECT_TASKS_SETTLED wake arriving AFTER the decline starts a fresh cycle.
+    await stack.db.projectCoordinatorWake.updateMany({
+      where: { projectId: w.projectId, event: 'PROJECT_TASKS_SETTLED' },
+      data: { updatedAt: new Date(Date.now() - 1_000) },
+    });
+    assert.equal(await recordAsDone(), true,
+      'a new settled wake after the decline can escalate RECORD_AS_DONE once its window passes');
+
+    // A newer QUEUED/IN_FLIGHT turn (e.g. an owner chat reply) suppresses RECORD_AS_DONE while running.
+    const followUpTurn = await stack.db.conversationTurn.create({
+      data: {
+        sessionId: w.coordinatorSessionId,
+        seq: 99,
+        clientTurnId: `owner-followup-${randomUUID()}`,
+        content: 'Please land the branch onto main first.',
+        status: 'IN_FLIGHT',
+        createdAt: new Date(),
+      },
+      select: { id: true },
+    });
+    assert.equal(await recordAsDone(), false,
+      'an active newer coordinator turn suppresses RECORD_AS_DONE');
+    await stack.db.conversationTurn.update({
+      where: { id: followUpTurn.id },
+      data: { status: 'ANSWERED' },
+    });
+    assert.equal(await recordAsDone(), true);
+
+    // Declining RECORD_AS_DONE directly via declineProjectDone (requestId: null, optional blank note)
+    // clears RECORD_AS_DONE, records a durable decline row, and wakes the coordinator.
+    const declined = await stack.openItems.declineProjectDone(w.ownerId, w.projectId, { requestId: null });
+    assert.equal(declined.state, 'RESOLVED');
+    assert.equal(declined.resolution, 'DECLINED');
+    assert.ok(declined.note.length > 0, 'blank escalated decline synthesizes a concrete note');
+    // Even after the coordinator finishes that decline turn, the state-bound hold keeps RECORD_AS_DONE off.
+    await stack.db.conversationTurn.updateMany({
+      where: { sessionId: w.coordinatorSessionId, status: { in: ['QUEUED', 'IN_FLIGHT'] } },
+      data: { status: 'ANSWERED' },
+    });
+    assert.equal(await recordAsDone(), false,
+      'declining RECORD_AS_DONE clears the signal and holds it off until the project changes');
   });
 
   await t.test('(3e) recording it done ends it', async () => {

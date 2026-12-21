@@ -8,6 +8,8 @@ import FoundationNetworking
 /// told a user with a stray space in their email to check the instance URL and their network.
 public enum LoginFailure {
     public static let rejected = "Incorrect email or password."
+    /// The password login's budget of wrong passwords, for the address or for the account: its 429, which has no code.
+    public static let tooManyAttempts = "Too many sign-in attempts. Wait a few minutes, then try again."
     public static let unreachable = "Couldn't reach the server — check the instance URL and your network connection."
     public static let serverError = "The server ran into an error. Try again in a moment."
     public static let tokenNotStored = "Signed in, but this device couldn't save the session to the Keychain."
@@ -65,6 +67,8 @@ public enum LoginFailure {
         // 400 is the server refusing the form itself (e.g. an email it can't read as one).
         case .http(let status, _)? where [400, 401, 403, 422].contains(status):
             return rejected
+        case .http(429, _)?:
+            return tooManyAttempts
         case .http(let status, _)? where (500..<600).contains(status):
             return serverError
         default:

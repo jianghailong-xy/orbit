@@ -246,6 +246,8 @@ final class LandingCopyParityTests: XCTestCase {
             ("STALE", LandingPolicyChangeCopy.stale),
             ("APPLIED", LandingPolicyChangeCopy.applied),
             ("DECLINED", LandingPolicyChangeCopy.declined),
+            ("SHOW_MORE", LandingPolicyChangeCopy.showMore),
+            ("SHOW_LESS", LandingPolicyChangeCopy.showLess),
         ]
         for (key, value) in changePairs {
             assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)
@@ -318,6 +320,8 @@ final class LandingCopyParityTests: XCTestCase {
         assertSays(web, "`Merge into ${branch}`", in: Self.landingPolicy)
         assertSays(web, "`Ready for your approval · ${branch}`", in: Self.landingPolicy)
         assertSays(web, "`Quiet for ${Math.max(1, minutes)}m`", in: Self.landingPolicy)
+        XCTAssertEqual(CompactLandingCopy.quietNoOutput(seconds: 360), "Quiet · no output for 6m")
+        assertSays(web, "`Quiet · no output for ${Math.max(1, minutes)}m`", in: Self.landingPolicy)
         assertSays(web, "`verified tree ${sha7}`", in: Self.landingPolicy)
         assertSays(web, "`verified tree ${treeSha7} == landed tree ${landedTreeSha7}`", in: Self.landingPolicy)
         assertSays(web, "`All ${count} ${count === 1 ? 'check' : 'checks'} verified on tree ${sha7}`", in: Self.landingPolicy)
@@ -387,6 +391,7 @@ final class LandingCopyParityTests: XCTestCase {
             ("AGENTS_FIXING", OwnerReviewLandingCopy.agentsFixing),
             ("AGENTS", OwnerReviewLandingCopy.agents),
             ("NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU", OwnerReviewLandingCopy.nothingForYouNotInNeedsYou),
+            ("APPROVED", OwnerReviewLandingCopy.approved),
             ("APPROVED_WAITS_FOR_LINE", OwnerReviewLandingCopy.approvedWaitsForLine),
             ("MOVED_ON", OwnerReviewLandingCopy.movedOn),
             ("MOVED_ON_LINE", OwnerReviewLandingCopy.movedOnLine),

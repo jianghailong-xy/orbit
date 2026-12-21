@@ -125,7 +125,7 @@ class DrawerCountTest {
         val closed = row("Closed", status = "DONE", done = 1, active = at(minute))
 
         assertEquals(listOf("Merge", "Question", "Recent", "Stale"), drawer(stale, closed, recent, quietNeedsYou, olderNeedsYou))
-        assertEquals(2, ProjectAttention.needsYouCount(listOf(stale, closed, recent, quietNeedsYou, olderNeedsYou)))
+        assertEquals(2, listOf(stale, closed, recent, quietNeedsYou, olderNeedsYou).count(ProjectAttention::needsYou))
         assertEquals(DrawerMark.NeedsYou(1), ProjectAttention.drawerMark(olderNeedsYou))
         assertEquals(DrawerMark.Running, ProjectAttention.drawerMark(recent))
         assertEquals(DrawerMark.Idle, ProjectAttention.drawerMark(stale))
@@ -142,13 +142,13 @@ class DrawerCountTest {
         assertEquals(DrawerMark.NeedsYou(2), ProjectAttention.drawerMark(both))
         assertEquals("longest wait first, the start request's wait counted as the four's are", listOf("Start", "Merge", "Both", "Recent"),
             drawer(recent, both, merge, start))
-        assertEquals(3, ProjectAttention.needsYouCount(listOf(recent, both, merge, start)))
+        assertEquals(3, listOf(recent, both, merge, start).count(ProjectAttention::needsYou))
 
         val close = row("Close", attention = closing(2 * hour))
         assertEquals(DrawerMark.NeedsYou(1), ProjectAttention.drawerMark(close))
         assertEquals(DrawerMark.NeedsYou(3), ProjectAttention.drawerMark(row("Escalated", attention = closing(minute, item("ESCALATED", 2, minute)))))
         assertEquals(listOf("Close", "Merge", "Recent"), drawer(recent, merge, close))
-        assertEquals(2, ProjectAttention.needsYouCount(listOf(recent, merge, close)))
+        assertEquals(2, listOf(recent, merge, close).count(ProjectAttention::needsYou))
     }
 
     @Test fun theMarkIsTheItemsWaitingOnYouAndOutranksRunning() {
@@ -161,7 +161,7 @@ class DrawerCountTest {
     @Test fun theProjectsCountIgnoresQuietProjectsAndUnknownKinds() {
         val stale = row("Stale", ready = 1, active = at(5 * quiet))
         val unknown = row("Unknown", attention = waitingOn(item("SOMETHING_NEW", 1, hour)))
-        assertEquals(0, ProjectAttention.needsYouCount(listOf(stale, unknown)))
+        assertEquals(0, listOf(stale, unknown).count(ProjectAttention::needsYou))
     }
 
     /** `testAWorkingCoordinatorKeepsTheIndexAndDrawerActive`, `testLandingAndMergingKeepTheProjectActiveAfterTaskWorkFinishes`,
@@ -236,7 +236,7 @@ class DrawerCountTest {
         assertEquals(listOf("Asked", "Unreadable", "Newer"), drawer(newer, unreadable, asked))
     }
 
-    /** The order, the running mark, the rows' label and the Projects row's count as M2's Swift states them, so a change there fails
+    /** The order, the running mark and the rows' label as M2's Swift states them, so a change there fails
      * here rather than drifting. */
     @Test fun theSwiftOrdersMarksAndHeadsTheRowsTheSameWay() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
@@ -260,9 +260,6 @@ class DrawerCountTest {
         assertTrue(attention.contains("let turn = (coordinators[PublicID.storageKey(project.id)] ?? project.coordinatorActivity)?.lastTurnAt\n" +
             "        return rank(turn) > rank(project.lastActivityAt) ? turn : project.lastActivityAt"))
         assertTrue(attention.contains("if case .spinner = SessionStatusGlyph.make(for: session).shape { working = true }"))
-        assertTrue(attention.contains("all.filter(needsYou).count"))
-        val model = File(root, "src/macos/OrbitApp/Sources/OrbitApp/ProjectsModel.swift").readText()
-        assertTrue(model.contains("var needsYouCount: Int { ProjectAttention.needsYouCount(projects) }"))
         val shell = File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/CompactShell.swift").readText()
         assertTrue(shell.contains("let open = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []\n" +
             "        if !open.isEmpty {\n" +
@@ -271,13 +268,12 @@ class DrawerCountTest {
             "                        if live {\n" +
             "                            SpinnerGlyph(color: .secondary)\n" +
             "                                .accessibilityLabel(\"Running\")"))
-        assertTrue(shell.contains("let waiting = model.projects?.needsYouCount ?? 0"))
-        assertTrue(shell.contains(".accessibilityLabel(\"\\(waiting) waiting on you\")"))
+        assertFalse("the Projects row carries no count, as the web's has none",
+            shell.substringAfter("private var projectsRow: some View {").substringBefore(".drawerRow()").contains("waiting"))
         assertTrue(shell.contains("NavigationDrawer(close: closeDrawer, live: progress > 0)"))
         val section = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/AppSection.swift").readText()
         assertTrue(section.contains("case .projects: return \"Projects\""))
         assertEquals("Projects", DrawerCopy.projects)
         assertEquals("Running", DrawerCopy.running)
-        assertEquals("2 waiting on you", DrawerCopy.waitingOnYou(2))
     }
 }

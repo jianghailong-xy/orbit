@@ -25,19 +25,47 @@ import org.commonmark.node.Paragraph
  * B): the web's `OrbitLinkCard`/`OrbitLinkGroup` (8c4f85f572) and OrbitKit's `OrbitLinkPlacement.loneTaskReference`. [id] is the
  * canonical UUID the server is asked with; [reference] the destination as written, which a tap opens.
  */
-data class TaskLinkRef(val id: String, val reference: String)
+data class TaskLinkRef(val id: String, val reference: String) {
+    /** What the link names, from its scheme: `task`, or `project` for an `orbit-project:` link (the project card, iOS's). */
+    val kind: String get() = reference.removePrefix("orbit-").substringBefore(':')
+    /** How the card store keeps the read it asks for: the kind and the id, since a read is asked for by both. */
+    internal val key: String get() = "$kind:$id"
+}
 
 /** Where the task cards go: the same rule as web `loneReference` and OrbitKit `OrbitLinkPlacement` — a paragraph that is nothing but
  * one reference. A reference in a sentence, a list item or a table cell stays the link it is. */
 object TaskLinkPlacement {
     private val loneReference = Regex("^\\[([^\\]]*)\\]\\((orbit-(?:task|session|project|list|wiki):[^)\\s]+)\\)$")
 
-    /** The task a block names when it is nothing but a reference to one; null for anything else, and for another kind. */
-    fun loneTask(text: String): TaskLinkRef? {
+    /** The task a block names when it is nothing but a reference to one; null for anything else, and for another kind. A task in
+     *  [shown] (canonical ids) is null too: a "Create task" row above already draws its card (docs/mocks/task-create-card, A), so
+     *  the reply's own link to it stays a link. */
+    fun loneTask(text: String, shown: Set<String> = emptySet()): TaskLinkRef? {
         val destination = loneReference.matchEntire(text.trim())?.groupValues?.get(2) ?: return null
         if (!destination.startsWith("orbit-task:")) return null
         val id = ObjectId.canonical(destination.substringAfter(':')) ?: return null
+        if (id in shown) return null
         return TaskLinkRef(id, destination)
+    }
+
+    /** The project a block names when it is nothing but a reference to one, drawn as the project card (OrbitKit `projectCard`);
+     *  null for anything else, and for a project in [shown], whose card is already under its "Create project" row. */
+    fun loneProject(text: String, shown: Set<String> = emptySet()): TaskLinkRef? {
+        val destination = loneReference.matchEntire(text.trim())?.groupValues?.get(2) ?: return null
+        if (!destination.startsWith("orbit-project:")) return null
+        val id = ObjectId.canonical(destination.substringAfter(':')) ?: return null
+        if (id in shown) return null
+        return TaskLinkRef(id, destination)
+    }
+
+    /** The card a block is: a task's, else a project's. */
+    fun loneCard(text: String, shown: Set<String> = emptySet()): TaskLinkRef? = loneTask(text, shown) ?: loneProject(text, shown)
+
+    /** The tasks and projects an Orbit create wrote, from its receipt's links (`ToolReceiptLinks`): drawn under its "Create task" or
+     *  "Create project" row (docs/mocks/task-create-card, A). A link to another kind has no card here. */
+    fun created(links: List<String>): List<TaskLinkRef> = links.mapNotNull { link ->
+        if (!link.startsWith("orbit-task:") && !link.startsWith("orbit-project:")) return@mapNotNull null
+        ObjectId.canonical(link.substringAfter(':'))?.let { TaskLinkRef(it, link) }
     }
 
     /** One thing a run of items is drawn as: an item as it was, a task card alone, or two or more task cards in a row as one list. */
@@ -58,7 +86,12 @@ object TaskLinkPlacement {
         }
         items.forEach { item ->
             val ref = task(item)
-            if (ref != null) run += item to ref else { flush(); out += Run.Item(item) }
+            when {
+                ref == null -> { flush(); out += Run.Item(item) }
+                // A project is a card of its own: only tasks in a row become one list.
+                ref.kind != "task" -> { flush(); out += Run.Card(item, ref) }
+                else -> run += item to ref
+            }
         }
         flush()
         return out
@@ -66,17 +99,18 @@ object TaskLinkPlacement {
 
     /** "Show both languages", interleaved (web `InterleavedReply`): an item or a paragraph whose translation is nothing but a task
      * reference is a card — drawn with no bullet — and two or more in a row are one list, drawn once with no originals under it. */
-    fun interleaved(pairs: List<Translation.BilingualPair>): List<Run<Translation.BilingualPair>> = runs(pairs) { pair ->
-        if (pair.kind == Translation.BlockKind.ITEM || pair.kind == Translation.BlockKind.PARAGRAPH) loneTask(pair.text) else null
-    }
+    fun interleaved(pairs: List<Translation.BilingualPair>, shown: Set<String> = emptySet()): List<Run<Translation.BilingualPair>> =
+        runs(pairs) { pair ->
+            if (pair.kind == Translation.BlockKind.ITEM || pair.kind == Translation.BlockKind.PARAGRAPH) loneCard(pair.text, shown) else null
+        }
 
     /** A message's blocks: each top-level paragraph that is nothing but a task reference is a card, read off the paragraph's own
      * source ([source] is what was parsed, with block source spans), so `[a](orbit-task:x "t")` or `<orbit-task:x>` stay links. */
-    fun blocks(nodes: List<Node>, source: String): List<Run<Node>> = runs(nodes) { node ->
+    fun blocks(nodes: List<Node>, source: String, shown: Set<String> = emptySet()): List<Run<Node>> = runs(nodes) { node ->
         if (node !is Paragraph || node.sourceSpans.isEmpty()) return@runs null
-        loneTask(node.sourceSpans.joinToString("\n") { span ->
+        loneCard(node.sourceSpans.joinToString("\n") { span ->
             source.substring(span.inputIndex.coerceIn(0, source.length), (span.inputIndex + span.length).coerceIn(0, source.length))
-        })
+        }, shown)
     }
 }
 
@@ -85,7 +119,7 @@ data class TaskLinkPreview(val title: String, val status: String, val running: B
     val assignee: String?, val runs: Int, val lastRun: LastRun?, val updatedAt: String?,
     /** Whether a press of Run would start it now: the task list's own `runnable`. False from an older server, which does not say. */
     val runnable: Boolean = false) {
-    data class LastRun(val runState: String, val numTurns: Int, val endedAt: String?)
+    data class LastRun(val runState: String, val numTurns: Int, val endedAt: String?, val error: String? = null)
 
     companion object {
         /** An `ok` preview with its task; null is "Not available" — unavailable, or an `ok` missing the task it promised. */
@@ -95,8 +129,62 @@ data class TaskLinkPreview(val title: String, val status: String, val running: B
             val last = task.obj("lastRun")
             return TaskLinkPreview(task.text("title").orEmpty(), task.text("status").orEmpty(), task.flag("running"), task.flag("queued"),
                 task.obj("project")?.text("title")?.takeIf { it.isNotEmpty() }, task.obj("assignee")?.text("name"),
-                task.number("runs") ?: 0, last?.let { LastRun(it.text("runState").orEmpty(), it.number("numTurns") ?: 0, it.text("endedAt")) },
+                task.number("runs") ?: 0,
+                last?.let { LastRun(it.text("runState").orEmpty(), it.number("numTurns") ?: 0, it.text("endedAt"), it.text("error")) },
                 task.text("updatedAt"), (task["runnable"] as? JsonPrimitive)?.booleanOrNull == true)
+        }
+    }
+}
+
+/** What the server said of one project (`LinkPreviewProject` in src/shared/src/link-preview.ts): its lanes, which sum to [total],
+ *  and its coordinator session's word and last activity, null when it has none to show. */
+data class ProjectLinkPreview(val title: String, val total: Int, val done: Int, val running: Int, val ready: Int, val blocked: Int,
+    val awaitingVerification: Int, val failed: Int, val coordinatorWord: String?, val coordinatorAt: String?,
+    val coordinatorTone: TaskLinkCopy.Tone = TaskLinkCopy.Tone.IDLE,
+    val coordinatorGlyph: TaskLinkCopy.Glyph = TaskLinkCopy.Glyph.EMPTY) {
+    /** Every lane that is not an outcome: the Tasks page's Open (OrbitKit `projectCard`). */
+    val open: Int get() = running + ready + blocked + awaitingVerification
+    /** Ready work and nothing running: the project page's stalled banner. */
+    val stalled: Boolean get() = ready > 0 && running == 0
+
+    companion object {
+        fun of(preview: JsonObject): ProjectLinkPreview? {
+            if (preview.text("state") != "ok") return null
+            val project = preview.obj("project") ?: return null
+            val lanes = project.obj("buckets")
+            fun lane(name: String) = lanes?.number(name) ?: 0
+            val coordinator = project.obj("coordinator")
+            val display = coordinator?.let { io.orbitd.android.directory.SessionDisplay.state(io.orbitd.android.directory.SessionDisplay.facts(it)) }
+            val legacy = if (coordinator != null && display == null) WatchSessionGlyph.of(coordinator.text("runState").orEmpty()) else null
+            val word = display?.word ?: legacy?.label
+            val tone = when {
+                display != null -> if (display == io.orbitd.android.directory.SessionDisplayState.RUNNING) TaskLinkCopy.Tone.LIVE else TaskLinkCopy.Tone.IDLE
+                coordinator != null -> when (coordinator.text("runState").orEmpty()) {
+                    "RUNNING" -> TaskLinkCopy.Tone.LIVE
+                    "SUCCEEDED" -> TaskLinkCopy.Tone.DONE
+                    "FAILED" -> TaskLinkCopy.Tone.FAILED
+                    else -> TaskLinkCopy.Tone.IDLE
+                }
+                else -> TaskLinkCopy.Tone.IDLE
+            }
+            val glyph = when {
+                display != null -> when (display.icon) {
+                    io.orbitd.android.directory.SessionDisplayState.Icon.SPINNER -> TaskLinkCopy.Glyph.SPINNER
+                    io.orbitd.android.directory.SessionDisplayState.Icon.CLOCK -> TaskLinkCopy.Glyph.CLOCK
+                    else -> TaskLinkCopy.Glyph.EMPTY
+                }
+                coordinator != null -> when (coordinator.text("runState").orEmpty()) {
+                    "RUNNING" -> TaskLinkCopy.Glyph.SPINNER
+                    "SUCCEEDED" -> TaskLinkCopy.Glyph.CHECKED
+                    "FAILED" -> TaskLinkCopy.Glyph.CROSSED
+                    else -> TaskLinkCopy.Glyph.EMPTY
+                }
+                else -> TaskLinkCopy.Glyph.EMPTY
+            }
+            return ProjectLinkPreview(project.text("title").orEmpty(), project.number("total") ?: 0, lane("done"), lane("running"),
+                lane("ready"), lane("blocked"), lane("awaitingVerification"), lane("failed"), word,
+                coordinator?.let { it.text("lastTurnAt") ?: it.text("updatedAt") ?: it.text("createdAt") },
+                tone, glyph)
         }
     }
 }
@@ -117,14 +205,77 @@ object TaskLinkCopy {
     fun runLabel(task: TaskLinkPreview): String = if (task.status == "FAILED") RETRY else RUN
 
     fun runs(count: Int) = when (count) { 0 -> NEVER_RUN; 1 -> "1 run"; else -> "%,d runs".format(java.util.Locale.US, count) }
+    fun activeRun(count: Int) = if (count > 0) "run ${number(count)}" else NEVER_RUN
     fun turns(count: Int) = if (count == 1) "1 turn" else "%,d turns".format(java.util.Locale.US, count)
     fun lastRun(word: String, turns: Int) = if (turns > 0) "last $word, ${turns(turns)}" else "last $word"
     fun taskCount(count: Int) = if (count == 1) "1 task" else "%,d tasks".format(java.util.Locale.US, count)
 
-    /** `orbit-ws01 · 1 run · last Finished, 191 turns`: who has it and how its runs went; the newest run's word is the session
-     * header's (`SessionStatusGlyph.make(runState:)`, success reading "Finished"). */
-    fun facts(task: TaskLinkPreview): String = listOfNotNull(task.assignee ?: UNASSIGNED, runs(task.runs),
-        task.lastRun?.let { lastRun(WatchSessionGlyph.of(it.runState).label, it.numTurns) }).joinToString(SEPARATOR)
+    /** A project card's type name and its foot's lead (OrbitKit `OrbitLinkCopy`). */
+    const val PROJECT = "Project"
+    const val COORDINATOR = "Coordinator"
+    const val NO_TASKS = "No tasks yet"
+    private fun number(n: Int) = "%,d".format(java.util.Locale.US, n)
+
+    /** "Done 7 / 8 · Open 1 · Running 1 · Failed 1": the Tasks page's progress line, Running and Failed left out at none
+     * (OrbitKit `OrbitLinkCopy.progressLine`). */
+    fun progressLine(p: ProjectLinkPreview): String = listOfNotNull("Done ${number(p.done)} / ${number(p.total)}", "Open ${number(p.open)}",
+        p.running.takeIf { it > 0 }?.let { "Running ${number(it)}" }, p.failed.takeIf { it > 0 }?.let { "Failed ${number(it)}" })
+        .joinToString(SEPARATOR)
+
+    /** Compact header facts for a unified Create project card (`Done 2 / 5 · Open 3 · 5m ago`, or `No tasks yet`). */
+    fun projectHeaderFacts(p: ProjectLinkPreview, time: String?): String =
+        listOfNotNull(if (p.total > 0) progressLine(p) else NO_TASKS, time).joinToString(SEPARATOR)
+
+    /** The project page's stalled banner, word for word (OrbitKit `OrbitLinkCopy.stalled`). */
+    fun stalled(ready: Int) = "${number(ready)} ${if (ready == 1) "task is" else "tasks are"} ready, but nothing is running."
+
+    /** "Coordinator · Running": the coordinator session's word, under the card's rule. */
+    fun coordinatorLine(word: String) = "$COORDINATOR$SEPARATOR$word"
+
+    /** `orbit-ws01 · run 1 · 4 turns` / `orbit-ws01 · 1 run · 191 turns`: who has it and how its runs went, without
+     * repeating the card's own live state word (`1 run · last Running` -> `run 1`, `last Finished` omitted on Done). */
+    fun facts(task: TaskLinkPreview): String {
+        val lead = task.assignee ?: UNASSIGNED
+        if (task.running) {
+            return listOfNotNull(lead, activeRun(task.runs), task.lastRun?.numTurns?.takeIf { it > 0 }?.let(::turns))
+                .joinToString(SEPARATOR)
+        }
+        val parts = mutableListOf(lead, runs(task.runs))
+        task.lastRun?.let { run ->
+            val rawWord = run.error?.trim()?.takeIf { it.isNotEmpty() } ?: WatchSessionGlyph.of(run.runState).label
+            val trimmed = rawWord.trim()
+            val lower = trimmed.lowercase(java.util.Locale.US)
+            when {
+                task.status == "DONE" && lower in setOf("finished", "succeeded", "done", "idle") ->
+                    if (run.numTurns > 0) parts += turns(run.numTurns)
+                task.status == "FAILED" -> {
+                    if (run.numTurns > 0) parts += turns(run.numTurns)
+                    if (trimmed.isNotEmpty() && lower != "failed") parts += trimmed
+                }
+                else -> parts += lastRun(rawWord, run.numTurns)
+            }
+        }
+        return parts.joinToString(SEPARATOR)
+    }
+
+    data class BatchAggregate(val tone: Tone, val glyph: Glyph, val label: String, val doneSummary: String?)
+
+    fun batchAggregate(tasks: List<TaskLinkPreview?>, total: Int): BatchAggregate? {
+        val loaded = tasks.filterNotNull()
+        val running = loaded.count { it.running }
+        val failed = loaded.count { !it.running && it.status == "FAILED" }
+        val done = loaded.count { !it.running && it.status == "DONE" }
+        val queued = loaded.count { !it.running && it.queued }
+        val doneSummary = if (done > 0 && done < total) "${number(done)} done" else null
+        return when {
+            running > 0 -> BatchAggregate(Tone.LIVE, Glyph.SPINNER, "${number(running)} running", doneSummary)
+            failed > 0 -> BatchAggregate(Tone.FAILED, Glyph.CROSSED, "${number(failed)} failed", doneSummary)
+            loaded.size == total && total > 0 && done == total -> BatchAggregate(Tone.DONE, Glyph.CHECKED, "All done", null)
+            queued > 0 -> BatchAggregate(Tone.IDLE, Glyph.CLOCK, "${number(queued)} queued", doneSummary)
+            doneSummary != null -> BatchAggregate(Tone.IDLE, Glyph.EMPTY, "", doneSummary)
+            else -> null
+        }
+    }
 
     /** A lone card's second line: the project, the facts and when anything last happened. */
     fun cardLine(task: TaskLinkPreview, time: String?): String = listOfNotNull(task.project, facts(task), time).joinToString(SEPARATOR)
@@ -175,6 +326,7 @@ class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray,
     private val execute: (suspend (String) -> Unit)? = null) {
     sealed interface Answer
     data class Ready(val task: TaskLinkPreview) : Answer
+    data class ReadyProject(val project: ProjectLinkPreview) : Answer
     data object Unavailable : Answer
 
     internal val wanted = mutableStateListOf<String>()
@@ -203,23 +355,29 @@ class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray,
         } finally {
             starting -= ref.id
         }
-        read(listOf(ref.id))
+        read(listOf(ref.key))
         return null
     }
 
     fun register(refs: List<TaskLinkRef>) {
-        val fresh = refs.map { it.id }.filter { known.add(it) }
+        val fresh = refs.map { it.key }.filter { known.add(it) }
         if (fresh.isNotEmpty()) wanted.addAll(fresh)
     }
 
-    /** One request a batch of [MAX_REFS]. A failed read leaves what was shown as it was. */
-    suspend fun read(ids: List<String>) {
-        ids.chunked(MAX_REFS).forEach { batch ->
+    /** One request a batch of [MAX_REFS], each read named `<kind>:<id>` ([TaskLinkRef.key]). A failed read leaves what was shown as it
+     * was. */
+    suspend fun read(keys: List<String>) {
+        keys.chunked(MAX_REFS).forEach { batch ->
             val previews = try { fetch(batch) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { return@forEach }
             previews.filterIsInstance<JsonObject>().forEachIndexed { index, preview ->
                 // Keyed off the answer's own id; the server answers in the order it was asked, which is the fallback.
-                val id = preview.text("id")?.let(ObjectId::canonical) ?: batch.getOrNull(index) ?: return@forEachIndexed
-                answers[id] = TaskLinkPreview.of(preview)?.let(::Ready) ?: Unavailable
+                val asked = batch.getOrNull(index)
+                val id = preview.text("id")?.let(ObjectId::canonical) ?: asked?.substringAfter(':') ?: return@forEachIndexed
+                val kind = preview.text("kind") ?: asked?.substringBefore(':')
+                answers[id] = when (kind) {
+                    "project" -> ProjectLinkPreview.of(preview)?.let(::ReadyProject)
+                    else -> TaskLinkPreview.of(preview)?.let(::Ready)
+                } ?: Unavailable
             }
         }
     }
@@ -228,9 +386,11 @@ class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray,
         const val MAX_REFS = 50
 
         /** `POST /api/link-previews` with the signed-in owner's credentials. */
-        fun of(auth: AuthSession, handle: SessionHandle) = TaskLinkCards(fetch = { ids ->
+        fun of(auth: AuthSession, handle: SessionHandle) = TaskLinkCards(fetch = { keys ->
             val body = buildJsonObject {
-                putJsonArray("refs") { ids.forEach { id -> add(buildJsonObject { put("kind", "task"); put("id", id) }) } }
+                putJsonArray("refs") {
+                    keys.forEach { key -> add(buildJsonObject { put("kind", key.substringBefore(':')); put("id", key.substringAfter(':')) }) }
+                }
             }
             val answer = Wire.decode(auth.request(handle, ApiRequest(listOf("link-previews"), HttpMethod.POST,
                 body = body.toString().encodeToByteArray())).body, JsonElement.serializer())
@@ -245,6 +405,12 @@ class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray,
 /** The conversation view's task cards; null outside one, where a task reference stays the link it is (the web draws cards only
  * inside a session view too). */
 val LocalTaskLinkCards = staticCompositionLocalOf<TaskLinkCards?> { null }
+
+/** The tasks this conversation's create rows draw as cards ([ids], canonical), and where a row adds what it read off a result it
+ *  loaded whole ([note]): a reply's lone link to one of them stays a link rather than drawing the card twice. */
+class CreatedTasks(val ids: Set<String>, val note: (List<String>) -> Unit)
+
+val LocalCreatedTasks = compositionLocalOf<CreatedTasks?> { null }
 
 /** Reads what the cards registered — what a frame registered in one request — and everything again whenever [refreshKey] moves. */
 @Composable

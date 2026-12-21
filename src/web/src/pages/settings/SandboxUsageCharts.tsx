@@ -4,7 +4,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { chartNumber, chartTop, coreHoursLine, dayLabel, daysInMonth, monthLabel } from '../../lib/sandboxRows';
 
 /**
- * Settings → Sandboxes' charts: a month's core-hours by UTC day, and each active sandbox's share as a bar. One series
+ * Settings → Sandboxes' charts: a month's core-hours by day, and each active sandbox's share as a bar. One series
  * in the accent; what is still adding (today) is the lighter step. Each mark names its value to a screen reader and on
  * hover or focus.
  */
@@ -39,7 +39,7 @@ function Grid({ top }: { top: number }) {
 const height = (value: number, top: number) => `${Math.max(2, (value / top) * 100)}%`;
 
 /**
- * A month's core-hours by UTC day: a slot for every day of the month. For the current month (`today !== null`), future
+ * A month's core-hours by day (the browser's time zone's): a slot for every day of the month. For the current month (`today !== null`), future
  * days stay empty and today is the lighter step, still adding. Only the busiest day and today print their value.
  */
 export function DailyChart({ month, days, today }: { month: string; days: readonly SandboxDayUsage[]; today: number | null }) {

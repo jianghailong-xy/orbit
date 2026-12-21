@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /** [background] is where lists are decoded: the application's store runs on the main thread and passes another. */
 internal class RealtimeRest(private val api: OrbitApi, private val background: CoroutineContext = EmptyCoroutineContext) {
@@ -47,6 +49,20 @@ internal class RealtimeRest(private val api: OrbitApi, private val background: C
     @Volatile private var openBase: OpenBase? = null
     /** The store's loop and a notification reconcile ([RealtimeStore.readOpen]) both read the Open list; one at a time moves the cursor. */
     private val openLock = kotlinx.coroutines.sync.Mutex()
+
+    /** The cursor tracks list changes, but a sandbox's queue state can change without moving its session. */
+    suspend fun resetOpenForSandboxQueue(handle: SessionHandle, summary: JsonObject, held: List<JsonObject>?): Boolean {
+        val id = summary.text("id") ?: return false
+        val queued = (summary["sandboxQueued"] as? JsonPrimitive)?.booleanOrNull == true
+        return openLock.withLock {
+            val rows = openBase?.takeIf { it.handle === handle }?.rows ?: held.orEmpty()
+            val row = rows.firstOrNull { it.text("id") == id }
+            val wasQueued = (row?.get("sandboxQueued") as? JsonPrimitive)?.booleanOrNull == true
+            if (queued == wasQueued) return@withLock false
+            openBase = null
+            true
+        }
+    }
 
     /**
      * The Open list as `GET sessions?view=open&since=<cursor>` (docs/list-freshness-design.md §3, OrbitKit `OpenListReader`): the delta

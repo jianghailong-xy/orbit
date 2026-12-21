@@ -127,6 +127,8 @@ const machines = [
   { id: 'm2', runnerId: 'r2', runner: labRunner, schedulingMode: 'AUTO' },
 ];
 let attached: typeof machines | undefined;
+// An openable workspace the account lists first, ahead of w1: none of the space's choices, so no new chat starts on it.
+let leading: Array<Record<string, unknown>>;
 
 /** The space's chats as the server serves them; a case sets what it needs. */
 let chats: WikiChatList;
@@ -190,7 +192,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (path === `${space}/entries`) return reply(200, []);
   if (path === `${space}/timeline`) return reply(200, { items: [] });
   if (path === '/api/sessions/S1chat') return reply(200, session);
-  if (path === '/api/workspaces') return reply(200, [{ id: 'w1', name: 'orbit-develop', runnerId: 'r1', provider: null, model: null,
+  if (path === '/api/workspaces') return reply(200, [...leading, { id: 'w1', name: 'orbit-develop', runnerId: 'r1', provider: null, model: null,
     ...(attached && { machines: attached, source: 'GITHUB', recommendedMachineId: attached.length ? 'm2' : null }) }]);
   if (path === '/api/runners') {
     return reply(200, [
@@ -239,6 +241,7 @@ function windowWidth(width: number): void {
 
 beforeEach(() => {
   attached = undefined;
+  leading = [];
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   chats = { spaceId: SPACE_ID, workspace: { ...DEVELOP, eligible: true }, choices: [DEVELOP, MAC], fab: NO_COUNTS, chats: [] };
   writes = [];
@@ -300,7 +303,6 @@ async function open(path: string): Promise<void> {
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
-            <Route path="/wiki/review" element={<WikiPage route="review" />} />
             <Route path="/wiki/:space" element={<WikiPage route="home" />} />
             <Route path="/wiki/:space/activity" element={<WikiPage route="activity" />} />
             <Route path="/wiki/:space/review" element={<WikiPage route="review" />} />
@@ -312,7 +314,6 @@ async function open(path: string): Promise<void> {
             <Route path="/wiki/:space/browse" element={<WikiPage route="browse" />} />
             <Route path="/wiki/:space/az" element={<WikiPage route="index" />} />
             <Route path="/wiki/:space/e/:entry" element={<WikiPage route="entry" />} />
-            <Route path="/wiki/:space/settings" element={<WikiPage route="settings" />} />
             <Route path="/wiki/:space/run/:run" element={<WikiPage route="run" />} />
             <Route path="/sessions/:id" element={<span className="session-page">session</span>} />
           </Routes>
@@ -325,7 +326,7 @@ async function open(path: string): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.wk-chat-fab');
+const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('[data-wiki-chat]');
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-panel');
 const host = (): HTMLElement => document.querySelector<HTMLElement>('.wk-chat-host')!;
 const chips = (): string[] =>
@@ -370,8 +371,8 @@ async function select(first: string, from: number, last: string, to: number): Pr
   await settle();
 }
 
-describe('the round button (design §3, board 42 ⓪)', () => {
-  it('is on every page of a space but its Settings', async () => {
+describe('the top-right Chat toggle (docs/mocks/page-chat-trigger/01-desktop-board.html)', () => {
+  it('is on every page of a space, exactly one button per view', async () => {
     const pages = [
       '/wiki/orbit',
       '/wiki/orbit/activity',
@@ -386,35 +387,31 @@ describe('the round button (design §3, board 42 ⓪)', () => {
     ];
     for (const path of pages) {
       await open(path);
-      expect(fab(), path).toBeTruthy();
-      expect(fab()!.getAttribute('aria-label')).toBe('Chat');
+      expect(document.querySelectorAll('[data-wiki-chat]'), path).toHaveLength(1);
+      expect(fab()!.textContent).toBe('Agent');
+      expect(fab()!.querySelector('.anticon-robot'), path).toBeTruthy();
+      expect(document.querySelector('.wk-chat-fab'), `${path}: no bottom-right FAB`).toBeNull();
     }
-    await open('/wiki/orbit/settings');
-    expect(fab()).toBeNull();
-    // Review across every space has no space, so no chats to open.
-    await open('/wiki/review');
-    expect(fab()).toBeNull();
   });
 
-  it('draws its four looks from the counts the chats read serves', async () => {
-    const looks: Array<[WikiChatList['fab'], string, string, string]> = [
-      [NO_COUNTS, 'idle', 'Chat', ''],
-      [{ needsYou: 0, working: true, updated: 0 }, 'working', 'Working…', ''],
-      [{ needsYou: 2, working: true, updated: 1 }, 'needs_you', '2 need you', '2'],
-      [{ needsYou: 0, working: false, updated: 1 }, 'updated', 'Wiki updated', ''],
+  it('draws its orthogonal working + needs-you + updated looks from the counts the chats read serves', async () => {
+    const looks: Array<[WikiChatList['fab'], string, boolean, string, boolean]> = [
+      [NO_COUNTS, 'idle', false, '', false],
+      [{ needsYou: 0, working: true, updated: 0 }, 'working', true, '', false],
+      [{ needsYou: 2, working: true, updated: 1 }, 'needs_you', true, '2', false],
+      [{ needsYou: 0, working: false, updated: 1 }, 'updated', false, '', true],
     ];
-    for (const [counts, state, label, badge] of looks) {
+    for (const [counts, state, ring, badge, updated] of looks) {
       chats = { ...chats, fab: counts };
       await open('/wiki/orbit');
       expect(fab()!.dataset.state).toBe(state);
-      expect(fab()!.getAttribute('aria-label')).toBe(label);
-      expect(fab()!.querySelector('.wk-chat-fab-ring') !== null).toBe(state === 'working');
-      expect(fab()!.querySelector('.wk-chat-fab-badge.amb')?.textContent ?? '').toBe(badge);
-      expect(fab()!.querySelector('.wk-chat-fab-badge.ok') !== null).toBe(state === 'updated');
+      expect(fab()!.querySelector('.page-chat-btn-ring') !== null).toBe(ring);
+      expect(fab()!.querySelector('.page-chat-btn-count')?.textContent ?? '').toBe(badge);
+      expect(fab()!.querySelector('.page-chat-btn-updated') !== null).toBe(updated);
     }
   });
 
-  it('opens the chat that needs the owner, and hides while the panel is open; ✕ brings it back', async () => {
+  it('opens the chat that needs the owner, stays mounted as an active toggle while open, and toggles or closes via ✕', async () => {
     chats = {
       ...chats,
       fab: { needsYou: 1, working: false, updated: 0 },
@@ -424,32 +421,42 @@ describe('the round button (design §3, board 42 ⓪)', () => {
       ],
     };
     await open('/wiki/orbit');
+    expect(fab()!.getAttribute('aria-pressed')).toBe('false');
     await press(fab());
     expect(where()).toBe('/wiki/orbit?chat=S1chat');
     expect(panel()).toBeTruthy();
-    expect(fab()).toBeNull();
+    expect(fab()).toBeTruthy();
+    expect(fab()!.getAttribute('aria-pressed')).toBe('true');
+    // Re-pressing the header toggle closes the panel too.
+    await press(fab());
+    expect(where()).toBe('/wiki/orbit');
+    expect(panel()).toBeNull();
+    expect(fab()!.getAttribute('aria-pressed')).toBe('false');
+    // Re-open and close via panel ✕.
+    await press(fab());
+    expect(panel()).toBeTruthy();
     await press(byLabel('Hide chat'));
     expect(where()).toBe('/wiki/orbit');
     expect(panel()).toBeNull();
-    expect(fab()).toBeTruthy();
+    expect(fab()!.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('keeps 88 clear at the page’s foot and floats over the entry drawer: 52 and 24 on a desktop, 56 and 16 with the safe area on a phone', () => {
+  it('uses the shared sticky top-right PageChatButton with no 88px FAB dead-zone and hides the label on compact phones', () => {
     const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8');
     const rule = (selector: string, within = css): string => {
       const at = within.indexOf(`${selector} {`);
       expect(at, selector).toBeGreaterThanOrEqual(0);
       return within.slice(at, within.indexOf('}', at));
     };
-    expect(css).toMatch(/\.wk-chat-host\.has-fab \.wk-page,\s*\.wk-chat-host\.has-fab \.wk-drawer \{ padding-bottom: 88px; \}/);
-    const button = rule('.wk-chat-fab');
-    for (const part of ['position: fixed', 'right: 24px', 'bottom: 24px', 'width: 52px', 'height: 52px', 'border-radius: 50%', 'background: var(--brand)']) {
-      expect(button).toContain(part);
-    }
-    const drawerZ = Number(/z-index: (\d+)/.exec(rule('.wk-drawer'))![1]);
-    expect(Number(/z-index: (\d+)/.exec(button)![1])).toBeGreaterThan(drawerZ);
-    const phone = css.slice(css.indexOf('@media (max-width: 639px) {\n  .wk-chat-fab'));
-    expect(rule('.wk-chat-fab', phone)).toContain('right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px');
+    expect(css).not.toContain('.wk-chat-fab');
+    expect(css).not.toContain('.wk-chat-host.has-fab');
+    const button = rule('.page-chat-btn');
+    expect(button).toContain('border-radius: 8px');
+    expect(button).toContain('background: var(--bg-raised)');
+    expect(rule(".page-chat-btn[aria-pressed='true']")).toContain('background: var(--brand-tint)');
+    expect(rule('.wk-chat-corner')).toContain('position: sticky');
+    const phone = css.slice(css.indexOf('@media (max-width: 639px) {\n  .page-chat-btn'));
+    expect(rule('.page-chat-btn-label', phone)).toContain('display: none');
   });
 });
 
@@ -546,6 +553,8 @@ describe('the panel (design §4.1, board 42 ①)', () => {
 
 describe('where a chat runs (design §5.1)', () => {
   it('is chosen the first time, among the workspaces with worktrees, and sent with the first message', async () => {
+    // The account's default workspace is not one this space's chats may run in (owner 12-18: a new chat starts there when it is).
+    leading = [{ id: 'w9', name: 'orbit-laptop', runnerId: 'r1', provider: null, model: null, position: 0 }];
     chats = { ...chats, workspace: null };
     await open('/wiki/orbit/d/session-runtime?chat=new');
     expect(panel()!.querySelector('.wk-chat-choose .h')?.textContent).toBe("Choose where this space's chats run");
@@ -556,10 +565,8 @@ describe('where a chat runs (design §5.1)', () => {
 
     await press(document.querySelectorAll('.wk-chat-choice')[0]);
     expect(document.querySelector('.wk-chat-choose')).toBeNull();
-    // Runs in holds the workspace alone (board 43 ②): the model and the mode are the composer's toolbar's.
-    expect([...document.querySelectorAll('.wk-chat-run .k, .wk-chat-run .v')].map((node) => node.textContent)).toEqual([
-      'Runs in', 'orbit-develop · HPC',
-    ]);
+    // A Wiki chat draws no Runs in line (owner 12-18).
+    expect(document.querySelector('.wk-chat-run')).toBeNull();
     expect(composer()!.querySelector('.composer-model-name')?.textContent).toBe('Claude Opus 5.5');
     await press(byLabel('Send'));
     const created = writes.find((write) => write.path === `/api/wiki/spaces/${SPACE_ID}/chats`)!;
@@ -574,10 +581,12 @@ describe('where a chat runs (design §5.1)', () => {
     expect(stream.accepted).toEqual([expect.objectContaining({ key: 'initial:S1chat', text: '这句少了原因：留三次心跳的余量，是为了扛住一次网关重启。' })]);
     await press(byLabel('New chat'));
     expect(document.querySelector('.wk-chat-choose')).toBeNull();
-    expect(document.querySelector('.wk-chat-run .wk-chat-pick .v')?.textContent).toBe('orbit-develop · HPC');
+    expect(document.querySelector('.wk-chat-run')).toBeNull();
   });
 
   it('is chosen again when the remembered one no longer qualifies', async () => {
+    // The account's default workspace is not one this space's chats may run in (owner 12-18: a new chat starts there when it is).
+    leading = [{ id: 'w9', name: 'orbit-laptop', runnerId: 'r1', provider: null, model: null, position: 0 }];
     chats = { ...chats, workspace: { ...MAC, eligible: false }, choices: [DEVELOP] };
     await open('/wiki/orbit?chat=new');
     expect(panel()!.querySelector('.wk-chat-choose .h')?.textContent).toBe("Choose where this space's chats run");
@@ -621,10 +630,12 @@ describe('where a chat runs (design §5.1)', () => {
   });
 
   it('says so when the machine is offline, and keeps it', async () => {
+    // The account's default workspace is not one this space's chats may run in (owner 12-18: a new chat starts there when it is).
+    leading = [{ id: 'w9', name: 'orbit-laptop', runnerId: 'r1', provider: null, model: null, position: 0 }];
     chats = { ...chats, workspace: { ...MAC, eligible: true } };
     await open('/wiki/orbit?chat=new');
     expect(document.querySelector('.wk-chat-note')?.textContent).toBe('austin is offline. The chat waits for it to come back.');
-    expect(document.querySelector('.wk-chat-run .wk-chat-pick .v')?.textContent).toBe('orbit-mac · austin');
+    expect(document.querySelector('.wk-chat-run')).toBeNull();
   });
 });
 
@@ -856,7 +867,7 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
       'Remove 3.1 §1', `Remove ${DOC.sections[0]!.blocks[0]!.sentences[0]!.text}`, 'Remove file',
     ]);
     // The rest is the session page's: its field, and its toolbar of +, mode, model and effort, the context gauge and Send.
-    expect(field().getAttribute('placeholder')).toBe('Ask about this page, or say what should change');
+    expect(field().getAttribute('placeholder')).toBe('Ask or suggest a change');
     const toolbar = box.querySelector('.composer-toolbar')!;
     expect(toolbar.querySelector('[aria-label="Add attachment"]')).toBeTruthy();
     expect(toolbar.querySelectorAll('.orbit-select')).toHaveLength(1);
@@ -871,9 +882,9 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
     expect(source('WikiChatPanel.tsx')).not.toMatch(/<textarea|function WikiChatComposer/u);
   });
 
-  it('a new chat’s Runs in holds only the workspace; the model and the mode picked in the toolbar go with its create (②)', async () => {
+  it('a new chat has no Runs in line; the model and the mode picked in the toolbar go with its create (②)', async () => {
     await open('/wiki/orbit/d/session-runtime?chat=new');
-    expect([...document.querySelectorAll('.wk-chat-run select')].map((picker) => picker.getAttribute('aria-label'))).toEqual(['Workspace']);
+    expect(document.querySelector('.wk-chat-run')).toBeNull();
     // The mode from its picker, the model from the chip's menu: where the session page has them.
     await openMode();
     await point(option('Plan'));
@@ -893,7 +904,6 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
       model: 'claude-sonnet-5-5',
       permissionMode: 'plan',
     });
-    // Once the chat runs, Runs in is gone.
     expect(where()).toBe('/wiki/orbit/d/session-runtime?chat=S1chat');
     expect(document.querySelector('.wk-chat-run')).toBeNull();
   });
@@ -998,7 +1008,7 @@ describe('open by default where it docks (board 45 ①②, owner 11-11)', () => 
   it('opens a wiki page with the panel shown, on the chat the button would open, and writes no address', async () => {
     await open('/wiki/orbit');
     expect(panel()?.querySelector('.wk-chat-title')?.textContent).toBe('New chat');
-    expect(fab()).toBeNull();
+    expect(fab()?.getAttribute('aria-pressed')).toBe('true');
     expect(host().classList.contains('is-docked')).toBe(true);
     expect(where()).toBe('/wiki/orbit');
 
@@ -1008,14 +1018,11 @@ describe('open by default where it docks (board 45 ①②, owner 11-11)', () => 
     expect(where()).toBe('/wiki/orbit/d/session-runtime');
   });
 
-  it('stays folded where the panel would lie over the page, and on Settings', async () => {
+  it('stays folded where the panel would lie over the page', async () => {
     windowWidth(1000);
     await open('/wiki/orbit');
     expect(panel()).toBeNull();
     expect(fab()).toBeTruthy();
-    windowWidth(1500);
-    await open('/wiki/orbit/settings');
-    expect(panel()).toBeNull();
   });
 
   it('folds away with the window narrowed past docking, and comes back widened', async () => {
@@ -1178,7 +1185,7 @@ describe('@ sessions and # projects in the composer (docs/composer-references-de
     expect(row.querySelector('.composer-ref-sub')?.textContent).toBe('orbit-prod');
     expect(row.querySelector('.composer-ref-state')?.textContent).toBe('Failed');
     await key('Enter');
-    expect(field().value).toBe('compare with @Deploy main to staging ');
+    expect(field().value).toBe('compare with @\u00a0Deploy main to staging ');
     // Picking closes the menu: the chip just inserted is not a new search.
     await settle();
     expect(document.querySelector('.composer-ref-menu')).toBeNull();
@@ -1202,7 +1209,7 @@ describe('@ sessions and # projects in the composer (docs/composer-references-de
     await type('see @');
     await settle();
     await key('Enter');
-    expect(field().value).toBe('see @Deploy main to staging ');
+    expect(field().value).toBe('see @\u00a0Deploy main to staging ');
     const area = field();
     area.setSelectionRange(area.value.length, area.value.length);
     await key('Backspace');

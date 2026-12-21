@@ -292,6 +292,8 @@ class GuestSessionsTest {
         var turns = mutableListOf<String>()
         val posts = mutableListOf<String>()
         var turnReads = 0
+        /** What the head lists as still waiting to be delivered (`queued`, raw JSON objects). */
+        var queued = mutableListOf<String>()
     }
 
     /** The runner writes a sent message's echo, under the turn the door answered with, and starts answering it. */
@@ -310,7 +312,7 @@ class GuestSessionsTest {
         if (!(request.method == HttpMethod.GET && path == "guest-sessions/34A/turns")) asked(session, path, query)
         if (!session.shared) return@Door 404 to """{"code":"GUEST_SESSION_NOT_SHARED"}"""
         fun head(events: List<JsonObject>) = """"title":"Fix it","ownerName":"Ana","runState":"${session.runState}","lifecycleState":"OPEN",
-            "waitingOnOwner":false,"events":${events.joinToString(",", "[", "]")}"""
+            "waitingOnOwner":false,"queued":${session.queued.joinToString(",", "[", "]")},"events":${events.joinToString(",", "[", "]")}"""
         when {
             request.method == HttpMethod.GET && path == "guest-sessions/34A/turns" -> { session.turnReads++; 200 to session.turns.joinToString(",", "[", "]") }
             request.method == HttpMethod.POST && path.contains("/translation/") -> {
@@ -901,5 +903,140 @@ class GuestSessionsTest {
         advanceTimeBy(4_001)
         assertTrue(view.state.value.gone)
         assertFalse(follow.isActive)
+    }
+
+    // Messages still waiting to be delivered (the head's `queued`; web GuestSessionPage `othersQueued`)
+
+    private fun queuedRow(turnId: String, content: String, from: String? = null, source: String = "ORBIT_GUEST", extra: String = "") =
+        """{"turnId":"$turnId","content":"$content","createdAt":"2026-12-17T10:00:00.000Z","attachments":[]""" +
+            (from?.let { ""","externalSender":{"source":"$source","name":"$it"}""" } ?: "") + extra + "}"
+
+    /** A UUID's public Base62 spelling. */
+    private fun base62(uuid: String): String {
+        val alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        var n = java.math.BigInteger(uuid.replace("-", ""), 16)
+        val out = StringBuilder()
+        while (n.signum() > 0) { val (q, r) = n.divideAndRemainder(java.math.BigInteger.valueOf(62)); out.append(alphabet[r.toInt()]); n = q }
+        return out.reverse().toString()
+    }
+
+    private fun drawnQueued(view: GuestConversation) = view.state.value.events.filter { view.state.value.queuedFromOthers(it.seq) }
+
+    @Test fun theHeadsQueuedDecodesWithItsImagesSenderAndTranslationAndIsNoneFromAnOlderServer() {
+        val session = GuestWire.session("""{"title":"T","ownerName":"Ana","events":[],"queued":[
+            {"turnId":"q1","content":"Build it","createdAt":"2026-12-17T10:00:00.000Z","attachments":[{"id":"a1","mimeType":"image/png"}],
+             "translation":{"state":"DONE","from":"zh-Hans","original":"做吧"}},
+            {"turnId":"q2","content":"Me too","createdAt":"2026-12-17T10:00:01.000Z","attachments":[],"externalSender":{"source":"FEISHU","name":"Dee"}},
+            {"content":"no turn"}]}""".encodeToByteArray())
+        assertEquals(listOf("q1", "q2"), session.queued.map { it.turnId })
+        assertEquals(listOf(GuestQueuedAttachment("a1", "image/png")), session.queued[0].attachments)
+        assertEquals(JsonPrimitive("DONE"), session.queued[0].translation?.get("state"))
+        assertEquals(JsonPrimitive("Dee"), session.queued[1].externalSender?.get("name"))
+        assertEquals(emptyList<GuestQueuedMessage>(), GuestWire.session("""{"title":"T","events":[]}""".encodeToByteArray()).queued)
+        val now = GuestWire.now("""{"events":[],"after":null,"queued":[{"turnId":"q3","content":"x","attachments":[]}]}""".encodeToByteArray())
+        assertEquals(listOf("q3"), now.queued.map { it.turnId })
+    }
+
+    @Test fun anEmptyTranscriptWhoseOpeningIsQueuedDrawsItAsTheUserEventItsEchoWillBe() = runTest {
+        val session = Session().apply {
+            runState = "QUEUED"
+            queued += """{"turnId":"q1","content":"Build the weekly report","createdAt":"2026-12-17T10:00:00.000Z",
+                "attachments":[{"id":"a1","mimeType":"image/png"}]}"""
+            queued += queuedRow("q2", "And a chart", from = "Dee", source = "FEISHU")
+            queued += queuedRow("q3", "Add totals", from = "Cy")
+        }
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        val drawn = drawnQueued(view)
+        // Every message is drawn, after the (empty) transcript, in the head's order, as a user bubble.
+        assertEquals(view.state.value.events, drawn)
+        assertEquals(listOf("q1", "q2", "q3"), drawn.map { it.turnId })
+        assertTrue(drawn.all { it.type == "user" })
+        assertEquals(listOf("Build the weekly report", "And a chart", "Add totals"), drawn.map { (it.fields["text"] as JsonPrimitive).content })
+        // The owner's carries no sender (headed as the owner's echo is); an outsider's keeps theirs (`From Feishu · Dee`, `From Cy`).
+        assertNull(drawn[0].fields["externalSender"])
+        assertEquals(buildJsonObject { put("source", "FEISHU"); put("name", "Dee") }, drawn[1].fields["externalSender"])
+        assertEquals(buildJsonObject { put("source", "ORBIT_GUEST"); put("name", "Cy") }, drawn[2].fields["externalSender"])
+        // Its image is an attachment of the event, read through the guest door as a transcript image is.
+        assertEquals(JsonArray(listOf(buildJsonObject { put("id", "a1"); put("mime", "image/png") })), drawn[0].fields["attachments"])
+        follow.cancel()
+    }
+
+    @Test fun aQueuedMessageWhoseEchoIsInTheTranscriptIsDrawnOnce() = runTest {
+        val session = Session().apply {
+            runState = "RUNNING"
+            events += event(1, "user", "Build the weekly report", turnId = "11111111-2222-3333-4444-555555555555")
+            // The head still lists it, by the other spelling of its id (a read between the echo and the queue's own change).
+            queued += queuedRow(base62("11111111-2222-3333-4444-555555555555"), "Build the weekly report")
+            queued += queuedRow("q2", "Then the chart")
+        }
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        assertEquals(listOf("Build the weekly report", "Then the chart"), view.state.value.events.map { (it.fields["text"] as JsonPrimitive).content })
+        assertEquals(listOf("q2"), drawnQueued(view).map { it.turnId })
+        follow.cancel()
+    }
+
+    @Test fun theGuestsOwnMessagesAreNotDrawnASecondTimeFromTheHead() = runTest {
+        val session = Session().apply {
+            runState = "RUNNING"; echoesAtOnce = false; placement = "queued"
+            // An older server listed every guest's: the reader's own by name, and one on the reader's own list.
+            queued += queuedRow("q1", "Mine from another device", from = "Bo")
+            turns += """{"turnId":"q2","kind":"message","content":"Listed as mine","attachments":[],"createdAt":"2026-12-17T10:00:00.000Z"}"""
+            queued += queuedRow("q2", "Listed as mine", from = "Bo")
+            queued += queuedRow("q3", "The owner's")
+        }
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        assertEquals(listOf("q3"), drawnQueued(view).map { it.turnId })
+        // A message this view sends is drawn by the send, and stays drawn once even when the head lists it too.
+        view.edit("Ship it on Friday")
+        view.send()
+        runCurrent()
+        session.queued += queuedRow("T", "Ship it on Friday")
+        advanceTimeBy(600)
+        runCurrent()
+        assertEquals(1, view.state.value.events.count { (it.fields["text"] as? JsonPrimitive)?.content == "Ship it on Friday" })
+        assertEquals(listOf("q3"), drawnQueued(view).map { it.turnId })
+        follow.cancel()
+    }
+
+    @Test fun theStreamsHeadKeepsTheQueuedMessagesCurrentAndTheEchoReplacesOne() = runTest {
+        val session = Session().apply { runState = "QUEUED" }
+        val stream = Stream()
+        val view = streamed(session, stream, backgroundScope)
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        assertEquals(emptyList<RunEvent>(), view.state.value.events)
+        stream.frame("""{"seq":0,"type":"head","payload":{"title":"Fix it","runState":"QUEUED","lifecycleState":"OPEN",
+            "queued":[${queuedRow("q1", "Build the weekly report")}]}}""".replace("\n", " "))
+        runCurrent()
+        assertEquals(listOf("q1"), drawnQueued(view).map { it.turnId })
+        // The runner takes it: its echo is drawn in its place before the head says the queue changed.
+        stream.frame(frame(1, "user", "Build the weekly report", turnId = "q1"))
+        runCurrent()
+        assertEquals(listOf(1L), view.state.value.events.map { it.seq })
+        stream.frame(headFrame("RUNNING"))
+        runCurrent()
+        assertEquals(emptyList<RunEvent>(), drawnQueued(view))
+        follow.cancel()
+    }
+
+    @Test fun theFollowReadKeepsTheQueuedMessagesCurrent() = runTest {
+        val session = Session().apply { runState = "RUNNING"; events += event(1, "user", "hi") }
+        val view = GuestConversation(conversationDoor(session), handle, "34A", "Bo", backgroundScope) { "k1" }
+        val follow = backgroundScope.launch { view.follow() }
+        runCurrent()
+        assertEquals(emptyList<RunEvent>(), drawnQueued(view))
+        session.queued += queuedRow("q1", "Next, the chart")
+        advanceTimeBy(4_001)
+        assertEquals(listOf("q1"), drawnQueued(view).map { it.turnId })
+        session.queued.clear()
+        advanceTimeBy(4_001)
+        assertEquals(emptyList<RunEvent>(), drawnQueued(view))
+        follow.cancel()
     }
 }

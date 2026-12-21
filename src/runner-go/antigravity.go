@@ -429,6 +429,7 @@ func startAgyProcess(ctx context.Context, job *ClaimedSession, execDir, geminiDi
 // agyTurn is the Orbit turn agy is running.
 type agyTurn struct {
 	turnID       string
+	sent         bool
 	acknowledged bool
 	// text is each agent_response step's streamed text, by step index; all is the turn's text so far.
 	text map[int]*strings.Builder
@@ -720,6 +721,11 @@ func agySoftDenied(turn *agyTurn, result map[string]interface{}) *agyToolResult 
 // on the same agy, account and endpoint as the runs around them that finished). Sending again carried on.
 const agyEntityNotFound = "NOT_FOUND (code 404): Requested entity was not found."
 
+// agyGoogleStatusError is Google's own wording for a model request it refused, as agy prints it inline: "<STATUS> (code
+// <n>): <message>" (production 2026-12-18, agy 1.6.0: "INVALID_ARGUMENT (code 400): Request contains an invalid
+// argument.", after which a retry of the same conversation went through; agyEntityNotFound is the 404 of it).
+var agyGoogleStatusError = regexp.MustCompile(`^[A-Z][A-Z_]+ \(code \d{3}\): `)
+
 // agyEntityNotFoundText is what the transcript shows for it: Google's words, and what to do. Not re-sent
 // automatically: tools may already have run in the turn.
 const agyEntityNotFoundText = "Google's server stopped this turn partway, answering a model request with " +
@@ -746,6 +752,21 @@ func agyOutputRetriesExhaustedText(said string) string {
 	return agyGenerationFailurePrefix + " " + strings.TrimSpace(said[strings.Index(said, agyOutputRetriesExhausted):])
 }
 
+// agyNoModelCatalog is agy unable to resolve the session's model because its model list from Google is empty
+// (production 2026-12-16: "failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not
+// found", after agy's fetchAvailableModels got an EOF). agy fetches that list when it starts and again about every
+// 6 minutes, so the turns in between fail within a second, then it recovers on its own.
+const (
+	agyNoModelCatalog       = "failed to construct executor"
+	agyNoModelCatalogDetail = "unknown model key"
+)
+
+// agyNoModelCatalogText is what the transcript shows for it: what happened, what to do, and agy's own words.
+func agyNoModelCatalogText(said string) string {
+	return "Antigravity couldn't load its model list from Google, so it couldn't find this session's model. " +
+		"It has been a passing fault on Google's side that clears within a few minutes: send a message again then. (" + said + ")"
+}
+
 // antigravityErrorText is the reason a turn failed with, in the shape the clients key on: a rejected
 // key reads as the sign-in failure it is (isAuthErrorText in @orbit/shared).
 func antigravityErrorText(report *agyErrorReport, resultError string) string {
@@ -762,6 +783,9 @@ func antigravityErrorText(report *agyErrorReport, resultError string) string {
 	if strings.Contains(text, agyOutputRetriesExhausted) {
 		return agyOutputRetriesExhaustedText(text)
 	}
+	if strings.Contains(text, agyNoModelCatalog) && strings.Contains(text, agyNoModelCatalogDetail) {
+		return agyNoModelCatalogText(text)
+	}
 	if strings.Contains(text, "API_KEY_INVALID") || strings.Contains(text, "API key not valid") ||
 		(report != nil && (report.ErrorCode == 401 || report.Status == "UNAUTHENTICATED")) {
 		if !isAuthError(text) {
@@ -775,6 +799,7 @@ func antigravityErrorText(report *agyErrorReport, resultError string) string {
 // each row's recorded sample is in antigravity_failure_test.go. Not mapped, for want of a recorded report: a 401 or
 // UNAUTHENTICATED (antigravityErrorText still words it as a sign-in), a 403.
 var antigravityFailureRules = []failureRule{
+	{Prefix: "failed to start Antigravity: set model ", AndContains: ": Unknown model ID: ", Kind: failureCapacity, Scope: failureScopeModel},
 	{Prefix: "agent executor error: generating and executing: Error 400, Message: API key not valid.", Kind: failureCredentialRefused},
 	{Prefix: "agent executor error: generating and executing: Error 402, Message: ", Kind: failureAccountAction},
 	{Prefix: "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota", Kind: failureUsageLimit},
@@ -1091,6 +1116,7 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 		return
 	}
 	d.lastFrame = append(frame, '\n')
+	d.turn.sent = true
 	d.proc.send(d.lastFrame)
 }
 
@@ -1163,9 +1189,13 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 		return
 	}
 	status, subtype, errText, resultText := d.settleTurn(turn, result, failure)
+	numTurns := 1
+	if status == stFailed && (!turn.sent || (d.proc != nil && !d.proc.initialized && currentRuntimeSessionID(d.job) == "")) {
+		numTurns = 0
+	}
 	d.emit(evTurnEnd, withAntigravityContextWindow(map[string]interface{}{
 		"subtype":  subtype,
-		"numTurns": 1, // agy's num_turns counts the whole conversation
+		"numTurns": numTurns, // agy's num_turns counts the whole conversation
 		// agy reports no cost.
 		"costUsd":       0,
 		"contextTokens": turn.contextTokens,
@@ -1178,7 +1208,7 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 		Result:           resultText,
 		Error:            errText,
 		Subtype:          subtype,
-		NumTurns:         1,
+		NumTurns:         numTurns,
 		Usage:            &usage,
 		RuntimeSessionID: currentRuntimeSessionID(d.job),
 		IsolationStatus:  d.job.IsolationStatus,
@@ -1341,8 +1371,8 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 		d.signOut()
 		return stFailed, true, false
 	} else if errors.Is(err, errAgySignInUnchecked) {
-		// As when the session's own agy meets it (processExited): the first turn tries again.
-		logln("antigravity: agy for", job.SessionID, "could not check this runner's Google sign-in (a network error); the next turn tries again")
+		emit(evError, map[string]interface{}{"message": antigravityGoogleUnreachableMessage})
+		return stFailed, true, false
 	} else if err != nil {
 		emit(evError, map[string]interface{}{"message": "failed to start Antigravity: " + err.Error()})
 		return stFailed, true, false

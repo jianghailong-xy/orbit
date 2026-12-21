@@ -492,6 +492,23 @@ describe('the composer model control', { timeout: 60_000 }, () => {
     expect(row('High')).toBeDefined();
   });
 
+  it("names a Pi draft on its own config with no model reported Default, not an empty row", async () => {
+    // A new session on Pi's own ~/.pi/agent config, on a runner that reports no Pi catalogue and no
+    // default: the draft names no model, and Pi runs its own. The chip and the row say so.
+    const piRunner = { ...RUNNER, engines: [{ engine: 'pi', installed: true, auth: 'yes' }], modelCatalog: {} } as unknown as Runner;
+    serveCodexDraft({}, { lastEngine: 'pi', lastProvider: 'pi' });
+    await mount('DefaultDefault', `/workspaces/${WORKSPACE}/new`, piRunner);
+    await click(chip(), 'the model control');
+    await act(async () => {
+      await vi.waitFor(() => expect(submenu('Effort')).toBeDefined(), { timeout: 20_000, interval: 20 });
+    });
+    // The model rows: the menu's rows that pick (a tick slot), not ones that open a level down.
+    const models = Array.from(document.querySelectorAll<HTMLElement>('.composer-model-menu [role="menuitem"]:not([aria-haspopup])'))
+      .filter((el) => el.querySelector('.scope-menu-check'))
+      .map(rowLabel);
+    expect(models).toEqual(['Default']);
+  });
+
   it('offers a self-hosted model only the efforts it declares, and names the one it runs at', async () => {
     // A session stored at Max on a vLLM model that takes only low/medium/xhigh: dispatch runs it at
     // xhigh (apiserver effortWithinDeclaredLevels), so that is the level the control names.

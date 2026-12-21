@@ -36,11 +36,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.ToolReceiptError
+import io.orbitd.android.core.cards.ToolReceiptLinks
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.realtime.Transcript
 import io.orbitd.android.text.LongTextDialog
+import io.orbitd.android.text.LocalCreatedTasks
+import io.orbitd.android.text.LocalTaskLinkCards
 import io.orbitd.android.text.MarkdownText
+import io.orbitd.android.text.TaskLinkPlacement
 import io.orbitd.android.text.TranscriptImage
+import io.orbitd.android.text.UnifiedCreateToolCard
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -107,12 +112,26 @@ internal fun ToolCardView(
     } else null
     val hasDetail = display.hasBody || hasResult || nested.isNotEmpty() || progress != null || shown.truncated || rawFallback != null
 
+    // What an Orbit create wrote, read off its receipt even while folded, so a clipped one is loaded whole.
+    val createCall = event.type == "tool_use" && toolName in ToolReceiptLinks.createTools
+    val created = remember(createCall, isError, resultText) {
+        if (createCall && !isError) TaskLinkPlacement.created(ToolReceiptLinks.written(resultText)) else emptyList()
+    }
+    val unifiedCreate = !detailOnly && createCall && created.isNotEmpty() && LocalTaskLinkCards.current != null
     var manualOpen by rememberSaveable(row.key) { mutableStateOf<Boolean?>(null) }
-    val expanded = manualOpen ?: (display.autoOpen && hasDetail)
+    val defaultOpen = if (unifiedCreate && toolName == "mcp__orbit__task_create_batch") false else display.autoOpen && hasDetail
+    val expanded = manualOpen ?: defaultOpen
     val isOpen = (expanded && hasDetail) || detailOnly
     LaunchedEffect(row.key, isOpen) {
         if (isOpen && (shown.truncated || result?.truncated == true)) onLoadFull()
     }
+    LaunchedEffect(row.key, createCall, result?.truncated) {
+        if (createCall && !isOpen && result?.truncated == true) onLoadFull()
+    }
+    // A clipped receipt is only read here, once loaded whole: tell the conversation, so the reply's own link to the task is not a
+    // second card.
+    val createdTasks = LocalCreatedTasks.current
+    LaunchedEffect(created) { if (created.isNotEmpty()) createdTasks?.note(created.map { it.id }) }
 
     val liveLine = if (taskKind != null && !isOpen && (taskRunning || result == null)) SubagentLiveLine.of(nested) else null
     val status = when {
@@ -145,6 +164,105 @@ internal fun ToolCardView(
             .semantics {
                 customActions = listOf(CustomAccessibilityAction("Copy message") { onCopy(); true })
             }
+    }
+
+    val detailBlock: @Composable ColumnScope.() -> Unit = {
+        if (isError && !output.isNullOrEmpty()) {
+            ToolOutputPanel(text = output, isError = true)
+        }
+        if (taskKind == "Workflow" && progress != null) {
+            TaskProgressView(progress, row) { card ->
+                TranscriptRowView(card, model, live, open, detailOnly = true)
+            }
+        }
+        val script = ((shown.fields["input"] as? JsonObject)?.get("script") as? JsonPrimitive)?.contentOrNull
+        if (taskKind == "Workflow" && script != null) {
+            var scriptOpen by rememberSaveable(row.key) { mutableStateOf(false) }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 32.dp)
+                    .clickable(role = Role.Button) { scriptOpen = !scriptOpen },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_chevron_forward),
+                    null,
+                    Modifier.size(11.dp).rotate(if (scriptOpen) 90f else 0f).clearAndSetSemantics {},
+                    tint = MaterialTheme.colorScheme.outline,
+                )
+                Text("Workflow script", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (scriptOpen) CollapsibleMono(script, viewerTitle = "Workflow script")
+        } else if (display.hasBody) {
+            ToolBodyView(display.body, open)
+        } else if (rawFallback != null) {
+            CollapsibleMono(rawFallback, viewerTitle = "Input")
+        }
+
+        if (taskKind != null && taskKind != "Workflow" && progress != null) {
+            TaskProgressView(progress)
+        }
+
+        images.forEach { TranscriptImage(it, "Tool result image") }
+
+        if (!isError && !output.isNullOrEmpty()) {
+            ToolOutputPanel(text = output, isError = false)
+        }
+
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error) {
+            TextButton(onClick = onLoadFull) { Text("Couldn't load full output · Retry") }
+        }
+
+        if (nested.isNotEmpty()) {
+            Text("${nested.size} subagent records", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            nested.take(4).forEach { child -> TranscriptRowView(child, model, live, open) }
+            if (nested.size > 4) {
+                Text(
+                    "Open subagent transcript",
+                    Modifier.clickable(role = Role.Button, onClick = onOpenChildren).padding(vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                )
+            }
+        }
+    }
+
+    if (unifiedCreate) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .testTag(row.key)
+                .semantics {
+                    customActions = listOf(CustomAccessibilityAction("Copy message") { onCopy(); true })
+                },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            UnifiedCreateToolCard(
+                label = display.label,
+                iconRes = display.icon.drawableRes(),
+                toneColor = toneColor,
+                fallbackTitle = summaryText,
+                batchSummary = if (toolName == "mcp__orbit__task_create_batch") summaryText else null,
+                refs = created,
+                hasDetail = hasDetail,
+                expanded = isOpen,
+                onToggle = { manualOpen = !expanded },
+                open = open,
+                detailContent = if (isOpen) detailBlock else null,
+            )
+            ownerChatWords(row)?.let { words ->
+                Column(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                        .padding(10.dp).testTag("owner-chat-reply"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("You", style = MaterialTheme.typography.labelMedium)
+                    MarkdownText(words, open = open)
+                }
+            }
+        }
+        return
     }
 
     Column(containerModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,65 +323,7 @@ internal fun ToolCardView(
         }
 
         if (isOpen) {
-            if (isError && !output.isNullOrEmpty()) {
-                ToolOutputPanel(text = output, isError = true)
-            }
-            if (taskKind == "Workflow" && progress != null) {
-                TaskProgressView(progress, row) { card ->
-                    TranscriptRowView(card, model, live, open, detailOnly = true)
-                }
-            }
-            val script = ((shown.fields["input"] as? JsonObject)?.get("script") as? JsonPrimitive)?.contentOrNull
-            if (taskKind == "Workflow" && script != null) {
-                var scriptOpen by rememberSaveable(row.key) { mutableStateOf(false) }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 32.dp)
-                        .clickable(role = Role.Button) { scriptOpen = !scriptOpen },
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_chevron_forward),
-                        null,
-                        Modifier.size(11.dp).rotate(if (scriptOpen) 90f else 0f).clearAndSetSemantics {},
-                        tint = MaterialTheme.colorScheme.outline,
-                    )
-                    Text("Workflow script", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (scriptOpen) CollapsibleMono(script, viewerTitle = "Workflow script")
-            } else if (display.hasBody) {
-                ToolBodyView(display.body, open)
-            } else if (rawFallback != null) {
-                CollapsibleMono(rawFallback, viewerTitle = "Input")
-            }
-
-            if (taskKind != null && taskKind != "Workflow" && progress != null) {
-                TaskProgressView(progress)
-            }
-
-            images.forEach { TranscriptImage(it, "Tool result image") }
-
-            if (!isError && !output.isNullOrEmpty()) {
-                ToolOutputPanel(text = output, isError = false)
-            }
-
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (error) {
-                TextButton(onClick = onLoadFull) { Text("Couldn't load full output · Retry") }
-            }
-
-            if (nested.isNotEmpty()) {
-                Text("${nested.size} subagent records", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                nested.take(4).forEach { child -> TranscriptRowView(child, model, live, open) }
-                if (nested.size > 4) {
-                    Text(
-                        "Open subagent transcript",
-                        Modifier.clickable(role = Role.Button, onClick = onOpenChildren).padding(vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    )
-                }
-            }
+            detailBlock()
         }
     }
 }

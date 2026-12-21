@@ -17,7 +17,8 @@ class WikiLogicTest {
     private fun str(value: String) = JsonPrimitive(value)
 
     @Test fun theAmberNumberSumsEverySpacesProposals() {
-        assertEquals(3, WikiSpaceLogic.proposalsWaiting(spaces()))
+        assertEquals("the current space's alone", 3, WikiSpaceLogic.proposalsWaiting(spaces(), WikiFixtures.spaceID))
+        assertEquals("another space's", 0, WikiSpaceLogic.proposalsWaiting(spaces(), "34UAqWikovaSpace000002"))
         assertEquals("a server older than planWaiting: the proposals alone", 3, WikiSpaceLogic.waiting(spaces()))
         assertEquals("nothing waiting draws no number", 0, WikiSpaceLogic.waiting(emptyList()))
         assertEquals("a space an older server sent no count for adds nothing", 7, WikiSpaceLogic.waiting(listOf(
@@ -165,10 +166,9 @@ class WikiLogicTest {
     }
 
     /** Activity's blocks, top to bottom (mock 31 ②, and P9's mock 35 ④): the home's management blocks in their order, the
-     * other spaces' plan banners after the space's own, the server's runs after Review and Plan, and Principles not among
-     * them — it is content. */
+     * server's runs after Review and Plan, and Principles not among them — it is content. */
     @Test fun theActivityBandsOrder() {
-        assertEquals(listOf("STATUS", "REVIEW_BANNER", "PLAN_BANNERS", "OTHER_PLAN_BANNERS", "RUNS", "RECENT_DECISIONS", "RECENTLY_CHANGED", "AGENTS_USED"),
+        assertEquals(listOf("STATUS", "REVIEW_BANNER", "PLAN_BANNERS", "RUNS", "RECENT_DECISIONS", "RECENTLY_CHANGED", "AGENTS_USED"),
             WikiLogic.ActivityBand.entries.map { it.name })
         assertEquals(listOf("Runs", "Recent decisions", "Recently changed", "Agents used the wiki"), WikiLogic.ActivityBand.entries.mapNotNull { it.title })
     }

@@ -37,6 +37,7 @@ func claudeSessionInitializeInstructions(t *testing.T, job *ClaimedSession) stri
 		"ORBIT_TASK_ID":     publicID(job.TaskID),
 		envMCPOrchestration: orchestrationEnv(job.AllowOrchestration),
 		envMCPEngine:        "",
+		envSubagentRunID:    job.Agent.Env[envSubagentRunID],
 	}
 	for key, value := range orbit.Env {
 		env[key] = value
@@ -80,21 +81,31 @@ func TestClaudeCodeSessionIsGivenThePrimerOnce(t *testing.T) {
 			}
 		}
 		initialize := claudeSessionInitializeInstructions(t, job)
-		if want := primerFor("orbit mcp initialize, claude"); initialize != want {
-			t.Errorf("%s: initialize answers %q, want the primer's lead and the paragraph the appended prompt leaves out", shape.name, initialize)
+		wantInit := primerFor("orbit mcp initialize, claude", shape.task)
+		if shape.subagent {
+			wantInit = agentPrimerLead
+		}
+		if initialize != wantInit {
+			t.Errorf("%s: initialize answers %q, want %q", shape.name, initialize, wantInit)
 		}
 		both := appended + "\n\n" + initialize
-		primer := primerFor("claude")
+		primer := primerFor("claude", shape.task)
 		if shape.orchestration {
 			primer = strings.Replace(primer, agentPrimerOrchestration+"\n\n", "", 1)
 		}
 		if n := strings.Count(both, primer); n != 1 {
 			t.Errorf("%s: the primer appears %d times across the appended prompt and initialize, want 1", shape.name, n)
 		}
-		// Every paragraph of the whole primer reaches the session, the re-read one through initialize alone.
+		// Every paragraph of the whole primer reaches the session, the re-read one through initialize alone
+		// (omitted for SubAgents, and without the task_get-with-no-id clause when the session runs no task).
 		whole := agentPrimer
 		if shape.orchestration {
 			whole = strings.Replace(whole, agentPrimerOrchestration+"\n\n", "", 1)
+		}
+		if shape.subagent {
+			whole = strings.Replace(whole, "\n\n"+agentPrimerRederive, "", 1)
+		} else if !shape.task {
+			whole = strings.Replace(whole, agentPrimerRederive, agentPrimerRederiveFree, 1)
 		}
 		for _, paragraph := range strings.Split(whole, "\n\n") {
 			want := 1
@@ -112,15 +123,19 @@ func TestClaudeCodeSessionIsGivenThePrimerOnce(t *testing.T) {
 // primer, whatever ORBIT_MCP_ENGINE says. So does a session whose runner did not name the engine: every engine but
 // Claude Code, and a Claude Code session whose appended prompt could not carry Orbit's text.
 func TestBareOrbitMCPAnswersWithTheWholePrimer(t *testing.T) {
-	for _, env := range []map[string]string{
-		{"ORBIT_SESSION_ID": "", envMCPEngine: ""},
-		{"ORBIT_SESSION_ID": "", envMCPEngine: providerClaude},
-		{"ORBIT_SESSION_ID": "s-other-engine", envMCPEngine: ""},
-		{"ORBIT_SESSION_ID": "s-unknown-engine", envMCPEngine: "no-such-engine"},
+	for _, tc := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{"ORBIT_SESSION_ID": "", envMCPEngine: ""}, agentPrimer},
+		{map[string]string{"ORBIT_SESSION_ID": "", envMCPEngine: providerClaude}, agentPrimer},
+		{map[string]string{"ORBIT_SESSION_ID": "s-other-engine", "ORBIT_TASK_ID": "t-1", envMCPEngine: ""}, agentPrimer},
+		{map[string]string{"ORBIT_SESSION_ID": "s-other-engine", "ORBIT_TASK_ID": "", envMCPEngine: ""}, strings.Replace(agentPrimer, agentPrimerRederive, agentPrimerRederiveFree, 1)},
+		{map[string]string{"ORBIT_SESSION_ID": "s-unknown-engine", "ORBIT_TASK_ID": "t-1", envMCPEngine: "no-such-engine"}, agentPrimer},
 	} {
-		env[envMCPOrchestration] = "0"
-		if got := initializeInstructionsWithEnv(t, env); got != agentPrimer {
-			t.Errorf("orbit mcp with %v answers initialize with %q, want the whole primer", env, got)
+		tc.env[envMCPOrchestration] = "0"
+		if got := initializeInstructionsWithEnv(t, tc.env); got != tc.want {
+			t.Errorf("orbit mcp with %v answers initialize with %q, want %q", tc.env, got, tc.want)
 		}
 	}
 	// A CLI path that cannot be printed into the appended prompt leaves Orbit's text out of it, and then initialize
@@ -143,24 +158,24 @@ type alwaysOnBudget struct {
 // case that guards it; a change that saves bytes lowers it. The project's goal for the longest Claude Code shape is
 // claudeCodeAlwaysOnGoalBytes.
 var alwaysOnBudgets = map[string]alwaysOnBudget{
-	"free-watch-toplevel-workflows":                              {claudeBytes: 5499, claudeRules: 17, codexBytes: 5164, codexRules: 16},
-	"free-watch-toplevel-noworkflows":                            {claudeBytes: 5499, claudeRules: 17, codexBytes: 5164, codexRules: 16},
-	"free-watch-subagent-workflows":                              {claudeBytes: 4009, claudeRules: 13, codexBytes: 3590, codexRules: 12},
-	"free-nowatch-toplevel-workflows":                            {claudeBytes: 5358, claudeRules: 16, codexBytes: 5023, codexRules: 15},
-	"free-nowatch-toplevel-noworkflows":                          {claudeBytes: 5358, claudeRules: 16, codexBytes: 5023, codexRules: 15},
-	"free-nowatch-subagent-workflows":                            {claudeBytes: 3868, claudeRules: 12, codexBytes: 3449, codexRules: 11},
-	"task-watch-toplevel-workflows":                              {claudeBytes: 5091, claudeRules: 17, codexBytes: 4756, codexRules: 16},
-	"task-watch-toplevel-noworkflows":                            {claudeBytes: 5091, claudeRules: 17, codexBytes: 4756, codexRules: 16},
-	"task-watch-subagent-workflows":                              {claudeBytes: 4009, claudeRules: 13, codexBytes: 3590, codexRules: 12},
-	"task-nowatch-toplevel-workflows":                            {claudeBytes: 4950, claudeRules: 16, codexBytes: 4615, codexRules: 15},
-	"task-nowatch-toplevel-noworkflows":                          {claudeBytes: 4950, claudeRules: 16, codexBytes: 4615, codexRules: 15},
-	"task-nowatch-subagent-workflows":                            {claudeBytes: 3868, claudeRules: 12, codexBytes: 3449, codexRules: 11},
-	"task-watch-toplevel-workflows-drive":                        {claudeBytes: 5091, claudeRules: 17, codexBytes: 4756, codexRules: 16},
-	"free-watch-toplevel-workflows-systemprompt":                 {claudeBytes: 5499, claudeRules: 17, codexBytes: 5164, codexRules: 16},
-	"task-watch-subagent-workflows-systemprompt":                 {claudeBytes: 4009, claudeRules: 13, codexBytes: 3590, codexRules: 12},
-	"free-watch-toplevel-workflows-bare":                         {claudeBytes: 5499, claudeRules: 17, codexBytes: 5164, codexRules: 16},
-	"task-watch-toplevel-workflows-orchestration-nowiki-browser": {claudeBytes: 4716, claudeRules: 15, codexBytes: 4381, codexRules: 14},
-	"task-watch-toplevel-workflows-checkonly":                    {claudeBytes: 4168, claudeRules: 14, codexBytes: 3749, codexRules: 13},
+	"free-watch-toplevel-workflows":                              {claudeBytes: 5567, claudeRules: 17, codexBytes: 5232, codexRules: 16},
+	"free-watch-toplevel-noworkflows":                            {claudeBytes: 5567, claudeRules: 17, codexBytes: 5232, codexRules: 16},
+	"free-watch-subagent-workflows":                              {claudeBytes: 3950, claudeRules: 12, codexBytes: 3531, codexRules: 11},
+	"free-nowatch-toplevel-workflows":                            {claudeBytes: 5426, claudeRules: 16, codexBytes: 5091, codexRules: 15},
+	"free-nowatch-toplevel-noworkflows":                          {claudeBytes: 5426, claudeRules: 16, codexBytes: 5091, codexRules: 15},
+	"free-nowatch-subagent-workflows":                            {claudeBytes: 3809, claudeRules: 11, codexBytes: 3390, codexRules: 10},
+	"task-watch-toplevel-workflows":                              {claudeBytes: 5210, claudeRules: 17, codexBytes: 4875, codexRules: 16},
+	"task-watch-toplevel-noworkflows":                            {claudeBytes: 5210, claudeRules: 17, codexBytes: 4875, codexRules: 16},
+	"task-watch-subagent-workflows":                              {claudeBytes: 3950, claudeRules: 12, codexBytes: 3531, codexRules: 11},
+	"task-nowatch-toplevel-workflows":                            {claudeBytes: 5069, claudeRules: 16, codexBytes: 4734, codexRules: 15},
+	"task-nowatch-toplevel-noworkflows":                          {claudeBytes: 5069, claudeRules: 16, codexBytes: 4734, codexRules: 15},
+	"task-nowatch-subagent-workflows":                            {claudeBytes: 3809, claudeRules: 11, codexBytes: 3390, codexRules: 10},
+	"task-watch-toplevel-workflows-drive":                        {claudeBytes: 5210, claudeRules: 17, codexBytes: 4875, codexRules: 16},
+	"free-watch-toplevel-workflows-systemprompt":                 {claudeBytes: 5567, claudeRules: 17, codexBytes: 5232, codexRules: 16},
+	"task-watch-subagent-workflows-systemprompt":                 {claudeBytes: 3950, claudeRules: 12, codexBytes: 3531, codexRules: 11},
+	"free-watch-toplevel-workflows-bare":                         {claudeBytes: 5567, claudeRules: 17, codexBytes: 5232, codexRules: 16},
+	"task-watch-toplevel-workflows-orchestration-nowiki-browser": {claudeBytes: 4835, claudeRules: 15, codexBytes: 4500, codexRules: 14},
+	"task-watch-toplevel-workflows-checkonly":                    {claudeBytes: 4287, claudeRules: 14, codexBytes: 3868, codexRules: 13},
 }
 
 // claudeCodeAlwaysOnGoalBytes is the instruction-units project's goal for the longest Claude Code shape (criterion

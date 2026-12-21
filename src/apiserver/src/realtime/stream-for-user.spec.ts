@@ -133,6 +133,8 @@ function fakePrisma(
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
+    // No sandbox waiting for room (managed-runners/sandbox-queue.ts#sandboxQueuedSessions).
+    managedSandbox: { findMany: async () => [] },
   } as unknown as PrismaService;
 }
 

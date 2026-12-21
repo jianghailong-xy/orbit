@@ -56,6 +56,9 @@ struct ScheduleCardFoot: View {
     let onDecline: () -> Void
     let onAllow: () -> Void
     var idPrefix: String
+    /// Whether Return presses the allow button, as on every decision card in a conversation. The Scheduled page's
+    /// draft panel passes false: Return there belongs to what was just typed.
+    var returnAllows = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -67,12 +70,20 @@ struct ScheduleCardFoot: View {
             .foregroundStyle(Color.scheduleAccent)
             .accessibilityIdentifier("\(idPrefix)-decline")
             Button(action: onAllow) {
-                Text(allow).font(.orbitControl.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
+                HStack(spacing: 6) {
+                    Text(allow)
+                    #if os(macOS)
+                    // The key hint is drawn where there is a Return to point at.
+                    if returnAllows { Image(systemName: "return").font(.orbitMeta) }
+                    #endif
+                }
+                .font(.orbitControl.weight(.semibold)).frame(maxWidth: .infinity).padding(.vertical, 11)
                     .foregroundStyle(.white)
                     .background(Color.scheduleAccent)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .keyboardShortcut(returnAllows ? .defaultAction : nil)
             .accessibilityIdentifier("\(idPrefix)-allow")
         }
         .disabled(busy)
@@ -99,6 +110,8 @@ private struct ScheduleCardBox: ViewModifier {
 struct ScheduleCreateCardView: View {
     let card: ScheduleCard
     var panel = false
+    /// Whether Return creates (`ScheduleCardFoot.returnAllows`).
+    var returnAllows = true
     /// What a press came to.
     let decide: (_ allow: Bool) async -> ScheduledModel.PressResult
     @State private var busy = false
@@ -185,7 +198,7 @@ struct ScheduleCreateCardView: View {
             if card.isPending && !pressed {
                 ScheduleCardFoot(decline: SC.Actions.notNow, allow: SC.Actions.create, busy: busy,
                                  onDecline: { press(false) }, onAllow: { press(true) },
-                                 idPrefix: "schedule-create-\(card.id)")
+                                 idPrefix: "schedule-create-\(card.id)", returnAllows: returnAllows)
             }
         }
         .modifier(ScheduleCardBox())

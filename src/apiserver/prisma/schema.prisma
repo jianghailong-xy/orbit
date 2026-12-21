@@ -1765,6 +1765,7 @@ model WorkspaceMachine {
   workDirProbedAt     DateTime?                      @map("work_dir_probed_at")
   workDirFreeBytes    BigInt?                        @map("work_dir_free_bytes")
   workDirTotalBytes   BigInt?                        @map("work_dir_total_bytes")
+  gitRemotes          Json?                          @map("git_remotes")
 
   createdAt           DateTime                       @default(now()) @map("created_at")
   deletedAt           DateTime?                      @map("deleted_at")
@@ -2443,6 +2444,11 @@ model Session {
   // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
   // orders a workspace's sessions by it.
   ownerLastSentAt      DateTime? @map("owner_last_sent_at")
+  // Which client a person opened this conversation from (migration 2313, sessions/turn-sender-client.ts): web, ios,
+  // macos or android for the app (with no acting session), feishu for Feishu; null for a token, a session on the
+  // owner's behalf and every door Orbit opens on its own. Until the session first runs, it puts the session first in
+  // its runner's queue (personWaitingSql); an app's opening on a full runner starts over the limit.
+  openingSenderClient  String?   @map("opening_sender_client")
   // A free-model trial session (migration 2144, POST /sessions `freeTrial`): OpenCode's built-in provider on a pinned
   // free model (OPENCODE_FREE_MODELS), opened by an owner with no real model. Clients label it "<model> · Free trial".
   freeTrial            Boolean   @default(false) @map("free_trial")
@@ -3866,6 +3872,11 @@ model Attachment {
   task      Task?             @relation(fields: [taskId], references: [id], onDelete: Cascade)
   mimeType  String            @map("mime_type")
   sizeBytes Int               @map("size_bytes")
+  /// An image's size in pixels as it is drawn upright, read from its header at upload (2335,
+  /// files/image-size.ts uprightImageSizeOf), so a client reserves its space before the bytes
+  /// arrive. NULL on rows from before 2335, on files that are no image, and on an unreadable header.
+  width     Int?
+  height    Int?
   // Original upload filename. The runner writes a non-image/-PDF upload to the worktree
   // under this name and references it to claude. Null for legacy rows and pasted images.
   fileName  String?           @map("file_name")
@@ -9986,7 +9997,8 @@ model WikiChangesetOp {
   /// `verification_duplicate_of` is: it outlives the op it names. Set exactly on an amend.
   answersChallenge String? @map("answers_challenge") @db.Uuid
   /// Who closed a challenge: `owner` | `agent` | `research` (0488). NULL on every row recorded before it and on
-  /// every answer given in Review, which read as the owner's. Set exactly on a challenge.
+  /// every answer given in Review, which read as the owner's. Set on a challenge, and `research` on a spot check an
+  /// automatic space's maintenance settled (contract `reviewModes.spotChecks.settled`).
   answeredBy       String? @map("answered_by")
 
   @@unique([changesetId, seq], map: "wiki_changeset_op_changeset_seq_key")
@@ -10728,7 +10740,7 @@ model WikiRepoOp {
   workspaceId String     @map("workspace_id") @db.Uuid
   workspace   Workspace  @relation(fields: [workspaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_repo_op_workspace_fkey")
   runnerId    String?    @map("runner_id") @db.Uuid
-  /// `snapshot` | `read` | `diff` | `anchors` | `probe`.
+  /// `snapshot` | `read` | `diff` | `anchors` | `probe` | `grep` (migration 2312).
   kind String
   /// What the kind reads — a read's paths and limits, a diff's two commits, a snapshot's skip sha.
   input Json   @default("{}")
@@ -11477,6 +11489,9 @@ model ScheduleRun {
   /// A MANUAL run the owner pressed themselves (§8.4, migration 1601): it counts toward no budget. False for every
   /// other run, including a Run now by a session or a personal access token, which counts toward theirs.
   byOwner          Boolean            @default(false) @map("by_owner")
+  /// The slot an owner's Run now covers (§8.4, migration 2318): pressed at most an hour before it, it runs that slot
+  /// early, and the slot is SKIPPED (RAN_EARLY) at its start once this run ended NO_CHANGE or CHANGED. NULL otherwise.
+  coversSlotAt     DateTime?          @map("covers_slot_at") @db.Timestamptz(3)
   /// When the watch pass first found the delivered run's session idle with nothing to wake it (§7.1, migration 1643):
   /// the run is failed NO_REPORT once it has read so for SCHEDULE_IDLE_SETTLE_MS; any other reading clears it.
   idleSeenAt       DateTime?          @map("idle_seen_at") @db.Timestamptz(3)

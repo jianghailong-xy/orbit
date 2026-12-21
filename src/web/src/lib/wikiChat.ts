@@ -40,9 +40,8 @@ import {
   type WikiChatRewriteLink,
   type WikiDocSectionVersionView,
   type SessionTurnIntent,
-  type SessionTurnPlacement,
 } from '@orbit/shared';
-import { api, ApiError } from '../api';
+import { api, ApiError, sendTurn } from '../api';
 import { routeId } from './idCodec';
 import { compatibleUuid } from './uuid';
 
@@ -278,17 +277,22 @@ export function wikiChatToOpen(chats: readonly WikiChatRow[] | null | undefined)
 /**
  * Where the panel says the chat will run (contract `chat.workspace`, design §5.1):
  * - none: no workspace of the space runs its sessions in worktrees, so there is nothing to choose and no composer;
- * - choose: nothing remembered, or the remembered one no longer qualifies — no default is worked out in code;
- * - chosen: the owner's pick in this panel, else the remembered one, with whether its machine is offline.
+ * - choose: neither the account's default nor a remembered one qualifies;
+ * - chosen: the owner's pick in this panel, else the account's default workspace when it is one of the choices (owner
+ *   12-18: a new chat starts there), else the remembered one, with whether its machine is offline.
  */
 export type WikiChatRunsIn =
   | { kind: 'none' }
   | { kind: 'choose'; choices: WikiChatWorkspace[]; again: boolean }
   | { kind: 'chosen'; workspace: WikiChatWorkspace; remembered: boolean; choices: WikiChatWorkspace[] };
 
-export function wikiChatRunsIn(list: Pick<WikiChatList, 'workspace' | 'choices'>, picked: string | null): WikiChatRunsIn {
+export function wikiChatRunsIn(
+  list: Pick<WikiChatList, 'workspace' | 'choices'>,
+  picked: string | null,
+  defaultId: string | null = null,
+): WikiChatRunsIn {
   const choices = list.choices;
-  const pick = picked ? choices.find((choice) => choice.id === picked) : undefined;
+  const pick = choices.find((choice) => choice.id === picked) ?? choices.find((choice) => choice.id === defaultId);
   if (pick) return { kind: 'chosen', workspace: pick, remembered: pick.id === list.workspace?.id, choices };
   if (list.workspace?.eligible) {
     const { eligible: _eligible, ...workspace } = list.workspace;
@@ -748,19 +752,16 @@ export const sendChatTurn = (
   options: { intent?: SessionTurnIntent | null; attachmentIds?: string[]; kind?: 'message' | 'shell' } = {},
   clientTurnId: string = compatibleUuid(),
 ) =>
-  api<{ turnId: string; seq: number; kind: string; placement: SessionTurnPlacement; targetTurnId?: string }>(
-    `/sessions/${encodeURIComponent(sessionId)}/turns/current-work-routing`,
-    {
-      method: 'POST',
-      body: {
-        clientTurnId,
-        content,
-        ...(options.intent === null ? {} : { intent: options.intent ?? 'NEXT_TURN' }),
-        ...(options.attachmentIds?.length ? { attachmentIds: options.attachmentIds } : {}),
-        ...(options.kind === 'shell' ? { kind: 'shell' } : {}),
-        ...(context ?? {}),
-      },
-    },
+  sendTurn(
+    sessionId,
+    content,
+    options.attachmentIds,
+    options.kind === 'shell' ? 'shell' : undefined,
+    options.intent === null ? undefined : (options.intent ?? 'NEXT_TURN'),
+    clientTurnId,
+    undefined,
+    undefined,
+    context,
   );
 
 // ── The cards (design §7–§8, contract `chat.drafts`, board 42 ② ③ ④) ───────────────────────────
@@ -784,6 +785,14 @@ export interface WikiChatPressAnswer {
 /** One press of the owner's (contract `chat.presses`), on the owner's door: Apply, Edit, Discard, Undo, Try again, Seen. */
 export function pressWikiChatDraft(id: string, press: WikiChatPress, body?: Record<string, unknown>): Promise<WikiChatPressAnswer> {
   return api<WikiChatPressAnswer>(`/wiki/chat-drafts/${encodeURIComponent(id)}/${press}`, { method: 'POST', body: body ?? {} });
+}
+
+/**
+ * Whether a plan card's change without the changes in `dropped` passes the plan's gate (contract `chat.presses.check`):
+ * resolves `{ ok: true }`, or rejects with the refusal the Apply would get. Writes nothing.
+ */
+export function checkWikiChatDraft(id: string, dropped: readonly string[]): Promise<{ ok: true }> {
+  return api<{ ok: true }>(`/wiki/chat-drafts/${encodeURIComponent(id)}/check`, { method: 'POST', body: { dropped } });
 }
 
 /** The press each of a card's buttons makes; the others open something instead (an entry, a section, Settings, Plan). */

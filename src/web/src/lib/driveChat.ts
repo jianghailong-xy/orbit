@@ -46,14 +46,14 @@ export const DRIVE_CHAT_NO_HISTORY = 'No Drive chats yet';
 export const DRIVE_CHAT_UPDATED = 'Drive updated';
 /**
  * The grey line under the box (board drive-chat 03 ② ④, owner Q3 A): what a message carries — the folder open and the
- * rows selected — as `In all of Drive`, `In Scans`, `In Scans · 3 files selected`. Null until the folder is read.
+ * rows selected — as `In Scans`, `In Scans · 3 files selected`; the top level names no folder. Null when there is nothing to say.
  */
 export function driveChatScope(attachments: WikiChatAttachments): string | null {
   const { page } = wikiChatShown(attachments);
   const n = wikiChatShownFiles(attachments)?.ids.length ?? 0;
   const selected = n === 0 ? null : `${n} ${n === 1 ? 'file' : 'files'} selected`;
-  if (page?.kind !== 'folder') return selected;
-  const where = page.folderId === null ? 'In all of Drive' : `In ${page.label}`;
+  if (page?.kind !== 'folder' || page.folderId === null) return selected;
+  const where = `In ${page.label}`;
   return selected ? `${where} · ${selected}` : where;
 }
 

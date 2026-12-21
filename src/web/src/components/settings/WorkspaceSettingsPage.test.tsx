@@ -279,6 +279,10 @@ describe('workspace machine attachments', () => {
   const path = `/settings/workspaces/${ORBIT}`;
   it('protects the last attachment and retries its own clone', async () => {
     const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
+    // Machines sits under General and Landing, above Sessions.
+    const titles = $$('.settings-section-title').map(text);
+    expect(titles.indexOf('Machines')).toBeGreaterThan(Math.max(titles.indexOf('General'), titles.indexOf('Landing')));
+    expect(titles.indexOf('Machines')).toBeLessThan(titles.indexOf('Sessions'));
     // One row a machine: its priority, one status, and Remove behind ⋯ — refused for the last one.
     expect(text(section('Machines').querySelector('.wm-rank'))).toBe('1');
     expect(text(section('Machines').querySelector('.wm-status'))).toBe('Clone failed');
@@ -323,11 +327,11 @@ describe('workspace machine attachments', () => {
 });
 
 describe('a workspace’s Settings page', () => {
-  it('heads with its name and where it runs, then General, Sessions, SubAgents, Agent environment and Danger zone', async () => {
+  it('heads with its name and where it runs, then General, Sessions, SubAgents, Agent environment and Danger Zone', async () => {
     await mount(`/settings/workspaces/${ORBIT}`);
     expect(text(document.querySelector('.settings-header-title'))).toBe('orbit');
     expect(text(document.querySelector('.settings-header-description'))).toBe('On gpu-box · 37 sessions · last used 2h ago');
-    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger zone']);
+    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger Zone']);
     expect($$('.settings-row-title', section('General')).map(text)).toEqual([
       'Name',
       'Machine',
@@ -367,7 +371,7 @@ describe('a workspace’s Settings page', () => {
     const drawer = Array.from(document.querySelectorAll('[role="dialog"]')).find((d) => text(d).includes('Agent tools · orbit'));
     expect(drawer).toBeTruthy();
     expect(text(drawer?.querySelector('.agent-tools-layers') ?? null)).toContain("This workspace's runtime instructions");
-    expect($$('.settings-row-title', section('Danger zone')).map(text)).toEqual(['Disable workspace', 'Delete workspace']);
+    expect($$('.settings-row-title', section('Danger Zone')).map(text)).toEqual(['Disable workspace', 'Delete workspace']);
     // No whole-form Save on this page.
     expect($$('button').some((b) => text(b) === 'Save')).toBe(false);
   });

@@ -5,12 +5,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { LinkPreview } from '@orbit/shared';
-import { SESSION_MARKS, sessionDisplayState, sessionDisplayText, sessionMarks, sessionRowIcons, sessionRowMarks, sessionRunnerStopped } from './sessionDisplay';
+import { SESSION_MARKS, sessionDisplayState, sessionDisplayText, sessionMarks, sessionRowIcons, sessionRowMarks, sessionRunnerStopped, sessionSandboxQueued } from './sessionDisplay';
 import { sessionIsStarting } from './sessionState';
 import { sessionStateWord } from './sessionState';
 import { sessionIsWorking, sessionNeedsOwner } from './sessionGrouping';
 import { SITUATIONS } from './sessionPhaseFields.fixture';
-import { StatusIcon, orbitLinkStateWord, statusGlyphMotion, statusLabel } from '../components/WorkspaceView';
+import { StatusIcon, orbitLinkStateWord, sessionLine, statusGlyphMotion, statusLabel } from '../components/WorkspaceView';
 import { sessionStatusMeta, taskMarkdown } from '../components/TaskDetailPanel';
 import { TaskStatusPill } from '../components/TaskStatusPill';
 import { OrbitLinkCard } from '../components/OrbitLinkCard';
@@ -63,7 +63,7 @@ const AFTER: Record<number, { state: string; icon: string; marks: string[]; icon
   5: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   7: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   9: { state: 'Idle', icon: 'message', marks: [], group: '-' },
-  11: { state: 'Idle', icon: 'message', marks: ['Failed'], icons: ['FAILED'], group: 'Needs you' },
+  11: { state: 'Idle', icon: 'message', marks: ['Failed'], icons: ['FAILED'], group: '-' },
   13: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   15: { state: 'Running', icon: 'spinner', marks: [], icons: ['BACKGROUND'], group: 'Working' },
   17: { state: 'Running', icon: 'spinner', marks: ['Needs you'], group: 'Needs you' },
@@ -86,12 +86,12 @@ const BEFORE: Record<number, [glyph: string, header: string, runBadge: string, l
   6: ['message', 'Waiting for your reply', 'Awaiting reply', 'Waiting for your reply', 'Waiting for owner', '-'],
   8: ['minus-circle', 'Interrupted', 'Interrupted', 'Interrupted', 'Interrupted', '-'],
   10: ['check-circle', 'Finished', 'Finished', 'Finished', 'Finished', '-'],
-  12: ['close-circle', 'Failed', 'Failed', 'Failed', 'Failed', 'Needs you'],
+  12: ['close-circle', 'Failed', 'Failed', 'Failed', 'Failed', '-'],
   14: ['check-circle', 'Ended', 'Ended', 'Ended', 'Ended', '-'],
   16: ['code', 'Background process running', 'Awaiting reply', 'Background process running', 'Running in background', '-'],
   18: ['pause-circle', 'Waiting for approval', 'Running', 'Waiting for approval', 'Running', 'Needs you'],
   20: ['clock-circle', 'Queued', 'Queued', 'Queued', 'Queued', 'Working'],
-  22: ['close-circle', 'Failed', 'Failed', 'cancel not honored', 'Failed', 'Needs you'],
+  22: ['close-circle', 'Failed', 'Failed', 'cancel not honored', 'Failed', '-'],
   24: ['check-circle', 'Finished', 'Finished', 'Finished', 'Finished', '-'],
   26: ['check-circle', 'Ended', 'Ended', 'Ended', 'Ended', '-'],
   28: ['loading', 'Running', 'Awaiting reply', 'Running', 'Running', '-'],
@@ -215,7 +215,7 @@ describe('the marks the fixture has no row for, on server-shaped payloads', () =
     expect(SESSION_MARKS.FAILED.tone).toBe('red');
     expect(statusLabel(p)).toBe('Idle');
     expect(orbitLinkStateWord(p)).toBe('Idle · Failed');
-    expect(groupOf(p)).toBe('Needs you');
+    expect(groupOf(p)).toBe('-');
   });
   it('a filed (Completed) session says its state, then Completed after it, never instead of it', () => {
     const p = { ...SITUATIONS['released by End'], lifecycleState: 'COMPLETED', completedAt: '2026-11-24T00:00:00Z' };
@@ -288,5 +288,31 @@ describe('Runner stopped (a conversation whose runner stopped cleanly, kept to r
   it('is read only beside a RUNNING phase', () => {
     expect(sessionRunnerStopped({ ...stopped, phase: 'IDLE' })).toBe(false);
     expect(sessionDisplayState({ ...stopped, phase: 'IDLE' })?.word).toBe('Idle');
+  });
+});
+
+describe('Sandbox waiting for room (a parked session whose sandboxes all wait for room; board sandbox-strip-queued-clock, A)', () => {
+  const idle = { phase: 'IDLE', released: false, lastTurnOutcome: null, waitingOn: null, endReason: null, workFinished: false, runState: 'AWAITING_INPUT' };
+  // What the server sends (sessions.service.ts listRowsByIds, sandboxQueuedSessions).
+  const waiting = { ...idle, sandboxQueued: true, recapText: 'Added a pre-land Swift core check' };
+  it('reads "Sandbox waiting for room" with the Queued clock, lands in Working, and the line takes the recap\'s place', () => {
+    expect(sessionSandboxQueued(waiting)).toBe(true);
+    expect(groupOf(waiting)).toBe('Working');
+    expect(groupOf(idle)).toBe('-');
+    expect(sessionDisplayState(waiting)).toEqual({ phase: 'IDLE', word: 'Sandbox waiting for room', icon: 'clock' });
+    expect(renderToStaticMarkup(<StatusIcon session={waiting} />)).toContain('aria-label="Sandbox waiting for room"');
+    expect(sessionLine(waiting, true)).toEqual({ text: 'Sandbox waiting for room', tone: 'queued' });
+  });
+  it('outranks the watch it is parked on, and gives way to a decision waiting on you', () => {
+    expect(sessionLine(waiting, true, { word: 'Watching', line: 'Waiting for the deploy' }).text).toBe('Sandbox waiting for room');
+    expect(sessionLine({ ...waiting, pendingApprovals: 1 }, true).tone).toBe('approval');
+  });
+  it('is read only beside an IDLE phase, and not at all from a server that says nothing', () => {
+    const running = { ...waiting, phase: 'RUNNING', runState: 'RUNNING' };
+    expect(sessionSandboxQueued(running)).toBe(false);
+    expect(sessionDisplayState(running)?.word).toBe('Running');
+    expect(sessionSandboxQueued({ ...idle, sandboxQueued: false })).toBe(false);
+    expect(sessionDisplayState(idle)?.word).toBe('Idle');
+    expect(sessionLine({ ...idle, recapText: 'Added a pre-land Swift core check' }, true).text).toBe('Added a pre-land Swift core check');
   });
 });

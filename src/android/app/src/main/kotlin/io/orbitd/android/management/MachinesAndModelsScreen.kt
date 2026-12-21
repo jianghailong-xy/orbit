@@ -325,9 +325,9 @@ private fun PoolsSection(memberPools: List<Pool>, ownPools: List<Pool>, now: Lon
 }
 
 /** The account's own keys, each vendor's together, each with the model a session on it starts on and the engines it runs on — and
- * Disabled for one that is switched off. A DeepSeek key's row ends with its account's balance, and opens the key's page; so does a
- * Cursor key's, which says Rejected there once Cursor refused it (iOS 4 ①②) and starts a session on Auto. Keys are added and changed
- * on the web. */
+ * Disabled for one that is switched off. Each opens its page, where it is edited (iOS `MachinesAndModelsSections`); a DeepSeek key's
+ * row ends with its account's balance, and a Cursor key's says Rejected once Cursor refused it (iOS 4 ①②) and starts a session on Auto.
+ * Keys are added on the web. */
 @Composable
 private fun KeysSection(model: MachinesAndModelsModel, page: (String) -> Unit) {
     FormSection(MachinesAndModels.API_KEYS, footer = MachinesAndModels.API_KEYS_DETAIL + " " + DeepSeekBalance.EDIT_ON_WEB) {
@@ -342,7 +342,7 @@ private fun KeysSection(model: MachinesAndModelsModel, page: (String) -> Unit) {
             if (index > 0) HorizontalDivider()
             val deepSeek = DeepSeekBalance.key(key, model.keys)?.str("id")
             val cursor = key.str("id")?.takeIf { it.isNotEmpty() && CursorCopy.isKey(key) }
-            val record = deepSeek?.let { "key:$it" } ?: cursor?.let { "cursor-key:$it" }
+            val record = cursor?.let { "cursor-key:$it" } ?: key.str("id")?.takeIf { it.isNotEmpty() }?.let { "key:$it" }
             Row(Modifier.fillMaxWidth().then(if (record != null) Modifier.clickable(role = Role.Button) { page(record) } else Modifier)
                 .padding(vertical = 8.dp).testTag("api-key:${key.text("slug")}"), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {

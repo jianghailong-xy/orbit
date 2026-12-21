@@ -389,7 +389,8 @@ export class SessionGuestsService {
 
   /**
    * The guest page's root: the session as its public page shows it with Tool calls and output on
-   * (SessionsService.getSharedTranscript, the /shared projection), and who shared it. The first read stamps the
+   * (SessionsService.getSharedTranscript, the /shared projection), the messages still waiting to be delivered
+   * (`queued`, which no public page shows), and who shared it. The first read stamps the
    * invitation opened, which the owner's People list shows.
    */
   async get(guestId: string, sessionId: string, query: { limit?: string; maxPayload?: string }) {
@@ -401,12 +402,16 @@ export class SessionGuestsService {
       });
     }
     const owner = await this.prisma.user.findUniqueOrThrow({ where: { id: invitation.ownerId }, select: { name: true } });
+    // The queue before the transcript: a message taken in between is then in both, and the page drops the queued copy
+    // by its turn id; read the other way round it could be in neither.
+    const queued = await this.sessions.guestQueuedMessages(sessionId);
     const transcript = await this.sessions.getSharedTranscript(sessionId, {
       limit: num(query.limit),
       maxPayload: parseMaxPayload(query.maxPayload),
     });
     return {
       ...transcript,
+      queued,
       ownerName: owner.name,
       permissionMode: await this.permissionMode(sessionId),
     };
@@ -422,9 +427,10 @@ export class SessionGuestsService {
     return row?.permissionMode ?? null;
   }
 
-  /** The guest stream's head: the shared head and the session's permission mode, as `events?after=` states them. */
+  /** The guest stream's head: the shared head with the messages still waiting to be delivered
+   *  (SessionsService.guestHead), and the session's permission mode, as `events?after=` states them. */
   async streamHead(sessionId: string): Promise<Record<string, unknown>> {
-    const head = await this.sessions.sharedHead(sessionId);
+    const head = await this.sessions.guestHead(sessionId);
     return { ...head, permissionMode: await this.permissionMode(sessionId) };
   }
 
@@ -434,8 +440,11 @@ export class SessionGuestsService {
     const opts = { limit: num(query.limit), maxPayload: parseMaxPayload(query.maxPayload) };
     const after = num(query.after);
     if (after === undefined) return this.sessions.getSharedEventPage(sessionId, { ...opts, before: num(query.before) });
+    // The `after` read is also the header a polling page follows, so it carries the queue as the stream's head does,
+    // read before the events for the same reason as on the page (get).
+    const queued = await this.sessions.guestQueuedMessages(sessionId);
     const page = await this.sessions.getSharedEventsAfter(sessionId, { ...opts, after });
-    return { ...page, permissionMode: await this.permissionMode(sessionId) };
+    return { ...page, queued, permissionMode: await this.permissionMode(sessionId) };
   }
 
   /**

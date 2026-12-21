@@ -109,6 +109,32 @@ func piBuiltinConfigured() bool {
 	return false
 }
 
+// piOwnKeyless is whether a session on the runner's own Pi configuration would have no credential to run on: no
+// provider variable in the runner's environment, an auth.json with no entry and a models.json with no provider (or
+// neither file). Pi refuses every prompt of such a session ("No API key found …"). A file that cannot be read as
+// JSON counts as a credential: Pi is the judge of it, and this only says what is plainly absent.
+func piOwnKeyless() bool {
+	if len(piRunnerProviderEnv()) > 0 {
+		return false
+	}
+	local := piLocalAgentDir()
+	if data, err := os.ReadFile(filepath.Join(local, "auth.json")); err == nil {
+		var entries map[string]json.RawMessage
+		if json.Unmarshal(data, &entries) != nil || len(entries) > 0 {
+			return false
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(local, "models.json")); err == nil {
+		var doc struct {
+			Providers map[string]json.RawMessage `json:"providers"`
+		}
+		if json.Unmarshal(data, &doc) != nil || len(doc.Providers) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // preparePiAgentDir fills the session's PI_CODING_AGENT_DIR for its credential source.
 func preparePiAgentDir(job *ClaimedSession, agentDir string) error {
 	if err := ensurePrivateDir(agentDir); err != nil {

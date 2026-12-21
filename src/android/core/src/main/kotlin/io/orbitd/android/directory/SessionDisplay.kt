@@ -11,7 +11,7 @@ import kotlinx.serialization.json.intOrNull
  * What every Android surface draws for a session's state (the approved board, docs/mocks/session-display-three-states,
  * capture/rules.mjs minus its Disconnected mark: the owner's approval of 2026-11-25; web `lib/sessionDisplay.ts`). Two functions:
  *
- * - [SessionDisplay.state]: the state icon and word, from `phase` alone. Exactly three.
+ * - [SessionDisplay.state]: the state icon and word, from `phase` and the sandbox queue flag.
  * - [SessionDisplay.marks]: everything that is not activity, one mark per fact the server sends, in drawing order.
  *
  * In `core`, so the guest view's states (core/guests) call the same two functions the app's surfaces do.
@@ -20,7 +20,8 @@ import kotlinx.serialization.json.intOrNull
  * drew before (pinned by LegacyBaselineTest).
  */
 enum class SessionDisplayState(val word: String, val icon: Icon) {
-    QUEUED("Queued", Icon.CLOCK), RUNNING("Running", Icon.SPINNER), IDLE("Idle", Icon.MESSAGE);
+    QUEUED("Queued", Icon.CLOCK), RUNNING("Running", Icon.SPINNER), IDLE("Idle", Icon.MESSAGE),
+    SANDBOX_QUEUED("Sandbox waiting for room", Icon.CLOCK);
 
     enum class Icon { CLOCK, SPINNER, MESSAGE }
 }
@@ -69,7 +70,8 @@ object SessionDisplay {
     /** The six facts (contracts/session-state.contract.json) and the two counts beside them that a mark reads, as the payload sent them. */
     data class Facts(val phase: String?, val released: Boolean?, val lastTurnOutcome: String? = null, val waitingOn: String? = null,
         val endReason: String? = null, val workFinished: Boolean? = null, val activity: String? = null, val pendingApprovals: Int = 0,
-        val runningBgCount: Int = 0, val runnerUnreachable: Boolean? = null, val holdReason: String? = null)
+        val runningBgCount: Int = 0, val runnerUnreachable: Boolean? = null, val holdReason: String? = null,
+        val sandboxQueued: Boolean = false)
 
     private fun phaseOf(f: Facts): SessionDisplayState? = when (f.phase) {
         "PENDING" -> SessionDisplayState.QUEUED
@@ -78,8 +80,14 @@ object SessionDisplay {
         else -> null
     }
 
-    /** The state: `phase` alone. Null from an older control plane (no known `phase`, or no `released`). */
-    fun state(f: Facts): SessionDisplayState? = phaseOf(f)?.takeIf { f.released != null }
+    fun sandboxQueued(f: Facts): Boolean = f.phase == "IDLE" && f.sandboxQueued
+
+    /** Null from an older control plane (no known `phase`, or no `released`). */
+    fun state(f: Facts): SessionDisplayState? {
+        if (f.released == null) return null
+        if (sandboxQueued(f)) return SessionDisplayState.SANDBOX_QUEUED
+        return phaseOf(f)
+    }
 
     /** A release the server counts as a failure (decision D9): released, the last turn failed, and nobody asked for an end. */
     private fun releasedByFailure(f: Facts) = f.released == true && f.endReason.isNullOrEmpty() && f.lastTurnOutcome == "FAILED"
@@ -122,5 +130,6 @@ object SessionDisplay {
     fun facts(o: JsonObject): Facts = Facts(SessionFacts.phase(o), SessionFacts.released(o), SessionFacts.lastTurnOutcome(o), SessionFacts.waitingOn(o),
         SessionFacts.endReason(o), SessionFacts.workFinished(o), (o["activity"] as? JsonPrimitive)?.contentOrNull,
         (o["pendingApprovals"] as? JsonPrimitive)?.intOrNull ?: 0, (o["runningBgCount"] as? JsonPrimitive)?.intOrNull ?: 0,
-        (o["runnerUnreachable"] as? JsonPrimitive)?.booleanOrNull, SessionFacts.holdReason(o))
+        (o["runnerUnreachable"] as? JsonPrimitive)?.booleanOrNull, SessionFacts.holdReason(o),
+        (o["sandboxQueued"] as? JsonPrimitive)?.booleanOrNull == true)
 }

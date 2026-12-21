@@ -120,6 +120,8 @@ test('UI list and detail payloads include the same derived capabilities', async 
     sessionRequest: noSessionRequests(),
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
+    // No sandbox waiting for room (managed-runners/sandbox-queue.ts#sandboxQueuedSessions).
+    managedSandbox: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
@@ -197,6 +199,8 @@ test('the session list and detail carry the SOURCE snapshot the never-started ca
     sessionRequest: noSessionRequests(),
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
+    // No sandbox waiting for room (managed-runners/sandbox-queue.ts#sandboxQueuedSessions).
+    managedSandbox: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
@@ -252,6 +256,8 @@ test('a session that resolves no SOURCE reports UNBOUND with null refusal keys',
     sessionRequest: noSessionRequests(),
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
+    // No sandbox waiting for room (managed-runners/sandbox-queue.ts#sandboxQueuedSessions).
+    managedSandbox: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
     scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },

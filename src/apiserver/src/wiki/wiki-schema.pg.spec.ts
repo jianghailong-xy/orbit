@@ -570,6 +570,12 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
     await admits(client, () => op({ op: 'challenge', entry_id: ENTRY, answered_by: 'agent' })());
     await refuses(op({ answered_by: 'agent' }), 'wiki_changeset_op_answered_by_op_chk',
       'an add records no answer source');
+    // 2311: a spot check an Automatic space's maintenance settled records research as who answered it, and nothing else.
+    await admits(client, () => op({ op: 'amend', entry_id: ENTRY, base_revision: 1, applied_by_mode: 'automatic', spot_check: true,
+      decision: 'auto_applied', decided_at: new Date(), answered_by: 'research' })());
+    await refuses(op({ op: 'amend', entry_id: ENTRY, base_revision: 1, applied_by_mode: 'automatic', spot_check: true,
+      decision: 'auto_applied', decided_at: new Date(), answered_by: 'owner' }), 'wiki_changeset_op_answered_by_op_chk',
+      'a spot check records only research as who answered it');
     // 0312 + 2280: an op waiting for its verdict is undecided and carries none; a verdict is a whole trail;
     // a duplicate names what it duplicates and nothing else names anything; add, amend, retire, and supersede
     // may wait for a verdict or carry one, while reinforce and challenge never do.

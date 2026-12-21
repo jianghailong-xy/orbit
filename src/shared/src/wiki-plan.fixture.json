@@ -598,6 +598,11 @@
         "App()"
       ]
     },
+    "testSymbols": {
+      "src/app/store_test.go": [
+        "TestStoreSaves()"
+      ]
+    },
     "contracts": [
       {
         "path": "contracts/app.contract.json",

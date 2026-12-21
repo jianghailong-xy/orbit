@@ -25,6 +25,9 @@ class WikiRepoCardTest {
         cases.forEach { case ->
             val name = case.string("name")
             val card = WikiRepoCardLogic.card(WikiSpaceHealth.decode(case.getValue("health")), now)
+            val run = WikiRepoCardLogic.runNow(WikiSpaceHealth.decode(case.getValue("health")), now)
+            val wantRun = case["runNow"] as? JsonObject
+            assertEquals("$name: runNow", wantRun?.let { WikiRunNow(it.getValue("canRun").jsonPrimitive.boolean, it["blocked"]?.jsonPrimitive?.contentOrNull) }, run)
             val want = case["card"] as? JsonObject
             if (want == null) { assertNull(name, card); return@forEach }
             assertNotNull(name, card)
@@ -41,6 +44,7 @@ class WikiRepoCardTest {
     @Test fun theButtonsAndTheConfirmationAreTheFixturesWords() {
         val copy = fixture.getValue("copy").jsonObject
         assertEquals(copy.string("checkAndRun"), WikiRepoCardCopy.checkAndRun)
+        assertEquals(copy.string("runNow"), WikiRepoCardCopy.runNow)
         assertEquals(copy.string("changeWorkspace"), WikiRepoCardCopy.changeWorkspace)
         assertEquals(copy.string("useFolder"), WikiRepoCardCopy.useFolder)
         assertEquals(copy.string("useFolderTitle"), WikiRepoCardCopy.useFolderTitle)

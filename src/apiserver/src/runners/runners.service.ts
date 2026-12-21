@@ -267,7 +267,7 @@ export class RunnersService {
       }
     }
     const updateTurns = await this.updateTurnsOf(where.ownerId, runners);
-    const drainWaiting = await drainWaitingOf(this.prisma, where.ownerId, runners);
+    const drainWaiting = await drainWaitingOf(this.prisma, where.ownerId, runners, now);
     // Fix with an agent: where a press would start its session on each runner, or why it can't, and the
     // agents already at work there (attention-fix.ts, the same answer the fix endpoint acts on).
     const agentFixes = await agentFixesOf(this.prisma, where.ownerId, runners, now);

@@ -75,12 +75,25 @@ data class GuestState(
     val permissionMode: String? = null,
 )
 
-/** The guest view's root (`GET /guest-sessions/:id`): who shared it, how it stands, and the newest page of its transcript. */
-data class GuestSession(val title: String, val ownerName: String, val state: GuestState, val events: List<RunEvent>, val hasMore: Boolean)
+/** The guest view's root (`GET /guest-sessions/:id`): who shared it, how it stands, the newest page of its transcript, and the messages
+ * still waiting to be delivered ([queued]; none from an older server). */
+data class GuestSession(val title: String, val ownerName: String, val state: GuestState, val events: List<RunEvent>, val hasMore: Boolean,
+    val queued: List<GuestQueuedMessage> = emptyList())
 
-/** What `events?after=` answers: the head as it stands now, the events newer than the seq asked after, and `after` — where the rest
- * start, null once these reach the newest. */
-data class GuestSessionNow(val title: String?, val state: GuestState, val events: List<RunEvent>, val after: Long?)
+/** What `events?after=` answers: the head as it stands now, the events newer than the seq asked after, `after` — where the rest
+ * start, null once these reach the newest — and the messages still waiting to be delivered. */
+data class GuestSessionNow(val title: String?, val state: GuestState, val events: List<RunEvent>, val after: Long?,
+    val queued: List<GuestQueuedMessage> = emptyList())
+
+/** One image on a message still waiting to be delivered. */
+data class GuestQueuedAttachment(val id: String, val mimeType: String)
+
+/** A message the runner has not taken yet, as the guest door's head lists it (`queued`, `@orbit/shared`'s `GuestQueuedMessage`): the
+ * owner's, or an outsider's other than a guest ([externalSender]). Until a runner takes it there is no transcript event, and a session
+ * whose opening is still queued would otherwise open blank. [externalSender] and [translation] are kept as the wire sends them, so the
+ * drawn bubble carries what its echo will. */
+data class GuestQueuedMessage(val turnId: String, val content: String, val createdAt: String, val attachments: List<GuestQueuedAttachment>,
+    val externalSender: JsonObject? = null, val translation: JsonObject? = null)
 
 /** An older page of the guest's transcript (`events?before=`). */
 data class GuestEventPage(val events: List<RunEvent>, val hasMore: Boolean)
@@ -137,14 +150,28 @@ object GuestWire {
         }
 
     fun session(bytes: ByteArray): GuestSession = root(bytes).let {
-        GuestSession(it.string("title").orEmpty(), it.string("ownerName").orEmpty(), state(it), events(it), it.bool("hasMore") ?: false)
+        GuestSession(it.string("title").orEmpty(), it.string("ownerName").orEmpty(), state(it), events(it), it.bool("hasMore") ?: false,
+            queued(it))
     }
 
-    fun now(bytes: ByteArray): GuestSessionNow = root(bytes).let { GuestSessionNow(it.string("title"), state(it), events(it), it.long("after")) }
+    fun now(bytes: ByteArray): GuestSessionNow = root(bytes).let {
+        GuestSessionNow(it.string("title"), state(it), events(it), it.long("after"), queued(it))
+    }
+
+    /** The head's messages still waiting to be delivered; absent (an older server) or mistyped reads as none, and a row without a turn
+     *  is skipped. */
+    fun queued(obj: JsonObject): List<GuestQueuedMessage> = (obj["queued"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        .mapNotNull { row ->
+            val turnId = row.string("turnId") ?: return@mapNotNull null
+            GuestQueuedMessage(turnId, row.string("content").orEmpty(), row.string("createdAt").orEmpty(),
+                (row["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { a ->
+                    a.string("id")?.let { GuestQueuedAttachment(it, a.string("mimeType").orEmpty()) }
+                }, row["externalSender"] as? JsonObject, row["translation"] as? JsonObject)
+        }
 
     fun page(bytes: ByteArray): GuestEventPage = root(bytes).let { GuestEventPage(events(it), it.bool("hasMore") ?: false) }
 
-    /** A `head` frame's payload: the title, when it has one, and the state as `events?after=` states it. */
+    /** A `head` frame's payload: the title, when it has one, and the state as `events?after=` states it. Its `queued` is [queued]. */
     fun head(obj: JsonObject): Pair<String?, GuestState> = obj.string("title") to state(obj)
 
     /** The caller's own not-delivered messages, oldest first; anything that is not a list reads as none. */

@@ -47,27 +47,32 @@ struct WorkspaceMachinePicker: View {
     }
 
     #if os(iOS)
-    /// The machine sits under the place chip as a quiet "Runs on" line that opens the Run on sheet
-    /// (iOS machine picker board, direction A). The same line and sheet serve wiki chat and the
-    /// states where the hero gives way to the pending bubble or status cards.
+    /// The machine sits under the place chip as a quiet borderless line in secondary ink that opens the
+    /// Run on sheet ("Pick for me · <machine>" when automatic, with inline amber "· Full" when all slots
+    /// are busy; leading pin swap when pinned). The same line and sheet serve wiki chat and the states
+    /// where the hero gives way to the pending bubble or status cards.
     @ViewBuilder
     private var iosPlacement: some View {
         if let machines = workspace.machines, machines.count > 1 {
             Button { choosingMachine = true } label: {
-                HStack(spacing: 6) {
-                    Text("Runs on")
-                        .foregroundStyle(lineInk)
+                HStack(spacing: 5) {
                     Image(systemName: machineIcon)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.orbitMeta.weight(.medium))
                         .foregroundStyle(lineInk)
-                    Text(copy.label)
-                        .foregroundStyle(copy.noMachineReady ? pillWarning : pillText)
+                    Text(copy.iosLabel)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(lineInk)
+                    if copy.full != nil {
+                        Text("· \(WorkspaceMachinePickerCopy.fullBadge)")
+                            .foregroundStyle(pillWarning)
+                    }
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(lineInk)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -88,7 +93,6 @@ struct WorkspaceMachinePicker: View {
         }
     }
 
-    /// iOS swaps the monitor for a full pin when the machine is pinned (direction A drawing).
     private var machineIcon: String {
         if copy.noMachineReady { return "exclamationmark.triangle" }
         return console.explicitMachine != nil ? "pin.fill" : "desktopcomputer"
@@ -96,7 +100,6 @@ struct WorkspaceMachinePicker: View {
 
     private var lineInk: Color { copy.noMachineReady ? pillWarning : pillQuiet }
     private var pillWarning: Color { .orange }
-    private var pillText: Color { .primary }
     private var pillQuiet: Color { .secondary }
     private var copy: MachinePillCopy { MachinePillCopy(console: console, agents: agents, app: app) }
 
@@ -116,6 +119,7 @@ struct ComposerMachinePill: View {
     let agents: AgentsModel
     @Environment(AppModel.self) private var app
     @State private var hovering = false
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         if let machines = workspace.machines, machines.count > 1 {
@@ -130,34 +134,38 @@ struct ComposerMachinePill: View {
                     }
                 }
             } label: { isOpen in
-                HStack(spacing: 5) {
-                    Image(systemName: copy.noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
-                        .foregroundStyle(copy.noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text3)
-                    Text(copy.label)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .foregroundStyle(copy.noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text2)
-                    if console.explicitMachine != nil {
-                        Image(systemName: "pin.fill")
-                            .font(.orbitMicroLabel)
+                MaxWidthLayout(maxWidth: 224) {
+                    HStack(spacing: 5) {
+                        Image(systemName: copy.noMachineReady ? "exclamationmark.triangle" : "desktopcomputer")
+                            .foregroundStyle(copy.noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text3)
+                        Text(copy.label)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .foregroundStyle(copy.noMachineReady ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text2)
+                        if console.explicitMachine != nil {
+                            Image(systemName: "pin.fill")
+                                .font(.orbitMicroLabel)
+                                .foregroundStyle(OrbitTokens.Palette.text3)
+                        }
+                        Image(systemName: "chevron.down")
+                            .font(.orbitChevron)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                     }
-                    Image(systemName: "chevron.down")
-                        .font(.orbitChevron)
-                        .foregroundStyle(OrbitTokens.Palette.text3)
+                    // The Mode pill's own padding and fill: both are `.composer-pill`s on the web.
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(isOpen ? OrbitTokens.Palette.fillMuted
+                                  : ((hovering || isFocused) ? OrbitTokens.Palette.bgHover : Color.clear))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .onHover { hovering = $0 }
                 }
-                // The Mode pill's own padding and fill: both are `.composer-pill`s on the web.
-                .padding(.horizontal, 13)
-                .padding(.vertical, 4)
-                .frame(maxWidth: 224)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isOpen ? OrbitTokens.Palette.fillMuted
-                              : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .onHover { hovering = $0 }
             }
+            .focused($isFocused)
+            // The toolbar's HStack uses 8pt spacing, while web's `.composer-toolbar` uses `gap: 4px`.
+            .padding(.leading, -4)
             .accessibilityLabel(copy.accessibility)
             .help(copy.help)
             // After the model's 1: on a full row the model keeps its name longest, then the machine's.
@@ -167,6 +175,26 @@ struct ComposerMachinePill: View {
 
     private func choose(_ id: String?) {
         console.selectMachine(id, runners: agents.runnerRows)
+    }
+}
+
+/// CSS `max-width`: hugs its child's natural width and caps it at `maxWidth` instead of
+/// expanding to fill the cap as SwiftUI's `.frame(maxWidth:)` does.
+private struct MaxWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let capped = ProposedViewSize(
+            width: proposal.width.map { min($0, maxWidth) } ?? maxWidth,
+            height: proposal.height
+        )
+        return child.sizeThatFits(capped)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 #endif
@@ -184,37 +212,47 @@ private struct MachinePillCopy {
         console.explicitMachine == nil && console.automaticMachine == nil
     }
 
+    var full: WorkspaceMachinePreview.SlotUse? {
+        WorkspaceMachinePickerCopy.activeFull(explicit: console.explicitMachine, automatic: console.automaticMachine,
+                                              preview: console.machinePreview)
+    }
+
     var label: String {
-        console.explicitMachine?.name ?? console.automaticMachine?.name ?? "No machine ready"
+        console.explicitMachine?.name ?? console.automaticMachine?.name ?? WorkspaceMachinePickerCopy.noMachineReady
+    }
+
+    var iosLabel: String {
+        WorkspaceMachinePickerCopy.iosLabel(explicit: console.explicitMachine, automatic: console.automaticMachine)
     }
 
     var accessibility: String {
-        if let explicit = console.explicitMachine { return "Runs on \(explicit.name), pinned" }
-        if let automatic = console.automaticMachine { return "Runs on \(automatic.name), picked automatically" }
-        return "No machine ready. Choose a machine"
+        WorkspaceMachinePickerCopy.accessibility(explicit: console.explicitMachine,
+                                                 automatic: console.automaticMachine, full: full)
     }
 
     var help: String {
         if let explicit = console.explicitMachine { return "Runs on \(explicit.name), pinned to this machine." }
         if let automatic = console.automaticMachine {
+            if let full {
+                return "Runs on \(automatic.name). All \(full.total) slots are busy, so this session waits for one. No other machine can take it; open the menu to see why."
+            }
             return "Runs on \(automatic.name). Orbit picks the first ready machine for this model; choose one to pin it."
         }
         return console.machinePreview?.message ?? "No machine ready. Choose a machine to run this session on."
     }
 
     var autoDetail: String? {
-        if let refusal = console.machinePreview?.message { return refusal }
-        return console.automaticMachine.map { "Now: \($0.name) · first ready machine in priority order" }
+        WorkspaceMachinePickerCopy.autoDetail(automatic: console.automaticMachine, preview: console.machinePreview,
+                                              full: full)
     }
 
     func detail(_ machine: WorkspaceMachine) -> String {
         let row = agents.runnerRow(machine.runnerId) ?? machine.runner
         let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
             ?? (row.map(AgentListLogic.isOnline) == true ? "Online" : "Offline")
-        let reason = console.machinePreview?.machines?.first { $0.machineId == machine.id }?.reason
-        let mode = machine.schedulingMode == "MANUAL" ? "Manual only" : nil
-        let clone = machine.cloneState == "FAILED" ? "Clone failed" : machine.cloneState == "CLONING" ? "Cloning" : nil
-        return [presence, clone, mode, reason].compactMap { $0 }.joined(separator: " · ")
+        return WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence,
+                                                        automatic: console.automaticMachine,
+                                                        preview: console.machinePreview, full: full)
     }
 }
 
@@ -242,7 +280,7 @@ private struct WorkspaceRunOnSheet: View {
             .overlay(alignment: .trailing) {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.orbitLabel.weight(.semibold))
                         .frame(width: 28, height: 28)
                         .background(Color.secondary.opacity(0.14), in: Circle())
                 }
@@ -284,9 +322,14 @@ private struct WorkspaceRunOnSheet: View {
         .presentationDragIndicator(.visible)
     }
 
+    private var full: WorkspaceMachinePreview.SlotUse? {
+        WorkspaceMachinePickerCopy.activeFull(explicit: console.explicitMachine, automatic: console.automaticMachine,
+                                              preview: console.machinePreview)
+    }
+
     private var autoDetail: String? {
-        if let refusal = console.machinePreview?.message { return refusal }
-        return console.automaticMachine.map { "Now: \($0.name) · first ready machine in priority order" }
+        WorkspaceMachinePickerCopy.autoDetail(automatic: console.automaticMachine, preview: console.machinePreview,
+                                              full: full)
     }
 
     private var automaticSelected: Bool { console.explicitMachine == nil }
@@ -362,7 +405,7 @@ private struct WorkspaceRunOnSheet: View {
 
     private var selectedCheck: some View {
         Image(systemName: "checkmark")
-            .font(.system(size: 15, weight: .semibold))
+            .font(.orbitGlyph.weight(.semibold))
             .foregroundStyle(Color.accentColor)
             .accessibilityHidden(true)
     }
@@ -378,10 +421,9 @@ private struct WorkspaceRunOnSheet: View {
     }
 
     private func detail(_ machine: WorkspaceMachine) -> String {
-        let reason = console.machinePreview?.machines?.first { $0.machineId == machine.id }?.reason
-        let mode = machine.schedulingMode == "MANUAL" ? "Manual only" : nil
-        let clone = machine.cloneState == "FAILED" ? "Clone failed" : machine.cloneState == "CLONING" ? "Cloning" : nil
-        return [presence(machine), clone, mode, reason].compactMap { $0 }.joined(separator: " · ")
+        WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence(machine),
+                                                 automatic: console.automaticMachine,
+                                                 preview: console.machinePreview, full: full)
     }
 
     private func statusColor(_ machine: WorkspaceMachine) -> Color {
