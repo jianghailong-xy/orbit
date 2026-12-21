@@ -147,6 +147,9 @@
 :root[data-theme='dark'] .app-shell .workspace-main > .session-col .session-section-head {
   background: #1c1c1f;
 }
+:root[data-theme='dark'] .app-shell .workspace-main > .session-col {
+  --session-list-bg: #1c1c1f;
+}
 /* The composer's prompt reads in the quietest text colour rather than the field's own grey. */
 :root[data-theme='dark'] .composer-field textarea.orbit-textarea::placeholder {
   -webkit-text-fill-color: var(--text-4);
@@ -7026,30 +7029,44 @@ body.dragging-session-global {
   background: var(--brand-tint);
   --row-bg: var(--brand-tint);
 }
+/* An open folder reads as a tree (Finder, VS Code): its rows step in under the folder's icon, a thin guide
+   line runs down from the icon beside them, and no band or separator sets them apart, so an open folder
+   weighs what a closed one does. The folder's row is pinned at the top of the list while its rows scroll
+   under it. The group is one item of the windowed list, so its row sticks only while the group is in view,
+   and the next folder's group takes over. */
+.session-folder-preview {
+  position: relative;
+  border-bottom: 1px solid var(--bg-hover);
+}
+.session-folder-preview::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 10px;
+  left: 43.5px;
+  width: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
 .session-folder-preview .session-row {
-  padding-left: 36px;
+  padding-left: 56px;
+  border-bottom-color: transparent;
   /* A row stepped onto with ↑ / ↓ is scrolled clear of its folder's pinned row. */
   scroll-margin-top: 44px;
 }
-/* An open folder reads as a group (board docs/mocks/session-folder-expand/04-web-headers ②): a band behind
-   the folder and its rows, with room before the next folder, the name in semibold, and the folder's row
-   pinned at the top of the list while its rows scroll under it. The group is one item of the windowed list,
-   so its row sticks only while the group is in view, and the next folder's group takes over. */
-.session-folder-group.open {
-  margin: 6px 0 10px;
-  border-radius: 12px;
-  background: var(--bg-sunken);
-  --session-menu-surface: var(--bg-sunken);
-}
-/* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. */
-:where(.session-folder-group.open > .session-folder-row) {
+/* Pinned with the row's own specificity: under :where() the base rule's position: relative won. */
+.session-folder-group.open > .session-folder-row {
   position: sticky;
   top: 0;
   z-index: 2;
   border-bottom-color: transparent;
-  border-radius: 12px 12px 0 0;
-  background: var(--bg-sunken);
-  --row-bg: var(--bg-sunken);
+}
+/* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. It paints
+   the list's colour, as the sticky section heads do. */
+:where(.session-folder-group.open > .session-folder-row) {
+  background: var(--session-list-bg, var(--bg-base));
+  --row-bg: var(--session-list-bg, var(--bg-base));
 }
 .session-folder-group.open > .session-folder-row .session-folder-name {
   font-weight: 600;
@@ -7061,7 +7078,7 @@ body.dragging-session-global {
   display: flex;
   align-items: center;
   min-height: 32px;
-  padding: 0 8px 0 64px;
+  padding: 0 8px 0 84px;
   font-size: 13px;
   color: var(--text-4);
 }
@@ -7093,7 +7110,7 @@ body.dragging-session-global {
   gap: 4px;
   width: 100%;
   height: 36px;
-  padding-left: 64px;
+  padding-left: 84px;
   border-bottom: 1px solid var(--bg-hover);
   font-size: 13px;
 }
