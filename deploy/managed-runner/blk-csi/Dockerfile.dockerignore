@@ -1,0 +1,8 @@
+# This image accepts only the plugin's sources, never host state.
+**
+!src/
+!src/blk-csi/
+!src/blk-csi/*.go
+!src/blk-csi/go.mod
+!src/blk-csi/go.sum
+src/blk-csi/*_test.go
