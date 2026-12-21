@@ -13422,6 +13422,11 @@ button.chat-jump-start:focus-visible {
 .sw[data-on='true']::after {
   left: 21px;
 }
+/* Off on the neutral card, where a model's own limit starts: --fill-muted is the row's own grey in
+   light, and the knob was left standing on nothing. */
+.chat-quota-auto .sw[data-on='false'] {
+  background: var(--text-4);
+}
 /* The message the retry would re-send, quoted — same panel and same reason as
    .chat-authfix-last: by now it has scrolled away, and on a first-turn limit it was never in
    the transcript at all. One fill for both of this card's tints: --fill-inset darkens whatever

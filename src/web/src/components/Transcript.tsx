@@ -3918,9 +3918,6 @@ function AutoRetryCard({
   const armed = !!retryAt && msLeft > 0;
   const firing = !!retryAt && msLeft <= 0;
   const gaveUp = live && !retryAt && (help?.attempts ?? 0) >= MAX_ATTEMPTS[variant];
-  // Escalate only when this outage is still open AND nothing is going to move it. A stale
-  // card (the session went on) and a share-page one (no context) are history, not an alarm.
-  const needsYou = live && !armed && !firing;
   const quota = variant === 'quota';
   // Nothing for a re-send to carry: the failure landed on a turn nobody sent (a background job's
   // wake, a turn the runtime started for itself) and the person's own message was answered long
@@ -3947,6 +3944,12 @@ function AutoRetryCard({
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();
   const onModel = quota && window.model ? (help?.retryOnModel?.(window.model) ?? null) : null;
+  // A model's own limit with another model on offer (docs/mocks/quota-model-limit).
+  const offersModel = quota && !!window.model && (!!onModel || !!help?.onOtherModel);
+  // Escalate only when this outage is still open AND nothing is going to move it. A stale
+  // card (the session went on) and a share-page one (no context) are history, not an alarm. Nor is a
+  // model's own limit: it starts unarmed by design, and the way on is the button on the card.
+  const needsYou = live && !armed && !firing && (gaveUp || !offersModel);
   // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
   // card names the machine and its network instead of blaming the provider's API.
   const dropped = !quota && isDroppedConnectionErrorText(message);
@@ -3961,6 +3964,17 @@ function AutoRetryCard({
   // The next model runs on the same engine and checkout on this runner: no model fixes its network, process or disk.
   const runnerLocal = dropped || unreachable || exited || checkoutInspect;
   const onNextModel = !quota && !runnerLocal ? (help?.retryOnNextModel ?? null) : null;
+  const canResend = !takenOver && live && !firing && !!help?.onRetry && (!!help.retryText || continues);
+  // Quoted for the same reason as the sign-in card's: by now it has scrolled away, and on a
+  // first-turn limit it was never in the transcript at all. When the bubble is the line directly
+  // above, it is neither — see `afterUserMsg`. Never for a continue: the platform's sentence is not
+  // something the reader wrote.
+  const willResend = !afterUserMsg && !!help?.retryText && (
+    <>
+      <div className="chat-quota-lastl">Will re-send:</div>
+      <div className="chat-quota-last">{help.retryText}</div>
+    </>
+  );
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -4068,6 +4082,31 @@ function AutoRetryCard({
           )}
         </div>
       )}
+      {/* Above the switch: carrying on with another model is the answer here, and waiting the alternative.
+          The same words go out, and the session stays on that model. */}
+      {offersModel && canResend && (
+        <>
+          {willResend}
+          <div className="chat-quota-actions">
+            {onModel && (
+              <button
+                className="chat-quota-retry"
+                data-primary="true"
+                onClick={onModel.run}
+                disabled={help?.retryDisabled}
+                type="button"
+              >
+                {continues ? 'Continue' : 'Retry'} on {onModel.label}
+              </button>
+            )}
+            {help?.onOtherModel && (
+              <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                Other model…
+              </button>
+            )}
+          </div>
+        </>
+      )}
       {(armed || canArm) && (
         <div className="chat-quota-auto">
           <div className="chat-quota-auto-txt">
@@ -4118,40 +4157,10 @@ function AutoRetryCard({
       {takenOver ? (
         <TaskRunHandoffNotice className="chat-quota-handoff" conflict={takenOver} />
       ) : null}
-      {!takenOver && live && !firing && help?.onRetry && (help.retryText || continues) && (
+      {canResend && help && (
         <>
-          {/* Quoted for the same reason as the sign-in card's: by now it has scrolled away,
-              and on a first-turn limit it was never in the transcript at all. When the bubble
-              is the line directly above, it is neither — see `afterUserMsg`. Never for a
-              continue: the platform's sentence is not something the reader wrote. */}
-          {!afterUserMsg && !!help.retryText && (
-            <>
-              <div className="chat-quota-lastl">Will re-send:</div>
-              <div className="chat-quota-last">{help.retryText}</div>
-            </>
-          )}
-          {window.model && quota && (onModel || help.onOtherModel) ? (
-            // A model's own limit: the account's other models still run, so the press is one of them
-            // (docs/mocks/quota-model-limit). The same words go out; the session stays on that model.
-            <div className="chat-quota-actions">
-              {onModel && (
-                <button
-                  className="chat-quota-retry"
-                  data-primary="true"
-                  onClick={onModel.run}
-                  disabled={help.retryDisabled}
-                  type="button"
-                >
-                  {continues ? 'Continue' : 'Retry'} on {onModel.label}
-                </button>
-              )}
-              {help.onOtherModel && (
-                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
-                  Other model…
-                </button>
-              )}
-            </div>
-          ) : (
+          {!offersModel && willResend}
+          {!offersModel && (
           <div className="chat-quota-actions">
             <button
               className="chat-quota-retry"
