@@ -420,7 +420,7 @@ test('owner requests: WIKI_CREATE asks the owner for a wiki, and only the owner 
   const door = new RunnerOwnerRequestsController(prisma, service);
 
   const a = await account(db, 'wiki-create');
-  const user = { userId: a.ownerId, email: 'owner@owner-requests.invalid', credential: { kind: 'LOGIN' } } as AuthUser;
+  const user = { userId: a.ownerId, ownerId: a.ownerId, actorId: a.ownerId, email: 'owner@owner-requests.invalid', credential: { kind: 'LOGIN' } } as AuthUser;
   const code = (error: unknown): string | undefined =>
     ((error as HttpException).getResponse?.() as { code?: string } | undefined)?.code;
   const message = (error: unknown): string | undefined =>
