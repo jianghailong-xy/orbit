@@ -31,6 +31,7 @@ import {
   type WikiKind,
   type WikiOpDecision,
   type WikiRejectReason,
+  type WikiReviewMode,
   type WikiSource,
   type WikiSpace,
   type WikiTrust,
@@ -464,6 +465,12 @@ export const WIKI_CHALLENGE_NOTE = 'Flags an entry for re-check; changes nothing
 export const WIKI_ALWAYS_ASKS = 'Always asks you';
 export const WIKI_ALWAYS_ASKS_NOTE =
   'Add, Amend and Retire, and anything a session proposed after reading the web.';
+/** What still asks in an Automatic space, where the System model decides the rest (contract `reviewModes.floors`). */
+export const WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC =
+  'Principles, and anything a session proposed after reading the web. The System model decides every other change, to entries you wrote or confirmed too.';
+/** The panel's note for the space's review mode. */
+export const wikiAlwaysAsksNote = (mode: WikiReviewMode): string =>
+  mode === 'automatic' ? WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC : WIKI_ALWAYS_ASKS_NOTE;
 
 /** The phone's card pager (mock 09): one card at a time, with the position and two plain buttons. */
 export const WIKI_PREVIOUS = 'Previous';

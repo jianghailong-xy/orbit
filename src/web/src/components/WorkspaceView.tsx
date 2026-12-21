@@ -1,5 +1,8 @@
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
+import { useLoadsInFlight } from '../lib/loadsInFlight';
+import { useFirstReadsInFlight } from '../lib/firstReadsInFlight';
+import { useRevealHeld } from '../lib/useRevealHeld';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
 import {
@@ -442,7 +445,7 @@ import {
   uploadAttachment,
   stopSubagentRun,
 } from '../api';
-import { DshRepairCard } from './Transcript';
+import { DshRepairCard, TRANSCRIPT_MEDIA_SIZED } from './Transcript';
 import { useAgentFix } from './AgentFix';
 import { sandboxFixTarget } from '../lib/agentFix';
 import type { SessionSearchHit } from '@orbit/shared';
@@ -6396,6 +6399,7 @@ export function WorkspaceView({
     transcriptEvents,
     visibleQueuedTurns,
     seeding,
+    settling,
     detached,
     loadingOlder,
     loadingNewer,
@@ -6419,8 +6423,6 @@ export function WorkspaceView({
     detachedNow,
     backToLatest: streamBackToLatest,
   } = stream;
-  // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
-  useReportChatOnScreen(!!selectedId && eventsSessionId === selectedId && !seeding);
   // The top pill: what is loading above, or the way back up once the reader has left the tail. It is
   // drawn in the header row — centred in it on a wide window, on a line of its own on a phone.
   // A page that lands within LOADING_OLDER_SHOW_AFTER_MS says nothing: only a slow one is announced.
@@ -6963,7 +6965,14 @@ export function WorkspaceView({
         el.scrollTo({ top: el.scrollHeight });
     };
     el.addEventListener('load', onLoad, { capture: true });
+    // A fetched picture announces itself as it takes its size, before that frame is painted.
+    const onMediaSized = (): void => {
+      if (keepLanding()) return;
+      if (atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
+    };
+    window.addEventListener(TRANSCRIPT_MEDIA_SIZED, onMediaSized);
     return () => {
+      window.removeEventListener(TRANSCRIPT_MEDIA_SIZED, onMediaSized);
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener(REVIEW_CARD_REVEALED, onReviewRevealed);
       for (const type of readerEvents) el.removeEventListener(type, onReaderInput);
@@ -7953,6 +7962,23 @@ export function WorkspaceView({
     ...sessionCreatedTasksQuery(selectedId ?? ''),
     enabled: Boolean(selectedId) && !selectedTrashed,
   });
+
+  // A cold open shows its conversation once, whole (useRevealHeld): its rows are laid out hidden
+  // behind the skeleton until the window has settled and what draws around it has come — every card
+  // a first read is still coming for (the Tasks strip, schedule cards, a coordinator's open items,
+  // landing and decision cards), the composer band's rows, and the pictures in its rows.
+  const firstReadsInFlight = useFirstReadsInFlight();
+  const loadsInFlight = useLoadsInFlight();
+  const transcriptLanded = !!selectedId && eventsSessionId === selectedId && !seeding;
+  const revealHeld = useRevealHeld({
+    sessionId: selectedId ?? null,
+    seeding: !!selectedId && eventsSessionId === selectedId && seeding,
+    landed: transcriptLanded,
+    eligible: transcriptEvents.length > 0 && !recordAt && !chatReveal && !waitingReveal,
+    pending: settling || createdTasks.isLoading || firstReadsInFlight || loadsInFlight,
+  });
+  // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
+  useReportChatOnScreen(transcriptLanded && !revealHeld);
   // What a watch's wake line calls the targets it names (WatchWakeCard), by either spelling of their
   // ids: the title the watch itself carries for each target, else the row this conversation's Tasks
   // card holds for it. Both reads are already on this page for the strips above the composer.
@@ -14567,7 +14593,13 @@ export function WorkspaceView({
               <div className="chat-note">Session not found.</div>
             </div>
           ) : selectedId ? (
-            <div className="workspace-sessions" ref={scrollRef}>
+            <>
+            {revealHeld && (
+              <div className="transcript-reveal-cover">
+                <TranscriptSkeleton />
+              </div>
+            )}
+            <div className={`workspace-sessions${revealHeld ? ' reveal-held' : ''}`} ref={scrollRef}>
               <TranslationCtx.Provider value={translationActions}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
@@ -15028,6 +15060,7 @@ export function WorkspaceView({
               </WatchWakeNamesCtx.Provider>
               </TranslationCtx.Provider>
             </div>
+            </>
           ) : setupCardPage ? (
             // A scroller of its own, not `scrollRef`: this is no conversation, and the card is read from
             // its top, where the tail pin would take a pane shorter than the card away from it.

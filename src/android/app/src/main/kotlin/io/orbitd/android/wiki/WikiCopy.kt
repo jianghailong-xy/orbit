@@ -167,6 +167,9 @@ internal object WikiCopy {
     const val challengeNote = "Flags an entry for re-check; changes nothing"
     const val alwaysAsks = "Always asks you"
     const val alwaysAsksNote = "Add, Amend and Retire, and anything a session proposed after reading the web."
+    const val alwaysAsksNoteAutomatic = "Principles, and anything a session proposed after reading the web. The System model decides every other change, to entries you wrote or confirmed too."
+    /** The panel's note for the space's review mode (`wikiAlwaysAsksNote`). */
+    fun alwaysAsksNote(mode: String): String = if (mode == "automatic") alwaysAsksNoteAutomatic else alwaysAsksNote
 
     const val previous = "Previous"
     const val next = "Next"
@@ -286,10 +289,8 @@ internal object WikiModeCopy {
         "automatic" -> "The System model checks each change against its sources first: supported ones apply, partly supported ones show as Unreviewed, the rest are rejected with a reason."
         else -> ""
     }
-    const val spotCheck = "Spot-check Automatic"
-    const val spotCheckNote = "Send 1 in 200 of the changes it applies to Review, to see what it lets through. Off by default; spot checks do not count toward the 30 waiting in Review."
     const val floorsLead = "Always asks you, in any mode:"
-    const val floorsNote = "principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
+    const val floorsNote = "principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
     const val maintenance = "Maintenance"
     const val maintenanceName = WikiCopy.historyMaintenance
     const val off = "Off"

@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inside a Wiki &amp; Edge Cases — Navigation, Single Wiki, Mobile</title>
+<style>
+  :root {
+    --bg-base: #ffffff;
+    --bg-raised: #ffffff;
+    --bg-subtle: #fafbfc;
+    --bg-sunken: #f7f8fa;
+    --canvas: #f2f3f5;
+    --border: #dee0e3;
+    --border-subtle: #eceef1;
+    --text-1: #1f2329;
+    --text-2: #646a73;
+    --text-3: #8f959e;
+    --text-4: #a8acb3;
+    --brand: #3370ff;
+    --brand-tint: #eaf1ff;
+    --brand-border: #bcd3ff;
+    --warning: #c46d00;
+    --warning-bg: #fff4e6;
+    --warning-border: #ffd8a8;
+    --success-solid: #2ea121;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #e9eaee;
+    font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    color: var(--text-1);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .board {
+    width: 1720px;
+    padding: 36px 40px 42px;
+    background: #fafafb;
+  }
+
+  .b-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 24px; gap: 24px; }
+  h1.b-title { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 6px; color: var(--text-1); }
+  .b-sub { color: var(--text-2); font-size: 14.5px; max-width: 1200px; line-height: 1.5; }
+  .b-tag {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
+    border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--brand-tint); color: var(--brand); border: 1px solid var(--brand-border);
+    white-space: nowrap;
+  }
+
+  .row-top { display: grid; grid-template-columns: 1.35fr 0.65fr; gap: 22px; margin-bottom: 22px; }
+  .row-bot { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 22px; }
+
+  .frame {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.035);
+    display: flex;
+    flex-direction: column;
+  }
+  .f-label {
+    font-size: 14.5px; font-weight: 650; margin-bottom: 12px;
+    display: flex; gap: 9px; align-items: center; color: var(--text-1);
+  }
+  .f-label .n {
+    display: inline-flex; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--brand); color: #fff; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; flex: none;
+  }
+  .f-label .badge-meta {
+    margin-left: auto; font-size: 11.5px; font-weight: 600;
+    padding: 2px 8px; border-radius: 6px; background: var(--bg-sunken); color: var(--text-2);
+    border: 1px solid var(--border-subtle);
+  }
+  .f-cap { color: var(--text-2); font-size: 12.5px; margin-top: 11px; line-height: 1.5; }
+  .f-cap b { color: var(--text-1); }
+
+  .mk {
+    display: inline-flex; width: 20px; height: 20px; border-radius: 50%;
+    background: var(--brand); color: #fff; font-size: 11px; font-weight: 700;
+    align-items: center; justify-content: center; position: absolute;
+    box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.18); z-index: 12;
+  }
+  .mk-inline {
+    display: inline-flex; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--brand); color: #fff; font-size: 10px; font-weight: 700;
+    align-items: center; justify-content: center; vertical-align: -2px; margin-right: 3px;
+  }
+
+  .win {
+    position: relative;
+    background: var(--canvas);
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    padding: 8px;
+    height: 396px;
+    display: flex;
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .app-nav {
+    width: 164px; flex: none; display: flex; flex-direction: column;
+    padding: 6px 4px; font-size: 13px;
+  }
+  .app-brand {
+    display: flex; align-items: center; gap: 7px; padding: 4px 8px 10px;
+    font-weight: 700; font-size: 15px;
+  }
+  .app-logo {
+    width: 20px; height: 20px; border-radius: 6px;
+    background: linear-gradient(135deg, #4b83ff, #245ae0);
+    display: inline-flex; align-items: center; justify-content: center; color: #fff;
+    font-size: 11px; font-weight: 800;
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 8px;
+    height: 30px; padding: 0 8px; border-radius: 7px; font-size: 13px; position: relative;
+  }
+  .nav-item.active { background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+  .nav-item .ico { color: var(--text-2); width: 15px; display: inline-flex; justify-content: center; }
+  .nav-item.active .ico { color: var(--brand); }
+  .nav-item .kbd { margin-left: auto; font-size: 11px; color: var(--text-3); }
+
+  .needs-you {
+    margin-left: auto;
+    color: var(--warning); background: var(--warning-bg);
+    border-radius: 999px; padding: 1px 7px;
+    font-weight: 650; font-size: 11.5px; line-height: 17px; flex: none;
+  }
+  .needs-you.strong { border: 1px solid var(--warning-border); }
+
+  .panel {
+    background: #fff; border: 1px solid var(--border-subtle); border-radius: 10px;
+    display: flex; flex-direction: column; flex: 1; min-width: 0; overflow: hidden; position: relative;
+  }
+
+  .wk-grid { display: flex; flex: 1; min-height: 0; }
+  .wk-dir {
+    width: 196px; flex: none; border-right: 1px solid var(--border-subtle);
+    padding: 12px 10px 10px; display: flex; flex-direction: column; gap: 2px; position: relative;
+  }
+  .wk-back {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; font-weight: 500; color: var(--text-3);
+    padding: 2px 6px 4px; text-decoration: none; position: relative;
+  }
+  .wk-back:hover { color: var(--text-1); }
+  .wk-space-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 17px; font-weight: 700; letter-spacing: -0.015em;
+    padding: 0 6px 9px; color: var(--text-1); position: relative;
+  }
+  .wk-space-btn .caret { color: var(--text-3); font-size: 11px; margin-top: 2px; }
+  .wk-toc-item {
+    display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px;
+    border-radius: 7px; font-size: 12.5px; color: var(--text-1);
+  }
+  .wk-toc-item.active { background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+  .wk-toc-sep { height: 1px; background: var(--border-subtle); margin: 7px 6px; }
+  .wk-toc-cat { font-size: 10.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); padding: 4px 8px 3px; }
+  .wk-toc-doc { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); padding: 3px 8px; }
+  .wk-toc-doc .no { font-size: 10.5px; color: var(--text-3); width: 14px; }
+  .wk-dir-foot { margin-top: auto; border-top: 1px solid var(--border-subtle); padding-top: 8px; display: flex; gap: 6px; }
+  .wk-mini-btn { font-size: 11.5px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-2); }
+
+  /* Floating popover preview */
+  .pop-menu {
+    position: absolute; left: 10px; top: 64px; width: 224px;
+    background: #fff; border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12); padding: 5px; z-index: 8;
+  }
+  .pop-row {
+    display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 6px; font-size: 12.5px;
+  }
+  .pop-row.sel { background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+  .pop-row .sub { font-size: 10.5px; color: var(--text-3); display: block; font-weight: 400; }
+  .pop-sep { height: 1px; background: var(--border-subtle); margin: 4px 4px; }
+
+  .wk-home-main { flex: 1; padding: 16px 20px; }
+  .wk-home-stat { font-size: 12.5px; color: var(--text-2); margin-bottom: 12px; }
+  .wk-home-card { border: 1px solid var(--border-subtle); border-radius: 9px; padding: 11px 13px; margin-bottom: 10px; }
+  .wk-home-card h4 { margin: 0 0 8px; font-size: 11.5px; font-weight: 650; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+  .wk-doc-line { padding: 5px 0; border-top: 1px solid var(--border-subtle); }
+  .wk-doc-line:first-of-type { border-top: 0; padding-top: 0; }
+  .wk-doc-line .t { font-size: 12.5px; font-weight: 600; }
+  .wk-doc-line .d { font-size: 11.5px; color: var(--text-3); }
+
+  /* Rail header comparison cards */
+  .rail-cmp { display: flex; flex-direction: column; gap: 14px; flex: 1; justify-content: center; }
+  .rail-box {
+    border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px 16px;
+    background: var(--bg-subtle);
+  }
+  .rail-box.rec { border-color: var(--brand-border); background: #f8fbff; }
+  .rail-box-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); margin-bottom: 8px; }
+  .rail-box.rec .rail-box-tag { color: var(--brand); }
+  .rail-mock {
+    background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; width: 220px;
+  }
+  .rail-note { font-size: 12px; color: var(--text-2); margin-top: 8px; line-height: 1.45; }
+
+  /* Single wiki & mobile */
+  .btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 30px; padding: 0 11px; border-radius: 7px;
+    border: 1px solid var(--border); background: #fff;
+    color: var(--text-1); font-size: 12.5px; font-weight: 500;
+  }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 550; }
+  .search-box {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 10px; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--bg-subtle);
+    color: var(--text-3); font-size: 12.5px; min-width: 170px;
+  }
+  .idx-wrap { padding: 18px 22px; display: flex; flex-direction: column; flex: 1; }
+  .idx-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .idx-title { font-size: 19px; font-weight: 700; margin: 0; }
+  .idx-head-right { margin-left: auto; display: flex; gap: 8px; }
+  .list-box { border: 1px solid var(--border-subtle); border-radius: 9px; overflow: hidden; background: #fff; }
+  .w-row { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border-top: 1px solid var(--border-subtle); }
+  .w-row:first-child { border-top: 0; }
+  .w-row-ico {
+    width: 30px; height: 30px; border-radius: 8px; background: var(--warning-bg);
+    border: 1px solid var(--warning-border); color: var(--warning);
+    display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  .w-row-name { font-size: 13.5px; font-weight: 650; }
+  .w-row-repo { font-size: 11.5px; color: var(--text-3); margin-left: 6px; }
+  .w-row-meta { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+  .warn-txt { color: var(--warning); font-weight: 550; }
+
+  /* Mobile frames */
+  .phones { display: flex; gap: 18px; justify-content: center; align-items: center; flex: 1; padding: 4px 0; }
+  .phone {
+    width: 280px; height: 396px; border-radius: 24px; border: 2px solid #cfd3d9;
+    background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.06);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .ph-bar {
+    display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border-subtle); font-weight: 650; font-size: 15px;
+  }
+  .ph-bar .right { margin-left: auto; font-size: 12.5px; color: var(--brand); font-weight: 600; }
+  .ph-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; background: var(--bg-subtle); }
+  .ph-search {
+    height: 30px; border-radius: 8px; border: 1px solid var(--border); background: #fff;
+    padding: 0 10px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3);
+  }
+  .ph-sec { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--warning); margin-top: 2px; }
+  .ph-sec.muted { color: var(--text-3); }
+  .ph-card { background: #fff; border: 1px solid var(--border-subtle); border-radius: 9px; overflow: hidden; }
+  .ph-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--border-subtle); }
+  .ph-row:first-child { border-top: 0; }
+  .ph-row .t { font-size: 13px; font-weight: 600; }
+  .ph-row .s { font-size: 11px; color: var(--text-3); }
+</style>
+</head>
+<body>
+<div class="board">
+  <div class="b-head">
+    <div>
+      <h1 class="b-title">Inside a Wiki, Rail Header Options, Single-Wiki &amp; Mobile</h1>
+      <div class="b-sub">
+        How the <code>/wiki</code> directory connects to reading inside <code>/wiki/:space</code> — keeping fast switching when you want it, giving a clear path back to all wikis, and working cleanly for 1-wiki accounts and mobile screens.
+      </div>
+    </div>
+    <span class="b-tag">Board 02 · Navigation &amp; Edge Cases</span>
+  </div>
+
+  <div class="row-top">
+    <!-- Inside a wiki -->
+    <div class="frame">
+      <div class="f-label">
+        <span class="n">1</span>
+        <span>Inside a Wiki (<code>/wiki/orbit</code>) — Back to All Wikis + Quick Switcher</span>
+        <span class="badge-meta">Desktop</span>
+      </div>
+      <div class="win">
+        <div class="app-nav">
+          <div class="app-brand"><span class="app-logo">O</span>Orbit</div>
+          <div class="nav-item"><span class="ico">⊞</span>Projects<span class="kbd">⌘P</span></div>
+          <div class="nav-item"><span class="ico">⊶</span>Tasks</div>
+          <div class="nav-item"><span class="ico">◷</span>Scheduled</div>
+          <div class="nav-item active" style="position:relative;">
+            <span class="ico">▤</span>Wiki<span class="needs-you">11</span>
+            <span class="mk" style="right:-10px; top:-6px;">1</span>
+          </div>
+          <div class="nav-item"><span class="ico">▭</span>Drive</div>
+        </div>
+
+        <div class="panel">
+          <div class="wk-grid">
+            <div class="wk-dir">
+              <a class="wk-back" href="#">
+                ← All wikis
+                <span class="mk" style="left:82px; top:-2px;">2</span>
+              </a>
+              <div class="wk-space-btn">
+                orbit <span class="caret">⌄</span>
+                <span class="mk" style="left:70px; top:-1px;">3</span>
+              </div>
+
+              <div class="wk-toc-item active">⌂ Home</div>
+              <div class="wk-toc-item">⊞ Browse by category</div>
+              <div class="wk-toc-item">⇅ A–Z index</div>
+              <div class="wk-toc-item">☰ Plan</div>
+              <div class="wk-toc-item">↺ Activity<span class="needs-you">2</span></div>
+              <div class="wk-toc-sep"></div>
+              <div class="wk-toc-cat">Architecture</div>
+              <div class="wk-toc-doc"><span class="no">01</span>System Overview</div>
+              <div class="wk-toc-doc"><span class="no">02</span>Session Runtime</div>
+              <div class="wk-dir-foot">
+                <span class="wk-mini-btn">⚙ Settings</span>
+                <span class="wk-mini-btn">↗ Share</span>
+              </div>
+            </div>
+
+            <div class="wk-home-main">
+              <div class="wk-home-stat"><b>35</b> documents · 35 written</div>
+              <div class="wk-home-card">
+                <h4>Architecture</h4>
+                <div class="wk-doc-line">
+                  <div class="t">01 System Overview</div>
+                  <div class="d">Orbit splits control plane, runner daemon, and client surfaces…</div>
+                </div>
+                <div class="wk-doc-line">
+                  <div class="t">02 Session Runtime</div>
+                  <div class="d">Each workspace session executes inside an isolated worktree…</div>
+                </div>
+                <div class="wk-doc-line">
+                  <div class="t">03 Dispatch &amp; Queue</div>
+                  <div class="d">Tasks wait on prerequisites and runner capacity slots before…</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap">
+        <span class="mk-inline">1</span> Clicking <b>Wiki</b> in the app sidebar always returns to <code>/wiki</code> (same as <b>Projects</b> → <code>/projects</code>).
+        <span class="mk-inline">2</span> <b>← All wikis</b> gives an obvious in-context way back.
+        <span class="mk-inline">3</span> Keeping <code>orbit ⌄</code> lets power users jump straight to another wiki in 1 click without losing flow.
+      </div>
+    </div>
+
+    <!-- Rail header comparison -->
+    <div class="frame">
+      <div class="f-label">
+        <span class="n">2</span>
+        <span>Rail Header Variants (Inside a Wiki)</span>
+        <span class="badge-meta">Detail choice</span>
+      </div>
+      <div class="rail-cmp">
+        <div class="rail-box rec">
+          <div class="rail-box-tag">Variant 1 · Back link + Quick Switcher (Recommended)</div>
+          <div class="rail-mock" style="width:100%;">
+            <div style="font-size:12px; color:var(--text-3); margin-bottom:2px;">← All wikis</div>
+            <div style="font-size:17px; font-weight:700; display:flex; align-items:center; gap:5px; margin-bottom:8px;">orbit <span style="font-size:11px; color:var(--text-3);">⌄</span></div>
+            <div style="border-top:1px solid var(--border-subtle); padding-top:6px; display:flex; flex-direction:column; gap:3px; font-size:12px;">
+              <div style="display:flex; align-items:center; background:var(--brand-tint); color:var(--brand); font-weight:600; padding:4px 7px; border-radius:6px;">✓ orbit <span class="needs-you">2</span></div>
+              <div style="display:flex; align-items:center; padding:4px 7px; color:var(--text-1);">&nbsp;&nbsp;&nbsp;wikova <span class="needs-you">5</span></div>
+              <div style="display:flex; align-items:center; padding:4px 7px; color:var(--text-1);">&nbsp;&nbsp;&nbsp;orbit-mobile <span class="needs-you">4</span></div>
+              <div style="border-top:1px solid var(--border-subtle); margin:3px 0;"></div>
+              <div style="padding:2px 7px; color:var(--text-2); font-size:11.5px;">+ New wiki… &nbsp;·&nbsp; View all wikis</div>
+            </div>
+          </div>
+          <div class="rail-note">Clear hierarchy back to <code>/wiki</code>, while keeping 1-click switching between wikis when reading.</div>
+        </div>
+
+        <div class="rail-box">
+          <div class="rail-box-tag">Variant 2 · Back link + Static Title (Simpler)</div>
+          <div class="rail-mock">
+            <div style="font-size:12px; color:var(--text-3); margin-bottom:2px;">← All wikis</div>
+            <div style="font-size:17px; font-weight:700;">orbit</div>
+          </div>
+          <div class="rail-note">Even cleaner chrome — removes the dropdown completely; switching wikis always goes through <code>/wiki</code>.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row-bot">
+    <!-- Single-wiki state -->
+    <div class="frame">
+      <div class="f-label">
+        <span class="n">3</span>
+        <span>Single-Wiki Account on <code>/wiki</code> (Consistent with Projects)</span>
+        <span class="badge-meta">Edge case</span>
+      </div>
+      <div class="win" style="height:328px;">
+        <div class="app-nav">
+          <div class="app-brand"><span class="app-logo">O</span>Orbit</div>
+          <div class="nav-item"><span class="ico">⊞</span>Projects<span class="kbd">⌘P</span></div>
+          <div class="nav-item"><span class="ico">⊶</span>Tasks</div>
+          <div class="nav-item"><span class="ico">◷</span>Scheduled</div>
+          <div class="nav-item active"><span class="ico">▤</span>Wiki<span class="needs-you">2</span></div>
+          <div class="nav-item"><span class="ico">▭</span>Drive</div>
+        </div>
+        <div class="panel">
+          <div class="idx-wrap">
+            <div class="idx-head">
+              <h2 class="idx-title">Wiki</h2>
+              <div class="idx-head-right">
+                <span class="search-box">⌕ Search all wikis</span>
+                <span class="btn primary">+ New wiki</span>
+              </div>
+            </div>
+            <div class="list-box">
+              <div class="w-row">
+                <div class="w-row-ico">▤</div>
+                <div style="flex:1; min-width:0;">
+                  <div><span class="w-row-name">orbit</span><span class="w-row-repo">github.com/orbit/orbit</span></div>
+                  <div class="w-row-meta"><span class="warn-txt">2 proposals</span> · 35 documents</div>
+                </div>
+                <span style="font-size:11.5px; color:var(--text-3);">1d ago</span>
+                <span class="needs-you strong">2</span>
+                <span style="color:var(--text-3);">⋯</span>
+              </div>
+            </div>
+            <div style="margin-top:14px; font-size:12px; color:var(--text-3);">
+              0 wikis still renders the existing <b>Set up your first wiki</b> 3-step onboarding card.
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap">
+        Even with 1 wiki, <b>+ New wiki</b> and <b>Trash</b> stay first-class instead of hidden inside a dropdown. (Alternatively, we can auto-enter when there's only 1 wiki if you prefer.)
+      </div>
+    </div>
+
+    <!-- Mobile -->
+    <div class="frame">
+      <div class="f-label">
+        <span class="n">4</span>
+        <span>Mobile Flow — <code>/wiki</code> → <code>/wiki/orbit</code></span>
+        <span class="badge-meta">Phone / iOS / Android</span>
+      </div>
+      <div class="phones">
+        <div class="phone" style="height:328px;">
+          <div class="ph-bar">
+            <span>☰</span>
+            <span>Wiki</span>
+            <span class="right">+ New</span>
+          </div>
+          <div class="ph-body">
+            <div class="ph-search">⌕ Search all wikis</div>
+            <div class="ph-sec">Waiting on you · 11</div>
+            <div class="ph-card">
+              <div class="ph-row">
+                <div style="flex:1;"><div class="t">wikova</div><div class="s">4 proposals · 1 plan</div></div>
+                <span class="needs-you strong">5</span>
+              </div>
+              <div class="ph-row">
+                <div style="flex:1;"><div class="t">orbit-mobile</div><div class="s">3 proposals · 1 chat</div></div>
+                <span class="needs-you strong">4</span>
+              </div>
+              <div class="ph-row">
+                <div style="flex:1;"><div class="t">orbit</div><div class="s">2 proposals</div></div>
+                <span class="needs-you strong">2</span>
+              </div>
+            </div>
+            <div class="ph-sec muted">All wikis · 2</div>
+            <div class="ph-card">
+              <div class="ph-row">
+                <div style="flex:1;"><div class="t">orbit-docs</div><div class="s">18 documents</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="phone" style="height:328px;">
+          <div class="ph-bar">
+            <span style="color:var(--brand); font-weight:500; font-size:13px;">‹ Wiki</span>
+            <span style="margin-left:4px;">orbit</span>
+            <span class="right" style="color:var(--text-2); font-size:12px;">↺ <span class="needs-you" style="margin-left:2px;">2</span></span>
+          </div>
+          <div class="ph-body">
+            <div class="ph-search">⌕ Search orbit</div>
+            <div style="font-size:11.5px; color:var(--text-2);"><b>35</b> documents · 35 written</div>
+            <div class="ph-card" style="padding:9px 10px;">
+              <div style="font-size:10.5px; font-weight:700; text-transform:uppercase; color:var(--text-3); margin-bottom:6px;">Architecture</div>
+              <div style="font-size:12.5px; font-weight:600; padding-bottom:5px; border-bottom:1px solid var(--border-subtle);">01 System Overview</div>
+              <div style="font-size:12.5px; font-weight:600; padding-top:5px;">02 Session Runtime</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap">
+        Tapping a wiki on mobile pushes naturally into its home with <b>‹ Wiki</b> back navigation — no awkward dropdown picker needed on small screens.
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

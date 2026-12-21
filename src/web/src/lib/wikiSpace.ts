@@ -11,6 +11,8 @@ import {
   wikiSpaceWaiting,
   type WikiSpaceRow,
 } from './wiki';
+import { wikiCount } from './wikiArticles';
+import { WIKI_NO_DOCUMENTS, wikiDocumentCount } from './wikiDocs';
 
 // ── The name ────────────────────────────────────────────────────────────────────────────────────
 
@@ -141,4 +143,82 @@ export function wikiProposalsBanner(spaces: readonly (Counted & { id: string })[
 export function wikiSpaceOption(name: string, space: Counted): string {
   const waiting = wikiWaitingIn(space);
   return waiting > 0 ? `${name} ${wikiSpaceWaiting(waiting)}` : name;
+}
+
+// ── The /wiki directory (board docs/mocks/wiki-index, Option A + Variant 1) ────────────────────
+
+export const WIKI_ALL_WIKIS = 'All wikis';
+export const WIKI_VIEW_ALL = 'View all wikis';
+export const WIKI_SEARCH_ALL_PLACEHOLDER = 'Search all wikis';
+export const WIKI_NEW_BUTTON = 'New wiki';
+export const WIKI_WAITING_SECTION = 'Waiting on you';
+export const WIKI_MAINTENANCE_OFF = 'Maintenance off';
+
+export interface WikiDirectorySections<T> {
+  waiting: T[];
+  rest: T[];
+  names: Map<string, string>;
+  totalWaiting: number;
+}
+
+/**
+ * Group and order wikis for the `/wiki` directory: wikis waiting on the owner first (highest waiting
+ * count first, then most recently updated, then name), followed by the remaining wikis (most recently
+ * updated first, then name).
+ */
+export function wikiDirectorySections<
+  T extends Pick<WikiSpaceRow, 'id' | 'title' | 'repoUrlNorm' | 'pendingOps' | 'planWaiting' | 'chatWaiting' | 'updatedAt'>,
+>(spaces: readonly T[]): WikiDirectorySections<T> {
+  const names = wikiSpaceNames(spaces);
+  const byRecencyAndName = (a: T, b: T): number => {
+    const timeDiff = (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0);
+    if (timeDiff !== 0) return timeDiff;
+    return (names.get(a.id) ?? a.title).localeCompare(names.get(b.id) ?? b.title);
+  };
+  const waiting: T[] = [];
+  const rest: T[] = [];
+  let totalWaiting = 0;
+  for (const space of spaces) {
+    const count = wikiWaitingIn(space);
+    if (count > 0) {
+      waiting.push(space);
+      totalWaiting += count;
+    } else {
+      rest.push(space);
+    }
+  }
+  waiting.sort((a, b) => {
+    const countDiff = wikiWaitingIn(b) - wikiWaitingIn(a);
+    return countDiff !== 0 ? countDiff : byRecencyAndName(a, b);
+  });
+  rest.sort(byRecencyAndName);
+  return { waiting, rest, names, totalWaiting };
+}
+
+/** Per-wiki waiting breakdown for a directory row: `4 proposals · 1 plan · 1 chat`, or null at zero. */
+export function wikiWaitingBreakdown(space: Counted): string | null {
+  const parts: string[] = [];
+  const proposals = space.pendingOps ?? 0;
+  const plan = space.planWaiting ?? 0;
+  const chat = space.chatWaiting ?? 0;
+  if (proposals > 0) parts.push(`${wikiCount(proposals)} proposal${proposals === 1 ? '' : 's'}`);
+  if (plan > 0) parts.push(`${wikiCount(plan)} plan`);
+  if (chat > 0) parts.push(`${wikiCount(chat)} chat`);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** One wiki's document progress line on the `/wiki` directory. */
+export function wikiSpaceDocsSummary(docs: WikiSpaceRow['docs']): string {
+  if (!docs || docs.total === 0) return WIKI_NO_DOCUMENTS;
+  if (docs.written >= docs.total) return wikiDocumentCount(docs.total);
+  if (docs.written === 0) return `${wikiDocumentCount(docs.total)} · Not written yet`;
+  return `${wikiCount(docs.written)} of ${wikiCount(docs.total)} written`;
+}
+
+/** Footer summary on the `/wiki` directory: `5 wikis · 95 documents written`. */
+export function wikiDirectorySummary(spaces: readonly Pick<WikiSpaceRow, 'docs'>[]): string {
+  const wikiPart = `${wikiCount(spaces.length)} wiki${spaces.length === 1 ? '' : 's'}`;
+  const written = spaces.reduce((sum, space) => sum + (space.docs?.written ?? 0), 0);
+  if (written === 0) return wikiPart;
+  return `${wikiPart} · ${wikiCount(written)} document${written === 1 ? '' : 's'} written`;
 }

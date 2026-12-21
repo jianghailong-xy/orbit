@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -478,7 +477,7 @@ func TestAFollowUpIsHeldOnlyWhileDraining(t *testing.T) {
 
 // Asked of the source: a turn's completion that keeps its permit holds the follow-up while draining.
 func TestATurnThatKeepsItsPermitIsHeldWhileDraining(t *testing.T) {
-	src, err := os.ReadFile("session.go")
+	src, err := readGoSource("session.go")
 	if err != nil {
 		t.Fatalf("read session.go: %v", err)
 	}
@@ -495,7 +494,7 @@ func TestATurnThatKeepsItsPermitIsHeldWhileDraining(t *testing.T) {
 // the control plane's merges, commits, landings and repository operations off this runner, and the
 // monitor is nudged while it drains.
 func TestTheRunLoopReportsTheUpdateDrain(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}
