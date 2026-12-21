@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 
 import { loggedRetry, withTransactionRetry, type RetryLogger } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
-import { hasPendingWakeSource } from '../sessions/session-request';
+import { hasPendingSubagentOrWorkflowWake, hasPendingWakeSource } from '../sessions/session-request';
 import { turnStateFilter } from '../sessions/session-turn-state';
 import type { RealtimeService } from './realtime.service';
 
@@ -70,18 +70,42 @@ export async function claimParkedSessionEnd(
 }
 
 /**
- * R2 (§12.5 W6, W7): whether this idle work session of a DONE task is one its task's failed landing revived — an OPEN
- * item still in its hands — that something will still wake (`hasPendingWakeSource`: a background job it started, a
- * wakeup it set, a watch, an armed retry). W7 decides the landing at this session's finish, so ending it now would
- * freeze its branch before its fix is on it, and stop the job it is waiting on. The DONE's own request
- * (`endIdleWorkOfDoneTask`) leaves every session with a wake source alone already; the reaper asks this.
+ * Whether the reaper should leave a parked DONE-task work session open while its runner is online:
+ *   1. work is actively executing on the runner (`engineTurnActive`, `runningBgJobs`, `runningSubagents`)
+ *      or a SubAgent / workflow run is still `RUNNING` or owes an unfiled wake — ending the session now
+ *      would kill live execution (such as a background SubAgent delegated in a follow-up turn);
+ *   2. R2 (§12.5 W6, W7): it is holding an OPEN landing-fix item and something will still wake it
+ *      (`hasPendingWakeSource`: a background job, a SubAgent, a wakeup, a watch, an armed retry) —
+ *      ending it now would freeze its branch before its fix is on it.
+ *
+ * The DONE's own request (`endIdleWorkOfDoneTask`) leaves every session with a wake source alone already;
+ * the reaper asks this.
  */
-export async function fixingLandingWithWakeSource(tx: Prisma.TransactionClient, sessionId: string): Promise<boolean> {
+export async function parkedDoneSessionShouldStayOpen(
+  tx: Prisma.TransactionClient,
+  sessionId: string,
+): Promise<boolean> {
   const session = await tx.session.findUnique({
     where: { id: sessionId },
-    select: { id: true, runningBgJobs: true, retryAt: true, task: { select: { projectId: true } } },
+    select: {
+      id: true,
+      engineTurnActive: true,
+      runningBgJobs: true,
+      runningSubagents: true,
+      retryAt: true,
+      task: { select: { projectId: true } },
+    },
   });
-  if (!session?.task?.projectId) return false;
+  if (!session) return false;
+  if (
+    session.engineTurnActive
+    || session.runningBgJobs.length > 0
+    || session.runningSubagents.length > 0
+    || (await hasPendingSubagentOrWorkflowWake(tx, session.id))
+  ) {
+    return true;
+  }
+  if (!session.task?.projectId) return false;
   // By the project's OPEN items, as `project_open_item_project_state_idx` reads them.
   const fixing = await tx.projectOpenItem.findFirst({
     where: {
@@ -150,7 +174,7 @@ export async function endIdleWorkOfDoneTask(
       const claimed = await withTransactionRetry(prisma, async (tx) => {
         const row = await tx.session.findUnique({
           where: { id: candidate.id },
-          select: { id: true, runningBgJobs: true, retryAt: true, engineTurnActive: true },
+          select: { id: true, runningBgJobs: true, runningSubagents: true, retryAt: true, engineTurnActive: true },
         });
         if (!row || row.engineTurnActive) return false;
         const queued = await tx.conversationTurn.findFirst({
