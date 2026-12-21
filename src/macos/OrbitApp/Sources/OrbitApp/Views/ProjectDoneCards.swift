@@ -472,6 +472,12 @@ struct ProjectDoneGapList: View {
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if ProjectDone.hasOnProjectBranchGap(gaps) {
+                Text(ProjectDone.checkOnProjectBranchNoMerge)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
