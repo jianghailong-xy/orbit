@@ -412,6 +412,12 @@ test('the owner channel refuses a personal access token door by door and field b
       body: { note: 'not yet' },
       login: 409,
     },
+    {
+      route: 'POST /projects/:id/done/decline',
+      path: `/projects/${anyProject}/done/decline`,
+      body: { requestId: nobody(), note: 'not yet' },
+      login: 409,
+    },
     // The owner's DONE readiness read (a324f2397): what Record as done would be weighed against.
     { route: 'GET /projects/:id/done-check', path: `/projects/${anyProject}/done-check`, login: 200 },
     {
@@ -920,7 +926,7 @@ test('the owner channel refuses a personal access token door by door and field b
   await t.test("PATCH /wiki/spaces/:id: a token's review mode, maintenance and spot checks are refused whole; its other settings are written; a login writes all three", async () => {
     const id = toUuid(ok(await api('POST', '/wiki/spaces', login, { title: `settings ${RUN}` }), 'creating a space').json.id);
     const original = await settingsOf(id);
-    const mode = original.settings.reviewMode === 'automatic' ? 'review' : 'automatic';
+    const mode = original.settings.reviewMode === 'automatic' ? 'manual' : 'automatic';
     const owners: Array<[Record<string, unknown>, string[]]> = [
       [{ reviewMode: mode }, ['reviewMode']],
       [{ maintenance: { dailyRunLimit: 2 } }, ['maintenance']],

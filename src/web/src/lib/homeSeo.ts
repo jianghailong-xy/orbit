@@ -93,6 +93,7 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
       'Outbound-only local runners for macOS, Linux, and Windows with no open ports',
       'Parallel agent sessions with isolated git worktrees and cross-machine delegation',
       'Project task dependency graphs with coordinator and evidence-verified completion',
+      'A codebase wiki that maintains and checks itself, handed to every new agent session on any engine',
       'Orbit Cloud with a cloud development environment (Cloud Machine), elastic on-demand Linux, Windows, and Android sandboxes, and shared Drive',
       'Human-in-the-loop approval cards for decisions, keys, and confirmations across Web, Mac, iOS, and Android',
     ],
