@@ -1,7 +1,7 @@
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { usePicturesInFlight } from '../lib/picturesInFlight';
-import { sessionScheduleCardsQuery } from '../lib/schedules';
+import { useFirstReadsInFlight } from '../lib/firstReadsInFlight';
 import { useRevealHeld } from '../lib/useRevealHeld';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
@@ -72,7 +72,7 @@ import {
   UndoOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { keepPreviousData, useInfiniteQuery, useIsFetching, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AgentToolsDrawer, agentToolsMenuStatus } from './AgentToolsDrawer';
 import { useReportChatOnScreen } from './BootGate';
 import {
@@ -7964,9 +7964,10 @@ export function WorkspaceView({
   });
 
   // A cold open shows its conversation once, whole (useRevealHeld): its rows are laid out hidden
-  // behind the skeleton until the window has settled and what draws around it has come — the
-  // Tasks strip and the schedule cards above the composer, and the pictures in its rows.
-  const scheduleCardsLoading = useIsFetching({ queryKey: sessionScheduleCardsQuery(selectedId ?? '').queryKey }) > 0;
+  // behind the skeleton until the window has settled and what draws around it has come — every card
+  // a first read is still coming for (the Tasks strip, schedule cards, a coordinator's open items,
+  // landing and decision cards), and the pictures in its rows.
+  const firstReadsInFlight = useFirstReadsInFlight();
   const picturesInFlight = usePicturesInFlight();
   const transcriptLanded = !!selectedId && eventsSessionId === selectedId && !seeding;
   const revealHeld = useRevealHeld({
@@ -7974,7 +7975,7 @@ export function WorkspaceView({
     seeding: !!selectedId && eventsSessionId === selectedId && seeding,
     landed: transcriptLanded,
     eligible: transcriptEvents.length > 0 && !recordAt && !chatReveal && !waitingReveal,
-    pending: settling || createdTasks.isLoading || scheduleCardsLoading || picturesInFlight,
+    pending: settling || createdTasks.isLoading || firstReadsInFlight || picturesInFlight,
   });
   // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
   useReportChatOnScreen(transcriptLanded && !revealHeld);
