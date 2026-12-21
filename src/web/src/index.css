@@ -10938,6 +10938,8 @@ button.chat-jump-start:focus-visible {
   margin-bottom: 6px;
 }
 .chat-image {
+  /* The max-height again, for a placeholder that takes a picture's stored size (Transcript ReservedImagePlaceholder). */
+  --image-max-h: 220px;
   max-width: 220px;
   max-height: 220px;
   border-radius: 8px;
@@ -10951,6 +10953,7 @@ button.chat-jump-start:focus-visible {
    pager is still there for detail. Images the *user* sent keep the 220px chip size: those hang off
    a bubble as attachments, and are not what the turn is about. */
 .chat-result .chat-image {
+  --image-max-h: 520px;
   max-width: min(100%, 760px);
   max-height: 520px;
 }
@@ -11003,6 +11006,10 @@ button.chat-jump-start:focus-visible {
 .chat-image-btn:hover .chat-image-mask,
 .chat-image-btn:focus-visible .chat-image-mask {
   opacity: 1;
+}
+/* The button's box around a placeholder that takes its picture's size: nothing to open yet. */
+.chat-image-reserved {
+  cursor: default;
 }
 /* A video the user sent, played in the bubble. Wider than a picture's thumbnail: its controls need the room. */
 .chat-video {
@@ -11145,6 +11152,8 @@ button.chat-jump-start:focus-visible {
   height: auto;
 }
 .md-image {
+  --image-max-h: 70vh;
+  --image-border: 2px; /* the border below, both sides */
   display: block;
   max-width: min(100%, 760px);
   max-height: 70vh;
