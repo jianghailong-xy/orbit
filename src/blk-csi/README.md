@@ -135,8 +135,8 @@ For the owner-approved test only, see [the scratch run](../../scripts/microvm-sp
 The test binary uses the same handlers, host process checks, QSD, blocklist, lock and bind code.
 It redirects the bind target to a private scratch directory and retains fixture Pod, PVC,
 PV and ConfigMap objects. On HPC, Cloud Hypervisor runs as uid and gid 10001 with no
-capabilities and connects to that exact socket. The VM has no network interface beyond
-loopback. This checks storage in isolation. Deployment still needs a separate check of
+capabilities and connects to that exact socket. The VM boots without a virtual NIC or
+network route. This checks storage in isolation. Deployment still needs a separate check of
 kubelet, RBAC and guest egress in the real runner Pod.
 
 On HPC, use the kernel and small guest root built by the [flush rig](../../docs/cloud-runner-microvm-flush.md#how-to-run-it-again)
@@ -160,5 +160,6 @@ scripts/microvm-spike/stop-proof/csi.sh check "$PRINTED_SUFFIX"
 
 The wrapper creates a new namespace and restricted identity, grows the scratch image
 from 1 to 10 GiB before generation 2 and checks host mappings and guest access while it
-runs. A second librbd client on HPC exercises the watcher-only refusal. The final check
-asks the node and Ceph independently. A missing answer fails the check.
+runs. The guest formats that disk at its new size. Growing an existing XFS filesystem
+belongs to guest init. A second librbd client on HPC exercises the watcher-only refusal.
+The final check asks the node and Ceph independently. A missing answer fails the check.
