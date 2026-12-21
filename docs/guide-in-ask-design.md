@@ -160,7 +160,7 @@ Articles already declare slugs that no card emits, such as `engine.signed-out`, 
 | G1 | Ask only links. | Fix with an agent acts, but only on five machine warnings, and only by starting a full session. Ask cannot propose the small, exact change a person needs ("turn this setting off", "retry this session"). |
 | G2 | Failure cards do not lead to Ask. | The mechanism exists (§2.6), but one card uses it. Most failures offer neither the article nor Ask. |
 | G3 | Ask sees only what the server sees. | It cannot see the runner's own log or a workspace folder's state, which is where setup problems that leave the machine online are. (Engine state it already has.) |
-| G4 | Ask needs `DEEPSEEK_API_KEY` on the server. | A deployment without the key has no Ask at all. Accepted (Q1 = A): the guide answers only on the server's key, so on such a deployment its button opens a panel that says the guide isn't set up and that an admin adds the key. |
+| G4 | Ask needs `DEEPSEEK_API_KEY` on the server. | A deployment without the key has no Ask at all. Accepted (Q1 = A): the guide answers only on the server's key, so on such a deployment the guide is hidden: no ✦ button, no "Ask the guide" offers and no first-run landing. The web reads this from `helpAsk.enabled` on `GET /api/auth/capabilities`. |
 | G5 | Only the web has a help center. | No native client has Ask or an article reader. |
 | G6 | Nothing says whether Ask helps. | Answer votes are one total for all Asks (`help-feedback.ts`); an Ask does not record that it was opened from a failure; Still stuck presses other than the admin hand-off are not stored. |
 | G7 | Nothing limits Ask's cost. | No per-account limit on Asks, and each question sends the whole library. |

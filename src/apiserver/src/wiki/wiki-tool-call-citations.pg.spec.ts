@@ -97,6 +97,7 @@ async function space(h: Harness, ownerId: string, workspaceId: string): Promise<
   const { repoUrl } = await h.prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { repoUrl: true } });
   const made = await h.service.createSpace(ownerId, { title: `Cites ${randomUUID().slice(-8)}`, repoUrl: repoUrl! });
   const id = toUuid(String((made as { id: unknown }).id));
+  await h.service.updateSpace(ownerId, id, { reviewMode: 'tiered' });
   await h.service.bindWorkspace(ownerId, id, workspaceId);
   return id;
 }

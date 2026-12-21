@@ -570,6 +570,10 @@ describe('spent quota card', () => {
     expect(html).toContain('Other model…');
     expect(html).not.toContain('Retry now');
     expect(html).toContain('Or wait: retry on Fable when it resets');
+    // The way on comes before the alternative of waiting, once, and the card is no alarm.
+    expect(html.indexOf('Retry on Opus 5.5')).toBeLessThan(html.indexOf('Or wait: retry on Fable'));
+    expect(html.split('Will re-send:')).toHaveLength(2);
+    expect(html).toContain('data-needs-you="false"');
     expect(html).toContain('Resets');
   });
 
@@ -629,6 +633,17 @@ describe('spent quota card', () => {
     );
     expect(inspect).toContain('Couldn’t read the checkout');
     expect(inspect).not.toContain('Or another model:');
+  });
+
+  it('still asks for the reader when a model’s own limit has no other model to offer', () => {
+    const html = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'claude', onRetry: () => {}, retryText: 'ship it' }}>
+        <Transcript events={[{ seq: 1, type: 'assistant', payload: { text: FABLE_LIMIT } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+
+    expect(html).toContain('data-needs-you="true"');
+    expect(html).toContain('Retry now');
   });
 
   it('names the weekly window only when the runtime does', () => {

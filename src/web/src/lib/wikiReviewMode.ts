@@ -135,7 +135,7 @@ export const WIKI_MODE_NOTES: Record<WikiReviewMode, string> = {
     'The System model checks each change against its sources first: supported ones apply, partly supported ones show as Unreviewed, the rest are rejected with a reason.',
 };
 /** The mode a space is made with, which the list tags `default`. */
-export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'tiered';
+export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'automatic';
 export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', 'automatic'];
 
 export const WIKI_SPOT_CHECK = 'Spot-check Automatic';
