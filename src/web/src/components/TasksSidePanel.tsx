@@ -796,10 +796,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const openTopNav = useCallback(
     (key: string, lit: string = sel) => {
       onNavigate?.();
-      if (key === lit) return;
+      if (key === lit && loc.pathname === `/${key}`) return;
       navigate(`/${key}`);
     },
-    [navigate, onNavigate, sel],
+    [navigate, onNavigate, sel, loc.pathname],
   );
 
   // Cmd/Ctrl + P opens Projects from every route. Like the other modifier shortcuts, it remains

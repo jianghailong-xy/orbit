@@ -286,8 +286,6 @@ internal object WikiModeCopy {
         "automatic" -> "The System model checks each change against its sources first: supported ones apply, partly supported ones show as Unreviewed, the rest are rejected with a reason."
         else -> ""
     }
-    const val spotCheck = "Spot-check Automatic"
-    const val spotCheckNote = "Send 1 in 200 of the changes it applies to Review, to see what it lets through. Off by default; spot checks do not count toward the 30 waiting in Review."
     const val floorsLead = "Always asks you, in any mode:"
     const val floorsNote = "principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
     const val maintenance = "Maintenance"

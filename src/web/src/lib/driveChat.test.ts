@@ -10,14 +10,14 @@ describe('driveChatScope', () => {
     files: ids.length ? { ids, names: ids } : null,
   });
 
-  it('names the folder open, the top level as all of Drive', () => {
-    expect(driveChatScope(at(null, 'Drive'))).toBe('In all of Drive');
+  it('names the folder open, and no folder at the top level', () => {
+    expect(driveChatScope(at(null, 'Drive'))).toBeNull();
     expect(driveChatScope(at('scans', 'Scans'))).toBe('In Scans');
   });
 
   it('counts the rows selected', () => {
     expect(driveChatScope(at('scans', 'Scans', ['a']))).toBe('In Scans · 1 file selected');
-    expect(driveChatScope(at(null, 'Drive', ['a', 'b', 'c']))).toBe('In all of Drive · 3 files selected');
+    expect(driveChatScope(at(null, 'Drive', ['a', 'b', 'c']))).toBe('3 files selected');
   });
 
   it('says nothing until the folder is read', () => {
