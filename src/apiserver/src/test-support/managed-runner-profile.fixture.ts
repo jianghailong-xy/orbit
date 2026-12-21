@@ -7,6 +7,15 @@ export const TEST_MANAGER_USERNAME = 'system:serviceaccount:orbit-cloud-test:orb
 /** The bearer token a test plays the API server with when it calls the admission webhook. */
 export const TEST_ADMISSION_WEBHOOK_TOKEN = 'test-admission-webhook-token';
 
+export const TEST_VM_CONFIG = {
+  enabled: true,
+  image: `registry.invalid/orbit-vm-runner@sha256:${'b'.repeat(64)}`,
+  nodeSelector: { 'orbit.dev/vm-runner': 'true' },
+  tolerations: [{ key: 'orbit.dev/vm-runner', operator: 'Equal', value: 'true', effect: 'NoSchedule' }],
+  kvmResourceName: 'devices.kubevirt.io/kvm', kvmGid: 105,
+  guestMemoryExtra: '1Gi', podMemoryExtra: '512Mi',
+} satisfies import('../managed-runners/managed-runner-profile').ManagedRunnerVmConfig;
+
 /**
  * A complete, valid managed runner profile for tests. Every host is under `.invalid`, which never
  * resolves, and the kubeconfig path names nothing: a test that reached a real client would fail at

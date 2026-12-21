@@ -1,6 +1,6 @@
 import type { PersistentVolume, PersistentVolumeClaim, Pod, Secret } from './kube-client';
-import { storageQuantity, storageShare } from './managed-runner-capacity';
-import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { quantityUnits, storageQuantity, storageShare, vmMemory, VM_SCRATCH_BYTES } from './managed-runner-capacity';
+import { selectsVm, type ManagedRunnerProfile } from './managed-runner-profile';
 
 /**
  * The Kubernetes objects of one managed runner, built exactly as deploy/managed-runner describes
@@ -282,7 +282,7 @@ export function buildManagedPvc(
 }
 
 /** The bootstrap Secret: the runner credential of `identity.generation`, immutable once created. */
-export function buildManagedSecret(identity: ManagedRunnerIdentity, credential: string): Secret {
+export function buildManagedSecret(identity: ManagedRunnerIdentity, credential: string, driveToken?: string): Secret {
   return {
     apiVersion: 'v1',
     kind: 'Secret',
@@ -301,6 +301,7 @@ export function buildManagedSecret(identity: ManagedRunnerIdentity, credential: 
     data: {
       [BOOTSTRAP_KEY]: Buffer.from(credential, 'utf8').toString('base64'),
       [BOOTSTRAP_GENERATION_KEY]: Buffer.from(String(identity.generation), 'utf8').toString('base64'),
+      ...(driveToken ? { 'drive-token': Buffer.from(driveToken, 'utf8').toString('base64') } : {}),
     },
   };
 }
@@ -480,6 +481,103 @@ export function buildManagedPod(
   };
 }
 
+export const BLK_CSI_DRIVER = 'blk.orbit.dev';
+
+export function managedBlockAttributes(identity: ManagedRunnerIdentity, pvcUid: string) {
+  return { runner: identity.runnerId, generation: String(identity.generation), pvcUid, claim: managedPvcName(identity.runnerId) };
+}
+
+export function isManagedVmPod(pod: Pod): boolean {
+  return (pod.spec.volumes ?? []).some(v => (v.csi as { driver?: string } | undefined)?.driver === BLK_CSI_DRIVER);
+}
+
+/** The selection is per mapping; the old builder remains the runc template. */
+export function buildManagedRunnerPod(
+  identity: ManagedRunnerIdentity, pvcUid: string, profile: ManagedRunnerProfile,
+  options: BuildManagedPodOptions & { vmShape?: boolean; volumeInitializedAt?: Date | null },
+): Pod {
+  return selectsVm(profile, options)
+    ? buildManagedVmPod(identity, pvcUid, profile, options.volumeInitializedAt == null)
+    : buildManagedPod(identity, pvcUid, profile, options);
+}
+
+/** The hardened VM Pod in the microVM contract, with only the inline socket volume attached. */
+export function buildManagedVmPod(
+  identity: ManagedRunnerIdentity, pvcUid: string, profile: ManagedRunnerProfile, format: boolean,
+): Pod {
+  const vm = profile.runner.vm;
+  if (!vm?.enabled) throw new Error('VM runner profile is disabled');
+  const base = buildManagedPod(identity, pvcUid, profile);
+  const { guestBytes, podBytes } = vmMemory(profile);
+  const { requests, limits } = profile.runner.resources.runner;
+  const MiB = 2 ** 20;
+  const memoryRequest = quantityUnits(requests.memory)!;
+  const netRequest = Math.min(memoryRequest, 64 * MiB);
+  const netLimit = 128 * MiB;
+  const cpuRequest = quantityUnits(requests.cpu, 'milli')!;
+  const cpuLimit = quantityUnits(limits.cpu, 'milli')!;
+  const netCpu = Math.min(5, Math.floor(cpuRequest / 2));
+  const memory = (bytes: number) => bytes % 2 ** 30 === 0 ? `${bytes / 2 ** 30}Gi` : bytes % MiB === 0 ? `${bytes / MiB}Mi` : String(bytes);
+  const cpu = (millis: number) => millis % 1000 === 0 ? String(millis / 1000) : `${millis}m`;
+  const security = { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } };
+  const vmMount = { name: 'vm', mountPath: '/run/vm' };
+  const vmmEnv = (base.spec.containers as Array<{ env: unknown[] }>)[0].env;
+  const bootstrap = base.spec.volumes!.find(v => v.name === 'bootstrap')!;
+  (bootstrap.secret as { items: unknown[] }).items.push({ key: 'drive-token', path: 'drive-token' });
+  return {
+    ...base,
+    spec: {
+      restartPolicy: 'Never',
+      terminationGracePeriodSeconds: MANAGED_POD_TERMINATION_GRACE_SECONDS,
+      automountServiceAccountToken: false, enableServiceLinks: false, dnsPolicy: 'ClusterFirst',
+      nodeSelector: vm.nodeSelector,
+      tolerations: vm.tolerations,
+      securityContext: {
+        runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001,
+        supplementalGroups: [vm.kvmGid], seccompProfile: { type: 'RuntimeDefault' },
+      },
+      initContainers: [{
+        name: 'net', image: vm.image, imagePullPolicy: 'IfNotPresent', restartPolicy: 'Always',
+        command: ['passt'],
+        args: ['--vhost-user', '--foreground', '--quiet', '--ipv4-only', '--socket', '/run/vm/passt.sock',
+          '--address', '10.0.2.15', '--netmask', '24', '--gateway', '10.0.2.2', '--no-map-gw',
+          '--tcp-ports', 'none', '--udp-ports', 'none', '--no-dhcp', '--no-dhcpv6', '--no-ndp',
+          '--no-ra', '--dns-forward', '10.0.2.3', '--one-off'],
+        securityContext: {
+          ...security,
+          seccompProfile: { type: 'Localhost', localhostProfile: 'profiles/orbit-win-passt.json' },
+          appArmorProfile: { type: 'Localhost', localhostProfile: 'orbit-win-passt' },
+        },
+        resources: { requests: { cpu: cpu(netCpu), memory: memory(netRequest) }, limits: { cpu: cpu(netCpu), memory: memory(netLimit) } },
+        volumeMounts: [vmMount],
+      }],
+      containers: [{
+        name: 'vmm', image: vm.image, imagePullPolicy: 'IfNotPresent',
+        securityContext: security,
+        env: [
+          ...vmmEnv,
+          { name: 'ORBIT_RUNNER', value: '1' },
+          { name: 'ORBIT_FORMAT', value: format ? '1' : '0' },
+          { name: 'VCPUS', value: String(Math.ceil(cpuLimit / 1000)) },
+          { name: 'MEM', value: String(guestBytes) },
+        ],
+        resources: {
+          requests: { cpu: cpu(cpuRequest - netCpu), memory: memory(memoryRequest - netRequest), 'ephemeral-storage': storageQuantity(VM_SCRATCH_BYTES), [vm.kvmResourceName]: '1' },
+          limits: { cpu: cpu(cpuLimit - netCpu), memory: memory(podBytes - netLimit), 'ephemeral-storage': storageQuantity(VM_SCRATCH_BYTES), [vm.kvmResourceName]: '1' },
+        },
+        volumeMounts: [vmMount, { name: 'bootstrap', mountPath: BOOTSTRAP_MOUNT, readOnly: true },
+          { name: 'scratch', mountPath: '/scratch' }, { name: 'blk', mountPath: '/run/orbit-blk', readOnly: true }],
+      }],
+      volumes: [
+        bootstrap,
+        { name: 'vm', emptyDir: { medium: 'Memory', sizeLimit: '16Mi' } },
+        { name: 'scratch', emptyDir: { sizeLimit: storageQuantity(VM_SCRATCH_BYTES) } },
+        { name: 'blk', csi: { driver: BLK_CSI_DRIVER, readOnly: true, volumeAttributes: managedBlockAttributes(identity, pvcUid) } },
+      ],
+    },
+  };
+}
+
 const sameList = (a: readonly string[] | undefined, b: readonly string[]) =>
   !!a && a.length === b.length && a.every((value, i) => value === b[i]);
 
@@ -543,6 +641,16 @@ export function podIdentityProblem(pod: Pod, identity: ManagedRunnerIdentity, pv
   const said = pod.metadata.annotations ?? {};
   if (said[GENERATION_ANNOTATION] !== String(identity.generation)) return 'the Pod is of another generation';
   if (said[PVC_UID_ANNOTATION] !== pvcUid) return 'the Pod was authorized for another PVC';
+  if (isManagedVmPod(pod)) {
+    const volumes = pod.spec.volumes ?? [];
+    const blocks = volumes.filter(v => (v.csi as { driver?: string } | undefined)?.driver === BLK_CSI_DRIVER);
+    const attributes = (blocks[0]?.csi as { volumeAttributes?: Record<string, string> } | undefined)?.volumeAttributes;
+    const expected = managedBlockAttributes(identity, pvcUid);
+    if (blocks.length !== 1 || volumes.some(v => v.persistentVolumeClaim) || !attributes
+        || Object.keys(attributes).length !== Object.keys(expected).length
+        || Object.entries(expected).some(([key, value]) => attributes[key] !== value)) return 'the VM Pod names another volume';
+    return null;
+  }
   const claims = (pod.spec.volumes ?? []).flatMap((v) => (v.persistentVolumeClaim ? [v.persistentVolumeClaim.claimName] : []));
   if (!sameList(claims, [managedPvcName(identity.runnerId)])) return "the Pod mounts another claim than the mapping's data volume";
   return null;

@@ -23,7 +23,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { ManagedRunnerSizeDto } from './dto';
-import { growStorageShare, readReservation, storageText } from './managed-runner-capacity';
+import { capacityBudget, computeShare, growStorageShare, readReservation, reserveShapeChange, storageText, syncCapacityPool } from './managed-runner-capacity';
 import { ManagedRunnerEnabledGuard } from './managed-runner-gate';
 import type { AnyManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
@@ -34,6 +34,7 @@ import {
   pendingResize,
   profileMinimumSize,
   runnerVolumeBytes,
+  sizedProfile,
   type ManagedRunnerSizeAmounts,
 } from './managed-runner-size';
 import { managedRunnerResizeHold } from './managed-runner-sleep';
@@ -113,6 +114,46 @@ export class ManagedRunnerSizeAdminController {
   @Delete(':id/cloud-runner-size')
   clear(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string): Promise<ManagedRunnerSizeAnswer> {
     return this.write(admin.userId, userId, null, this.profile());
+  }
+
+  @Put(':id/cloud-runner-vm-shape')
+  async setVmShape(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) userId: string, @Body('enabled') enabled: unknown): Promise<{ vmShape: boolean }> {
+    if (typeof enabled !== 'boolean') throw new BadRequestException('enabled must be true or false');
+    const profile = this.profile();
+    if (profile.backend === 'docker' || (enabled && !profile.runner.vm?.enabled)) throw new ConflictException('VM runners are disabled in this environment.');
+    const email = await this.account(userId);
+    await withTransactionRetry(this.prisma, async tx => {
+      await tx.$queryRaw`SELECT id FROM managed_runner WHERE owner_id = ${userId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const row = await tx.managedRunner.findFirst({ where: { ownerId: userId, deletedAt: null } });
+      if (!row || row.backend !== 'kubernetes' || row.clusterKey !== profile.clusterKey || row.namespace !== profile.kubernetes.namespace) {
+        throw new ConflictException('This account has no Cloud Runner in this environment.');
+      }
+      if (row.vmShape === enabled) return;
+      // Do not change the selection while a generation's immutable credentials or Pod may be under creation.
+      const held = readReservation(row.reservation);
+      if (row.managementState !== 'READY' && row.managementState !== 'SLEEPING'
+          && !(row.managementState === 'REQUESTED' && !held?.compute && !row.podUid)) {
+        throw new ConflictException('The Cloud Runner must be ready or asleep before its VM shape can be changed.');
+      }
+      const pool = await syncCapacityPool(tx, row, capacityBudget(profile));
+      const wanted = computeShare(sizedProfile(profile, row), enabled);
+      const reserved = await reserveShapeChange(tx, held?.pool ?? pool.id, held, wanted);
+      if (!reserved) throw new ConflictException('There is no capacity for the requested Cloud Runner shape.');
+      await tx.managedRunner.update({
+        where: { id: row.id },
+        data: {
+          vmShape: enabled,
+          ...(reserved.reservation ? { reservation: reserved.reservation as unknown as Prisma.InputJsonValue } : {}),
+          revision: { increment: 1 },
+        },
+      });
+      await tx.activity.create({ data: {
+        actorId: admin.userId, type: 'managed_runner.vm_shape', credentialKind: 'LOGIN',
+        payload: { userId, email, mappingId: row.id, before: row.vmShape, after: enabled },
+      } });
+    }, loggedRetry(this.log, 'managedRunners.vmShape'));
+    if (this.runtime?.available) this.runtime.worker.kick();
+    return { vmShape: enabled };
   }
 
   private async write(adminId: string, userId: string, size: ManagedRunnerSizeAmounts | null, profile: AnyManagedRunnerProfile) {

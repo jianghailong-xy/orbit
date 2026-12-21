@@ -1020,7 +1020,7 @@ export class ManagedRunnerManager {
    * read (`Step.verified`).
    */
   private async provisioning(start: ManagedRunner): Promise<Step> {
-    const drive = this.backend.driveMount;
+    const drive = this.backend.computeShare(start).kvmSlots ? undefined : this.backend.driveMount;
     const [{ mapping, volume }, credential, mount] = await settledInOrder([
       this.ensureVolume(start),
       start.pvcUid ? this.backend.readCredential(start) : Promise.resolve(null),
@@ -1276,7 +1276,10 @@ export class ManagedRunnerManager {
   /** The size the mapping's running instance is to be recreated at (managed-runner-size.ts `pendingResize`), or null. */
   private resizeTo(mapping: ManagedRunner): ManagedRunnerSizeAmounts | null {
     const standard = this.backend.standardSize?.();
-    return standard ? pendingResize(standard, mapping) : null;
+    if (!standard) return null;
+    const held = readReservation(mapping.reservation)?.compute;
+    if (held && (held.vmShape ?? !!held.kvmSlots) !== !!this.backend.computeShare(mapping).kvmSlots) return this.builtSize(mapping) ?? standard;
+    return pendingResize(standard, mapping);
   }
 
   /** The size the mapping's next instance is built at, as its compute share records it: its own, or null for the profile's. */
@@ -2612,7 +2615,11 @@ export class ManagedRunnerManager {
         );
       }
       current = await this.beginOperation(mapping, 'CREATE_SECRET');
-      credential = await this.backend.issueCredential(current, generateToken(32));
+      // A VM's immutable bootstrap Secret carries both tokens, for the launcher's config disk.
+      const driveToken = this.backend.computeShare(current).kvmSlots
+        ? (await issueDriveMountCredential(this.prisma, { ownerId: current.ownerId, runnerId: current.runnerId, generation: current.generation })).token
+        : undefined;
+      credential = await this.backend.issueCredential(current, generateToken(32), driveToken);
     }
     const problem = this.backend.credentialProblem(credential, current);
     if (problem) throw new ManagedRunnerConflict('SECRET_CONFLICT', problem);
@@ -2629,7 +2636,7 @@ export class ManagedRunnerManager {
    * caller waits (DRIVE_MOUNT_PENDING). It writes no mapping row.
    */
   private async driveMountInPlace(mapping: ManagedRunner, found: ManagedCredential | null): Promise<'IN_PLACE' | 'DELIVERED' | 'PENDING'> {
-    const drive = this.backend.driveMount;
+    const drive = this.backend.computeShare(mapping).kvmSlots ? undefined : this.backend.driveMount;
     if (!drive) return 'IN_PLACE';
     const mine = (read: ManagedCredential) => read.ownerId === mapping.ownerId && read.runnerId === mapping.runnerId;
     const current = (read: ManagedCredential) => mine(read) && read.generation === mapping.generation && !!read.token && !read.removing;

@@ -26,7 +26,7 @@
           "apiGroups": [""],
           "apiVersions": ["v1"],
           "operations": ["CREATE", "UPDATE"],
-          "resources": ["pods", "pods/ephemeralcontainers"],
+          "resources": ["pods", "pods/ephemeralcontainers", "pods/resize"],
           "scope": "Namespaced"
         }
       ],
