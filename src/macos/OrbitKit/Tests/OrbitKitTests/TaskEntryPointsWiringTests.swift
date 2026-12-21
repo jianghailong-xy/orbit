@@ -60,7 +60,7 @@ final class TaskEntryPointsWiringTests: XCTestCase {
 
         let message = code(try source("Views/SessionMessageCardView.swift"))
         XCTAssertTrue(message.contains("@Environment(\\.opensPagesOverConsole) private var overConsole"))
-        XCTAssertTrue(message.contains("Button(SessionMessageCard.openTask) { openLink(url) }"),
+        XCTAssertTrue(message.contains("Button(words.openTask) { openLink(url) }"),
                       "the session-message card's `Its task`")
         XCTAssertTrue(message.contains("if app?.openOrbitLink(url, overConsole: overConsole, overPage: opensTasksOverPage) != true { openURL(url) }"),
                       "…and its sender's title, through the same door")

@@ -465,7 +465,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let rename = try slice(app, from: "func renameSessionFolder(_ id: String, to name: String) async -> String? {",
                                to: "\n    }\n")
         XCTAssertTrue(rename.contains("sessionFolders[index] = renamed"))
-        XCTAssertTrue(rename.contains("SessionFolderCopy.renameFailure(error, name: name, workspace: workspace)"))
+        XCTAssertTrue(rename.contains("SessionFolderCopy.renameFailure(error, name: name, workspace: workspace, l10n: l10n)"))
     }
 
     /// The layer is every platform's: the page, the rows' menu modifier and the model's folder page /

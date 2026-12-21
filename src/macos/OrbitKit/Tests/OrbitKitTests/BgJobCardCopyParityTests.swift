@@ -174,6 +174,6 @@ final class BgJobCardCopyParityTests: XCTestCase {
         let tray = try source(Self.webTray)
         assertHas(tray, "const card = expanded && shell.kind === 'job' ? jobCardOf(shell.shellId) : null;", Self.webTray)
         assertHas(tray, "sessionId && s.kind === 'job' && s.status === 'running' && s.stoppable", Self.webTray)
-        assertHas(tray, "title=\"\(BgJobCard.stopConfirm)\"", Self.webTray)
+        assertHas(tray, "title={t('\(OrbitL10n.Sessions.transcriptJobStopTitle)')}", Self.webTray)
     }
 }

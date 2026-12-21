@@ -59,7 +59,8 @@ struct AutoRetryCardView: View {
                                      nothingToResend: console.retryContinues,
                                      now: now,
                                      takenOver: console.autoRetryTakenOver,
-                                     cursor: console.cursorQuota)
+                                     cursor: console.cursorQuota,
+                                     l10n: l10n)
         VStack(alignment: .leading, spacing: 8) {
             Label(s.title, systemImage: s.needsYou ? "exclamationmark.triangle.fill" : "clock.fill")
                 .foregroundStyle(s.needsYou ? Color.orange : Color.secondary)

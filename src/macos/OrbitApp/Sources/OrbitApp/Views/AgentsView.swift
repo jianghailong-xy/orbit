@@ -191,7 +191,7 @@ struct WorkspaceNavigationRow: View {
         HStack(spacing: 12) {
             WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
                                 waiting: running ? 0 : capacityHeld,
-                                waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel),
+                                waitingHint: QueuedCapacity.waitingMarkHint(capacityHeld, machine: runnerLabel, l10n: l10n),
                                 cloud: RunnerPageFormat.isManaged(agent.recommendedRunnerID, managedRunnerID: app.managedRunner?.status?.runnerId),
                                 managed: managedRow, runnerLabel: runnerLabel)
             HStack(spacing: 0) {
@@ -1754,7 +1754,7 @@ struct AgentPanes: View {
                           folders: app.sessionFolders, projects: app.projects?.sidebarProjects ?? [],
                           watches: app.watches?.summaries ?? [:], view: view, groupByTag: groupByTag,
                           searching: isSearching, runnerOffline: agents.runnerIsOffline(agent.runnerId),
-                          recaps: accountShowsRecaps)
+                          recaps: accountShowsRecaps, language: l10n.language)
     }
 
     /// The account's Session recaps switch, off only when explicitly turned off (`AppModel.user`
@@ -1805,8 +1805,10 @@ struct AgentPanes: View {
     }
 
     private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {
+        let l10n = OrbitL10n(inputs.language)
         if let paged = inputs.pagedListing(line: { lines.line(for: $0, watching: inputs.watch(for: $0.id),
-                                                              recaps: inputs.recaps) }) { return paged }
+                                                              recaps: inputs.recaps, l10n: l10n) },
+                                           l10n: l10n) { return paged }
         let shownSessions = inputs.shownSessions
         // The grouping reads only the coordinators out of these, so only they are copied out of the
         // account's lists — not several hundred sessions each, concatenated whole on every pass.
@@ -1828,7 +1830,8 @@ struct AgentPanes: View {
                                           inputs.watch(for: session.id).map { (session.id, $0) }
                                       }, uniquingKeysWith: { _, latest in latest }),
                                       line: { lines.line(for: $0, watching: inputs.watch(for: $0.id),
-                                                         recaps: inputs.recaps) })
+                                                         recaps: inputs.recaps, l10n: l10n) },
+                                      l10n: l10n)
     }
 
     /// One folder's row: the glyph, name, count and the state it reports, as the whole row (the
@@ -3348,7 +3351,7 @@ struct AgentSessionRow: View {
                             Text(line.text).font(.orbitListSubtitle)
                                 .foregroundStyle(lineColor(line.tone)).lineLimit(1)
                                 // A full runner, run or batch: which one, and how its slots are taken.
-                                .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "",
+                                .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date(), l10n: l10n) ?? "",
                                               delay: OrbitTooltipDefaults.textDelay)
                         }
                         if !rowMarks.isEmpty {
@@ -4342,6 +4345,7 @@ private struct SessionListPlaceholder: View {
 /// `3 waiting`, every session here drawn with the waiting clock. It opens a line a reason and, while a full runner
 /// holds some of them, the runner-full popover's slot count. Run now stays on each held message, the one it starts.
 private struct MacWaitingChip: View {
+    @Environment(\.l10n) private var l10n
     let tally: QueuedCapacity.WaitingTally
     /// A held session, for the popover's slot count; nil draws the headline alone.
     let gate: Session?
@@ -4352,7 +4356,7 @@ private struct MacWaitingChip: View {
         Button { open = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "clock")
-                Text(QueuedCapacity.waitingChipText(tally.total))
+                Text(QueuedCapacity.waitingChipText(tally.total, l10n: l10n))
             }
             .font(.orbitMeta)
             .foregroundStyle(OrbitTokens.Palette.text2)
@@ -4362,12 +4366,12 @@ private struct MacWaitingChip: View {
             .fixedSize()
         }
         .buttonStyle(.plain)
-        .help(QueuedCapacity.waitingChipHint(tally))
-        .accessibilityLabel(QueuedCapacity.waitingChipHint(tally))
+        .help(QueuedCapacity.waitingChipHint(tally, l10n: l10n))
+        .accessibilityLabel(QueuedCapacity.waitingChipHint(tally, l10n: l10n))
         .popover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(QueuedCapacity.WAITING_CHIP_TITLE).font(.headline)
-                ForEach(QueuedCapacity.waitingChipLines(tally), id: \.self) { line in
+                Text(l10n.t(OrbitL10n.Sessions.transcriptCapacityWaitingTitle)).font(.headline)
+                ForEach(QueuedCapacity.waitingChipLines(tally, l10n: l10n), id: \.self) { line in
                     Text(line).font(.callout).foregroundStyle(.secondary)
                 }
                 if tally.capacityHeld > 0 {

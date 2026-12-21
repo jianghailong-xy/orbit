@@ -213,6 +213,22 @@ final class SessionWorkspaceMoveTests: XCTestCase {
         }
     }
 
+    /// The page's words follow the reader's language; the names in them stay as they are.
+    func testTheMoveSpeaksTheReadersLanguage() throws {
+        let zh = OrbitL10n(.zhHans), answer = try codexAnswer(), wikova = answer.targets[0]
+        XCTAssertEqual(SessionMoveCopy.confirmTitle(wikova, answer, l10n: zh), "移到 wikova-develop？")
+        XCTAssertEqual(SessionMoveCopy.confirmMessage(answer, to: wikova, from: "orbit", l10n: zh),
+                       "对话会随之移动。你的下一条消息会在 wikova-develop 中继续。\n\n"
+                       + "3 个已更改的文件尚未合并到 main，会保留在 orbit 的 orbit/review-import-3fa21c 分支上。")
+        XCTAssertEqual(SessionMoveCopy.targetFooter(wikova, l10n: zh),
+                       "同一运行器（wikova），对话会原样保留。 从你的下一条消息起，Agent 将在 /srv/wikova-develop 中工作。")
+        let away = SessionMoveTargets(targets: [SessionMoveTarget(workspaceId: "w2", name: "x", runnerOnline: false)])
+        XCTAssertEqual(SessionWorkspaceMoveLogic.rows(away, providerName: names, l10n: zh).map(\.detail),
+                       [zh.t(OrbitL10n.Common.runnerOffline)])
+        XCTAssertEqual(SessionMoveCopy.Words(zh).moving, "正在移动…")
+        XCTAssertEqual(SessionMoveCopy.movedToWorkspace("site", l10n: zh), "已移到 site")
+    }
+
     func testTheProgressAndTheToast() {
         XCTAssertEqual(SessionMoveCopy.moving, "Moving…")
         XCTAssertEqual(SessionMoveCopy.movedToWorkspace("wikova-develop"), "Moved to wikova-develop")

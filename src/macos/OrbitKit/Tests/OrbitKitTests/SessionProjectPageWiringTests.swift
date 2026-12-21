@@ -66,7 +66,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
                      // The line the project row is composed from reads the account's recaps switch
                      // (the grouping's inputs carry it, so a toggle regroups).
                      "line: { lines.line(for: $0, watching: inputs.watch(for: $0.id),",
-                     "recaps: inputs.recaps) }",
+                     "recaps: inputs.recaps, l10n: l10n) }",
+                     "let l10n = OrbitL10n(inputs.language)",
                      "coordinators: coordinators,",
                      "contentSessions: inputs.view == .open ? inputs.accountSessions : inputs.allSessions",
                      // A project is a row only where its coordinator runs (owner 2026-11-07, option A).
@@ -77,7 +78,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         for part in ["accountSessions: app.openProjectSessions, allSessions: agents.allProjectSessions,",
                      "projects: app.projects?.sidebarProjects ?? [],",
                      "watches: app.watches?.summaries ?? [:],",
-                     "searching: isSearching,"] {
+                     "searching: isSearching,", "language: l10n.language)"] {
             XCTAssertTrue(inputs.contains(part), "the workspace grouping's inputs carry `\(part)`")
         }
         let folders = try slice(agents, from: "private static func folderListing(_ projectListing: SessionProjectListing, _ inputs: SessionListInputs) -> SessionFolderListing {", to: "\n    }")
@@ -110,11 +111,12 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(folderListing.contains("SessionProjectGrouping.listing(inputs.shownSessions,"))
         XCTAssertTrue(folderListing.contains("folderID: inputs.folderID"))
         XCTAssertTrue(folderListing.contains("searching: inputs.searching"))
+        XCTAssertTrue(folderListing.contains("let l10n = OrbitL10n(inputs.language)"))
         XCTAssertTrue(folderListing.contains("workspaceID: inputs.workspaceID,"))
         let pageInputs = try slice(page, from: "private var listInputs: SessionListInputs {", to: "\n    }")
         for part in ["sessions: app.agents?.agentSessions ?? [],", "pages: app.agents?.pages(listScope(view)),",
                      "folderID: address.folderID,",
-                     "searching: isSearching,", "watches: app.watches?.summaries ?? [:],"] {
+                     "searching: isSearching,", "watches: app.watches?.summaries ?? [:],", "language: l10n.language)"] {
             XCTAssertTrue(pageInputs.contains(part), "the folder page's grouping inputs carry `\(part)`")
         }
         XCTAssertTrue(page.contains("return projectListing.entries.map(\\.timeGroupingSession)"))
@@ -433,7 +435,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("leading: row.leadingActions(in: view).map { swipeAction($0, coordinator) }"))
         XCTAssertTrue(row.contains("trailing: row.trailingActions().map { swipeAction($0, coordinator) }"))
         XCTAssertTrue(row.contains("case .pin: return SessionRowAction.pin(coordinator, in: app)"))
-        XCTAssertTrue(row.contains("case .move: return SessionRowAction.move { onMove(coordinator) }"))
+        XCTAssertTrue(row.contains("case .move: return SessionRowAction.move(l10n: l10n) { onMove(coordinator) }"))
         XCTAssertTrue(row.contains("leadingFullSwipe: SessionProjectRow.allowsFullSwipe"),
                       "a full swipe fires nothing on a project row, in every state")
         XCTAssertEqual(row.components(separatedBy: "RowSwipeAction(title:").count - 1, 3,
@@ -443,7 +445,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(shell.contains(".swipeActions(edge: .trailing"))
         let builder = try slice(code(try appSource("Views/SessionRowActions.swift")),
                                 from: "enum SessionRowAction {", to: "\n}")
-        XCTAssertTrue(builder.contains("title: pinned ? \"Unpin\" : \"Pin\""))
+        XCTAssertTrue(builder.contains("title: model.l10n.t(pinned ? OrbitL10n.Sessions.listUnpin : OrbitL10n.Sessions.listPin)"))
         XCTAssertTrue(builder.contains("model.setPinned(session, pinned: !pinned)"))
     }
 
@@ -1118,7 +1120,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let actions = code(try appSource("Views/SessionRowActions.swift"))
         let menu = try slice(actions, from: "@ViewBuilder private var menu: some View {", to: "\n    }")
         let sessions = try XCTUnwrap(menu.range(
-            of: "Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: \"list.bullet\") }"))
+            of: "Button(action: onSessions) { Label(SessionProjectCopy.Words(l10n).sessions, systemImage: \"list.bullet\") }"))
         let rename = try XCTUnwrap(menu.range(of: "if !isTrash { renameButton }"))
         XCTAssertLessThan(sessions.lowerBound, rename.lowerBound, "Sessions comes first")
         XCTAssertTrue(try slice(menu, from: "if let onSessions {", to: "renameButton").contains("Section {"),

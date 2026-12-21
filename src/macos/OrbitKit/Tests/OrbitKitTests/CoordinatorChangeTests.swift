@@ -338,11 +338,11 @@ final class CoordinatorChangeTests: XCTestCase {
     func testTheMovePanelNoLongerStartsACoordinator() throws {
         let sheet = try app("Views/SessionMoveSheet.swift")
         XCTAssertTrue(sheet.contains("SessionMoveCopy.sessionLine(SessionHeader.title(for: session, fallbackAgent: workspace.name),"))
-        XCTAssertTrue(sheet.contains("SessionWorkspaceMoveLogic.groupFooter(targets)"))
+        XCTAssertTrue(sheet.contains("SessionWorkspaceMoveLogic.groupFooter(targets, l10n: l10n)"))
         for gone in ["startsNew", "StartCoordinatorCopy", "startCoordinator(", "startingIn"] {
             XCTAssertFalse(sheet.contains(gone), "SessionMoveSheet still has `\(gone)`")
         }
-        XCTAssertTrue(try app("Views/SessionMoveTargetPage.swift").contains("SessionMoveCopy.confirmTitle(current, answer)"))
+        XCTAssertTrue(try app("Views/SessionMoveTargetPage.swift").contains("SessionMoveCopy.confirmTitle(current, answer, l10n: l10n)"))
         XCTAssertFalse(try app("AppModel.swift").contains("func startCoordinator(ofProject"))
     }
 }

@@ -109,7 +109,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         let read = try XCTUnwrap(cancel.range(of: "attachments.data(for: ref.id)"))
         let withdraw = try XCTUnwrap(cancel.range(of: "try await api.withdrawTurn(sessionID: sessionID, turnId: turnId)"))
         XCTAssertLessThan(read.lowerBound, withdraw.lowerBound)
-        XCTAssertTrue(cancel.contains("ToastRequest(message: \"Couldn't cancel the message\""))
+        XCTAssertTrue(cancel.contains("ToastRequest(message: l10n.t(OrbitL10n.Sessions.transcriptCancelFailed)"))
         XCTAssertTrue(cancel.contains("reducer.removeWithdrawnSteer(turnId: turnId)"))
         XCTAssertTrue(cancel.contains("composerText = HeldCancel.composer(composerText, restoring: words)"))
         XCTAssertTrue(cancel.contains("attach(filename: ref.name"))

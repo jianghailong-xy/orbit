@@ -29,13 +29,14 @@ public enum SessionWorkspaceMoveLogic {
     /// runner is no reason — the move only changes where the session belongs, and its next message
     /// waits for the runner — so that row stays open and says `Runner offline`.
     public static func rows(_ answer: SessionMoveTargets,
-                            providerName: (String) -> String) -> [SessionMoveTargetRow] {
+                            providerName: (String) -> String,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> [SessionMoveTargetRow] {
         answer.targets.map { target in
             let detail: String
             if let reason = target.reason {
                 detail = reason
             } else if !target.runnerOnline {
-                detail = SessionMoveCopy.runnerOffline
+                detail = SessionMoveCopy.Words(l10n).runnerOffline
             } else {
                 detail = [providerName(target.provider), target.runnerName]
                     .compactMap { $0 }
@@ -54,8 +55,9 @@ public enum SessionWorkspaceMoveLogic {
 
     /// The sentence under the group: why the session can't leave, or — for a project's coordinator
     /// that can — that the project's coordination goes with it.
-    public static func groupFooter(_ answer: SessionMoveTargets) -> String? {
-        answer.reason ?? (answer.coordinates == nil ? nil : SessionMoveCopy.coordinatorMoves)
+    public static func groupFooter(_ answer: SessionMoveTargets,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        answer.reason ?? (answer.coordinates == nil ? nil : SessionMoveCopy.Words(l10n).coordinatorMoves)
     }
 
     /// The folders the session can be filed in on a workspace's page: the ones the server listed,
@@ -74,57 +76,77 @@ public enum SessionWorkspaceMoveLogic {
     }
 }
 
+/// The same group's words in one UI language; `SessionMoveCopy`'s static members are the English ones.
+public extension SessionMoveCopy.Words {
+    var anotherWorkspaceGroup: String { l10n.t(OrbitL10n.Sessions.folderAnotherWorkspace) }
+    var runnerOffline: String { l10n.t(OrbitL10n.Common.runnerOffline) }
+    var loadingWorkspaces: String { l10n.t(OrbitL10n.Sessions.folderLoadingWorkspaces) }
+    var coordinatorMoves: String { l10n.t(OrbitL10n.Sessions.folderCoordinatorMoves) }
+    var confirmAction: String { l10n.t(OrbitL10n.Sessions.folderMove) }
+    var moving: String { l10n.t(OrbitL10n.Sessions.folderMoving) }
+    var couldNotMove: String { l10n.t(OrbitL10n.Sessions.folderMoveFailed) }
+}
+
 /// The words of the Move panel's second group, its workspace pages and its confirmation (§4, §5.3).
 public extension SessionMoveCopy {
     /// The second group's header.
-    static let anotherWorkspaceGroup = "Move to Another Workspace"
+    static var anotherWorkspaceGroup: String { Words(OrbitL10n(.en)).anotherWorkspaceGroup }
     /// A workspace whose runner is away: it can still be chosen.
-    static let runnerOffline = "Runner offline"
+    static var runnerOffline: String { Words(OrbitL10n(.en)).runnerOffline }
     /// The group while the server is asked.
-    static let loadingWorkspaces = "Loading workspaces…"
+    static var loadingWorkspaces: String { Words(OrbitL10n(.en)).loadingWorkspaces }
 
     /// Why the group couldn't be drawn.
-    static func targetsFailed(_ error: Error) -> String {
-        "Couldn’t load the other workspaces: \(APIClient.failureReason(error))."
+    static func targetsFailed(_ error: Error, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.folderOtherWorkspacesFailed, ["reason": .text(APIClient.failureReason(error))])
     }
 
     /// The sentence under a workspace page's folders (mock 03 ①): the runner the session goes to and
     /// how the conversation comes along, the directory the agent works in, and an away runner.
-    static func targetFooter(_ target: SessionMoveTarget) -> String {
-        let runner = target.runnerName.map { " (\($0))" } ?? ""
+    static func targetFooter(_ target: SessionMoveTarget, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var sentences: [String] = []
         switch target.conversation {
         case .continues:
-            sentences.append("Same runner\(runner). The conversation carries over as it is.")
+            sentences.append(target.runnerName.map {
+                l10n.t(OrbitL10n.Sessions.folderSameRunnerNamed, ["runner": .text($0)])
+            } ?? l10n.t(OrbitL10n.Sessions.folderSameRunner))
         case .rebuilt:
-            sentences.append("Another runner\(runner). The conversation is rebuilt from Orbit’s record, "
-                             + "its earlier parts summarized for the agent.")
+            sentences.append(target.runnerName.map {
+                l10n.t(OrbitL10n.Sessions.folderOtherRunnerNamed, ["runner": .text($0)])
+            } ?? l10n.t(OrbitL10n.Sessions.folderOtherRunner))
         case nil:
-            if let name = target.runnerName { sentences.append("It runs on \(name).") }
+            if let name = target.runnerName { sentences.append(l10n.t(OrbitL10n.Sessions.folderRunsOn, ["runner": .text(name)])) }
         }
         if let workDir = target.workDir, !workDir.isEmpty {
-            sentences.append("The agent works in \(workDir) from your next message.")
+            sentences.append(l10n.t(OrbitL10n.Sessions.folderWorksIn, ["folder": .text(workDir)]))
         }
         if !target.runnerOnline {
-            sentences.append("\(target.runnerName ?? "The runner") is offline: your next message waits for it.")
+            sentences.append(target.runnerName.map {
+                l10n.t(OrbitL10n.Sessions.folderRunnerOffline, ["runner": .text($0)])
+            } ?? l10n.t(OrbitL10n.Sessions.folderTheRunnerOffline))
         }
         return sentences.joined(separator: " ")
     }
 
     /// After the session's title when it is a project's coordinator.
-    static func coordinatorOf(_ project: String) -> String { "Coordinator of \(project)" }
+    static func coordinatorOf(_ project: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.folderCoordinatorOf, ["project": .text(project)])
+    }
     /// Under Move to Another Workspace for a project's coordinator.
-    static let coordinatorMoves = "The project’s coordinator moves with it."
+    static var coordinatorMoves: String { Words(OrbitL10n(.en)).coordinatorMoves }
 
     /// The line under the panel's title: the session's title, and the project it coordinates.
-    static func sessionLine(_ title: String, _ answer: SessionMoveTargets?) -> String {
+    static func sessionLine(_ title: String, _ answer: SessionMoveTargets?,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let coordinates = answer?.coordinates else { return title }
-        return "\(title) · \(coordinatorOf(coordinates.title))"
+        return "\(title) · \(coordinatorOf(coordinates.title, l10n: l10n))"
     }
 
     /// The confirmation's title — the coordinator's own when the session is one.
-    static func confirmTitle(_ target: SessionMoveTarget, _ answer: SessionMoveTargets? = nil) -> String {
-        answer?.coordinates == nil ? "Move to \(target.name)?" : "Move the coordinator to \(target.name)?"
+    static func confirmTitle(_ target: SessionMoveTarget, _ answer: SessionMoveTargets? = nil,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(answer?.coordinates == nil ? OrbitL10n.Sessions.folderConfirmTitle
+                   : OrbitL10n.Sessions.folderConfirmCoordinatorTitle, ["workspace": .text(target.name)])
     }
 
     /// The confirmation's body, put together as §5.3 says: the conversation goes, the agent's memory
@@ -133,47 +155,52 @@ public extension SessionMoveCopy {
     /// coordinator still held, where Orbit's updates wait once the move has let it go. The server
     /// releasing a held session before it moves it (`POST /sessions/:id/move`) is not the person's to see.
     static func confirmMessage(_ answer: SessionMoveTargets, to target: SessionMoveTarget,
-                               from workspace: String) -> String {
-        var paragraphs = ["The conversation moves with it. Your next message continues it in \(target.name)."]
+                               from workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var paragraphs = [l10n.t(OrbitL10n.Sessions.folderConfirmConversation, ["workspace": .text(target.name)])]
         if target.conversation == .rebuilt {
-            paragraphs.append("Earlier parts of the conversation are summarized for the agent.")
+            paragraphs.append(l10n.t(OrbitL10n.Sessions.folderConfirmSummarized))
         }
         // A project's coordinator takes its project along (the server writes both together).
         if let coordinates = answer.coordinates {
-            paragraphs.append("\(coordinates.title) is coordinated from \(target.name) from now on, and its row "
-                              + "moves to \(target.name)’s list. Its tasks keep running where they are.")
+            paragraphs.append(l10n.t(OrbitL10n.Sessions.folderConfirmCoordinates,
+                                     ["project": .text(coordinates.title), "workspace": .text(target.name)]))
         }
-        if let files = filesSentence(answer, from: workspace) { paragraphs.append(files) }
+        if let files = filesSentence(answer, from: workspace, l10n: l10n) { paragraphs.append(files) }
         if answer.needsEnd, answer.coordinates != nil {
             // A released coordinator is not handed Orbit's updates: they wait on the project page.
-            paragraphs.append("Until you message it again, Orbit’s updates for the project wait on the project page.")
+            paragraphs.append(l10n.t(OrbitL10n.Sessions.folderConfirmUpdatesWait))
         }
         return paragraphs.joined(separator: "\n\n")
     }
 
     /// What becomes of the changes the session made: how many aren't merged yet, on which branch, in
     /// which workspace (web `moveFilesSentence`). Nil when the session changed nothing on a branch.
-    static func filesSentence(_ answer: SessionMoveTargets, from workspace: String) -> String? {
+    static func filesSentence(_ answer: SessionMoveTargets, from workspace: String,
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let branch = answer.branch, answer.changedFiles > 0 else { return nil }
         let unmerged = answer.unmergedFiles
-        guard unmerged > 0 else { return "Changes made so far stay on branch \(branch) in \(workspace)." }
-        let files = unmerged == 1 ? "1 changed file isn’t" : "\(unmerged) changed files aren’t"
-        let they = unmerged == 1 ? "It stays" : "They stay"
-        return "\(files) merged into \(answer.mergeTarget ?? "main") yet. \(they) on branch \(branch) in \(workspace)."
+        guard unmerged > 0 else {
+            return l10n.t(OrbitL10n.Sessions.folderFilesStay, ["branch": .text(branch), "workspace": .text(workspace)])
+        }
+        return l10n.t(OrbitL10n.Sessions.folderFilesUnmerged,
+                      ["count": .number(unmerged), "target": .text(answer.mergeTarget ?? "main"),
+                       "branch": .text(branch), "workspace": .text(workspace)])
     }
 
     /// The confirmation's button.
-    static let confirmAction = "Move"
+    static var confirmAction: String { Words(OrbitL10n(.en)).confirmAction }
 
     /// What the panel says while the move is under way: one request, which on a held session waits
     /// for its runner to let it go first.
-    static let moving = "Moving…"
+    static var moving: String { Words(OrbitL10n(.en)).moving }
 
     /// The toast once the session is in the other workspace.
-    static func movedToWorkspace(_ name: String) -> String { "Moved to \(name)" }
+    static func movedToWorkspace(_ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.folderMovedToWorkspace, ["workspace": .text(name)])
+    }
 
     /// The alert when it isn't, over the reason.
-    static let couldNotMove = "Couldn't move the session"
+    static var couldNotMove: String { Words(OrbitL10n(.en)).couldNotMove }
 
     /// The move's reason goes below the failed-action title. A refusal (409) is the server's own
     /// sentence, shown as it is; other failures also show only their reason.

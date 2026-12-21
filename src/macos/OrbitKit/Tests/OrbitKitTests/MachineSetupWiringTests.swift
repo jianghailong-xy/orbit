@@ -78,7 +78,7 @@ final class MachineSetupWiringTests: XCTestCase {
         XCTAssertFalse(rows.contains("} else {"), "no if/else swapping the placeholder for the rows")
         let row = try slice(main, from: "private func setUpRow(_ machine: MachineToSetUp, separates: Bool) -> some View {", to: "\n    }\n")
         try assertInOrder(row, ["model.machineDraftRunnerID == machine.id ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor)",
-                                "MachineSetupCopy.setupTitle(machine: machine.name)",
+                                "MachineSetupCopy.setupTitle(machine: machine.name, l10n: l10n)",
                                 "Image(systemName: machine.isManaged ? \"cloud\" : \"folder.badge.plus\")"],
                           "tinted, until it is the row selected")
         // The selection is ONE stored value; its actions run in `.onChange`, after the List's update.

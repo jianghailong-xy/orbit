@@ -259,6 +259,8 @@ final class ExternalSenderTests: XCTestCase {
         for from in [ExternalMessageFrom(name: "Li Lei"), ExternalMessageFrom(name: nil),
                      ExternalMessageFrom(source: ExternalSender.guestSource, name: "Li Lei")] {
             XCTAssertNotEqual(ExternalSender.label(from, l10n: zh), ExternalSender.label(from))
+            XCTAssertTrue(try XCTUnwrap(SessionLine.externalLine("Hi", from, l10n: zh)).text
+                .contains(ExternalSender.label(from, l10n: zh)))
         }
         XCTAssertTrue(lib.contains("export const EXTERNAL_SENDER_NAME_SEPARATOR = '\(ExternalSender.nameSeparator)';"),
                       "the web's EXTERNAL_SENDER_NAME_SEPARATOR drifted from \(ExternalSender.nameSeparator.debugDescription)")

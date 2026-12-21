@@ -831,7 +831,7 @@ struct SectionSidebar: View {
         } message: { session in
             Text(SharedWithMe.leaveMessage(session))
         }
-        .alert("Couldn\u{2019}t leave", isPresented: Binding(
+        .alert(l10n.t(OrbitL10n.Sessions.listLeaveFailed), isPresented: Binding(
             get: { leaveFailure != nil }, set: { if !$0 { leaveFailure = nil } })) {
             Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
         } message: {
@@ -1017,12 +1017,12 @@ struct SectionSidebar: View {
             case .divider:
                 Divider()
             case .addMachine:
-                Button("Add Machine…") {
+                Button(l10n.t(OrbitL10n.Common.addMachineEllipsis)) {
                     opensAddMachine = true
                     editingWorkspace = agent
                 }
             case .settings:
-                Button("Settings…") {
+                Button(l10n.t(OrbitL10n.Macos.settings)) {
                     opensAddMachine = false
                     editingWorkspace = agent
                 }
@@ -1042,7 +1042,7 @@ struct SectionSidebar: View {
         let ink = model.machineDraftRunnerID == machine.id ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor)
         return VStack(alignment: .leading, spacing: OrbitTextScale.points(4)) {
             Label {
-                Text(MachineSetupCopy.setupTitle(machine: machine.name))
+                Text(MachineSetupCopy.setupTitle(machine: machine.name, l10n: l10n))
                     .foregroundStyle(ink)
             } icon: {
                 Image(systemName: machine.isManaged ? "cloud" : "folder.badge.plus")
@@ -1195,6 +1195,7 @@ private struct SidebarBrandRow: View {
 
 /// Quiet sidebar toggle button matching the web's collapse icon at the rail's top-right edge (no Liquid Glass pill).
 struct SidebarToggleButton: View {
+    @Environment(\.l10n) private var l10n
     let collapsed: Bool
     let action: () -> Void
     @State private var hovering = false
@@ -1213,13 +1214,14 @@ struct SidebarToggleButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(collapsed ? "Show Sidebar (⌥⌘S)" : "Hide Sidebar (⌥⌘S)")
-        .accessibilityLabel(collapsed ? "Show Sidebar" : "Hide Sidebar")
+        .help(l10n.t(collapsed ? OrbitL10n.Macos.sidebarRailShowHint : OrbitL10n.Macos.sidebarRailHideHint))
+        .accessibilityLabel(l10n.t(collapsed ? OrbitL10n.Macos.sidebarRailShow : OrbitL10n.Macos.sidebarRailHide))
     }
 }
 
 /// Quiet session-search button beside `SidebarToggleButton` in the macOS sidebar header (opens ⌘K search).
 private struct SidebarSearchButton: View {
+    @Environment(\.l10n) private var l10n
     let action: () -> Void
     @State private var hovering = false
 
@@ -1237,8 +1239,8 @@ private struct SidebarSearchButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("Search Sessions (⌘K)")
-        .accessibilityLabel("Search Sessions")
+        .help(l10n.t(OrbitL10n.Macos.sidebarRailSearchHint))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listSheetTitle))
     }
 }
 
@@ -1485,6 +1487,7 @@ private struct SidebarIcon: View {
 /// 7pt circle centred in the 20pt icon column so project titles align with the rows above. Static
 /// `--dot-idle` when quiet; `--brand` with a GPU-composited pulse while work is in flight.
 private struct SidebarProjectDot: View {
+    @Environment(\.l10n) private var l10n
     let working: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.liveRowCues) private var liveRowCues
@@ -1500,9 +1503,9 @@ private struct SidebarProjectDot: View {
             }
         }
         .frame(width: OrbitTextScale.points(20), height: OrbitTextScale.points(20))
-        .help(working ? "Work in flight" : "")
+        .help(working ? l10n.t(OrbitL10n.Common.workInFlight) : "")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(working ? "Work in flight" : "")
+        .accessibilityLabel(working ? l10n.t(OrbitL10n.Common.workInFlight) : "")
         .accessibilityHidden(!working)
     }
 }
@@ -3052,7 +3055,14 @@ struct SectionDetail: View {
     #if os(iOS)
     @Environment(AppModel.self) private var model
     #endif
+    @Environment(\.l10n) private var l10n
     let section: AppSection
+
+    /// "Browse settings in the list."
+    private var browse: String {
+        let name = section.title(l10n: l10n)
+        return l10n.t(OrbitL10n.Macos.sidebarRailBrowse, ["section": .text(name.lowercased())])
+    }
 
     var body: some View {
         switch section {
@@ -3096,13 +3106,13 @@ struct SectionDetail: View {
             #else
             // macOS leaves this pane a placeholder on purpose: ⌘, opens the real Settings window,
             // and the middle column here is the whole form already.
-            ContentUnavailableView(section.title, systemImage: section.systemImage,
-                                   description: Text("Browse \(section.title.lowercased()) in the list."))
+            ContentUnavailableView(section.title(l10n: l10n), systemImage: section.systemImage,
+                                   description: Text(browse))
             #endif
         case .skills:
             // Still single-pane: Skills is a browse-only list with nothing to select into.
-            ContentUnavailableView(section.title, systemImage: section.systemImage,
-                                   description: Text("Browse \(section.title.lowercased()) in the list."))
+            ContentUnavailableView(section.title(l10n: l10n), systemImage: section.systemImage,
+                                   description: Text(browse))
         }
     }
 }
@@ -3123,6 +3133,7 @@ struct ComingSoon: View {
 /// the reader back exactly where they were.
 struct TaskOverPagePanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     /// Docked as a right sidebar beside a conversation (`docs/task-run-sidebar-design.md`).
     var docked = false
     /// The conversation beside which this task is docked, if any.
@@ -3156,7 +3167,7 @@ struct TaskOverPagePanel: View {
 
     private var closeButton: some View {
         Button { model.closeTaskOverPage() } label: {
-            Label("Close", systemImage: "xmark")
+            Label(l10n.t(OrbitL10n.Common.close), systemImage: "xmark")
         }
         .buttonStyle(.bordered)
         .controlSize(.small)

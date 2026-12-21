@@ -122,8 +122,8 @@ final class BatchReviewWiringTests: XCTestCase {
         XCTAssertTrue(body.contains("NavigationLink {"))
         XCTAssertTrue(body.contains("BatchTaskPage(row: row, levels: levels, details: details,"))
         XCTAssertTrue(body.contains("Approvals.batchLevels(batch.tasks)"))
-        XCTAssertTrue(body.contains("Approvals.batchDetailLine(batch)"))
-        XCTAssertTrue(body.contains("Approvals.batchImpactRows(batch)"))
+        XCTAssertTrue(body.contains("words.detailLine(batch)"))
+        XCTAssertTrue(body.contains("words.impactRows(batch)"))
         XCTAssertFalse(file.contains("navigationDestination(isPresented:"))
 
         let page = try slice(file, from: "struct BatchTaskPage: View", to: "private func section")

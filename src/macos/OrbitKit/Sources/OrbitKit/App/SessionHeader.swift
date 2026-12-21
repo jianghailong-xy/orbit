@@ -79,7 +79,7 @@ public enum SessionHeader {
         case .queued:
             return ClaudeRegion.heldWords(s, machine: machine)
                 ?? (RunnerUpdating.holds(s) ? RunnerUpdating.title(s, l10n: l10n)
-                    : QueuedCapacity.holds(s) ? QueuedCapacity.title(s)
+                    : QueuedCapacity.holds(s) ? QueuedCapacity.title(s, l10n: l10n)
                     : QueuedDiskLow.holds(s) ? QueuedDiskLow.title : s.localizedQueueWord(l10n))
         case .running:
             return l10n.t(OrbitL10n.Sessions.displayRunning)

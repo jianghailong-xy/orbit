@@ -251,12 +251,12 @@ final class ShareEntriesWiringTests: XCTestCase {
 
         // One action, compiled for iOS alone, and none in Trash.
         let share = try slice(actions, from: "private var shareAction: RowSwipeAction? {", to: "\n    }")
-        let made = "RowSwipeAction(title: \"Share\", systemImage: \"square.and.arrow.up\", tint: .blue, perform: onShare)"
+        let made = "RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listShare), systemImage: \"square.and.arrow.up\", tint: .blue, perform: onShare)"
         XCTAssertTrue(share.contains(made), "blue, square.and.arrow.up, running what the list handed over")
         XCTAssertEqual(try branches(of: made, in: actions), ["os(iOS)"], "the Mac's rows have no Share")
         XCTAssertTrue(share.contains("guard !isTrash, let onShare else { return nil }"),
                       "a trashed session can't be shared")
-        XCTAssertEqual(actions.components(separatedBy: "RowSwipeAction(title: \"Share\"").count - 1, 1,
+        XCTAssertEqual(actions.components(separatedBy: "RowSwipeAction(title: l10n.t(OrbitL10n.Sessions.listShare)").count - 1, 1,
                        "the swipe and the menu draw the same one")
 
         // Swiped left it sits inside Delete and Move: a side lists its actions from the screen edge
@@ -274,7 +274,7 @@ final class ShareEntriesWiringTests: XCTestCase {
         let menu = try slice(actions, from: "@ViewBuilder private var menu: some View {", to: "\n    }")
         let item = try slice(menu, from: "if let shareAction {", to: "Divider()")
         XCTAssertTrue(item.contains("Button(action: shareAction.perform)"))
-        XCTAssertTrue(item.contains("Label(SharePanelCopy.share, systemImage: shareAction.systemImage)"))
+        XCTAssertTrue(item.contains("Label(l10n.t(OrbitL10n.Sessions.listShareEllipsis), systemImage: shareAction.systemImage)"))
 
         // The list holds the sheet, iOS only like the action, and builds the session page's panel for
         // the row it was handed. The list's rows (the Mac's too, which draws the same rows) hand one

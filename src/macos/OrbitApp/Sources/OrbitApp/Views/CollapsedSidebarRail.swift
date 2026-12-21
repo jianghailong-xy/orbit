@@ -210,9 +210,9 @@ struct CollapsedRailSectionItem: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .orbitTooltip(row.section.title, side: .trailing)
+        .orbitTooltip(row.section.title(l10n: l10n), side: .trailing)
         .accessibilityIdentifier("rail-\(row.section.rawValue)")
-        .accessibilityLabel(row.waiting > 0 ? "\(row.section.title), \(l10n.t(OrbitL10n.Common.waitingOnYou, ["count": .number(row.waiting)]))" : row.section.title)
+        .accessibilityLabel(row.waiting > 0 ? "\(row.section.title(l10n: l10n)), \(l10n.t(OrbitL10n.Common.waitingOnYou, ["count": .number(row.waiting)]))" : row.section.title(l10n: l10n))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

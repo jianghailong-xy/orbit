@@ -18,7 +18,7 @@ struct WorkflowBlockView: View {
     @State private var showingCalls = false
 
     var body: some View {
-        let block = WorkflowBlockView.block(card, taskActivity)
+        let block = WorkflowBlockView.block(card, taskActivity, l10n: l10n)
         Button { showingCalls = true } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -58,11 +58,11 @@ struct WorkflowBlockView: View {
         }
     }
 
-    static func block(_ card: ToolCard, _ activity: TaskActivityLookup?) -> WorkflowBlock {
+    static func block(_ card: ToolCard, _ activity: TaskActivityLookup?, l10n: OrbitL10n) -> WorkflowBlock {
         WorkflowBlock.describe(card: card, workflow: activity?.workflowRun(card.id),
                                nested: activity?.subagentItems(card.id) ?? [],
                                run: { activity?.subagentRun($0) },
-                               backgroundRunning: activity?.isRunning(card.id) ?? false)
+                               backgroundRunning: activity?.isRunning(card.id) ?? false, l10n: l10n)
     }
 }
 
@@ -93,7 +93,7 @@ struct WorkflowCallsSheet: View {
     @State private var unfolded: Set<String> = []
 
     var body: some View {
-        let block = WorkflowBlockView.block(card, taskActivity)
+        let block = WorkflowBlockView.block(card, taskActivity, l10n: l10n)
         NavigationStack {
             // One flat array of rows (`ListRowShapeTests`): each phase's head, its calls, its `N more`.
             List {

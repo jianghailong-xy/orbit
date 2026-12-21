@@ -378,9 +378,9 @@ final class ConsoleModel {
         defer { startingRun = false }
         do {
             try await api.executeTask(taskID, triggerId: PublicID.newToken())
-            showTransientStatus("Starting a new run…")
+            showTransientStatus(l10n.t(OrbitL10n.Sessions.consoleMoreStartingRun))
         } catch {
-            statusMessage = "Couldn't start it again — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreStartAgainFailed, error)
         }
     }
 
@@ -1054,34 +1054,38 @@ final class ConsoleModel {
 
     func codexResetFreshnessText(_ now: Date = Date()) -> String? {
         guard let block = codexResetBlock, let fetchedAt = Self.codexResetDate(block.fetchedAt) else { return nil }
-        if fetchedAt.timeIntervalSince(now) > 5 * 60 { return "Updated at a time ahead of this device's clock" }
+        if fetchedAt.timeIntervalSince(now) > 5 * 60 { return l10n.t(OrbitL10n.Sessions.composerResetUpdatedAhead) }
         let minutes = max(0, Int(now.timeIntervalSince(fetchedAt) / 60))
-        let ago = minutes < 1 ? "just now" : minutes < 60 ? "\(minutes) min ago" : "\(minutes / 60) h ago"
-        return codexResetFresh(now) ? "Updated \(ago)" : "Updated \(ago) · out of date"
+        let ago = minutes < 1 ? l10n.t(OrbitL10n.Sessions.ownerRequestJustNow)
+            : minutes < 60 ? l10n.t(OrbitL10n.Settings.deepseekAgoMin, ["count": .number(minutes)])
+            : l10n.t(OrbitL10n.Settings.deepseekAgoHour, ["count": .number(minutes / 60)])
+        let updated = l10n.t(OrbitL10n.Settings.deepseekUpdatedAgo, ["ago": .text(ago)])
+        return codexResetFresh(now) ? updated
+            : l10n.t(OrbitL10n.Sessions.composerResetOutOfDate, ["updated": .text(updated)])
     }
 
     /// The exact admission reason is exposed to the sheet so a disabled button explains itself.
     var codexResetEligibilityReason: String? {
         guard let block = codexResetBlock else { return nil }
         if codexResetAccountOverride {
-            return "This workspace doesn't run on the runner's own Codex sign-in."
+            return l10n.t(OrbitL10n.Sessions.composerResetNotOwnSignIn)
         }
         if codexResetOperation?.isActive == true || codexResetOperations?.active?.isActive == true {
-            return "A reset is already in progress for this Codex account."
+            return l10n.t(OrbitL10n.Sessions.composerResetInProgress)
         }
-        if runnerOnline != true { return "The runner is offline." }
+        if runnerOnline != true { return l10n.t(OrbitL10n.Sessions.composerResetRunnerOffline) }
         if !(runnerCapabilities ?? []).contains(where: {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "codex-rate-limit-reset-v1"
-        }) { return "Update this runner to use reset credits." }
-        if !Self.isCodexResetUUID(runnerHeartbeatLeaseOwner) { return "The runner hasn't checked in yet." }
-        if runnerHeartbeatDraining == true { return "The runner is restarting." }
+        }) { return l10n.t(OrbitL10n.Sessions.composerResetUpdateRunner) }
+        if !Self.isCodexResetUUID(runnerHeartbeatLeaseOwner) { return l10n.t(OrbitL10n.Sessions.composerResetNotCheckedIn) }
+        if runnerHeartbeatDraining == true { return l10n.t(OrbitL10n.Sessions.composerResetRestarting) }
         guard block.support == "SUPPORTED" || block.support == "CREDITS_UNAVAILABLE" else {
-            return "Reset credits are not supported by this Codex account."
+            return l10n.t(OrbitL10n.Sessions.composerResetUnsupported)
         }
         guard let fingerprint = block.accountFingerprint, !fingerprint.isEmpty else {
-            return "Codex didn't identify this account."
+            return l10n.t(OrbitL10n.Sessions.composerResetUnidentified)
         }
-        if !codexResetFresh() { return "Usage is out of date. Waiting for the runner to refresh it." }
+        if !codexResetFresh() { return l10n.t(OrbitL10n.Sessions.composerResetStale) }
         if let latest = codexResetOperations?.latest,
            latest.accountFingerprint == fingerprint,
            let completedAt = latest.completedAt,
@@ -1090,13 +1094,13 @@ final class ConsoleModel {
             guard let completed = Self.codexResetDate(completedAt),
                   let fetched = Self.codexResetDate(block.fetchedAt),
                   fetched > completed else {
-                return "Usage hasn't refreshed since the last reset attempt."
+                return l10n.t(OrbitL10n.Sessions.composerResetNotRefreshed)
             }
         }
         guard block.support == "SUPPORTED", let credits = block.rateLimitResetCredits else {
-            return "Codex isn't reporting reset credits right now."
+            return l10n.t(OrbitL10n.Sessions.composerResetNotReporting)
         }
-        if credits.availableCount <= 0 { return "No reset credits available." }
+        if credits.availableCount <= 0 { return l10n.t(OrbitL10n.Sessions.composerResetNone) }
         return nil
     }
 
@@ -1161,23 +1165,23 @@ final class ConsoleModel {
         return credits.availableCount >= 0 && (credits.credits?.count ?? 0) <= 100
     }
 
-    private static func codexResetRefusalReason(_ code: String?) -> String? {
+    private func codexResetRefusalReason(_ code: String?) -> String? {
         switch code {
-        case "REQUEST_ID_REUSED": return "That request couldn't be matched to this runner. Try again."
-        case "ACCOUNT_OVERRIDE": return "This workspace doesn't run on the runner's own Codex sign-in."
-        case "OPERATION_IN_FLIGHT": return "A reset is already in progress for this Codex account."
-        case "RUNNER_OFFLINE": return "The runner is offline."
-        case "CAPABILITY_MISSING": return "Update this runner to use reset credits."
-        case "NO_ACTIVE_LEASE": return "The runner hasn't checked in yet."
-        case "RUNNER_DRAINING": return "The runner is restarting."
-        case "SNAPSHOT_MISSING": return "This runner hasn't reported reset credits."
-        case "UNSUPPORTED_AUTH": return "Reset credits need a ChatGPT sign-in on this runner."
-        case "PROVIDER_UNSUPPORTED": return "This runner's Codex CLI doesn't support reset credits."
-        case "ACCOUNT_UNIDENTIFIED": return "Codex didn't say which account this is."
-        case "ACCOUNT_MISMATCH": return "The runner's Codex account changed. Check the updated usage."
-        case "SNAPSHOT_STALE": return "Usage is out of date. Waiting for the runner to refresh it."
-        case "CREDITS_UNAVAILABLE": return "Codex isn't reporting reset credits right now."
-        case "NO_CREDIT_AVAILABLE": return "No reset credits available."
+        case "REQUEST_ID_REUSED": return l10n.t(OrbitL10n.Sessions.composerResetUnmatched)
+        case "ACCOUNT_OVERRIDE": return l10n.t(OrbitL10n.Sessions.composerResetNotOwnSignIn)
+        case "OPERATION_IN_FLIGHT": return l10n.t(OrbitL10n.Sessions.composerResetInProgress)
+        case "RUNNER_OFFLINE": return l10n.t(OrbitL10n.Sessions.composerResetRunnerOffline)
+        case "CAPABILITY_MISSING": return l10n.t(OrbitL10n.Sessions.composerResetUpdateRunner)
+        case "NO_ACTIVE_LEASE": return l10n.t(OrbitL10n.Sessions.composerResetNotCheckedIn)
+        case "RUNNER_DRAINING": return l10n.t(OrbitL10n.Sessions.composerResetRestarting)
+        case "SNAPSHOT_MISSING": return l10n.t(OrbitL10n.Sessions.composerResetNotReported)
+        case "UNSUPPORTED_AUTH": return l10n.t(OrbitL10n.Sessions.composerResetNeedsSignIn)
+        case "PROVIDER_UNSUPPORTED": return l10n.t(OrbitL10n.Sessions.composerResetCliUnsupported)
+        case "ACCOUNT_UNIDENTIFIED": return l10n.t(OrbitL10n.Sessions.composerResetWhichAccount)
+        case "ACCOUNT_MISMATCH": return l10n.t(OrbitL10n.Sessions.composerResetAccountChanged)
+        case "SNAPSHOT_STALE": return l10n.t(OrbitL10n.Sessions.composerResetStale)
+        case "CREDITS_UNAVAILABLE": return l10n.t(OrbitL10n.Sessions.composerResetNotReporting)
+        case "NO_CREDIT_AVAILABLE": return l10n.t(OrbitL10n.Sessions.composerResetNone)
         default: return nil
         }
     }
@@ -1334,9 +1338,9 @@ final class ConsoleModel {
     /// on a session on Automatic whose runner can move it, that it moves.
     var accountNote: String? {
         guard accountLabel != nil, let engine = accountEngine else { return nil }
-        if isDraft { return draftAutomatic(engine) ? "Automatic — the account whose quota resets soonest" : nil }
+        if isDraft { return draftAutomatic(engine) ? l10n.t(OrbitL10n.Sessions.composerAccountAutomaticStart) : nil }
         return sessionAutomatic && accountRowsOffered
-            ? "Automatic — moves to another account when this one hits its limit" : nil
+            ? l10n.t(OrbitL10n.Sessions.composerAccountAutomaticMove) : nil
     }
     /// Whether the model menu's Provider submenu lists the runner's accounts of this session's engine
     /// to move between (web parity): two or more of them — for a session, on a runner that carries a
@@ -1659,6 +1663,13 @@ final class ConsoleModel {
     private var reducer = TranscriptReducer()
     private let stream: EventStreaming
     let api: APIClient
+    /// The account's UI language, for the lines this model writes to the status line and the toasts.
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
+    /// "{headline} — {reason}." for a press the server or the network refused.
+    private func failed(_ headline: String, _ error: Error) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalPressRefused,
+               ["headline": .text(l10n.t(headline)), "reason": .text(APIClient.failureReason(error))])
+    }
     /// Shared image cache (owned by the registry) — seeded on send so the sent bubble shows its
     /// image instantly, and read by the transcript's `ChatAttachmentImage`.
     let attachments: AttachmentImageStore
@@ -3759,7 +3770,7 @@ final class ConsoleModel {
             try await api.switchAccount(sessionID: sessionID, account: account)
             _ = await refreshServerStatus()
         } catch {
-            statusMessage = "Couldn't move this session — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreMoveFailed, error)
         }
     }
 
@@ -3785,7 +3796,7 @@ final class ConsoleModel {
             try await api.pauseRunnerAccount(runnerID, engine: login, account: account(for: engine), durationMinutes: nil)
             _ = await refreshServerStatus()
         } catch {
-            statusMessage = "Couldn't resume the account — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreAccountResumeFailed, error)
         }
     }
 
@@ -3879,7 +3890,7 @@ final class ConsoleModel {
                             effort ?? baseline.effort,
                             fastMode ?? baseline.fastMode)
         } catch {
-            statusMessage = "Couldn't apply change — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreChangeFailed, error)
         }
     }
 
@@ -4164,7 +4175,7 @@ final class ConsoleModel {
             // an ordinary prompt, whichever key they run on.
             if replyContext == nil, !["codex", "opencode", "antigravity", "dsh", "pi"].contains(engine) {
                 if command.isEmpty {
-                    statusMessage = "Pick a slash command before sending"
+                    statusMessage = l10n.t(OrbitL10n.Sessions.consolePickSlashCommand)
                     return
                 }
                 // The catalog is advisory, never a gate — a runner that hasn't reported one
@@ -4174,7 +4185,7 @@ final class ConsoleModel {
                 let catalogKnown = composerSlashItems.contains { $0.type != "local" }
                 let knownRunnerCommand = composerSlashItems.contains { $0.type != "local" && $0.name == command }
                 if catalogKnown, !knownRunnerCommand {
-                    showTransientStatus("/\(command) isn't in this runner's catalog — sending anyway")
+                    showTransientStatus(l10n.t(OrbitL10n.Sessions.consoleUnknownCommand, ["command": .text(command)]))
                 }
             }
         }
@@ -4243,7 +4254,7 @@ final class ConsoleModel {
             // Once a server has supplied capabilities, do not authorize a heartbeat-sensitive
             // resume from an older cached `true` when the required preflight refresh failed.
             if terminalAttempt, !refreshed, serverCapabilities != nil {
-                statusMessage = "Couldn't verify whether this session can resume. Check your connection and try again."
+                statusMessage = l10n.t(OrbitL10n.Sessions.consoleMoreResumeUnverified)
                 return
             }
         }
@@ -4423,7 +4434,7 @@ final class ConsoleModel {
                 // with why and its Retry and Put back — no "Couldn't send" line (web parity:
                 // `markNotSent`). An echo that already took it means it did arrive, and it is let go.
                 let reason = error is SendNotAnswered ? UserBubble.notAnsweredReason : APIClient.failureReason(error)
-                if statusMessage == Self.retryingNotice { statusMessage = nil }
+                if statusMessage == retryingNotice { statusMessage = nil }
                 // A wait for a run letting go that the deadline cut short says nothing true any more.
                 runConflict = nil
                 if reducer.markNotSent(clientTurnId: clientTurnId, reason: reason),
@@ -4485,7 +4496,7 @@ final class ConsoleModel {
         // The chips it took, as they were; for a message that never held any (a retried one, or one
         // reloaded after a restart), chips made from its upload ids — the bytes are on the server.
         let chips = record.takesChips ? record.staged : record.saved.attachments.map {
-            PendingAttachment(id: UUID().uuidString, remoteID: $0.id, filename: $0.name ?? "Attachment",
+            PendingAttachment(id: UUID().uuidString, remoteID: $0.id, filename: $0.name ?? l10n.t(OrbitL10n.Sessions.composerAttachmentName),
                               mimeType: $0.mime ?? "application/octet-stream", byteCount: 0, previewImageData: nil)
         }
         let staged = Set(pendingAttachments.compactMap(\.remoteID))
@@ -4809,7 +4820,7 @@ final class ConsoleModel {
                 try await api.cancelAutoRetry(sessionID: sessionID)
             }
         } catch {
-            statusMessage = "Couldn't change auto-retry — \(APIClient.failureReason(error))."
+            statusMessage = l10n.t(OrbitL10n.Sessions.transcriptAutoRetryChangeFailed, ["error": .text(APIClient.failureReason(error))])
         }
         // Refetch either way: the card renders the server's answer, not the click.
         await worktree.loadDetail()
@@ -4821,7 +4832,7 @@ final class ConsoleModel {
     /// No answer came within `sendAnswerTimeout`, and the request was ended (web `SendNotAnsweredError`).
     private struct SendNotAnswered: Error {}
     /// The line a same-key replay shows while it waits out a dropped connection.
-    private static let retryingNotice = "Connection problem — retrying…"
+    private var retryingNotice: String { l10n.t(OrbitL10n.Sessions.consoleMoreRetrying) }
 
     /// POST the turn, replaying it through a transient failure — the gateway answering 503 while the
     /// apiserver restarts, a mobile connection dropped mid-request. Safe to replay because the
@@ -4955,7 +4966,7 @@ final class ConsoleModel {
                       ComposerLogic.isRetriableSendFailure(error) else { throw error }
                 // Explain the wait — this is otherwise a silent spinner for several seconds.
                 // Cleared above on success; taken down by the send's own answer if the retries run out.
-                statusMessage = Self.retryingNotice
+                statusMessage = retryingNotice
                 try? await Task.sleep(nanoseconds: ComposerLogic.sendRetryDelaysMs[attempt] * 1_000_000)
                 attempt += 1
             }
@@ -5071,7 +5082,7 @@ final class ConsoleModel {
             pendingAttachments = []
             draftSessionCreated(session)
         } catch {
-            statusMessage = "Couldn't start the session — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreStartFailed, error)
         }
     }
 
@@ -5184,7 +5195,7 @@ final class ConsoleModel {
             draftPending = nil
             draftSessionCreated(session)
         } catch {
-            if statusMessage == Self.retryingNotice { statusMessage = nil }
+            if statusMessage == retryingNotice { statusMessage = nil }
             draftPending?.reason = error is SendNotAnswered ? UserBubble.notAnsweredReason : APIClient.failureReason(error)
         }
     }
@@ -5352,8 +5363,8 @@ final class ConsoleModel {
             }
         } catch {
             let refusal = APIClient.refusalCode(error)
-            codexResetError = Self.codexResetRefusalReason(refusal)
-                ?? "Couldn't use reset credit — \(APIClient.failureReason(error))."
+            codexResetError = codexResetRefusalReason(refusal)
+                ?? l10n.t(OrbitL10n.Sessions.composerResetRefused, ["reason": .text(APIClient.failureReason(error))])
             // The refusal may reflect a newer heartbeat, account choice, or snapshot than the
             // one that rendered this sheet. Refresh the runner before leaving the stale button in
             // place; the next eligibility pass can then disable or hide it for the right reason.
@@ -5422,7 +5433,7 @@ final class ConsoleModel {
     /// it: a plain interrupt kills nothing, and the session itself is not ended by either.
     func interrupt() async {
         do { try await api.interrupt(sessionID: sessionID, stopBackgroundWork: true) }
-        catch { statusMessage = "Interrupt failed" }
+        catch { statusMessage = l10n.t(OrbitL10n.Sessions.consoleMoreInterruptFailed) }
     }
 
     // MARK: coordinator handoff (docs/coordinator-handoff.md)
@@ -5438,7 +5449,7 @@ final class ConsoleModel {
     func coordinatorHandoff(projectID: String, _ action: CoordinatorHandoffAction,
                             successor: CoordinatorHandoffSuccessor? = nil) async {
         do { _ = try await api.coordinatorHandoff(projectID, action, successor: successor) }
-        catch { statusMessage = CoordinatorHandoffCopy.refusal(APIClient.failureReason(error)) }
+        catch { statusMessage = CoordinatorHandoffCopy.Words(l10n).refusal(APIClient.failureReason(error)) }
     }
 
     /// Compact: the engine's own command, sent as if typed — no confirm, and the composer's draft
@@ -5513,7 +5524,7 @@ final class ConsoleModel {
             reducer.setTurnTranslation(turnId: turnId, answer.translation)
             publishStateNow()
         } catch {
-            statusMessage = "Retry failed — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreRetryFailed, error)
         }
     }
 
@@ -5524,7 +5535,7 @@ final class ConsoleModel {
             reducer.setTurnTranslation(turnId: turnId, answer.translation)
             publishStateNow()
         } catch {
-            statusMessage = "Send as written failed — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreSendAsWrittenFailed, error)
         }
     }
 
@@ -5540,8 +5551,8 @@ final class ConsoleModel {
         var files: [(ref: TurnAttachment, data: Data)] = []
         for ref in bubble.attachments {
             guard let data = await attachments.data(for: ref.id) else {
-                onToast(ToastRequest(message: "Couldn't cancel the message",
-                                     detail: "Its attachments couldn't be read.", tone: .error))
+                onToast(ToastRequest(message: l10n.t(OrbitL10n.Sessions.transcriptCancelFailed),
+                                     detail: l10n.t(OrbitL10n.Sessions.consoleMoreAttachmentsUnread), tone: .error))
                 return
             }
             files.append((ref, data))
@@ -5549,7 +5560,7 @@ final class ConsoleModel {
         do {
             try await api.withdrawTurn(sessionID: sessionID, turnId: turnId)
         } catch {
-            onToast(ToastRequest(message: "Couldn't cancel the message",
+            onToast(ToastRequest(message: l10n.t(OrbitL10n.Sessions.transcriptCancelFailed),
                                  detail: APIClient.failureReason(error), tone: .error))
             return
         }
@@ -5571,7 +5582,7 @@ final class ConsoleModel {
             reducer.markReplyRetrying(seq: seq)
             publishStateNow()
         } catch {
-            statusMessage = "Retry failed — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreRetryFailed, error)
         }
     }
 
@@ -5597,7 +5608,7 @@ final class ConsoleModel {
                     ? body : composerText + "\n\n" + body
             }
         } catch {
-            showTransientStatus("This message is already being processed and can't be withdrawn")
+            showTransientStatus(l10n.t(OrbitL10n.Sessions.trayAlreadyProcessing))
         }
     }
 
@@ -5686,11 +5697,11 @@ final class ConsoleModel {
         } catch {
             if APIClient.refusalCode(error) == "CURRENT_WORK_UNAVAILABLE" {
                 let detail = APIClient.refusalString(error, "reason") == "STEER_UNSUPPORTED"
-                    ? "This agent can't take a message mid-turn. It stays queued for the next turn."
-                    : "The turn is over or being stopped. It stays queued for the next turn."
-                onToast(ToastRequest(message: "Couldn't send it into this turn", detail: detail, tone: .info))
+                    ? l10n.t(OrbitL10n.Sessions.traySteerUnsupported)
+                    : l10n.t(OrbitL10n.Sessions.trayTurnOver)
+                onToast(ToastRequest(message: l10n.t(OrbitL10n.Sessions.traySteerRefused), detail: detail, tone: .info))
             } else {
-                onToast(ToastRequest(message: "Couldn't send it into this turn",
+                onToast(ToastRequest(message: l10n.t(OrbitL10n.Sessions.traySteerRefused),
                                      detail: APIClient.failureReason(error), tone: .error))
             }
         }
@@ -5722,11 +5733,12 @@ final class ConsoleModel {
             // turn now — said in the reader's terms, the server's longer sentence being for the API's
             // own callers. Anything else left the message where it was, on its way to being read.
             if APIClient.refusalCode(error) == "STEER_ALREADY_READ" {
-                let reader = engine == "codex" ? "Codex" : engine == "claude" ? "Claude" : "The agent"
-                onToast(ToastRequest(message: "Too late to withdraw",
-                                     detail: "\(reader) has already read it.", tone: .info))
+                let reader = engine == "codex" ? "Codex" : engine == "claude" ? "Claude" : nil
+                onToast(ToastRequest(message: l10n.t(OrbitL10n.Sessions.trayTooLate),
+                                     detail: reader.map { l10n.t(OrbitL10n.Sessions.trayAlreadyRead, ["engine": .text($0)]) }
+                                         ?? l10n.t(OrbitL10n.Sessions.trayAlreadyReadAgent), tone: .info))
             } else {
-                onToast(ToastRequest(message: "Couldn't withdraw the message",
+                onToast(ToastRequest(message: l10n.t(OrbitL10n.Sessions.trayCouldNotWithdraw),
                                      detail: APIClient.failureReason(error), tone: .error))
             }
         }
@@ -5751,7 +5763,7 @@ final class ConsoleModel {
         do {
             try await api.withdrawTurn(sessionID: sessionID, turnId: turnId)
         } catch {
-            onToast(ToastRequest(message: "Couldn't discard the message",
+            onToast(ToastRequest(message: l10n.t(OrbitL10n.Sessions.trayCouldNotDiscard),
                                  detail: APIClient.failureReason(error), tone: .error))
         }
     }
@@ -5821,7 +5833,7 @@ final class ConsoleModel {
     func attachFile(url: URL, name: String? = nil) async {
         let filename = name ?? url.lastPathComponent
         guard let data = try? Data(contentsOf: url) else {
-            statusMessage = "Couldn't read \(filename)"
+            statusMessage = l10n.t(OrbitL10n.Sessions.consoleMoreFileUnreadable, ["name": .text(filename)])
             return
         }
         let ext = (filename as NSString).pathExtension.isEmpty ? url.pathExtension : (filename as NSString).pathExtension
@@ -5840,7 +5852,7 @@ final class ConsoleModel {
     /// paste only when it carries image data.
     func attachPastedImage(pngData: Data) async {
         guard let image = orbitPhotoUpload(pngData, name: "pasted-image") else {
-            statusMessage = "Couldn\u{2019}t read the pasted image"
+            statusMessage = l10n.t(OrbitL10n.Sessions.consoleMorePasteUnreadable)
             return
         }
         if let reason = Attachments.rejectReason(mimeType: image.mimeType, byteCount: image.data.count) {
@@ -5900,7 +5912,8 @@ final class ConsoleModel {
                     try? FileManager.default.removeItem(at: url)
                 }
                 pendingAttachments.removeAll { $0.id == uid }
-                statusMessage = "Upload failed — \(filename): \(APIClient.failureReason(error))"
+                statusMessage = l10n.t(OrbitL10n.Sessions.composerUploadFailed,
+                                       ["name": .text(filename), "reason": .text(APIClient.failureReason(error))])
             }
         }
     }
@@ -5939,7 +5952,7 @@ final class ConsoleModel {
             } else {
                 if let url = pendingAttachments[idx].localVideoURL { try? FileManager.default.removeItem(at: url) }
                 pendingAttachments.remove(at: idx)
-                statusMessage = "Couldn\u{2019}t upload \(filename) to Drive"
+                statusMessage = l10n.t(OrbitL10n.Sessions.consoleMoreDriveUploadFailed, ["name": .text(filename)])
             }
         }
     }
@@ -6009,9 +6022,9 @@ final class ConsoleModel {
     func startChatReply(approvalID: String, question: String, about: String? = nil) {
         replyContext = QuestionReply(
             target: .approval(id: approvalID),
-            banner: question.isEmpty ? "Replying to Claude’s question"
-                                     : "Replying to Claude’s question: \(question)",
-            placeholder: "Type your reply to Claude…",
+            banner: question.isEmpty ? l10n.t(OrbitL10n.Sessions.consoleReplyingToClaude)
+                : l10n.t(OrbitL10n.Sessions.consoleReplyingToClaudeAbout, ["question": .text(question)]),
+            placeholder: l10n.t(OrbitL10n.Sessions.composerReplyToClaude),
             about: about)
     }
 
@@ -6117,7 +6130,7 @@ final class ConsoleModel {
                                                   approvalID: approvalID, req)
             }
         } catch {
-            statusMessage = "Reply failed"
+            statusMessage = l10n.t(OrbitL10n.Sessions.consoleMoreReplyFailed)
             await refreshApprovals()
         }
     }
@@ -6161,7 +6174,7 @@ final class ConsoleModel {
             // Nothing was decided: the press is not what took this card away, and the re-seed below
             // is what puts it back.
             approvalAnswers[approval.id] = nil
-            statusMessage = "Approval failed — \(APIClient.failureReason(error))."
+            statusMessage = failed(OrbitL10n.Sessions.consoleMoreApprovalFailed, error)
             await refreshApprovals()
         }
     }

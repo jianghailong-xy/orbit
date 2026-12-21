@@ -128,7 +128,7 @@ final class SessionSettingsWiringTests: XCTestCase {
         XCTAssertTrue(navDidSet.contains("closeMacSessionSettings()"), "switching sessions closes the settings column")
         let sheet = code(try appSource("Views/SessionSettingsSheet.swift"))
         let column = try slice(sheet, from: "struct SessionSettingsColumn: View {", to: "private struct SessionSettingsColumnBody")
-        XCTAssertTrue(column.contains("SessionSettingsPanel.columnTitle"))
+        XCTAssertTrue(column.contains("words.columnTitle"))
         XCTAssertTrue(column.contains(".id(sessionID)"), "a new model for each session the column follows")
         XCTAssertTrue(sheet.contains("if column { SessionNameField(sessionID: sessionID) }"), "the Name comes first")
         XCTAssertTrue(sheet.contains("columnVariables(settings)"), "variables are edited in place")
@@ -141,7 +141,7 @@ final class SessionSettingsWiringTests: XCTestCase {
         let positions = order.map { form.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "every group is in the form")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted(), "in the board's order")
-        XCTAssertTrue(sheet.contains("Button(SessionSettingsPanel.done) { dismiss() }"))
+        XCTAssertTrue(sheet.contains("Button(words.done) { dismiss() }"))
         XCTAssertTrue(sheet.contains("NavigationLink(value: SessionSettingsRoute.variables)"))
         XCTAssertTrue(sheet.contains("SessionVariablesPage(model: model)"))
         let page = try slice(sheet, from: "struct SessionVariablesPage: View {", to: "struct VariableEdit")

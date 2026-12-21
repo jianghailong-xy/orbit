@@ -516,7 +516,7 @@ struct SessionFolderPage: View {
                           projects: app.projects?.sidebarProjects ?? [], watches: app.watches?.summaries ?? [:],
                           view: view, groupByTag: groupByTag, searching: isSearching,
                           runnerOffline: app.agents?.runnerIsOffline(agent?.runnerId) ?? false,
-                          recaps: app.user?.preferences?.showRecaps ?? true)
+                          recaps: app.user?.preferences?.showRecaps ?? true, language: l10n.language)
     }
     /// The whole grouping, from its inputs alone (see the workspace list's).
     private static func grouping(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionListGrouping {
@@ -536,7 +536,9 @@ struct SessionFolderPage: View {
         return projectListing.entries.map(\.timeGroupingSession)
     }
     private static func projectListing(_ inputs: SessionListInputs, _ lines: SessionLineCache) -> SessionProjectListing {
-        if let paged = inputs.pagedListing(line: { lines.line(for: $0, watching: inputs.watch(for: $0.id)) }) { return paged }
+        let l10n = OrbitL10n(inputs.language)
+        if let paged = inputs.pagedListing(line: { lines.line(for: $0, watching: inputs.watch(for: $0.id), l10n: l10n) },
+                                           l10n: l10n) { return paged }
         // The grouping reads only the coordinators out of these, so only they are copied out of the
         // account's lists — not several hundred sessions each, concatenated whole on every pass.
         let isCoordinator = { (session: Session) in session.projectMembership?.role == .coordinator }
@@ -555,7 +557,8 @@ struct SessionFolderPage: View {
                                       watching: Dictionary(watched.compactMap { session in
                                           inputs.watch(for: session.id).map { (session.id, $0) }
                                       }, uniquingKeysWith: { _, latest in latest }),
-                                      line: { lines.line(for: $0, watching: inputs.watch(for: $0.id)) })
+                                      line: { lines.line(for: $0, watching: inputs.watch(for: $0.id), l10n: l10n) },
+                                      l10n: l10n)
     }
     private static func timeSections(_ sessions: [Session], _ inputs: SessionListInputs) -> [SessionTimeSection] {
         SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view.isDrawnAsOpen && inputs.tagFilter == nil,

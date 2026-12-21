@@ -64,6 +64,6 @@ final class PutBackWiringTests: XCTestCase {
         XCTAssertTrue(body.contains("reducer.removeQueued(id: bubble.id)"), "a row at the tail goes")
         XCTAssertTrue(body.contains("guard bubble.delivery != nil, let turnId = bubble.turnId else { return }"))
         XCTAssertTrue(body.contains("try await api.withdrawTurn(sessionID: sessionID, turnId: turnId)"))
-        XCTAssertTrue(body.contains("ToastRequest(message: \"Couldn't discard the message\""))
+        XCTAssertTrue(body.contains("ToastRequest(message: l10n.t(OrbitL10n.Sessions.trayCouldNotDiscard)"))
     }
 }

@@ -18,8 +18,9 @@ extension SessionProjectGrouping {
                                view: SessionView, folderID: String? = nil, workspaceID: String,
                                placements: [ProjectPlacement] = [], runnerOffline: Bool = false,
                                now: Date = Date(), watching: [String: WatchSessionSummary] = [:],
-                               line: ((Session) -> SessionLine)? = nil) -> SessionProjectListing {
-        let sessionLine = line ?? { SessionLine.make(for: $0, live: true, watching: watching[$0.id]) }
+                               line: ((Session) -> SessionLine)? = nil,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> SessionProjectListing {
+        let sessionLine = line ?? { SessionLine.make(for: $0, live: true, watching: watching[$0.id], l10n: l10n) }
         let summaryByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let placementByID = Dictionary(placements.map { ($0.projectId, $0) }, uniquingKeysWith: { first, _ in first })
         var entries: [SessionProjectEntry] = []
@@ -37,7 +38,7 @@ extension SessionProjectGrouping {
                 let row = listingRow(placed, summary: summaryByID[placed.projectId],
                                      placement: placementByID[placed.projectId], view: view,
                                      workspaceID: workspaceID, runnerOffline: runnerOffline, now: now,
-                                     watching: watching, line: sessionLine)
+                                     watching: watching, line: sessionLine, l10n: l10n)
                 rows.append(row)
                 entries.append(.project(row))
             }
@@ -68,7 +69,7 @@ extension SessionProjectGrouping {
     private static func listingRow(_ placed: SessionListingProject, summary: ProjectSummary?,
                                    placement: ProjectPlacement?, view: SessionView, workspaceID: String,
                                    runnerOffline: Bool, now: Date, watching: [String: WatchSessionSummary],
-                                   line: (Session) -> SessionLine) -> SessionProjectRow {
+                                   line: (Session) -> SessionLine, l10n: OrbitL10n) -> SessionProjectRow {
         let coordinator = placed.coordinator ?? placement?.coordinator
         let waiting = placement?.waiting ?? []
         func isHere(_ session: Session) -> Bool { (session.agent?.id ?? session.agentId) == workspaceID }
@@ -81,7 +82,7 @@ extension SessionProjectGrouping {
         return row(placed.projectId, members: held + others.filter(isHere), coordinator: coordinator,
                    content: held + others, summary: summary, placed: placed,
                    sessionCount: placement?.sessionCount ?? placed.memberCount,
-                   runnerOffline: runnerOffline, now: now, watching: watching, line: line)
+                   runnerOffline: runnerOffline, now: now, watching: watching, line: line, l10n: l10n)
     }
 
     /// The folder rows (web `listingFolderRows`): the server's tallies, on the first page, over the

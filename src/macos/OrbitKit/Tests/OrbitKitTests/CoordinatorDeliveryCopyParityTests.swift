@@ -229,15 +229,20 @@ final class CoordinatorDeliveryCopyParityTests: XCTestCase {
                     "the heading over that reply's words", Self.webReader)
 
         let line = try flat(Self.webLine)
-        assertBuilt(line, "const sentence = coordinatorDeliverySentence(card);", "the line's sentence", Self.webLine)
-        assertBuilt(line, "{sentLine(card)}", "the line's time", Self.webLine)
-        assertBuilt(line, "? sentToCoordinatorLine(card.deliveredAt)", "the coordinator's time", Self.webLine)
-        assertBuilt(line, ": `${COORDINATOR_DELIVERY_SENT_TO_SESSION} · ${decisionReceiptTime(card.deliveredAt)}`;",
-                    "this session's time, on the same clock", Self.webLine)
-        assertBuilt(line, "{card.toCoordinator ? OWNER_ANSWER_TOLD : COORDINATOR_DELIVERY_SESSION_TOLD}",
+        assertBuilt(line, "const sentence = deliverySentence(card, t);", "the line's sentence", Self.webLine)
+        assertBuilt(line, "{sentLine(card, t)}", "the line's time", Self.webLine)
+        assertBuilt(line, "t(card.toCoordinator ? '\(OrbitL10n.Sessions.ownerAnswerSent)' : '\(OrbitL10n.Sessions.deliveryLineSentToSession)', {",
+                    "where it was sent", Self.webLine)
+        assertBuilt(line, "time: decisionReceiptTime(card.deliveredAt),", "when, on the receipt's clock", Self.webLine)
+        assertBuilt(line, "{t(card.toCoordinator ? '\(OrbitL10n.Sessions.ownerAnswerTold)' : '\(OrbitL10n.Sessions.deliveryLineSessionTold)')}",
                     "the heading over the words", Self.webLine)
-        assertBuilt(line, ">\(CoordinatorDeliveryCard.undelivered)<", "what an unconfirmed turn says", Self.webLine)
-        assertBuilt(line, "{COORDINATOR_DELIVERY_ITS_TASK}", "the task's link at the foot", Self.webLine)
+        assertBuilt(line, ">{t('\(OrbitL10n.Sessions.ownerAnswerUndelivered)')}<", "what an unconfirmed turn says", Self.webLine)
+        assertBuilt(line, "{t('\(OrbitL10n.Sessions.messageItsTask)')}", "the task's link at the foot", Self.webLine)
+        let english = OrbitL10n(.en)
+        XCTAssertEqual(CoordinatorDeliveryCard.sentToThisSession + " · 1", english.t(OrbitL10n.Sessions.deliveryLineSentToSession, ["time": .text("1")]))
+        XCTAssertEqual(CoordinatorDeliveryCard.toldThisSession, english.t(OrbitL10n.Sessions.deliveryLineSessionTold))
+        XCTAssertEqual(CoordinatorDeliveryCard.undelivered, english.t(OrbitL10n.Sessions.ownerAnswerUndelivered))
+        XCTAssertEqual(CoordinatorDeliveryCard.itsTask, english.t(OrbitL10n.Sessions.messageItsTask))
         // A round Orbit opened, which the sticky bar hides over, as `StickySummary.isOrbits` reads it here.
         assertBuilt(line, "data-orbit-round", "the round's mark", Self.webLine)
 

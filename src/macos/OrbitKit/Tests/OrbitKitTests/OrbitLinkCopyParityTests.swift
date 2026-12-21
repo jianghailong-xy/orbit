@@ -93,14 +93,11 @@ final class OrbitLinkCopyParityTests: XCTestCase {
         }
     }
 
-    /// A named constant, anchored on its declaration — not on the sentence, which a comment alone
-    /// could satisfy.
-    private func assertDeclares(_ source: String, _ name: String, _ value: String,
-                                line: UInt = #line) {
-        let quoted = "'\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        XCTAssertTrue(source.contains("\(name) = \(quoted)"),
-                      "\(name) drifted: the web no longer declares it as \(quoted)",
-                      file: #filePath, line: line)
+    /// A word both ends take from the catalog: the web draws `key`, and its English is this client's.
+    private func assertSays(_ source: String, _ key: String, _ value: String,
+                            line: UInt = #line) {
+        XCTAssertTrue(source.contains("'\(key)'"), "the web no longer draws \(key)", file: #filePath, line: line)
+        XCTAssertEqual(OrbitL10n(.en).t(key), value, file: #filePath, line: line)
     }
 
     /// A sentence the web builds around a value of its own. Anchored on the whole expression, so a
@@ -120,22 +117,22 @@ final class OrbitLinkCopyParityTests: XCTestCase {
     func testTheWordsAreTheWebsWords() throws {
         let web = try flat(Self.webCard)
         let pairs: [(String, String)] = [
-            ("ORBIT_LINK_NOT_AVAILABLE", OrbitLinkCopy.notAvailable),
-            ("ORBIT_LINK_UNAVAILABLE_REASON", OrbitLinkCopy.unavailableReason),
-            ("ORBIT_LINK_SEPARATOR", OrbitLinkCopy.separator),
-            ("ORBIT_LINK_UNASSIGNED", OrbitLinkCopy.unassigned),
-            ("ORBIT_LINK_NEVER_RUN", OrbitLinkCopy.neverRun),
-            ("ORBIT_LINK_COORDINATOR", OrbitLinkCopy.coordinator),
-            ("ORBIT_LINK_DONE_LABEL", OrbitLinkCopy.doneLabel),
-            ("ORBIT_LINK_OPEN_LABEL", OrbitLinkCopy.openLabel),
-            ("ORBIT_LINK_RUNNING_LABEL", OrbitLinkCopy.runningLabel),
-            ("ORBIT_LINK_QUEUED_LABEL", OrbitLinkCopy.queuedLabel),
-            ("ORBIT_LINK_FAILED_LABEL", OrbitLinkCopy.failedLabel),
-            ("ORBIT_LINK_NO_TASKS", OrbitLinkCopy.noTasks),
+            (OrbitL10n.Sessions.orbitLinkNotAvailable, OrbitLinkCopy.notAvailable),
+            (OrbitL10n.Sessions.orbitLinkUnavailableReason, OrbitLinkCopy.unavailableReason),
+            (OrbitL10n.Sessions.orbitLinkUnassigned, OrbitLinkCopy.unassigned),
+            (OrbitL10n.Sessions.orbitLinkNeverRun, OrbitLinkCopy.neverRun),
+            (OrbitL10n.Sessions.listCoordinator, OrbitLinkCopy.coordinator),
+            (OrbitL10n.Common.statusDone, OrbitLinkCopy.doneLabel),
+            (OrbitL10n.Sessions.orbitLinkOpen, OrbitLinkCopy.openLabel),
+            (OrbitL10n.Common.running, OrbitLinkCopy.runningLabel),
+            (OrbitL10n.Sessions.displayQueued, OrbitLinkCopy.queuedLabel),
+            (OrbitL10n.Common.statusFailed, OrbitLinkCopy.failedLabel),
+            (OrbitL10n.Sessions.orbitLinkNoTasks, OrbitLinkCopy.noTasks),
         ]
-        for (name, word) in pairs {
-            assertDeclares(web, name, word)
+        for (key, word) in pairs {
+            assertSays(web, key, word)
         }
+        assertBuilds(web, "ORBIT_LINK_SEPARATOR = '\(OrbitLinkCopy.separator)'", "what parts two facts")
         // The two states a card can be in with nothing to show, said outright.
         XCTAssertEqual(OrbitLinkCopy.notAvailable, "Not available")
         XCTAssertEqual(OrbitLinkCopy.unavailableReason, "Deleted, or not in this account.")
@@ -145,9 +142,9 @@ final class OrbitLinkCopyParityTests: XCTestCase {
     /// same object two things.
     func testTheTypeNamesAreTheWebsTypeNames() throws {
         let web = try flat(Self.webCard)
-        let declared = try section(web, from: "export const ORBIT_LINK_TYPE_NAMES", to: "\n};",
+        let declared = try section(web, from: "const TYPE_NAME_KEYS", to: "\n}",
                                    Self.webCard)
-        let theirs = try captures(declared, "\\w+: '([^']*)'")
+        let theirs = try captures(declared, "\\w+: '([^']*)'").map { OrbitL10n(.en).t($0) }
         let mine = [OrbitLinkKind.task, .session, .project, .list, .wiki].map(OrbitLinkCopy.typeName)
         XCTAssertEqual(theirs, mine,
                        "the type names drifted — first is the web's, second is this client's, and "
@@ -160,18 +157,17 @@ final class OrbitLinkCopyParityTests: XCTestCase {
     /// name one kind two ways.
     func testTheWikiCardsWordsAreTheWebsWords() throws {
         let web = try flat(Self.webCard)
-        assertDeclares(web, "ORBIT_LINK_NO_ANCHOR", OrbitLinkCopy.noAnchor)
+        assertSays(web, OrbitL10n.Sessions.orbitLinkNoAnchor, OrbitLinkCopy.noAnchor)
         XCTAssertEqual(OrbitLinkCopy.typeName(.wiki, wikiKind: .principle), "Wiki · Principle")
         XCTAssertEqual(OrbitLinkCopy.typeName(.wiki, wikiKind: nil), "Wiki")
         XCTAssertEqual(OrbitLinkCopy.typeName(.task, wikiKind: .pitfall), "Task",
                        "only a wiki card carries an entry's kind")
-        assertBuilds(web, "return entry === '' ? ORBIT_LINK_TYPE_NAMES.wiki : "
-                     + "`${ORBIT_LINK_TYPE_NAMES.wiki}${ORBIT_LINK_SEPARATOR}${entry}`;",
+        assertBuilds(web, "return entry === '' ? name : `${name}${ORBIT_LINK_SEPARATOR}${entry}`;",
                      "the wiki card's first row")
         assertBuilds(web, "lines.push({ text: WIKI_NO_LONGER_PUSHED, glyph: <WarningOutlined />, isWarning: true });",
                      "the line a card for an entry agents no longer get says")
         assertBuilds(web, "if (entry.status !== 'active')", "when that line is drawn")
-        assertBuilds(web, "text: anchorLabel ?? ORBIT_LINK_NO_ANCHOR,", "the anchor line")
+        assertBuilds(web, "text: anchorLabel ?? t('sessions.orbitLinkNoAnchor'),", "the anchor line")
     }
 
     // MARK: the sentences built around values
@@ -185,18 +181,18 @@ final class OrbitLinkCopyParityTests: XCTestCase {
         XCTAssertEqual(OrbitLinkCopy.progressLine(done: 117, total: 27_468, open: 27_350, failed: 1),
                        "Done 117 / 27,468 · Open 27,350 · Failed 1")
         assertBuilds(web,
-                     "`${ORBIT_LINK_DONE_LABEL} ${orbitLinkNumber(counts.done)} / "
+                     "`${t('common.statusDone')} ${orbitLinkNumber(counts.done)} / "
                      + "${orbitLinkNumber(counts.total)}`",
                      "the Done part of the progress line")
-        assertBuilds(web, "`${ORBIT_LINK_OPEN_LABEL} ${orbitLinkNumber(counts.open)}`",
+        assertBuilds(web, "`${t('sessions.orbitLinkOpen')} ${orbitLinkNumber(counts.open)}`",
                      "the Open part of the progress line")
         assertBuilds(web, "parts.join(ORBIT_LINK_SEPARATOR)", "what parts the progress line")
         // A count nobody has is not drawn — the same three guards, for the same reason.
-        assertBuilds(web, "if (counts.running) parts.push(`${ORBIT_LINK_RUNNING_LABEL} "
+        assertBuilds(web, "if (counts.running) parts.push(`${t('common.running')} "
                      + "${orbitLinkNumber(counts.running)}`)", "the Running part")
-        assertBuilds(web, "if (counts.queued) parts.push(`${ORBIT_LINK_QUEUED_LABEL} "
+        assertBuilds(web, "if (counts.queued) parts.push(`${t('sessions.displayQueued')} "
                      + "${orbitLinkNumber(counts.queued)}`)", "the Queued part")
-        assertBuilds(web, "if (counts.failed) parts.push(`${ORBIT_LINK_FAILED_LABEL} "
+        assertBuilds(web, "if (counts.failed) parts.push(`${t('common.statusFailed')} "
                      + "${orbitLinkNumber(counts.failed)}`)", "the Failed part")
         // Thousands are grouped the one way both ends group them: this client writes the separator
         // itself rather than trusting a host locale, and the browser asks for `en-US` by name.
@@ -214,10 +210,7 @@ final class OrbitLinkCopyParityTests: XCTestCase {
         let web = try flat(Self.webCard)
         XCTAssertEqual(OrbitLinkCopy.stalled(ready: 1), "1 task is ready, but nothing is running.")
         XCTAssertEqual(OrbitLinkCopy.stalled(ready: 3), "3 tasks are ready, but nothing is running.")
-        assertBuilds(web, "`${orbitLinkNumber(ready)} ${noun} ready, but nothing is running.`",
-                     "the stalled sentence")
-        assertBuilds(web, "const noun = ready === 1 ? 'task is' : 'tasks are';",
-                     "the number in the stalled sentence")
+        assertBuilds(web, "t('sessions.orbitLinkStalled', { count: ready, shown: orbitLinkNumber(ready) })", "the stalled sentence")
     }
 
     /// A task's runs, its turns, and how its newest run came out — the three counts a task card
@@ -227,18 +220,18 @@ final class OrbitLinkCopyParityTests: XCTestCase {
         XCTAssertEqual(OrbitLinkCopy.runs(0), "never run")
         XCTAssertEqual(OrbitLinkCopy.runs(1), "1 run")
         XCTAssertEqual(OrbitLinkCopy.runs(2), "2 runs")
-        assertBuilds(web, "if (count === 0) return ORBIT_LINK_NEVER_RUN;", "a task nothing has run")
-        assertBuilds(web, "count === 1 ? '1 run' : `${orbitLinkNumber(count)} runs`",
+        assertBuilds(web, "if (count === 0) return t('sessions.orbitLinkNeverRun');", "a task nothing has run")
+        assertBuilds(web, "t('sessions.orbitLinkRuns', { count, shown: orbitLinkNumber(count) })",
                      "how runs are counted")
 
         XCTAssertEqual(OrbitLinkCopy.turns(1), "1 turn")
         XCTAssertEqual(OrbitLinkCopy.turns(240), "240 turns")
-        assertBuilds(web, "count === 1 ? '1 turn' : `${orbitLinkNumber(count)} turns`",
+        assertBuilds(web, "t('sessions.orbitLinkTurns', { count, shown: orbitLinkNumber(count) })",
                      "how turns are counted")
 
         XCTAssertEqual(OrbitLinkCopy.lastRun("Succeeded", turns: 93), "last Succeeded, 93 turns")
         XCTAssertEqual(OrbitLinkCopy.lastRun("Failed", turns: 0), "last Failed")
-        assertBuilds(web, "turns > 0 ? `last ${word}, ${orbitLinkTurns(turns)}` : `last ${word}`",
+        assertBuilds(web, "t('sessions.orbitLinkLastRunTurns', { word, turns: orbitLinkTurns(turns, t) })",
                      "how a task's newest run is said")
     }
 
@@ -247,7 +240,7 @@ final class OrbitLinkCopyParityTests: XCTestCase {
         let web = try flat(Self.webCard)
         XCTAssertEqual(OrbitLinkCopy.taskCount(1), "1 task")
         XCTAssertEqual(OrbitLinkCopy.taskCount(4), "4 tasks")
-        assertBuilds(web, "count === 1 ? '1 task' : `${orbitLinkNumber(count)} tasks`",
+        assertBuilds(web, "t('sessions.orbitLinkTasks', { count, shown: orbitLinkNumber(count) })",
                      "how a task list counts its rows")
     }
 
@@ -258,7 +251,7 @@ final class OrbitLinkCopyParityTests: XCTestCase {
         assertBuilds(web, "stateWord(session)", "the session's state word, asked for by the card")
         assertBuilds(web, "stateWord(task.lastRun)", "a task's last run, in the same vocabulary")
         XCTAssertEqual(OrbitLinkCopy.coordinator, "Coordinator")
-        assertBuilds(web, "session.projectId ? ORBIT_LINK_COORDINATOR : undefined",
+        assertBuilds(web, "session.projectId ? t('sessions.listCoordinator') : undefined",
                      "the badge a coordinating session wears")
     }
 }

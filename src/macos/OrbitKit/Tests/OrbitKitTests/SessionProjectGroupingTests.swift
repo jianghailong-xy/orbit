@@ -72,6 +72,12 @@ final class SessionProjectGroupingTests: XCTestCase {
                                        contentSessions: content, watching: watching, line: line)
     }
 
+    func testAProjectRowsOwnLineSpeaksTheReadersLanguage() {
+        let out = SessionProjectGrouping.listing([session("worker")], folders: [], projects: [project()],
+                                                 view: .open, byTag: false, now: now, l10n: OrbitL10n(.zhHans))
+        XCTAssertEqual(out.projects.first?.line, SessionLine(text: "没有协调者", tone: .preview))
+    }
+
     /// Design §4.3 (owner 2026-11-07): a DONE or CANCELLED project's row leads its menu with Complete,
     /// in Open only; an OPEN project's row has no completion.
     func testOnlyAFinishedProjectInOpenOffersComplete() {

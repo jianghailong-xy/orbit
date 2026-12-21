@@ -172,7 +172,7 @@ public struct SessionLine: Equatable, Sendable {
     static func externalLine(_ text: String, _ from: ExternalMessageFrom?,
                              l10n: OrbitL10n = OrbitL10n(.en)) -> SessionLine? {
         guard let from else { return nil }
-        return SessionLine(text: l10n.t(OrbitL10n.Sessions.lineSaid, ["sender": .text(ExternalSender.label(from)), "text": .text(plainPreview(text))]), tone: .preview)
+        return SessionLine(text: l10n.t(OrbitL10n.Sessions.lineSaid, ["sender": .text(ExternalSender.label(from, l10n: l10n)), "text": .text(plainPreview(text))]), tone: .preview)
     }
 
     /// The owner, as the sender of their own message (web `SENT_BY_YOU`).

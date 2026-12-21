@@ -409,7 +409,7 @@ struct SessionProjectListRow: View {
                 app.completeProjectSessions(row)
             }
         case .pin: return SessionRowAction.pin(coordinator, in: app)
-        case .move: return SessionRowAction.move { onMove(coordinator) }
+        case .move: return SessionRowAction.move(l10n: l10n) { onMove(coordinator) }
         }
     }
 

@@ -133,7 +133,7 @@ final class SessionMessageWiringTests: XCTestCase {
         // environment action elsewhere.
         XCTAssertTrue(card.contains("private func openLink(_ url: URL) {"), "the link opens nowhere")
         XCTAssertTrue(card.contains("if app?.openOrbitLink(url, overConsole: overConsole, overPage: opensTasksOverPage) != true { openURL(url) }"))
-        XCTAssertTrue(card.contains { $0.contains("Text(SessionMessageCard.title(card))") })
+        XCTAssertTrue(card.contains { $0.contains("Text(SessionMessageCard.title(card, l10n: l10n))") })
         XCTAssertFalse(card.contains { $0.hasPrefix("#if os(") }, "the card differs by platform")
     }
 
@@ -162,7 +162,7 @@ final class SessionMessageWiringTests: XCTestCase {
                       "whether the message folds is no longer read off its measured height")
         XCTAssertTrue(card.contains(".frame(maxHeight: clamped ? lineHeight * CGFloat(SessionMessageCard.clampLines) : nil, alignment: .top)"),
                       "the folded message no longer shows its first clampLines lines")
-        XCTAssertTrue(card.contains("Button(expanded ? SessionMessageCard.showLess : SessionMessageCard.showMore)"),
+        XCTAssertTrue(card.contains("Button(expanded ? words.showLess : words.showMore)"),
                       "the fold's button no longer says the web's words")
         XCTAssertTrue(card.contains("private var clamped: Bool { tall && !expanded && !revealed }"),
                       "a revealed message stays folded")
