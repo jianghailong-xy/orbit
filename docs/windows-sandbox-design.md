@@ -129,6 +129,47 @@ A change to QEMU, OVMF, the machine type, the CPU model, swtpm or the guest requ
 PID 1 creates a thin qcow2 overlay, a VARS copy and a TPM-state copy under `/scratch`. Backing files always resolve inside the pinned image, which containerd keeps on `/` (NVMe).
 No seed extraction or full-disk copy occurs on create. Disable automatic snapshot saves. A restore failure ends startup with its reason.
 
+**The disk budget and the restore burst.** The overlay is the sandbox's whole writable disk, and the watchdog ends the
+machine with `DISK_FULL` when it reaches 14 GiB of the 15 GiB emptyDir. Three facts made that guard reachable in
+production (W9, 2026-12-15), and the image and supervisor answer one each:
+
+1. **The restore burst.** A restored guest left idle wrote about 15 GiB in its first ten minutes (overlay 0.2 →
+   ~12 GiB), nearly no change in `C:` free space. The restore's clock jump makes the scheduled maintenance overdue,
+   and 1.5 min after ready a batch of about 40 tasks starts. The one that fills the overlay is the storage
+   optimizer's `ScheduledDefrag`, which defragments `C:` for about five minutes: in run A (2026-12-16, NGEN tasks
+   off) the overlay went 0.25 → 11.1 GiB during that pass. Every cluster it moves is a new allocation in the
+   overlay, and the old one stays allocated because the pass's closing retrim fails (fact 2). NTFS moves the data on
+   defragsvc's behalf, so no process's write counter is charged. The burst is suppressed at bake: the tasks are
+   disabled by name (the list is in the image
+   [README](../deploy/managed-runner/windows-sandbox-image/README.md#restore-time-tasks)), the NGEN queue is drained
+   with `ngen.exe executeQueuedItems`, and `WSearch`, `SysMain` and `DoSvc` are off. Measured on .3: 15.43 GiB of
+   guest writes on an untouched guest against 4.50 GiB on one with the list applied in the first minute. When the
+   pass runs depends on what else is overdue. In run B (2026-12-16, the production image as shipped, NGEN tasks on)
+   the batch started at +1.9 min with both NGEN tasks. NGEN ran for the whole 20-minute window, and
+   `ScheduledDefrag` never started: the pass waits behind NGEN. That is why production's bursts came at different
+   points in a sandbox's life. Run B's other writers are real but smaller. In 20 min, Defender's signature update
+   wrote about 1.0 GiB (MsMpEng 796 MiB, MpSigStub 226 MiB), Delivery Optimization 538 MiB (`DoSvc`, off at bake),
+   AppX deployment 391 MiB and Windows Update 238 MiB. Defender, AppX and Windows Update stay on. The overlay peaked
+   at 2.21 GiB.
+2. **Freed space returns only through TRIM, and bulk ReTrim was broken.** The overlay grows about 1:1 with guest
+   writes on first-touch 64K qcow2 clusters; a delete returns space only when the guest's TRIM reaches the device.
+   Per-file delete TRIM works (measured 1:1 in seconds), but `Optimize-Volume -ReTrim` always failed with error
+   40004 and Defrag event 264 (`0x80070017`): Windows' defragsvc (2026-05 updates onward) builds its retrim ranges
+   in a way the virtio driver rejects at the default 512-byte discard granularity
+   ([virtio-win issue 1574](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1574)). The supervisor
+   now reports **`discard_granularity=64K`** on the virtio-blk device — the overlay's cluster size — and the retrim
+   completes. A restored guest keeps the driver state it captured, so only a fresh capture carries the value; a
+   rewrap of an older image cannot deliver it.
+3. **The qcow2 high-water mark.** Clusters written once and never trimmed stay allocated. With the burst suppressed
+   and retrim working, the emptyDir stays 15 GiB and the guard 14 GiB. Measured on .3 on the image built from these
+   changes (2026-12-19), at production's 2 CPU request: an hour idle after restore peaked at 1.48 GiB, and three
+   seeded runs (runner-go's tree as the seed, `go mod download`, then the 129 root runner-go tests in one `go test`)
+   peaked at 4.67, 4.74 and 4.71 GiB, at least 9.26 GiB under the guard. A delete's own TRIM reaches the overlay
+   within seconds (4.74 → 4.39 GiB as `go test` exited and removed its files), so the overlay follows what the guest
+   keeps, and after ordinary work a full retrim has little left to return. Space freed without a TRIM stays
+   allocated until a retrim: 2 GiB of random data deleted with NTFS delete notifications off left the overlay at
+   2.33 GiB, and `Optimize-Volume -ReTrim` (Defrag event 258, 28 s) brought it back to 0.40 GiB.
+
 **Shared identity.** Every clone shares the machine SID and the hostname `ORBIT-WIN`. This is acceptable for
 non-domain-joined ephemeral machines. The guest clock wakes at capture time, so PID 1 sets UTC through the agent right after every restore.
 
@@ -263,7 +304,7 @@ The Pod stays within Pod Security "restricted". Both profiles are node files (§
 - set `activeDeadlineSeconds` from `canary.deadlineSeconds`.
 
 It uses the profile's real image, selector, resources and security profiles. PID 1 performs §5's proofs and exits. There is no row, relay or billing.
-Delete it after success, failure or a no-room retry. The canary holds 2 CPU of quota and a KVM slot for about a minute. Run it after any due Android canary.
+Delete it after success, failure or a no-room retry. The canary holds 2 CPU of quota and a KVM slot for about a minute. It never runs beside an Android canary, and it goes first only ahead of queued `win11-dev` sandboxes: any other sandbox that fits has the room before it (`docs/sandbox-design.md` §16.6).
 
 **Admission.** Extend the existing fail-closed sandbox Pod and exec webhooks. The manager and the webhook both build the
 template from the same row and the trusted deployment profile.

@@ -231,10 +231,10 @@ class DriveChatLogicTest {
     }
 
     @Test fun theScopeLineUnderTheBoxSaysWhatAMessageCarries() {
-        assertEquals("In all of Drive", DriveChatCopy.scope(DriveLogic.TITLE, topLevel = true, selected = 0))
+        assertNull("the top level names no folder", DriveChatCopy.scope(DriveLogic.TITLE, topLevel = true, selected = 0))
         assertEquals("In Scans", DriveChatCopy.scope("Scans", topLevel = false, selected = 0))
         assertEquals("In Scans · 1 file selected", DriveChatCopy.scope("Scans", topLevel = false, selected = 1))
-        assertEquals("In all of Drive · 3 files selected", DriveChatCopy.scope(DriveLogic.TITLE, topLevel = true, selected = 3))
+        assertEquals("3 files selected", DriveChatCopy.scope(DriveLogic.TITLE, topLevel = true, selected = 3))
         assertEquals("only a selection, no folder", "2 files selected", DriveChatCopy.scope(null, topLevel = false, selected = 2))
         assertNull("nothing known yet: no line", DriveChatCopy.scope(null, topLevel = false, selected = 0))
     }

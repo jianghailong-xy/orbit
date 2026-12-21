@@ -550,7 +550,7 @@ function Marked({ text, query }: { text: string; query: string }) {
 
 /**
  * The Machines group's rows, in the order every runner list uses, and dragged into a new one: by the
- * row itself with a mouse, or by the grip that shows on hover or focus, which a keyboard picks up with
+ * row itself with a mouse, or by the grip that shows on keyboard focus, which a keyboard picks up with
  * Space or Enter and moves with the arrows. The new order shows at once and goes back if the server
  * refuses it. A press that never moves stays a click, and opens the machine's page.
  * Orbit Cloud is pinned above them and never moves (docs/mocks/orbit-cloud-pinned, A).

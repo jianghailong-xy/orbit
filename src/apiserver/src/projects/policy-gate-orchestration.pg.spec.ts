@@ -273,6 +273,22 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
   );
   const relay = new IntegrationJobRelay(db);
 
+  // claimOne hands a runner nothing more while it holds two RUNNING integration jobs (this one is self-hosted with
+  // max_concurrent 1), and a runner finishes what it is handed before it asks again. The cases here settle candidates
+  // without a runner (onPrepareCompleted, onShellStepCompleted), which leaves their PREPARE_CANDIDATE and step jobs
+  // queued, or held by an earlier case's claim. So before a case claims a step through the relay, every job but its
+  // candidate's own steps is ended, as the runner that ran it would have ended it.
+  async function endJobsBesides(candidateId: string) {
+    const own = await prisma.projectLandingPlanStep.findMany({
+      where: { candidateId, integrationJobId: { not: null } },
+      select: { integrationJobId: true },
+    });
+    await prisma.projectIntegrationJob.updateMany({
+      where: { ownerId, state: { in: ['QUEUED', 'RUNNING'] }, id: { notIn: own.map((step) => step.integrationJobId!) } },
+      data: { state: 'CANCELLED', finishedAt: new Date() },
+    });
+  }
+
   // ── (1) D5 Model inheritance fallback chain & AttemptBudget ────────────────────────────────────
   await t.test('(1) D5 model inheritance: coordinatorSession -> previousCoordinatorAnchor -> agentProviderSeed', async () => {
     const seedActive = await resolvePolicyGateModelSeed(db, projectId, workspaceId);
@@ -1389,7 +1405,8 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
      *  every queued step of a stage, so what it handed out is kept for the steps reported after it. */
     const claims = new Map<string, Awaited<ReturnType<typeof relay.dispatch>>[number]>();
     async function report(jobId: string, check: { exitCode: number; outputTail: string; baseline?: unknown }) {
-      // Earlier subtests leave queued steps of their own, which the relay may hand out first.
+      const { candidateId } = await prisma.projectLandingPlanStep.findFirstOrThrow({ where: { integrationJobId: jobId }, select: { candidateId: true } });
+      await endJobsBesides(candidateId);
       for (let attempt = 0; attempt < 50 && !claims.has(jobId); attempt++) {
         const claimed = await relay.dispatch({
           runnerId: runner.id,
@@ -1406,7 +1423,8 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
         const session = row?.sessionId ? await prisma.session.findUnique({ where: { id: row.sessionId }, select: { id: true, workspaceId: true, deletedAt: true } }) : null;
         const sameKey = row ? await prisma.projectIntegrationJob.findMany({ where: { serialKey: row.serialKey }, select: { id: true, state: true } }) : [];
         const pause = await prisma.$queryRawUnsafe('SELECT * FROM "dispatch_pause"');
-        assert.fail(`job ${jobId} should be handed out: ${JSON.stringify({ row, session, sameKey, pause, claimed: [...claims.keys()] })}`);
+        const facts = JSON.stringify({ row, session, sameKey, pause, claimed: [...claims.keys()] }, (_key, value) => (typeof value === 'bigint' ? value.toString() : value));
+        assert.fail(`job ${jobId} should be handed out: ${facts}`);
       }
       assert.equal(cmd.baselineSha, BASE, 'a LANDING_STEP_SHELL claim names the candidate\'s base for the baseline view');
       const res = await relay.applyResult(jobId, runner.id, {
@@ -1543,8 +1561,9 @@ test('Agent-First Landing P1c: Candidate state machine, two-turn POLICY_GATE & V
       assert.equal(guardStep.fromHardGuardrail, true);
       assert.equal((guardStep.spec as { timeoutSeconds?: number }).timeoutSeconds, 2700);
 
-      // The declared ceiling is what the runner is handed. A dispatch claims the oldest queued job, and earlier cases
-      // settled their steps without claiming theirs, so claim until this step's job comes up.
+      // The declared ceiling is what the runner is handed. Earlier cases settled their jobs without a runner, so end
+      // those first, then claim until this step's job comes up.
+      await endJobsBesides(wall.candidateId);
       let cmd: Awaited<ReturnType<typeof relay.dispatch>>[number] | undefined;
       for (let i = 0; i < 50 && !cmd; i += 1) {
         const claimed = await relay.dispatch({
