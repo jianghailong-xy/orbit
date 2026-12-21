@@ -125,6 +125,54 @@ final class MachineSetupCopyParityTests: XCTestCase {
         }
     }
 
+    /// The setup card's own words (web `MachineSetupCard.tsx`, Swift `MachineSetupCard.swift`) and the workspace
+    /// Machines panel's (web `WorkspaceMachinesPanel.tsx`, OrbitKit `WorkspaceMachineRow`) are the same catalog keys.
+    private static let cardKeys: [String] = [
+        "machineSetupSource", "machineSetupFromMachine", "machineSetupGithubSub", "machineSetupLocalSub",
+        "machineSetupConnect", "machineSetupFolderType", "machineSetupExistingFolder", "machineSetupFullPath",
+        "machineSetupRunOn", "machineSetupAddMore",
+    ]
+    private static let panelKeys: [String] = [
+        "machinePanelLastMachine", "machinePanelDragHint", "machinePanelManageHint", "machinePanelLocalOne",
+        "machinePanelAdd", "machinePanelRemove", "machinePanelAutoHint", "machinePanelManualHint",
+        "machinePanelManualNever", "machinePanelPriority", "machinePanelCloningPercent", "machinePanelCloning",
+        "machinePanelCloneFailed", "machinePanelCloneFailedWhy",
+    ]
+
+    func testTheCardAndThePanelDrawTheWebsKeys() throws {
+        let webCard = try source("src/web/src/components/MachineSetupCard.tsx")
+        let swiftCard = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/MachineSetupCard.swift")
+        for key in Self.cardKeys {
+            XCTAssertTrue(webCard.contains("'projects.\(key)'"), "MachineSetupCard.tsx missing projects.\(key)")
+            XCTAssertTrue(swiftCard.contains("OrbitL10n.Projects.\(key)"), "MachineSetupCard.swift missing OrbitL10n.Projects.\(key)")
+        }
+        let webPanel = try source("src/web/src/components/settings/WorkspaceMachinesPanel.tsx")
+        let swiftPanel = try source("src/macos/OrbitKit/Sources/OrbitKit/App/WorkspaceMachineRow.swift")
+        for key in Self.panelKeys {
+            XCTAssertTrue(webPanel.contains("'projects.\(key)'"), "WorkspaceMachinesPanel.tsx missing projects.\(key)")
+            XCTAssertTrue(swiftPanel.contains("OrbitL10n.Projects.\(key)"), "WorkspaceMachineRow.swift missing OrbitL10n.Projects.\(key)")
+        }
+    }
+
+    func testThePanelRendersInEnglishAndSimplifiedChinese() {
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(WorkspaceMachineRow.lastNote, "Cannot remove the last machine. Delete the workspace instead.")
+        XCTAssertEqual(WorkspaceMachineRow.lastNote(zh), zh.t(OrbitL10n.Projects.machinePanelLastMachine))
+        XCTAssertNotEqual(WorkspaceMachineRow.lastNote(zh), WorkspaceMachineRow.lastNote)
+        XCTAssertEqual(WorkspaceMachineRow.priority(2), "Priority 2")
+        XCTAssertNotEqual(WorkspaceMachineRow.priority(2, l10n: zh), "Priority 2")
+        XCTAssertEqual(WorkspaceMachineRow.cloneFailure("boom"), "Couldn't clone: boom")
+        XCTAssertEqual(WorkspaceMachineRow.cloneFailure(nil, l10n: zh), zh.t(OrbitL10n.Projects.machinePanelCloneFailed))
+        // Online in the reader's language reads as Ready; a clone under way says so in that language.
+        let online = zh.t(OrbitL10n.Settings.runnerOnline)
+        XCTAssertEqual(WorkspaceMachineRow.status(online: true, presence: online, cloneState: nil, clones: true, l10n: zh).label,
+                       zh.t(OrbitL10n.Projects.landingPageReady))
+        XCTAssertEqual(WorkspaceMachineRow.status(online: true, presence: "Online", cloneState: nil, clones: true).label, "Ready")
+        XCTAssertEqual(WorkspaceMachineRow.status(online: true, presence: online, cloneState: "CLONING", clones: true,
+                                                  progress: 40, l10n: zh).label,
+                       zh.t(OrbitL10n.Projects.machinePanelCloningPercent, ["progress": "40"]))
+    }
+
     func testRendersInEnglishAndSimplifiedChinese() {
         let en = OrbitL10n(.en)
         let zh = OrbitL10n(.zhHans)

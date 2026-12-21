@@ -88,7 +88,9 @@ final class GeminiEntryParityTests: XCTestCase {
         XCTAssertTrue(native.contains(".disabled(!console.canInstallAntigravity)"))
         // Its machine's Antigravity page, in the app — where the web card goes to that machine's
         // engine row on /infrastructure — rather than the web's old /providers?runner=&engine=.
-        XCTAssertTrue(native.contains("Button(\"Open in Machines & models\") {"))
+        XCTAssertTrue(native.contains("Button(l10n.t(OrbitL10n.Sessions.transcriptOpenInMachines)) {"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptOpenInMachines), "Open in Machines & models")
+        XCTAssertNotEqual(OrbitL10n(.zhHans).t(OrbitL10n.Sessions.transcriptOpenInMachines), "Open in Machines & models")
         XCTAssertTrue(native.contains("app.openRunnerEngine(runnerID, engine: \"antigravity\")"))
         XCTAssertFalse(native.contains("ProvidersURL"))
         XCTAssertTrue(native.contains("EngineAuth.antigravityRepair(message) == .needsKey"))

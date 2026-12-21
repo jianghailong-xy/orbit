@@ -66,7 +66,7 @@ final class WatchWakeTests: XCTestCase {
     // MARK: the card it becomes
 
     func testTheCardNamesWhatHappenedAndWhyForEveryKind() throws {
-        let titles = WatchWakeKind.allCases.map(WatchWakeCard.title)
+        let titles = WatchWakeKind.allCases.map { WatchWakeCard.title($0) }
         XCTAssertEqual(titles, ["Watch triggered", "Watch expired", "Watch stopped: access lost",
                                 "Watch stopped: every target is gone"])
         // Each end says, in its own words, that this session will not be woken by it again.
@@ -132,8 +132,10 @@ final class WatchWakeTests: XCTestCase {
         // An end has no generation.
         let expired = try XCTUnwrap(WatchWakeText.parse(F.expiryWake()))
         XCTAssertEqual(WatchWakeCard.meta(expired), "Queued by a watch, not typed by you")
-        XCTAssertEqual(WatchWakeCard.rawSummary, "What the agent received")
-        XCTAssertEqual(WatchWakeCard.undelivered, "The session has not confirmed it received this.")
+        XCTAssertEqual(OrbitL10n(.en).t(WatchWakeCard.rawSummary), "What the agent received")
+        XCTAssertEqual(OrbitL10n(.en).t(WatchWakeCard.undelivered), "The session has not confirmed it received this.")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(WatchWakeCard.rawSummary), "智能体收到的内容")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(WatchWakeCard.undelivered), "会话尚未确认已收到此消息。")
     }
 
     /// Withdrawing a wake is not Cancel: nothing folds back into the composer and nothing sends it
@@ -161,7 +163,8 @@ final class WatchWakeTests: XCTestCase {
         XCTAssertFalse(WatchWakeCard.isFailed(wake), "done is no failure")
         // A lone target is the line itself: nothing of it stays out of the fold.
         XCTAssertTrue(WatchWakeCard.failures(wake).shown.isEmpty)
-        XCTAssertEqual(WatchWakeCard.details, "Details")
+        XCTAssertEqual(OrbitL10n(.en).t(WatchWakeCard.details), "Details")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(WatchWakeCard.details), "详情")
     }
 
     /// The fixture's Match: one task FAILED. The line takes the error tone a failed job's line takes.

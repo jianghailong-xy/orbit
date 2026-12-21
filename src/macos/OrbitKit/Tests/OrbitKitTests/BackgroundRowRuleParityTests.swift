@@ -110,6 +110,14 @@ final class BackgroundRowRuleParityTests: XCTestCase {
                                           "changeMs": BackgroundRowRule.rotateChangeMs])
         XCTAssertEqual(BackgroundRowRule.label, "Background")
         XCTAssertEqual(BackgroundRowRule.accessibilityPrefix, "Background processes, ")
+        // The words are the web tray's catalog keys, so Simplified Chinese reads the same on both.
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(BackgroundRowRule.label(OrbitL10n(.en)), "Background")
+        XCTAssertEqual(BackgroundRowRule.label(zh), zh.t(OrbitL10n.Sessions.transcriptToolBackground))
+        XCTAssertNotEqual(BackgroundRowRule.label(zh), "Background")
+        XCTAssertEqual(BackgroundRowRule.spoken("2 running", l10n: zh),
+                       zh.t(OrbitL10n.Sessions.transcriptBackgroundSpoken, ["summary": "2 running"]))
+        XCTAssertFalse(BackgroundRowRule.spoken("x", l10n: zh).hasPrefix("Background"))
         let covered = Set(fixture.cases.flatMap(\.covers))
         XCTAssertEqual(covered, Set(fixture.rules.keys))
     }

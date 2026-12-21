@@ -141,11 +141,16 @@ public struct WorkspaceMachinePreview: Decodable, Equatable, Sendable {
     }
 }
 
-/// Pure formatting helpers for the new-session machine picker (shared by iOS trigger/sheet and macOS menu).
+/// Pure formatting helpers for the new-session machine picker (shared by iOS trigger/sheet and macOS menu), in
+/// the UI language (the web's `ComposerMachinePicker`, `sessions.pickerMachine*`); English by default.
 public enum WorkspaceMachinePickerCopy {
-    public static let pickForMe = "Pick for me"
-    public static let fullBadge = "Full"
-    public static let noMachineReady = "No machine ready"
+    private static let en = OrbitL10n(.en)
+    public static func pickForMe(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.pickerMachineForMe) }
+    public static var pickForMe: String { pickForMe(en) }
+    public static func fullBadge(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.pickerMachineFull) }
+    public static var fullBadge: String { fullBadge(en) }
+    public static func noMachineReady(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.pickerMachineNone) }
+    public static var noMachineReady: String { noMachineReady(en) }
 
     /// Full only describes the automatic pick: a pinned session waits on the machine its owner chose.
     public static func activeFull(explicit: WorkspaceMachine?, automatic: WorkspaceMachine?,
@@ -155,42 +160,61 @@ public enum WorkspaceMachinePickerCopy {
     }
 
     /// iOS trigger label: names "Pick for me · <machine>" when automatic, "<machine>" when pinned, or warns when none ready.
-    public static func iosLabel(explicit: WorkspaceMachine?, automatic: WorkspaceMachine?) -> String {
+    public static func iosLabel(explicit: WorkspaceMachine?, automatic: WorkspaceMachine?,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let explicit { return explicit.name }
-        if let automatic { return "\(pickForMe) · \(automatic.name)" }
-        return noMachineReady
+        if let automatic { return "\(pickForMe(l10n)) · \(automatic.name)" }
+        return noMachineReady(l10n)
     }
 
     public static func accessibility(explicit: WorkspaceMachine?, automatic: WorkspaceMachine?,
-                                     full: WorkspaceMachinePreview.SlotUse?) -> String {
-        if let explicit { return "Runs on \(explicit.name), pinned" }
+                                     full: WorkspaceMachinePreview.SlotUse?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let explicit { return l10n.t(OrbitL10n.Sessions.pickerMachinePinned, ["machine": .text(explicit.name)]) }
         if let automatic {
-            return "Runs on \(automatic.name), picked automatically\(full != nil ? ", all slots busy" : "")"
+            return l10n.t(full != nil ? OrbitL10n.Sessions.pickerMachineAutoFull : OrbitL10n.Sessions.pickerMachineAuto,
+                          ["machine": .text(automatic.name)])
         }
-        return "No machine ready. Choose a machine"
+        return l10n.t(OrbitL10n.Sessions.pickerMachineChoose)
+    }
+
+    /// The pill's tooltip (the web's `title`): where the session runs and why, or the server's refusal.
+    public static func help(explicit: WorkspaceMachine?, automatic: WorkspaceMachine?, preview: WorkspaceMachinePreview?,
+                            full: WorkspaceMachinePreview.SlotUse?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let explicit { return l10n.t(OrbitL10n.Sessions.pickerMachinePinnedTip, ["machine": .text(explicit.name)]) }
+        if let automatic {
+            if let full {
+                return l10n.t(OrbitL10n.Sessions.pickerMachineFullTip,
+                              ["machine": .text(automatic.name), "total": .text("\(full.total)")])
+            }
+            return l10n.t(OrbitL10n.Sessions.pickerMachineAutoTip, ["machine": .text(automatic.name)])
+        }
+        return preview?.message ?? l10n.t(OrbitL10n.Sessions.pickerMachineNoneTip)
     }
 
     public static func autoDetail(automatic: WorkspaceMachine?, preview: WorkspaceMachinePreview?,
-                                  full: WorkspaceMachinePreview.SlotUse?) -> String? {
+                                  full: WorkspaceMachinePreview.SlotUse?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if let refusal = preview?.message { return refusal }
         guard let automatic else { return nil }
         if let full {
-            return "Now: \(automatic.name) · all \(full.total) slots busy, so it waits for one. No other machine can take it."
+            return l10n.t(OrbitL10n.Sessions.pickerMachineNowFull,
+                          ["machine": .text(automatic.name), "total": .text("\(full.total)")])
         }
-        return "Now: \(automatic.name) · first ready machine in priority order"
+        return l10n.t(OrbitL10n.Sessions.pickerMachineNowFirst, ["machine": .text(automatic.name)])
     }
 
     public static func machineDetail(machine: WorkspaceMachine, presence: String,
                                      automatic: WorkspaceMachine?, preview: WorkspaceMachinePreview?,
-                                     full: WorkspaceMachinePreview.SlotUse?) -> String {
-        let clone = machine.cloneState == "FAILED" ? "Clone failed" : machine.cloneState == "CLONING" ? "Cloning" : nil
+                                     full: WorkspaceMachinePreview.SlotUse?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let clone = machine.cloneState == "FAILED" ? l10n.t(OrbitL10n.Sessions.pickerMachineCloneFailed)
+            : machine.cloneState == "CLONING" ? l10n.t(OrbitL10n.Sessions.pickerMachineCloning) : nil
         let reason: String? = if let full, machine.id == automatic?.id {
-            ["All \(full.total) slots busy", full.waiting > 0 ? "\(full.waiting) waiting" : nil]
+            [l10n.t(OrbitL10n.Sessions.pickerMachineAllBusy, ["total": .text("\(full.total)")]),
+             full.waiting > 0 ? l10n.t(OrbitL10n.Sessions.pickerMachineWaiting, ["count": .text("\(full.waiting)")]) : nil]
                 .compactMap { $0 }.joined(separator: " · ")
         } else {
             preview?.machines?.first { $0.machineId == machine.id }?.reason
         }
-        let tail = machine.schedulingMode == "MANUAL" ? "Manual only" : reason
+        let tail = machine.schedulingMode == "MANUAL" ? l10n.t(OrbitL10n.Sessions.pickerMachineManual) : reason
         return [presence, clone, tail].compactMap { $0 }.joined(separator: " · ")
     }
 }

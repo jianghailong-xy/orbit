@@ -9,7 +9,9 @@ import XCTest
 /// them: the browser draws a card saying `Confirm done` while the phone draws one saying something
 /// else, and the two are answering the same question. So this reads the web half's SOURCE and
 /// compares its declarations with this end's strings — a check that has to live in a test, because
-/// the Swift client and the browser bundle share nothing that would catch it.
+/// the Swift client and the browser bundle share nothing that would catch it. The words come from
+/// one catalog (`src/shared/locales/*/projects.json`), so what is compared is the KEY each end
+/// draws a word from, and the words are rendered in English and in Simplified Chinese.
 ///
 /// The other ends are the web card (`OwnerConfirmationCard.tsx`), the words the session list and the
 /// console header use (`WorkspaceView.tsx`), and the rule the task's panel is under
@@ -28,6 +30,8 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
     /// (docs/owner-confirmation-review-contract.md §12).
     private static let webReview = "src/web/src/components/OwnerConfirmationReview.tsx"
     private static let webReviewTurns = "src/web/src/components/ConfirmationReviewTurnCards.tsx"
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerConfirmation.swift"
+    private static let swiftReview = "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerConfirmationReview.swift"
 
     /// The repo root, found by walking up from this file until the web card is under foot.
     /// Not a fixed number of `..` hops: the depth of this file is not the thing being asserted.
@@ -77,17 +81,22 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
             .replacingOccurrences(of: "=\\s*\\n\\s*['`]", with: "= '", options: .regularExpression)
     }
 
-    /// The other end declares this constant with exactly these words, in either quote style — the
-    /// web card writes `"What's missing?"` with double quotes because the sentence owns an
-    /// apostrophe, and that is a quoting decision rather than a wording one.
-    private func assertDeclares(_ web: String, _ name: String, _ value: String, _ what: String,
-                                file: StaticString = #filePath, line: UInt = #line) {
-        let single = "\(name) = '\(value)'"
-        let double = "\(name) = \"\(value)\""
-        XCTAssertTrue(web.contains(single) || web.contains(double),
-                      "\(what) drifted: the web end no longer declares "
-                          + "\(name) as \(value.debugDescription)",
+    /// One word both ends draw from the catalog: the web names the key, this end's source names it
+    /// as `OrbitL10n.<Namespace>.<name>`, and this end's word is the catalog's in both languages.
+    private func assertKey(_ web: String, _ swift: String, _ key: String,
+                           _ word: (OwnerConfirmations.Words) -> String, _ what: String,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        let dot = key.firstIndex(of: ".")!
+        let namespace = key[..<dot].prefix(1).uppercased() + key[..<dot].dropFirst()
+        let name = key[key.index(after: dot)...]
+        XCTAssertTrue(web.contains("'\(key)'"), "\(what): the web end no longer draws \(key)",
                       file: file, line: line)
+        XCTAssertTrue(swift.contains("OrbitL10n.\(namespace).\(name)"),
+                      "\(what): this end no longer draws OrbitL10n.\(namespace).\(name)", file: file, line: line)
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(word(OwnerConfirmations.Words(en)), en.t(key), what, file: file, line: line)
+        XCTAssertEqual(word(OwnerConfirmations.Words(zh)), zh.t(key), what, file: file, line: line)
+        XCTAssertNotEqual(zh.t(key), en.t(key), "\(what) has no Chinese", file: file, line: line)
     }
 
     private func assertContains(_ web: String, _ needle: String, _ what: String,
@@ -97,86 +106,91 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
                       file: file, line: line)
     }
 
-    /// This end's line, with the values it was rendered from put back as the web template's own
-    /// interpolations — so the whole sentence is compared, and not only the words around a number.
-    private func template(_ rendered: String, _ values: [(String, String)]) -> String {
-        values.reduce(rendered) { line, pair in
-            line.replacingOccurrences(of: pair.0, with: pair.1)
-        }
-    }
-
     // MARK: the words on the card
 
     func testTheHeadingAndActionsMatchTheWebCard() throws {
         let web = try flat(Self.webCard)
-
-        assertDeclares(web, "OWNER_CONFIRMATION_HEADING", OwnerConfirmations.heading,
-                       "the card's heading")
-        assertDeclares(web, "OWNER_CONFIRM_ACTION", OwnerConfirmations.confirmAction,
-                       "the confirm action")
-        assertDeclares(web, "OWNER_SEND_BACK_ACTION", OwnerConfirmations.sendBackAction,
-                       "the send-back action")
-        assertDeclares(web, "OWNER_SEND_BACK_LABEL", OwnerConfirmations.sendBackLabel,
-                       "the reason's label")
-        assertDeclares(web, "OWNER_SEND_BACK_HINT", OwnerConfirmations.sendBackHint,
-                       "why the reason is required")
-        // Neither end takes the reason on the card any more: both hand it to their composer, and
-        // this is the line that composer shows. It is compared for the reason every other string
-        // here is — one confirmation worded two ways is two answers writing the same row.
-        assertDeclares(web, "OWNER_SENDING_BACK_PREFIX", OwnerConfirmations.sendingBackPrefix,
-                       "what the armed composer says it is answering")
+        let swift = try flat(Self.swiftCopy)
+        let keys: [(String, (OwnerConfirmations.Words) -> String, String)] = [
+            ("projects.confirmTaskHeading", \.heading, "the card's heading"),
+            ("projects.evidenceDecisionConfirm", \.confirmAction, "the confirm action"),
+            ("sessions.ownerRequestChat", \.sendBackAction, "the send-back action"),
+            ("projects.confirmTaskSendBackLabel", \.sendBackLabel, "the reason's label"),
+            ("projects.confirmTaskSendBackHint", \.sendBackHint, "why the reason is required"),
+            // Neither end takes the reason on the card any more: both hand it to their composer,
+            // and this is the line that composer shows.
+            ("projects.confirmTaskReplyingTo", \.sendingBackPrefix, "what the armed composer says it is answering"),
+        ]
+        for (key, word, what) in keys { assertKey(web, swift, key, word, what) }
+        XCTAssertEqual([OwnerConfirmations.heading, OwnerConfirmations.confirmAction,
+                        OwnerConfirmations.sendBackAction, OwnerConfirmations.sendBackLabel,
+                        OwnerConfirmations.sendBackHint, OwnerConfirmations.sendingBackPrefix],
+                       ["Confirm this task is done?", "Confirm done", "Chat about this", "What's missing?",
+                        "Your next message goes to this agent. The task stays open.", "Replying to: "])
     }
 
     /// The two boxes a person decides from, and the folds over them.
     func testTheDecisionBoxesMatchTheWebCard() throws {
         let web = try flat(Self.webCard)
-
-        assertDeclares(web, "WHAT_SETTLES_IT", OwnerConfirmations.whatSettlesIt,
-                       "the settle-it box's heading")
-        assertDeclares(web, "WHAT_THE_RUN_REPORTED", OwnerConfirmations.whatTheRunReported,
-                       "the report box's heading")
-        assertDeclares(web, "OWNER_CONFIRMATION_NO_CRITERIA", OwnerConfirmations.noCriteria,
-                       "the no-criteria line")
-        assertDeclares(web, "OWNER_CONFIRMATION_NO_REPORT", OwnerConfirmations.noReport,
-                       "the no-report line")
-        assertDeclares(web, "OWNER_CONFIRMATION_SHOW_ALL", OwnerConfirmations.showAll,
-                       "the show-all fold")
-        assertDeclares(web, "OWNER_CONFIRMATION_SHOW_LESS", OwnerConfirmations.showLess,
-                       "the show-less fold")
-        assertDeclares(web, "OWNER_CONFIRMATION_YOURS", OwnerConfirmations.yours,
-                       "the line saying whose call this is")
+        let swift = try flat(Self.swiftCopy)
+        let keys: [(String, (OwnerConfirmations.Words) -> String, String)] = [
+            ("projects.confirmTaskWhatCounts", \.whatSettlesIt, "the settle-it box's heading"),
+            ("projects.confirmTaskAgentSaid", \.whatTheRunReported, "the report box's heading"),
+            ("projects.confirmTaskNoCriteria", \.noCriteria, "the no-criteria line"),
+            ("projects.confirmTaskNoReport", \.noReport, "the no-report line"),
+            ("sessions.approvalShowAll", \.showAll, "the show-all fold"),
+            ("common.showLess", \.showLess, "the show-less fold"),
+            ("projects.confirmTaskYours", \.yours, "the line saying whose call this is"),
+        ]
+        for (key, word, what) in keys { assertKey(web, swift, key, word, what) }
+        XCTAssertEqual(OwnerConfirmations.whatSettlesIt, "WHAT COUNTS AS DONE")
+        XCTAssertEqual(OwnerConfirmations.yours, "You decide when this is done")
 
         // Where the report starts folding is a number both ends decide from, so it is compared:
         // a phone folding a sentence the browser shows whole is the two ends disagreeing about
         // what the run said.
         assertContains(web, "const REPORT_CLAMP = \(OwnerConfirmations.reportClamp);",
                        "the report's fold point")
+        // The folded criteria row's count.
+        assertContains(web, "t('projects.confirmTaskItems', { count: items })", "the criteria row's count")
+        XCTAssertTrue(swift.contains("OrbitL10n.Projects.confirmTaskItems"))
+        XCTAssertEqual(OwnerConfirmations.criteriaItemsLabel("- a\n- b"), "2 items")
+        XCTAssertEqual(OwnerConfirmations.criteriaItemsLabel("only"), "1 item")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(OwnerConfirmations.criteriaItemsLabel("- a\n- b", l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmTaskItems, ["count": .number(2)]))
     }
 
     /// The block right above Confirm done. Its whole sentences — counts, plurals, the branch and the
     /// landing put together — are proved against the shared fixture by `OwnerConfirmationIfConfirmedTests`
-    /// and the web card's test; this holds the parts both ends declare to the same words.
+    /// and the web card's test; this holds the keys both ends draw them from.
     func testTheIfYouConfirmWordsMatchTheWebCard() throws {
         let web = try flat(Self.webCard)
-
-        assertDeclares(web, "IF_YOU_CONFIRM", OwnerConfirmations.ifYouConfirm,
-                       "the block's heading")
-        assertDeclares(web, "IF_CONFIRMED_NOT_ON_MAIN", OwnerConfirmations.notOnMain,
-                       "the unmerged branch's line")
-        assertDeclares(web, "IF_CONFIRMED_NO_RECORD_ON_MAIN", OwnerConfirmations.noRecordOnMain,
-                       "the branch nobody can place on main")
-        assertDeclares(web, "IF_CONFIRMED_DOES_NOT_MERGE", OwnerConfirmations.doesNotMerge,
-                       "what confirming does not do to the branch")
-        assertDeclares(web, "IF_CONFIRMED_NO_CHANGES", OwnerConfirmations.noChanges,
-                       "a branch with no changes (§10.5 O-L8)")
-        assertDeclares(web, "IF_CONFIRMED_LINE_THEN_OWNER", OwnerConfirmations.lineThenOwner,
-                       "the integration line's landing")
-        assertDeclares(web, "IF_CONFIRMED_AUTO_MAIN", OwnerConfirmations.autoMain,
-                       "Automatic's landing")
-        assertDeclares(web, "IF_CONFIRMED_AGENT_PUSHED", OwnerConfirmations.agentPushed,
-                       "an AGENT_PUSH project's landing (§10.5 O-L2)")
-        assertDeclares(web, "IF_CONFIRMED_ENDS_SESSION", OwnerConfirmations.endsSession,
-                       "the run the confirmation ends")
+        let swift = try flat(Self.swiftCopy)
+        let keys: [(String, (OwnerConfirmations.Words) -> String, String)] = [
+            ("projects.confirmIfYouConfirm", \.ifYouConfirm, "the block's heading"),
+            ("projects.confirmIfNoChanges", \.noChanges, "a branch with no changes (§10.5 O-L8)"),
+            ("projects.confirmIfEndsSession", \.endsSession, "the run the confirmation ends"),
+        ]
+        for (key, word, what) in keys { assertKey(web, swift, key, word, what) }
+        // The sentences that name the main branch, and the counted ones: the same keys at both ends.
+        for key in ["confirmIfNotOnMain", "confirmIfNoRecord", "confirmIfLineThenOwner", "confirmIfAutoMain",
+                    "confirmIfAgentPushed", "confirmIfBranchNotMerged", "confirmIfJobsStop",
+                    "confirmIfStartsNow", "confirmIfStartsNowLanded", "confirmIfStartsSlot",
+                    "confirmIfStartsSlotLanded", "confirmIfReady", "confirmIfReadyLanded"] {
+            assertContains(web, "'projects.\(key)'", "the block's \(key)")
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "OwnerConfirmation.swift is missing \(key)")
+        }
+        XCTAssertEqual(OwnerConfirmations.notOnMain, "Not on main yet")
+        XCTAssertEqual(OwnerConfirmations.noRecordOnMain, "No record of this branch on main")
+        XCTAssertEqual(OwnerConfirmations.lineThenOwner, "Goes onto the integration line; merging into main asks you again")
+        XCTAssertEqual(OwnerConfirmations.autoMain, "Lands on main by itself if the checks pass")
+        XCTAssertEqual(OwnerConfirmations.agentPushed,
+                       "Pushed to main by the agent; Orbit records it once it sees the commit there")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(OwnerConfirmations.notOn("trunk", l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmIfNotOnMain, ["branch": "trunk"]))
+        XCTAssertNotEqual(OwnerConfirmations.notOn("trunk", l10n: zh), OwnerConfirmations.notOn("trunk"))
         // Drawn once, by the card (where it sits is the web card's own test).
         assertContains(web, "<OwnerConfirmationIfYouConfirm ifConfirmed={view.ifConfirmed} />",
                        "the card drawing the block")
@@ -190,13 +204,12 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
     func testTheWaitingWordsMatchTheSessionRowAndHeader() throws {
         let card = try flat(Self.webCard)
         let console = try flat(Self.webConsole)
+        let swift = try flat(Self.swiftCopy)
 
-        assertDeclares(card, "WAITING_FOR_CONFIRMATION", OwnerConfirmations.waitingForConfirmation,
-                       "what a waiting row says")
-        assertContains(console, "WAITING_FOR_CONFIRMATION,",
-                       "the console importing the waiting words")
+        assertKey(card, swift, "projects.confirmTaskWaiting", \.waitingForConfirmation, "what a waiting row says")
+        XCTAssertEqual(OwnerConfirmations.waitingForConfirmation, "Waiting for your confirmation")
         assertContains(console,
-                       "if (s.waitingKind === 'OWNER_CONFIRMATION') return WAITING_FOR_CONFIRMATION;",
+                       "if (s.waitingKind === 'OWNER_CONFIRMATION') return t('projects.confirmTaskWaiting');",
                        "the row choosing its words by kind")
         // And the other named kind: everything counted being one of the four owner items, the row
         // says that item's own word (`ownerItemWord`) rather than the approval wording nobody is
@@ -225,47 +238,47 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
                        "the receipts being drawn only in the reporting session")
     }
 
-    /// The receipt's line and the report's heading, compared whole: the first is what a decision
-    /// leaves in the conversation and the second is what the owner decided from.
+    /// The receipt's line and the report's heading: the first is what a decision leaves in the
+    /// conversation and the second is what the owner decided from.
     func testTheReceiptAndReportLinesMatchTheWebCard() throws {
         let web = try flat(Self.webCard)
+        let swift = try flat(Self.swiftCopy)
 
-        let bare = OwnerConfirmations.receiptLine(
-            RecordedOwnerDecision(id: "d", decision: .confirm, decidedAt: "2026-09-16T08:00:00Z"),
-            time: "08:00")
-        let asWebTemplate = template(bare, [
-            (OwnerConfirmations.confirmedHeading, "${action}"),
-            ("08:00", "${decisionReceiptTime(decided.decidedAt, now)}"),
-        ])
-        assertContains(web, "`\(asWebTemplate)`", "the receipt's line")
-        assertContains(web,
-                       "decided.decision === 'CONFIRM' ? OWNER_CONFIRMED_HEADING : "
-                           + "OWNER_SENT_BACK_HEADING",
-                       "which action word the receipt's line quotes")
-        assertDeclares(web, "OWNER_CONFIRMED_HEADING", OwnerConfirmations.confirmedHeading,
-                       "a confirmation's heading")
-        assertDeclares(web, "OWNER_SENT_BACK_HEADING", OwnerConfirmations.sentBackHeading,
-                       "a send-back's heading")
+        assertContains(web, "? t('projects.confirmTaskConfirmedByYou', { time })", "a confirmation's receipt line")
+        assertContains(web, ": t('projects.confirmTaskSentBackByYou', { time })", "a send-back's receipt line")
+        for key in ["confirmTaskConfirmedByYou", "confirmTaskSentBackByYou",
+                    "confirmTaskConfirmedByYouUntimed", "confirmTaskSentBackByYouUntimed"] {
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "OwnerConfirmation.swift is missing \(key)")
+        }
+        assertKey(web, swift, "projects.confirmTaskConfirmed", \.confirmedHeading, "a confirmation's heading")
+        assertKey(web, swift, "projects.confirmTaskSentBack", \.sentBackHeading, "a send-back's heading")
+
+        let confirmed = RecordedOwnerDecision(id: "d", decision: .confirm, decidedAt: "2026-09-16T08:00:00Z")
+        let sentBack = RecordedOwnerDecision(id: "d", decision: .sendBack, decidedAt: "2026-09-16T08:00:00Z")
+        XCTAssertEqual(OwnerConfirmations.receiptLine(confirmed, time: "08:00"), "Confirmed done by you · 08:00")
+        XCTAssertEqual(OwnerConfirmations.receiptLine(sentBack, time: "08:00"), "Asked for more by you · 08:00")
+        XCTAssertEqual(OwnerConfirmations.receiptLine(confirmed, time: nil), "Confirmed done by you")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(OwnerConfirmations.receiptLine(confirmed, time: "08:00", l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmTaskConfirmedByYou, ["time": "08:00"]))
+        XCTAssertNotEqual(OwnerConfirmations.receiptLine(sentBack, time: nil, l10n: zh),
+                          OwnerConfirmations.receiptLine(sentBack, time: nil))
 
         let report = OwnerConfirmationReport(text: "t", reportedAt: "2026-09-16T07:30:00Z")
-        let heading = OwnerConfirmations.reportHeading(report, time: "07:30")
-        let headingAsWebTemplate = template(heading, [
-            (OwnerConfirmations.whatTheRunReported, "${WHAT_THE_RUN_REPORTED}"),
-            ("07:30", "${decisionReceiptTime(report.reportedAt, now)}"),
-        ])
-        assertContains(web, "`\(headingAsWebTemplate)`",
+        XCTAssertEqual(OwnerConfirmations.reportHeading(report, time: "07:30"), "WHAT THE AGENT SAID · 07:30")
+        XCTAssertEqual(OwnerConfirmations.reportHeading(nil, time: nil), "WHAT THE AGENT SAID")
+        assertContains(web, "return report ? `${said} · ${decisionReceiptTime(report.reportedAt, now, dateLocales(language))}` : said;",
                        "the report box's heading with its moment")
-        assertContains(web, ": WHAT_THE_RUN_REPORTED",
-                       "the report box's heading when the run said nothing")
+        XCTAssertEqual(OwnerConfirmations.reportHeading(report, time: "07:30", l10n: zh),
+                       "\(zh.t(OrbitL10n.Projects.confirmTaskAgentSaid)) · 07:30")
     }
 
     /// What a confirmation's receipt can open to, and what a send-back's cannot.
     func testTheReceiptFoldsMatchTheWebCard() throws {
         let web = try flat(Self.webCard)
-        assertDeclares(web, "OWNER_SHOW_WHAT_SETTLED_IT", OwnerConfirmations.showWhatSettledIt,
-                       "the receipt's open fold")
-        assertDeclares(web, "OWNER_HIDE_WHAT_SETTLED_IT", OwnerConfirmations.hideWhatSettledIt,
-                       "the receipt's close fold")
+        let swift = try flat(Self.swiftCopy)
+        assertKey(web, swift, "projects.confirmTaskShowCounted", \.showWhatSettledIt, "the receipt's open fold")
+        assertKey(web, swift, "projects.confirmTaskHideCounted", \.hideWhatSettledIt, "the receipt's close fold")
     }
 
     // MARK: what a card that cannot be answered meets
@@ -279,90 +292,140 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
         }
         assertContains(web, "export const OWNER_CONFIRMATION_STALE_CODES",
                        "the list of refusals that mean the card is out of date")
+        // And what a refused press is titled, by the same keys.
+        assertContains(web, "title: t('projects.confirmTaskStale')", "a stale refusal's title")
+        assertContains(web, "title: t('projects.evidenceDecisionRefused')", "any other refusal's title")
+        XCTAssertEqual(OwnerConfirmations.refusalTitle(code: "OWNER_CONFIRMATION_STALE"),
+                       "Not recorded: this card is out of date")
+        XCTAssertEqual(OwnerConfirmations.refusalTitle(code: "X"), "Not recorded")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(OwnerConfirmations.refusalTitle(code: "OWNER_CONFIRMATION_STALE", l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmTaskStale))
+        XCTAssertEqual(OwnerConfirmations.refusalTitle(code: nil, l10n: zh),
+                       zh.t(OrbitL10n.Projects.evidenceDecisionRefused))
+    }
+
+    /// The three dead-card explanations are this end's own (the browser greys its buttons under
+    /// one line); they are catalog words all the same, and say the door's refusal by its spelling.
+    func testTheStaleExplanationsRenderInBothLanguages() {
+        let zh = OrbitL10n(.zhHans)
+        let newer = OwnerConfirmationWaiting(requestId: "r2", sessionId: "s", requestedAt: "2026-09-16T08:00:00Z")
+        for state in [OwnerConfirmationStanding.State.superseded(newer), .notWaiting, .unread] {
+            let standing = OwnerConfirmationStanding(taskId: "t", requestId: "r", state: state)
+            let en = OwnerConfirmations.staleExplanation(standing)
+            let chinese = OwnerConfirmations.staleExplanation(standing, l10n: zh)
+            XCTAssertNotNil(en)
+            XCTAssertNotEqual(en?.lead, chinese?.lead)
+            XCTAssertNotEqual(en?.detail, chinese?.detail)
+        }
+        let superseded = OwnerConfirmations.staleExplanation(
+            OwnerConfirmationStanding(taskId: "t", requestId: "r", state: .superseded(newer)))
+        XCTAssertEqual(superseded?.lead, "Nothing was recorded — there's a newer report waiting instead.")
+        XCTAssertTrue(superseded?.detail.hasSuffix("(OWNER_CONFIRMATION_STALE)") == true)
+        XCTAssertTrue(OwnerConfirmations.staleExplanation(
+            OwnerConfirmationStanding(taskId: "t", requestId: "r", state: .superseded(newer)), l10n: zh)?
+            .detail.contains("OWNER_CONFIRMATION_STALE") == true)
     }
 
     // MARK: the review bar (docs/owner-confirmation-review-contract.md §6–§9, §12)
 
-    /// Every word the bar says, declared at both ends with the same spelling. Where a sentence is put
-    /// together around a value, the whole sentence is compared, with the value put back as the web
-    /// template's own interpolation.
+    /// Every word the bar says, drawn from the same keys at both ends. The sentences put together
+    /// around a value are the catalog's own, rendered whole in English and in Chinese.
     func testTheReviewBarsWordsMatchTheWebBar() throws {
-        let web = try flat(Self.webReview)
-        let declared: [(String, String, String)] = [
-            ("UNDER_REVIEW", OwnerConfirmations.underReview, "what a row under review says"),
-            ("REVIEW_HEADING", OwnerConfirmations.reviewHeading, "the bar's label"),
-            ("REVIEWER_FALLBACK", OwnerConfirmations.reviewerFallback, "an unreadable reviewer's name"),
-            ("REVIEWING_SINCE", OwnerConfirmations.reviewingSincePrefix, "the under-review status"),
-            ("REVIEW_WILL_ASK", OwnerConfirmations.reviewWillAsk, "the under-review note"),
-            ("REVIEW_WILL_SHOW_HERE", OwnerConfirmations.reviewWillShowHere, "the receipt's under-review note"),
-            ("REVIEW_NEEDS_YOU", OwnerConfirmations.reviewNeedsYou, "the first line's question prefix"),
-            ("REVIEW_NOTHING_NEEDS_YOU", OwnerConfirmations.reviewNothingNeedsYou, "the first line's all-clear"),
-            ("REVIEW_CHECKED", OwnerConfirmations.reviewChecked, "the Checked row"),
-            ("REVIEW_NOT_CHECKED", OwnerConfirmations.reviewNotChecked, "the Not checked row"),
-            ("REVIEW_LEFT_OPEN", OwnerConfirmations.reviewLeftOpen, "the Left open row"),
-            ("REVIEW_PROBLEM", OwnerConfirmations.reviewProblem, "a Problem row"),
-            ("NOT_REVIEWED", OwnerConfirmations.notReviewed, "the not-reviewed status"),
-            ("NOT_REVIEWED_TAIL", OwnerConfirmations.notReviewedTail, "who has checked it"),
-            ("NOT_REVIEWED_REVIEWER_ENDED", OwnerConfirmations.notReviewedReviewerEnded, "REVIEWER_ENDED"),
-            ("NOT_REVIEWED_REVIEWER_STOPPED", OwnerConfirmations.notReviewedReviewerStopped, "REVIEWER_STOPPED"),
-            ("NOT_REVIEWED_COORDINATOR_PAUSED", OwnerConfirmations.notReviewedCoordinatorPaused,
-             "COORDINATOR_PAUSED"),
-            ("NOT_REVIEWED_AUTOMATIC_OFF", OwnerConfirmations.notReviewedAutomaticOff, "AUTOMATIC_OFF"),
-            ("NOT_REVIEWED_NO_COORDINATOR", OwnerConfirmations.notReviewedNoCoordinator, "NO_COORDINATOR"),
-            ("NOT_REVIEWED_UNREACHABLE", OwnerConfirmations.notReviewedUnreachable, "UNREACHABLE"),
-            ("REVIEW_OUTDATED", OwnerConfirmations.reviewOutdated, "the outdated status"),
-            ("REVIEW_EARLIER_REPORT", OwnerConfirmations.reviewEarlierReport, "a newer report's note"),
-            ("SHOW_OLD_REVIEW", OwnerConfirmations.showOldReview, "the old review's fold"),
-            ("RETURNED_TO_AGENT", OwnerConfirmations.returnedToAgent, "the returned record's status"),
-            ("RETURNED_FOOTER", OwnerConfirmations.returnedFooter, "the returned record's last line"),
-            ("SENT_BACK_BY_REVIEWER", OwnerConfirmations.sentBackByReviewer, "the return's turn card"),
-            ("REVIEW_EVIDENCE", OwnerConfirmations.reviewEvidence, "a question's evidence fold"),
-            ("ANSWERS_SENT_WITH_CONFIRM", OwnerConfirmations.answersSentWithConfirm, "the answers' hint"),
-            ("YOUR_ANSWERS", OwnerConfirmations.yourAnswers, "the receipt's answers"),
-            ("ANSWER_NOT_SHOWN", OwnerConfirmations.answerNotShown, "an answer the owner was not shown"),
-            ("BEFORE_REVIEW", OwnerConfirmations.beforeReview, "a decision made before the review"),
-            ("REVIEW_REQUESTED", OwnerConfirmations.reviewRequested, "the reviewer's turn card"),
+        let web = try flat(Self.webReview) + flat(Self.webReviewTurns) + flat(Self.webCard)
+        let swift = try flat(Self.swiftCopy) + flat(Self.swiftReview)
+        let keys: [(String, (OwnerConfirmations.Words) -> String, String)] = [
+            ("projects.confirmReviewUnder", \.underReview, "what a row under review says"),
+            ("projects.confirmReviewHeading", \.reviewHeading, "the bar's label"),
+            ("projects.confirmReviewer", \.reviewerFallback, "an unreadable reviewer's name"),
+            ("projects.confirmReviewWillAsk", \.reviewWillAsk, "the under-review note"),
+            ("projects.confirmReviewWillShow", \.reviewWillShowHere, "the receipt's under-review note"),
+            ("projects.confirmReviewChecked", \.reviewChecked, "the Checked row"),
+            ("projects.confirmReviewNotChecked", \.reviewNotChecked, "the Not checked row"),
+            ("projects.confirmReviewLeftOpen", \.reviewLeftOpen, "the Left open row"),
+            ("projects.confirmReviewProblem", \.reviewProblem, "a Problem row"),
+            ("projects.confirmNotReviewed", \.notReviewed, "the not-reviewed status"),
+            ("projects.confirmNotReviewedTail", \.notReviewedTail, "who has checked it"),
+            ("projects.confirmNotReviewedEnded", \.notReviewedReviewerEnded, "REVIEWER_ENDED"),
+            ("projects.confirmNotReviewedStopped", \.notReviewedReviewerStopped, "REVIEWER_STOPPED"),
+            ("projects.confirmNotReviewedPaused", \.notReviewedCoordinatorPaused, "COORDINATOR_PAUSED"),
+            ("projects.confirmNotReviewedAutomaticOff", \.notReviewedAutomaticOff, "AUTOMATIC_OFF"),
+            ("projects.confirmNotReviewedNoCoordinator", \.notReviewedNoCoordinator, "NO_COORDINATOR"),
+            ("projects.confirmNotReviewedUnreachable", \.notReviewedUnreachable, "UNREACHABLE"),
+            ("projects.confirmReviewOutdated", \.reviewOutdated, "the outdated status"),
+            ("projects.confirmReviewEarlierReport", \.reviewEarlierReport, "a newer report's note"),
+            ("projects.confirmReviewShowOld", \.showOldReview, "the old review's fold"),
+            ("projects.confirmReviewReturned", \.returnedToAgent, "the returned record's status"),
+            ("projects.confirmReviewReturnedFooter", \.returnedFooter, "the returned record's last line"),
+            ("projects.confirmReviewSentBack", \.sentBackByReviewer, "the return's turn card"),
+            ("projects.taskEvidenceTitle", \.reviewEvidence, "a question's evidence fold"),
+            ("projects.confirmReviewAnswersSent", \.answersSentWithConfirm, "the answers' hint"),
+            ("projects.confirmReviewYourAnswers", \.yourAnswers, "the receipt's answers"),
+            ("projects.confirmReviewAnswerNotShown", \.answerNotShown, "an answer the owner was not shown"),
+            ("projects.confirmReviewBefore", \.beforeReview, "a decision made before the review"),
+            ("projects.confirmReviewRequested", \.reviewRequested, "the reviewer's turn card"),
+            ("projects.confirmReviewYouConfirmed", \.youConfirmed, "the owner's answers' turn card"),
+            ("projects.confirmReviewAnswersToReviewer", \.answersSentToReviewer, "the answers handed to the reviewer"),
+            ("projects.confirmReviewerWasTold", \.reviewerWasTold, "what the reviewer was told"),
         ]
-        for (name, value, what) in declared {
-            assertDeclares(web, name, value, what)
-        }
+        for (key, word, what) in keys { assertKey(web, swift, key, word, what) }
 
-        // The sentences put together around a value, compared whole.
-        assertContains(web, "`" + template(OwnerConfirmations.reviewingSince("14:55"), [
-            (OwnerConfirmations.reviewingSincePrefix, "${REVIEWING_SINCE}"), ("14:55", "${time}"),
-        ]) + "`", "Reviewing since <time>")
-        assertContains(web, "`" + template(OwnerConfirmations.reviewNeedsYouLine("Q", more: 2), [
-            (OwnerConfirmations.reviewNeedsYou, "${REVIEW_NEEDS_YOU}"), ("Q", "${text}"), ("2", "${more}"),
-        ]) + "`", "Needs you: <question> (+N more)")
-        assertContains(web, "`" + template(OwnerConfirmations.reviewNothingNeedsYouLine(3), [
-            ("3", "${notChecked}"), (OwnerConfirmations.reviewNothingNeedsYou, "${REVIEW_NOTHING_NEEDS_YOU}"),
-        ]) + "`", "<N> not checked · nothing needs you")
-        assertContains(web, "'\(OwnerConfirmations.problemsFoundLine(1))'", "one problem found")
-        assertContains(web, "`" + template(OwnerConfirmations.problemsFoundLine(4), [("4", "${problems}")]) + "`",
-                       "N problems found")
-        assertContains(web, "`" + template(OwnerConfirmations.noAnswerWithin("30 min"), [("30 min", "${window}")])
-                           + "`", "No answer within <window>.")
-        assertContains(web, "`" + template(OwnerConfirmations.writtenFor("aaaaaaa", now: "bbbbbbb"), [
-            ("aaaaaaa", "${reviewed}"), ("bbbbbbb", "${now}"),
-        ]) + "`", "Written for <commit> … <commit> now")
-        assertContains(web, "`" + template(OwnerConfirmations.reviewDue("15:25"), [("15:25", "${time}")]) + "`",
-                       "Due <time>")
-        assertContains(web, "`" + template(OwnerConfirmations.underReviewLine("zz-reviewer"), [
-            (OwnerConfirmations.underReview, "${UNDER_REVIEW}"),
-            ("zz-reviewer", "${reviewerName(reviewerTitle)}"),
-        ]) + "`", "the row's Under review · <reviewer>")
-        // The window's three shapes: `30 min`, `2 h`, `1 h 30 min`.
-        assertContains(web, "`${rest} min`", "a window under an hour")
-        assertContains(web, "`${hours} h`", "a window of whole hours")
-        assertContains(web, "`${hours} h ${rest} min`", "a window of hours and minutes")
+        // The sentences put together around a value: the same keys, the same arguments.
+        for (call, key) in [
+            ("t('projects.confirmReviewSince', { time })", "confirmReviewSince"),
+            ("t('projects.confirmReviewNeedsYouMore', { text, count: String(more) })", "confirmReviewNeedsYouMore"),
+            ("t('projects.confirmReviewNeedsYou', { text })", "confirmReviewNeedsYou"),
+            ("t('projects.confirmReviewNothingNeedsYou', { count: String(notChecked) })", "confirmReviewNothingNeedsYou"),
+            ("t('projects.confirmReviewProblemsFound', { count: problems })", "confirmReviewProblemsFound"),
+            ("t('projects.confirmReviewNoAnswer', { window })", "confirmReviewNoAnswer"),
+            ("t('projects.confirmReviewWrittenFor', { reviewed, now })", "confirmReviewWrittenFor"),
+            ("t('projects.confirmReviewDue', { time })", "confirmReviewDue"),
+            ("t('projects.confirmReviewMinutes', { count: String(rest) })", "confirmReviewMinutes"),
+            ("t('projects.confirmReviewHours', { count: String(hours) })", "confirmReviewHours"),
+            ("t('projects.confirmReviewHoursMinutes', { hours: String(hours), minutes: String(rest) })",
+             "confirmReviewHoursMinutes"),
+        ] {
+            assertContains(web, call, key)
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "OwnerConfirmationReview.swift is missing \(key)")
+        }
+        XCTAssertEqual(OwnerConfirmations.reviewingSince("14:55"), "Reviewing since 14:55")
+        XCTAssertEqual(OwnerConfirmations.reviewNeedsYouLine("Q", more: 2), "Needs you: Q (+2 more)")
+        XCTAssertEqual(OwnerConfirmations.reviewNeedsYouLine("Q", more: 0), "Needs you: Q")
+        XCTAssertEqual(OwnerConfirmations.reviewNothingNeedsYouLine(3), "3 not checked · nothing needs you")
+        XCTAssertEqual(OwnerConfirmations.problemsFoundLine(1), "1 problem found after you confirmed")
+        XCTAssertEqual(OwnerConfirmations.problemsFoundLine(4), "4 problems found after you confirmed")
+        XCTAssertEqual(OwnerConfirmations.noAnswerWithin("30 min"), "No answer within 30 min.")
+        XCTAssertEqual(OwnerConfirmations.writtenFor("aaaaaaa", now: "bbbbbbb"),
+                       "Written for aaaaaaa. The branch is at bbbbbbb now, so this says nothing about the last commit.")
+        XCTAssertEqual(OwnerConfirmations.reviewDue("15:25"), "Due 15:25")
+        XCTAssertEqual(OwnerConfirmations.underReviewLine("zz-reviewer"), "Under review · zz-reviewer")
+        XCTAssertEqual(OwnerConfirmations.underReviewLine(nil), "Under review · Reviewer")
+        assertContains(web, "return `${t('projects.confirmReviewUnder')} · ${reviewerName(reviewerTitle, t)}`;",
+                       "the row's Under review · <reviewer>")
+        XCTAssertEqual(OwnerConfirmations.reviewWindowWords(1800), "30 min")
+        XCTAssertEqual(OwnerConfirmations.reviewWindowWords(7200), "2 h")
         XCTAssertEqual(OwnerConfirmations.reviewWindowWords(5400), "1 h 30 min")
+
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(OwnerConfirmations.reviewNeedsYouLine("Q", more: 2, l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmReviewNeedsYouMore, ["text": "Q", "count": "2"]))
+        XCTAssertEqual(OwnerConfirmations.problemsFoundLine(4, l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmReviewProblemsFound, ["count": .number(4)]))
+        XCTAssertEqual(OwnerConfirmations.reviewWindowWords(5400, l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmReviewHoursMinutes, ["hours": "1", "minutes": "30"]))
+        XCTAssertNotEqual(OwnerConfirmations.notReviewedNote(.reviewerEnded, windowSeconds: 0, l10n: zh),
+                          OwnerConfirmations.notReviewedNote(.reviewerEnded, windowSeconds: 0))
+        XCTAssertEqual(OwnerConfirmations.underReviewLine(nil, l10n: zh),
+                       "\(zh.t(OrbitL10n.Projects.confirmReviewUnder)) · \(zh.t(OrbitL10n.Projects.confirmReviewer))")
     }
 
     /// The question card's own words, which the answer blocks reuse at both ends (§7 Q2).
     func testTheAnswerBlocksReuseTheQuestionCardsWords() throws {
         let review = try flat(Self.webReview)
-        assertContains(review, "import { OTHER_OPTION, RECOMMENDED } from './CoordinatorQuestionCard';",
-                       "the web answer blocks reusing the question card's words")
+        assertContains(review, "t('sessions.ownerRequestRecommended')",
+                       "the web answer blocks reusing the question card's Recommended tag")
+        assertContains(review, "t('sessions.approvalCoordinatorOther')",
+                       "the web answer blocks reusing the question card's Other row")
         let question = try flat("src/web/src/components/CoordinatorQuestionCard.tsx")
         let native = try flat("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift")
         for (name, key, english, what) in [
@@ -381,22 +444,28 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
     /// Waiting for your confirmation (§5 N3).
     func testTheMarkTheRowAndThePanelSayWhatAReviewMeans() throws {
         let card = try flat(Self.webCard)
-        assertDeclares(card, "OWNER_CONFIRMATION_AUTHORSHIP_TITLE", OwnerConfirmations.authorshipTitle,
-                       "what the card's mark says about itself")
+        let swift = try flat(Self.swiftCopy)
+        assertKey(card, swift, "projects.confirmTaskAuthorship", \.authorshipTitle,
+                  "what the card's mark says about itself")
 
         let console = try flat(Self.webConsole)
-        assertContains(console, "if (session.confirmationUnderReview) return UNDER_REVIEW;",
+        assertContains(console, "if (session.confirmationUnderReview) return t('projects.confirmReviewUnder');",
                        "the header word under review")
-        assertContains(console, "return { text: underReviewLine(s.confirmationUnderReview.reviewerTitle), tone: 'review' };",
+        assertContains(console, "return { text: underReviewLine(s.confirmationUnderReview.reviewerTitle, t), tone: 'review' };",
                        "the row's line under review")
 
         let panel = try flat(Self.webTaskPanel)
-        assertContains(panel, "ownerWaiting.review?.state === 'UNDER_REVIEW' ? UNDER_REVIEW : WAITING_FOR_CONFIRMATION",
+        assertContains(panel, "ownerWaiting.review?.state === 'UNDER_REVIEW' ? t('projects.taskUnderReview') : "
+                           + "t('projects.taskWaitingConfirmation')",
                        "the task panel's pointer under review")
+        // The panel's keys are the task page's own, and say this card's words.
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskUnderReview), OwnerConfirmations.underReview)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskWaitingConfirmation), OwnerConfirmations.waitingForConfirmation)
 
         let turns = try flat(Self.webReviewTurns)
-        assertDeclares(turns, "OPEN_TASK_SESSION", OwnerConfirmations.openTaskSession,
-                       "the Review requested card's way onto the run")
+        assertKey(turns, swift, "sessions.approvalOpenTaskSession", \.openTaskSession,
+                  "the Review requested card's way onto the run")
     }
 
     // MARK: the task panel's rule — one state, one place to answer

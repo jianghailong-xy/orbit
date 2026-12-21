@@ -357,7 +357,7 @@ final class ConsoleModel {
         do {
             asked = try await api.requestRunnerRegionCheck(runnerID)
         } catch {
-            statusMessage = "\(ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED) — \(APIClient.failureReason(error))."
+            statusMessage = "\(ClaudeRegionCopy.checkFailed(l10n)) — \(APIClient.failureReason(error))."
             return
         }
         let askedAt = asked.requestedAt ?? RelativeTime.isoString(from: Date())
@@ -984,7 +984,7 @@ final class ConsoleModel {
             self.madeWorkspace?.name = name
             agentName = name
         } catch {
-            onToast(ToastRequest(message: MachineSetupCopy.CREATED_RENAME_FAILED,
+            onToast(ToastRequest(message: MachineSetupCopy.createdRenameFailed(l10n),
                                  detail: APIClient.failureReason(error), tone: .error))
         }
     }
@@ -3630,7 +3630,7 @@ final class ConsoleModel {
         }
         // A session held for the Claude region has no turn in flight: its waiting message is the next one, and
         // it runs on the pick.
-        providerSwitchNote = TaskRunHandoff.providerSwitchNote(from: name(from), to: name(slug), liveRun: isLive && !regionHeld)
+        providerSwitchNote = TaskRunHandoff.providerSwitchNote(from: name(from), to: name(slug), liveRun: isLive && !regionHeld, l10n: self.l10n)
         // A held pick replaces `provider` before the resume carries it, so remember what the session
         // is actually on for as long as the pick stands: the key a card about a rejected key names is
         // the session's own (`sessionProvider`).
@@ -4425,7 +4425,7 @@ final class ConsoleModel {
                 handBack(clientTurnId)
                 runConflict = held.conflict
                 runConflictFromRetry = sendingAutoRetry
-            } else if let conflict = TaskRunHandoff.readConflict(error) {
+            } else if let conflict = TaskRunHandoff.readConflict(error, l10n: self.l10n) {
                 handBack(clientTurnId)
                 runConflict = conflict
                 runConflictFromRetry = sendingAutoRetry
@@ -4930,13 +4930,13 @@ final class ConsoleModel {
                     return try await self.api.sendTurn(sessionID: self.sessionID, turnRequest)
                 }
             } catch {
-                guard let conflict = TaskRunHandoff.readConflict(error),
+                guard let conflict = TaskRunHandoff.readConflict(error, l10n: self.l10n),
                       conflict.kind == .ending else { throw error }
                 // Past this, whatever is holding the engine is not the shutdown this was waiting
                 // for, and going on would be a request every two seconds for as long as the window
                 // stays open. So it stops and says the true thing instead.
                 guard waits < TaskRunHandoff.resendMaxAttempts else {
-                    throw TaskRunStillHeld(conflict: TaskRunHandoff.stillHeldAfterWaiting(conflict))
+                    throw TaskRunStillHeld(conflict: TaskRunHandoff.stillHeldAfterWaiting(conflict, l10n: self.l10n))
                 }
                 waits += 1
                 runConflict = conflict
@@ -5108,7 +5108,7 @@ final class ConsoleModel {
             composerHistory.reset()
             draftSessionCreated(session)
         } catch {
-            statusMessage = CoordinatorDraftCopy.failed(APIClient.failureReason(error))
+            statusMessage = CoordinatorDraftCopy.failed(APIClient.failureReason(error), l10n: l10n)
         }
     }
 
@@ -6044,8 +6044,8 @@ final class ConsoleModel {
     func startOwnerSendBackReply(_ waiting: OwnerConfirmationWaiting, title: String) {
         replyContext = QuestionReply(
             target: .ownerConfirmation(waiting),
-            banner: OwnerConfirmations.sendingBackPrefix + title,
-            placeholder: OwnerConfirmations.sendBackLabel)
+            banner: OwnerConfirmations.Words(l10n).sendingBackPrefix + title,
+            placeholder: OwnerConfirmations.Words(l10n).sendBackLabel)
     }
 
     /// Send this version of a task's evidence back: the next composer send carries the typed text
@@ -6078,8 +6078,8 @@ final class ConsoleModel {
                 projectTitle: projectTitle,
                 criteriaDigest: criteriaDigest,
                 criteria: criteria, question: question)),
-            banner: AcceptanceConfirmations.planChangePrefix + projectTitle,
-            placeholder: AcceptanceConfirmations.planChangePlaceholder(for: question))
+            banner: AcceptanceConfirmations.Words(l10n).planChangePrefix + projectTitle,
+            placeholder: AcceptanceConfirmations.planChangePlaceholder(for: question, l10n: l10n))
     }
 
     /// Talk about an item that became the owner's rather than pressing anything: the next composer
@@ -6888,7 +6888,7 @@ final class ConsoleModel {
             doneRecord = try await api.recordProjectDone(projectID: projectID, body)
             doneRecordAt = Date()
         } catch {
-            statusMessage = "\(ProjectDone.notRecorded) — \(APIClient.failureReason(error))."
+            statusMessage = "\(ProjectDone.Words(l10n).notRecorded) — \(APIClient.failureReason(error))."
         }
         await refreshRulerQuestions(force: true)
     }
@@ -6915,7 +6915,7 @@ final class ConsoleModel {
             doneDeclineRefusedUntranslated = OwnerCardTranslations.refused(error)
                 ? SessionTranslation.refusedAnswerFoot(after: error) : nil
             if doneDeclineRefusedUntranslated == nil {
-                statusMessage = "\(ProjectDone.notDeclined) — \(APIClient.failureReason(error))."
+                statusMessage = "\(ProjectDone.Words(l10n).notDeclined) — \(APIClient.failureReason(error))."
             }
             return false
         }
@@ -6970,7 +6970,7 @@ final class ConsoleModel {
             doneRecord = nil
             doneRecordAt = nil
         } catch {
-            statusMessage = "\(ProjectDone.notReopened) — \(APIClient.failureReason(error))."
+            statusMessage = "\(ProjectDone.Words(l10n).notReopened) — \(APIClient.failureReason(error))."
         }
         await refreshRulerQuestions(force: true)
     }
@@ -7579,7 +7579,7 @@ final class ConsoleModel {
             // own answer this window can be sure is wrong — and left as an in-memory line it would
             // not survive the console being opened again.
         } catch {
-            statusMessage = "That decision was not recorded — \(APIClient.failureReason(error))."
+            statusMessage = "\(l10n.t(OrbitL10n.Projects.criteriaDecisionNotRecorded)) — \(APIClient.failureReason(error))."
         }
         await refreshRulerQuestions(force: true)
     }
@@ -7678,8 +7678,8 @@ final class ConsoleModel {
             // Left on screen, the card would go stale into "a later report is waiting", which is
             // the one reading of its own answer this window can be sure is wrong.
             appendDecisionLine(decision == .confirm
-                               ? OwnerConfirmations.confirmedHeading
-                               : OwnerConfirmations.sentBackHeading)
+                               ? OwnerConfirmations.Words(l10n).confirmedHeading
+                               : OwnerConfirmations.Words(l10n).sentBackHeading)
         } catch {
             if OwnerCardTranslations.refused(error) {
                 // The owner's words could not be translated, so nothing was recorded: the card offers
@@ -7689,7 +7689,7 @@ final class ConsoleModel {
             } else {
                 // A refusal for staleness is said as such: the card stays and re-derives, and the
                 // sentence tells the reader which refusal the press met rather than "it failed".
-                let title = OwnerConfirmations.refusalTitle(code: APIClient.refusalCode(error))
+                let title = OwnerConfirmations.refusalTitle(code: APIClient.refusalCode(error), l10n: l10n)
                 statusMessage = "\(title) — \(APIClient.failureReason(error))."
             }
         }
@@ -7931,7 +7931,7 @@ final class ConsoleModel {
             confirmedHereDigest = digest
             close(.acceptanceConfirmation)
         } catch {
-            statusMessage = "That confirmation was not recorded — \(APIClient.failureReason(error))."
+            statusMessage = "\(l10n.t(OrbitL10n.Projects.confirmNotRecorded)) — \(APIClient.failureReason(error))."
         }
         await refreshRulerQuestions(force: true)
     }
@@ -7988,7 +7988,7 @@ final class ConsoleModel {
             confirmedHereDigest = digest
             close(.criteriaChange)
         } catch {
-            statusMessage = "That confirmation was not recorded — \(APIClient.failureReason(error))."
+            statusMessage = "\(l10n.t(OrbitL10n.Projects.confirmNotRecorded)) — \(APIClient.failureReason(error))."
         }
         await refreshRulerQuestions(force: true)
     }
@@ -8505,7 +8505,7 @@ final class ConsoleModel {
                                                        promotionID: view.promotionId,
                                                        sourceSha: view.sourceSha)
         } catch {
-            failure = "That merge was not confirmed — \(APIClient.failureReason(error))."
+            failure = l10n.t(OrbitL10n.Projects.mergeNotConfirmedWhy, ["reason": .text(APIClient.failureReason(error))])
             statusMessage = failure
         }
         await refreshRulerQuestions(force: true)
@@ -8522,7 +8522,7 @@ final class ConsoleModel {
             promotion = try await api.cancelPromotion(projectID: projectID,
                                                       promotionID: view.promotionId)
         } catch {
-            failure = "That merge was not called back — \(APIClient.failureReason(error))."
+            failure = l10n.t(OrbitL10n.Projects.mergeNotCalledBackWhy, ["reason": .text(APIClient.failureReason(error))])
             statusMessage = failure
         }
         await refreshRulerQuestions(force: true)
@@ -8539,7 +8539,7 @@ final class ConsoleModel {
                                                        promotionID: view.promotionId)
             close(.promotionApproval(promotionID: view.promotionId))
         } catch {
-            failure = "That was not recorded — \(APIClient.failureReason(error))."
+            failure = l10n.t(OrbitL10n.Projects.mergeNotRecordedWhy, ["reason": .text(APIClient.failureReason(error))])
             statusMessage = failure
         }
         await refreshRulerQuestions(force: true)

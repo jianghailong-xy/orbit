@@ -140,4 +140,41 @@ final class SharedFolderNoticeCopyParityTests: XCTestCase {
         XCTAssertEqual(WorktreeBarLogic.worktreeIsolationOnFailed, english(OrbitL10n.Sessions.consoleSharedFolderOnFailed))
         XCTAssertEqual(WorktreeBarLogic.worktreeIsolationOffFailed, english(OrbitL10n.Sessions.consoleSharedFolderOffFailed))
     }
+
+    /// The same notice in Chinese: the folder kept apart wherever the sentence puts it, and every word from the
+    /// catalog key web draws.
+    func testTheNoticeSpeaksTheUILanguage() {
+        let zh = OrbitL10n(.zhHans)
+        let folder = "/Users/alex/notes"
+        let notGit = Notice.notGit.headline(workDir: folder, l10n: zh)
+        XCTAssertEqual(notGit.path, folder)
+        XCTAssertEqual(text(notGit), zh.t(OrbitL10n.Sessions.consoleSharedFolderNotGit, ["folder": .text(folder)]))
+        XCTAssertEqual(text(Notice.noBranch.headline(workDir: folder, l10n: zh)),
+                       zh.t(OrbitL10n.Sessions.consoleSharedFolderNoBranch, ["folder": .text(folder)]))
+        XCTAssertEqual(text(Notice.notGit.headline(workDir: nil, l10n: zh)), zh.t(OrbitL10n.Sessions.consoleSharedFolderNotGitHere))
+        XCTAssertEqual(Notice.notGit.detail(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderNotGitDetail))
+        XCTAssertEqual(Notice.noBranch.closeLabel(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderHide))
+        XCTAssertEqual(Notice.notGit.closeHelp(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderKeepHelp))
+        XCTAssertEqual(WorktreeBarLogic.initializeGit(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderInitialize))
+        XCTAssertEqual(WorktreeBarLogic.initializeGitTitle(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderConfirmTitle))
+        XCTAssertEqual(WorktreeBarLogic.initializeGitConfirm(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderConfirm))
+        let message = WorktreeBarLogic.initializeGitMessage(workDir: folder, workspaceName: "notes", l10n: zh)
+            .split(separator: "\n").map(String.init)
+        XCTAssertEqual(message, [folder, zh.t(OrbitL10n.Sessions.consoleSharedFolderWillIn, ["workspace": "notes"]),
+                                 "• " + zh.t(OrbitL10n.Sessions.consoleSharedFolderStepInit),
+                                 "• " + zh.t(OrbitL10n.Sessions.consoleSharedFolderStepIgnore),
+                                 "• " + zh.t(OrbitL10n.Sessions.consoleSharedFolderStepCommit),
+                                 zh.t(OrbitL10n.Sessions.consoleSharedFolderAfter)])
+        XCTAssertEqual(WorktreeBarLogic.gitSetupQueued(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderGitQueued))
+        XCTAssertEqual(WorktreeBarLogic.gitSetupFailed(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderGitFailed))
+        XCTAssertEqual(WorktreeBarLogic.worktreeIsolationOff(workspaceName: "notes", l10n: zh),
+                       zh.t(OrbitL10n.Sessions.consoleSharedFolderIsolationOff, ["workspace": "notes"]))
+        XCTAssertEqual(WorktreeBarLogic.worktreeIsolationOff(workspaceName: nil, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.consoleSharedFolderIsolationOffHere))
+        XCTAssertEqual(WorktreeBarLogic.worktreeIsolationOffDetail(l10n: zh),
+                       zh.t(OrbitL10n.Sessions.consoleSharedFolderIsolationOffDetail))
+        XCTAssertEqual(WorktreeBarLogic.worktreeIsolationOnFailed(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderOnFailed))
+        XCTAssertEqual(WorktreeBarLogic.worktreeIsolationOffFailed(l10n: zh), zh.t(OrbitL10n.Sessions.consoleSharedFolderOffFailed))
+        XCTAssertNotEqual(WorktreeBarLogic.gitSetupQueued(l10n: zh), WorktreeBarLogic.gitSetupQueued)
+    }
 }

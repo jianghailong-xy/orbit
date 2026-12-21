@@ -59,9 +59,21 @@ public struct TaskSignInHoldMark: Codable, Equatable, Sendable {
 }
 
 public enum TaskAccountHoldCopy {
-    public static let held = "Held"
-    public static let openAccount = "Open account"
-    public static let runElsewhere = "Run elsewhere"
+    /// The hold's words in one language, by the web's keys (`TaskAccountHold.tsx`).
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var held: String { l10n.t(OrbitL10n.Projects.taskHeld) }
+        public var openAccount: String { l10n.t(OrbitL10n.Projects.taskHoldOpenAccount) }
+        public var runElsewhere: String { l10n.t(OrbitL10n.Projects.taskHoldRunElsewhere) }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
+    public static let held = en.held
+    public static let openAccount = en.openAccount
+    public static let runElsewhere = en.runElsewhere
     /// Where "Run pinned tasks elsewhere" is: Model routing (`SETTING_ROWS.relaxBlockedPins`).
     public static let relaxSettingKey = "relaxBlockedPins"
 
@@ -74,19 +86,34 @@ public enum TaskAccountHoldCopy {
     }
 
     /// The hold's text for a row: `Held · Cursor said "…" · Next try 13:19`; with no accounts, `Held · <reason>`.
-    public static func line(_ hold: TaskAccountHold, now: Date = Date(), timeZone: TimeZone = .current) -> String {
-        guard let first = hold.accounts.first else { return "\(held) · \(hold.reason)" }
-        var text = "\(held) · \(first.line)"
-        if let until = hold.until.flatMap(RelativeTime.parse) {
-            text += " · Next try \(AccountHealth.stamp(until, now: now, timeZone: timeZone))"
+    public static func line(_ hold: TaskAccountHold, now: Date = Date(), timeZone: TimeZone = .current,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let first = hold.accounts.first else {
+            return l10n.t(OrbitL10n.Projects.taskHoldLine, ["reason": .text(hold.reason)])
         }
-        return text
+        if let until = hold.until.flatMap(RelativeTime.parse) {
+            return l10n.t(OrbitL10n.Projects.taskHoldLineNext,
+                          ["reason": .text(first.line), "time": .text(stamp(until, now: now, timeZone: timeZone, l10n: l10n))])
+        }
+        return l10n.t(OrbitL10n.Projects.taskHoldLine, ["reason": .text(first.line)])
+    }
+
+    /// When the next try is: English keeps `AccountHealth.stamp` (`13:19`, `Dec 3, 13:19`); another
+    /// language writes the same two shapes in its own date words, as the web's `pauseResumeTime` does.
+    private static func stamp(_ date: Date, now: Date, timeZone: TimeZone, l10n: OrbitL10n) -> String {
+        guard l10n.language != .en else { return AccountHealth.stamp(date, now: now, timeZone: timeZone) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let time = l10n.formatDate(date, template: "HHmm", timeZone: timeZone)
+        return calendar.isDate(date, inSameDayAs: now)
+            ? time : "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(time)"
     }
 
     /// The whole sentence, the line's accessible name: `… · Open account` when the line offers it.
-    public static func accessibilityLine(_ hold: TaskAccountHold, now: Date = Date(), timeZone: TimeZone = .current) -> String {
-        let text = line(hold, now: now, timeZone: timeZone)
-        return hold.offersAccount ? "\(text) · \(openAccount)" : text
+    public static func accessibilityLine(_ hold: TaskAccountHold, now: Date = Date(), timeZone: TimeZone = .current,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let text = line(hold, now: now, timeZone: timeZone, l10n: l10n)
+        return hold.offersAccount ? "\(text) · \(Words(l10n).openAccount)" : text
     }
 
     /// A row draws the line only while nothing else says why it isn't running: not while it runs or is queued,

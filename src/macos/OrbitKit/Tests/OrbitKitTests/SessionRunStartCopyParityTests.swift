@@ -52,47 +52,67 @@ final class SessionRunStartCopyParityTests: XCTestCase {
         XCTAssertTrue(said.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    /// Every sentence `nextStep` prints, in the server's file. The four sentences are asserted
-    /// whole; the pieces either side of an interpolation are asserted as the runs they are, since
-    /// `${…}` is a hole this port fills at run time.
+    /// Every sentence `nextStep` prints is the catalog key the server's `dispatchRefusalNextStep`
+    /// renders for the same `fixAction`: the server's file is read for the key, and this port is
+    /// rendered in both languages against the catalog's text for it.
     func testTheNextStepIsTheServersOwnSentence() throws {
         let server = try source(Self.refusal)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        typealias P = OrbitL10n.Projects
 
-        // The line every branch ends on, declared once by the server (`const again`).
-        assertSays(server, "Until then, a new start meets the same refusal.", in: Self.refusal)
-
-        // SYNC_INTEGRATION_LINE — everything but `${line}`.
-        let sync = SessionRunStart.nextStep(fixAction: "SYNC_INTEGRATION_LINE", ref: nil)
-        for run in ["The dependency has landed — what is missing is its landed commit on ",
-                    ": the dependency's work reached upstream, and this line has not taken in upstream yet. Bring this line up to date with upstream first (the main sync at the next task landing does that; if it cannot wait, merge upstream into this line from its tip and push it back, with no rebase and no force push), then start it. Until then, a new start meets the same refusal: it begins from the same tip and asks for the same commits."] {
-            assertSays(server, run, in: Self.refusal)
-            XCTAssertTrue(sync.contains(run), "the port dropped \(run)")
+        // Every action whose next step is one key, with the case the server switches on beside it.
+        let plain: [(String, String, String)] = [
+            ("RESTORE_COMMIT", "taskRefusalRestoreCommit", P.taskRefusalRestoreCommit),
+            ("ENABLE_ISOLATION", "taskRefusalEnableIsolation", P.taskRefusalEnableIsolation),
+            ("RETRY_OR_FIX_CREDENTIALS", "taskRefusalCredentials", P.taskRefusalCredentials),
+            ("CLONE_WORKSPACE_REPO", "taskRefusalCloneRepo", P.taskRefusalCloneRepo),
+            ("FIX_WORKSPACE_REMOTE", "taskRefusalFixRemote", P.taskRefusalFixRemote),
+            ("BIND_CODEBASE", "taskRefusalBindCodebase", P.taskRefusalBindCodebase),
+            ("FIX_WORKSPACE_REPO", "taskRefusalFixRepo", P.taskRefusalFixRepo),
+            ("UPGRADE_RUNNER", "taskRefusalUpgradeRunner", P.taskRefusalUpgradeRunner),
+            ("START_NEW_RUN", "taskRefusalNewRun", P.taskRefusalNewRun),
+            ("FIX_CODEBASE_CONFIG", "taskRefusalFixConfig", P.taskRefusalFixConfig),
+            ("ASSIGN_ON_FORK_RUNNER", "taskRefusalForkRunner", P.taskRefusalForkRunner),
+            ("FORK_OUTSIDE_PROJECT", "taskRefusalForkOutside", P.taskRefusalForkOutside),
+        ]
+        for (action, name, key) in plain {
+            assertSays(server, "case '\(action)': return t('projects.\(name)');", in: Self.refusal)
+            XCTAssertEqual(SessionRunStart.nextStep(fixAction: action, ref: nil), en.t(key), action)
+            XCTAssertEqual(SessionRunStart.nextStep(fixAction: action, ref: nil, l10n: zh), zh.t(key), action)
         }
-        assertSays(server, "the integration line ", in: Self.refusal)
-
-        // FIX_REF — the server's own fallback wording is in the file as well as this port's.
-        let fixRef = SessionRunStart.nextStep(fixAction: "FIX_REF", ref: nil)
-        for run in ["The repository had no ",
-                    " when it was resolved: it does not exist yet, it was deleted, or it does not match the name in the project's binding. Create it first (this project's first landing on this line creates it), or change the binding's integrationRef to the one that exists, then start it.",
-                    "ref for this run to start from"] {
-            assertSays(server, run, in: Self.refusal)
-            XCTAssertTrue(fixRef.contains(run), "the port dropped \(run)")
-        }
-
-        // The other two named actions, whole.
-        for (action, run) in [
-            ("RESTORE_COMMIT", "The repository of the runner that runs it does not have the pinned commit: fetch or restore it into that repository, then start it."),
-            ("ENABLE_ISOLATION", "The runner could not create a separate worktree at the pinned commit: check that this workspace's workDir is a git repository and that worktree isolation is not turned off, and work through the `git worktree add` error in the runner's own words above, then start it."),
-        ] {
-            assertSays(server, run, in: Self.refusal)
-            XCTAssertTrue(SessionRunStart.nextStep(fixAction: action, ref: nil).contains(run),
-                          "the port dropped \(action)'s sentence")
-        }
-
-        assertSays(server, SessionRunStart.nextStep(fixAction: "CLONE_WORKSPACE_REPO", ref: nil), in: Self.refusal)
-
         // Anything else: a plain-language fallback that never exposes internal action names.
-        assertSays(server, "Check the refusal details above, fix the repository or workspace setup, then start it.", in: Self.refusal)
+        assertSays(server, "default: return t('projects.taskRefusalDefault');", in: Self.refusal)
+        XCTAssertEqual(SessionRunStart.nextStep(fixAction: "SOMETHING_NEW", ref: nil),
+                       "Check the refusal details above, fix the repository or workspace setup, then start it. "
+                        + "Until then, a new start meets the same refusal.")
+        XCTAssertEqual(SessionRunStart.nextStep(fixAction: "SOMETHING_NEW", ref: nil, l10n: zh),
+                       "请查看上方的拒绝详情，修正仓库或工作区设置，然后再启动。在此之前，重新启动仍会被同样拒绝。")
+
+        // SYNC_INTEGRATION_LINE — the line named by its branch, or the unnamed line.
+        assertSays(server, "return t('projects.taskRefusalSyncLine', { line: refusal.ref "
+                    + "? t('projects.taskRefusalLineNamed', { ref: branchName(refusal.ref) }) "
+                    + ": t('projects.taskRefusalLineUnnamed'), });", in: Self.refusal)
+        let sync = SessionRunStart.nextStep(fixAction: "SYNC_INTEGRATION_LINE", ref: "refs/heads/project/p")
+        XCTAssertTrue(sync.hasPrefix("The dependency has landed — what is missing is its landed commit on "
+                                     + "the integration line project/p: the dependency's work reached upstream"), sync)
+        XCTAssertTrue(sync.hasSuffix("it begins from the same tip and asks for the same commits."), sync)
+        XCTAssertTrue(SessionRunStart.nextStep(fixAction: "SYNC_INTEGRATION_LINE", ref: nil)
+            .contains("landed commit on the line this run starts from: "))
+        XCTAssertTrue(SessionRunStart.nextStep(fixAction: "SYNC_INTEGRATION_LINE", ref: "refs/heads/project/p", l10n: zh)
+            .hasPrefix("依赖任务已合入，但集成分支 project/p上还没有它合入的 commit"))
+
+        // FIX_REF — the ref quoted when there is one, the server's fallback wording when not.
+        assertSays(server, "return refusal.ref ? t('projects.taskRefusalFixRef', { ref: refusal.ref }) "
+                    + ": t('projects.taskRefusalFixRefUnnamed');", in: Self.refusal)
+        XCTAssertTrue(SessionRunStart.nextStep(fixAction: "FIX_REF", ref: "refs/heads/project/p")
+            .hasPrefix("The repository had no `refs/heads/project/p` when it was resolved: "))
+        XCTAssertTrue(SessionRunStart.nextStep(fixAction: "FIX_REF", ref: nil)
+            .hasPrefix("The repository had no ref for this run to start from when it was resolved: "))
+        XCTAssertTrue(SessionRunStart.nextStep(fixAction: "FIX_REF", ref: nil)
+            .hasSuffix("Until then, a new start meets the same refusal."))
+        XCTAssertTrue(SessionRunStart.nextStep(fixAction: "FIX_REF", ref: "refs/heads/project/p", l10n: zh)
+            .hasPrefix("解析时仓库中没有 `refs/heads/project/p`"))
     }
 
     /// The machine-side sentences the card recognizes, taken from the server's file and handed to

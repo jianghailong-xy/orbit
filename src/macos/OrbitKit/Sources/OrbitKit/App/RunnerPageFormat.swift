@@ -35,20 +35,20 @@ public enum RunnerPageFormat {
     /// The name every screen shows a machine by: the owner's alias, else Orbit Cloud for the account's
     /// managed runner (its row's `managed`, else `ManagedRunnerIdentity`, the managed status's runnerId —
     /// never its stored name, `orbit-managed` on a server before migration 1250), else the machine's own name.
-    public static func displayName(_ runner: Runner) -> String {
-        displayName(runner, managedRunnerID: ManagedRunnerIdentity.runnerID)
+    public static func displayName(_ runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        displayName(runner, managedRunnerID: ManagedRunnerIdentity.runnerID, l10n: l10n)
     }
 
     /// `displayName` against a given managed runner id: what the default form reads, kept pure for tests.
-    public static func displayName(_ runner: Runner, managedRunnerID: String?) -> String {
+    public static func displayName(_ runner: Runner, managedRunnerID: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let alias = runner.displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !alias.isEmpty { return alias }
-        return isManaged(runner, managedRunnerID: managedRunnerID) ? RunnerPageCopy.MANAGED_RUNNER_LABEL : runner.name
+        return isManaged(runner, managedRunnerID: managedRunnerID) ? RunnerPageCopy.managedRunnerLabel(l10n) : runner.name
     }
 
     /// The name a machine falls back to with no alias: Orbit Cloud for the managed runner, else its own.
-    public static func defaultName(_ runner: Runner) -> String {
-        isManaged(runner) ? RunnerPageCopy.MANAGED_RUNNER_LABEL : runner.name
+    public static func defaultName(_ runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        isManaged(runner) ? RunnerPageCopy.managedRunnerLabel(l10n) : runner.name
     }
 
     /// Whether `runner` is the account's managed runner: its row says so (`managed`), or its id is the
@@ -94,7 +94,8 @@ public enum RunnerPageFormat {
         public var fraction: Double { max > 0 ? min(1, Double(active) / Double(max)) : 0 }
         /// Every slot taken: the bar turns amber.
         public var full: Bool { active >= max }
-        public var text: String { RunnerPageCopy.runnerSlots(active: active, max: max) }
+        public var text: String { text(OrbitL10n(.en)) }
+        public func text(_ l10n: OrbitL10n) -> String { RunnerPageCopy.runnerSlots(active: active, max: max, l10n: l10n) }
     }
 
     public static func slots(_ runner: Runner, now: Date) -> Slots? {
@@ -112,21 +113,21 @@ public enum RunnerPageFormat {
     }
 
     /// Unit under the Max Concurrent hero numeral (`session at once` for 1, `sessions at once` for 2+).
-    public static func maxConcurrentUnit(count: Int) -> String {
-        count == 1 ? "session at once" : RunnerPageCopy.RUNNER_MAX_CONCURRENT_UNIT
+    public static func maxConcurrentUnit(count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        count == 1 ? l10n.t(OrbitL10n.Projects.machineSessionAtOnce) : RunnerPageCopy.maxConcurrentUnit(l10n)
     }
 
     /// Caption beneath the Max Concurrent hero numeral: unit alone while offline, or with live running count while online.
-    public static func maxConcurrentCaption(count: Int, active: Int?) -> String {
-        let unit = maxConcurrentUnit(count: count)
+    public static func maxConcurrentCaption(count: Int, active: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let unit = maxConcurrentUnit(count: count, l10n: l10n)
         guard let active else { return unit }
-        return unit + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerRunningNow(active: active)
+        return unit + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerRunningNow(active: active, l10n: l10n)
     }
 
     /// Amber card under the Max Concurrent hero stepper when the limit is below the active sessions; none otherwise.
-    public static func maxConcurrentNote(limit: Int, active: Int?) -> String? {
+    public static func maxConcurrentNote(limit: Int, active: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let active, limit < active else { return nil }
-        return RunnerPageCopy.runnerMaxBelowRunning(active: active, max: limit)
+        return RunnerPageCopy.runnerMaxBelowRunning(active: active, max: limit, l10n: l10n)
     }
 
     /// The list line's colour: red only for a machine nothing can run on (no coding CLI signed in),
@@ -142,47 +143,47 @@ public enum RunnerPageFormat {
     // MARK: the page head
 
     /// The word the head's status line starts with, drawn in its own colour.
-    public static func statusWord(_ runner: Runner, now: Date) -> String {
-        isOffline(runner, now: now) ? RunnerPageCopy.RUNNER_OFFLINE : RunnerPageCopy.RUNNER_ONLINE
+    public static func statusWord(_ runner: Runner, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        isOffline(runner, now: now) ? RunnerPageCopy.offline(l10n) : RunnerPageCopy.online(l10n)
     }
 
     /// `Online · 4 of 12 running`, or `Offline · last seen Sep 14, 10:25 PM` in the reader's time zone.
-    public static func statusLine(_ runner: Runner, now: Date, timeZone: TimeZone = .current) -> String {
+    public static func statusLine(_ runner: Runner, now: Date, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if isOffline(runner, now: now) {
-            guard let seen = runner.lastHeartbeatAt, let when = lastSeen(seen, timeZone: timeZone) else {
-                return RunnerPageCopy.RUNNER_OFFLINE
+            guard let seen = runner.lastHeartbeatAt, let when = lastSeen(seen, timeZone: timeZone, l10n: l10n) else {
+                return RunnerPageCopy.offline(l10n)
             }
-            return RunnerPageCopy.runnerOfflineLastSeen(when: when)
+            return RunnerPageCopy.runnerOfflineLastSeen(when: when, l10n: l10n)
         }
-        guard let max = runner.maxConcurrent, max > 0 else { return RunnerPageCopy.RUNNER_ONLINE }
-        return RunnerPageCopy.RUNNER_ONLINE + RunnerPageCopy.RUNNER_LINE_SEPARATOR
-            + RunnerPageCopy.runnerRunningOf(active: runner.activeSessions ?? 0, max: max)
+        guard let max = runner.maxConcurrent, max > 0 else { return RunnerPageCopy.online(l10n) }
+        return RunnerPageCopy.online(l10n) + RunnerPageCopy.lineSeparator(l10n)
+            + RunnerPageCopy.runnerRunningOf(active: runner.activeSessions ?? 0, max: max, l10n: l10n)
     }
 
     /// `vmi3129740 · v0.1.197` — the list's second line for a machine that is up, whether or not
     /// this one is: a hostname empty or the same as the name shown is left out.
     /// A managed runner's version is `RunnerAttention.runnerVersionLine`'s: its release or its build line
     /// (`Build 95884b1 · Nov 16`), never `managed-<sha>`.
-    public static func hostLine(_ runner: Runner, managed: Bool? = nil) -> String {
+    public static func hostLine(_ runner: Runner, managed: Bool? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let orbitCloud = managed ?? isManaged(runner)
-        let shown = displayName(runner, managedRunnerID: orbitCloud ? runner.id : nil)
+        let shown = displayName(runner, managedRunnerID: orbitCloud ? runner.id : nil, l10n: l10n)
         let host = (runner.hostname?.trimmingCharacters(in: .whitespacesAndNewlines))
             .flatMap { $0.isEmpty || $0 == shown ? nil : $0 }
-        let version = RunnerAttention.runnerVersionLine(runner.version, managed: orbitCloud)
-        return [host, version].compactMap { $0 }.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+        let version = RunnerAttention.runnerVersionLine(runner.version, managed: orbitCloud, l10n: l10n)
+        return [host, version].compactMap { $0 }.joined(separator: RunnerPageCopy.lineSeparator(l10n))
     }
 
     /// Where a machine's IP is, from the Claude region check's last answer (`runner.region`):
     /// `📍 Japan`, `📍 Japan (via proxy)`. Nil for a runner no check has decided, or one too old to
     /// check. The web's `runnerLocationLine`.
-    public static func location(_ runner: Runner) -> String? {
+    public static func location(_ runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let region = runner.region else { return nil }
         let name = region.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let place = name.isEmpty ? (region.country?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") : name
         guard !place.isEmpty else { return nil }
         return region.viaProxy == true
-            ? RunnerPageCopy.runnerLocationViaProxy(place: place)
-            : RunnerPageCopy.runnerLocation(place: place)
+            ? RunnerPageCopy.runnerLocationViaProxy(place: place, l10n: l10n)
+            : RunnerPageCopy.runnerLocation(place: place, l10n: l10n)
     }
 
     // MARK: Needs Attention
@@ -190,10 +191,10 @@ public enum RunnerPageFormat {
     /// An item's sentence as the page shows it. A nearly spent quota leads with when it resets, in the
     /// reader's time zone: `Resets Thu, Oct 2 at 11:59 AM. wikova-develop runs on …`.
     public static func attentionDetail(_ item: RunnerAttentionItem, now: Date,
-                                       timeZone: TimeZone = .current) -> String {
+                                       timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard item.kind == .quotaNearLimit, case .string(let iso)? = item.params["resetsAt"],
-              let when = resetsWhen(iso, now: now, timeZone: timeZone) else { return item.detail }
-        return RunnerPageCopy.attentionQuotaResets(when: when) + " " + item.detail
+              let when = resetsWhen(iso, now: now, timeZone: timeZone, l10n: l10n) else { return item.detail }
+        return RunnerPageCopy.attentionQuotaResets(when: when, l10n: l10n) + " " + item.detail
     }
 
     /// The workspace names an item's sentence names, set in bold on the page.
@@ -214,9 +215,9 @@ public enum RunnerPageFormat {
     // MARK: Capacity
 
     /// `186 of 197 GB used`.
-    public static func diskUsedLine(_ disk: RunnerDisk) -> String {
+    public static func diskUsedLine(_ disk: RunnerDisk, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         RunnerPageCopy.runnerDiskUsed(used: RunnerAttention.formatDiskGb(disk.totalBytes - disk.freeBytes),
-                                      total: RunnerAttention.formatDiskGb(disk.totalBytes))
+                                      total: RunnerAttention.formatDiskGb(disk.totalBytes), l10n: l10n)
     }
 
     /// The disk bar turns amber at 90% used, or once what is free is under the Keep Free reserve.
@@ -270,10 +271,10 @@ public enum RunnerPageFormat {
 
     /// The Engines section's footer: Cursor CLI's half sentence beside the others' where its row is drawn
     /// (board iOS 2 ②) — its version is the one Orbit pins, not the latest every 30 minutes.
-    public static func enginesFooter(_ runner: Runner, fleet: [Runner]? = nil, offline: Bool) -> String {
-        if offline { return RunnerPageCopy.RUNNER_ENGINES_OFFLINE_FOOTER }
-        if isManaged(runner) { return RunnerPageCopy.RUNNER_ENGINES_MANAGED_FOOTER }
-        return showsCursor(runner, fleet: fleet) ? CursorRuntime.machineEnginesFooter : RunnerPageCopy.RUNNER_ENGINES_FOOTER
+    public static func enginesFooter(_ runner: Runner, fleet: [Runner]? = nil, offline: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if offline { return RunnerPageCopy.enginesOfflineFooter(l10n) }
+        if isManaged(runner) { return RunnerPageCopy.enginesManagedFooter(l10n) }
+        return showsCursor(runner, fleet: fleet) ? CursorRuntime.Words(l10n).machineEnginesFooter : RunnerPageCopy.enginesFooter(l10n)
     }
 
     /// Whether `engine` is Claude Code on a machine whose Claude connection comes out where Anthropic
@@ -292,13 +293,13 @@ public enum RunnerPageFormat {
         public let checked: String?
     }
 
-    public static func claudeRegionNote(_ runner: Runner, now: Date) -> RegionNote? {
+    public static func claudeRegionNote(_ runner: Runner, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> RegionNote? {
         guard let region = runner.region, region.blocked, let name = region.name, !name.isEmpty else { return nil }
         let checked = region.checkedAt.map {
-            ClaudeRegionCopy.claudeRegionChecked(when: RunnerAttention.ago($0, nowMs: nowMs(now)), region: name,
-                                                 viaProxy: region.viaProxy == true)
+            ClaudeRegionCopy.claudeRegionChecked(when: RunnerAttention.ago($0, nowMs: nowMs(now), l10n: l10n), region: name,
+                                                 viaProxy: region.viaProxy == true, l10n: l10n)
         }
-        return RegionNote(note: ClaudeRegionCopy.claudeRegionMachineNote(region: name), checked: checked)
+        return RegionNote(note: ClaudeRegionCopy.claudeRegionMachineNote(region: name, l10n: l10n), checked: checked)
     }
 
     /// The CLI's own product name, as every list of engines says it (shared `ENGINE_CLI_NAMES`, web's
@@ -367,11 +368,11 @@ public enum RunnerPageFormat {
     /// One login's answer: only the CLI's own yes is signed in; a CLI that wouldn't say is a failed
     /// check, said as such and never as signed in (nor as signed out). Nil only where the account has
     /// no answer of its own to give — Antigravity's Default on the machine's Gemini key.
-    public static func authStatus(_ auth: String?) -> Status? {
+    public static func authStatus(_ auth: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> Status? {
         switch auth {
-        case "yes": return Status(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN, tone: .ok)
-        case "no": return Status(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_OUT, tone: .warn)
-        case "unknown": return Status(text: RunnerPageCopy.RUNNER_ENGINE_COULDNT_CHECK, tone: .muted)
+        case "yes": return Status(text: RunnerPageCopy.engineSignedIn(l10n), tone: .ok)
+        case "no": return Status(text: RunnerPageCopy.engineSignedOut(l10n), tone: .warn)
+        case "unknown": return Status(text: RunnerPageCopy.engineCouldntCheck(l10n), tone: .muted)
         default: return nil
         }
     }
@@ -379,38 +380,39 @@ public enum RunnerPageFormat {
     /// Where an engine's sign-ins stand, after its version on the Engines row. An engine with several
     /// accounts is signed in only when every one of them is (web `signedIn`): a row that called the
     /// machine signed in over a signed-out account would hide the one thing it is there to say.
-    public static func engineStatus(_ health: RunnerEngineHealth, runner: Runner? = nil) -> Status? {
+    public static func engineStatus(_ health: RunnerEngineHealth, runner: Runner? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> Status? {
         // Claude's connection from this machine comes out where Anthropic doesn't offer Claude: the row's
         // whole story, which no install or sign-in here changes (web's orange Region not supported).
         if let runner, claudeRegionBlocked(runner, engine: health.engine) {
-            return Status(text: ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED, tone: .warn)
+            return Status(text: ClaudeRegionCopy.notSupported(l10n), tone: .warn)
         }
         // Harness has no sign-in: each session brings a configured API key. What this machine decides
         // is whether it can start one at all, which is what the row says instead (web parity).
         if health.engine == "dsh" {
             let state = runner.map { DshRuntime.state(of: $0) }
                 ?? DshRuntime.state(capabilities: [DshRuntime.runnerCapability], engines: [health])
-            guard let label = state.label else { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
+            guard let label = state.words(l10n) else { return Status(text: RunnerPageCopy.engineUsesApiKeys(l10n), tone: .muted) }
             return Status(text: label, tone: state == .notInstalled ? .muted : .warn)
         }
         // A runner that predates Cursor CLI, a platform its pinned build doesn't run on, or a build other
         // than the pinned one: the row's whole story, which nothing signed in changes (web parity).
-        if health.engine == CursorRuntime.engine, let runner, let label = CursorRuntime.state(of: runner).blocksLabel {
+        if health.engine == CursorRuntime.engine, let runner, CursorRuntime.state(of: runner).blocks,
+           let label = CursorRuntime.state(of: runner).words(l10n) {
             return Status(text: label, tone: .warn)
         }
         if health.engine == "antigravity", let runner, health.installed != false, health.auth != "yes" {
             if runner.antigravity?.googleLogin != .available {
-                return Status(text: "Update runner", tone: .muted)
+                return Status(text: l10n.t(OrbitL10n.Settings.runnerResourcesUpdate), tone: .muted)
             }
         }
         guard health.installed == true else {
-            return Status(text: RunnerPageCopy.RUNNER_ENGINE_NOT_INSTALLED, tone: .muted)
+            return Status(text: RunnerPageCopy.engineNotInstalled(l10n), tone: .muted)
         }
         if health.engine == "opencode" || health.engine == "pi" {
-            if health.auth == "yes" { return Status(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN, tone: .ok) }
-            if health.openCodeOrbitKeys == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
-            if health.openCodeNoKey == true || health.piNoKey == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted) }
-            return Status(text: RunnerPageCopy.RUNNER_ENGINE_COULDNT_CHECK, tone: .muted)
+            if health.auth == "yes" { return Status(text: RunnerPageCopy.engineSignedIn(l10n), tone: .ok) }
+            if health.openCodeOrbitKeys == true { return Status(text: RunnerPageCopy.engineUsesApiKeys(l10n), tone: .muted) }
+            if health.openCodeNoKey == true || health.piNoKey == true { return Status(text: RunnerPageCopy.engineNoProviderKey(l10n), tone: .muted) }
+            return Status(text: RunnerPageCopy.engineCouldntCheck(l10n), tone: .muted)
         }
         guard loginEngine(health.engine) != nil else { return nil }
         let accounts = health.accounts ?? []
@@ -418,24 +420,24 @@ public enum RunnerPageFormat {
             // A runner that runs Antigravity on its own Gemini key and holds no Google account but
             // Default says so, as its row always has: the key is what its sessions run on.
             if runsOnEnvKey(health, account: CodexAccounts.defaultID, auth: accounts.first?.auth) {
-                return Status(text: "env key", tone: .ok)
+                return Status(text: l10n.t(OrbitL10n.Settings.accountCopyEnvKey), tone: .ok)
             }
-            return authStatus(health.auth)
+            return authStatus(health.auth, l10n: l10n)
         }
         // Default on such a runner's key runs, so it counts as in, never as out.
         let auths: [String?] = accounts.map { runsOnEnvKey(health, account: $0.id, auth: $0.auth) ? "yes" : $0.auth }
         if auths.allSatisfy({ $0 == "yes" }) {
-            return Status(text: RunnerPageCopy.runnerEngineAccountsSignedIn(count: accounts.count), tone: .ok)
+            return Status(text: RunnerPageCopy.runnerEngineAccountsSignedIn(count: accounts.count, l10n: l10n), tone: .ok)
         }
-        if auths.contains("no") { return authStatus("no") }
+        if auths.contains("no") { return authStatus("no", l10n: l10n) }
         // None out, and not all in: the check answered for some or none of them. Say so rather than
         // leaving the row with no status at all (web's "N couldn’t be checked" / "couldn’t check N
         // accounts" on the group's head).
         let unchecked = auths.filter { $0 != "yes" }.count
         return Status(
             text: unchecked == accounts.count
-                ? RunnerPageCopy.runnerEngineCouldntCheckAccounts(count: unchecked)
-                : RunnerPageCopy.runnerEngineAccountsUnchecked(count: unchecked),
+                ? RunnerPageCopy.runnerEngineCouldntCheckAccounts(count: unchecked, l10n: l10n)
+                : RunnerPageCopy.runnerEngineAccountsUnchecked(count: unchecked, l10n: l10n),
             tone: .muted)
     }
 
@@ -507,10 +509,10 @@ public enum RunnerPageFormat {
     /// The engine page's name for its section of logins: Accounts where the engine keeps several on
     /// this runner, Sign-In where it has the one — as Kimi and Cursor CLI do on a runner that cannot add
     /// a second (`canAddAccount`), whose page reads as it always has.
-    public static func accountsTitle(_ runner: Runner, engine: String) -> String {
+    public static func accountsTitle(_ runner: Runner, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let addedOnlyByCapability = engine == "kimi" || engine == CursorRuntime.engine
         return keepsAccounts(engine) && (!addedOnlyByCapability || canAddAccount(runner, engine: engine))
-            ? "Accounts" : "Sign-In"
+            ? l10n.t(OrbitL10n.Settings.poolAccountsHeader) : l10n.t(OrbitL10n.Projects.runnerAccountsSignInTitle)
     }
 
     public static func antigravityCanSignIn(_ runner: Runner) -> Bool {
@@ -523,12 +525,12 @@ public enum RunnerPageFormat {
     /// is the engine page's footnote, not the row's. `dismissed` is the release its warning was dismissed
     /// against (`Runner.engineUpdateDismissals`), which keeps the line away while it is still the latest.
     public static func updateFailedLine(_ health: RunnerEngineHealth, now: Date, dismissed: String? = nil,
-                                        timeZone: TimeZone = .current) -> String? {
+                                        timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard health.installed == true, let update = health.update, update.status == "failed",
               let latest = update.latest?.trimmingCharacters(in: .whitespacesAndNewlines), !latest.isEmpty,
               RunnerAttention.updateNoteOf(update, nowMs: nowMs(now), dismissed: dismissed)?.tone == .warn,
-              let at = update.at, let when = day(at, now: now, timeZone: timeZone) else { return nil }
-        return RunnerPageCopy.runnerEngineUpdateFailed(version: latest, when: when)
+              let at = update.at, let when = day(at, now: now, timeZone: timeZone, l10n: l10n) else { return nil }
+        return RunnerPageCopy.runnerEngineUpdateFailed(version: latest, when: when, l10n: l10n)
     }
 
     /// The engine a Needs Attention item's "Dismiss until next … release" dismisses: an engine not
@@ -551,17 +553,17 @@ public enum RunnerPageFormat {
 
     /// The Engines header's note: when the updater last looked (`Checked 6m ago`) — or, for a runner
     /// that has gone quiet, the day everything under it was last reported (`Reported Sep 14`).
-    public static func enginesNote(_ runner: Runner, now: Date, timeZone: TimeZone = .current) -> String? {
+    public static func enginesNote(_ runner: Runner, now: Date, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if isOffline(runner, now: now) {
             return runner.lastHeartbeatAt
-                .flatMap { day($0, now: now, timeZone: timeZone) }
-                .map { RunnerPageCopy.runnerEnginesReported(when: $0) }
+                .flatMap { day($0, now: now, timeZone: timeZone, l10n: l10n) }
+                .map { RunnerPageCopy.runnerEnginesReported(when: $0, l10n: l10n) }
         }
         let checked = (runner.engines ?? [])
             .filter { $0.installed == true }
             .compactMap { health in health.update?.at.flatMap { at in RelativeTime.parse(at).map { (at, $0) } } }
             .max { $0.1 < $1.1 }
-        return checked.map { RunnerPageCopy.runnerEnginesChecked(when: RunnerAttention.ago($0.0, nowMs: nowMs(now))) }
+        return checked.map { RunnerPageCopy.runnerEnginesChecked(when: RunnerAttention.ago($0.0, nowMs: nowMs(now), l10n: l10n), l10n: l10n) }
     }
 
     /// The quota window an Engines row shows under the engine: the binding one — the window that stops
@@ -595,11 +597,11 @@ public enum RunnerPageFormat {
     /// head, "Next: …"): the one a new session starts on, whose window that is. Nil with one account,
     /// with none signed in, or when that account has no window to show — web's row names it above one
     /// only too.
-    public static func engineNextAccount(_ runner: Runner, engine: String, now: Date = Date()) -> String? {
+    public static func engineNextAccount(_ runner: Runner, engine: String, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let health = runner.engines?.first(where: { $0.engine == engine }), health.installed == true,
               let next = nextAccount(runner, health: health, now: now),
               !engineWindows(runner, engine: engine, now: now).isEmpty else { return nil }
-        return CodexAccounts.label(next, accounts: health.accounts)
+        return CodexAccounts.label(next, accounts: health.accounts, l10n: l10n)
     }
 
     /// Whether the engine page marks `account` NEXT beside its name (web `AccountName`'s chip, the
@@ -668,18 +670,18 @@ public enum RunnerPageFormat {
     }
 
     public static func accountQuotaReadFailure(_ runner: Runner, engine: String, account: String, auth: String,
-                                               now: Date = Date()) -> QuotaReadFailure? {
+                                               now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> QuotaReadFailure? {
         guard engine == "antigravity", auth != "no",
               accountWindows(runner, engine: engine, account: account).isEmpty else { return nil }
         let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
         guard let failed = CodexAccounts.reportedSnapshot(usage, account: account)?.readError,
               !failed.message.isEmpty else { return nil }
-        let tried = RunnerPageCopy.runnerEngineQuotaTried(when: RunnerAttention.ago(failed.at, nowMs: nowMs(now)))
+        let tried = RunnerPageCopy.runnerEngineQuotaTried(when: RunnerAttention.ago(failed.at, nowMs: nowMs(now)), l10n: l10n)
         return QuotaReadFailure(
-            title: failed.network ? RunnerPageCopy.RUNNER_ENGINE_QUOTA_NO_ANSWER : RunnerPageCopy.RUNNER_ENGINE_QUOTA_UNREAD,
+            title: failed.network ? RunnerPageCopy.engineQuotaNoAnswer(l10n) : RunnerPageCopy.engineQuotaUnread(l10n),
             message: failed.message,
             hint: failed.network
-                ? RunnerPageCopy.RUNNER_ENGINE_QUOTA_CHECK_NETWORK + RunnerPageCopy.RUNNER_LINE_SEPARATOR + tried : tried)
+                ? RunnerPageCopy.engineQuotaCheckNetwork(l10n) + RunnerPageCopy.lineSeparator(l10n) + tried : tried)
     }
 
     /// The engines whose quota a runner reads: the ones Orbit signs in.
@@ -703,8 +705,11 @@ public enum RunnerPageFormat {
         /// The line under the name: where its login lives — a Kimi account's after the site its login
         /// is on, which is each account's own (`kimi.com · ~/.orbit/kimi-accounts/5c2e91a0`) — and, for
         /// a Default renamed in Orbit, that it is still the machine's own login (web's DEFAULT mark).
-        public var subtitle: String? {
-            let line = [site, plan.map { "\($0) plan" }, home, isDefault && name != "Default" ? "Default" : nil]
+        public var subtitle: String? { subtitle(OrbitL10n(.en)) }
+        public func subtitle(_ l10n: OrbitL10n) -> String? {
+            let defaultLabel = l10n.t(OrbitL10n.Projects.runnerAccountDefault)
+            let line = [site, plan.map { l10n.t(OrbitL10n.Projects.runnerPlanNamed, ["plan": .text($0)]) }, home,
+                        isDefault && name != defaultLabel ? defaultLabel : nil]
                 .compactMap { $0 }.joined(separator: " · ")
             return line.isEmpty ? nil : line
         }
@@ -732,7 +737,8 @@ public enum RunnerPageFormat {
     /// a line of the engine's own login would be Default's, which the machine keeps and Orbit no longer
     /// uses. `usage` is the engine's snapshot (`CodexAccounts.usage`), where a Cursor CLI account's plan
     /// is read.
-    public static func accountLines(_ health: RunnerEngineHealth, usage: PlanUsageSnapshot? = nil) -> [AccountLine] {
+    public static func accountLines(_ health: RunnerEngineHealth, usage: PlanUsageSnapshot? = nil,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> [AccountLine] {
         let accounts = health.accounts ?? []
         let plan = { (account: String) -> String? in
             health.engine == CursorRuntime.engine ? CodexAccounts.reportedSnapshot(usage, account: account)?.planName : nil
@@ -741,7 +747,7 @@ public enum RunnerPageFormat {
             let own = accounts.first
             let envKey = runsOnEnvKey(health, account: CodexAccounts.defaultID, auth: own?.auth)
             return [AccountLine(id: CodexAccounts.defaultID,
-                                name: CodexAccounts.label(CodexAccounts.defaultID, accounts: accounts),
+                                name: CodexAccounts.label(CodexAccounts.defaultID, accounts: accounts, l10n: l10n),
                                 home: (own?.home ?? own?.codexHome).map(tildePath),
                                 auth: envKey ? nil : health.auth, envKey: envKey,
                                 signInAccount: nil, pausedUntil: own?.pausedUntil,
@@ -751,7 +757,7 @@ public enum RunnerPageFormat {
         }
         return accounts.map { account in
             let envKey = runsOnEnvKey(health, account: account.id, auth: account.auth)
-            return AccountLine(id: account.id, name: CodexAccounts.label(account.id, accounts: accounts),
+            return AccountLine(id: account.id, name: CodexAccounts.label(account.id, accounts: accounts, l10n: l10n),
                                home: (account.home ?? account.codexHome).map(tildePath),
                                auth: envKey ? nil : account.auth, envKey: envKey,
                                signInAccount: account.id, pausedUntil: account.pausedUntil,
@@ -778,28 +784,28 @@ public enum RunnerPageFormat {
     /// days rounded up the way Claude Code counts them. Nil for an account not signed in, one whose
     /// login records no lapse, one further off — and one already past it, which the runner reports
     /// signed out.
-    public static func loginExpiresLine(_ line: AccountLine, now: Date) -> String? {
+    public static func loginExpiresLine(_ line: AccountLine, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard line.auth == "yes", let lapses = line.loginExpiresAt.flatMap(RelativeTime.parse) else { return nil }
         let left = lapses.timeIntervalSince(now)
         guard left > 0, left <= loginWarningLead else { return nil }
         let days = Int((left / 86_400).rounded(.up))
         return RunnerPageCopy.runnerEngineLoginExpires(
-            count: days, unit: days == 1 ? RunnerPageCopy.RUNNER_UNIT_DAY : RunnerPageCopy.RUNNER_UNIT_DAYS)
+            count: days, unit: days == 1 ? RunnerPageCopy.unitDay(l10n) : RunnerPageCopy.unitDays(l10n), l10n: l10n)
     }
 
     /// What a signed-out account costs, under its Signed out: nothing runs on it until it is signed in
     /// again — and when it is the engine's only account on that machine, nothing runs on the engine
     /// there at all. Nil for any account not signed out.
-    public static func signedOutNote(_ line: AccountLine, alone: Bool, engine: String) -> String? {
+    public static func signedOutNote(_ line: AccountLine, alone: Bool, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard line.auth == "no" else { return nil }
-        return alone ? RunnerPageCopy.runnerEngineSignedOutAlone(engine: engineName(engine))
-                     : RunnerPageCopy.RUNNER_ENGINE_ACCOUNT_SIGNED_OUT_NOTE
+        return alone ? RunnerPageCopy.runnerEngineSignedOutAlone(engine: engineName(engine), l10n: l10n)
+                     : RunnerPageCopy.engineAccountSignedOutNote(l10n)
     }
 
     /// What a row says under it when its sign-in check got no answer: a failed check, not a
     /// sign-out. Nil for an engine Orbit signs no one in to — OpenCode's unknown is its provider's —
     /// and when every account answered.
-    public static func couldntCheckNote(_ health: RunnerEngineHealth, engine: String) -> String? {
+    public static func couldntCheckNote(_ health: RunnerEngineHealth, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard health.installed == true, loginEngine(engine) != nil else { return nil }
         let accounts = health.accounts ?? []
         // An account whose Mac would not open its Keychain says so on its own row (keychainUnreadableNote).
@@ -807,23 +813,24 @@ public enum RunnerPageFormat {
             ? health.auth == "unknown"
             : accounts.contains { $0.auth == "unknown" && $0.keychainUnreadable != true
                 && !runsOnEnvKey(health, account: $0.id, auth: $0.auth) }
-        return unchecked ? RunnerPageCopy.runnerEngineCouldntCheckNote() : nil
+        return unchecked ? RunnerPageCopy.runnerEngineCouldntCheckNote(l10n: l10n) : nil
     }
 
     /// Under an account whose check came back unknown because the Mac's login Keychain would not open:
     /// what happened and the fix (board claude-keychain-unreadable ②). Nil for every other account.
-    public static func keychainUnreadableNote(_ line: AccountLine) -> String? {
-        line.auth == "unknown" && line.keychainUnreadable ? RunnerPageCopy.RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE : nil
+    public static func keychainUnreadableNote(_ line: AccountLine, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        line.auth == "unknown" && line.keychainUnreadable ? RunnerPageCopy.engineKeychainUnreadableNote(l10n) : nil
     }
 
     /// What Add Account calls a new account until the user names it: its number on the machine,
     /// Default being the first — or the next number free, so it never takes a name an account already
     /// goes by (web `defaultAccountName`).
-    public static func defaultAccountName(_ accounts: [RunnerEngineAccount]) -> String {
-        let taken = Set(accounts.map { CodexAccounts.label($0.id, accounts: accounts) })
+    public static func defaultAccountName(_ accounts: [RunnerEngineAccount], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let taken = Set(accounts.map { CodexAccounts.label($0.id, accounts: accounts, l10n: l10n) })
+        let numbered = { (number: Int) in l10n.t(OrbitL10n.Projects.runnerAccountNumbered, ["id": .text("\(number)")]) }
         var number = max(accounts.count, 1) + 1
-        while taken.contains("Account \(number)") { number += 1 }
-        return "Account \(number)"
+        while taken.contains(numbered(number)) { number += 1 }
+        return numbered(number)
     }
 
     /// What became of the last removal asked of this account: under way, or refused in the machine's
@@ -853,17 +860,17 @@ public enum RunnerPageFormat {
         public let tone: Tone
         public let label: String?
 
-        public init(_ session: RunnerAccountRemoveSession) {
+        public init(_ session: RunnerAccountRemoveSession, l10n: OrbitL10n = OrbitL10n(.en)) {
             id = session.id
             let trimmed = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            title = trimmed.isEmpty ? RunnerAccountCopy.RUNNER_ACCOUNT_IN_USE_UNTITLED : trimmed
+            title = trimmed.isEmpty ? RunnerAccountCopy.inUseUntitled(l10n) : trimmed
             switch session.status {
             case .running?, .pending?:
                 tone = .ok
-                label = RunnerAccountCopy.RUNNER_ACCOUNT_IN_USE_RUNNING
+                label = RunnerAccountCopy.inUseRunning(l10n)
             case .awaitingInput?:
                 tone = .warn
-                label = RunnerAccountCopy.RUNNER_ACCOUNT_IN_USE_WAITING
+                label = RunnerAccountCopy.inUseWaiting(l10n)
             default:
                 tone = .muted
                 label = nil
@@ -872,26 +879,26 @@ public enum RunnerPageFormat {
     }
 
     public static func removal(_ state: RunnerAccountRemoveState?, engine: String,
-                               account: String) -> AccountRemoval? {
+                               account: String, l10n: OrbitL10n = OrbitL10n(.en)) -> AccountRemoval? {
         guard let state, state.engine == engine, state.account == account else { return nil }
         let failed = state.status == "failed"
-        let blocking = failed ? state.sessions.map(BlockingSession.init) : []
+        let blocking = failed ? state.sessions.map { BlockingSession($0, l10n: l10n) } : []
         let refused: String?
         switch blocking.count {
         case 0: refused = failed ? state.message : nil
         // A relayed state naming Default is always a sign-out (docs/default-sign-out-design.md).
         case let count where account == CodexAccounts.defaultID:
-            refused = signOutInUse(count: count)
-        case 1: refused = RunnerAccountCopy.runnerAccountInUseOne(engine: engineName(engine))
-        default: refused = RunnerAccountCopy.runnerAccountInUseMany(engine: engineName(engine), count: blocking.count)
+            refused = signOutInUse(count: count, l10n: l10n)
+        case 1: refused = RunnerAccountCopy.runnerAccountInUseOne(engine: engineName(engine), l10n: l10n)
+        default: refused = RunnerAccountCopy.runnerAccountInUseMany(engine: engineName(engine), count: blocking.count, l10n: l10n)
         }
         let pending = state.status == "pending"
         let count = pending ? (state.moving ?? 0) : 0
         let moving: String?
         switch count {
         case ..<1: moving = nil
-        case 1: moving = RunnerAccountCopy.runnerAccountMovingOne(engine: engineName(engine))
-        default: moving = RunnerAccountCopy.runnerAccountMovingMany(engine: engineName(engine), count: count)
+        case 1: moving = RunnerAccountCopy.runnerAccountMovingOne(engine: engineName(engine), l10n: l10n)
+        default: moving = RunnerAccountCopy.runnerAccountMovingMany(engine: engineName(engine), count: count, l10n: l10n)
         }
         return AccountRemoval(pending: pending, refused: refused, blocking: blocking, moving: moving)
     }
@@ -926,24 +933,25 @@ public enum RunnerPageFormat {
 
     /// Default's login is deleted from the machine; for Claude Code and Codex the CLI in a terminal shares
     /// it, which the question says too (the web's words).
-    public static func signOutQuestion(_ line: AccountLine, engine: String, runner: Runner) -> RemovalQuestion {
-        let machine = displayName(runner)
-        var message = RunnerAccountCopy.runnerDefaultSignOutDetail(runner: machine)
+    public static func signOutQuestion(_ line: AccountLine, engine: String, runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> RemovalQuestion {
+        let machine = displayName(runner, l10n: l10n)
+        var message = RunnerAccountCopy.runnerDefaultSignOutDetail(runner: machine, l10n: l10n)
         if engine == "claude" || engine == "codex" {
-            message += " " + RunnerAccountCopy.runnerDefaultSignOutTerminal(runner: machine, command: engine)
+            message += " " + RunnerAccountCopy.runnerDefaultSignOutTerminal(runner: machine, command: engine, l10n: l10n)
         }
-        return RemovalQuestion(title: RunnerAccountCopy.runnerDefaultSignOutTitle(name: line.name), message: message)
+        return RemovalQuestion(title: RunnerAccountCopy.runnerDefaultSignOutTitle(name: line.name, l10n: l10n), message: message)
     }
 
     /// The second question, once the runner named `count` sessions running on Default.
-    public static func signOutAgainQuestion(_ line: AccountLine, count: Int) -> RemovalQuestion {
-        RemovalQuestion(title: signOutInUse(name: line.name, count: count),
-                        message: RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT_RUNNING_DETAIL)
+    public static func signOutAgainQuestion(_ line: AccountLine, count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> RemovalQuestion {
+        RemovalQuestion(title: signOutInUse(name: line.name, count: count, l10n: l10n),
+                        message: RunnerAccountCopy.defaultSignOutRunningDetail(l10n))
     }
 
-    private static func signOutInUse(name: String = "Default", count: Int) -> String {
-        count == 1 ? RunnerAccountCopy.runnerDefaultSignOutRunningOne(name: name)
-                   : RunnerAccountCopy.runnerDefaultSignOutRunningMany(count: count, name: name)
+    private static func signOutInUse(name: String? = nil, count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let name = name ?? l10n.t(OrbitL10n.Projects.runnerAccountDefault)
+        return count == 1 ? RunnerAccountCopy.runnerDefaultSignOutRunningOne(name: name, l10n: l10n)
+                          : RunnerAccountCopy.runnerDefaultSignOutRunningMany(count: count, name: name, l10n: l10n)
     }
 
     /// What a runner declares when it can make an added Claude Code account the Default: the swap
@@ -964,14 +972,14 @@ public enum RunnerPageFormat {
 
     /// Why Set as default can't be chosen now, said where its hint is; null when it can. `pressing`:
     /// this page's own request is on its way.
-    public static func setDefaultBlocked(_ runner: Runner, offline: Bool, pressing: Bool) -> String? {
-        if offline { return RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_OFFLINE }
+    public static func setDefaultBlocked(_ runner: Runner, offline: Bool, pressing: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if offline { return RunnerAccountCopy.setDefaultOffline(l10n) }
         let caps = Set(runner.capabilities ?? [])
         if !claudeAccountSwapCapabilities.allSatisfy(caps.contains) {
-            return RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_UPDATE
+            return RunnerAccountCopy.setDefaultUpdate(l10n)
         }
         if pressing || runner.claudeAccountSwap?.status == "pending" {
-            return RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_BUSY
+            return RunnerAccountCopy.setDefaultBusy(l10n)
         }
         return nil
     }
@@ -979,31 +987,31 @@ public enum RunnerPageFormat {
     /// The question before `line`'s Set as default: the swap of the two folders, the terminal, the
     /// sessions and the workspaces. The Default's folder is the one the runner reports, else ~/.claude.
     public static func setDefaultQuestion(_ line: AccountLine, health: RunnerEngineHealth,
-                                          runner: Runner) -> RemovalQuestion {
+                                          runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> RemovalQuestion {
         let accounts = health.accounts ?? []
         let defaultAccount = accounts.first { $0.id == CodexAccounts.defaultID }
         let defaultDir = (defaultAccount?.home ?? defaultAccount?.codexHome).map(tildePath) ?? "~/.claude"
-        let defaultName = CodexAccounts.label(CodexAccounts.defaultID, accounts: accounts)
+        let defaultName = CodexAccounts.label(CodexAccounts.defaultID, accounts: accounts, l10n: l10n)
         let dir = line.home ?? ""
-        return RemovalQuestion(title: RunnerAccountCopy.runnerAccountSetDefaultTitle(name: line.name),
+        return RemovalQuestion(title: RunnerAccountCopy.runnerAccountSetDefaultTitle(name: line.name, l10n: l10n),
                                message: RunnerAccountCopy.runnerAccountSetDefaultDetail(
                                    name: line.name, defaultDir: defaultDir, defaultName: defaultName,
-                                   dir: dir, runner: displayName(runner)))
+                                   dir: dir, runner: displayName(runner, l10n: l10n), l10n: l10n))
     }
 
     /// Under an account while it is being made the Default: how many sessions' turns the swap waits on,
     /// and any terminal Claude Code on either folder. Nil unless its swap is pending.
-    public static func settingDefaultLine(_ runner: Runner, line: AccountLine) -> String? {
+    public static func settingDefaultLine(_ runner: Runner, line: AccountLine, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let swap = swapOf(runner, account: line.id), swap.status == "pending" else { return nil }
         let waiting = swap.waitingOn.count
         let said: String
         switch waiting {
-        case 0: said = RunnerAccountCopy.runnerAccountSettingDefault(name: line.name)
-        case 1: said = RunnerAccountCopy.runnerAccountSettingDefaultOne(name: line.name)
-        default: said = RunnerAccountCopy.runnerAccountSettingDefaultMany(name: line.name, count: waiting)
+        case 0: said = RunnerAccountCopy.runnerAccountSettingDefault(name: line.name, l10n: l10n)
+        case 1: said = RunnerAccountCopy.runnerAccountSettingDefaultOne(name: line.name, l10n: l10n)
+        default: said = RunnerAccountCopy.runnerAccountSettingDefaultMany(name: line.name, count: waiting, l10n: l10n)
         }
         if swap.foreignProcesses.isEmpty { return said }
-        return said + " " + RunnerAccountCopy.RUNNER_ACCOUNT_SETTING_DEFAULT_TERMINAL
+        return said + " " + RunnerAccountCopy.settingDefaultTerminal(l10n)
     }
 
     /// A swap of this account's that failed, which puts both logins back: its `message` is the machine's
@@ -1025,38 +1033,38 @@ public enum RunnerPageFormat {
     /// account Orbit uses there — to Default, by its name, which Orbit then uses again (the web's words
     /// too), never to a Default as though it were in use; while Default is, to Default (the web's words).
     public static func removalQuestion(_ line: AccountLine, health: RunnerEngineHealth,
-                                       runner: Runner) -> RemovalQuestion {
-        let machine = displayName(runner)
+                                       runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> RemovalQuestion {
+        let machine = displayName(runner, l10n: l10n)
         if line.isDefault {
-            return RemovalQuestion(title: RunnerAccountCopy.runnerAccountRemoveTitle(name: line.name),
+            return RemovalQuestion(title: RunnerAccountCopy.runnerAccountRemoveTitle(name: line.name, l10n: l10n),
                                    message: RunnerAccountCopy.runnerDefaultRemoveDetail(
-                                       runner: machine, cli: engineName(health.engine)))
+                                       runner: machine, cli: engineName(health.engine), l10n: l10n))
         }
-        if let name = removedDefaultName(health) {
-            return RemovalQuestion(title: RunnerAccountCopy.runnerAccountRemoveTitle(name: line.name),
+        if let name = removedDefaultName(health, l10n: l10n) {
+            return RemovalQuestion(title: RunnerAccountCopy.runnerAccountRemoveTitle(name: line.name, l10n: l10n),
                                    message: othersStaying(line, health: health, runner: runner) > 0
-                                       ? RunnerAccountCopy.runnerAccountRemoveDetailAutomatic(runner: machine)
-                                       : RunnerAccountCopy.runnerAccountRemoveDetailLast(runner: machine, name: name))
+                                       ? RunnerAccountCopy.runnerAccountRemoveDetailAutomatic(runner: machine, l10n: l10n)
+                                       : RunnerAccountCopy.runnerAccountRemoveDetailLast(runner: machine, name: name, l10n: l10n))
         }
-        return RemovalQuestion(title: RunnerAccountCopy.runnerAccountRemoveTitle(name: line.name),
-                               message: RunnerAccountCopy.RUNNER_ACCOUNT_REMOVE_DETAIL)
+        return RemovalQuestion(title: RunnerAccountCopy.runnerAccountRemoveTitle(name: line.name, l10n: l10n),
+                               message: RunnerAccountCopy.removeDetail(l10n))
     }
 
     /// What a Default removed from Orbit is called: the name it was given in Orbit, else `Default` (web
     /// `accountNameOf`). Nil while Default is in use.
-    public static func removedDefaultName(_ health: RunnerEngineHealth) -> String? {
+    public static func removedDefaultName(_ health: RunnerEngineHealth, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let removed = health.removedDefault else { return nil }
         return CodexAccounts.label(CodexAccounts.defaultID,
-                                   accounts: [RunnerEngineAccount(id: CodexAccounts.defaultID, name: removed.name)])
+                                   accounts: [RunnerEngineAccount(id: CodexAccounts.defaultID, name: removed.name)], l10n: l10n)
     }
 
     /// The line that ends an engine's accounts while its Default is removed from Orbit, beside Use again
     /// (web `RemovedDefault`): which one it is and where it lives on the machine, which keeps it —
     /// `Default · ~/.codex isn’t used by Orbit`. Nil while Default is in use.
-    public static func removedDefaultLine(_ health: RunnerEngineHealth) -> String? {
+    public static func removedDefaultLine(_ health: RunnerEngineHealth, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let removed = health.removedDefault, !(health.accounts ?? []).isEmpty,
-              removed.auth != "no", let name = removedDefaultName(health) else { return nil }
-        return RunnerAccountCopy.runnerDefaultRemovedLine(name: name, dir: tildePath(removed.home))
+              removed.auth != "no", let name = removedDefaultName(health, l10n: l10n) else { return nil }
+        return RunnerAccountCopy.runnerDefaultRemovedLine(name: name, dir: tildePath(removed.home), l10n: l10n)
     }
 
     /// How many of the engine's accounts other than `line`'s stay on the runner: one whose removal is
@@ -1090,18 +1098,18 @@ public enum RunnerPageFormat {
     /// lists only the engines that need someone (web `engineUpdateReportLines`): the failures, and
     /// an install Orbit may not replace. Current, updated, pinned, waiting for sessions or retried
     /// on the next pass sort themselves out, and listing them buried the line that mattered.
-    public static func updateRelayLines(_ install: RunnerInstallState?) -> [UpdateRelayLine] {
+    public static func updateRelayLines(_ install: RunnerInstallState?, l10n: OrbitL10n = OrbitL10n(.en)) -> [UpdateRelayLine] {
         guard let install, install.mode == "update", let status = install.status else { return [] }
         switch status {
-        case "pending": return [UpdateRelayLine("Queued — the runner picks this up on its next check-in.")]
-        case "installing": return [UpdateRelayLine("Updating this machine’s engine CLIs…")]
+        case "pending": return [UpdateRelayLine(l10n.t(OrbitL10n.Projects.machineEngineUpdateQueued))]
+        case "installing": return [UpdateRelayLine(l10n.t(OrbitL10n.Projects.machineEngineUpdateRunning))]
         case "done", "failed":
             let message = install.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if message.isEmpty { return [UpdateRelayLine("Nothing to update.")] }
+            if message.isEmpty { return [UpdateRelayLine(l10n.t(OrbitL10n.Projects.machineUpdateNothing))] }
             let lines = message.split(separator: "\n").map(String.init)
                 .filter { updateLineFailed($0) || $0.contains("owned by another user") }
                 .map { UpdateRelayLine($0, failed: updateLineFailed($0)) }
-            return lines.isEmpty ? [UpdateRelayLine("Nothing here needs your attention.")] : lines
+            return lines.isEmpty ? [UpdateRelayLine(l10n.t(OrbitL10n.Projects.machineUpdateAllFine))] : lines
         default: return []
         }
     }
@@ -1131,16 +1139,16 @@ public enum RunnerPageFormat {
     }
 
     /// A workspace row's second line: where it works, and `Worktrees` when its sessions each get one.
-    public static func workspaceLine(_ workspace: Agent) -> String {
-        workspaceLine(workspace, runnerID: nil)
+    public static func workspaceLine(_ workspace: Agent, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        workspaceLine(workspace, runnerID: nil, l10n: l10n)
     }
 
-    public static func workspaceLine(_ workspace: Agent, runnerID: String?) -> String {
+    public static func workspaceLine(_ workspace: Agent, runnerID: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let rawDir = runnerID.flatMap { workspace.attachedMachine(forRunner: $0)?.workDir } ?? workspace.workDir
         let dir = (rawDir?.trimmingCharacters(in: .whitespacesAndNewlines))
             .flatMap { $0.isEmpty ? nil : tildePath($0) }
-        let worktrees = workspace.enableWorktree == true ? RunnerPageCopy.RUNNER_WORKSPACE_WORKTREES : nil
-        return [dir, worktrees].compactMap { $0 }.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+        let worktrees = workspace.enableWorktree == true ? RunnerPageCopy.workspaceWorktrees(l10n) : nil
+        return [dir, worktrees].compactMap { $0 }.joined(separator: RunnerPageCopy.lineSeparator(l10n))
     }
 
     /// How many of a workspace's sessions are running (GET /sessions/counts), compared by the id
@@ -1173,13 +1181,13 @@ public enum RunnerPageFormat {
     /// The account's managed runner (Orbit Cloud) says only that Orbit updates it: its release with that
     /// note, or the build it runs (`Build 95884b1 · Nov 16`) for an image that reports no release — never
     /// `managed-<sha>`, and "Kept up to date by Orbit" only when no build is known.
-    public static func versionValue(_ runner: Runner, latest: String?, managed: Bool? = nil) -> String? {
+    public static func versionValue(_ runner: Runner, latest: String?, managed: Bool? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if managed ?? isManaged(runner) {
             guard let version = runner.version?.trimmingCharacters(in: .whitespacesAndNewlines),
                   RunnerAttention.isReleaseVersion(version) else {
-                return RunnerAttention.runnerVersionLine(runner.version, managed: true)
+                return RunnerAttention.runnerVersionLine(runner.version, managed: true, l10n: l10n)
             }
-            return version + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.MANAGED_RUNNER_UPDATED_BY_ORBIT
+            return version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.managedRunnerUpdatedByOrbit(l10n)
         }
         guard let version = runner.version?.trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty else {
             return nil
@@ -1190,25 +1198,25 @@ public enum RunnerPageFormat {
         // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
         if RunnerBetaHeld.held(runner.betaHeld) != nil { return version }
         if !isBehindLatest(runner, latest: latest, managed: false) {
-            return version + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.RUNNER_VERSION_LATEST
+            return version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.versionLatest(l10n)
         }
         // Draining or restarting for a release: `0.1.253 · updating to 0.1.254`.
         if let target = runner.selfUpdate?.targetVersion,
            runner.selfUpdate?.phase == "draining" || runner.selfUpdate?.phase == "restarting" {
-            return version + RunnerPageCopy.RUNNER_LINE_SEPARATOR + RunnerPageCopy.runnerVersionUpdatingTo(version: target)
+            return version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerVersionUpdatingTo(version: target, l10n: l10n)
         }
         let note: String?
         let quiet = runner.selfUpdate?.quietWindowSeconds.flatMap { $0 > 0 ? $0 : nil }
         switch runner.selfUpdate?.state {
-        case nil: note = runner.runsAsRoot == true ? RunnerPageCopy.RUNNER_VERSION_INSTALLS_WHEN_IDLE : nil
+        case nil: note = runner.runsAsRoot == true ? RunnerPageCopy.versionInstallsWhenIdle(l10n) : nil
         case "enabled"?, "waitingForIdle"?:
-            note = quiet.map { RunnerPageCopy.runnerVersionInstallsWhenQuiet(minutes: quietMinutes(seconds: $0)) }
-                ?? RunnerPageCopy.RUNNER_VERSION_INSTALLS_WHEN_IDLE
-        case "heldByRollout"?: note = RunnerPageCopy.RUNNER_VERSION_NOT_ROLLED_OUT
+            note = quiet.map { RunnerPageCopy.runnerVersionInstallsWhenQuiet(minutes: quietMinutes(seconds: $0), l10n: l10n) }
+                ?? RunnerPageCopy.versionInstallsWhenIdle(l10n)
+        case "heldByRollout"?: note = RunnerPageCopy.versionNotRolledOut(l10n)
         default: note = nil
         }
         guard let note else { return version }
-        return version + RunnerPageCopy.RUNNER_LINE_SEPARATOR + latest + " " + note
+        return version + RunnerPageCopy.lineSeparator(l10n) + latest + " " + note
     }
 
     // MARK: the Update card (board 4)
@@ -1240,61 +1248,61 @@ public enum RunnerPageFormat {
     /// `runnerQuietMinutes`.
     public static func quietMinutes(seconds: Int) -> Int { max(1, Int((Double(seconds) / 60).rounded())) }
 
-    private static func availableBodyQuiet(seconds: Int) -> String {
+    private static func availableBodyQuiet(seconds: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let minutes = quietMinutes(seconds: seconds)
         return RunnerPageCopy.runnerUpdateAvailableBodyQuiet(
-            minutes: minutes, unit: minutes == 1 ? RunnerPageCopy.RUNNER_UNIT_MINUTE : RunnerPageCopy.RUNNER_UNIT_MINUTES)
+            minutes: minutes, unit: minutes == 1 ? RunnerPageCopy.unitMinute(l10n) : RunnerPageCopy.unitMinutes(l10n), l10n: l10n)
     }
 
     /// The card a runner's report calls for; nil with no phase (nothing waiting, or a runner too old
     /// to say) or no version to name, and for a phase this client does not know.
-    public static func updateCard(_ runner: Runner, now: Date, timeZone: TimeZone = .current) -> UpdateCard? {
+    public static func updateCard(_ runner: Runner, now: Date, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> UpdateCard? {
         guard let report = runner.selfUpdate else { return nil }
-        guard let phase = report.phase else { return updatedCard(report, now: now, timeZone: timeZone) }
+        guard let phase = report.phase else { return updatedCard(report, now: now, timeZone: timeZone, l10n: l10n) }
         guard let version = report.targetVersion else { return nil }
         switch phase {
         case "available":
             return UpdateCard(phase: phase, warn: false,
-                              title: RunnerPageCopy.runnerUpdateAvailableTitle(version: version),
-                              tag: RunnerPageCopy.RUNNER_UPDATE_TAG_AVAILABLE,
+                              title: RunnerPageCopy.runnerUpdateAvailableTitle(version: version, l10n: l10n),
+                              tag: RunnerPageCopy.updateTagAvailable(l10n),
                               // A runner that reports its quiet window waits for it; one that doesn't keeps the old wording.
-                              body: report.quietWindowSeconds.flatMap { $0 > 0 ? availableBodyQuiet(seconds: $0) : nil }
-                                  ?? RunnerPageCopy.RUNNER_UPDATE_AVAILABLE_BODY,
+                              body: report.quietWindowSeconds.flatMap { $0 > 0 ? availableBodyQuiet(seconds: $0, l10n: l10n) : nil }
+                                  ?? RunnerPageCopy.updateAvailableBody(l10n),
                               progressLabel: nil, progress: nil)
         case "draining":
             let left = report.turnsInFlight ?? 0
             let of = report.turnsAtDrain.map { max($0, left) }
             let waited = report.drainingSince.flatMap { RelativeTime.parse($0) }.map {
-                updateWaited(minutes: max(0, Int(now.timeIntervalSince($0) / 60)))
+                updateWaited(minutes: max(0, Int(now.timeIntervalSince($0) / 60)), l10n: l10n)
             }
-            let unit = (of ?? left) == 1 ? RunnerPageCopy.RUNNER_UPDATE_TURN : RunnerPageCopy.RUNNER_UPDATE_TURNS
-            let count = of.map { RunnerPageCopy.runnerUpdateWaitingForOf(left: left, of: $0, unit: unit) }
-                ?? RunnerPageCopy.runnerUpdateWaitingFor(left: left, unit: unit)
+            let unit = (of ?? left) == 1 ? RunnerPageCopy.updateTurn(l10n) : RunnerPageCopy.updateTurns(l10n)
+            let count = of.map { RunnerPageCopy.runnerUpdateWaitingForOf(left: left, of: $0, unit: unit, l10n: l10n) }
+                ?? RunnerPageCopy.runnerUpdateWaitingFor(left: left, unit: unit, l10n: l10n)
             let since = report.availableSince.flatMap { updateClock($0, timeZone: timeZone) }
             return UpdateCard(
                 phase: phase, warn: true,
-                title: RunnerPageCopy.runnerUpdateDrainingTitle(version: version),
-                tag: RunnerPageCopy.RUNNER_UPDATE_TAG_DRAINING,
-                body: since.map { RunnerPageCopy.runnerUpdateDrainingBody(version: version, since: $0) }
-                    ?? RunnerPageCopy.RUNNER_UPDATE_DRAINING_BODY_NO_SINCE,
-                progressLabel: waited.map { count + RunnerPageCopy.RUNNER_LINE_SEPARATOR + $0 } ?? count,
+                title: RunnerPageCopy.runnerUpdateDrainingTitle(version: version, l10n: l10n),
+                tag: RunnerPageCopy.updateTagDraining(l10n),
+                body: since.map { RunnerPageCopy.runnerUpdateDrainingBody(version: version, since: $0, l10n: l10n) }
+                    ?? RunnerPageCopy.updateDrainingBodyNoSince(l10n),
+                progressLabel: waited.map { count + RunnerPageCopy.lineSeparator(l10n) + $0 } ?? count,
                 progress: of.map { $0 > 0 ? Double($0 - left) / Double($0) : 0 } ?? 0,
-                turns: updateTurns(runner, now: now))
+                turns: updateTurns(runner, now: now, l10n: l10n))
         case "restarting":
             // After the owner's Update Now, the turns it interrupted continue once it is back.
             let interrupted = report.interruptedTurns ?? 0
             return UpdateCard(phase: phase, warn: true,
-                              title: RunnerPageCopy.runnerUpdateRestartingTitle(version: version),
-                              tag: RunnerPageCopy.RUNNER_UPDATE_TAG_RESTARTING,
-                              body: interrupted > 0 ? RunnerPageCopy.runnerUpdateRestartingBodyInterrupted(turns: interrupted)
-                                  : RunnerPageCopy.RUNNER_UPDATE_RESTARTING_BODY,
+                              title: RunnerPageCopy.runnerUpdateRestartingTitle(version: version, l10n: l10n),
+                              tag: RunnerPageCopy.updateTagRestarting(l10n),
+                              body: interrupted > 0 ? RunnerPageCopy.runnerUpdateRestartingBodyInterrupted(turns: interrupted, l10n: l10n)
+                                  : RunnerPageCopy.updateRestartingBody(l10n),
                               progressLabel: nil, progress: nil)
         case "postponed":
             guard let until = report.postponedUntil.flatMap({ updateClock($0, timeZone: timeZone) }) else { return nil }
             return UpdateCard(phase: phase, warn: false,
-                              title: RunnerPageCopy.runnerUpdatePostponedTitle(version: version, until: until),
-                              tag: RunnerPageCopy.RUNNER_UPDATE_TAG_POSTPONED,
-                              body: RunnerPageCopy.runnerUpdatePostponedBody(until: until),
+                              title: RunnerPageCopy.runnerUpdatePostponedTitle(version: version, until: until, l10n: l10n),
+                              tag: RunnerPageCopy.updateTagPostponed(l10n),
+                              body: RunnerPageCopy.runnerUpdatePostponedBody(until: until, l10n: l10n),
                               progressLabel: nil, progress: nil)
         default:
             return nil
@@ -1305,41 +1313,41 @@ public enum RunnerPageFormat {
     /// restart took and how many turns an Update Now interrupted for it, as far as the runner measured
     /// them (the web's `updatedCard`). Its body is empty when the runner measured neither. Nil with no
     /// update recorded, or an older one.
-    static func updatedCard(_ report: RunnerSelfUpdate, now: Date, timeZone: TimeZone) -> UpdateCard? {
+    static func updatedCard(_ report: RunnerSelfUpdate, now: Date, timeZone: TimeZone, l10n: OrbitL10n = OrbitL10n(.en)) -> UpdateCard? {
         guard let to = report.lastUpdatedTo, let iso = report.lastUpdatedAt, let at = RelativeTime.parse(iso),
               let tag = updateClock(iso, timeZone: timeZone) else { return nil }
         let age = now.timeIntervalSince(at)
         guard age <= Double(RunnerPageCopy.RUNNER_UPDATE_TAG_UPDATED_HOURS) * 3600, age >= -60 else { return nil }
-        let took = report.lastUpdateSeconds.flatMap { $0 > 0 ? RunnerPageCopy.runnerUpdateTook(seconds: $0) : nil }
+        let took = report.lastUpdateSeconds.flatMap { $0 > 0 ? RunnerPageCopy.runnerUpdateTook(seconds: $0, l10n: l10n) : nil }
         return UpdateCard(phase: "updated", warn: false,
-                          title: RunnerPageCopy.runnerUpdateUpdatedTitle(version: to), tag: tag,
+                          title: RunnerPageCopy.runnerUpdateUpdatedTitle(version: to, l10n: l10n), tag: tag,
                           body: RunnerPageCopy.runnerUpdateUpdatedBody(
-                              took: took, interruptedTurns: report.lastUpdateInterruptedTurns ?? 0),
+                              took: took, interruptedTurns: report.lastUpdateInterruptedTurns ?? 0, l10n: l10n),
                           progressLabel: nil, progress: nil)
     }
 
     /// The reader's turns on the runner (`updateTurns`, longest running first): each one's session, its
     /// title (`Untitled session` with none) and `running 1 h 52 min`. The draining card lists them, and
     /// Update Now… names them as the turns it interrupts.
-    public static func updateTurns(_ runner: Runner, now: Date) -> [UpdateCard.Turn] {
+    public static func updateTurns(_ runner: Runner, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> [UpdateCard.Turn] {
         (runner.updateTurns ?? []).map { turn in
             let title = turn.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return UpdateCard.Turn(
                 id: turn.id,
-                title: title.isEmpty ? RunnerPageCopy.RUNNER_UPDATE_UNTITLED_TURN : title,
+                title: title.isEmpty ? RunnerPageCopy.updateUntitledTurn(l10n) : title,
                 running: turn.startedAt.flatMap { RelativeTime.parse($0) }.map {
                     RunnerPageCopy.runnerUpdateTurnRunning(
-                        duration: updateWaited(minutes: max(0, Int(now.timeIntervalSince($0) / 60))))
+                        duration: updateWaited(minutes: max(0, Int(now.timeIntervalSince($0) / 60)), l10n: l10n), l10n: l10n)
                 })
         }
     }
 
     /// How long it has waited: `38 min`, `1 h 52 min`, `2 h`.
-    public static func updateWaited(minutes: Int) -> String {
-        if minutes < 60 { return RunnerPageCopy.runnerUpdateWaitedMinutes(minutes: minutes) }
+    public static func updateWaited(minutes: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if minutes < 60 { return RunnerPageCopy.runnerUpdateWaitedMinutes(minutes: minutes, l10n: l10n) }
         let hours = minutes / 60, rest = minutes % 60
-        return rest > 0 ? RunnerPageCopy.runnerUpdateWaitedHoursMinutes(hours: hours, minutes: rest)
-            : RunnerPageCopy.runnerUpdateWaitedHours(hours: hours)
+        return rest > 0 ? RunnerPageCopy.runnerUpdateWaitedHoursMinutes(hours: hours, minutes: rest, l10n: l10n)
+            : RunnerPageCopy.runnerUpdateWaitedHours(hours: hours, l10n: l10n)
     }
 
     /// The clock time the card names, as the board writes it: `09:58`.
@@ -1350,36 +1358,36 @@ public enum RunnerPageFormat {
     /// `Sep 20, 4:00 PM · 0.1.189 → 0.1.190`: when the runner last updated itself, in the reader's time
     /// zone, and between which versions. Nil for a runner that doesn't report its updates, and for one
     /// that hasn't updated itself yet.
-    public static func lastUpdate(_ runner: Runner, timeZone: TimeZone = .current) -> String? {
+    public static func lastUpdate(_ runner: Runner, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let report = runner.selfUpdate else { return nil }
         let versions: String?
         if let from = report.lastUpdatedFrom, let to = report.lastUpdatedTo {
-            versions = RunnerPageCopy.runnerUpdatedFromTo(from: from, to: to)
+            versions = RunnerPageCopy.runnerUpdatedFromTo(from: from, to: to, l10n: l10n)
         } else {
             versions = report.lastUpdatedTo
         }
-        let parts = [report.lastUpdatedAt.flatMap { lastSeen($0, timeZone: timeZone) }, versions].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+        let parts = [report.lastUpdatedAt.flatMap { lastSeen($0, timeZone: timeZone, l10n: l10n) }, versions].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: RunnerPageCopy.lineSeparator(l10n))
     }
 
-    public static func runsAsValue(_ runner: Runner) -> String? {
+    public static func runsAsValue(_ runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch runner.runsAsRoot {
-        case true?: return RunnerPageCopy.RUNNER_RUNS_AS_ROOT
-        case false?: return RunnerPageCopy.RUNNER_RUNS_AS_REGULAR_USER
+        case true?: return RunnerPageCopy.runsAsRoot(l10n)
+        case false?: return RunnerPageCopy.runsAsRegularUser(l10n)
         case nil: return nil
         }
     }
 
     /// `Just now`, `5m ago`.
-    public static func lastCheckIn(_ runner: Runner, now: Date) -> String? {
+    public static func lastCheckIn(_ runner: Runner, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let seen = runner.lastHeartbeatAt, !seen.isEmpty else { return nil }
-        let ago = RunnerAttention.ago(seen, nowMs: nowMs(now))
+        let ago = RunnerAttention.ago(seen, nowMs: nowMs(now), l10n: l10n)
         return ago.prefix(1).uppercased() + ago.dropFirst()
     }
 
     /// `Jun 18`.
-    public static func registered(_ runner: Runner, now: Date, timeZone: TimeZone = .current) -> String? {
-        runner.enrolledAt.flatMap { day($0, now: now, timeZone: timeZone) }
+    public static func registered(_ runner: Runner, now: Date, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        runner.enrolledAt.flatMap { day($0, now: now, timeZone: timeZone, l10n: l10n) }
     }
 
     // MARK: times, in the reader's time zone
@@ -1387,6 +1395,13 @@ public enum RunnerPageFormat {
     /// The page's words are English, so its dates are too, whatever language the device is in.
     private static func formatDate(_ date: Date, _ format: String, _ timeZone: TimeZone) -> String {
         RelativeTime.formatDate(date, format: format, locale: "en_US_POSIX", timeZone: timeZone)
+    }
+
+    /// A date in the reader's language: the catalog's pattern for it (`patternKey`), English kept in
+    /// en_US_POSIX so its words never follow the device.
+    private static func formatDate(_ date: Date, pattern patternKey: String, _ timeZone: TimeZone, _ l10n: OrbitL10n) -> String {
+        RelativeTime.formatDate(date, format: l10n.t(patternKey),
+                                locale: l10n.language == .en ? "en_US_POSIX" : l10n.language.rawValue, timeZone: timeZone)
     }
 
     private static func sameDay(_ a: Date, _ b: Date, _ timeZone: TimeZone) -> Bool {
@@ -1402,35 +1417,41 @@ public enum RunnerPageFormat {
     }
 
     /// When a quota window resets: `10:59 AM` today, `Thu, Oct 2 at 11:59 AM` on another day.
-    public static func resetsWhen(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
+    public static func resetsWhen(_ iso: String, now: Date, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        let time = formatDate(at, "h:mm a", timeZone)
+        let time = formatDate(at, pattern: OrbitL10n.Projects.runnerTimePattern, timeZone, l10n)
         if sameDay(at, now, timeZone) { return time }
-        return formatDate(at, "EEE, MMM d", timeZone) + " at " + time
+        return l10n.t(OrbitL10n.Settings.poolResetDateAtTime, [
+            "date": .text(formatDate(at, pattern: OrbitL10n.Projects.runnerWeekdayDatePattern, timeZone, l10n)),
+            "time": .text(time),
+        ])
     }
 
     /// Short reset clock for an account row under Plan usage (web `resetsShort`): `10:59 AM` today,
     /// `Oct 2` on another day.
-    public static func resetsShort(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
+    public static func resetsShort(_ iso: String, now: Date, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        if sameDay(at, now, timeZone) { return formatDate(at, "h:mm a", timeZone) }
-        return formatDate(at, "MMM d", timeZone)
+        if sameDay(at, now, timeZone) { return formatDate(at, pattern: OrbitL10n.Projects.runnerTimePattern, timeZone, l10n) }
+        return formatDate(at, pattern: OrbitL10n.Settings.poolCapResetDatePattern, timeZone, l10n)
     }
 
     /// Under a quota window's gauge: `Resets 10:59 AM`.
-    public static func resetsLine(_ row: PlanUsageRow, now: Date, timeZone: TimeZone = .current) -> String? {
-        row.window.resetsAt.flatMap { resetsWhen($0, now: now, timeZone: timeZone) }.map { "Resets \($0)" }
+    public static func resetsLine(_ row: PlanUsageRow, now: Date, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        row.window.resetsAt.flatMap { resetsWhen($0, now: now, timeZone: timeZone, l10n: l10n) }
+            .map { l10n.t(OrbitL10n.Sessions.composerResetsAt, ["time": .text($0)]) }
     }
 
     /// When an offline runner last checked in: `Sep 14, 10:25 PM`.
-    public static func lastSeen(_ iso: String, timeZone: TimeZone = .current) -> String? {
-        RelativeTime.parse(iso).map { formatDate($0, "MMM d, h:mm a", timeZone) }
+    public static func lastSeen(_ iso: String, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        RelativeTime.parse(iso).map { formatDate($0, pattern: OrbitL10n.Sessions.composerResetDatePattern, timeZone, l10n) }
     }
 
     /// A day: `Sep 13`, with its year when it isn't this one.
-    public static func day(_ iso: String, now: Date, timeZone: TimeZone = .current) -> String? {
+    public static func day(_ iso: String, now: Date, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        return formatDate(at, sameYear(at, now, timeZone) ? "MMM d" : "MMM d, yyyy", timeZone)
+        return formatDate(at, pattern: sameYear(at, now, timeZone) ? OrbitL10n.Settings.machineSetupDateSameYearPattern
+                                                                   : OrbitL10n.Settings.machineSetupDateOtherYearPattern,
+                          timeZone, l10n)
     }
 
     // MARK: Add Runner
@@ -1454,11 +1475,13 @@ public enum RunnerPageFormat {
 
         public var id: String { rawValue }
 
-        public var label: String {
+        public var label: String { label(OrbitL10n(.en)) }
+
+        public func label(_ l10n: OrbitL10n) -> String {
             switch self {
-            case .macOS: return RunnerPageCopy.RUNNER_PLATFORM_MACOS
-            case .linux: return RunnerPageCopy.RUNNER_PLATFORM_LINUX
-            case .windows: return RunnerPageCopy.RUNNER_PLATFORM_WINDOWS
+            case .macOS: return RunnerPageCopy.platformMacos(l10n)
+            case .linux: return RunnerPageCopy.platformLinux(l10n)
+            case .windows: return RunnerPageCopy.platformWindows(l10n)
             }
         }
     }
@@ -1492,11 +1515,11 @@ public enum RunnerPageFormat {
     /// The notice under a request whose name a runner of this account already has, as the web's
     /// /enroll page words it: when that runner was last online, if the server says, then what
     /// re-registering does.
-    public static func deviceNameTakenDetail(_ device: DeviceInfo, now: Date) -> String {
+    public static func deviceNameTakenDetail(_ device: DeviceInfo, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let seen = device.existingLastSeenAt, !seen.isEmpty else {
-            return RunnerPageCopy.RUNNER_DEVICE_NAME_TAKEN_DETAIL
+            return RunnerPageCopy.deviceNameTakenDetail(l10n)
         }
-        let lastOnline = RunnerPageCopy.runnerDeviceLastOnline(when: RunnerAttention.ago(seen, nowMs: nowMs(now)))
-        return "\(lastOnline) \(RunnerPageCopy.RUNNER_DEVICE_NAME_TAKEN_DETAIL)"
+        let lastOnline = RunnerPageCopy.runnerDeviceLastOnline(when: RunnerAttention.ago(seen, nowMs: nowMs(now)), l10n: l10n)
+        return "\(lastOnline) \(RunnerPageCopy.deviceNameTakenDetail(l10n))"
     }
 }

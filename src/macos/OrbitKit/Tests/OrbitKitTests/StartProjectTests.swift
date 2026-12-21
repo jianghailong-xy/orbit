@@ -520,7 +520,7 @@ final class StartProjectTests: XCTestCase {
         ]))
         XCTAssertEqual(card?.settings?.line, .projectBranch)
         XCTAssertEqual(card?.differsFromRequest, [.line, .maxConcurrentTasks])
-        XCTAssertEqual(card.flatMap { $0.settings.map(RunSettings.line) },
+        XCTAssertEqual(card.flatMap { $0.settings.map { RunSettings.line($0) } },
                        "project/34Wvw… · 3 tasks at a time · no merge check")
 
         // Settings it cannot read are left off whole, and the card is still the card.
@@ -576,7 +576,7 @@ final class StartProjectTests: XCTestCase {
                                  "mergeCheckCommand": .string("npm test")]),
             "differsFromRequest": .array([]),
         ])))
-        XCTAssertEqual(card.settings.map(RunSettings.line), "A project branch · 3 tasks at a time · merge check set")
+        XCTAssertEqual(card.settings.map { RunSettings.line($0) }, "A project branch · 3 tasks at a time · merge check set")
 
         // A stored record that still says off draws the same line: no settings line names it.
         let off = try XCTUnwrap(ProjectStartSettings.parse(.object([

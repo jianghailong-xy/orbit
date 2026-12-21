@@ -126,36 +126,38 @@ public enum WatchWakeCard {
     /// How many changed targets the card names before "+N more".
     public static let shownChanges = 5
 
-    public static func title(_ kind: WatchWakeKind) -> String {
-        switch kind {
-        case .matched: return "Watch triggered"
-        case .expired: return "Watch expired"
-        case .revoked: return "Watch stopped: access lost"
-        case .unresolvable: return "Watch stopped: every target is gone"
-        }
+    public static func title(_ kind: WatchWakeKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(titleKeys[kind]!)
     }
+
+    /// The web's `TITLE` (`WatchWakeCard.tsx`).
+    static let titleKeys: [WatchWakeKind: String] = [
+        .matched: OrbitL10n.Projects.watchWakeTriggered,
+        .expired: OrbitL10n.Projects.watchWakeExpired,
+        .revoked: OrbitL10n.Projects.watchWakeRevoked,
+        .unresolvable: OrbitL10n.Projects.watchWakeUnresolvable,
+    ]
+
+    /// The web's `WHY`, for the three ends.
+    static let whyKeys: [WatchWakeKind: String] = [
+        .expired: OrbitL10n.Projects.watchWakeWhyExpired,
+        .revoked: OrbitL10n.Projects.watchWakeWhyRevoked,
+        .unresolvable: OrbitL10n.Projects.watchWakeWhyUnresolvable,
+    ]
 
     /// Why the watch queued this turn: a Match's reason in plain words, and for each of the three
     /// ends the sentence saying this session will not be woken by it again.
-    public static func why(_ wake: WatchWake) -> String {
-        switch wake.kind {
-        case .matched:
-            guard let reason = wake.reason, !reason.isEmpty else { return "Its condition held." }
-            return describeReason(reason)
-        case .expired:
-            return "Its deadline passed before its condition held. It will not wake this session again."
-        case .revoked:
-            return "This account can no longer read one of its targets, so it reports nothing about them."
-        case .unresolvable:
-            return "Every target it watched was deleted, so its condition can never be decided."
-        }
+    public static func why(_ wake: WatchWake, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard wake.kind == .matched else { return l10n.t(whyKeys[wake.kind]!) }
+        guard let reason = wake.reason, !reason.isEmpty else { return l10n.t(OrbitL10n.Projects.watchWakeWhyHeld) }
+        return describeReason(reason, l10n: l10n)
     }
 
     /// A Match's `reason` in words. The server records it as `ALL TASK_DONE 2/2`, composed as
     /// `ANY_OF(…, …)`; this reads the counts back out — "2 of 2 done · 1 of 7 failed". A reason in
     /// any other shape, or naming a leaf this build doesn't have, is returned as it is rather than
     /// guessed at.
-    public static func describeReason(_ reason: String) -> String {
+    public static func describeReason(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let counts = try? NSRegularExpression(pattern: "\\b(?:ALL|ANY) ([A-Z_]+) (\\d+)/(\\d+)") else {
             return reason
         }
@@ -164,10 +166,10 @@ public enum WatchWakeCard {
         for match in counts.matches(in: reason, range: range) {
             guard let leaf = slice(match, 1, in: reason), let held = slice(match, 2, in: reason),
                   let total = slice(match, 3, in: reason),
-                  let word = reasonWord(WatchLeaf(rawValue: leaf) ?? .unknown) else { return reason }
-            parts.append("\(held) of \(total) \(word)")
+                  let word = reasonWord(WatchLeaf(rawValue: leaf) ?? .unknown, l10n: l10n) else { return reason }
+            parts.append(l10n.say(OrbitL10n.Projects.watchReasonPart, ["held": held, "total": total, "met": word]))
         }
-        return parts.isEmpty ? reason : parts.joined(separator: " · ")
+        return parts.isEmpty ? reason : parts.joined(separator: ScheduleCopy.separator)
     }
 
     /// What a target that met a leaf did, after a count: "2 of 3 finished". Web's `LEAF_COPY.met`.
@@ -176,31 +178,39 @@ public enum WatchWakeCard {
     /// progress, where two of the session leaves say something else on purpose ("completed or
     /// trashed", "need attention"). These words read a Match the server already recorded, and they
     /// are the ones the browser prints for the same string.
-    static func reasonWord(_ leaf: WatchLeaf) -> String? {
-        switch leaf {
-        case .sessionTurnSettled: return "finished their turn"
-        case .sessionRunTerminal: return "ended"
-        case .sessionLifecycleTerminal: return "filed away"
-        case .sessionNeedsAttention: return "asked for approval"
-        case .taskTerminal: return "finished"
-        case .taskDone: return "done"
-        case .taskFailed: return "failed"
-        case .taskProgressAtLeast: return "reached their mark"
-        case .taskNoProgressFor: return "stalled"
-        case .sessionJobNoOutputFor: return "had a quiet job"
-        case .sessionQuiescent: return "finished all their work"
-        case .unknown: return nil
-        }
+    static func reasonWord(_ leaf: WatchLeaf, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        WatchProjection.leafCopy(leaf).map { l10n.t($0.met) }
     }
 
     /// One changed target's row in the fold: "Task Land the redirect fix is now DONE" — by the title
     /// this client holds for it, since a name is the whole reason the row is worth reading on a phone,
     /// and by the last eight characters of its id where it holds none. Not the first eight: those of a
     /// UUIDv7 are its creation time, so every target created in the same minute shared them.
-    public static func changedLine(_ target: WatchWakeTarget, name: String? = nil) -> String {
+    public static func changedLine(_ target: WatchWakeTarget, name: String? = nil,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let shown = name.flatMap { $0.isEmpty ? nil : $0 } ?? String(target.id.suffix(8))
-        guard let status = target.status, !status.isEmpty else { return "\(noun(target)) \(shown)" }
-        return "\(noun(target)) \(shown) is now \(status)"
+        guard let status = target.status, !status.isEmpty else { return "\(noun(target, l10n: l10n)) \(shown)" }
+        return "\(noun(target, l10n: l10n)) \(shown) "
+            + l10n.say(OrbitL10n.Projects.watchWakeIsNow, ["status": statusWord(status, l10n: l10n)])
+    }
+
+    /// The web's `STATUS`: a status the card knows, in `l10n`'s words; any other by its name.
+    static let statusKeys: [String: String] = [
+        "DONE": OrbitL10n.Projects.watchWakeStatusDone,
+        "FAILED": OrbitL10n.Projects.watchWakeStatusFailed,
+        "CANCELLED": OrbitL10n.Projects.watchWakeStatusCancelled,
+        "SUCCEEDED": OrbitL10n.Projects.watchWakeStatusSucceeded,
+        "ENDED": OrbitL10n.Projects.watchWakeStatusEnded,
+        "INTERRUPTED": OrbitL10n.Projects.watchWakeStatusInterrupted,
+        "AWAITING_INPUT": OrbitL10n.Projects.watchWakeStatusAwaitingInput,
+        "RUNNING": OrbitL10n.Projects.watchWakeStatusRunning,
+        "QUEUED": OrbitL10n.Projects.watchWakeStatusQueued,
+        "IN_PROGRESS": OrbitL10n.Projects.watchWakeStatusInProgress,
+        "OPEN": OrbitL10n.Projects.watchWakeStatusOpen,
+    ]
+
+    public static func statusWord(_ status: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        statusKeys[status].map { l10n.t($0) } ?? status
     }
 
     /// The targets this card names, and how many it leaves to `WatchProjection.moreTargets`.
@@ -224,23 +234,29 @@ public enum WatchWakeCard {
     /// its kind and short id where this client holds no title — or how many moved, in the noun the
     /// Watching strip counts in (`WatchProjection.targetNoun`). Nil when none did: the three ends, and
     /// a Match whose payload names none.
-    public static func lineName(_ wake: WatchWake, name: String? = nil) -> String? {
+    public static func lineName(_ wake: WatchWake, name: String? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let changed = wake.changedTargets
         if changed.count == 1, let only = changed.first {
-            return name.flatMap { $0.isEmpty ? nil : $0 } ?? "\(noun(only)) \(String(only.id.suffix(8)))"
+            return name.flatMap { $0.isEmpty ? nil : $0 } ?? "\(noun(only, l10n: l10n)) \(String(only.id.suffix(8)))"
         }
         guard !changed.isEmpty else { return nil }
         let kinds = Set(changed.map(\.kind))
-        let counted = kinds.count != 1 ? "target" : (kinds.contains(.task) ? "task" : "session")
-        return "\(changed.count) \(counted)s"
+        typealias P = OrbitL10n.Projects
+        let counted = kinds.count != 1 ? P.watchNounTarget : (kinds.contains(.task) ? P.watchNounTask : P.watchNounSession)
+        return l10n.say(P.watchTargetCount, ["count": "\(changed.count)",
+                                             "noun": l10n.t(counted, ["count": .number(changed.count)])])
     }
 
     /// The word the line closes on: the one target's status, or how many of several failed.
-    public static func lineStatus(_ wake: WatchWake) -> String? {
+    public static func lineStatus(_ wake: WatchWake, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let changed = wake.changedTargets
-        if changed.count == 1, let status = changed.first?.status { return status.isEmpty ? nil : status }
+        if changed.count == 1, let status = changed.first?.status {
+            return status.isEmpty ? nil : statusWord(status, l10n: l10n)
+        }
         let failed = changed.filter(isFailed)
-        return failed.isEmpty ? nil : "\(failed.count) of \(changed.count) failed"
+        return failed.isEmpty ? nil : l10n.say(OrbitL10n.Projects.watchReasonPart,
+                                               ["held": "\(failed.count)", "total": "\(changed.count)",
+                                                "met": l10n.t(OrbitL10n.Projects.watchLeafTaskFailedMet)])
     }
 
     /// The failures that stay out of the fold, as a failed background job's output tail does: each
@@ -254,25 +270,27 @@ public enum WatchWakeCard {
     }
 
     /// What the line's chevron is labelled: the background line's word for a fold that holds no job.
-    public static let details = "Details"
+    public static let details = OrbitL10n.Sessions.transcriptDetails
 
-    private static func noun(_ target: WatchWakeTarget) -> String {
-        target.kind == .session ? "Session" : "Task"
+    private static func noun(_ target: WatchWakeTarget, l10n: OrbitL10n) -> String {
+        l10n.t(target.kind == .session ? OrbitL10n.Sessions.listSession : OrbitL10n.Sessions.ownerRequestTask)
     }
 
     /// "Queued by a watch, not typed by you · generation 1" — who queued the turn, said in the fold.
     /// When is on the line itself.
-    public static func meta(_ wake: WatchWake) -> String {
-        var line = "Queued by a watch, not typed by you"
-        if let generation = wake.generation { line += " · generation \(generation)" }
+    public static func meta(_ wake: WatchWake, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var line = l10n.t(OrbitL10n.Projects.watchWakeQueuedBy)
+        if let generation = wake.generation {
+            line += ScheduleCopy.separator + l10n.say(OrbitL10n.Projects.watchWakeGeneration, ["number": "\(generation)"])
+        }
         return line
     }
 
     /// The runner never confirmed the engine received the turn.
-    public static let undelivered = "The session has not confirmed it received this."
+    public static let undelivered = OrbitL10n.Sessions.messageUndelivered
 
     /// The fold the original text stays behind.
-    public static let rawSummary = "What the agent received"
+    public static let rawSummary = OrbitL10n.Projects.watchWakeReceived
 }
 
 /// A wake still waiting behind the running turn. The line is the same one, dashed, with the queue's

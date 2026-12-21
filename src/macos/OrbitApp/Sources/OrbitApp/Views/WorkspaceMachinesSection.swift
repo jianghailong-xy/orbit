@@ -7,6 +7,7 @@ import OrbitKit
 /// and removes it. The rules and words are OrbitKit's `WorkspaceMachineRow`.
 struct WorkspaceMachinesSection: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let agents: AgentsModel
     let workspace: Agent
     @State private var adding: Bool
@@ -27,13 +28,13 @@ struct WorkspaceMachinesSection: View {
         VStack(alignment: .leading, spacing: 10) {
             if editable {
                 if machines.isEmpty {
-                    Text(WorkspaceMachineRow.none)
+                    Text(WorkspaceMachineRow.none(l10n))
                 } else if machines.count > 1 {
-                    Text(WorkspaceMachineRow.reorderLead)
+                    Text(WorkspaceMachineRow.reorderLead(l10n))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
             } else {
-                Text(WorkspaceMachineRow.localNote)
+                Text(WorkspaceMachineRow.localNote(l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
             ForEach(Array(machines.enumerated()), id: \.element.id) { index, machine in
@@ -52,7 +53,7 @@ struct WorkspaceMachinesSection: View {
                 }
             }
             if editable {
-                Button(WorkspaceMachineRow.addMachine) { adding = true }
+                Button(WorkspaceMachineRow.addMachine(l10n)) { adding = true }
                     .buttonStyle(.bordered)
             }
             if let failure { Text(failure).foregroundStyle(.red) }
@@ -67,14 +68,14 @@ struct WorkspaceMachinesSection: View {
         let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
         let name = runner.map { RunnerPageFormat.displayName($0) } ?? machine.name
         let online = runner.map(AgentListLogic.isOnline) == true
-        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
-            ?? (online ? "Online" : "Offline")
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
+            ?? (online ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
         let capabilities = runner?.capabilities ?? []
         let providers = WorkspaceMachineRow.providers(capabilities)
         let heard = index == 0 ? app.cloneLedger.heard(workspace.id) : nil
         let progress = machine.cloneState == "CLONING" && heard?.state == .cloning ? heard?.progress : nil
         let status = WorkspaceMachineRow.status(online: online, presence: presence, cloneState: machine.cloneState,
-                                                clones: editable, progress: progress)
+                                                clones: editable, progress: progress, l10n: l10n)
         let failed = editable && machine.cloneState == "FAILED"
         let last = machines.count == 1
         return VStack(alignment: .leading, spacing: 5) {
@@ -85,7 +86,7 @@ struct WorkspaceMachinesSection: View {
                         .foregroundStyle(rank == nil ? Color.secondary : Color.accentColor)
                         .frame(width: 22, height: 22)
                         .background((rank == nil ? Color.secondary : Color.accentColor).opacity(0.14), in: Circle())
-                        .accessibilityLabel(rank.map { "Priority \($0)" } ?? WorkspaceMachineRow.manualRankTip)
+                        .accessibilityLabel(rank.map { WorkspaceMachineRow.priority($0, l10n: l10n) } ?? WorkspaceMachineRow.manualRankTip(l10n))
                 }
                 Text(name).fontWeight(.semibold)
                 if let os = WorkspaceMachineRow.os(capabilities) {
@@ -100,8 +101,8 @@ struct WorkspaceMachinesSection: View {
             }
             if failed {
                 HStack {
-                    Text(WorkspaceMachineRow.cloneFailure(machine.cloneError)).font(.orbitLabel).foregroundStyle(.red)
-                    Button(WorkspaceMachineRow.retry) { change(.retryClone(machineID: machine.id)) }
+                    Text(WorkspaceMachineRow.cloneFailure(machine.cloneError, l10n: l10n)).font(.orbitLabel).foregroundStyle(.red)
+                    Button(WorkspaceMachineRow.retry(l10n)) { change(.retryClone(machineID: machine.id)) }
                         .buttonStyle(.borderless)
                         .font(.orbitLabel)
                 }
@@ -115,34 +116,34 @@ struct WorkspaceMachinesSection: View {
             }
             if editable {
                 HStack {
-                    Picker("Scheduling", selection: Binding(get: { machine.schedulingMode }, set: {
+                    Picker(l10n.t(OrbitL10n.Projects.machineWorkspaceScheduling), selection: Binding(get: { machine.schedulingMode }, set: {
                         change(.scheduling(machineID: machine.id, automatic: $0 == "AUTO"))
                     })) {
-                        Text("Auto").tag("AUTO")
-                        Text("Manual only").tag("MANUAL")
+                        Text(l10n.t(OrbitL10n.Sessions.pickerModeAuto)).tag("AUTO")
+                        Text(l10n.t(OrbitL10n.Sessions.pickerMachineManual)).tag("MANUAL")
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .help(machine.schedulingMode == "MANUAL" ? WorkspaceMachineRow.manualTip : WorkspaceMachineRow.autoTip)
+                    .help(machine.schedulingMode == "MANUAL" ? WorkspaceMachineRow.manualTip(l10n) : WorkspaceMachineRow.autoTip(l10n))
                     Spacer()
                     Menu {
                         if machines.count > 1 {
-                            Button("Move up") { reorder(from: index, to: index - 1) }.disabled(index == 0)
-                            Button("Move down") { reorder(from: index, to: index + 1) }.disabled(index + 1 == machines.count)
+                            Button(l10n.t(OrbitL10n.Projects.machineMoveUp)) { reorder(from: index, to: index - 1) }.disabled(index == 0)
+                            Button(l10n.t(OrbitL10n.Projects.machineMoveDown)) { reorder(from: index, to: index + 1) }.disabled(index + 1 == machines.count)
                             Divider()
                         }
-                        Button(WorkspaceMachineRow.remove, role: .destructive) { change(.detach(machineID: machine.id)) }
+                        Button(WorkspaceMachineRow.remove(l10n), role: .destructive) { change(.detach(machineID: machine.id)) }
                             .disabled(last)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("More for \(name)")
-                    .help(last ? WorkspaceMachineRow.lastNote : "More")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Settings.storageFilesMoreFor, ["name": .text(name)]))
+                    .help(last ? WorkspaceMachineRow.lastNote(l10n) : l10n.t(OrbitL10n.Projects.startMore))
                     .fixedSize()
                 }
                 .buttonStyle(.borderless)
                 if last {
-                    Text(WorkspaceMachineRow.lastNote).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(WorkspaceMachineRow.lastNote(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
         }
@@ -184,6 +185,7 @@ struct WorkspaceMachinesSection: View {
 struct WorkspaceAttachSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let agents: AgentsModel
     let workspaceID: String
     @State private var selected: String?
@@ -210,34 +212,34 @@ struct WorkspaceAttachSheet: View {
         NavigationStack {
             Form {
                 if available.isEmpty {
-                    Text("No unattached machines")
+                    Text(l10n.t(OrbitL10n.Projects.machinePanelNoneLeft))
                 } else {
-                    Section("Machine") {
+                    Section(l10n.t(OrbitL10n.Settings.secretsColMachine)) {
                         ForEach(available) { runner in choice(runner) }
                     }
-                    Picker("Checkout", selection: $existing) {
-                        Text("Clone automatically").tag(false)
-                        Text("Use existing folder").tag(true)
+                    Picker(l10n.t(OrbitL10n.Projects.machineWorkspaceCheckout), selection: $existing) {
+                        Text(l10n.t(OrbitL10n.Projects.machinePanelCloneAuto)).tag(false)
+                        Text(l10n.t(OrbitL10n.Projects.machinePanelUseFolder)).tag(true)
                     }
                     if existing {
-                        TextField("Folder", text: $folder)
+                        TextField(l10n.t(OrbitL10n.Settings.machineSetupFolder), text: $folder)
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             #endif
-                        Text("Choose a folder under home or the repos root.")
+                        Text(l10n.t(OrbitL10n.Projects.machinePanelFolderHint))
                             .font(.orbitLabel).foregroundStyle(.secondary)
                     }
                 }
                 if let failure { Text(failure).foregroundStyle(.red) }
             }
             .formStyle(.grouped)
-            .navigationTitle("Add a machine")
+            .navigationTitle(l10n.t(OrbitL10n.Settings.addMachine))
             .disabled(busy)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy) }
+                ToolbarItem(placement: .cancellationAction) { Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }.disabled(busy) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { attach() }.disabled(busy || target == nil || (existing && path.isEmpty))
+                    Button(l10n.t(OrbitL10n.Sessions.composerAdd)) { attach() }.disabled(busy || target == nil || (existing && path.isEmpty))
                 }
             }
         }
@@ -255,7 +257,8 @@ struct WorkspaceAttachSheet: View {
         let providers = WorkspaceMachineRow.providers(capabilities)
         let status = WorkspaceMachineRow.choiceStatus(
             online: AgentListLogic.isOnline(runner),
-            managed: ManagedRunnerLogic.row(runnerID: runner.id, status: app.managedRunner?.status))
+            managed: ManagedRunnerLogic.row(runnerID: runner.id, status: app.managedRunner?.status, l10n: l10n),
+            l10n: l10n)
         let name = RunnerPageFormat.displayName(runner)
         return Button { selected = runner.id } label: {
             HStack(spacing: 10) {

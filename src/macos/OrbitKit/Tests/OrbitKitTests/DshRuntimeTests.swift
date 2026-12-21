@@ -272,10 +272,28 @@ final class DshRuntimeTests: XCTestCase {
     /// Native and web say the same things (web `lib/dshRuntime.ts`, `Transcript.tsx`).
     func testCopyMatchesWeb() throws {
         let lib = try source("src/web/src/lib/dshRuntime.ts")
-        for state in [DshRuntime.RunnerState.updateRunner, .unsupportedPlatform, .notInstalled, .unsupportedVersion] {
-            XCTAssertTrue(lib.contains("'\(state.label!)'"), "web lost \(state.label!)")
-            XCTAssertTrue(lib.contains("'\(state.hint!)'"), "web lost \(state.hint!)")
+        // Each state's words are the keys web's DSH_STATE_LABEL / DSH_STATE_HINT hold, said in the reader's language.
+        let enL = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let states: [(DshRuntime.RunnerState, String, String)] = [
+            (.updateRunner, OrbitL10n.Settings.runnerResourcesUpdate, OrbitL10n.Sessions.transcriptDshRunnerPredates),
+            (.unsupportedPlatform, OrbitL10n.Sessions.pickerCursorNotSupported, OrbitL10n.Projects.runnerDshPlatforms),
+            (.notInstalled, OrbitL10n.Settings.runnerEngineNotInstalled, OrbitL10n.Projects.runnerDshInstallHere),
+            (.unsupportedVersion, OrbitL10n.Sessions.pickerCursorUnsupportedVersion, OrbitL10n.Projects.runnerDshBadVersion),
+        ]
+        for (state, labelKey, hintKey) in states {
+            XCTAssertTrue(lib.contains("\(state.rawValue): '\(labelKey)',"), "web lost \(labelKey)")
+            XCTAssertTrue(lib.contains("\(state.rawValue): '\(hintKey)',"), "web lost \(hintKey)")
+            XCTAssertEqual(state.label, enL.t(labelKey))
+            XCTAssertEqual(state.hint, enL.t(hintKey))
+            XCTAssertEqual(state.words(enL), state.label)
+            XCTAssertEqual(state.hint(enL), state.hint)
+            XCTAssertEqual(state.words(zh), zh.t(labelKey))
+            XCTAssertEqual(state.hint(zh), zh.t(hintKey))
+            XCTAssertNotEqual(state.words(zh), state.label, "\(labelKey) has no Chinese of its own")
+            XCTAssertNotEqual(state.hint(zh), state.hint, "\(hintKey) has no Chinese of its own")
         }
+        XCTAssertEqual(DshRuntime.RunnerState.notInstalled.words(zh), "未安装")
         for phrase in DshRuntime.keyRejected { XCTAssertTrue(lib.contains("'\(phrase)'"), "web lost \(phrase)") }
         let transcript = try source("src/web/src/components/Transcript.tsx")
         // The card's words are the catalog's: the web reads these keys, and the native English is theirs.

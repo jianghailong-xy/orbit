@@ -163,10 +163,10 @@ final class LandingObservationWiringTests: XCTestCase {
         let view = try source(Self.projects)
         let block = try section(view, from: "private func runSettingsSection(", to: "private func runSettingsSummary(")
         XCTAssertTrue(block.contains("ProjectLandingSettingsView("))
-        XCTAssertTrue(block.contains("LandingSettingsCopy.sectionTitle"))
+        XCTAssertTrue(block.contains("LandingSettingsCopy.Words(l10n).sectionTitle"))
         XCTAssertFalse(block.contains("escalationSetting("))
         let landingView = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectLandingSettingsView.swift")
-        XCTAssertTrue(landingView.contains("LandingSettingsCopy.transportChip(policy: policy, deliveryMode: integration?.deliveryMode)"))
+        XCTAssertTrue(landingView.contains("copy.transportChip(policy: policy, deliveryMode: integration?.deliveryMode)"))
     }
 
     /// The asking merge card on the project's sessions page says why it asks on a main line, off the
@@ -175,13 +175,13 @@ final class LandingObservationWiringTests: XCTestCase {
         let page = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift")
         XCTAssertTrue(page.contains("askReason: PromotionCards.askReason("))
         XCTAssertTrue(page.contains("merge.current, line: app.projectSessionsIntegration?.line,"))
-        XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode),"))
+        XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode, l10n: l10n),"))
         XCTAssertTrue(page.contains("onLetAgentPush: { openProject() },"))
         let asking = try section(page, from: "@ViewBuilder private func asking(", to: "@ViewBuilder private func merging(")
         let reason = try XCTUnwrap(asking.range(of: "if let askReason {")?.lowerBound)
         let buttons = try XCTUnwrap(asking.range(of: "await merge.confirmMergeToMain(view)")?.lowerBound)
         XCTAssertLessThan(reason, buttons, "the line sits above the buttons")
-        XCTAssertTrue(asking.contains("Button(PromotionCards.letAgentPushInstead, action: onLetAgentPush)"))
+        XCTAssertTrue(asking.contains("Button(PromotionCards.Words(l10n).letAgentPushInstead, action: onLetAgentPush)"))
         let model = try source("src/macos/OrbitApp/Sources/OrbitApp/ProjectMergeModel.swift")
         XCTAssertFalse(model.contains("coordinatorEnabled"), "every project is Automatic: no switch is read")
     }

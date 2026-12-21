@@ -273,41 +273,66 @@ public enum EvidenceFiles {
 
     // MARK: the copy
     //
-    // Every word is the one its web twin declares in `lib/evidenceFiles.ts`.
+    // Every word is drawn from the catalog key its web twin resolves in `lib/evidenceFiles.ts`
+    // (`projects.evidence…`).
 
-    /// The file area's small heading (`EVIDENCE_FILES_HEADING`).
-    public static let heading = "FILES"
-    /// The page the file area opens (`EVIDENCE_FILES_TITLE`).
-    public static let title = "Evidence files"
-    /// After the heading, ahead of the date, once every file has expired (`EVIDENCE_FILES_EXPIRED`).
-    public static let expired = "EXPIRED"
-    /// On the grey tile that takes an expired file's picture, ahead of the date
-    /// (`EVIDENCE_FILE_EXPIRED`).
-    public static let fileExpired = "Expired"
-    /// The group of the files that were not uploaded in a folder (`EVIDENCE_FILES_NO_FOLDER`).
-    public static let noFolder = "Files"
-    /// The verb on what saves a file (`EVIDENCE_FILE_DOWNLOAD`).
-    public static let download = "Download"
-    /// Under a list with more files than the page holds (`EVIDENCE_FILES_SHOW_MORE`).
-    public static let showMore = "Show more"
-    /// What a save that failed says (`EVIDENCE_FILE_DOWNLOAD_FAILED`).
-    public static let downloadFailed = "Couldn't download the file"
-    /// What the area says while the list is read, and when it could not be (`EVIDENCE_FILES_LOADING`,
-    /// `EVIDENCE_FILES_UNREAD`).
-    public static let loading = "Reading…"
-    public static let unread = "The files could not be read just now."
-    /// What presses a file's pin, either way (`EVIDENCE_FILE_PIN`, `EVIDENCE_FILE_UNPIN`).
-    public static let pin = "Pin"
-    public static let unpin = "Unpin"
-    /// What a pinned file says of how long it stays, where one with a date says when it expires
-    /// (`EVIDENCE_FILE_PINNED`).
-    public static let pinned = "Pinned"
-    /// What a press that did not go through says (`EVIDENCE_FILE_PIN_FAILED`, `EVIDENCE_FILE_UNPIN_FAILED`).
-    public static let pinFailed = "Couldn't pin the file"
-    public static let unpinFailed = "Couldn't unpin the file"
-    /// The two lists a test report opens into (`EVIDENCE_REPORT_FAILED`, `EVIDENCE_REPORT_SKIPPED`).
-    public static let reportFailed = "Failed"
-    public static let reportSkipped = "Skipped"
+    /// The area's fixed words in one UI language; the statics below are the English ones.
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        /// The file area's small heading.
+        public var heading: String { l10n.t(OrbitL10n.Projects.evidenceFilesHeading) }
+        /// The page the file area opens.
+        public var title: String { l10n.t(OrbitL10n.Projects.evidenceFilesTitle) }
+        /// After the heading, once every file has expired and none says when.
+        public var expired: String { l10n.t(OrbitL10n.Projects.evidenceFilesExpiredMark) }
+        /// On the grey tile that takes an expired file's picture, from a server that does not say when.
+        public var fileExpired: String { l10n.t(OrbitL10n.Projects.evidenceFileExpired) }
+        /// The group of the files that were not uploaded in a folder.
+        public var noFolder: String { l10n.t(OrbitL10n.Projects.evidenceFilesNoFolder) }
+        /// The verb on what saves a file.
+        public var download: String { l10n.t(OrbitL10n.Projects.evidenceFileDownload) }
+        /// Under a list with more files than the page holds.
+        public var showMore: String { l10n.t(OrbitL10n.Projects.evidenceFilesShowMore) }
+        /// What a save that failed says.
+        public var downloadFailed: String { l10n.t(OrbitL10n.Projects.evidenceFileDownloadFailed) }
+        /// What the area says while the list is read, and when it could not be.
+        public var loading: String { l10n.t(OrbitL10n.Projects.evidenceReading) }
+        public var unread: String { l10n.t(OrbitL10n.Projects.evidenceFilesUnread) }
+        /// What presses a file's pin, either way.
+        public var pin: String { l10n.t(OrbitL10n.Projects.evidenceFilePin) }
+        public var unpin: String { l10n.t(OrbitL10n.Projects.evidenceFileUnpin) }
+        /// What a pinned file says of how long it stays, where one with a date says when it expires.
+        public var pinned: String { l10n.t(OrbitL10n.Projects.evidenceFilePinned) }
+        /// What a press that did not go through says.
+        public var pinFailed: String { l10n.t(OrbitL10n.Projects.evidenceFilePinFailed) }
+        public var unpinFailed: String { l10n.t(OrbitL10n.Projects.evidenceFileUnpinFailed) }
+        /// The two lists a test report opens into.
+        public var reportFailed: String { l10n.t(OrbitL10n.Projects.evidenceReportFailed) }
+        public var reportSkipped: String { l10n.t(OrbitL10n.Projects.evidenceReportSkipped) }
+        /// The label on a tile with no picture and no suffix.
+        public var fileKind: String { l10n.t(OrbitL10n.Projects.evidenceFileKindFile) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static let heading = en.heading
+    public static let title = en.title
+    public static let expired = en.expired
+    public static let fileExpired = en.fileExpired
+    public static let noFolder = en.noFolder
+    public static let download = en.download
+    public static let showMore = en.showMore
+    public static let downloadFailed = en.downloadFailed
+    public static let loading = en.loading
+    public static let unread = en.unread
+    public static let pin = en.pin
+    public static let unpin = en.unpin
+    public static let pinned = en.pinned
+    public static let pinFailed = en.pinFailed
+    public static let unpinFailed = en.unpinFailed
+    public static let reportFailed = en.reportFailed
+    public static let reportSkipped = en.reportSkipped
     /// How many thumbnails the card draws before it counts the rest (`EVIDENCE_FILES_SHOWN`).
     public static let shownOnCard = 4
     /// How many failed cases the card names; the page names the rest (`EVIDENCE_REPORT_NAMES_SHOWN`).
@@ -316,15 +341,25 @@ public enum EvidenceFiles {
     /// `+5`, on the tile after the last thumbnail.
     public static func more(_ rest: Int) -> String { "+\(rest)" }
     /// `3 of 8`, in the viewer.
-    public static func position(_ position: Int, of total: Int) -> String { "\(position) of \(total)" }
+    public static func position(_ position: Int, of total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceFilePosition, ["position": .text(String(position)), "total": .text(String(total))])
+    }
     /// `Download report.html`: what a tile that can only be saved is called.
-    public static func downloadName(_ name: String) -> String { "\(download) \(name)" }
+    public static func downloadName(_ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceFileDownloadName, ["name": .text(name)])
+    }
     /// `2 more`, under the failed names the card shows.
-    public static func reportNamesMore(_ rest: Int) -> String { "\(rest) more" }
+    public static func reportNamesMore(_ rest: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceMore, ["count": .text(String(rest))])
+    }
     /// `Revision 2`, ahead of when it was submitted.
-    public static func revisionLine(_ revision: String) -> String { "Revision \(revision)" }
+    public static func revisionLine(_ revision: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceRevision, ["revision": .text(revision)])
+    }
     /// `Showing 1000 of 3000 files`, while the list has more than the page holds.
-    public static func showing(_ shown: Int, of total: Int) -> String { "Showing \(shown) of \(total) files" }
+    public static func showing(_ shown: Int, of total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceFilesShowing, ["shown": .text(String(shown)), "total": .text(String(total))])
+    }
 
     // MARK: which versions, and which files
 
@@ -385,12 +420,13 @@ public enum EvidenceFiles {
     }
 
     /// The label on a tile with no picture: `HTML`, `JSON`, `FILE`.
-    public static func kind(_ file: EvidenceFile) -> String {
-        guard file.name != nil else { return "FILE" }
+    public static func kind(_ file: EvidenceFile, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let bare = Words(l10n).fileKind
+        guard file.name != nil else { return bare }
         let leaf = saveName(file)
-        guard let dot = leaf.lastIndex(of: "."), dot != leaf.startIndex else { return "FILE" }
+        guard let dot = leaf.lastIndex(of: "."), dot != leaf.startIndex else { return bare }
         let suffix = leaf[leaf.index(after: dot)...]
-        return suffix.isEmpty ? "FILE" : suffix.uppercased()
+        return suffix.isEmpty ? bare : suffix.uppercased()
     }
 
     /// The thumbnails the card draws: pictures first, so a report does not take a picture's place. The
@@ -410,7 +446,7 @@ public enum EvidenceFiles {
     }
 
     /// The files, by the folder they were uploaded in and in the order those first appear.
-    public static func groups(_ files: [EvidenceFile]) -> [Group] {
+    public static func groups(_ files: [EvidenceFile], l10n: OrbitL10n = OrbitL10n(.en)) -> [Group] {
         var order: [String] = []
         var grouped: [String: [EvidenceFile]] = [:]
         for file in files {
@@ -419,7 +455,7 @@ public enum EvidenceFiles {
             if let slash = path.lastIndex(of: "/"), slash != path.startIndex {
                 name = String(path[..<slash])
             } else {
-                name = file.folder ?? noFolder
+                name = file.folder ?? Words(l10n).noFolder
             }
             if grouped[name] == nil { order.append(name) }
             grouped[name, default: []].append(file)
@@ -435,7 +471,7 @@ public enum EvidenceFiles {
 
     // MARK: the lines
 
-    /// In English whatever the device reads, as all copy is.
+    /// In English whatever the device reads, for an English reader; another language reads its own.
     private static let englishDay: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -450,27 +486,30 @@ public enum EvidenceFiles {
     }()
 
     /// `Dec 2`, with the year when it is not this one.
-    public static func expiryDate(_ at: String, now: Date = Date()) -> String {
+    public static func expiryDate(_ at: String, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let date = RelativeTime.parse(at) else { return at }
         let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
-        return (sameYear ? englishDay : englishDayOfYear).string(from: date)
+        guard l10n.language != .en else { return (sameYear ? englishDay : englishDayOfYear).string(from: date) }
+        return l10n.formatDate(date, template: sameYear ? "MMMd" : "yMMMd")
     }
 
     /// `Expires Dec 2`.
-    public static func expires(_ at: String, now: Date = Date()) -> String { "Expires \(expiryDate(at, now: now))" }
+    public static func expires(_ at: String, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceFileExpires, ["date": .text(expiryDate(at, now: now, l10n: l10n))])
+    }
 
     /// How long a file with its bytes stays: `Pinned`, `Expires Dec 2`, or nothing where evidence holds
     /// it or it never expires.
-    public static func keep(_ file: EvidenceFile, now: Date = Date()) -> String? {
+    public static func keep(_ file: EvidenceFile, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if isGone(file) { return nil }
-        if isPinned(file) { return pinned }
-        return file.expiresAt.map { expires($0, now: now) }
+        if isPinned(file) { return Words(l10n).pinned }
+        return file.expiresAt.map { expires($0, now: now, l10n: l10n) }
     }
 
     /// `Expired Dec 2`, on one line, or `Expired` from a server that does not say when.
-    public static func expiredLine(_ at: String?, now: Date = Date()) -> String {
-        guard let at else { return fileExpired }
-        return "\(fileExpired) \(expiryDate(at, now: now))"
+    public static func expiredLine(_ at: String?, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let at else { return Words(l10n).fileExpired }
+        return l10n.t(OrbitL10n.Projects.evidenceFileExpiredOn, ["date": .text(expiryDate(at, now: now, l10n: l10n))])
     }
 
     /// The server's rule for a size (web's `formatFileSize`), not the system's: `ByteCountFormatter`
@@ -500,16 +539,18 @@ public enum EvidenceFiles {
     /// `FILES · 9 · 1.8 MB`, and ` · EXPIRED DEC 2` once all of them have, by the last date. One expired
     /// file of nine is its own tile's news. A row that went took its date with it, so a list of those
     /// says `EXPIRED` alone.
-    public static func headline(_ list: EvidenceFileList, now: Date = Date()) -> String {
-        let line = ([heading, "\(list.fileCount)"] + listSize(list)).joined(separator: " · ")
+    public static func headline(_ list: EvidenceFileList, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        let line = ([words.heading, "\(list.fileCount)"] + listSize(list)).joined(separator: " · ")
         guard allGone(list) else { return line }
-        guard let last = list.files.compactMap(\.expiredAt).max() else { return "\(line) · \(expired)" }
-        return "\(line) · \(expired) \(expiryDate(last, now: now).uppercased())"
+        guard let last = list.files.compactMap(\.expiredAt).max() else { return "\(line) · \(words.expired)" }
+        let date = expiryDate(last, now: now, l10n: l10n).uppercased()
+        return "\(line) · \(l10n.t(OrbitL10n.Projects.evidenceFilesExpiredOnMark, ["date": .text(date)]))"
     }
 
     /// `9 files · 1.8 MB`, on the version line of the page.
-    public static func count(_ list: EvidenceFileList) -> String {
-        (["\(list.fileCount) \(list.fileCount == 1 ? "file" : "files")"] + listSize(list))
+    public static func count(_ list: EvidenceFileList, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ([l10n.t(OrbitL10n.Projects.evidenceFilesCount, ["count": .number(list.fileCount)])] + listSize(list))
             .joined(separator: " · ")
     }
 
@@ -535,19 +576,21 @@ public enum EvidenceFiles {
     }
 
     /// `Playwright report`, heading the page's block.
-    public static func reportTitle(_ report: EvidenceTestReport) -> String {
-        "\(reportFormat(report)) report"
+    public static func reportTitle(_ report: EvidenceTestReport, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceReportTitle, ["format": .text(reportFormat(report))])
     }
 
     /// `46 passed · 0 failed · 2 skipped`.
-    public static func reportCounts(_ report: EvidenceTestReport) -> String {
-        "\(report.passed) passed · \(report.failed) failed · \(report.skipped) skipped"
+    public static func reportCounts(_ report: EvidenceTestReport, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceReportCounts,
+               ["passed": .text(String(report.passed)), "failed": .text(String(report.failed)),
+                "skipped": .text(String(report.skipped))])
     }
 
     /// `46 passed · 0 failed · 2 skipped · 38s`, with how long the run took when the report says.
-    public static func reportFacts(_ report: EvidenceTestReport) -> String {
-        guard let ms = report.durationMs else { return reportCounts(report) }
-        return "\(reportCounts(report)) · \(ExceptionCards.checkDuration(ms))"
+    public static func reportFacts(_ report: EvidenceTestReport, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let ms = report.durationMs else { return reportCounts(report, l10n: l10n) }
+        return "\(reportCounts(report, l10n: l10n)) · \(l10n.spanWords(ExceptionCards.checkDuration(ms)))"
     }
 
     /// `Failed · 2`, heading a list whose names may stop short of its count.
@@ -562,9 +605,10 @@ public enum EvidenceFiles {
     }
 
     /// What a report's block on the page opens into.
-    public static func reportLists(_ report: EvidenceTestReport) -> [ReportList] {
-        [ReportList(word: reportFailed, count: report.failed, names: report.failedNames),
-         ReportList(word: reportSkipped, count: report.skipped, names: report.skippedNames)]
+    public static func reportLists(_ report: EvidenceTestReport, l10n: OrbitL10n = OrbitL10n(.en)) -> [ReportList] {
+        let words = Words(l10n)
+        return [ReportList(word: words.reportFailed, count: report.failed, names: report.failedNames),
+                ReportList(word: words.reportSkipped, count: report.skipped, names: report.skippedNames)]
             .filter { $0.count > 0 }
     }
 

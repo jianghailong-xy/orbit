@@ -439,7 +439,7 @@ public enum OwnerRequests {
                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
         if request.kind == .projectReopen { return ProjectReopenCopy.outcomeLine(request) }
-        if request.kind == .landingPolicyChange { return LandingPolicyChangeCopy.outcomeLine(request) }
+        if request.kind == .landingPolicyChange { return LandingPolicyChangeCopy.outcomeLine(request, l10n: l10n) }
         if request.kind == .browserSignIn, request.state == .declined { return l10n.t(OrbitL10n.Sessions.ownerRequestNotNow) }
         let said = note?.isEmpty == false ? note : nil
         switch request.state {

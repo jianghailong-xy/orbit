@@ -821,7 +821,7 @@ final class RunnerPageFormatTests: XCTestCase {
 
     func testAWorkspaceRowSaysWhereItWorks() throws {
         let rows = try workspaces()
-        XCTAssertEqual(rows.map(RunnerPageFormat.workspaceLine),
+        XCTAssertEqual(rows.map { RunnerPageFormat.workspaceLine($0) },
                        ["~/orbit · Worktrees", "~/wikova-develop · Worktrees", "~/wikova"])
         XCTAssertEqual(RunnerPageFormat.tildePath("/root"), "~")
         XCTAssertEqual(RunnerPageFormat.tildePath("/home/longde/src/app"), "~/src/app")

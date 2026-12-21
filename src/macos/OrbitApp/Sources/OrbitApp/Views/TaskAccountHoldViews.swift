@@ -6,16 +6,17 @@ import OrbitKit
 /// an account hold's Open account stays pressable at its end, and the whole sentence is the line's accessible name.
 struct TaskAccountHoldLine: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let hold: TaskAccountHold
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(TaskAccountHoldCopy.line(hold))
+            Text(TaskAccountHoldCopy.line(hold, l10n: l10n))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .foregroundStyle(.secondary)
             if hold.offersAccount {
-                Button(TaskAccountHoldCopy.openAccount) { app.openAccounts() }
+                Button(TaskAccountHoldCopy.Words(l10n).openAccount) { app.openAccounts() }
                     .buttonStyle(.borderless)
                     .foregroundStyle(Color.accentColor)
                     .fixedSize()
@@ -23,9 +24,9 @@ struct TaskAccountHoldLine: View {
         }
         .font(.orbitRowNote)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(TaskAccountHoldCopy.accessibilityLine(hold))
+        .accessibilityLabel(TaskAccountHoldCopy.accessibilityLine(hold, l10n: l10n))
         .accessibilityIdentifier("task-account-hold-line")
-        .help(TaskAccountHoldCopy.accessibilityLine(hold))
+        .help(TaskAccountHoldCopy.accessibilityLine(hold, l10n: l10n))
     }
 }
 
@@ -34,12 +35,13 @@ struct TaskAccountHoldLine: View {
 struct TaskAccountHoldNote: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     let hold: TaskAccountHold
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(TaskAccountHoldCopy.held)
+                Text(TaskAccountHoldCopy.Words(l10n).held)
                     .font(.orbitMeta.weight(.semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
@@ -52,9 +54,9 @@ struct TaskAccountHoldNote: View {
             }
             if hold.offersAccount {
                 HStack(spacing: 14) {
-                    Button(TaskAccountHoldCopy.openAccount) { app.openAccounts() }
+                    Button(TaskAccountHoldCopy.Words(l10n).openAccount) { app.openAccounts() }
                     if hold.setting != nil, let base = app.baseURL {
-                        Button(TaskAccountHoldCopy.runElsewhere) { openURL(TaskAccountHoldCopy.relaxPinsURL(base: base)) }
+                        Button(TaskAccountHoldCopy.Words(l10n).runElsewhere) { openURL(TaskAccountHoldCopy.relaxPinsURL(base: base)) }
                     }
                 }
                 .buttonStyle(.borderless)

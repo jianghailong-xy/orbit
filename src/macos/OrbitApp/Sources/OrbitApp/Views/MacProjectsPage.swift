@@ -7,6 +7,7 @@ import OrbitKit
 /// and the order inside it are OrbitKit's (`ProjectAttention`), as on the phone.
 struct MacProjectsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let store: ProjectsModel
 
     private enum OpenView: Hashable { case all, running, ready }
@@ -51,10 +52,10 @@ struct MacProjectsPage: View {
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 12)
-            Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
+            Button(l10n.t(history == nil ? OrbitL10n.Projects.projectHistory : OrbitL10n.Projects.projectOpenProjects)) { history = history == nil ? .done : nil }
                 .buttonStyle(MacWebButtonStyle(kind: .text))
             Button(action: newProject) {
-                Label("New project", systemImage: "plus")
+                Label(l10n.t(OrbitL10n.Projects.projectNew), systemImage: "plus")
             }
             .buttonStyle(MacWebButtonStyle(kind: .primary))
         }
@@ -65,10 +66,10 @@ struct MacProjectsPage: View {
     private var toolbar: some View {
         VStack(alignment: .leading, spacing: 12) {
             // The head is on the window bar: the search field starts the card, 16pt under its top edge.
-            MacSearchField(prompt: "Search projects and goals", text: $query)
+            MacSearchField(prompt: l10n.t(OrbitL10n.Projects.projectSearchPlaceholder), text: $query)
                 .padding(.top, 16)
             HStack(spacing: 12) {
-                Text(history == nil ? "Open projects" : "Project history")
+                Text(l10n.t(history == nil ? OrbitL10n.Projects.projectOpenProjects : OrbitL10n.Projects.projectHistoryHeading))
                     .font(.orbitSidebarGroup)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .frame(minWidth: 88, alignment: .leading)
@@ -82,16 +83,16 @@ struct MacProjectsPage: View {
 
     @ViewBuilder private var filter: some View {
         if let history {
-            MacSegmented(options: [MacSegmented<ProjectStatus>.Option(value: .done, label: "Completed"),
-                                   MacSegmented<ProjectStatus>.Option(value: .cancelled, label: "Cancelled")],
+            MacSegmented(options: [MacSegmented<ProjectStatus>.Option(value: .done, label: l10n.t(OrbitL10n.Common.statusCompleted)),
+                                   MacSegmented<ProjectStatus>.Option(value: .cancelled, label: l10n.t(OrbitL10n.Common.statusCancelled))],
                          selection: history, equalWidths: true) { self.history = $0 }
         } else {
             let open = store.projects.filter { $0.status == .open }
             let running = open.filter(isWorking).count
             let ready = open.filter { !isWorking($0) && $0.buckets.ready > 0 }.count
-            MacSegmented(options: [MacSegmented<OpenView>.Option(value: .all, label: "All"),
-                                   MacSegmented<OpenView>.Option(value: .running, label: "Running \(running.formatted())"),
-                                   MacSegmented<OpenView>.Option(value: .ready, label: "Ready \(ready.formatted())")],
+            MacSegmented(options: [MacSegmented<OpenView>.Option(value: .all, label: l10n.t(OrbitL10n.Projects.projectScopeAll)),
+                                   MacSegmented<OpenView>.Option(value: .running, label: l10n.t(OrbitL10n.Projects.projectNativeScopeRunning, ["count": .number(running)])),
+                                   MacSegmented<OpenView>.Option(value: .ready, label: l10n.t(OrbitL10n.Projects.projectNativeScopeReady, ["count": .number(ready)]))],
                          selection: openView, equalWidths: true) { openView = $0 }
         }
     }
@@ -178,7 +179,7 @@ struct MacProjectsPage: View {
                     if isFolded { folded.remove(group.section) } else { folded.insert(group.section) }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(isFolded ? "Expand" : "Collapse")
+                        Text(l10n.t(isFolded ? OrbitL10n.Projects.projectSectionExpand : OrbitL10n.Projects.projectSectionCollapse))
                         Image(systemName: isFolded ? "chevron.down" : "chevron.up")
                     }
                     .font(.orbitFine)
@@ -200,17 +201,18 @@ struct MacProjectsPage: View {
             ProgressView()
         case .failed:
             VStack(spacing: 10) {
-                Text("Projects couldn't be loaded")
-                Button("Retry") { Task { await store.load() } }
+                Text(l10n.t(OrbitL10n.Projects.projectNativeListLoadFailed))
+                Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.load() } }
                     .buttonStyle(MacWebButtonStyle())
             }
         case .empty, .content:
             VStack(spacing: 10) {
-                Text(query.isEmpty ? (history == nil ? "No open projects" : "No projects here") : "No projects match your search")
+                Text(l10n.t(query.isEmpty ? (history == nil ? OrbitL10n.Projects.projectNoneOpen : OrbitL10n.Projects.projectNativeNoProjectsHere)
+                            : OrbitL10n.Projects.projectNativeNoSearchMatch))
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                 if !query.isEmpty {
-                    Button("Clear search") { query = "" }.buttonStyle(MacWebButtonStyle())
+                    Button(l10n.t(OrbitL10n.Projects.projectClearSearch)) { query = "" }.buttonStyle(MacWebButtonStyle())
                 }
             }
         }
@@ -220,6 +222,7 @@ struct MacProjectsPage: View {
 /// One project, as the web's row: the title with its chip and status, the goal on one line, the meter with its
 /// counts, and when it last moved over how many tasks it holds.
 private struct MacProjectRow: View {
+    @Environment(\.l10n) private var l10n
     let project: ProjectSummary
     let now: Date
     let showsStatus: Bool
@@ -244,7 +247,7 @@ private struct MacProjectRow: View {
                     Text(activity)
                         .font(.orbitLabel)
                         .foregroundStyle(OrbitTokens.Palette.text2)
-                    Text("\(project.taskCount.formatted()) task\(project.taskCount == 1 ? "" : "s")")
+                    Text(l10n.t(OrbitL10n.Projects.projectTaskCount, ["count": .number(project.taskCount)]))
                         .font(.orbitBadge)
                         .foregroundStyle(OrbitTokens.Palette.text4)
                 }
@@ -279,7 +282,7 @@ private struct MacProjectRow: View {
                     .lineLimit(1)
             }
             if showsStatus {
-                badge(project.status.rawValue.uppercased(), ink: OrbitTokens.Palette.brandStrong,
+                badge(statusTag, ink: OrbitTokens.Palette.brandStrong,
                       fill: OrbitTokens.Palette.brandTint)
             }
             if let provenance = project.doneProvenance {
@@ -305,15 +308,25 @@ private struct MacProjectRow: View {
         let words = OwnerConfirmations.plainText(project.goal)
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespaces)
-        return words.isEmpty ? "No goal set" : words
+        return words.isEmpty ? l10n.t(OrbitL10n.Projects.projectNoGoal) : words
     }
 
     private var activity: String {
         guard let at = project.lastActivityAt, let elapsed = RelativeTime.elapsed(at, now: now) else {
-            return "No activity"
+            return l10n.t(OrbitL10n.Projects.projectNoActivity)
         }
-        if let date = RelativeTime.parse(at), now.timeIntervalSince(date) < 10 { return "just now" }
-        return "\(elapsed) ago"
+        if let date = RelativeTime.parse(at), now.timeIntervalSince(date) < 10 { return l10n.t(OrbitL10n.Projects.projectNativeJustNow) }
+        return l10n.t(OrbitL10n.Projects.projectNativeAgo, ["span": .text(elapsed)])
+    }
+
+    /// The row's status badge, in capitals as the web draws it.
+    private var statusTag: String {
+        switch project.status {
+        case .open: return l10n.t(OrbitL10n.Projects.projectStatusTagOpen)
+        case .done: return l10n.t(OrbitL10n.Projects.projectStatusTagDone)
+        case .cancelled: return l10n.t(OrbitL10n.Projects.projectStatusTagCancelled)
+        default: return project.status.rawValue.uppercased()
+        }
     }
 
     private var lanes: [(glyph: ProjectPage.Glyph, value: Int, color: Color)] {

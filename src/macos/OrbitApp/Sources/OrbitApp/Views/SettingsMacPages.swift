@@ -2046,6 +2046,7 @@ private struct WorkspaceInstructionsDrawer: View {
 /// failed clone, and dragging to reorder. The workspace form keeps its own `WorkspaceMachinesSection`.
 private struct SettingsMacWorkspaceMachines: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let agents: AgentsModel
     let workspace: Agent
     @State private var adding = false
@@ -2058,16 +2059,16 @@ private struct SettingsMacWorkspaceMachines: View {
     var body: some View {
         let ranks = WorkspaceMachineRow.ranks(machines.map(\.schedulingMode))
         SettingsMacSection(
-            title: "Machines",
-            note: editable ? (machines.count > 1 ? WorkspaceMachineRow.reorderLead : nil) : WorkspaceMachineRow.localLead,
+            title: l10n.t(OrbitL10n.Settings.groupMachines),
+            note: editable ? (machines.count > 1 ? WorkspaceMachineRow.reorderLead(l10n) : nil) : WorkspaceMachineRow.localLead(l10n),
             action: editable
-                ? AnyView(Button(WorkspaceMachineRow.addMachine) { failure = nil; adding = true }
+                ? AnyView(Button(WorkspaceMachineRow.addMachine(l10n)) { failure = nil; adding = true }
                     .buttonStyle(MacWebButtonStyle(small: true)))
                 : nil
         ) {
             if machines.isEmpty {
                 if editable {
-                    Text(WorkspaceMachineRow.none).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                    Text(WorkspaceMachineRow.none(l10n)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                 }
             } else {
                 SettingsMacCard {
@@ -2088,7 +2089,7 @@ private struct SettingsMacWorkspaceMachines: View {
                 }
             }
             if !editable {
-                Text(WorkspaceMachineRow.localNote).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+                Text(WorkspaceMachineRow.localNote(l10n)).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
             }
             if let failure {
                 Text(failure).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.errorSolid)
@@ -2106,21 +2107,21 @@ private struct SettingsMacWorkspaceMachines: View {
         let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
         let name = runner.map { RunnerPageFormat.displayName($0) } ?? machine.name
         let online = runner.map(AgentListLogic.isOnline) == true
-        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
-            ?? (online ? "Online" : "Offline")
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
+            ?? (online ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
         let capabilities = runner?.capabilities ?? []
         let providers = WorkspaceMachineRow.providers(capabilities)
         let heard = first ? app.cloneLedger.heard(workspace.id) : nil
         let progress = machine.cloneState == "CLONING" && heard?.state == .cloning ? heard?.progress : nil
         let status = WorkspaceMachineRow.status(online: online, presence: presence, cloneState: machine.cloneState,
-                                                clones: editable, progress: progress)
+                                                clones: editable, progress: progress, l10n: l10n)
         let failed = editable && machine.cloneState == "FAILED"
         let last = machines.count == 1
         return HStack(alignment: .center, spacing: 12) {
             Text(editable && !last ? "⠿" : " ")
                 .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text3)
                 .frame(width: 14)
-                .accessibilityLabel("Reorder \(name)")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.reorderItem, ["name": .text(name)]))
                 .accessibilityHidden(!(editable && !last))
             if editable {
                 Text(rank.map(String.init) ?? "–")
@@ -2128,7 +2129,7 @@ private struct SettingsMacWorkspaceMachines: View {
                     .foregroundStyle(rank == nil ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.brand)
                     .frame(width: 22, height: 22)
                     .background(rank == nil ? OrbitTokens.Palette.fillMuted : OrbitTokens.Palette.brandTint, in: Circle())
-                    .help(rank.map { "Priority \($0)" } ?? WorkspaceMachineRow.manualRankTip)
+                    .help(rank.map { WorkspaceMachineRow.priority($0, l10n: l10n) } ?? WorkspaceMachineRow.manualRankTip(l10n))
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -2139,10 +2140,10 @@ private struct SettingsMacWorkspaceMachines: View {
                 }
                 if failed {
                     HStack(spacing: 8) {
-                        Text(WorkspaceMachineRow.cloneFailure(machine.cloneError))
+                        Text(WorkspaceMachineRow.cloneFailure(machine.cloneError, l10n: l10n))
                             .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.error)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button(WorkspaceMachineRow.retry) { change(.retryClone(machineID: machine.id)) }
+                        Button(WorkspaceMachineRow.retry(l10n)) { change(.retryClone(machineID: machine.id)) }
                             .buttonStyle(MacWebButtonStyle(small: true))
                     }
                 } else {
@@ -2163,18 +2164,18 @@ private struct SettingsMacWorkspaceMachines: View {
             }
             .frame(minWidth: 96, alignment: .leading)
             if editable {
-                Picker("\(name) routing", selection: Binding(get: { machine.schedulingMode }, set: {
+                Picker(l10n.t(OrbitL10n.Projects.machinePanelRouting, ["name": .text(name)]), selection: Binding(get: { machine.schedulingMode }, set: {
                     change(.scheduling(machineID: machine.id, automatic: $0 == "AUTO"))
                 })) {
-                    Text("Auto").tag("AUTO")
-                    Text("Manual only").tag("MANUAL")
+                    Text(l10n.t(OrbitL10n.Sessions.pickerModeAuto)).tag("AUTO")
+                    Text(l10n.t(OrbitL10n.Sessions.pickerMachineManual)).tag("MANUAL")
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .fixedSize()
-                .help(machine.schedulingMode == "MANUAL" ? WorkspaceMachineRow.manualTip : WorkspaceMachineRow.autoTip)
+                .help(machine.schedulingMode == "MANUAL" ? WorkspaceMachineRow.manualTip(l10n) : WorkspaceMachineRow.autoTip(l10n))
                 Menu {
-                    Button(WorkspaceMachineRow.remove, role: .destructive) { change(.detach(machineID: machine.id)) }
+                    Button(WorkspaceMachineRow.remove(l10n), role: .destructive) { change(.detach(machineID: machine.id)) }
                         .disabled(last)
                 } label: {
                     Image(systemName: "ellipsis")
@@ -2189,8 +2190,8 @@ private struct SettingsMacWorkspaceMachines: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help(last ? WorkspaceMachineRow.lastNote : "More")
-                .accessibilityLabel("More for \(name)")
+                .help(last ? WorkspaceMachineRow.lastNote(l10n) : l10n.t(OrbitL10n.Projects.startMore))
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.storageFilesMoreFor, ["name": .text(name)]))
             }
         }
         .padding(.vertical, 12)

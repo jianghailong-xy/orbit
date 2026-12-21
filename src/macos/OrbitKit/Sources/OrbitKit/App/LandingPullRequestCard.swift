@@ -6,14 +6,31 @@ import Foundation
 /// test can pin every state, and the apps only draw it. Its words are held to that file by
 /// `LandingPullRequestCopyParityTests`.
 public enum LandingPullRequestWords {
-    public static let view = "View on GitHub ↗"
-    public static let review = "Review on GitHub ↗"
-    public static let log = "View log ↗"
-    public static let settings = "Landing settings"
-    public static let tip = "Faster next time: with Push as me, landings go straight to main when you may push there, without waiting for a pull request."
-    public static let tipLink = "Landing settings ›"
-    public static let dismiss = "Hide this tip"
-    public static let openSession = "Open session"
+    /// The words in one UI language, read from the shared catalog; the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var view: String { l10n.t(OrbitL10n.Projects.landingPrView) }
+        public var review: String { l10n.t(OrbitL10n.Projects.landingPrReview) }
+        public var log: String { l10n.t(OrbitL10n.Projects.landingPrLog) }
+        public var settings: String { l10n.t(OrbitL10n.Projects.landingPrSettings) }
+        public var tip: String { l10n.t(OrbitL10n.Projects.landingPrTip) }
+        public var tipLink: String { l10n.t(OrbitL10n.Projects.landingPrTipLink) }
+        public var dismiss: String { l10n.t(OrbitL10n.Projects.landingPrDismiss) }
+        public var openSession: String { l10n.t(OrbitL10n.Projects.landingFixOpenSessionLink) }
+    }
+
+    static let en = Words(OrbitL10n(.en))
+
+    public static var view: String { en.view }
+    public static var review: String { en.review }
+    public static var log: String { en.log }
+    public static var settings: String { en.settings }
+    public static var tip: String { en.tip }
+    public static var tipLink: String { en.tipLink }
+    public static var dismiss: String { en.dismiss }
+    public static var openSession: String { en.openSession }
 }
 
 public struct LandingPullRequestCard: Equatable, Sendable {
@@ -45,63 +62,69 @@ public struct LandingPullRequestCard: Equatable, Sendable {
     public let actions: [Action]
 
     /// The card for one pull request block. `main` is the branch the landing targets.
-    public static func make(_ pr: LandingPullRequestView, main: String, workspaceId: String? = nil) -> LandingPullRequestCard {
+    public static func make(_ pr: LandingPullRequestView, main: String, workspaceId: String? = nil,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> LandingPullRequestCard {
+        typealias P = OrbitL10n.Projects
+        let words = LandingPullRequestWords.Words(l10n)
         let workspaceId = workspaceId ?? pr.workspaceId
         let number = pr.number.map { "#\($0)" } ?? ""
         let view: [Action] = (pr.url.flatMap { $0.isEmpty ? nil : $0 }).map {
-            [Action(label: LandingPullRequestWords.view, destination: .web($0))]
+            [Action(label: words.view, destination: .web($0))]
         } ?? []
         let passed = pr.checks.passed, required = pr.checks.required, failed = pr.checks.failed
         let segments: [Segment] = (0..<max(required, 0)).map { i in
             i < passed ? .passed : i < passed + failed.count ? .failed : .pending
         }
-        let count = "\(passed) of \(required)"
+        let count = l10n.t(P.landingPrCount, ["passed": .number(passed), "required": .number(required)])
         let url = pr.url.flatMap { $0.isEmpty ? nil : $0 }
 
         if pr.state == "MERGED" {
             let sha = pr.mergedSha.map { " · \($0.prefix(7))" } ?? ""
             return LandingPullRequestCard(
-                stage: .merged, head: "Landed by pull request \(number)".trimmingCharacters(in: .whitespaces),
-                right: nil, detail: "Merged into \(main)\(sha)", tone: .green, segments: segments, actions: view)
+                stage: .merged,
+                head: l10n.t(P.landingPrLandedBy, ["number": .text(number)]).trimmingCharacters(in: .whitespaces),
+                right: nil, detail: l10n.t(P.landingPrMergedInto, ["main": .text(main)]) + sha, tone: .green,
+                segments: segments, actions: view)
         }
         if pr.state == "CLOSED" {
             return LandingPullRequestCard(
-                stage: .closed, head: "Pull request closed", right: nil,
-                detail: "Pull request \(number) was closed without merging it.".replacingOccurrences(of: "  ", with: " "),
+                stage: .closed, head: l10n.t(P.landingPrClosed), right: nil,
+                detail: l10n.t(P.landingPrClosedDetail, ["number": .text(number)]).replacingOccurrences(of: "  ", with: " "),
                 tone: .red, segments: segments, actions: view)
         }
         if pr.condition == "CHECK_FAILED", let first = failed.first {
             let log = (first.url.flatMap { $0.isEmpty ? nil : $0 }).map {
-                [Action(label: LandingPullRequestWords.log, destination: .web($0))]
+                [Action(label: words.log, destination: .web($0))]
             } ?? []
             return LandingPullRequestCard(
-                stage: .checkFailed, head: "Check failed: \(first.name)", right: nil,
-                detail: "Sent back to the session with the log. Fixes update this pull request.",
+                stage: .checkFailed, head: l10n.t(P.landingPrCheckFailed, ["check": .text(first.name)]), right: nil,
+                detail: l10n.t(P.landingPrCheckFailedDetail),
                 tone: .red, segments: segments, actions: log + view)
         }
         if let refusal = pr.refusal, refusal.via == "PUSH_AS_ME" {
             return LandingPullRequestCard(
-                stage: .fellBack, head: "Opened a pull request instead", right: "Push refused",
-                detail: "GitHub refused the push to \(main): “\(refusal.message)” Landing through pull request \(number).",
+                stage: .fellBack, head: l10n.t(P.landingPrFellBack), right: l10n.t(P.landingPrPushRefused),
+                detail: l10n.t(P.landingPrFellBackDetail,
+                               ["main": .text(main), "message": .text(refusal.message), "number": .text(number)]),
                 tone: .amber, segments: segments,
-                actions: view + [Action(label: LandingPullRequestWords.settings, destination: .workspaceLanding(workspaceId))])
+                actions: view + [Action(label: words.settings, destination: .workspaceLanding(workspaceId))])
         }
         if pr.condition == "BEHIND" {
             return LandingPullRequestCard(
-                stage: .catchingUp, head: "Catching up with \(main)", right: count,
-                detail: "\(main) moved since the pull request opened. Orbit is checking the branch again on the new \(main).",
+                stage: .catchingUp, head: l10n.t(P.landingPrCatchingUp, ["main": .text(main)]), right: count,
+                detail: l10n.t(P.landingPrCatchingUpDetail, ["main": .text(main)]),
                 tone: .blue, segments: segments, actions: view)
         }
         if ["REVIEW_REQUIRED", "CHANGES_REQUESTED", "MERGEABLE"].contains(pr.condition ?? "") {
             return LandingPullRequestCard(
-                stage: .waitingForReview, head: "Waiting for review", right: "\(count) ✓",
-                detail: "Checks passed. \(main) requires an approving review.",
+                stage: .waitingForReview, head: l10n.t(P.landingPrWaiting), right: "\(count) ✓",
+                detail: l10n.t(P.landingPrWaitingDetail, ["main": .text(main)]),
                 tone: .blue, segments: segments,
-                actions: url.map { [Action(label: LandingPullRequestWords.review, destination: .web($0))] } ?? [])
+                actions: url.map { [Action(label: words.review, destination: .web($0))] } ?? [])
         }
         return LandingPullRequestCard(
-            stage: .opened, head: "Pull request open", right: count,
-            detail: "\(main) requires a pull request. Waiting for the required checks.",
+            stage: .opened, head: l10n.t(P.landingPrOpened), right: count,
+            detail: l10n.t(P.landingPrOpenedDetail, ["main": .text(main)]),
             tone: .blue, segments: segments, actions: view)
     }
 

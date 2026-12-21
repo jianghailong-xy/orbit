@@ -52,15 +52,18 @@ public enum TaskFilter: String, CaseIterable, Sendable, Identifiable {
     case runnable, all, running, ongoing, failed, done, cancelled
 
     public var id: String { rawValue }
-    public var title: String {
+    public var title: String { title(OrbitL10n(.en)) }
+
+    /// The tab's name, as the web's tab row names it.
+    public func title(_ l10n: OrbitL10n) -> String {
         switch self {
-        case .runnable:  return "Ready"
-        case .all:       return "All"
-        case .running:   return "Running"
-        case .ongoing:   return "Open"
-        case .failed:    return "Failed"
-        case .done:      return "Done"
-        case .cancelled: return "Cancelled"
+        case .runnable:  return l10n.t(OrbitL10n.Projects.listTabReady)
+        case .all:       return l10n.t(OrbitL10n.Sessions.listAll)
+        case .running:   return l10n.t(OrbitL10n.Common.running)
+        case .ongoing:   return l10n.t(OrbitL10n.Common.statusOpen)
+        case .failed:    return l10n.t(OrbitL10n.Common.statusFailed)
+        case .done:      return l10n.t(OrbitL10n.Common.statusDone)
+        case .cancelled: return l10n.t(OrbitL10n.Common.statusCancelled)
         }
     }
 
@@ -93,12 +96,14 @@ public enum TaskFilter: String, CaseIterable, Sendable, Identifiable {
 public enum TaskSort: String, CaseIterable, Sendable, Identifiable {
     case created, status, title, assignee
     public var id: String { rawValue }
-    public var title: String {
+    public var title: String { title(OrbitL10n(.en)) }
+
+    public func title(_ l10n: OrbitL10n) -> String {
         switch self {
-        case .created:  return "Created"
-        case .status:   return "Status"
-        case .title:    return "Title"
-        case .assignee: return "Assignee"
+        case .created:  return l10n.t(OrbitL10n.Projects.listSortCreated)
+        case .status:   return l10n.t(OrbitL10n.Projects.listSortStatus)
+        case .title:    return l10n.t(OrbitL10n.Projects.listSortTitle)
+        case .assignee: return l10n.t(OrbitL10n.Projects.taskAssignee)
         }
     }
 }
@@ -245,15 +250,16 @@ public enum TaskListLogic {
     }
 
     /// The empty page, in the web's sentences.
-    public static func emptyTitle(scope: TaskScope, filter: TaskFilter) -> String {
+    public static func emptyTitle(scope: TaskScope, filter: TaskFilter, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let copy = l10n.taskList
         switch filter {
-        case .runnable: return TaskListCopy.noneReady
-        case .running:  return TaskListCopy.noneRunning
+        case .runnable: return copy.noneReady
+        case .running:  return copy.noneRunning
         default:
             switch scope {
-            case .list:     return TaskListCopy.noneInList
-            case .unlisted: return TaskListCopy.noneUnlisted
-            case .all:      return TaskListCopy.noneYet
+            case .list:     return copy.noneInList
+            case .unlisted: return copy.noneUnlisted
+            case .all:      return copy.noneYet
             }
         }
     }
@@ -373,22 +379,22 @@ public enum TaskListLogic {
     /// — an Orbit link card reads them off `LinkPreviewTask`. Nil when neither overlay applies, so
     /// the caller falls through to the lifecycle pill it already has. Kept here rather than written
     /// out again there: the words are this row's, and a card is a second place they are said.
-    public static func overlayPill(running: Bool, queued: Bool) -> TaskPill? {
-        if running { return TaskPill(kind: .running, label: "Running") }
-        if queued { return TaskPill(kind: .queued, label: "Queued") }
+    public static func overlayPill(running: Bool, queued: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskPill? {
+        if running { return TaskPill(kind: .running, label: l10n.t(OrbitL10n.Common.running)) }
+        if queued { return TaskPill(kind: .queued, label: l10n.t(OrbitL10n.Sessions.displayQueued)) }
         return nil
     }
 
-    public static func pill(_ task: TaskItem) -> TaskPill {
-        if let overlay = overlayPill(running: isRunning(task), queued: isQueued(task)) {
+    public static func pill(_ task: TaskItem, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskPill {
+        if let overlay = overlayPill(running: isRunning(task), queued: isQueued(task), l10n: l10n) {
             return overlay
         }
         switch task.status {
-        case .done:       return TaskPill(kind: .done, label: "Done")
-        case .inProgress: return TaskPill(kind: .inProgress, label: "In progress")
-        case .open:       return TaskPill(kind: .open, label: "Open")
-        case .failed:     return TaskPill(kind: .failed, label: "Failed")
-        case .cancelled:  return TaskPill(kind: .cancelled, label: "Cancelled")
+        case .done:       return TaskPill(kind: .done, label: l10n.t(OrbitL10n.Common.statusDone))
+        case .inProgress: return TaskPill(kind: .inProgress, label: l10n.t(OrbitL10n.Common.statusInProgress))
+        case .open:       return TaskPill(kind: .open, label: l10n.t(OrbitL10n.Common.statusOpen))
+        case .failed:     return TaskPill(kind: .failed, label: l10n.t(OrbitL10n.Common.statusFailed))
+        case .cancelled:  return TaskPill(kind: .cancelled, label: l10n.t(OrbitL10n.Common.statusCancelled))
         }
     }
 

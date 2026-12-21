@@ -17,6 +17,7 @@ struct InlineLandingCandidateCardView: View {
     var rowID: String? = nil
 
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.landingCardWaits) private var landingCardWaits
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
@@ -83,7 +84,7 @@ struct InlineLandingCandidateCardView: View {
                         onAnswer: { option in answer(option) },
                         onClearInjection: candidate.ownerMayClearInjection ? { clearInjection(candidate) } : nil)
                     if isCompactPhone && candidate.state == .landed {
-                        Button("\(InlineLandingCopy.collapse) ⌃") {
+                        Button("\(InlineLandingCopy.Words(l10n).collapse) ⌃") {
                             withAnimation(.easeInOut(duration: 0.15)) { expandedWhenSettled = false }
                         }
                         .buttonStyle(.borderless)
@@ -115,7 +116,7 @@ struct InlineLandingCandidateCardView: View {
                 .font(.orbitMono.weight(.semibold))
                 .foregroundStyle(.primary)
             if taskCount > 0 && !hideDuplicateTasks {
-                Text("· \(InlineLandingCopy.taskCountLabel(taskCount))")
+                Text("· \(InlineLandingCopy.Words(l10n).taskCountLabel(taskCount))")
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             }
@@ -125,16 +126,17 @@ struct InlineLandingCandidateCardView: View {
 
     private func compactSettledReceipt(_ candidate: ProjectLandingCandidate) -> some View {
         let sha = candidate.landedSha ?? candidate.candidateCommitSha
-        let summary = InlineLandingCopy.settledSummaryLine(for: candidate)
+        let summary = InlineLandingCopy.settledSummaryLine(for: candidate, l10n: l10n)
+        let words = InlineLandingCopy.Words(l10n)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark")
                     .font(.orbitSubtext.weight(.bold))
                     .foregroundStyle(.green)
-                Text(InlineLandingCopy.landedIntoTitle(branch, sha: sha, taskCount: taskCount))
+                Text(words.landedIntoTitle(branch, sha: sha, taskCount: taskCount))
                     .font(.orbitSubtext.weight(.semibold))
                 Spacer(minLength: 6)
-                Text(InlineLandingCopy.stateBadge(candidate))
+                Text(InlineLandingCopy.stateBadge(candidate, l10n: l10n))
                     .font(.orbitMeta.weight(.semibold))
                     .foregroundStyle(.green)
                     .padding(.horizontal, 8).padding(.vertical, 2)
@@ -142,13 +144,13 @@ struct InlineLandingCandidateCardView: View {
             }
             HStack(spacing: 8) {
                 if let tree = candidate.candidateTreeSha {
-                    Label(InlineLandingCopy.verifiedEqualsLanded(tree), systemImage: "checkmark")
+                    Label(words.verifiedEqualsLanded(tree), systemImage: "checkmark")
                         .font(.orbitMono)
                         .foregroundStyle(.green)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                Button("\(InlineLandingCopy.expand) ⌄") {
+                Button("\(words.expand) ⌄") {
                     withAnimation(.easeInOut(duration: 0.15)) { expandedWhenSettled = true }
                 }
                 .buttonStyle(.borderless)
@@ -173,13 +175,13 @@ struct InlineLandingCandidateCardView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(InlineLandingCopy.landingIntoTitle(branch, taskCount: taskCount))
+                Text(InlineLandingCopy.Words(l10n).landingIntoTitle(branch, taskCount: taskCount))
                     .font(.orbitSubtext.weight(.semibold))
                 Spacer(minLength: 0)
             }
             LandingStageStripView(stages: InlineLandingCopy.stages(
                 for: ProjectLandingCandidate(id: call.candidateId ?? "", projectId: call.projectId,
-                                             upstreamRef: call.upstreamRef, state: call.initialState)))
+                                             upstreamRef: call.upstreamRef, state: call.initialState), l10n: l10n))
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

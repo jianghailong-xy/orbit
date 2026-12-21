@@ -53,7 +53,12 @@ final class ExceptionCardsTests: XCTestCase {
 
     /// One `const NAME = '…';` declaration, by name — the same read `OwnerItemCardsTests` makes of
     /// the question card's exports.
+    ///
+    /// The browser declares its copy as catalog keys now — `const NAME = englishT('projects.key');`
+    /// — so such a declaration reads as the English the shared catalog gives that key, which is what
+    /// this client's default `OrbitL10n(.en)` draws too. A literal declaration still reads as itself.
     private func declaration(_ source: String, _ name: String) throws -> String {
+        if let key = try declaredKey(source, name) { return OrbitL10n(.en).t(key) }
         let pattern = "const \(name) =\\s*['\"](.+?)['\"];"
         let re = try NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators])
         guard let match = re.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
@@ -61,6 +66,46 @@ final class ExceptionCardsTests: XCTestCase {
             throw ParityError.notInWeb(name)
         }
         return String(source[range])
+    }
+
+    /// The catalog key a `const NAME = englishT('ns.key');` declaration names, or nil when the
+    /// declaration is not one.
+    private func declaredKey(_ source: String, _ name: String) throws -> String? {
+        let pattern = "const \(name) =\\s*englishT\\('([a-z]+\\.[A-Za-z0-9]+)'\\);"
+        let re = try NSRegularExpression(pattern: pattern)
+        guard let match = re.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+              let range = Range(match.range(at: 1), in: source) else { return nil }
+        return String(source[range])
+    }
+
+    /// A key table, from its opening line to its closing brace.
+    private func table(_ source: String, _ opener: String) throws -> String {
+        guard let start = source.range(of: opener),
+              let end = source.range(of: "\n}", range: start.upperBound..<source.endIndex) else {
+            throw ParityError.notInWeb(opener)
+        }
+        return String(source[start.lowerBound..<end.upperBound])
+    }
+
+    /// One entry of a key table (`ACTION_LABEL`, `ACTION_CONSEQUENCE_KEYS`): `NAME: 'ns.key'`, read as
+    /// the English the catalog gives that key.
+    private func tableEntry(_ source: String, _ name: String) throws -> String {
+        let pattern = "\\b\(name): '([a-z]+\\.[A-Za-z0-9]+)'"
+        let re = try NSRegularExpression(pattern: pattern)
+        guard let match = re.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+              let range = Range(match.range(at: 1), in: source) else {
+            throw ParityError.notInWeb("\(name): '<key>'")
+        }
+        return OrbitL10n(.en).t(String(source[range]))
+    }
+
+    /// The browser draws `key` (it names it in a `t(…)` call or a key table), and the English this
+    /// client draws for it is the catalog's: the key, rendered in English with `params`.
+    @discardableResult
+    private func webKey(_ source: String, _ key: String,
+                        _ params: [String: OrbitL10n.Argument] = [:]) throws -> String {
+        try require(source, "'\(key)'")
+        return OrbitL10n(.en).t(key, params)
     }
 
     @discardableResult
@@ -146,8 +191,8 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.provenanceTitle, try declaration(web, "FROM_ORBIT_TITLE"))
         // The presses are keys in `ACTION_LABEL`, not exported consts — read as the browser writes
         // them, and asserted against what this client draws.
-        try require(web, "ASK_COORDINATOR_AGAIN: '\(ExceptionCards.askCoordinatorAgain)'")
-        try require(web, "RESUME: '\(ExceptionCards.resume)'")
+        XCTAssertEqual(ExceptionCards.askCoordinatorAgain, try tableEntry(web, "ASK_COORDINATOR_AGAIN"))
+        XCTAssertEqual(ExceptionCards.resume, try tableEntry(web, "RESUME"))
     }
 
     /// The card's second control is the one every other Orbit card uses to hand its reply to the
@@ -219,7 +264,7 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.heading(row { $0.assigneeReason = .coordinatorEnded }, now: now),
                        try declaration(web, "COORDINATOR_ENDED_HEADING"))
         XCTAssertEqual(ExceptionCards.heading(row { $0.assigneeReason = .chainLimit }, now: now),
-                       try require(web, "Now yours — the 3rd failure in this chain"))
+                       try webKey(web, "projects.projectYoursChain"))
         XCTAssertEqual(ExceptionCards.heading(row { $0.assigneeReason = .handedOver }, now: now),
                        try declaration(web, "HANDED_OVER_HEADING"))
         // …and no wait in it either: the clock is the card's, top right.
@@ -227,7 +272,8 @@ final class ExceptionCardsTests: XCTestCase {
                        try declaration(web, "NO_COORDINATOR_HEADING"))
         XCTAssertEqual(ExceptionCards.noCoordinatorHeading, "Now yours — this project has no coordinator")
         // The browser's own fallback for a row whose escalated instant it does not have.
-        try require(web, "'a while'")
+        XCTAssertEqual(ExceptionCards.waitedBeforeEscalation(row { $0.escalatedAt = nil }),
+                       try webKey(web, "projects.projectAWhile"))
         XCTAssertEqual(ExceptionCards.waitedBeforeEscalation(row { $0.escalatedAt = nil }), "a while")
     }
 
@@ -310,7 +356,7 @@ final class ExceptionCardsTests: XCTestCase {
             $0.actions = [.openTaskSession, .cancelTask]
         }
         XCTAssertEqual(ExceptionCards.heading(unreachable, now: now),
-                       try require(web, "Now yours — the coordinator can’t take messages"))
+                       try webKey(web, "projects.projectYoursUnreachable"))
         XCTAssertEqual(ExceptionCards.heading(unreachable, now: now),
                        ExceptionCards.escalatedUnreachableHeading)
         XCTAssertEqual(ExceptionCards.heading(row(), now: now), "Now yours — the coordinator didn’t get to it")
@@ -367,7 +413,10 @@ final class ExceptionCardsTests: XCTestCase {
         // The browser's own template, so neither the separator nor the sentence can be reworded
         // here alone.
         let web = try webSource()
-        try require(web, "\(ExceptionCards.cameToOwnerAt)${waitedBeforeEscalation(row)}")
+        try require(web, "t('projects.projectOwnerYouCameAt', { waited, span: waitedBeforeEscalation(row, t) })")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Projects.projectOwnerYouCameAt,
+                                        ["waited": "waiting 15m", "span": "13m"]),
+                       "Owner: you · waiting 15m\(ExceptionCards.cameToOwnerAt)13m")
     }
 
     // MARK: what the card offers
@@ -668,35 +717,62 @@ final class ExceptionCardsTests: XCTestCase {
     /// is the browser's, taken from mock 5 through `ItemFactRows`.
     private func requireTheBrowsersWords() throws {
         let web = try webSource()
-        for label in ["Task", "Into", "After a fix", "Check", "Branch", "How", "Retries", "Error"] {
-            try require(web, "label=\"\(label)\"")
+        // The browser draws each of them as a catalog key now; this client draws the key's English.
+        let labels: [(String, String)] = [
+            ("projects.projectFactTask", ExceptionCards.taskLabel),
+            ("projects.projectFactInto", ExceptionCards.intoLabel),
+            ("projects.projectFactAfterFix", ExceptionCards.afterAFixLabel),
+            ("projects.projectFactCheck", ExceptionCards.checkLabel),
+            ("projects.projectFactBranch", ExceptionCards.branchLabel),
+            ("projects.projectFactHow", ExceptionCards.howLabel),
+            ("projects.projectFactRetries", ExceptionCards.retriesLabel),
+            ("projects.projectFactError", ExceptionCards.errorLabel),
+        ]
+        for (key, label) in labels {
+            try require(web, "label={t('\(key)')}")
+            XCTAssertEqual(OrbitL10n(.en).t(key), label, key)
         }
         // Files counts its paths once they fold (`Files (9)`), so the browser spells the bare label
-        // inside that choice rather than as `label="Files"`.
-        try require(web, "`Files (${facts.files.length})` : 'Files'}")
-        try require(web, "' · nothing landed'")
-        try require(web, ExceptionCards.afterAFix)
-        try require(web, ExceptionCards.branchUnchanged)
-        try require(web, " after ${checkDuration(check.durationMs)}")
-        try require(web, "return check.timedOut ? 'timed out' : 'no exit code'")
-        try require(web, "'the acceptance command exited'")
-        try require(web, "'a turn of the run failed'")
-        try require(web, "'the runner finished the run as failed'")
-        try require(web, "'the run stopped on an API or sign-in error and was reaped'")
-        try require(web, "'its runner went offline and the attempt was taken back'")
-        try require(web, "'its runtime never started and the attempt was taken back'")
-        try require(web, "'somebody filed it as failed'")
-        try require(web, "?? 'the task failed'")
-        try require(web, "`attempt ${failure.attempt} of ${failure.limit} in this chain`")
-        try require(web, "— this one is the owner's")
-        try require(web, "failure goes straight to the owner")
-        try require(web, "`exit ${check.exitCode}`")
-        try require(web, "`Show ${hidden} more lines`")
-        try require(web, "'Show less'")
+        // inside that choice rather than as its own row label.
+        try require(web, "t('projects.projectFactFilesCount', { count: String(facts.files.length) }) : t('projects.projectFactFiles')}")
+        XCTAssertEqual(try webKey(web, "projects.projectFactFiles"), ExceptionCards.filesLabel)
+        try require(web, "` · ${t('projects.projectFactNothingLanded')}`")
+        XCTAssertEqual(try " · " + webKey(web, "projects.projectFactNothingLanded"), ExceptionCards.nothingLanded)
+        XCTAssertEqual(try webKey(web, "projects.projectFactAfterFixBody"), ExceptionCards.afterAFix)
+        XCTAssertEqual(try webKey(web, "projects.projectBranchUnchanged"), ExceptionCards.branchUnchanged)
+        try require(web, "t('projects.projectFactAfter', { span: spanWords(checkDuration(check.durationMs), t) })")
+        XCTAssertEqual(try webKey(web, "projects.projectFactAfter", ["span": "48s"]), "after 48s")
+        try require(web, "return check.timedOut ? t('projects.projectCheckTimedOut') : t('projects.projectCheckNoExit')")
+        XCTAssertEqual(try webKey(web, "projects.projectCheckTimedOut"), "timed out")
+        XCTAssertEqual(try webKey(web, "projects.projectCheckNoExit"), "no exit code")
+        let how: [(String, String)] = [
+            ("projects.projectFailedAcceptance", "the acceptance command exited"),
+            ("projects.projectFailedTurn", "a turn of the run failed"),
+            ("projects.projectFailedFinalized", "the runner finished the run as failed"),
+            ("projects.projectFailedReaped", "the run stopped on an API or sign-in error and was reaped"),
+            ("projects.projectFailedOffline", "its runner went offline and the attempt was taken back"),
+            ("projects.projectFailedRuntime", "its runtime never started and the attempt was taken back"),
+            ("projects.projectFailedReported", "somebody filed it as failed"),
+            ("projects.projectFailedDefault", "the task failed"),
+        ]
+        for (key, english) in how { XCTAssertEqual(try webKey(web, key), english) }
+        try require(web, "?? t('projects.projectFailedDefault')")
+        XCTAssertEqual(try webKey(web, "projects.projectChainOwners", ["attempt": "2", "limit": "3"]),
+                       "attempt 2 of 3 in this chain — this one is the owner's")
+        XCTAssertEqual(try webKey(web, "projects.projectChainStraightToOwner",
+                                  ["attempt": "1", "limit": "3", "nth": "3rd"]),
+                       "attempt 1 of 3 in this chain — the 3rd failure goes straight to the owner")
+        XCTAssertEqual(try webKey(web, "projects.projectCheckExit", ["code": "1"]), "exit 1")
+        XCTAssertEqual(try webKey(web, "projects.projectShowMoreLines", ["count": "3"]), "Show 3 more lines")
+        XCTAssertEqual(try webKey(web, "common.showLess"), ExceptionCards.CheckTail.less)
         try require(web, "const CHECK_TAIL_LINES = \(ExceptionCards.CheckTail.foldedLines)")
         // The browser's own ordinal, which the mock uses for the failure that stops being the
         // coordinator's.
-        try require(web, "['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'")
+        try require(web, "const suffix = teens >= 11 && teens <= 13 ? 0 : n % 10;")
+        XCTAssertEqual(try webKey(web, "projects.projectOrdinalSt", ["n": "1"]), "1st")
+        XCTAssertEqual(try webKey(web, "projects.projectOrdinalNd", ["n": "2"]), "2nd")
+        XCTAssertEqual(try webKey(web, "projects.projectOrdinalRd", ["n": "3"]), "3rd")
+        XCTAssertEqual(try webKey(web, "projects.projectOrdinalTh", ["n": "12"]), "12th")
     }
 
     /// (c) The three weights of the action row (mock 7 方案 B), door by door: the press this kind of
@@ -757,7 +833,7 @@ final class ExceptionCardsTests: XCTestCase {
 
         // The words the two cards share, and the mock's own shape for them.
         let web = try webSource()
-        try require(web, "OPEN_TASK_SESSION: '\(ExceptionCards.openTaskSession)'")
+        XCTAssertEqual(ExceptionCards.openTaskSession, try tableEntry(web, "OPEN_TASK_SESSION"))
         try require(web, "const LEADING_ACTIONS: ReadonlySet<OpenItemAction> = new Set<OpenItemAction>([")
         for action in ["OPEN_TASK_SESSION", "RETRY", "ASK_COORDINATOR_AGAIN"] {
             try require(web, "'\(action)',")
@@ -795,7 +871,9 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.handledByLine(fixed),
                        "The coordinator is fixing this in Fix the branch. · "
                        + "The coordinator is fixing this in Re-check later.")
-        try require(web, "The coordinator is fixing this in ${task.title}.")
+        try require(web, "t('projects.projectCoordinatorFixing', { title: task.title })")
+        XCTAssertEqual(try webKey(web, "projects.projectCoordinatorFixing", ["title": "Fix the branch"]),
+                       "The coordinator is fixing this in Fix the branch.")
     }
 
     /// A live repair task (board card-ui-polish ①): any `handledBy` entry not DONE or CANCELLED —
@@ -854,6 +932,9 @@ final class ExceptionCardsTests: XCTestCase {
     /// so neither end can reword a door alone.
     func testEveryDoorWearsItsLabelAndItsConsequence() throws {
         let web = try webSource()
+        // Two key tables, each read on its own: an action's label and its consequence share a name.
+        let labels = try table(web, "export const ACTION_LABEL = {")
+        let consequences = try table(web, "const ACTION_CONSEQUENCE_KEYS = {")
         for (action, key) in [(ProjectOpenItemAction.review, "REVIEW"),
                               (.answer, "ANSWER"), (.resume, "RESUME"),
                               (.openCoordinator, "OPEN_COORDINATOR"),
@@ -867,8 +948,8 @@ final class ExceptionCardsTests: XCTestCase {
             // `testARunAgainOnAFailedTaskIsSaidSo`).
             let sample = action == .retry ? row { $0.kind = .integrationError } : row()
             let label = try XCTUnwrap(ExceptionCards.actionLabel(sample, action), "\(key) has a label")
-            try require(web, "\(key): '\(label)'")
-            try require(web, "\(key): '\(ExceptionCards.actionConsequence(sample, action))'")
+            XCTAssertEqual(label, try tableEntry(labels, key))
+            XCTAssertEqual(ExceptionCards.actionConsequence(sample, action), try tableEntry(consequences, key))
         }
         // A door the browser's map has no label for is not drawn at all — and an action this build
         // has never heard of is not a door.
@@ -1033,11 +1114,14 @@ final class ExceptionCardsTests: XCTestCase {
                        try declaration(web, "MARK_HANDLED_MODAL_TITLE"))
         XCTAssertEqual(ExceptionCards.markHandledBody,
                        try declaration(web, "MARK_HANDLED_MODAL_BODY"))
-        try require(web, "Why is it no longer open?")
-        try require(web, "headline=\"The item was not closed\"")
+        try require(web, "{t('projects.projectWhyNoLongerOpen')}")
+        XCTAssertEqual(try webKey(web, "projects.projectWhyNoLongerOpen"), ExceptionCards.markHandledReason)
+        try require(web, "headline={t('projects.projectItemNotClosed')}")
+        XCTAssertEqual(try webKey(web, "projects.projectItemNotClosed"), "The item was not closed")
         // It is a door of the map like any other, with the same one line under it saying what it
         // ends — the line the card draws from the model, not from a constant in the view.
-        try require(web, "MARK_HANDLED: '\(ExceptionCards.markHandledConsequence)'")
+        XCTAssertEqual(ExceptionCards.markHandledConsequence,
+                       try tableEntry(try table(web, "const ACTION_CONSEQUENCE_KEYS = {"), "MARK_HANDLED"))
         // And the same four kinds the browser closes by hand, in the same set the server's own door
         // names.
         for kind in ["INTEGRATION_CONFLICT", "INTEGRATION_CHECK_FAILED", "INTEGRATION_ERROR",
@@ -1501,37 +1585,49 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.coordinatorEndedHeading, try declaration(web, "COORDINATOR_ENDED_HEADING"))
         XCTAssertEqual(ExceptionCards.handedOverHeading, try declaration(web, "HANDED_OVER_HEADING"))
         XCTAssertEqual(ExceptionCards.noCoordinatorHeading, try declaration(web, "NO_COORDINATOR_HEADING"))
-        // The two maps, entry by entry.
+        // The two maps, entry by entry: key tables on the browser's end, read through the catalog.
+        let kinds = try table(web, "export const WHO_FIXES_KIND: Readonly<Record<string, MessageKey>> = {")
         for (kind, word) in ExceptionCards.whoFixesKind {
-            try require(web, "\(kind.rawValue): '\(word)',")
+            XCTAssertEqual(word, try tableEntry(kinds, kind.rawValue), kind.rawValue)
         }
-        try require(web, "INTEGRATION_CONFLICT: '\(ExceptionCards.fixItMyselfConflict)',")
-        try require(web, "INTEGRATION_CHECK_FAILED: '\(ExceptionCards.fixItMyselfCheck)',")
-        try require(web, "DEFAULT: '\(ExceptionCards.fixItMyselfDefault)',")
-        // The composed sentences, in the browser's own templates.
-        try require(web, "`${its} is disabled, so it can’t take messages.`")
-        try require(web, "`${its} is in Trash, so it can’t take messages.`")
-        try require(web, "`${its} isn’t bound to a runner.`")
-        try require(web, "`Its workspace ${reading.workspaceName}`")
-        try require(web, "`Reachable. It had this for ${waitedBeforeEscalation(row)} and didn’t get to it.`")
-        try require(web, "`after ${waitedBeforeEscalation(row)} with the coordinator`")
-        try require(web, "`waiting ${formatSpan(waitedMs(row, now))}`")
+        let myself = try table(web, "export const FIX_IT_MYSELF_CONSEQUENCE: Readonly<Record<string, MessageKey>> = {")
+        XCTAssertEqual(ExceptionCards.fixItMyselfConflict, try tableEntry(myself, "INTEGRATION_CONFLICT"))
+        XCTAssertEqual(ExceptionCards.fixItMyselfCheck, try tableEntry(myself, "INTEGRATION_CHECK_FAILED"))
+        XCTAssertEqual(ExceptionCards.fixItMyselfDefault, try tableEntry(myself, "DEFAULT"))
+        // The composed sentences, in the browser's own catalog messages.
+        XCTAssertEqual(try webKey(web, "projects.projectWhoDisabled", ["workspace": "w"]),
+                       "Its workspace w is disabled, so it can’t take messages.")
+        XCTAssertEqual(try webKey(web, "projects.projectWhoTrashed", ["workspace": "w"]),
+                       "Its workspace w is in Trash, so it can’t take messages.")
+        XCTAssertEqual(try webKey(web, "projects.projectWhoUnbound", ["workspace": "w"]),
+                       "Its workspace w isn’t bound to a runner.")
+        XCTAssertEqual(try webKey(web, "projects.projectWhoEscalated", ["span": "2h"]),
+                       "Reachable. It had this for 2h and didn’t get to it.")
+        XCTAssertEqual(try webKey(web, "projects.projectCameToYou", ["span": "2h"]),
+                       "after 2h with the coordinator")
+        XCTAssertEqual(try webKey(web, "projects.projectWaited", ["span": "2h"]), "waiting 2h")
         try require(web, "`${kind} · ${task} → ${projectName}`")
-        try require(web, "label=\"\(ExceptionCards.cameToYouLabel)\"")
-        try require(web, "` and ${facts.files.length - DETAIL_FILES_SHOWN} more`")
-        try require(web, "`${folded.projectName}’s branch `")
+        XCTAssertEqual(try webKey(web, "projects.projectCameToYouLabel"), ExceptionCards.cameToYouLabel)
+        XCTAssertEqual(try webKey(web, "projects.projectFactFilesMore", ["count": "4"]), "and 4 more")
+        XCTAssertEqual(try webKey(web, "projects.projectFactProjectBranch", ["project": "Wikids"]),
+                       "Wikids’s branch")
         try require(web, "`${name.slice(0, 16)}…`")
-        // COORDINATOR_FIX_LABEL, in `lib/coordinatorWorkspace.ts`.
+        // coordinatorFixLabel, in `lib/coordinatorWorkspace.ts`: catalog keys this end renders the same.
         let workspace = try coordinatorWorkspaceSource()
-        try require(workspace, "export const COORDINATOR_FIX_LABEL")
-        try require(workspace, "WORKSPACE_DISABLED: (workspace: string) => `Enable ${workspace}`,")
-        try require(workspace, "WORKSPACE_TRASHED: (workspace: string) => `Restore ${workspace}`,")
-        try require(workspace, "WORKSPACE_UNBOUND: (workspace: string) => `Bind ${workspace} to a runner`,")
+        try require(workspace, "export const coordinatorFixLabel = (t: TranslateFn) => ({")
+        try require(workspace, "WORKSPACE_DISABLED: (workspace: string) => t('projects.projectFixEnable', { workspace }),")
+        try require(workspace, "WORKSPACE_TRASHED: (workspace: string) => t('projects.projectFixRestore', { workspace }),")
+        try require(workspace, "WORKSPACE_UNBOUND: (workspace: string) => t('projects.projectFixBind', { workspace }),")
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.projectFixEnable, ["workspace": "w"]), "Enable w")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.projectFixRestore, ["workspace": "w"]), "Restore w")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.projectFixBind, ["workspace": "w"]), "Bind w to a runner")
         XCTAssertEqual(ExceptionCards.coordinatorFixLabel(.workspaceDisabled, workspace: "w"), "Enable w")
         XCTAssertEqual(ExceptionCards.coordinatorFixLabel(.workspaceTrashed, workspace: "w"), "Restore w")
         XCTAssertEqual(ExceptionCards.coordinatorFixLabel(.workspaceUnbound, workspace: "w"), "Bind w to a runner")
         XCTAssertNil(ExceptionCards.coordinatorFixLabel(.runnerDown, workspace: "w"))
-        try require(workspace, "button: '\(CoordinatorChangeCopy.button)'")
+        try require(workspace, "button: t('projects.projectChangeButton'),")
+        XCTAssertEqual(CoordinatorChangeCopy.button, en.t(OrbitL10n.Projects.projectChangeButton))
     }
 
     /// Ask again's note names the project's escalation window, as the browser's
@@ -1554,6 +1650,8 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertNil(ExceptionCards.coordinatorRowNote(unreachable(), CoordinatorReading(cause: .runnerDown),
                                                        escalationSeconds: 7_200))
         let web = try webSource()
-        try require(web, "`It goes back to the coordinator with a fresh ${formatSpan(escalationSeconds * 1000)} clock.`")
+        try require(web, "t('projects.projectAskAgainClock', { span: spanWords(formatSpan(escalationSeconds * 1000), t) })")
+        XCTAssertEqual(try webKey(web, "projects.projectAskAgainClock", ["span": "2h"]),
+                       "It goes back to the coordinator with a fresh 2h clock.")
     }
 }

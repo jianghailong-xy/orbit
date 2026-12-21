@@ -112,22 +112,43 @@ final class KimiSiteTests: XCTestCase {
 
     func testTheSignInSaysWhatTheWebSays() throws {
         let card = try web("src/web/src/components/RunnerSignIn.tsx")
+        // The web draws each word from the catalog: the same keys, and the Swift words are each key's sentence.
         for literal in [
-            KimiSite.question,
-            KimiSite.separateAccounts,
-            ">\(KimiSite.currentMark)<",
-            "'mainland-cn': { domain: '\(KimiSite.mainlandCN.domain)', where: '\(KimiSite.mainlandCN.place)' }",
-            "global: { domain: '\(KimiSite.global.domain)', where: '\(KimiSite.global.place)' }",
-            // The sentences that name a site, with the web's expression in its place.
-            KimiSite.global.openPage.replacingOccurrences(of: "kimi.ai", with: "${KIMI_SITE[site].domain}"),
-            KimiSite.global.copyCodeAndOpen.replacingOccurrences(of: "kimi.ai", with: "${KIMI_SITE[site].domain}"),
-            KimiSite.global.enterCode.replacingOccurrences(of: "kimi.ai", with: "<b>{KIMI_SITE[site].domain}</b>"),
+            "t('projects.runnerSignInWhichKimi')",
+            "t('projects.runnerSignInKimiSites')",
+            "t('sessions.pickerCurrent')",
+            "'mainland-cn': { domain: '\(KimiSite.mainlandCN.domain)', where: 'projects.runnerSignInMainlandChina' }",
+            "global: { domain: '\(KimiSite.global.domain)', where: 'projects.runnerSignInInternational' }",
+            "t('projects.runnerSignInOpenDomain', { domain: KIMI_SITE[site].domain })",
+            "t('projects.runnerSignInCopyAndOpen', { domain: KIMI_SITE[site].domain })",
+            "segments('projects.runnerSignInKimiYours', { domain: KIMI_SITE[site].domain })",
             // …and on a card adding an account (docs/mocks/kimi-accounts ④ / 02-ios ⑦).
-            KimiSite.global.enterCodeAdding.replacingOccurrences(of: "kimi.ai", with: "<b>{KIMI_SITE[site].domain}</b>"),
-            KimiSite.global.useInstead.replacingOccurrences(of: "kimi.ai", with: "{KIMI_SITE[other].domain}"),
+            "segments('projects.runnerSignInKimiAdding', { domain: KIMI_SITE[site].domain })",
+            "t('projects.runnerSignInUseOther', { domain: KIMI_SITE[other].domain })",
         ] {
             XCTAssertTrue(card.contains(literal), "RunnerSignIn.tsx no longer says \(literal)")
         }
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let site = KimiSite.global
+        XCTAssertEqual(KimiSite.question(en), KimiSite.question)
+        XCTAssertEqual(KimiSite.separateAccounts(en), KimiSite.separateAccounts)
+        XCTAssertEqual(KimiSite.currentMark(en), KimiSite.currentMark)
+        XCTAssertEqual(KimiSite.allCases.map { $0.place(en) }, KimiSite.allCases.map(\.place))
+        XCTAssertEqual(site.openPage(en), site.openPage)
+        XCTAssertEqual(site.copyCodeAndOpen(en), site.copyCodeAndOpen)
+        XCTAssertEqual(site.enterCode(en), site.enterCode)
+        XCTAssertEqual(site.enterCodeAdding(en), site.enterCodeAdding)
+        XCTAssertEqual(site.useInstead(en), site.useInstead)
+        XCTAssertEqual(KimiSite.question(zh), "你要使用哪个 Kimi 账号登录？")
+        XCTAssertEqual(KimiSite.separateAccounts(zh), "这两个网站的账号互相独立 — 请选择你注册时使用的那个。")
+        XCTAssertEqual(KimiSite.currentMark(zh), "当前")
+        XCTAssertEqual(KimiSite.allCases.map { $0.place(zh) }, ["中国大陆", "国际版"])
+        XCTAssertEqual(site.openPage(zh), "打开 kimi.ai 登录页面")
+        XCTAssertEqual(site.copyCodeAndOpen(zh), "复制代码并打开 kimi.ai")
+        XCTAssertEqual(site.enterCode(zh), "在那里使用你的 kimi.ai 账号登录，然后输入此一次性代码：")
+        XCTAssertEqual(site.enterCodeAdding(zh), "使用你要添加的 kimi.ai 账号登录，然后输入此一次性代码：")
+        XCTAssertEqual(KimiSite.mainlandCN.useInstead(zh), "改用 kimi.com")
         let shared = try web("src/shared/src/dto.ts")
         XCTAssertTrue(shared.contains("KIMI_LOGIN_REGION_V1 = '\(KimiSite.loginRegionCapability)'"),
                       "@orbit/shared no longer asks for \(KimiSite.loginRegionCapability)")

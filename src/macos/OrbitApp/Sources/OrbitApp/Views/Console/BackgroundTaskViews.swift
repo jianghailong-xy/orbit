@@ -47,10 +47,11 @@ extension EnvironmentValues {
 struct TaskProgressView: View {
     let progress: TaskProgress
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let groups = TaskProgressCopy.phaseGroups(progress)
-        let footer = TaskProgressCopy.footer(progress)
+        let footer = TaskProgressCopy.footer(progress, l10n: l10n)
         VStack(alignment: .leading, spacing: 3) {
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                 if !group.title.isEmpty || groups.count > 1 {
@@ -86,7 +87,7 @@ private struct TaskAgentRow: View {
 
     var body: some View {
         let now = TaskProgressCopy.now(agent)
-        let detail = TaskProgressCopy.detail(agent)
+        let detail = TaskProgressCopy.detail(agent, l10n: l10n)
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 expanded.toggle()

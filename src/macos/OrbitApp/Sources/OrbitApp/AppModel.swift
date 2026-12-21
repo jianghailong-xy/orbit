@@ -4311,10 +4311,10 @@ final class AppModel {
         Task { @MainActor in
             do { _ = try await api.updateAgent(workspaceID, UpdateAgentRequest(autoInitGit: true)) }
             catch {
-                showToast(WorktreeBarLogic.gitSetupFailed, detail: APIClient.failureReason(error), tone: .error)
+                showToast(WorktreeBarLogic.gitSetupFailed(l10n: l10n), detail: APIClient.failureReason(error), tone: .error)
                 return
             }
-            showToast(WorktreeBarLogic.gitSetupQueued, detail: workDir)
+            showToast(WorktreeBarLogic.gitSetupQueued(l10n: l10n), detail: workDir)
             await agents?.load()
         }
     }
@@ -4328,13 +4328,14 @@ final class AppModel {
         Task { @MainActor in
             do { _ = try await api.updateAgent(workspaceID, UpdateAgentRequest(enableWorktree: on)) }
             catch {
-                showToast(on ? WorktreeBarLogic.worktreeIsolationOnFailed : WorktreeBarLogic.worktreeIsolationOffFailed,
+                showToast(on ? WorktreeBarLogic.worktreeIsolationOnFailed(l10n: l10n)
+                             : WorktreeBarLogic.worktreeIsolationOffFailed(l10n: l10n),
                           detail: APIClient.failureReason(error), tone: .error)
                 return
             }
             if !on {
-                showToast(WorktreeBarLogic.worktreeIsolationOff(workspaceName: name),
-                          detail: WorktreeBarLogic.worktreeIsolationOffDetail, tone: .neutral,
+                showToast(WorktreeBarLogic.worktreeIsolationOff(workspaceName: name, l10n: l10n),
+                          detail: WorktreeBarLogic.worktreeIsolationOffDetail(l10n: l10n), tone: .neutral,
                           undo: { [weak self] in self?.setWorktreeIsolation(true, inWorkspace: workspaceID) },
                           key: "keep-shared-\(workspaceID)")
             }

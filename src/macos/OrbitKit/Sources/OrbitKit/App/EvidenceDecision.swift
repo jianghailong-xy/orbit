@@ -591,58 +591,84 @@ public enum EvidenceDecisions {
 
     // MARK: the copy
     //
-    // Every string below is the one its web twin uses, and `EvidenceDecisionCopyParityTests`
-    // checks that by reading `EvidenceDecisionCard.tsx`. Two clients wording one judgment
-    // differently is two judgments that happen to write the same row.
+    // Every word below is drawn from the catalog key its web twin uses (`projects.evidenceDecision…`),
+    // and `EvidenceDecisionCopyParityTests` checks that by reading `EvidenceDecisionCard.tsx`. Two
+    // clients wording one judgment differently is two judgments that happen to write the same row.
 
-    /// The card's heading (`DECISION_ASK_HEADING`).
-    public static let askHeading = "Does this evidence settle the task?"
+    /// The card's fixed words in one UI language; the statics below are the English ones.
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var askHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionAsk) }
+        public var staleHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionStaleHeading) }
+        public var unreadHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionUnreadHeading) }
+        public var confirmAction: String { l10n.t(OrbitL10n.Projects.evidenceDecisionConfirm) }
+        public var sendBackAction: String { l10n.t(OrbitL10n.Projects.evidenceDecisionSendBack) }
+        public var sendBackHint: String { l10n.t(OrbitL10n.Projects.evidenceDecisionSendBackHint) }
+        public var noClaim: String { l10n.t(OrbitL10n.Projects.evidenceDecisionNoClaim) }
+        public var noCriterion: String { l10n.t(OrbitL10n.Projects.evidenceDecisionNoCriterion) }
+        public var noGaps: String { l10n.t(OrbitL10n.Projects.evidenceDecisionNoGaps) }
+        public var criterionHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionCriterion) }
+        public var claimHide: String { l10n.t(OrbitL10n.Projects.evidenceDecisionClaimHide) }
+        public var recordedHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionRecordedHeading) }
+        public var agentRecordedHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionAgentRecorded) }
+        public var sentToCoordinator: String { l10n.t(OrbitL10n.Projects.evidenceDecisionSentToCoordinator) }
+        /// `rev 8`, after the task's id on a card's address.
+        public func rev(_ revision: String) -> String {
+            l10n.t(OrbitL10n.Projects.evidenceDecisionRev, ["revision": .text(revision)])
+        }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    /// The card's heading (`projects.evidenceDecisionAsk`).
+    public static let askHeading = en.askHeading
     /// The heading a card that can no longer be answered carries instead
-    /// (`EVIDENCE_DECISION_STALE_HEADING`).
-    public static let staleHeading = "This evidence is no longer waiting on you"
+    /// (`projects.evidenceDecisionStaleHeading`).
+    public static let staleHeading = en.staleHeading
     /// And the one for a card this device could not re-derive just now
-    /// (`EVIDENCE_DECISION_UNREAD_HEADING`).
-    public static let unreadHeading = "This card could not be re-read just now"
+    /// (`projects.evidenceDecisionUnreadHeading`).
+    public static let unreadHeading = en.unreadHeading
     /// 'Confirm done' submits on the press itself (`DECISION_CONFIRM_ACTION`). A pick-then-Submit step
     /// exists for a form with several questions and several picks per question; in a two-way
     /// judgment it buys nothing but one more press between a reader and the thing they already
     /// decided.
-    public static let confirmAction = "Confirm done"
+    public static let confirmAction = en.confirmAction
     /// What the RECORD calls the second answer (`DECISION_SEND_BACK_ACTION`): the receipt line and
     /// the `Decision recorded` line quote it (`Send back · rev 2 · 09:31`). Deliberately not what
     /// the BUTTON says — the button says `Approvals.chatAction`, the word the four other cards that
     /// hand their reply to the composer use, because it is one control doing one thing. The record
     /// keeps the answer's own name, as the confirmation card's does (`Asked for more`).
-    public static let sendBackAction = "Send back"
+    public static let sendBackAction = en.sendBackAction
     /// What the composer's bar says it is about to send back, ahead of the task's own title
-    /// (`DECISION_SENDING_BACK_PREFIX`).
+    /// (`DECISION_SENDING_BACK_PREFIX`). English on purpose: the bar's words reach the agent, and
+    /// `ComposerWords.replyBanner` says them in the reader's language (`sessions.composerReplySendingBack`).
     public static let sendingBackPrefix = "Sending back: "
     /// What the armed composer asks for (`DECISION_SEND_BACK_LABEL`). The door refuses a SEND_BACK
     /// carrying no note and writes nothing at all, and that note is what the next revision has to
     /// answer — so the box asks for exactly that, in the words the door's own refusal action uses.
+    /// English here too; `ComposerWords.word` draws it as `sessions.composerReplyNextVersion`.
     public static let sendBackLabel = "What does the next version have to show?"
     /// What the second action promises (`DECISION_SEND_BACK_HINT`), printed under the buttons
     /// rather than hidden in its tooltip: a touch screen has no hover, and a reader who cannot see
     /// this cannot tell whether pressing it closes the task. It is the sentence the confirmation
     /// card prints, for its own door.
-    public static let sendBackHint =
-        "Your next message is sent back as the reason — the only thing the next attempt can aim "
-        + "at. The task stays open."
+    public static let sendBackHint = en.sendBackHint
     /// Evidence from before the envelope has no claim at all; the line says so rather than
     /// rendering a blank where the card's lead should be.
-    public static let noClaim = "This version of the evidence states no claim."
-    public static let noCriterion = "no acceptance criterion cited"
-    public static let noGaps = "the submitter declares nothing missing"
+    public static let noClaim = en.noClaim
+    public static let noCriterion = en.noCriterion
+    public static let noGaps = en.noGaps
     /// The heading over the criterion's own text (`DECISION_CRITERION_HEADING`). The question is
     /// whether this evidence settles THAT sentence, and a key is not a sentence — so the text
     /// leads the card and the key stays in the meta line, where identity belongs.
-    public static let criterionHeading = "WHAT IT HAS TO SATISFY"
+    public static let criterionHeading = en.criterionHeading
     /// The submitter's account, folded to one line carrying its length (`decisionClaimFold`): the
     /// longest field on the card and the least decisive.
-    public static func claimFold(_ chars: Int) -> String {
-        "the submitter’s full account (\(chars) characters)"
+    public static func claimFold(_ chars: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceDecisionClaimFold, ["count": .text(String(chars))])
     }
-    public static let claimHide = "Hide the account"
+    public static let claimHide = en.claimHide
 
     /// The door's two refusals that mean "this card is out of date", in the door's own spelling, so
     /// a card can say which one it would meet.
@@ -650,19 +676,23 @@ public enum EvidenceDecisions {
     public static let supersededRefusal = "EVIDENCE_JUDGMENT_EVIDENCE_SUPERSEDED"
 
     /// The gaps that did not fit, counted rather than dropped: they are the body of this card.
-    public static func gapsMore(_ rest: Int) -> String { "\(rest) more" }
+    public static func gapsMore(_ rest: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.evidenceMore, ["count": .text(String(rest))])
+    }
 
     /// The gaps heading: a count, so "less is shown" never means "something is hidden".
-    public static func gapsHeading(_ total: Int) -> String {
-        total == 0 ? noGaps : "WHAT THIS EVIDENCE DOES NOT ESTABLISH · \(total)"
+    public static func gapsHeading(_ total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        total == 0 ? Words(l10n).noGaps
+            : l10n.t(OrbitL10n.Projects.evidenceDecisionGapsHead, ["count": .text(String(total))])
     }
 
     /// The folded line over the three machine checks. `held` leads because a check that held is a
     /// reason to stop reading; what did not hold is named beside it rather than left to the fold.
-    public static func checksHeading(held: Int, total: Int) -> String {
+    public static func checksHeading(held: Int, total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         held == total
-            ? "\(held) checked for you"
-            : "\(held) checked for you · \(total - held) did not hold"
+            ? l10n.t(OrbitL10n.Projects.evidenceDecisionChecked, ["count": .text(String(held))])
+            : l10n.t(OrbitL10n.Projects.evidenceDecisionCheckedSomeFailed,
+                     ["count": .text(String(held)), "failed": .text(String(total - held))])
     }
 
     // MARK: the standing, in words
@@ -670,48 +700,41 @@ public enum EvidenceDecisions {
     /// Which of three things the reader is looking at: a question — a version waiting for the
     /// coordinator, opened, asks the same one — one that has moved on, or a card this device could
     /// not re-derive. A version handed to the coordinator is no longer waiting on the reader.
-    public static func heading(_ standing: EvidenceDecisionStanding) -> String {
+    public static func heading(_ standing: EvidenceDecisionStanding, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
         switch standing.state {
-        case .decidable:                 return askHeading
-        case .restart:                   return EvidenceRestart.heading
-        case .unread:                              return unreadHeading
-        case .sent, .superseded, .alreadyDecided:  return staleHeading
+        case .decidable:                 return words.askHeading
+        case .restart:                   return EvidenceRestart.Words(l10n).heading
+        case .unread:                              return words.unreadHeading
+        case .sent, .superseded, .alreadyDecided:  return words.staleHeading
         }
     }
 
     /// What a card shows once the read no longer publishes its row: the address, and nothing else.
-    public static func addressLine(_ standing: EvidenceDecisionStanding) -> String {
-        "\(standing.taskId) · rev \(standing.evidenceRevision)"
+    public static func addressLine(_ standing: EvidenceDecisionStanding, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(standing.taskId) · \(Words(l10n).rev(standing.evidenceRevision))"
     }
 
     /// Why this card cannot be answered, addressed to the reader looking at its dead buttons.
     ///
     /// Each sentence names the refusal the door would give, because that is the fact: a reader told
     /// only "you cannot" has been told the button is broken.
-    public static func staleExplanation(_ standing: EvidenceDecisionStanding) -> String? {
+    public static func staleExplanation(_ standing: EvidenceDecisionStanding,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch standing.state {
         // Nothing to explain: a question, or a delivery receipt with its own line (`sentLine`).
         case .decidable, .sent, .restart:
             return nil
         case .superseded(let replacement):
-            var out = "Superseded: this task has submitted version "
-            out += "\(replacement.evidenceRevision) of its evidence since, and the door decides only "
-            out += "the latest — any decision about version \(standing.evidenceRevision) would be "
-            out += "refused (\(supersededRefusal)). Nothing was recorded here; version "
-            out += "\(replacement.evidenceRevision) has its own card."
-            return out
+            return l10n.t(OrbitL10n.Projects.evidenceDecisionSuperseded,
+                          ["latest": .text(replacement.evidenceRevision),
+                           "version": .text(standing.evidenceRevision),
+                           "code": .text(supersededRefusal)])
         case .alreadyDecided:
-            var out = "Already answered: this version is no longer pending, its decision was "
-            out += "recorded somewhere else, and a decision sent from this card would be refused "
-            out += "(\(alreadyDecidedRefusal)). This card recorded nothing for you, and cannot "
-            out += "change what was."
-            return out
+            return l10n.t(OrbitL10n.Projects.evidenceDecisionAlreadyDecided,
+                          ["code": .text(alreadyDecidedRefusal)])
         case .unread:
-            var out = "The pending read did not come back just now, so this card cannot say what "
-            out += "it is asking. It keeps no copy of the evidence — every line is re-derived from "
-            out += "the read — and a decision the door might refuse is not offered. The evidence "
-            out += "itself is unaffected."
-            return out
+            return l10n.t(OrbitL10n.Projects.evidenceDecisionUnread)
         }
     }
 
@@ -753,9 +776,11 @@ public enum EvidenceDecisions {
     /// The line under the claim: which task, which revision, which standard, and when that
     /// revision was submitted (web's meta line). Identity, not substance, which is why it sits
     /// below the claim and above nothing.
-    public static func meta(_ row: EvidenceDecisionRow, now: Date = Date()) -> String {
-        "\(row.taskId) · rev \(row.evidenceRevision) · "
-            + (row.criterion.map(\.key) ?? noCriterion)
+    public static func meta(_ row: EvidenceDecisionRow, now: Date = Date(),
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        return "\(row.taskId) · \(words.rev(row.evidenceRevision)) · "
+            + (row.criterion.map(\.key) ?? words.noCriterion)
             + (row.submittedAt.map { " · \(receiptTime($0, now: now))" } ?? "")
     }
 
@@ -770,26 +795,28 @@ public enum EvidenceDecisions {
     /// Each is a structured field the server already computed, so this is a reading of the row
     /// rather than an opinion about it — which is exactly why they fold and the gaps do not: a
     /// check that held is a reason to stop reading, and a gap is a reason to keep going.
-    public static func checks(_ row: EvidenceDecisionRow) -> [EvidenceDecisionCheck] {
+    public static func checks(_ row: EvidenceDecisionRow,
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> [EvidenceDecisionCheck] {
         let resolved = row.citations.filter(\.resolved)
         let unresolved = row.citations.filter { !$0.resolved }
         return [
             EvidenceDecisionCheck(
                 ok: row.decidability.decidable,
-                text: "the criterion it cites is still the live one",
+                text: l10n.t(OrbitL10n.Projects.evidenceDecisionCheckCriterion),
                 detail: row.decidability.decidable
                     ? row.criterion.map { "\($0.key) · \($0.text)" }
                     : row.decidability.refusal),
             EvidenceDecisionCheck(
                 ok: !row.citations.isEmpty && unresolved.isEmpty,
-                text: "\(resolved.count)/\(row.citations.count) citations resolved",
+                text: l10n.t(OrbitL10n.Projects.evidenceDecisionCheckCitations,
+                             ["resolved": .text(String(resolved.count)), "total": .text(String(row.citations.count))]),
                 detail: unresolved.isEmpty
                     ? nil
-                    : unresolved.map { "\($0.ref): \($0.reason ?? "unresolved")" }
+                    : unresolved.map { "\($0.ref): \($0.reason ?? l10n.t(OrbitL10n.Projects.evidenceDecisionUnresolved))" }
                         .joined(separator: "\n")),
             EvidenceDecisionCheck(
                 ok: row.independence.independent,
-                text: "the decider is independent of this submission",
+                text: l10n.t(OrbitL10n.Projects.evidenceDecisionCheckIndependent),
                 detail: row.independence.independent ? nil : row.independence.disqualification),
         ]
     }
@@ -833,11 +860,14 @@ public enum EvidenceDecisions {
     ///
     /// Only the card whose button was pressed is handed this. The record that OUTLIVES the console
     /// is `receipts` below, drawn from the read.
-    public static func recordedLine(_ result: EvidenceDecisionResult) -> String {
-        let action = result.decision == .confirm ? confirmAction : sendBackAction
-        let line = "Recorded: \(action) · rev \(result.evidenceRevision)"
-        guard let note = result.note, !note.isEmpty else { return line }
-        return "\(line) — \(note)"
+    public static func recordedLine(_ result: EvidenceDecisionResult, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        let action = result.decision == .confirm ? words.confirmAction : words.sendBackAction
+        let args: [String: OrbitL10n.Argument] = ["action": .text(action), "revision": .text(result.evidenceRevision)]
+        guard let note = result.note, !note.isEmpty else {
+            return l10n.t(OrbitL10n.Projects.evidenceDecisionRecordedLine, args)
+        }
+        return l10n.t(OrbitL10n.Projects.evidenceDecisionRecordedNote, args.merging(["note": .text(note)]) { $1 })
     }
 
     // MARK: the receipt an answered revision leaves
@@ -846,22 +876,28 @@ public enum EvidenceDecisions {
     /// `EVIDENCE_DECISION_RECORDED_HEADING` and `EVIDENCE_DECISION_AGENT_RECORDED_HEADING`, word for
     /// word — a run of this session reaching the door is a different event from the owner pressing a
     /// card, and the heading is where a reader tells them apart.
-    public static let recordedHeading = "Decision recorded"
-    public static let agentRecordedHeading = "An agent recorded a decision"
-    /// The label over a send-back's reason, as the receipt shows it (web: `DECISION_RECEIPT_REASON`).
-    public static let receiptReasonLabel = "the reason it was sent back"
-    /// The label over a confirm's note: it is not a reason anything was sent back (web:
-    /// `DECISION_RECEIPT_NOTE`).
-    public static let receiptNoteLabel = "Note"
+    public static let recordedHeading = en.recordedHeading
+    public static let agentRecordedHeading = en.agentRecordedHeading
 
-    /// The label over a receipt's note: a send-back's reason, or a confirm's note.
-    public static func noteLabel(_ decided: RecordedEvidenceDecision) -> String {
-        decided.decision == .confirm ? receiptNoteLabel : receiptReasonLabel
+    /// A receipt's note under its label: a send-back's reason (`projects.evidenceReceiptReason`), or a
+    /// confirm's note, which is not a reason anything was sent back (`projects.evidenceReceiptNote`).
+    public static func noteLine(_ decided: RecordedEvidenceDecision, note: String,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(decided.decision == .confirm ? OrbitL10n.Projects.evidenceReceiptNote
+                                            : OrbitL10n.Projects.evidenceReceiptReason,
+               ["note": .text(note)])
     }
 
     /// The fold over a receipt's note on a native receipt, which shows it only when asked.
-    public static func noteToggle(_ decided: RecordedEvidenceDecision, open: Bool) -> String {
-        "\(open ? "Hide" : "Show") the \(decided.decision == .confirm ? "note" : "reason")"
+    public static func noteToggle(_ decided: RecordedEvidenceDecision, open: Bool,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key = switch (decided.decision == .confirm, open) {
+        case (true, false):  OrbitL10n.Projects.evidenceReceiptShowNote
+        case (true, true):   OrbitL10n.Projects.evidenceReceiptHideNote
+        case (false, false): OrbitL10n.Projects.evidenceReceiptShowReason
+        case (false, true):  OrbitL10n.Projects.evidenceReceiptHideReason
+        }
+        return l10n.t(key)
     }
 
     /// When a receipt says it was decided: the clock on the day it happened, `M/D` before it after
@@ -871,21 +907,34 @@ public enum EvidenceDecisions {
         OwnerConfirmations.receiptTime(decidedAt, now: now) ?? decidedAt
     }
 
+    /// The same moment for a reader in `l10n`'s language: English keeps the device's own clock, as
+    /// before; another language reads its own short clock, the date ahead of it on another day.
+    public static func receiptTime(_ decidedAt: String, now: Date = Date(), l10n: OrbitL10n) -> String {
+        guard l10n.language != .en else { return receiptTime(decidedAt, now: now) }
+        return OwnerConfirmations.receiptTime(decidedAt, now: now,
+                                              locale: Locale(identifier: l10n.language.rawValue)) ?? decidedAt
+    }
+
     /// When the card's version was submitted, as the card's head says it beside the provenance mark
     /// (board evidence-waits-for-coordinator; web `evidenceSubmittedLine`). Nil for a card with no
     /// row to read, a row from a server that sends no time, or a time that does not parse.
-    public static func submittedLine(_ standing: EvidenceDecisionStanding, now: Date = Date()) -> String? {
+    public static func submittedLine(_ standing: EvidenceDecisionStanding, now: Date = Date(),
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = standing.row?.submittedAt,
-              let time = OwnerConfirmations.receiptTime(at, now: now) else { return nil }
-        return "submitted \(time)"
+              let time = OwnerConfirmations.receiptTime(
+                at, now: now,
+                locale: l10n.language == .en ? .current : Locale(identifier: l10n.language.rawValue))
+        else { return nil }
+        return l10n.t(OrbitL10n.Projects.evidenceSubmitted, ["time": .text(time)])
     }
 
     /// The receipt's line: which answer, to which revision, and when — web's `decisionReceiptLine`,
     /// word for word.
     public static func receiptLine(_ decided: RecordedEvidenceDecision,
-                                   now: Date = Date()) -> String {
-        let action = decided.decision == .confirm ? confirmAction : sendBackAction
-        return "\(action) · rev \(decided.evidenceRevision) · \(receiptTime(decided.decidedAt, now: now))"
+                                   now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        let action = decided.decision == .confirm ? words.confirmAction : words.sendBackAction
+        return "\(action) · \(words.rev(decided.evidenceRevision)) · \(receiptTime(decided.decidedAt, now: now, l10n: l10n))"
     }
 
     /// One answer this console draws as a record.
@@ -933,10 +982,10 @@ public enum EvidenceDecisions {
 
     /// What a version that waited says once it is handed over, ahead of when
     /// (`EVIDENCE_DECISION_SENT_TO_COORDINATOR`).
-    public static let sentToCoordinator = "Sent to the coordinator"
+    public static let sentToCoordinator = en.sentToCoordinator
 
     /// The one line a version that waited leaves once it is handed to the coordinator.
-    public static func sentLine(_ deliveredAt: String, now: Date = Date()) -> String {
-        "\(sentToCoordinator) · \(receiptTime(deliveredAt, now: now))"
+    public static func sentLine(_ deliveredAt: String, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(Words(l10n).sentToCoordinator) · \(receiptTime(deliveredAt, now: now, l10n: l10n))"
     }
 }

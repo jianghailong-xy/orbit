@@ -7,6 +7,7 @@ import OrbitKit
 /// tablet. `change` is the postponed card's Change ▾. The runner ends its drain at once; the runners
 /// are read again so the card and what waited move on.
 struct RunnerUpdateLaterControl: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     let runnerID: String
     var version: String?
@@ -16,12 +17,12 @@ struct RunnerUpdateLaterControl: View {
     @State private var busy = false
     @State private var failure: String?
 
-    private var title: String { change ? RunnerPageCopy.RUNNER_UPDATE_CHANGE : RunnerPageCopy.RUNNER_UPDATE_LATER }
+    private var title: String { change ? RunnerPageCopy.updateChange(l10n) : RunnerPageCopy.updateLater(l10n) }
 
     var body: some View {
         control
             .disabled(busy)
-            .alert(RunnerPageCopy.RUNNER_UPDATE_POSTPONE_FAILED, isPresented: Binding(
+            .alert(RunnerPageCopy.updatePostponeFailed(l10n), isPresented: Binding(
                 get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("OK", role: .cancel) { failure = nil }
             } message: {
@@ -36,9 +37,9 @@ struct RunnerUpdateLaterControl: View {
             .buttonStyle(.bordered)
             // Asked through the app's one confirmation style (ConfirmationStyle.swift): an alert on a
             // phone, the anchored panel on a tablet.
-            .orbitConfirmation(RunnerUpdateLater.sheetMessage(version: version, machine: machine),
+            .orbitConfirmation(RunnerUpdateLater.sheetMessage(version: version, machine: machine, l10n: l10n),
                                isPresented: $sheet) {
-                ForEach(RunnerUpdateLater.sheetRows(now: Date()), id: \.choice) { row in
+                ForEach(RunnerUpdateLater.sheetRows(now: Date(), l10n: l10n), id: \.choice) { row in
                     Button(row.label) { postpone(row.until) }
                 }
                 Button("Cancel", role: .cancel) {}
@@ -47,7 +48,7 @@ struct RunnerUpdateLaterControl: View {
     #else
     @ViewBuilder private var control: some View {
         OrbitMenu(align: .trailing, minWidth: 210) {
-            for row in RunnerUpdateLater.menuRows(now: Date()) {
+            for row in RunnerUpdateLater.menuRows(now: Date(), l10n: l10n) {
                 OrbitMenuAction(row.label, trailing: row.detail.map { .text($0) }) {
                     postpone(row.until)
                 }

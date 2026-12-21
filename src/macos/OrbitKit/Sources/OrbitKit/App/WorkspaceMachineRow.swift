@@ -15,17 +15,36 @@ public enum WorkspaceMachineRow {
         }
     }
 
-    public static let lastNote = "Cannot remove the last machine. Delete the workspace instead."
-    public static let reorderLead = "Drag to reorder. Auto uses the first eligible machine in priority order."
-    public static let localLead = "Manage where this workspace runs."
-    public static let localNote = "Local-folder workspaces run on one machine."
-    public static let none = "No machines attached. Add a machine to start new sessions in this workspace."
-    public static let addMachine = "+ Add machine"
-    public static let remove = "Remove from workspace"
-    public static let retry = "Retry"
-    public static let autoTip = "Auto: new sessions can land here, in priority order."
-    public static let manualTip = "Manual only: runs sessions only when someone picks this machine."
-    public static let manualRankTip = "Manual only: Auto never picks it"
+    private static let en = OrbitL10n(.en)
+
+    // The workspace machines panel's words (the web's `WorkspaceMachinesPanel.tsx`), in the UI language;
+    // the English-only statics stay for tests.
+    public static func lastNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelLastMachine) }
+    public static var lastNote: String { lastNote(en) }
+    public static func reorderLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelDragHint) }
+    public static var reorderLead: String { reorderLead(en) }
+    public static func localLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelManageHint) }
+    public static var localLead: String { localLead(en) }
+    public static func localNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelLocalOne) }
+    public static var localNote: String { localNote(en) }
+    public static func none(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleMachinesNone) }
+    public static var none: String { none(en) }
+    public static func addMachine(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelAdd) }
+    public static var addMachine: String { addMachine(en) }
+    public static func remove(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelRemove) }
+    public static var remove: String { remove(en) }
+    public static func retry(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.retry) }
+    public static var retry: String { retry(en) }
+    public static func autoTip(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelAutoHint) }
+    public static var autoTip: String { autoTip(en) }
+    public static func manualTip(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelManualHint) }
+    public static var manualTip: String { manualTip(en) }
+    public static func manualRankTip(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.machinePanelManualNever) }
+    public static var manualRankTip: String { manualRankTip(en) }
+    /// `Priority 2`: a machine's rank among the Auto ones.
+    public static func priority(_ rank: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.machinePanelPriority, ["rank": .text("\(rank)")])
+    }
 
     /// The web's `PROVIDER_NAMES`: a runner's `provider:` capability as people read it.
     static let providerNames: [String: String] = [
@@ -66,23 +85,27 @@ public enum WorkspaceMachineRow {
     /// One status: the presence when the machine is not up, the clone while it is not done (only where the workspace
     /// clones, from GitHub), else Ready. `presence` is what the machine reads as elsewhere ("Online", "Offline", or a
     /// managed runner's own word, which stands in for Online).
+    /// `presence` is in the UI language of `l10n`: its Online is what reads as Ready.
     public static func status(online: Bool, presence: String, cloneState: String?, clones: Bool,
-                              progress: Int? = nil) -> Status {
+                              progress: Int? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> Status {
         if !online { return Status(label: presence, tone: .off) }
         if clones {
             switch cloneState {
-            case "FAILED": return Status(label: "Clone failed", tone: .error)
-            case "CLONING": return Status(label: progress.map { "Cloning \($0)%" } ?? "Cloning…", tone: .busy)
-            case "PENDING": return Status(label: "Waiting to clone", tone: .busy)
+            case "FAILED": return Status(label: l10n.t(OrbitL10n.Sessions.pickerMachineCloneFailed), tone: .error)
+            case "CLONING":
+                return Status(label: progress.map { l10n.t(OrbitL10n.Projects.machinePanelCloningPercent, ["progress": .text("\($0)")]) }
+                    ?? l10n.t(OrbitL10n.Projects.machinePanelCloning), tone: .busy)
+            case "PENDING": return Status(label: l10n.t(OrbitL10n.Settings.machineSetupCloneWaiting), tone: .busy)
             default: break
             }
         }
-        return Status(label: presence == "Online" ? "Ready" : presence, tone: .ready)
+        return Status(label: presence == l10n.t(OrbitL10n.Settings.runnerOnline) ? l10n.t(OrbitL10n.Projects.landingPageReady) : presence,
+                      tone: .ready)
     }
 
     /// A machine in Add a machine's list, before it is attached (web `MachineChoice`): a managed runner's own word and
     /// tone, else Online or Offline. Ready waits for the clone, which only attaching starts.
-    public static func choiceStatus(online: Bool, managed: ManagedRunnerRow?) -> Status {
+    public static func choiceStatus(online: Bool, managed: ManagedRunnerRow?, l10n: OrbitL10n = OrbitL10n(.en)) -> Status {
         if let managed {
             switch managed.tone {
             case .ready: return Status(label: managed.label, tone: .ready)
@@ -91,12 +114,13 @@ public enum WorkspaceMachineRow {
             case .attention: return Status(label: managed.label, tone: .error)
             }
         }
-        return online ? Status(label: "Online", tone: .ready) : Status(label: "Offline", tone: .off)
+        return online ? Status(label: l10n.t(OrbitL10n.Settings.runnerOnline), tone: .ready)
+            : Status(label: l10n.t(OrbitL10n.Settings.runnerOffline), tone: .off)
     }
 
     /// The line under a failed clone: the runner's reason when it gave one.
-    public static func cloneFailure(_ error: String?) -> String {
-        guard let error, !error.isEmpty else { return "Couldn't clone the repository." }
-        return "Couldn't clone: \(error)"
+    public static func cloneFailure(_ error: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let error, !error.isEmpty else { return l10n.t(OrbitL10n.Projects.machinePanelCloneFailed) }
+        return l10n.t(OrbitL10n.Projects.machinePanelCloneFailedWhy, ["error": .text(error)])
     }
 }

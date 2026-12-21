@@ -175,10 +175,10 @@ final class MachineSetupWiringTests: XCTestCase {
     func testTheCardWaitsForAMachineStillConnectingAndReadsItMoreOften() throws {
         let page = try app("Views/MachineSetupCard.swift")
         let notice = try slice(page, from: "private var notice: String? {", to: "private func noticeLine(")
-        try assertInOrder(notice, ["if offline {", "MachineSetup.isConnecting(runner) ? MachineSetupCopy.setupConnectingCreate(machine: machine)",
-                                   ": MachineSetupCopy.setupOfflineCreate(machine: machine)", "guard !fromGithub, !checksFolders else { return nil }",
-                                   "MachineSetupCopy.setupUpdatingCreate(machine: machine)",
-                                   "MachineSetupCopy.setupNeedsUpdate(machine: machine)"],
+        try assertInOrder(notice, ["if offline {", "MachineSetup.isConnecting(runner) ? MachineSetupCopy.setupConnectingCreate(machine: machine, l10n: l10n)",
+                                   ": MachineSetupCopy.setupOfflineCreate(machine: machine, l10n: l10n)", "guard !fromGithub, !checksFolders else { return nil }",
+                                   "MachineSetupCopy.setupUpdatingCreate(machine: machine, l10n: l10n)",
+                                   "MachineSetupCopy.setupNeedsUpdate(machine: machine, l10n: l10n)"],
                           "connecting before offline, and only a machine that is here is said to update itself")
         let loop = try slice(page, from: ".task(id: runnerID) {", to: ".onChange(of: runner, initial: true)")
         XCTAssertTrue(loop.contains("await VisibilityGate.app.pause(MachineSetup.refreshSeconds(for: runner))"),
@@ -198,40 +198,52 @@ final class MachineSetupWiringTests: XCTestCase {
                       "a name's question, or a full path's as typed")
         try assertInOrder(card, ["guard let answer, let question, answer.runnerID == runner.id, answer.path == question else { return nil }",
                                  "case .answered(let probe)? = current",
-                                 "MachineSetup.typedPick(folder: folder, found: found, root: root, machine: machine, managedState: managedState)",
+                                 "MachineSetup.typedPick(folder: folder, found: found, root: root, machine: machine, managedState: managedState,",
                                  "MachineSetup.canCreate(pick: candidate, name: setup.name.name(folder: followed), online: !offline,"],
                           "the folder is picked on the machine's answer to this name")
         try assertInOrder(card, [".task(id: Question(runnerID: runner.id, path: question, attempt: attempt)) {",
                                  "await app.probeDir(runnerID: runner.id, path: asked, ask: true)",
                                  "if !fullPath {", "Text(MachineSetup.newFolderPath(root: root, name: \"\"))",
-                                 ".onSubmit { create() }", ".accessibilityLabel(MachineSetupCopy.SETUP_FOLDER)",
+                                 ".onSubmit { create() }", ".accessibilityLabel(MachineSetupCopy.folder(l10n))",
                                  ".disabled(disabled || setup.creating)",
                                  "MachineSetup.folderLine(folder: folder, createError: setup.createError, found: found,",
                                  "noAnswer { attempt += 1 }"],
                           "the field after its fixed root, and what it says")
-        try assertInOrder(card, ["Text(MachineSetupCopy.SETUP_NAME)", "WorkspaceNameField.placeholder(folder: followed)",
+        try assertInOrder(card, ["Text(MachineSetupCopy.name(l10n))", "WorkspaceNameField.placeholder(folder: followed, l10n: l10n)",
                                  "setup.name.shown(folder: followed)", "setup.name.edit($0, folder: followed)",
-                                 ".onSubmit { create() }", ".accessibilityLabel(MachineSetupCopy.SETUP_NAME)",
+                                 ".onSubmit { create() }", ".accessibilityLabel(MachineSetupCopy.name(l10n))",
                                  ".disabled((fromGithub ? offline : disabled) || setup.creating)", "Button(action: create)",
-                                 "if setup.creating { ProgressView()", "Text(MachineSetupCopy.SETUP_CREATE)",
-                                 ".disabled(!canCreate)", "setup.name.line(folder: followed)"],
+                                 "if setup.creating { ProgressView()", "Text(MachineSetupCopy.create(l10n))",
+                                 ".disabled(!canCreate)", "setup.name.line(folder: followed, l10n: l10n)"],
                           "the name, with Create workspace beside it")
-        for gone in ["SETUP_REGISTER_DIR", "setupOtherFolder", "FolderChoice", "registerDir", "FolderName("] {
+        for gone in ["SETUP_REGISTER_DIR", "setupOtherFolder", "FolderChoice", "registerDir"] {
             XCTAssertFalse(page.contains(gone), "the card still has \(gone)")
         }
+        // The old `FolderName(` view, not the catalog's `MachineSetupCopy.newFolderName(l10n)` placeholder.
+        XCTAssertNil(page.range(of: #"(?<![A-Za-z])FolderName\("#, options: .regularExpression), "the card still has FolderName(")
     }
 
     func testSourcePickerPrecedesTheRepositoryAndLocalFolderFields() throws {
         let card = try app("Views/MachineSetupCard.swift")
-        try assertInOrder(card, ["Picker(\"Workspace source\"", "SETUP_FROM_GITHUB).tag(true)",
-                                 "Text(\"From a machine\").tag(false)", "githubField(github)", "githubMachines",
+        try assertInOrder(card, ["Picker(l10n.t(OrbitL10n.Projects.machineSetupSource)", "Text(MachineSetupCopy.fromGithub(l10n)).tag(true)",
+                                 "Text(l10n.t(OrbitL10n.Projects.machineSetupFromMachine)).tag(false)", "githubField(github)", "githubMachines",
                                  "else { localFields }", "nameField.padding"],
                           "source decides which fields create the workspace")
-        XCTAssertTrue(card.contains("Button(\"Connect a machine\")"))
-        XCTAssertTrue(card.contains("Text(\"Existing folder\").tag(true)"))
-        XCTAssertTrue(card.contains("Text(\"New folder\").tag(false)"))
+        XCTAssertTrue(card.contains("Button(l10n.t(OrbitL10n.Projects.machineSetupConnect))"))
+        XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Projects.machineSetupExistingFolder)).tag(true)"))
+        XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Sessions.folderDialogNew)).tag(false)"))
         XCTAssertTrue(card.contains("onCandidate: { setup.repository = $0 }"))
         XCTAssertTrue(card.contains("setup.githubRunnerIDs.append(row.id)"), "machine picks preserve priority order")
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.machineSetupSource), "Workspace source")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.machineSetupSource), "工作区来源")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.machineSetupFromMachine), "From a machine")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.machineSetupFromMachine), "从机器")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.machineSetupConnect), "Connect a machine")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.machineSetupConnect), "连接机器")
+        XCTAssertEqual(MachineSetupCopy.create(en), "Create workspace")
+        XCTAssertEqual(MachineSetupCopy.create(zh), "创建工作区")
     }
 
     // MARK: New workspace on a machine that has one (docs/mocks/new-workspace-form/02-apple-entry, owner A)
@@ -271,7 +283,7 @@ final class MachineSetupWiringTests: XCTestCase {
         XCTAssertTrue(moved.contains("!addsWorkspace(on: runnerID)"), "New workspace doesn't move on to the first")
         let page = try app("Views/MachineSetupCard.swift")
         XCTAssertTrue(page.contains("guard !addsWorkspace, app.agents?.firstWorkspace(onRunner: runnerID) != nil else { return false }"))
-        XCTAssertTrue(page.contains("Text(\"Create workspace\")"))
+        XCTAssertTrue(page.contains("Text(MachineSetupCopy.create(l10n))"))
         XCTAssertTrue(page.contains("pathHintRoot: addsWorkspace ? root : nil"))
         try assertInOrder(page, ["private var headless: Bool {", "#if os(iOS)", "addsWorkspace", "#else", "false"],
                           "headless only under the phone's title bar")
@@ -288,7 +300,7 @@ final class MachineSetupWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("if session.createdWorkspace == true {\n            madeWorkspace = session.agent\n            madeWorkspaceReadAt = Date()"),
                       "only the detail moves it: a list row's nil says nothing; when it was read weighs a clone frame against it")
         let line = try slice(try app("Views/MachineSetupCard.swift"), from: "struct CreatedWorkspaceLineView: View {", to: "private var made: AttributedString")
-        try assertInOrder(line, ["if line.live {", "MachineSetupCopy.CREATED_RENAME", "MachineSetupCopy.CREATED_SETTINGS"],
+        try assertInOrder(line, ["if line.live {", "MachineSetupCopy.createdRename(l10n)", "MachineSetupCopy.createdSettings(l10n)"],
                           "Rename and Settings, while there is a workspace to change")
         XCTAssertTrue(line.contains("AgentSettingsSheet(agents: agents, agent: agent)"))
     }

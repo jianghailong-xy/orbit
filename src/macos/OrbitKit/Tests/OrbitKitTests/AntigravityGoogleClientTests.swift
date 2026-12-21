@@ -160,13 +160,21 @@ final class AntigravityGoogleClientTests: XCTestCase {
                       "if RunnerPageFormat.canAddAccount(runner, engine: engine) {",
                       "} else if let hint = RunnerPageFormat.signInHint(runner, engine: engine) {",
                       "if RunnerPageFormat.canSignIn(runner, engine: engine) && (!line.envKey || alone)",
-                      "Button(line.envKey ? \"Sign in with Google\" : line.auth == \"yes\" ? \"Sign In Again\" : RunnerPageCopy.RUNNER_SIGN_IN) {",
+                      "Button(line.envKey ? l10n.t(OrbitL10n.Settings.accountCopySignInWithGoogle) : line.auth == \"yes\" ? l10n.t(OrbitL10n.Settings.accountCopySignInAgain) : RunnerPageCopy.signIn(l10n)) {",
                       "if engine == \"antigravity\" && RunnerPageFormat.antigravityCanSignIn(runner) {",
                       "GoogleSignInTermsView()",
                       "} else if line.envKey {",
-                      "Text(\"env key · runs on your Gemini key\")"] {
+                      "Text(l10n.t(OrbitL10n.Settings.accountCopyEnvKeyLine))"] {
             XCTAssertTrue(engine.contains(piece), "the engine page lost \(piece)")
         }
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accountCopySignInWithGoogle), "Sign in with Google")
+        XCTAssertEqual(zh.t(OrbitL10n.Settings.accountCopySignInWithGoogle), "使用 Google 登录")
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accountCopySignInAgain), "Sign In Again")
+        XCTAssertEqual(zh.t(OrbitL10n.Settings.accountCopySignInAgain), "重新登录")
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accountCopyEnvKeyLine), "env key · runs on your Gemini key")
+        XCTAssertNotEqual(zh.t(OrbitL10n.Settings.accountCopyEnvKeyLine), en.t(OrbitL10n.Settings.accountCopyEnvKeyLine))
         XCTAssertFalse(engine.contains("antigravitySection"), "Antigravity has no section of its own")
         XCTAssertFalse(engine.contains("Re-sign in"), "an account is signed in again on its own row")
         XCTAssertTrue(relay.contains("case .awaitingCode:"))

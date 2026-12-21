@@ -54,7 +54,7 @@ final class TaskEntryPointsWiringTests: XCTestCase {
     func testEveryConversationCardOpensItsTaskThroughTheConsoleDoor() throws {
         let card = code(try source("Views/TaskStartCardView.swift"))
         XCTAssertTrue(card.contains("@Environment(\\.opensPagesOverConsole) private var overConsole"))
-        XCTAssertTrue(card.contains("Button(TaskStartCard.openTask) { openTaskLink(url) }"))
+        XCTAssertTrue(card.contains("Button(words.openTask) { openTaskLink(url) }"))
         XCTAssertTrue(card.contains("if app?.openOrbitLink(url, overConsole: overConsole, overPage: opensTasksOverPage) != true { openURL(url) }"),
                       "the task-started card routes its task through the console's door")
 

@@ -670,7 +670,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let row = try slice(merge, from: "@ViewBuilder private func landingRow(_ line: ProjectPage.LandingLine) -> some View {",
                             to: "\n    }\n")
         XCTAssertTrue(row.contains("merge.current?.cancelRequested == true")
-                      && row.contains("PromotionCards.stopRequestedClause"),
+                      && row.contains("PromotionCards.Words(l10n).stopRequestedClause"),
                       "a cancel asked for and not answered is the head's own clause")
         XCTAssertFalse(row.contains("chevron.right"),
                        "the merge card's landing row draws no disclosure chevron")
@@ -732,7 +732,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let merging = try slice(page, from: "@ViewBuilder private func merging(_ view: ProjectPromotionView) -> some View {",
                                 to: "\n    }\n")
-        XCTAssertTrue(merging.contains("PromotionCards.pageTitle(view),") && merging.contains("symbol: \"arrow.triangle.merge\")"),
+        XCTAssertTrue(merging.contains("PromotionCards.pageTitle(view, l10n: l10n),") && merging.contains("symbol: \"arrow.triangle.merge\")"),
                       "the merge card's head keeps its page title unless a cancel is in")
         XCTAssertFalse(merging.contains("ProgressView"), "the landing row below is this card's moving mark")
     }
@@ -744,7 +744,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let card = try slice(page, from: "private struct ProjectMergeCardView: View {", to: "\n}\n")
         let checking = try slice(card, from: "case .checking:\n", to: "case .asking:")
         let row = try XCTUnwrap(checking.range(of: "if let landing { landingRow(landing) }"))
-        let line = try XCTUnwrap(checking.range(of: "if let line = PromotionCards.onPassLine(merge.current) {"))
+        let line = try XCTUnwrap(checking.range(of: "if let line = PromotionCards.onPassLine(merge.current, l10n: l10n) {"))
         XCTAssertLessThan(row.lowerBound, line.lowerBound, "the line sits under the merge job's row")
         XCTAssertTrue(checking.contains("Text(line).font(.orbitMeta).foregroundStyle(.secondary)"))
     }
@@ -755,11 +755,11 @@ final class SessionProjectPageWiringTests: XCTestCase {
     func testTheBlockedCardNamesTheLandingInFrontOfIt() throws {
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let card = try slice(page, from: "private var mergeCard: some View {", to: "\n    }")
-        XCTAssertTrue(card.contains("PromotionCards.blockedByLine(view, landings: $0.landTasks)"),
+        XCTAssertTrue(card.contains("PromotionCards.blockedByLine(view, landings: $0.landTasks, l10n: l10n)"),
                       "the blocked card names who is in front of it, from the project's landings")
         let blocked = try slice(page, from: "@ViewBuilder private func blocked(_ view: ProjectPromotionView) -> some View {",
                                 to: "\n    }\n")
-        XCTAssertTrue(blocked.contains("PromotionCards.blockedByLabel"),
+        XCTAssertTrue(blocked.contains("PromotionCards.Words(l10n).blockedByLabel"),
                       "and it draws only when there is something to name")
     }
 
@@ -772,14 +772,14 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let blocked = try slice(page, from: "@ViewBuilder private func blocked(_ view: ProjectPromotionView) -> some View {",
                                 to: "\n    }\n")
         XCTAssertTrue(blocked.contains("PromotionCards.holder(of: view.promotionId, in: merge.openItems)"))
-        XCTAssertTrue(blocked.contains("if let resolving = PromotionCards.resolvingLine(holder, now: now) {"),
+        XCTAssertTrue(blocked.contains("if let resolving = PromotionCards.resolvingLine(holder, now: now, l10n: l10n) {"),
                       "the press is drawn only when somebody holds the candidate")
         XCTAssertTrue(blocked.contains("onDetails(view.promotionId)"), "and the whole card is a press away")
 
         let cards = code(try appSource("Views/ApprovalCards.swift"))
         let sheet = try slice(cards, from: "struct PromotionReviewSheet: View {", to: "\n}\n")
         XCTAssertTrue(sheet.contains("PromotionCards.holder(of: promotionID, in: source.promotionOpenItems)"))
-        XCTAssertTrue(sheet.contains("if let resolving = PromotionCards.resolvingLine(holder) {"),
+        XCTAssertTrue(sheet.contains("if let resolving = PromotionCards.resolvingLine(holder, l10n: l10n) {"),
                       "the review's press says nobody's name either")
     }
 
@@ -790,17 +790,17 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let asking = try slice(page, from: "@ViewBuilder private func asking(_ view: ProjectPromotionView) -> some View {",
                                to: "\n    }\n")
-        XCTAssertTrue(asking.contains("Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef)))"))
+        XCTAssertTrue(asking.contains("Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n))"))
 
         let cards = code(try appSource("Views/ApprovalCards.swift"))
         let review = try slice(cards, from: "struct PromotionReviewSheet: View {", to: "\n}\n")
-        for part in ["Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef)))",
+        for part in ["Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n))",
                      "CardRow(label: RunSettings.mainBranchName(view.upstreamRef),",
-                     "PromotionTasksRow(label: PromotionCards.nowOnLabel(view),"] {
+                     "PromotionTasksRow(label: PromotionCards.nowOnLabel(view, l10n: l10n),"] {
             XCTAssertTrue(review.contains(part), "the review keeps `\(part)`")
         }
         let receipt = try slice(cards, from: "struct PromotionReceiptSheet: View {", to: "\n}\n")
-        XCTAssertTrue(receipt.contains("PromotionTasksRow(label: PromotionCards.nowOnLabel(promotion),"))
+        XCTAssertTrue(receipt.contains("PromotionTasksRow(label: PromotionCards.nowOnLabel(promotion, l10n: l10n),"))
         for said in [page, review, receipt] {
             XCTAssertFalse(said.contains("\"Now on main\""), "the receipt names the branch it merged into")
             XCTAssertFalse(said.contains("Text(PromotionCards.mergeToMain)"), "the press names the branch it merges into")
@@ -927,7 +927,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let row = try slice(page, from: "@ViewBuilder private var startLine: some View {",
                             to: "private func openStart(")
         let asked = try slice(row, from: "case .asked(let item):", to: "case .own:")
-        for part in ["Circle().fill(Color.orange)", "Text(StartProject.readyToStart)",
+        for part in ["Circle().fill(Color.orange)", "Text(StartProject.Words(l10n).readyToStart)",
                      "SessionProjectCopy.startAsked(ago, l10n: l10n)",
                      // Directly into the main branch the start card opens with, off the integration read
                      // the landing line under it holds — web's `startMainBranch(settings.upstreamRef, standing)`.
@@ -937,7 +937,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
             XCTAssertTrue(asked.contains(part), "the coordinator's request keeps `\(part)`")
         }
         let own = try slice(row, from: "case .own:", to: ".buttonBorderShape(.capsule)")
-        for part in ["SessionProjectCopy.Words(l10n).startNotAsked", "Text(StartProject.rowOwn)",
+        for part in ["SessionProjectCopy.Words(l10n).startNotAsked", "Text(StartProject.PageWords(l10n).rowOwn)",
                      ".buttonStyle(.bordered)", "openStart(.own)"] {
             XCTAssertTrue(own.contains(part), "the owner's own start keeps `\(part)`")
         }

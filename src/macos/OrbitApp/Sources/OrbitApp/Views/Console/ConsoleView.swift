@@ -548,7 +548,7 @@ struct ConsoleView: View {
             // calm line that sending wakes it, rather than the notice (board 3).
             if let managed = console.managed, managed.showsBanner {
                 if managed.display.kind == .sleeping {
-                    Text(ManagedRunnerCopy.Asleep.composer)
+                    Text(ManagedRunnerCopy.Asleep.composer(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -625,7 +625,7 @@ struct ConsoleView: View {
                 BackgroundTrayView(procs: console.state.background, progress: console.state.taskProgress,
                                    row: BackgroundRowRule.row(console.state.background, items: console.state.items,
                                                               lastAgentTurnStartedAt: console.state.agentTurnStartedAt,
-                                                              sessionLive: console.isLive),
+                                                              sessionLive: console.isLive, l10n: l10n),
                                    paused: foldsChrome(console) || foldsBand(console),
                                    revealJob: { console.revealJob($0) },
                                    hasJobCard: { console.hasJobCard($0) },

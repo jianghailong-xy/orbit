@@ -66,21 +66,25 @@ public enum WatchAttention: Equatable, Sendable {
     /// ACTIVE, but evaluation isn't keeping up.
     case stale
 
-    public var text: String {
+    public var text: String { text(l10n: OrbitL10n(.en)) }
+
+    public func text(l10n: OrbitL10n) -> String {
+        typealias P = OrbitL10n.Projects
         switch self {
         case .deliveryFailed(let error):
-            guard let error, !error.isEmpty else { return "Delivery failed" }
-            return "Delivery failed: \(error)"
+            guard let error, !error.isEmpty else { return l10n.t(P.watchAttentionDeliveryFailed) }
+            return l10n.say(P.watchAttentionDeliveryFailedWith, ["error": error])
         case .deliveryRetrying(let failed):
-            return "Delivery retrying · \(failed) of \(WatchLimits.maxDeliveryAttempts) attempts failed"
+            return l10n.say(P.watchAttentionRetrying, ["failed": "\(failed)",
+                                                       "total": "\(WatchLimits.maxDeliveryAttempts)"])
         case .revoked:
-            return "Stopped: access to its targets was revoked"
+            return l10n.t(P.watchAttentionRevoked)
         case .unresolvable:
-            return "Stopped: every target was deleted"
+            return l10n.t(P.watchProblemUnresolvable)
         case .expiredUnheard:
-            return "Expired before its condition held: no notification was sent"
+            return l10n.t(P.watchAttentionExpiredUnheard)
         case .stale:
-            return "Not evaluated recently"
+            return l10n.t(P.watchAttentionStale)
         }
     }
 }
@@ -119,22 +123,30 @@ public enum WatchProjection {
 
     /// "Watching 7 targets" — what a session waiting on a watch reads as, in place of
     /// "Background process running".
-    public static func watchingLabel(targets n: Int) -> String {
-        "Watching \(targetCount(n))"
+    public static func watchingLabel(targets n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.watchHeaderTargets, ["count": .number(n)])
     }
 
-    public static func targetCount(_ n: Int) -> String {
-        n == 1 ? "1 target" : "\(n) targets"
+    public static func targetCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.watchTargetCount,
+               ["count": .text("\(n)"), "noun": .text(l10n.t(OrbitL10n.Projects.watchNounTarget, ["count": .number(n)]))])
     }
 
     /// The noun a set of targets counts in, the way the browser's `targetNoun` counts it: the one
     /// kind every target shares ("tasks", "sessions"), and "targets" whenever a watch covers more
     /// than one. A task's run session is that task here (`WatchTarget.waitedOn`). The strip's
     /// middle says the same noun the card's rows do.
-    public static func targetNoun(_ watches: [Watch], count: Int) -> String {
+    public static func targetNoun(_ watches: [Watch], count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let kinds = Set(watches.flatMap { $0.targets.map(\.waitedOn.targetKind) })
-        let noun = kinds.count != 1 ? "target" : (kinds.contains(.task) ? "task" : "session")
-        return count == 1 ? noun : "\(noun)s"
+        typealias P = OrbitL10n.Projects
+        let noun = kinds.count != 1 ? P.watchNounTarget : (kinds.contains(.task) ? P.watchNounTask : P.watchNounSession)
+        return l10n.t(noun, ["count": .number(count)])
+    }
+
+    /// A kind's noun, counted: "task", "sessions".
+    static func kindNoun(_ kind: WatchTargetKind, count: Int, l10n: OrbitL10n) -> String {
+        l10n.t(kind == .session ? OrbitL10n.Projects.watchNounSession : OrbitL10n.Projects.watchNounTask,
+               ["count": .number(count)])
     }
 
     /// What one watch's condition asks for, over the targets its leaf can read: "all 4 tasks", "any
@@ -149,36 +161,38 @@ public enum WatchProjection {
     /// about a condition the card right beside it refuses to show. A composite, which this build
     /// does read, keeps asking for the whole set — the browser's rule for it too.
     public static func thresholdLabel(_ predicate: WatchPredicate, targets: [WatchTarget],
-                                      watches: [Watch]) -> String {
+                                      watches: [Watch], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let kind: WatchTargetKind?
         switch predicate {
         case .all(let leaf), .any(let leaf), .atLeast(_, let leaf): kind = leaf.targetKind
         case .allOf, .anyOf, .unknown: kind = nil
         }
         let of = kind.map { k in targets.filter { $0.targetKind == k }.count } ?? targets.count
-        let noun = targetNoun(watches, count: of)
-        if of == 0 { return "no \(noun)" }
-        guard predicate.isKnown else { return "\(of) \(noun)" }
+        let noun = targetNoun(watches, count: of, l10n: l10n)
+        typealias P = OrbitL10n.Projects
+        if of == 0 { return l10n.say(P.watchThresholdNone, ["noun": noun]) }
+        guard predicate.isKnown else { return l10n.say(P.watchTargetCount, ["count": "\(of)", "noun": noun]) }
         var needed = of
         if case .any = predicate, of > 0 { needed = 1 }
         if case .atLeast(let count, _) = predicate { needed = min(count, of) }
-        if needed == of { return "all \(of) \(noun)" }
-        if needed == 1 { return "any 1 of \(of) \(noun)" }
-        return "\(needed) of \(of) \(noun)"
+        if needed == of { return l10n.say(P.watchThresholdAll, ["total": "\(of)", "noun": noun]) }
+        if needed == 1 { return l10n.say(P.watchThresholdAny, ["total": "\(of)", "noun": noun]) }
+        return l10n.say(P.watchThresholdSome, ["needed": "\(needed)", "total": "\(of)", "noun": noun])
     }
 
     /// The card's first line.
-    public static func headline(for watch: Watch) -> String {
+    public static func headline(for watch: Watch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let live = WatchProgress(watch.targets).live
+        typealias P = OrbitL10n.Projects
         switch watch.state {
-        case .active: return watchingLabel(targets: live)
-        case .paused: return "Paused · \(targetCount(live))"
-        case .matched: return "Matched"
-        case .expired: return "Expired"
-        case .cancelled: return "Stopped"
-        case .revoked: return "Access revoked"
-        case .unresolvable: return "Every target is gone"
-        case .unknown: return "Unknown state"
+        case .active: return watchingLabel(targets: live, l10n: l10n)
+        case .paused: return l10n.say(P.watchHeadlinePaused, ["targets": targetCount(live, l10n: l10n)])
+        case .matched: return l10n.t(P.watchHeadlineMatched)
+        case .expired: return l10n.t(OrbitL10n.Sessions.transcriptExpired)
+        case .cancelled: return l10n.t(OrbitL10n.Sessions.transcriptStopped)
+        case .revoked: return l10n.t(P.watchHeadlineRevoked)
+        case .unresolvable: return l10n.t(P.watchHeadlineUnresolvable)
+        case .unknown: return l10n.t(P.watchHeadlineUnknown)
         }
     }
 
@@ -187,12 +201,14 @@ public enum WatchProjection {
     /// The denominator is the threshold the condition sets, not the set itself: the targets it reads
     /// are the ones still in it, and the count is left off when one is all it takes (web's
     /// `describeProgress` over `thresholdOf`, the same two rules).
-    public static func progress(for watch: Watch) -> String {
+    public static func progress(for watch: Watch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let p = WatchProgress(watch.targets)
         let needed = threshold(watch.predicate, targets: watch.targets.filter { $0.state != .gone }).needed
-        let verb = metWord(watch.predicate)
-        let text = needed == 1 ? "\(p.met) \(verb)" : "\(p.met) of \(needed) \(verb)"
-        return p.gone > 0 ? "\(text) · \(p.gone) gone" : text
+        let verb = metWord(watch.predicate, l10n: l10n)
+        typealias P = OrbitL10n.Projects
+        let text = needed == 1 ? l10n.say(P.watchProgressVerb, ["met": "\(p.met)", "verb": verb])
+                               : l10n.say(P.watchProgressVerbOf, ["met": "\(p.met)", "needed": "\(needed)", "verb": verb])
+        return p.gone > 0 ? text + ScheduleCopy.separator + l10n.say(P.watchProgressGone, ["count": "\(p.gone)"]) : text
     }
 
     /// The threshold the condition itself sets, over the targets it can read: how many of them have to
@@ -214,7 +230,7 @@ public enum WatchProjection {
         return (needed: of, of: of)
     }
 
-    static func metWord(_ predicate: WatchPredicate) -> String {
+    static func metWord(_ predicate: WatchPredicate, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var leaves = Set(predicate.leaves)
         // "All of these finish, or any one fails" is the canonical agent condition (contract vector
         // `all-terminal-or-any-failed`, what `task_await` sends by default) and names two leaves for
@@ -222,135 +238,172 @@ public enum WatchProjection {
         // finished — and absorbing the escape leaf keeps the commonest wait of all from reading as
         // the vaguest: "0 of 1 met" beside "0 of 1 finished" on the card under it.
         if leaves == [.taskTerminal, .taskFailed] { leaves = [.taskTerminal] }
-        guard leaves.count == 1, let leaf = leaves.first else { return "met" }
+        typealias P = OrbitL10n.Projects
+        guard leaves.count == 1, let leaf = leaves.first else { return l10n.t(P.watchTargetMet) }
         switch leaf {
-        case .sessionTurnSettled: return "finished their turn"
-        case .sessionRunTerminal: return "ended"
-        case .sessionLifecycleTerminal: return "completed or trashed"
-        case .sessionNeedsAttention: return "need attention"
-        case .taskTerminal: return "finished"
-        case .taskFailed: return "failed"
-        case .taskDone: return "done"
-        case .taskProgressAtLeast: return "reached their mark"
-        case .taskNoProgressFor: return "stalled"
-        case .sessionJobNoOutputFor: return "had a quiet job"
-        case .sessionQuiescent: return "finished all their work"
-        case .unknown: return "met"
+        // The two session leaves a live card reads differently on purpose (see `WatchWakeCard.reasonWord`).
+        case .sessionLifecycleTerminal: return l10n.t(P.watchMetLifecycle)
+        case .sessionNeedsAttention: return l10n.t(P.watchNeedAttention)
+        case .unknown: return l10n.t(P.watchTargetMet)
+        default: return leafCopy(leaf).map { l10n.t($0.met) } ?? l10n.t(P.watchTargetMet)
+        }
+    }
+
+    /// The browser's `LEAF_COPY` keys for a leaf: `one` and `many` say what a target does, `met` what one that
+    /// did is. Nil for a leaf this build can't read.
+    static func leafCopy(_ leaf: WatchLeaf) -> (one: String, many: String, met: String)? {
+        typealias P = OrbitL10n.Projects
+        switch leaf {
+        case .sessionTurnSettled:
+            return (P.watchLeafSessionTurnSettledOne, P.watchLeafSessionTurnSettledMany, P.watchLeafSessionTurnSettledMet)
+        case .sessionRunTerminal:
+            return (P.watchLeafSessionRunTerminalOne, P.watchLeafSessionRunTerminalMany, P.watchLeafSessionRunTerminalMet)
+        case .sessionLifecycleTerminal:
+            return (P.watchLeafSessionLifecycleTerminalOne, P.watchLeafSessionLifecycleTerminalMany,
+                    P.watchLeafSessionLifecycleTerminalMet)
+        case .sessionNeedsAttention:
+            return (P.watchLeafSessionNeedsAttentionOne, P.watchLeafSessionNeedsAttentionMany,
+                    P.watchLeafSessionNeedsAttentionMet)
+        case .taskTerminal: return (P.watchLeafTaskTerminalOne, P.watchLeafTaskTerminalMany, P.watchLeafTaskTerminalMet)
+        case .taskDone: return (P.watchLeafTaskDoneOne, P.watchLeafTaskDoneMany, P.watchLeafTaskDoneMet)
+        case .taskFailed: return (P.watchLeafTaskFailedOne, P.watchLeafTaskFailedMany, P.watchLeafTaskFailedMet)
+        case .taskProgressAtLeast:
+            return (P.watchLeafTaskProgressAtLeastOne, P.watchLeafTaskProgressAtLeastMany, P.watchLeafTaskProgressAtLeastMet)
+        case .taskNoProgressFor:
+            return (P.watchLeafTaskNoProgressForOne, P.watchLeafTaskNoProgressForMany, P.watchLeafTaskNoProgressForMet)
+        case .sessionJobNoOutputFor:
+            return (P.watchLeafSessionJobNoOutputForOne, P.watchLeafSessionJobNoOutputForMany,
+                    P.watchLeafSessionJobNoOutputForMet)
+        case .sessionQuiescent:
+            return (P.watchLeafSessionQuiescentOne, P.watchLeafSessionQuiescentMany, P.watchLeafSessionQuiescentMet)
+        case .unknown: return nil
         }
     }
 
     /// The condition as a sentence: "All tasks finish, or any task fails", "At least 2 tasks are done".
     /// A watch over one target says "The task finishes" instead.
-    public static func condition(_ predicate: WatchPredicate, targetCount: Int) -> String {
-        let text = sentence(predicate, single: targetCount == 1, nested: false)
+    public static func condition(_ predicate: WatchPredicate, targetCount: Int,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let text = sentence(predicate, single: targetCount == 1, nested: false, l10n: l10n)
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
-    private static func sentence(_ predicate: WatchPredicate, single: Bool, nested: Bool) -> String {
+    private static func sentence(_ predicate: WatchPredicate, single: Bool, nested: Bool, l10n: OrbitL10n) -> String {
         switch predicate {
         case .all(let leaf):
-            return clause("all", leaf, single: single)
+            return clause("all", leaf, single: single, l10n: l10n)
         case .any(let leaf):
-            return clause("any", leaf, single: single)
+            return clause("any", leaf, single: single, l10n: l10n)
         case .atLeast(let count, let leaf):
-            return clause("at least", leaf, single: single, count: count)
+            return clause("at least", leaf, single: single, count: count, l10n: l10n)
         case .allOf(let operands):
-            let text = operands.map { sentence($0, single: single, nested: true) }.joined(separator: " and ")
+            let text = operands.map { sentence($0, single: single, nested: true, l10n: l10n) }
+                .joined(separator: l10n.t(OrbitL10n.Projects.watchStripAnd))
             return nested ? "(\(text))" : text
         case .anyOf(let operands):
-            let text = operands.map { sentence($0, single: single, nested: true) }.joined(separator: ", or ")
+            let text = operands.map { sentence($0, single: single, nested: true, l10n: l10n) }
+                .joined(separator: l10n.t(OrbitL10n.Projects.watchConditionOr))
             return nested ? "(\(text))" : text
         case .unknown:
-            return unknownCondition
+            return l10n.t(unknownCondition)
         }
     }
 
-    private static let unknownCondition = "a condition this version of Orbit can't show"
+    /// A condition this build has no words for (a leaf or a term newer than every grammar it reads).
+    static let unknownCondition = OrbitL10n.Projects.watchConditionUnknown
 
-    private static func clause(_ quantifier: String, _ leaf: WatchLeaf, single: Bool, count: Int = 0) -> String {
-        let noun: String
-        switch leaf.targetKind {
-        case .task: noun = "task"
-        case .session: noun = "session"
-        case .unknown, nil: return unknownCondition
-        }
+    private static func clause(_ quantifier: String, _ leaf: WatchLeaf, single: Bool, count: Int = 0,
+                               l10n: OrbitL10n) -> String {
+        guard let kind = leaf.targetKind, kind != .unknown else { return l10n.t(unknownCondition) }
+        typealias P = OrbitL10n.Projects
         // One target: ALL, ANY and a quorum say the same thing about it.
-        if single { return "the \(noun) \(verb(leaf, singular: true))" }
+        if single {
+            return l10n.say(P.watchConditionOne, ["noun": kindNoun(kind, count: 1, l10n: l10n),
+                                                  "does": verb(leaf, singular: true, l10n: l10n)])
+        }
         switch quantifier {
-        case "all": return "all \(noun)s \(verb(leaf, singular: false))"
-        case "any": return "any \(noun) \(verb(leaf, singular: true))"
+        case "all":
+            return l10n.say(P.watchClauseAll, ["noun": kindNoun(kind, count: 2, l10n: l10n),
+                                               "does": verb(leaf, singular: false, l10n: l10n)])
+        case "any":
+            return l10n.say(P.watchClauseAny, ["noun": kindNoun(kind, count: 1, l10n: l10n),
+                                               "does": verb(leaf, singular: true, l10n: l10n)])
         default:
-            return count == 1 ? "at least 1 \(noun) \(verb(leaf, singular: true))"
-                              : "at least \(count) \(noun)s \(verb(leaf, singular: false))"
+            return l10n.say(P.watchClauseAtLeast, ["count": "\(count)", "noun": kindNoun(kind, count: count, l10n: l10n),
+                                                   "does": verb(leaf, singular: count == 1, l10n: l10n)])
         }
     }
 
-    private static func verb(_ leaf: WatchLeaf, singular: Bool) -> String {
+    private static func verb(_ leaf: WatchLeaf, singular: Bool, l10n: OrbitL10n) -> String {
+        typealias P = OrbitL10n.Projects
         switch leaf {
-        case .sessionTurnSettled: return singular ? "finishes its turn" : "finish their turn"
-        case .sessionRunTerminal: return singular ? "ends its run" : "end their run"
-        case .sessionLifecycleTerminal: return singular ? "is completed or trashed" : "are completed or trashed"
-        case .sessionNeedsAttention: return singular ? "needs attention" : "need attention"
-        case .taskTerminal: return singular ? "finishes" : "finish"
-        case .taskFailed: return singular ? "fails" : "fail"
-        case .taskDone: return singular ? "is done" : "are done"
-        // The leaves of the later grammars, in the browser's words for them (`LEAF_COPY`).
-        case .taskProgressAtLeast, .taskNoProgressFor, .sessionJobNoOutputFor, .sessionQuiescent:
-            return stripVerb(leaf, many: !singular) ?? unknownCondition
-        case .unknown: return unknownCondition
+        // The session leaves of the first grammar, in this card's own words for them.
+        case .sessionTurnSettled:
+            return l10n.t(singular ? P.watchLeafSessionTurnSettledOne : P.watchVerbTurnSettledMany)
+        case .sessionRunTerminal: return l10n.t(singular ? P.watchVerbRunTerminalOne : P.watchVerbRunTerminalMany)
+        case .sessionLifecycleTerminal: return l10n.t(singular ? P.watchVerbLifecycleOne : P.watchVerbLifecycleMany)
+        case .sessionNeedsAttention: return l10n.t(singular ? P.watchVerbAttentionOne : P.watchNeedAttention)
+        // Every other leaf in the browser's words for it (`LEAF_COPY`).
+        case .unknown: return l10n.t(unknownCondition)
+        default:
+            return stripVerb(leaf, many: !singular, l10n: l10n) ?? l10n.t(unknownCondition)
         }
     }
 
     /// What happens when the condition holds. `observerTitle` names the session a RESUME_SESSION
     /// watch resumes — "this session" from inside it.
-    public static func action(for watch: Watch, observerTitle: String?) -> String {
+    public static func action(for watch: Watch, observerTitle: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        typealias P = OrbitL10n.Projects
         switch watch.action {
         case .notifyUser:
-            return "Notify you"
+            return l10n.t(P.watchActionNotify)
         case .resumeSession:
-            guard let observerTitle, !observerTitle.isEmpty else { return "Resume the waiting session" }
-            return "Resume \(observerTitle)"
+            guard let observerTitle, !observerTitle.isEmpty else { return l10n.t(P.watchActionResumeWaiting) }
+            return l10n.say(P.watchActionResume, ["session": observerTitle])
         case .unknown:
-            return "An action this version of Orbit can't show"
+            return l10n.t(P.watchActionUnknown)
         }
     }
 
     /// "Last evaluated 4m ago", from the watch's own last look — never the last turn.
-    public static func lastEvaluated(for watch: Watch, now: Date = Date()) -> String {
+    public static func lastEvaluated(for watch: Watch, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let iso = watch.lastEvaluatedAt, let rel = RelativeTime.format(iso, now: now) else {
-            return "Not evaluated yet"
+            return l10n.t(OrbitL10n.Projects.watchNotEvaluated)
         }
-        return "Last evaluated \(rel)"
+        return l10n.say(OrbitL10n.Projects.watchLastEvaluated, ["ago": l10n.agoWords(rel)])
     }
 
     /// The deadline under the card's own EXPIRES label — "in 23h", "now" — so the label isn't said
     /// twice. Web's `expiryLabel`. Nil once the deadline no longer means anything, and for an
     /// expired watch, which the strip never holds: only live watches wait there.
-    public static func expiresIn(for watch: Watch, now: Date = Date()) -> String? {
+    public static func expiresIn(for watch: Watch, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard WatchStateMachine.isLive(watch.state), let expiresAt = RelativeTime.parse(watch.expiresAt)
         else { return nil }
         let left = expiresAt.timeIntervalSince(now)
-        return left > 0 ? "in \(duration(left))" : "now"
+        return left > 0 ? l10n.say(OrbitL10n.Projects.watchExpiryIn, ["span": l10n.spanWords(duration(left))])
+                        : l10n.t(OrbitL10n.Projects.watchExpiryNow)
     }
 
     /// The evaluator's last look under the card's UPDATED label: "checked 20s ago", web's wording.
     /// `lastEvaluated` is the same fact as a standalone sentence, for the places with no label.
-    public static func checked(for watch: Watch, now: Date = Date()) -> String {
+    public static func checked(for watch: Watch, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let iso = watch.lastEvaluatedAt, let relative = RelativeTime.format(iso, now: now) else {
-            return "never checked"
+            return l10n.t(OrbitL10n.Projects.watchNeverChecked)
         }
-        return "checked \(relative)"
+        return l10n.say(OrbitL10n.Projects.watchChecked, ["ago": l10n.agoWords(relative)])
     }
 
     /// "Expires in 23h" while the watch is live, "Expired 2h ago" once it did, nil otherwise.
-    public static func deadline(for watch: Watch, now: Date = Date()) -> String? {
+    public static func deadline(for watch: Watch, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let expiresAt = RelativeTime.parse(watch.expiresAt) else { return nil }
+        typealias P = OrbitL10n.Projects
         if WatchStateMachine.isLive(watch.state) {
             let left = expiresAt.timeIntervalSince(now)
-            return left > 0 ? "Expires in \(duration(left))" : "Expiring now"
+            return left > 0 ? l10n.say(P.watchDeadlineIn, ["span": l10n.spanWords(duration(left))])
+                            : l10n.t(P.watchDeadlineNow)
         }
         if watch.state == .expired, let rel = RelativeTime.format(watch.expiresAt, now: now) {
-            return "Expired \(rel)"
+            return l10n.say(P.watchDeadlineExpired, ["ago": l10n.agoWords(rel)])
         }
         return nil
     }
@@ -375,23 +428,24 @@ public enum WatchProjection {
 
     /// The watch's latest delivery in words — what the Match (or the end) caused, and whether it got
     /// done. Nil until there is one.
-    public static func deliveryStatus(for watch: Watch) -> String? {
-        deliveries(of: watch).last.flatMap { deliveryStatus($0) }
+    public static func deliveryStatus(for watch: Watch, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        deliveries(of: watch).last.flatMap { deliveryStatus($0, l10n: l10n) }
     }
 
     /// One delivery in words. A RESUME_SESSION delivery is done once its turn is queued (§6).
-    public static func deliveryStatus(_ delivery: WatchDelivery) -> String? {
+    public static func deliveryStatus(_ delivery: WatchDelivery, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        typealias P = OrbitL10n.Projects
         switch delivery.state {
         case .pending, .inFlight:
             return delivery.attempts > 0
-                ? WatchAttention.deliveryRetrying(failedAttempts: delivery.attempts).text
-                : "Delivering"
+                ? WatchAttention.deliveryRetrying(failedAttempts: delivery.attempts).text(l10n: l10n)
+                : l10n.t(P.watchDelivering)
         case .delivered:
-            return delivery.action == .notifyUser ? "Notification sent" : "Resume queued"
+            return l10n.t(delivery.action == .notifyUser ? P.watchNotificationSent : P.watchResumeQueued)
         case .deadLetter:
             // Taken back on purpose before it ran, which is no failure (`WatchDeadLetter.quietCodes`).
-            guard WatchDeadLetter.needsAttention(delivery) else { return "Wake withdrawn" }
-            return WatchAttention.deliveryFailed(delivery.lastError).text
+            guard WatchDeadLetter.needsAttention(delivery) else { return l10n.t(P.watchWakeWithdrawn) }
+            return WatchAttention.deliveryFailed(delivery.lastError).text(l10n: l10n)
         case .unknown:
             return nil
         }
@@ -401,123 +455,122 @@ public enum WatchProjection {
     /// `WatchStripCopyParityTests`; the sentences both ends build from them are proved against
     /// `src/shared/src/watch-strip.fixture.json`). "Watching" alone is the line's fixed label — what
     /// is watched is named beside it, where the header's word counts it.
-    public static let stripLabel = "Watching"
+    public static let stripLabel = OrbitL10n.Sessions.transcriptTasksWatching
 
     /// The opened strip's way to the one target its line names.
-    public static let stripOpenTask = "Open task ›"
-    public static let stripOpenSession = "Open session ›"
+    public static let stripOpenTask = OrbitL10n.Sessions.pickerOpenTask
+    public static let stripOpenSession = OrbitL10n.Projects.watchStripOpenSession
     /// …and to a lone landing's project's coordinator, where the landing is followed.
-    public static let stripOpenCoordinator = "Open coordinator ›"
+    public static let stripOpenCoordinator = OrbitL10n.Projects.watchStripOpenCoordinator
 
-    /// A landing target's word, by how its landing settled, `OPEN` while it has not (web
+    /// A landing target's word key, by how its landing settled, `OPEN` while it has not (web
     /// `LANDING_TARGET_WORDS`, held to `watch-strip.fixture.json`'s `landingWords`).
     public static let landingWords: [String: String] = [
-        "OPEN": "Landing",
-        "LANDED": "Landed",
-        "ALREADY_LANDED": "Already landed",
-        "MERGED": "Merged",
-        "NOTHING_TO_LAND": "Nothing to land",
-        "HANDLED": "Handled",
-        "DECLINED": "Declined",
-        "CANCELLED": "Landing cancelled",
-        "DELETED": "Deleted",
+        "OPEN": OrbitL10n.Projects.landingStateLanding,
+        "LANDED": OrbitL10n.Projects.settleFactLanded,
+        "ALREADY_LANDED": OrbitL10n.Projects.watchLandingAlreadyLanded,
+        "MERGED": OrbitL10n.Projects.watchLandingMerged,
+        "NOTHING_TO_LAND": OrbitL10n.Projects.watchLandingNothing,
+        "HANDLED": OrbitL10n.Projects.watchLandingHandled,
+        "DECLINED": OrbitL10n.Projects.landingReviewDeclined,
+        "CANCELLED": OrbitL10n.Projects.watchLandingCancelled,
+        "DELETED": OrbitL10n.Sessions.pickerDeleted,
     ]
+
+    /// A landing target's word: its outcome's, or Landing while open; an outcome this build doesn't know, by
+    /// its name. The browser's `landingTargetWord`.
+    public static func landingWord(_ settledAs: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let key = landingWords[settledAs ?? "OPEN"] else { return settledAs ?? "" }
+        return l10n.t(key)
+    }
     /// The landing outcomes drawn green; every other one, and an open landing, is neutral.
     public static let landingSuccess: Set<String> = ["LANDED", "ALREADY_LANDED", "MERGED"]
 
-    static let stripResumes = "Resumes this session when"
-    static let stripPaused = "Paused · resumes this session when"
-    static let stripUnread = "its condition is met"
-    static let stripNotChecked = "Not checked for"
-    static let stripMayBeLate = "the resume may be late."
+    /// The sentence an opened strip says, by whether the watch is paused, in its three shapes: no deadline, a
+    /// deadline still ahead, one already reached (web `STRIP_RESUMES` / `STRIP_PAUSED`).
+    static let stripResumes = (open: OrbitL10n.Projects.watchStripResumes, by: OrbitL10n.Projects.watchStripResumesBy,
+                               now: OrbitL10n.Projects.watchStripResumesNow)
+    static let stripPaused = (open: OrbitL10n.Projects.watchStripPaused, by: OrbitL10n.Projects.watchStripPausedBy,
+                              now: OrbitL10n.Projects.watchStripPausedNow)
+    static let stripUnread = OrbitL10n.Projects.watchStripUnread
+    static let stripNotChecked = OrbitL10n.Projects.watchStripNotChecked
 
     /// What an opened strip says about one watch, in one sentence: what it waits for, that this
     /// session resumes when it holds, and the deadline that resumes it anyway — "Resumes this session
     /// when it finishes, or in 13d at the latest." The condition is said of the watch's live targets,
     /// "it" for one and "all of them" / "any of them" for several; a condition this build can't read
     /// says only that it has one. The browser's `stripSentence`.
-    public static func stripSentence(for watch: Watch, now: Date = Date()) -> String {
+    public static func stripSentence(for watch: Watch, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let live = watch.targets.filter { $0.state != .gone }
         let clause = live.count <= 1
-            ? oneTargetVerbs(watch.predicate).map { "it \($0)" }
-            : manyTargetsClause(watch.predicate)
-        let tail: String
-        if let expiresAt = RelativeTime.parse(watch.expiresAt) {
-            let left = expiresAt.timeIntervalSince(now)
-            tail = left > 0 ? ", or in \(duration(left)) at the latest." : ", or any moment now."
-        } else {
-            tail = "."
+            ? oneTargetVerbs(watch.predicate, l10n: l10n).map { l10n.say(OrbitL10n.Projects.watchStripIt, ["does": $0]) }
+            : manyTargetsClause(watch.predicate, l10n: l10n)
+        let condition = clause ?? l10n.t(stripUnread)
+        let says = watch.state == .paused ? stripPaused : stripResumes
+        guard let expiresAt = RelativeTime.parse(watch.expiresAt) else {
+            return l10n.say(says.open, ["condition": condition])
         }
-        let lead = watch.state == .paused ? stripPaused : stripResumes
-        return "\(lead) \(clause ?? stripUnread)\(tail)"
+        let left = expiresAt.timeIntervalSince(now)
+        return left > 0
+            ? l10n.say(says.by, ["condition": condition, "span": l10n.spanWords(duration(left))])
+            : l10n.say(says.now, ["condition": condition])
     }
 
     /// The line an opened strip adds under a watch nobody is checking — "Not checked for 12m — the
     /// resume may be late." — the one fact on it worth colouring (`WatchFreshness.stale`). The
     /// browser's `stripStaleLine`.
-    public static func stripStaleLine(for watch: Watch, now: Date = Date()) -> String? {
+    public static func stripStaleLine(for watch: Watch, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard WatchFreshness.of(watch, now: now) == .stale else { return nil }
         let looked = watch.lastEvaluatedAt.flatMap(RelativeTime.parse)
             ?? RelativeTime.parse(watch.createdAt) ?? now
-        return "\(stripNotChecked) \(duration(now.timeIntervalSince(looked))) — \(stripMayBeLate)"
+        return l10n.say(stripNotChecked, ["span": l10n.spanWords(duration(now.timeIntervalSince(looked)))])
     }
 
     /// A leaf in the browser's words for it (`LEAF_COPY`'s `one` and `many`), which the strip's
     /// sentence borrows so both ends say one sentence. Nil for a leaf this build can't read.
-    static func stripVerb(_ leaf: WatchLeaf, many: Bool) -> String? {
-        switch leaf {
-        case .sessionTurnSettled: return many ? "finish their turns" : "finishes its turn"
-        case .sessionRunTerminal: return many ? "end" : "ends"
-        case .sessionLifecycleTerminal:
-            return many ? "are moved to Completed or Trash" : "is moved to Completed or Trash"
-        case .sessionNeedsAttention: return many ? "ask for an approval" : "asks for an approval"
-        case .taskTerminal: return many ? "finish" : "finishes"
-        case .taskDone: return many ? "are done" : "is done"
-        case .taskFailed: return many ? "fail" : "fails"
-        case .taskProgressAtLeast: return many ? "reach their progress mark" : "reaches its progress mark"
-        case .taskNoProgressFor: return many ? "stall" : "stalls"
-        case .sessionJobNoOutputFor: return many ? "have a job that goes quiet" : "has a job that goes quiet"
-        case .sessionQuiescent: return many ? "finish all their work" : "finishes all its work"
-        case .unknown: return nil
-        }
+    static func stripVerb(_ leaf: WatchLeaf, many: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        leafCopy(leaf).map { l10n.t(many ? $0.many : $0.one) }
     }
 
     /// What a condition says of one target, each fact once: "finishes", "finishes its turn or asks
     /// for an approval". "It finishes, or it fails" is one fact about one task — failing is one way
     /// of finishing — so an ANY_OF naming both says the one.
-    private static func oneTargetVerbs(_ predicate: WatchPredicate) -> String? {
+    private static func oneTargetVerbs(_ predicate: WatchPredicate, l10n: OrbitL10n) -> String? {
         switch predicate {
         case .all(let leaf), .any(let leaf), .atLeast(_, let leaf):
-            return stripVerb(leaf, many: false)
+            return stripVerb(leaf, many: false, l10n: l10n)
         case .allOf(let operands), .anyOf(let operands):
-            let parts = operands.map(oneTargetVerbs)
+            let parts = operands.map { oneTargetVerbs($0, l10n: l10n) }
             guard !parts.isEmpty, !parts.contains(where: { $0 == nil }) else { return nil }
             var verbs: [String] = []
             for part in parts.compactMap({ $0 }) where !verbs.contains(part) { verbs.append(part) }
-            guard case .anyOf = predicate else { return verbs.joined(separator: " and ") }
-            if let finishes = stripVerb(.taskTerminal, many: false), verbs.contains(finishes) {
-                verbs.removeAll { $0 == stripVerb(.taskFailed, many: false) }
+            guard case .anyOf = predicate else { return verbs.joined(separator: l10n.t(OrbitL10n.Projects.watchStripAnd)) }
+            if let finishes = stripVerb(.taskTerminal, many: false, l10n: l10n), verbs.contains(finishes) {
+                verbs.removeAll { $0 == stripVerb(.taskFailed, many: false, l10n: l10n) }
             }
-            return verbs.joined(separator: " or ")
+            return verbs.joined(separator: l10n.t(OrbitL10n.Projects.watchStripOr))
         case .unknown:
             return nil
         }
     }
 
     /// What a condition says of several targets: "all of them finish or any of them fails".
-    private static func manyTargetsClause(_ predicate: WatchPredicate) -> String? {
+    private static func manyTargetsClause(_ predicate: WatchPredicate, l10n: OrbitL10n) -> String? {
+        typealias P = OrbitL10n.Projects
         switch predicate {
         case .all(let leaf):
-            return stripVerb(leaf, many: true).map { "all of them \($0)" }
+            return stripVerb(leaf, many: true, l10n: l10n).map { l10n.say(P.watchStripAllOfThem, ["does": $0]) }
         case .any(let leaf):
-            return stripVerb(leaf, many: false).map { "any of them \($0)" }
+            return stripVerb(leaf, many: false, l10n: l10n).map { l10n.say(P.watchStripAnyOfThem, ["does": $0]) }
         case .atLeast(let count, let leaf):
-            return stripVerb(leaf, many: true).map { "\(count) of them \($0)" }
+            return stripVerb(leaf, many: true, l10n: l10n).map {
+                l10n.say(P.watchStripSomeOfThem, ["count": "\(count)", "does": $0])
+            }
         case .allOf(let operands), .anyOf(let operands):
-            let parts = operands.map(manyTargetsClause)
+            let parts = operands.map { manyTargetsClause($0, l10n: l10n) }
             guard !parts.isEmpty, !parts.contains(where: { $0 == nil }) else { return nil }
-            if case .anyOf = predicate { return parts.compactMap { $0 }.joined(separator: " or ") }
-            return parts.compactMap { $0 }.joined(separator: " and ")
+            if case .anyOf = predicate { return parts.compactMap { $0 }.joined(separator: l10n.t(P.watchStripOr)) }
+            return parts.compactMap { $0 }.joined(separator: l10n.t(P.watchStripAnd))
         case .unknown:
             return nil
         }
@@ -540,13 +593,13 @@ public enum WatchProjection {
     /// one a wake will resume as Will resume, never "Waiting for your reply"; else its state, Queued,
     /// Running or Idle. From an older server, which sends no facts, the glyph its header draws for its run
     /// state. The browser's `WatchTargetPill`.
-    public static func stripGlyph(_ target: WatchTarget) -> SessionStatusGlyph? {
+    public static func stripGlyph(_ target: WatchTarget, l10n: OrbitL10n = OrbitL10n(.en)) -> SessionStatusGlyph? {
         guard target.targetKind == .session else { return nil }
         if let landing = target.targetLanding {
             guard let settled = landing.settledAs else {
-                return .init(shape: .symbol("clock"), tone: .neutral, label: landingWords["OPEN"]!)
+                return .init(shape: .symbol("clock"), tone: .neutral, label: landingWord(nil, l10n: l10n))
             }
-            let word = landingWords[settled] ?? settled
+            let word = landingWord(settled, l10n: l10n)
             return landingSuccess.contains(settled)
                 ? .init(shape: .symbol("checkmark.circle.fill"), tone: .success, label: word)
                 : .init(shape: .symbol("checkmark.circle"), tone: .neutral, label: word)
@@ -599,16 +652,19 @@ public enum WatchProjection {
         return (running, failed, done, targets.count)
     }
 
-    public static func moreTargets(_ hidden: Int) -> String { "+\(hidden) more" }
+    public static func moreTargets(_ hidden: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Common.moreCount, ["count": .text("\(hidden)")])
+    }
 
     /// A target by the name this client holds for it, and by kind and short id when it holds none.
     /// A card that can't name what it waits on leaves several watches looking identical, which is
     /// what sent the account owner into the detail sheet to tell them apart.
-    public static func targetTitle(kind: WatchTargetKind, id: String, name: String?) -> String {
+    public static func targetTitle(kind: WatchTargetKind, id: String, name: String?,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let name, !name.isEmpty { return name }
         switch kind {
-        case .session: return "Session \(id.prefix(8))"
-        case .task: return "Task \(id.prefix(8))"
+        case .session: return "\(l10n.t(OrbitL10n.Sessions.listSession)) \(id.prefix(8))"
+        case .task: return "\(l10n.t(OrbitL10n.Sessions.ownerRequestTask)) \(id.prefix(8))"
         case .unknown: return id
         }
     }
@@ -651,18 +707,25 @@ public struct WatchSessionSummary: Equatable, Sendable {
     /// watches and a task's run session as that task (`WatchTarget.waitedOn`), as the server's own
     /// tally counts them (`LinkPreviewSession.watching`) — or "Watch paused" when every one of them
     /// is paused.
-    public var word: String {
-        guard !active.isEmpty else { return watches.count == 1 ? "Watch paused" : "\(watches.count) watches paused" }
+    public var word: String { word(l10n: OrbitL10n(.en)) }
+
+    public func word(l10n: OrbitL10n) -> String {
+        guard !active.isEmpty else {
+            return l10n.t(OrbitL10n.Projects.watchHeaderPaused, ["count": .number(watches.count)])
+        }
         var seen = Set<String>()
         for target in active.flatMap(\.targets) where target.state != .gone {
             seen.insert(target.waitedKey)
         }
-        return WatchProjection.watchingLabel(targets: seen.count)
+        return WatchProjection.watchingLabel(targets: seen.count, l10n: l10n)
     }
 
     /// One watch's progress, or how many watches there are when there are several.
-    public var progress: String {
-        watches.count == 1 ? WatchProjection.progress(for: watches[0]) : "\(watches.count) watches"
+    public var progress: String { progress(l10n: OrbitL10n(.en)) }
+
+    public func progress(l10n: OrbitL10n) -> String {
+        watches.count == 1 ? WatchProjection.progress(for: watches[0], l10n: l10n)
+            : l10n.t(OrbitL10n.Projects.watchCount, ["count": .number(watches.count)])
     }
 
     /// The strip line's middle: the one target left that still exists, named however many watches
@@ -681,11 +744,15 @@ public struct WatchSessionSummary: Equatable, Sendable {
     /// set states the threshold its own condition asks for — "all 4 tasks", "any 1 of 4 tasks" —
     /// and several watches, no one condition between them, count the targets they cover. The web's
     /// `SessionWatchStrip` reads the same two shapes, so the parity test holds them together.
-    public var lineTargetWord: String {
+    public var lineTargetWord: String { lineTargetWord(l10n: OrbitL10n(.en)) }
+
+    public func lineTargetWord(l10n: OrbitL10n) -> String {
         guard watches.count == 1 else {
-            return "\(lineTargetCount) \(WatchProjection.targetNoun(watches, count: lineTargetCount))"
+            return l10n.say(OrbitL10n.Projects.watchTargetCount,
+                            ["count": "\(lineTargetCount)",
+                             "noun": WatchProjection.targetNoun(watches, count: lineTargetCount, l10n: l10n)])
         }
-        return WatchProjection.thresholdLabel(watches[0].predicate, targets: lineTargets, watches: watches)
+        return WatchProjection.thresholdLabel(watches[0].predicate, targets: lineTargets, watches: watches, l10n: l10n)
     }
 
     /// Each live target once — a task and its run session once (`WatchTarget.waitedOn`) — the way
@@ -703,10 +770,12 @@ public struct WatchSessionSummary: Equatable, Sendable {
     /// 4/8 done`), over the distinct live targets, each counted from where it itself stands — a run
     /// session where its task does (`WatchProjection.stripCounts`). The deadline is not on the line —
     /// almost every wait ends long before it — but in each watch's sentence, opened.
-    public var lineParts: [SessionCreatedTasksCopy.CountPart] {
+    public var lineParts: [SessionCreatedTasksCopy.CountPart] { lineParts(l10n: OrbitL10n(.en)) }
+
+    public func lineParts(l10n: OrbitL10n) -> [SessionCreatedTasksCopy.CountPart] {
         let counts = WatchProjection.stripCounts(lineTargets.map(\.waitedOn))
         return SessionCreatedTasksCopy.countParts(running: counts.running, failed: counts.failed,
-                                                  done: counts.done, total: counts.total)
+                                                  done: counts.done, total: counts.total, l10n: l10n)
     }
 
     /// A session list row's second line: the strip's one line in one string, so the list and the
@@ -715,25 +784,28 @@ public struct WatchSessionSummary: Equatable, Sendable {
     /// 1 running · 3/4 done"). With every watch paused nothing is being watched, so it leads with
     /// `word` instead. The browser's `watchingSessions` says the same, and `WatchStripCopyParityTests`
     /// holds both to `watch-strip.fixture.json`'s `rows`.
-    public var rowLine: String {
+    public var rowLine: String { rowLine(l10n: OrbitL10n(.en)) }
+
+    public func rowLine(l10n: OrbitL10n) -> String {
         let what: String
         if let target = lineTarget {
             what = WatchProjection.targetTitle(kind: target.targetKind, id: target.targetResourceId,
-                                               name: target.targetTitle)
+                                               name: target.targetTitle, l10n: l10n)
         } else {
-            what = ([lineTargetWord] + lineParts.map(\.text)).joined(separator: SessionCreatedTasksCopy.separator)
+            what = ([lineTargetWord(l10n: l10n)] + lineParts(l10n: l10n).map(\.text))
+                .joined(separator: SessionCreatedTasksCopy.separator)
         }
         return active.isEmpty
-            ? word + SessionCreatedTasksCopy.separator + what
-            : "\(WatchProjection.stripLabel) \(what)"
+            ? word(l10n: l10n) + SessionCreatedTasksCopy.separator + what
+            : l10n.say(OrbitL10n.Projects.watchRowWatching, ["what": what])
     }
 
     /// The oldest last look among the ACTIVE watches — the least fresh reading is the one to show.
     /// Nil while they're all paused.
-    public func lastEvaluated(now: Date = Date()) -> String? {
+    public func lastEvaluated(now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard !active.isEmpty else { return nil }
         let oldest = active.min { lookedAt($0) < lookedAt($1) }!
-        return WatchProjection.lastEvaluated(for: oldest, now: now)
+        return WatchProjection.lastEvaluated(for: oldest, now: now, l10n: l10n)
     }
 
     private func lookedAt(_ watch: Watch) -> Date {

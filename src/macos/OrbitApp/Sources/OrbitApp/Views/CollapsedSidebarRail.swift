@@ -78,7 +78,7 @@ struct CollapsedSidebarRail: View {
                     ForEach(workspaces) { agent in
                         let runnerLabel = agent.machineCountLabel ?? agents?.runnerLabel(agent.recommendedRunnerID) ?? ""
                         let managed = ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID,
-                                                             status: model.managedRunner?.status)
+                                                             status: model.managedRunner?.status, l10n: l10n)
                         let mark = CollapsedRailLogic.workspaceMark(
                             managed: managed,
                             offline: agents?.runnerIsOffline(agent.recommendedRunnerID) ?? false,

@@ -8,6 +8,7 @@ import OrbitKit
 /// quota window bars with reset times, duplicate/expiry/swap/removal notes, RemovedDefault + Use again, and
 /// account ⋯ menus. The iPhone keeps `RunnerEngineRow`.
 struct RunnerEngineTableRow: View {
+    @Environment(\.l10n) private var l10n
     let runners: RunnersModel
     let health: RunnerEngineHealth
     let runner: Runner
@@ -90,18 +91,18 @@ struct RunnerEngineTableRow: View {
         let loginEngine = RunnerPageFormat.loginEngine(engine)
         let kind = RunnerEngineTableLogic.rowKind(eff, runner: runner)
         let rawAccounts = RunnerEngineTableLogic.groupAccounts(eff, runner: runner)
-        let accounts = RunnerEngineTableLogic.groupLines(eff, runner: runner)
+        let accounts = RunnerEngineTableLogic.groupLines(eff, runner: runner, l10n: l10n)
         let grouped = !accounts.isEmpty
         let expanded = grouped && isOpen
         let regionBlocked = RunnerPageFormat.claudeRegionBlocked(runner, engine: engine)
         let cursorBlocked = engine == CursorRuntime.engine && CursorRuntime.state(of: runner).blocks
-        let summary = grouped ? RunnerEngineTableLogic.groupSummary(eff, runner: runner, now: now) : nil
-        let single = RunnerEngineTableLogic.singleAccountLine(eff, runner: runner)
-        let standalone = grouped ? nil : RunnerEngineTableLogic.standaloneStatusAndQuota(eff, runner: runner, single: single, now: now)
+        let summary = grouped ? RunnerEngineTableLogic.groupSummary(eff, runner: runner, now: now, l10n: l10n) : nil
+        let single = RunnerEngineTableLogic.singleAccountLine(eff, runner: runner, l10n: l10n)
+        let standalone = grouped ? nil : RunnerEngineTableLogic.standaloneStatusAndQuota(eff, runner: runner, single: single, now: now, l10n: l10n)
         let singlePaused = !grouped && AccountPause.isPaused(single?.pausedUntil, now: now)
-        let updateNote = RunnerEngineTableLogic.updateNote(eff, runner: runner, now: now)
+        let updateNote = RunnerEngineTableLogic.updateNote(eff, runner: runner, now: now, l10n: l10n)
         let updateWarn = updateNote?.tone == .warn && !offline
-        let repeats = grouped ? RunnerEngineTableLogic.duplicateAccountNames(rawAccounts) : [:]
+        let repeats = grouped ? RunnerEngineTableLogic.duplicateAccountNames(rawAccounts, l10n: l10n) : [:]
         let rawByID = Dictionary(uniqueKeysWithValues: rawAccounts.map { ($0.id, $0) })
 
         let headStatus: RunnerEngineTableLogic.StatusBadge? = grouped
@@ -112,7 +113,7 @@ struct RunnerEngineTableRow: View {
             : standalone?.quota
 
         let offersAdd = RunnerEngineTableLogic.offersAddAccount(eff, runner: runner)
-        let primaryAction = grouped ? nil : RunnerEngineTableLogic.primaryAction(eff, runner: runner, offline: offline)
+        let primaryAction = grouped ? nil : RunnerEngineTableLogic.primaryAction(eff, runner: runner, offline: offline, l10n: l10n)
         let singleMenuNodes = grouped ? [] : standaloneMenuItems(eff, single: single)
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -141,7 +142,7 @@ struct RunnerEngineTableRow: View {
                 // Right action column (kept outside the fold button so presses never toggle the group).
                 HStack(spacing: 6) {
                     if regionBlocked {
-                        Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
+                        Button(ClaudeRegionCopy.checkAgainTitle(l10n)) { checkRegion() }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                             .fixedSize()
@@ -187,7 +188,7 @@ struct RunnerEngineTableRow: View {
 
             // Expanded multi-account rows + optional RemovedDefault row.
             if expanded {
-                let removedLine = RunnerPageFormat.removedDefaultLine(eff)
+                let removedLine = RunnerPageFormat.removedDefaultLine(eff, l10n: l10n)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(accounts) { line in
                         accountRow(line, eff: eff, rawAccount: rawByID[line.id],
@@ -195,7 +196,7 @@ struct RunnerEngineTableRow: View {
                                    duplicateOf: repeats[line.id],
                                    regionBlocked: regionBlocked)
                     }
-                    if let removedLine, let removedName = RunnerPageFormat.removedDefaultName(eff),
+                    if let removedLine, let removedName = RunnerPageFormat.removedDefaultName(eff, l10n: l10n),
                        let loginEngine {
                         removedDefaultRow(removedLine, name: removedName, home: eff.removedDefault?.home,
                                           login: loginEngine)
@@ -216,33 +217,33 @@ struct RunnerEngineTableRow: View {
                 await pause(line, minutes: minutes)
             }
         }
-        .orbitConfirmation({ line in RunnerPageFormat.removalQuestion(line, health: eff, runner: runner).title },
+        .orbitConfirmation({ line in RunnerPageFormat.removalQuestion(line, health: eff, runner: runner, l10n: l10n).title },
                            isPresented: asked($pendingRemoval), presenting: pendingRemoval) { line in
             Button("Remove", role: .destructive) { remove(line) }
             Button("Cancel", role: .cancel) {}
         } message: { line in
-            Text(RunnerPageFormat.removalQuestion(line, health: eff, runner: runner).message)
+            Text(RunnerPageFormat.removalQuestion(line, health: eff, runner: runner, l10n: l10n).message)
         }
-        .orbitConfirmation({ line in RunnerPageFormat.signOutQuestion(line, engine: eff.engine, runner: runner).title },
+        .orbitConfirmation({ line in RunnerPageFormat.signOutQuestion(line, engine: eff.engine, runner: runner, l10n: l10n).title },
                            isPresented: asked($pendingSignOut), presenting: pendingSignOut) { line in
-            Button(RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT_CONFIRM, role: .destructive) { signOut(line, force: false) }
+            Button(RunnerAccountCopy.defaultSignOutConfirm(l10n), role: .destructive) { signOut(line, force: false) }
             Button("Cancel", role: .cancel) {}
         } message: { line in
-            Text(RunnerPageFormat.signOutQuestion(line, engine: eff.engine, runner: runner).message)
+            Text(RunnerPageFormat.signOutQuestion(line, engine: eff.engine, runner: runner, l10n: l10n).message)
         }
         .orbitConfirmation({ line in forcingSignOutQuestion(line).title },
                            isPresented: asked($forcingSignOut), presenting: forcingSignOut) { line in
-            Button(RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT_CONFIRM, role: .destructive) { signOut(line, force: true) }
+            Button(RunnerAccountCopy.defaultSignOutConfirm(l10n), role: .destructive) { signOut(line, force: true) }
             Button("Cancel", role: .cancel) {}
         } message: { line in
             Text(forcingSignOutQuestion(line).message)
         }
-        .orbitConfirmation({ line in RunnerPageFormat.setDefaultQuestion(line, health: eff, runner: runner).title },
+        .orbitConfirmation({ line in RunnerPageFormat.setDefaultQuestion(line, health: eff, runner: runner, l10n: l10n).title },
                            isPresented: asked($pendingSetDefault), presenting: pendingSetDefault) { line in
-            Button(RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_CONFIRM) { setDefault(line) }
+            Button(RunnerAccountCopy.setDefaultConfirm(l10n)) { setDefault(line) }
             Button("Cancel", role: .cancel) {}
         } message: { line in
-            Text(RunnerPageFormat.setDefaultQuestion(line, health: eff, runner: runner).message)
+            Text(RunnerPageFormat.setDefaultQuestion(line, health: eff, runner: runner, l10n: l10n).message)
         }
         .onChange(of: runner.accountRemove) { _, state in signOutAnswered(state, health: eff) }
     }
@@ -336,7 +337,7 @@ struct RunnerEngineTableRow: View {
                 }
                 return text
             }
-            if let standalone = RunnerEngineTableLogic.standaloneMeta(eff, runner: runner) {
+            if let standalone = RunnerEngineTableLogic.standaloneMeta(eff, runner: runner, l10n: l10n) {
                 return Text(standalone).foregroundStyle(OrbitTokens.Palette.text2)
             }
             return nil
@@ -451,7 +452,7 @@ struct RunnerEngineTableRow: View {
             case .windows(let rows, let stale, let next):
                 VStack(alignment: .leading, spacing: 5) {
                     if let next {
-                        Text(RunnerPageCopy.runnerEngineNext(account: next))
+                        Text(RunnerPageCopy.runnerEngineNext(account: next, l10n: l10n))
                             .font(.orbitMeta.weight(.medium))
                             .foregroundStyle(OrbitTokens.Palette.text2)
                             .lineLimit(1)
@@ -469,7 +470,7 @@ struct RunnerEngineTableRow: View {
             case .cursorUnavailable(let plan, let next):
                 VStack(alignment: .leading, spacing: 2) {
                     if let next {
-                        Text(RunnerPageCopy.runnerEngineNext(account: next))
+                        Text(RunnerPageCopy.runnerEngineNext(account: next, l10n: l10n))
                             .font(.orbitMeta.weight(.medium))
                             .foregroundStyle(OrbitTokens.Palette.text2)
                     }
@@ -486,7 +487,7 @@ struct RunnerEngineTableRow: View {
             case .message(let text, let next):
                 VStack(alignment: .leading, spacing: 2) {
                     if let next {
-                        Text(RunnerPageCopy.runnerEngineNext(account: next))
+                        Text(RunnerPageCopy.runnerEngineNext(account: next, l10n: l10n))
                             .font(.orbitMeta.weight(.medium))
                             .foregroundStyle(OrbitTokens.Palette.text2)
                     }
@@ -500,7 +501,7 @@ struct RunnerEngineTableRow: View {
     }
 
     private func compactWindowRow(_ row: PlanUsageRow) -> some View {
-        let resets = row.window.resetsAt.flatMap { RunnerPageFormat.resetsWhen($0, now: now) }
+        let resets = row.window.resetsAt.flatMap { RunnerPageFormat.resetsWhen($0, now: now, l10n: l10n) }
         return VStack(alignment: .leading, spacing: 2) {
             if let group = row.groupLabel {
                 Text(group)
@@ -621,12 +622,12 @@ struct RunnerEngineTableRow: View {
         let envKey = engine == "antigravity" && kind == .signedIn && eff.authSource != "google"
         let loginHint = engine == "antigravity" ? EngineAuth.antigravityLoginHint(googleLogin) : nil
         let cursorHint = cursorBlocked ? RunnerPageFormat.signInHint(runner, engine: engine) : nil
-        let nonLoginHint = RunnerEngineTableLogic.nonLoginHint(eff, runner: runner)
+        let nonLoginHint = RunnerEngineTableLogic.nonLoginHint(eff, runner: runner, l10n: l10n)
 
         VStack(alignment: .leading, spacing: 6) {
             // Unchecked note once under an expanded group head.
             if grouped && expanded, let summary, summary.uncheckedCount > 0, !regionBlocked {
-                Text(RunnerPageCopy.runnerEngineCouldntCheckNote())
+                Text(RunnerPageCopy.runnerEngineCouldntCheckNote(l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -634,12 +635,12 @@ struct RunnerEngineTableRow: View {
 
             // Standalone single-account expiry warning + Renew.
             if !grouped, let single, !envKey, !regionBlocked, let loginEngine,
-               let expiring = RunnerPageFormat.loginExpiresLine(single, now: now) {
+               let expiring = RunnerPageFormat.loginExpiresLine(single, now: now, l10n: l10n) {
                 HStack(spacing: 8) {
                     Label(expiring, systemImage: "exclamationmark.triangle.fill")
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(RunnerInk.amber)
-                    Button(RunnerPageCopy.RUNNER_ENGINE_RENEW) {
+                    Button(RunnerPageCopy.engineRenew(l10n)) {
                         let panel = RunnerEngineTableLogic.enginePanel(loginEngine.rawValue)
                         setActiveSignIn(activeSignIn == panel ? nil : panel)
                     }
@@ -652,20 +653,20 @@ struct RunnerEngineTableRow: View {
 
             // Standalone signed-out / unchecked notes.
             if !grouped, kind == .signedOut, loginHint == nil, !cursorBlocked, !regionBlocked {
-                Text(RunnerPageCopy.runnerEngineSignedOutAlone(engine: RunnerPageFormat.engineName(engine)))
+                Text(RunnerPageCopy.runnerEngineSignedOutAlone(engine: RunnerPageFormat.engineName(engine), l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !grouped, kind == .unknown, loginEngine != nil, loginHint == nil, !cursorBlocked, !regionBlocked, !envKey {
-                Text(RunnerPageCopy.runnerEngineCouldntCheckNote())
+                Text(RunnerPageCopy.runnerEngineCouldntCheckNote(l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             // Claude region blocked note.
-            if regionBlocked, let region = RunnerPageFormat.claudeRegionNote(runner, now: now) {
+            if regionBlocked, let region = RunnerPageFormat.claudeRegionNote(runner, now: now, l10n: l10n) {
                 ClaudeRegionNoteView(region: region, offline: offline)
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text2)
@@ -696,7 +697,7 @@ struct RunnerEngineTableRow: View {
             // Installing relay panel.
             if kind == .installing {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Installing \(RunnerPageFormat.engineName(engine)) on \(RunnerPageFormat.displayName(runner))…")
+                    Text("Installing \(RunnerPageFormat.engineName(engine)) on \(RunnerPageFormat.displayName(runner, l10n: l10n))…")
                         .font(.orbitMeta.weight(.medium))
                     if let cmd = runner.install?.command, !cmd.isEmpty {
                         Text(cmd)
@@ -770,7 +771,7 @@ struct RunnerEngineTableRow: View {
                             .font(.orbitMeta)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                         if let latest = eff.update?.latest, !latest.isEmpty {
-                            Button(RunnerPageCopy.RUNNER_ENGINE_UPDATE_DISMISS) {
+                            Button(RunnerPageCopy.engineUpdateDismiss(l10n)) {
                                 dismissUpdateWarning(engine)
                             }
                             .buttonStyle(.borderless)
@@ -841,18 +842,18 @@ struct RunnerEngineTableRow: View {
         let removing = RunnerEngineTableLogic.beingRemoved(runner, engine: engine, account: line.id)
         let dimmed = paused || removing
         let (status, quota) = RunnerEngineTableLogic.accountStatusAndQuota(
-            line, health: eff, runner: runner, signedInHere: isSignedInHere, now: now)
+            line, health: eff, runner: runner, signedInHere: isSignedInHere, now: now, l10n: l10n)
         let quotaFailure = RunnerPageFormat.accountQuotaReadFailure(
-            runner, engine: engine, account: line.id, auth: line.auth ?? "unknown", now: now)
+            runner, engine: engine, account: line.id, auth: line.auth ?? "unknown", now: now, l10n: l10n)
         let rem = removal(line)
         let kind: MachinesAndModels.RowKind = (line.envKey || isSignedInHere)
             ? .signedIn : RunnerEngineTableLogic.accountKind(line.auth)
-        let expiring = (line.envKey || removing || regionBlocked) ? nil : RunnerPageFormat.loginExpiresLine(line, now: now)
-        let meta = RunnerEngineTableLogic.accountMeta(line, account: rawAccount)
+        let expiring = (line.envKey || removing || regionBlocked) ? nil : RunnerPageFormat.loginExpiresLine(line, now: now, l10n: l10n)
+        let meta = RunnerEngineTableLogic.accountMeta(line, account: rawAccount, l10n: l10n)
         let rawDir = RunnerEngineTableLogic.rawAccountDir(rawAccount)
         let healthBlock = AccountHealth.block(runners.healthBlocks, runnerID: runner.id, engine: engine, account: line.id)
         let swapFailed = RunnerPageFormat.failedSwap(runner, line: line)
-        let swapSetting = RunnerPageFormat.settingDefaultLine(runner, line: line)
+        let swapSetting = RunnerPageFormat.settingDefaultLine(runner, line: line, l10n: l10n)
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 12) {
@@ -869,7 +870,7 @@ struct RunnerEngineTableRow: View {
                                 .font(.orbitListSubtitle.weight(.medium))
                                 .lineLimit(1)
                             if line.isDefault && line.name != "Default" {
-                                PoolChip(text: RunnerEngineSetDefaultViews.defaultChip)
+                                PoolChip(text: RunnerEngineSetDefaultViews.defaultChip(l10n))
                             }
                             if next {
                                 PoolChip(text: SharedPoolPage.nextChip)
@@ -905,13 +906,13 @@ struct RunnerEngineTableRow: View {
                     if kind == .signedOut && !line.envKey && !regionBlocked
                         && RunnerPageFormat.canSignIn(runner, engine: engine) {
                         if offline || removing {
-                            Button(RunnerPageCopy.RUNNER_SIGN_IN) {}
+                            Button(RunnerPageCopy.signIn(l10n)) {}
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                                 .fixedSize()
                                 .disabled(true)
                         } else {
-                            Button(RunnerPageCopy.RUNNER_SIGN_IN) {
+                            Button(RunnerPageCopy.signIn(l10n)) {
                                 setActiveSignIn(activeSignIn == panel ? nil : panel)
                             }
                             .buttonStyle(.borderedProminent)
@@ -951,7 +952,7 @@ struct RunnerEngineTableRow: View {
                         Label(expiring, systemImage: "exclamationmark.triangle.fill")
                             .font(.orbitMeta.weight(.semibold))
                             .foregroundStyle(RunnerInk.amber)
-                        Button(RunnerPageCopy.RUNNER_ENGINE_RENEW) {
+                        Button(RunnerPageCopy.engineRenew(l10n)) {
                             setActiveSignIn(activeSignIn == panel ? nil : panel)
                         }
                         .buttonStyle(.borderless)
@@ -961,7 +962,7 @@ struct RunnerEngineTableRow: View {
                     }
                 }
                 if kind == .signedOut && !removing && !regionBlocked {
-                    Text(RunnerPageCopy.RUNNER_ENGINE_ACCOUNT_SIGNED_OUT_NOTE)
+                    Text(RunnerPageCopy.engineAccountSignedOutNote(l10n))
                         .font(.orbitMeta)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                 }
@@ -978,7 +979,7 @@ struct RunnerEngineTableRow: View {
                 if let swapFailed {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name))
+                            Text(RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name, l10n: l10n))
                                 .font(.orbitMeta.weight(.semibold))
                                 .foregroundStyle(RunnerInk.red)
                             Spacer(minLength: 8)
@@ -994,7 +995,7 @@ struct RunnerEngineTableRow: View {
                                 .font(.orbitMeta)
                                 .foregroundStyle(RunnerInk.red)
                         }
-                        Text(RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_UNCHANGED)
+                        Text(RunnerAccountCopy.setDefaultUnchanged(l10n))
                             .font(.orbitMeta)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                     }
@@ -1022,7 +1023,7 @@ struct RunnerEngineTableRow: View {
                                         Text(label).foregroundStyle(OrbitTokens.Palette.text3)
                                     }
                                     Spacer(minLength: 8)
-                                    Text("\(RunnerAccountCopy.RUNNER_ACCOUNT_IN_USE_OPEN) →")
+                                    Text("\(RunnerAccountCopy.inUseOpen(l10n)) →")
                                         .foregroundStyle(Color.accentColor)
                                 }
                                 .font(.orbitMeta)
@@ -1030,7 +1031,7 @@ struct RunnerEngineTableRow: View {
                             .buttonStyle(.plain)
                         }
                         if let home = line.home {
-                            Text("\(home) on \(RunnerPageFormat.displayName(runner)) is untouched.")
+                            Text("\(home) on \(RunnerPageFormat.displayName(runner, l10n: l10n)) is untouched.")
                                 .font(.orbitMeta)
                                 .foregroundStyle(OrbitTokens.Palette.text3)
                         }
@@ -1077,7 +1078,7 @@ struct RunnerEngineTableRow: View {
                 .help(home ?? "")
                 .padding(.leading, 40)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(RunnerAccountCopy.RUNNER_DEFAULT_USE_AGAIN) { restoreDefault(name: name, login: login) }
+            Button(RunnerAccountCopy.defaultUseAgain(l10n)) { restoreDefault(name: name, login: login) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .fixedSize()
@@ -1115,7 +1116,7 @@ struct RunnerEngineTableRow: View {
         let regionBlocked = RunnerPageFormat.claudeRegionBlocked(runner, engine: engine)
         var nodes: [OrbitMenuNode] = []
 
-        if let signInLabel = RunnerEngineTableLogic.standaloneSignInMenuLabel(eff, runner: runner),
+        if let signInLabel = RunnerEngineTableLogic.standaloneSignInMenuLabel(eff, runner: runner, l10n: l10n),
            let loginEngine {
             let panel = RunnerEngineTableLogic.enginePanel(loginEngine.rawValue)
             nodes.append(.action(OrbitMenuAction(signInLabel, systemImage: "arrow.clockwise", disabled: offline) {
@@ -1136,7 +1137,7 @@ struct RunnerEngineTableRow: View {
             let signingOut = RunnerEngineTableLogic.signingOutDefault(runner, engine: engine)
             if !nodes.isEmpty { nodes.append(.divider) }
             nodes.append(.action(OrbitMenuAction(
-                RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT,
+                RunnerAccountCopy.defaultSignOut(l10n),
                 systemImage: "rectangle.portrait.and.arrow.right",
                 role: .destructive,
                 disabled: !RunnerPageFormat.canSignOut(offline: offline, pending: signingOut)
@@ -1178,14 +1179,14 @@ struct RunnerEngineTableRow: View {
             }
         }
         if RunnerPageFormat.offersSetDefault(line, engine: engine) {
-            let blocked = RunnerPageFormat.setDefaultBlocked(runner, offline: offline, pressing: swapPressing)
-            OrbitMenuAction(RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT,
-                            subtitle: blocked ?? RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_HINT,
+            let blocked = RunnerPageFormat.setDefaultBlocked(runner, offline: offline, pressing: swapPressing, l10n: l10n)
+            OrbitMenuAction(RunnerAccountCopy.setDefault(l10n),
+                            subtitle: blocked ?? RunnerAccountCopy.setDefaultHint(l10n),
                             systemImage: "star", disabled: blocked != nil) { pendingSetDefault = line }
         }
         if !regionBlocked && RunnerPageFormat.offersSignOut(line, engine: engine, runner: runner) {
             OrbitMenuDivider()
-            OrbitMenuAction(RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT, systemImage: "rectangle.portrait.and.arrow.right",
+            OrbitMenuAction(RunnerAccountCopy.defaultSignOut(l10n), systemImage: "rectangle.portrait.and.arrow.right",
                             role: .destructive,
                             disabled: !RunnerPageFormat.canSignOut(offline: offline, pending: signingOut)) {
                 pendingSignOut = line
@@ -1206,12 +1207,12 @@ struct RunnerEngineTableRow: View {
         let installing = relay?.inFlight == true
         let note = eff.installed == true
             ? RunnerAttention.updateNoteOf(eff.update, nowMs: RunnerPageFormat.nowMs(now),
-                                           dismissed: runner.engineUpdateDismissals?["dsh"]) : nil
+                                           dismissed: runner.engineUpdateDismissals?["dsh"], l10n: l10n) : nil
         let badge: RunnerEngineTableLogic.StatusBadge = installing
             ? .init(text: "Installing…", tone: .info)
             : state == .ready
-                ? .init(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted)
-                : .init(text: state.label ?? RunnerPageCopy.RUNNER_ENGINE_NOT_INSTALLED,
+                ? .init(text: RunnerPageCopy.engineUsesApiKeys(l10n), tone: .muted)
+                : .init(text: state.label ?? RunnerPageCopy.engineNotInstalled(l10n),
                         tone: (state == .updateRunner || state == .unsupportedVersion) ? .warn : .muted)
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -1305,7 +1306,7 @@ struct RunnerEngineTableRow: View {
     }
 
     private func removal(_ line: RunnerPageFormat.AccountLine) -> RunnerPageFormat.AccountRemoval? {
-        RunnerPageFormat.removal(runner.accountRemove, engine: health.engine, account: line.id)
+        RunnerPageFormat.removal(runner.accountRemove, engine: health.engine, account: line.id, l10n: l10n)
     }
 
     private func asked(_ line: Binding<RunnerPageFormat.AccountLine?>) -> Binding<Bool> {
@@ -1313,7 +1314,7 @@ struct RunnerEngineTableRow: View {
     }
 
     private func forcingSignOutQuestion(_ line: RunnerPageFormat.AccountLine) -> RunnerPageFormat.RemovalQuestion {
-        RunnerPageFormat.signOutAgainQuestion(line, count: removal(line)?.blocking.count ?? 0)
+        RunnerPageFormat.signOutAgainQuestion(line, count: removal(line)?.blocking.count ?? 0, l10n: l10n)
     }
 
     private func closeSignIn() {
@@ -1362,7 +1363,7 @@ struct RunnerEngineTableRow: View {
         fixPressing = true
         Task {
             if let failure = await runners.fixAttention(id, target: target) {
-                show("\(RunnerPageCopy.AGENT_FIX_FAILED) — \(failure)")
+                show("\(RunnerPageCopy.agentFixFailed(l10n)) — \(failure)")
             }
             fixPressing = false
         }
@@ -1372,7 +1373,7 @@ struct RunnerEngineTableRow: View {
         let id = runner.id
         Task {
             if let failure = await runners.checkRegion(id) {
-                show("\(ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED) — \(failure)")
+                show("\(ClaudeRegionCopy.checkFailed(l10n)) — \(failure)")
             }
         }
     }
@@ -1413,7 +1414,7 @@ struct RunnerEngineTableRow: View {
         Task {
             if let failure = await runners.signOutDefault(id, engine: login, force: force) {
                 signOutSent = false
-                show(RunnerAccountCopy.runnerDefaultSignOutFailed(name: line.name) + " — " + failure)
+                show(RunnerAccountCopy.runnerDefaultSignOutFailed(name: line.name, l10n: l10n) + " — " + failure)
             }
         }
     }
@@ -1423,7 +1424,7 @@ struct RunnerEngineTableRow: View {
               state.status != "pending" else { return }
         signOutSent = false
         guard state.status == "failed", !state.sessions.isEmpty,
-              let line = RunnerPageFormat.accountLines(health).first(where: { $0.isDefault }) else { return }
+              let line = RunnerPageFormat.accountLines(health, l10n: l10n).first(where: { $0.isDefault }) else { return }
         forcingSignOut = line
     }
 
@@ -1433,7 +1434,7 @@ struct RunnerEngineTableRow: View {
         swapPressing = true
         Task {
             if let failure = await runners.setDefaultAccount(id, engine: login, account: line.id) {
-                show(RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name) + " — " + failure)
+                show(RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name, l10n: l10n) + " — " + failure)
             }
             swapPressing = false
         }
@@ -1453,7 +1454,7 @@ struct RunnerEngineTableRow: View {
         restoringDefault = true
         Task {
             if let failure = await runners.restoreDefault(id, engine: login) {
-                show(RunnerAccountCopy.runnerDefaultUseAgainFailed(name: name) + " — " + failure)
+                show(RunnerAccountCopy.runnerDefaultUseAgainFailed(name: name, l10n: l10n) + " — " + failure)
             }
             restoringDefault = false
         }
@@ -1463,6 +1464,7 @@ struct RunnerEngineTableRow: View {
 /// Inline "+ Add account" panel (web `AddEngineAccount`): editable account name + `RunnerSignInView`,
 /// auto-saving any rename once the runner reports the new account and folding away once signed in.
 private struct InlineAddAccountView: View {
+    @Environment(\.l10n) private var l10n
     let runners: RunnersModel
     let runner: Runner
     let engine: LoginEngine
@@ -1486,7 +1488,7 @@ private struct InlineAddAccountView: View {
         self.accounts = accounts
         self.onClose = onClose
         self.show = show
-        let initial = RunnerPageFormat.defaultAccountName(accounts)
+        let initial = RunnerPageFormat.defaultAccountName(accounts, l10n: l10n)
         _picked = State(initialValue: initial)
         _name = State(initialValue: initial)
         _had = State(initialValue: Set(accounts.map(\.id)))
@@ -1497,7 +1499,7 @@ private struct InlineAddAccountView: View {
     }
 
     private var addedName: String? {
-        added.map { CodexAccounts.label($0.id, accounts: accounts) }
+        added.map { CodexAccounts.label($0.id, accounts: accounts, l10n: l10n) }
     }
 
     private var isDone: Bool {

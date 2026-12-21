@@ -230,10 +230,10 @@ final class CoordinatorDeliveryCopyParityTests: XCTestCase {
 
         let line = try flat(Self.webLine)
         assertBuilt(line, "const sentence = deliverySentence(card, t);", "the line's sentence", Self.webLine)
-        assertBuilt(line, "{sentLine(card, t)}", "the line's time", Self.webLine)
+        assertBuilt(line, "{sentLine(card, t, dateLocales(resolved))}", "the line's time", Self.webLine)
         assertBuilt(line, "t(card.toCoordinator ? '\(OrbitL10n.Sessions.ownerAnswerSent)' : '\(OrbitL10n.Sessions.deliveryLineSentToSession)', {",
                     "where it was sent", Self.webLine)
-        assertBuilt(line, "time: decisionReceiptTime(card.deliveredAt),", "when, on the receipt's clock", Self.webLine)
+        assertBuilt(line, "time: decisionReceiptTime(card.deliveredAt, undefined, locales),", "when, on the receipt's clock", Self.webLine)
         assertBuilt(line, "{t(card.toCoordinator ? '\(OrbitL10n.Sessions.ownerAnswerTold)' : '\(OrbitL10n.Sessions.deliveryLineSessionTold)')}",
                     "the heading over the words", Self.webLine)
         assertBuilt(line, ">{t('\(OrbitL10n.Sessions.ownerAnswerUndelivered)')}<", "what an unconfirmed turn says", Self.webLine)
@@ -243,6 +243,8 @@ final class CoordinatorDeliveryCopyParityTests: XCTestCase {
         XCTAssertEqual(CoordinatorDeliveryCard.toldThisSession, english.t(OrbitL10n.Sessions.deliveryLineSessionTold))
         XCTAssertEqual(CoordinatorDeliveryCard.undelivered, english.t(OrbitL10n.Sessions.ownerAnswerUndelivered))
         XCTAssertEqual(CoordinatorDeliveryCard.itsTask, english.t(OrbitL10n.Sessions.messageItsTask))
+        XCTAssertEqual(OrbitL10n(.zhHans).t(OrbitL10n.Sessions.deliveryLineSessionTold), "此会话收到的内容")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(OrbitL10n.Sessions.messageItsTask), "它的任务 ↗")
         // A round Orbit opened, which the sticky bar hides over, as `StickySummary.isOrbits` reads it here.
         assertBuilt(line, "data-orbit-round", "the round's mark", Self.webLine)
 

@@ -21,6 +21,7 @@ import OrbitKit
 /// The engine page for `engine` on the runner `runnerID` — the frame `NavNode.runnerEngine` names.
 struct RunnerEnginePage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let runnerID: String
     let engine: String
 
@@ -29,12 +30,13 @@ struct RunnerEnginePage: View {
             RunnerEngineContent(runners: runners, runner: runner, engine: engine)
         } else {
             ContentUnavailableView(RunnerPageFormat.engineName(engine), systemImage: "desktopcomputer",
-                                   description: Text("This runner is no longer on your account."))
+                                   description: Text(l10n.t(OrbitL10n.Sessions.composerRunnerGone)))
         }
     }
 }
 
 private struct RunnerEngineContent: View {
+    @Environment(\.l10n) private var l10n
     let runners: RunnersModel
     let runner: Runner
     let engine: String
@@ -87,7 +89,7 @@ private struct RunnerEngineContent: View {
 
     private static let adding = "+"
     /// What a runner account's pause applies to, as the Pause Account sheet says it.
-    private static let pauseScope = "Personal account · This runner. Paused sessions wait until it resumes or you switch accounts."
+    private var pauseScope: String { l10n.t(OrbitL10n.Projects.runnerAccountPauseScope) }
     /// A Mac keeps an account's presses on its row — a pointer has no habit of swiping a row open —
     /// where a phone keeps them on the row's swipe and long-press menu.
     private static let pressesOnRow: Bool = {
@@ -133,15 +135,15 @@ private struct RunnerEngineContent: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .alert("Rename Account", isPresented: renameAsked, presenting: renaming) { line in
-            TextField(line.isDefault ? "Default" : "Name", text: $renameDraft)
+        .alert(l10n.t(OrbitL10n.Projects.runnerAccountRenameTitle), isPresented: renameAsked, presenting: renaming) { line in
+            TextField(line.isDefault ? l10n.t(OrbitL10n.Projects.runnerAccountDefault) : l10n.t(OrbitL10n.Auth.setupName), text: $renameDraft)
             // Default action, so Return in the field commits.
-            Button("Save") { rename(line) }
+            Button(l10n.t(OrbitL10n.Common.save)) { rename(line) }
                 .keyboardShortcut(.defaultAction)
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
         .sheet(item: $pausing) { line in
-            AccountPauseSheet(name: line.name, scope: Self.pauseScope) { minutes in
+            AccountPauseSheet(name: line.name, scope: pauseScope) { minutes in
                 await pause(line, minutes: minutes)
             }
         }
@@ -169,7 +171,7 @@ private struct RunnerEngineContent: View {
                 Text(hint).font(.orbitLabel).foregroundStyle(Color.secondary)
             }
             if state.installable {
-                Button("Install DeepSeek Harness") {
+                Button(l10n.t(OrbitL10n.Projects.runnerDshInstall)) {
                     let id = runner.id
                     Task {
                         if let failure = await runners.installDsh(id) { show(failure) }
@@ -192,10 +194,10 @@ private struct RunnerEngineContent: View {
         if kind == .installing || installable {
             Section {
                 if kind == .installing {
-                    Text("Installing…")
+                    Text(l10n.t(OrbitL10n.Settings.machinesInstallingEllipsis))
                         .foregroundStyle(Color.secondary)
                 } else {
-                    Button(kind == .installFailed ? "Retry" : "Install \(RunnerPageFormat.engineName(engine))") { install() }
+                    Button(kind == .installFailed ? l10n.t(OrbitL10n.Common.retry) : l10n.t(OrbitL10n.Settings.machinesInstallEngine, ["engine": .text(RunnerPageFormat.engineName(engine))])) { install() }
                         .disabled(offline || runner.install?.inFlight == true)
                 }
                 if runner.install?.engine == engine, let message = runner.install?.message, !message.isEmpty {
@@ -229,10 +231,10 @@ private struct RunnerEngineContent: View {
             if let label = state.label {
                 Text(label).foregroundStyle(RunnerInk.amber)
             }
-            if let hint = CursorRuntime.stateHint(state, installationError: health?.installationError) {
+            if let hint = CursorRuntime.stateHint(state, installationError: health?.installationError, l10n: l10n) {
                 Text(hint).font(.orbitLabel).foregroundStyle(Color.secondary)
             }
-            if let reinstall = CursorRuntime.installLabel(state) {
+            if let reinstall = CursorRuntime.installLabel(state, l10n: l10n) {
                 Button(reinstall) { install() }
                     .disabled(offline || runner.install?.inFlight == true)
             }
@@ -246,7 +248,7 @@ private struct RunnerEngineContent: View {
 
     /// Cursor CLI's page footer: its version is the one Orbit pins; an offline machine says what it can't do.
     private func cursorFooter(offline: Bool) -> String {
-        offline ? RunnerPageCopy.RUNNER_ENGINES_OFFLINE_FOOTER : CursorRuntime.enginePageFooter
+        offline ? RunnerPageCopy.enginesOfflineFooter(l10n) : CursorRuntime.enginePageFooter
     }
 
     /// The engine, its version and whether it is kept current.
@@ -263,7 +265,7 @@ private struct RunnerEngineContent: View {
                     // The check got no answer: said once here, as the web puts it under the group's
                     // head. Signing in is not the fix for a timeout.
                     if let health,
-                       let note = RunnerPageFormat.couldntCheckNote(health, engine: engine),
+                       let note = RunnerPageFormat.couldntCheckNote(health, engine: engine, l10n: l10n),
                        !RunnerPageFormat.claudeRegionBlocked(runner, engine: engine),
                        !(engine == CursorRuntime.engine && CursorRuntime.state(of: runner).blocks) {
                         Text(note)
@@ -272,14 +274,14 @@ private struct RunnerEngineContent: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let health, let failed = RunnerPageFormat.updateFailedLine(
-                        health, now: now, dismissed: runner.engineUpdateDismissals?[engine]) {
+                        health, now: now, dismissed: runner.engineUpdateDismissals?[engine], l10n: l10n) {
                         Text(failed)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(RunnerInk.amber)
                     }
                     // Until the next release: only a warning against a known latest has one to wait for.
                     if let health, RunnerPageFormat.offersUpdateWarningDismiss(runner, health: health, now: now) {
-                        Button(RunnerPageCopy.RUNNER_ENGINE_UPDATE_DISMISS) { dismissUpdateWarning() }
+                        Button(RunnerPageCopy.engineUpdateDismiss(l10n)) { dismissUpdateWarning() }
                             .linkButtonStyle()
                             .font(.orbitLabel)
                     }
@@ -303,7 +305,7 @@ private struct RunnerEngineContent: View {
                                               now: Date) -> some View {
         Section {
             ForEach(RunnerPageFormat.accountLines(health, usage: CodexAccounts.usage(engine, planUsage: runner.planUsage,
-                                                                                    engines: runner.engines))) { line in
+                                                                                    engines: runner.engines), l10n: l10n)) { line in
                 let canPause = RunnerPageFormat.keepsAccounts(engine)
                     && (health.accounts ?? []).contains { $0.id == line.id }
                 // A row whose sign-in card is open has no swipe: its code field takes the drags.
@@ -316,45 +318,45 @@ private struct RunnerEngineContent: View {
                     // against the row rather than at the top of the page.
                     .orbitConfirmation({ _ in removalTitle },
                                        isPresented: removalAsked, presenting: pendingRemoval) { line in
-                        Button("Remove", role: .destructive) { remove(line) }
-                        Button("Cancel", role: .cancel) {}
+                        Button(l10n.t(OrbitL10n.Settings.poolRemove), role: .destructive) { remove(line) }
+                        Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
                     } message: { line in
                         Text(removalNote(line))
                     }
                     .orbitConfirmation({ _ in pendingSignOut.map { signOutQuestion($0).title } ?? "" },
                                        isPresented: signOutAsked, presenting: pendingSignOut) { line in
-                        Button(RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT_CONFIRM, role: .destructive) {
+                        Button(RunnerAccountCopy.defaultSignOutConfirm(l10n), role: .destructive) {
                             signOut(line, force: false)
                         }
-                        Button("Cancel", role: .cancel) {}
+                        Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
                     } message: { line in
                         Text(signOutQuestion(line).message)
                     }
                     .orbitConfirmation({ _ in forcingSignOut.map { forcingSignOutQuestion($0).title } ?? "" },
                                        isPresented: forceSignOutAsked, presenting: forcingSignOut) { line in
-                        Button(RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT_CONFIRM, role: .destructive) {
+                        Button(RunnerAccountCopy.defaultSignOutConfirm(l10n), role: .destructive) {
                             signOut(line, force: true)
                         }
-                        Button("Cancel", role: .cancel) {}
+                        Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
                     } message: { line in
                         Text(forcingSignOutQuestion(line).message)
                     }
                     .orbitConfirmation({ _ in setDefaultTitle },
                                        isPresented: setDefaultAsked, presenting: pendingSetDefault) { line in
-                        Button(RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_CONFIRM) { setDefault(line) }
-                        Button("Cancel", role: .cancel) {}
+                        Button(RunnerAccountCopy.setDefaultConfirm(l10n)) { setDefault(line) }
+                        Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
                     } message: { line in
                         Text(setDefaultNote(line))
                     }
             }
-            if let removed = RunnerPageFormat.removedDefaultLine(health),
-               let name = RunnerPageFormat.removedDefaultName(health) {
+            if let removed = RunnerPageFormat.removedDefaultLine(health, l10n: l10n),
+               let name = RunnerPageFormat.removedDefaultName(health, l10n: l10n) {
                 removedDefaultRow(removed, name: name, login: login)
             }
             // A machine blocked for the Claude region adds no Claude account — that is a sign-in — and
             // offers Check Again in Add Account's place (board 03); the accounts stay as they are.
             if RunnerPageFormat.claudeRegionBlocked(runner, engine: engine) {
-                Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
+                Button(ClaudeRegionCopy.checkAgainTitle(l10n)) { checkRegion() }
                     .disabled(offline || runners.regionChecking.contains(runner.id))
             } else if RunnerPageFormat.canAddAccount(runner, engine: engine) {
                 addAccountRow(health, login: login, offline: offline)
@@ -364,22 +366,22 @@ private struct RunnerEngineContent: View {
                     .foregroundStyle(Color.secondary)
             }
         } header: {
-            RunnerSectionHeader(RunnerPageFormat.accountsTitle(runner, engine: engine))
+            RunnerSectionHeader(RunnerPageFormat.accountsTitle(runner, engine: engine, l10n: l10n))
         } footer: {
             if RunnerPageFormat.claudeRegionBlocked(runner, engine: engine),
-               let region = RunnerPageFormat.claudeRegionNote(runner, now: now) {
+               let region = RunnerPageFormat.claudeRegionNote(runner, now: now, l10n: l10n) {
                 ClaudeRegionNoteView(region: region, offline: offline)
             } else if engine == "antigravity" && RunnerPageFormat.antigravityCanSignIn(runner) {
                 VStack(alignment: .leading, spacing: 8) {
                     GoogleSignInTermsView()
                     if offline {
-                        Text(RunnerPageCopy.RUNNER_ENGINES_OFFLINE_FOOTER)
+                        Text(RunnerPageCopy.enginesOfflineFooter(l10n))
                     }
                 }
             } else if engine == CursorRuntime.engine {
                 Text(cursorFooter(offline: offline))
             } else if offline {
-                Text(RunnerPageCopy.RUNNER_ENGINES_OFFLINE_FOOTER)
+                Text(RunnerPageCopy.enginesOfflineFooter(l10n))
             }
         }
         // A name saved for the account Add Account is adding, before the runner reported it, goes to
@@ -395,9 +397,9 @@ private struct RunnerEngineContent: View {
     /// says it has no sign-in rather than where sign-ins live.
     @ViewBuilder private func updateSection(offline: Bool) -> some View {
         Section {
-            Button(RunnerPageCopy.RUNNER_UPDATE_ENGINES_NOW) { updateEngines() }
+            Button(RunnerPageCopy.updateEnginesNow(l10n)) { updateEngines() }
                 .disabled(offline || RunnerPageFormat.engineUpdateInFlight(runner.install))
-            let relay = RunnerPageFormat.updateRelayLines(runner.install)
+            let relay = RunnerPageFormat.updateRelayLines(runner.install, l10n: l10n)
             if !relay.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(relay.enumerated()), id: \.offset) { _, line in
@@ -417,10 +419,10 @@ private struct RunnerEngineContent: View {
                 }
             }
         } footer: {
-            Text(offline ? RunnerPageCopy.RUNNER_ENGINES_OFFLINE_FOOTER
+            Text(offline ? RunnerPageCopy.enginesOfflineFooter(l10n)
                  : RunnerPageFormat.isManaged(runner)
-                     ? (engine == "dsh" ? DshRuntime.managedEnginePageFooter : RunnerPageCopy.RUNNER_ENGINES_MANAGED_FOOTER)
-                 : engine == "dsh" ? DshRuntime.enginePageFooter : RunnerPageCopy.RUNNER_ENGINES_FOOTER)
+                     ? (engine == "dsh" ? DshRuntime.managedEnginePageFooter : RunnerPageCopy.enginesManagedFooter(l10n))
+                 : engine == "dsh" ? DshRuntime.enginePageFooter : RunnerPageCopy.enginesFooter(l10n))
         }
     }
 
@@ -439,9 +441,9 @@ private struct RunnerEngineContent: View {
         // reading says (web's "Spent · resets …").
         let spent = line.auth == "yes"
             ? RunnerPageFormat.accountUsageLimit(runner, engine: engine, account: line.id, now: now) : nil
-        let status = spent.map { RunnerPageFormat.Status(text: CursorRuntime.spentStatus($0, now: now), tone: .warn) }
-            ?? RunnerPageFormat.authStatus(line.auth)
-        let removal = RunnerPageFormat.removal(runner.accountRemove, engine: engine, account: line.id)
+        let status = spent.map { RunnerPageFormat.Status(text: CursorRuntime.spentStatus($0, now: now, l10n: l10n), tone: .warn) }
+            ?? RunnerPageFormat.authStatus(line.auth, l10n: l10n)
+        let removal = RunnerPageFormat.removal(runner.accountRemove, engine: engine, account: line.id, l10n: l10n)
         // On a machine blocked for the Claude region an account says its sign-in alone: no quota is read
         // there, and nothing signs it in again or renews it (web parity).
         let regionBlocked = RunnerPageFormat.claudeRegionBlocked(runner, engine: engine)
@@ -453,8 +455,8 @@ private struct RunnerEngineContent: View {
                             .font(.headline)
                         // Web's DEFAULT chip: a Default renamed in Orbit, or promoted by Set as default
                         // while keeping its name (`AccountName`'s re-chip).
-                        if line.isDefault && line.name != "Default" {
-                            PoolChip(text: RunnerEngineSetDefaultViews.defaultChip)
+                        if line.isDefault && line.name != l10n.t(OrbitL10n.Projects.runnerAccountDefault) {
+                            PoolChip(text: RunnerEngineSetDefaultViews.defaultChip(l10n))
                         }
                         // Where Automatic starts the next session — the account pools' mark for the same
                         // thing (web `AccountName`).
@@ -482,15 +484,15 @@ private struct RunnerEngineContent: View {
             if !windows.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(windows) { row in
-                        RunnerWindowRow(row: row, resets: RunnerPageFormat.resetsLine(row, now: now))
+                        RunnerWindowRow(row: row, resets: RunnerPageFormat.resetsLine(row, now: now, l10n: l10n))
                     }
                 }
             } else if line.envKey {
-                Text("env key · runs on your Gemini key")
+                Text(l10n.t(OrbitL10n.Settings.accountCopyEnvKeyLine))
                     .font(.orbitLabel)
                     .foregroundStyle(Color.secondary)
             } else if let failure = RunnerPageFormat.accountQuotaReadFailure(runner, engine: engine, account: line.id,
-                                                                            auth: line.auth ?? "unknown", now: now) {
+                                                                            auth: line.auth ?? "unknown", now: now, l10n: l10n) {
                 // Antigravity's quota read ended without an answer: why, in agy's words, instead of
                 // "No quota reported" beside a sign-in that still holds (board 08).
                 quotaReadFailure(failure)
@@ -502,23 +504,23 @@ private struct RunnerEngineContent: View {
                 // Kimi only: a read that held no window at all is a plan with no quota limit, said so —
                 // not the failed-or-never-ran read's "No quota reported" (web QuotaCell).
                 Text(RunnerPageFormat.accountNoQuotaLimit(runner, engine: engine, account: line.id)
-                     ? RunnerPageCopy.RUNNER_ENGINE_NO_QUOTA_LIMIT : RunnerPageCopy.RUNNER_ENGINE_NO_QUOTA)
+                     ? RunnerPageCopy.engineNoQuotaLimit(l10n) : RunnerPageCopy.engineNoQuota(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(Color.secondary)
             } else if unknown, !regionBlocked {
-                Text(RunnerPageCopy.RUNNER_ENGINE_NO_READING)
+                Text(RunnerPageCopy.engineNoReading(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(Color.secondary)
             }
             // A login about to lapse, said before it does the way Claude Code says it, with the way to
             // renew it beside it: the row's own sign-in, into the same account.
-            if signingIn != line.id, !regionBlocked, let expiring = RunnerPageFormat.loginExpiresLine(line, now: now) {
+            if signingIn != line.id, !regionBlocked, let expiring = RunnerPageFormat.loginExpiresLine(line, now: now, l10n: l10n) {
                 HStack(alignment: .firstTextBaseline) {
                     Label(expiring, systemImage: "exclamationmark.triangle.fill")
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(RunnerInk.amber)
                     Spacer(minLength: 8)
-                    Button(RunnerPageCopy.RUNNER_ENGINE_RENEW) { signingIn = line.id }
+                    Button(RunnerPageCopy.engineRenew(l10n)) { signingIn = line.id }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
@@ -527,7 +529,7 @@ private struct RunnerEngineContent: View {
             }
             // Default's relayed state is always its sign-out: the runner is taking the login off the machine.
             if line.isDefault, removal?.pending == true {
-                Text(RunnerAccountCopy.RUNNER_DEFAULT_SIGNING_OUT)
+                Text(RunnerAccountCopy.defaultSigningOut(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             }
@@ -558,7 +560,7 @@ private struct RunnerEngineContent: View {
                 RunnerSignInView(runnerID: runner.id, engine: login, account: line.signInAccount, autoStart: true,
                                  onClose: { closeSignIn() }, onSignedIn: { landed(line.id) })
             } else if Self.pressesOnRow && canPause && (line.auth == "yes" || AccountPause.isPaused(line.pausedUntil, now: now)) {
-                AccountPauseControls(name: line.name, pausedUntil: line.pausedUntil, scope: Self.pauseScope,
+                AccountPauseControls(name: line.name, pausedUntil: line.pausedUntil, scope: pauseScope,
                                      signedInAction: regionBlocked ? nil : { signingIn = line.id },
                                      signInDisabled: offline || removal?.pending == true) { minutes in
                     await runners.pauseAccount(runner.id, engine: login, account: line.id, durationMinutes: minutes)
@@ -568,8 +570,8 @@ private struct RunnerEngineContent: View {
                     // Paused is the row's state; Resume and a new duration are its swipe's and menu's.
                     AccountPauseLine(pausedUntil: line.pausedUntil)
                 }
-                if !regionBlocked, let note = RunnerPageFormat.signedOutNote(line, alone: alone, engine: engine)
-                    ?? RunnerPageFormat.keychainUnreadableNote(line) {
+                if !regionBlocked, let note = RunnerPageFormat.signedOutNote(line, alone: alone, engine: engine, l10n: l10n)
+                    ?? RunnerPageFormat.keychainUnreadableNote(line, l10n: l10n) {
                     Text(note)
                         .font(.orbitLabel)
                         .foregroundStyle(Color.secondary)
@@ -584,7 +586,7 @@ private struct RunnerEngineContent: View {
                 // offers one only where the account is out.
                 if RunnerPageFormat.canSignIn(runner, engine: engine) && (!line.envKey || alone)
                     && (line.auth == "no" || (Self.pressesOnRow && line.auth == "yes")) {
-                    Button(line.envKey ? "Sign in with Google" : line.auth == "yes" ? "Sign In Again" : RunnerPageCopy.RUNNER_SIGN_IN) {
+                    Button(line.envKey ? l10n.t(OrbitL10n.Settings.accountCopySignInWithGoogle) : line.auth == "yes" ? l10n.t(OrbitL10n.Settings.accountCopySignInAgain) : RunnerPageCopy.signIn(l10n)) {
                         signingIn = line.id
                     }
                     .buttonStyle(.bordered)
@@ -618,7 +620,7 @@ private struct RunnerEngineContent: View {
                         .foregroundStyle(Color.secondary)
                 }
                 Spacer(minLength: 8)
-                Text("\(RunnerAccountCopy.RUNNER_ACCOUNT_IN_USE_OPEN) →")
+                Text("\(RunnerAccountCopy.inUseOpen(l10n)) →")
                     .foregroundStyle(Color.accentColor)
             }
             .font(.orbitLabel)
@@ -667,16 +669,16 @@ private struct RunnerEngineContent: View {
                                  offline: Bool, now: Date) -> [RowSwipeAction] {
         var actions: [RowSwipeAction] = []
         if RunnerPageFormat.offersRemove(line, health: health, runner: runner) {
-            actions.append(RowSwipeAction(title: "Remove", systemImage: "trash", tint: .red, role: .destructive,
+            actions.append(RowSwipeAction(title: l10n.t(OrbitL10n.Settings.poolRemove), systemImage: "trash", tint: .red, role: .destructive,
                                           isEnabled: RunnerPageFormat.canRemove(line, offline: offline),
                                           perform: { pendingRemoval = line }))
         }
         if canPause {
             if AccountPause.isPaused(line.pausedUntil, now: now) {
-                actions.append(RowSwipeAction(title: "Resume", systemImage: "play", tint: .green,
+                actions.append(RowSwipeAction(title: l10n.t(OrbitL10n.Projects.scheduleActionsResume), systemImage: "play", tint: .green,
                                               perform: { resume(line) }))
             } else if line.auth == "yes" {
-                actions.append(RowSwipeAction(title: "Pause", systemImage: "pause", tint: .orange,
+                actions.append(RowSwipeAction(title: l10n.t(OrbitL10n.Projects.scheduleActionsPause), systemImage: "pause", tint: .orange,
                                               perform: { pausing = line }))
             }
         }
@@ -689,12 +691,12 @@ private struct RunnerEngineContent: View {
     /// Sign In Again opens the account's sign-in on its row, so it is the menu's alone too.
     @ViewBuilder private func accountMenu(_ line: RunnerPageFormat.AccountLine, health: RunnerEngineHealth,
                                           canPause: Bool, offline: Bool, now: Date) -> some View {
-        let removal = RunnerPageFormat.removal(runner.accountRemove, engine: engine, account: line.id)
+        let removal = RunnerPageFormat.removal(runner.accountRemove, engine: engine, account: line.id, l10n: l10n)
         Button {
             renameDraft = line.name
             renaming = line
         } label: {
-            Label("Rename…", systemImage: "pencil")
+            Label(l10n.t(OrbitL10n.Settings.accountCopyRename), systemImage: "pencil")
         }
         if (line.auth == "yes" || (line.auth == "unknown" && !line.keychainUnreadable)) && !line.envKey
             && RunnerPageFormat.canSignIn(runner, engine: engine) {
@@ -702,21 +704,21 @@ private struct RunnerEngineContent: View {
             // escape hatch, not the fix. On a signed-in account it is the old Sign In Again. Not where the
             // Mac's Keychain is locked: a new sign-in would go into the same Keychain.
             Button { signingIn = line.id } label: {
-                Label(line.auth == "yes" ? "Sign In Again" : "Sign In", systemImage: "arrow.clockwise")
+                Label(line.auth == "yes" ? l10n.t(OrbitL10n.Settings.accountCopySignInAgain) : l10n.t(OrbitL10n.Settings.runnerSignIn), systemImage: "arrow.clockwise")
             }
             .disabled(offline || removal?.pending == true)
         }
         if canPause {
             if AccountPause.isPaused(line.pausedUntil, now: now) {
-                Button { resume(line) } label: { Label("Resume Now", systemImage: "play.fill") }
-                Button { pausing = line } label: { Label("Change Duration…", systemImage: "clock") }
+                Button { resume(line) } label: { Label(l10n.t(OrbitL10n.Settings.accountCopyResumeNow), systemImage: "play.fill") }
+                Button { pausing = line } label: { Label(l10n.t(OrbitL10n.Settings.accountCopyChangeDuration), systemImage: "clock") }
             } else if line.auth == "yes" {
-                Button { pausing = line } label: { Label("Pause…", systemImage: "pause.fill") }
+                Button { pausing = line } label: { Label(l10n.t(OrbitL10n.Settings.accountCopyPause), systemImage: "pause.fill") }
             }
         }
         // What it does under its name, or why it can't be chosen now (web / Android Set as default).
         if RunnerPageFormat.offersSetDefault(line, engine: engine) {
-            let blocked = RunnerPageFormat.setDefaultBlocked(runner, offline: offline, pressing: swapPressing)
+            let blocked = RunnerPageFormat.setDefaultBlocked(runner, offline: offline, pressing: swapPressing, l10n: l10n)
             Button { pendingSetDefault = line } label: {
                 RunnerEngineSetDefaultViews.MenuItemLabel(blocked: blocked)
             }
@@ -725,14 +727,14 @@ private struct RunnerEngineContent: View {
         if RunnerPageFormat.offersSignOut(line, engine: engine, runner: runner) {
             Divider()
             Button(role: .destructive) { pendingSignOut = line } label: {
-                Label(RunnerAccountCopy.RUNNER_DEFAULT_SIGN_OUT, systemImage: "rectangle.portrait.and.arrow.right")
+                Label(RunnerAccountCopy.defaultSignOut(l10n), systemImage: "rectangle.portrait.and.arrow.right")
             }
             .disabled(!RunnerPageFormat.canSignOut(offline: offline, pending: removal?.pending == true))
         }
         if RunnerPageFormat.offersRemove(line, health: health, runner: runner) {
             Divider()
             Button(role: .destructive) { pendingRemoval = line } label: {
-                Label("Remove…", systemImage: "trash")
+                Label(l10n.t(OrbitL10n.Settings.accountCopyRemove), systemImage: "trash")
             }
             .disabled(!RunnerPageFormat.canRemove(line, offline: offline))
         }
@@ -749,7 +751,7 @@ private struct RunnerEngineContent: View {
                                             offline: Bool) -> some View {
         if signingIn == Self.adding {
             VStack(alignment: .leading, spacing: 10) {
-                TextField("Account name", text: $newAccountName, prompt: Text("Work"))
+                TextField(l10n.t(OrbitL10n.Projects.runnerAccountNameLabel), text: $newAccountName, prompt: Text(l10n.t(OrbitL10n.Projects.runnerAccountNamePlaceholder)))
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     .focused($newAccountFocused)
@@ -767,9 +769,9 @@ private struct RunnerEngineContent: View {
             }
             .onDisappear { saveNewAccountName(health) }
         } else {
-            Button("Add Account") {
+            Button(l10n.t(OrbitL10n.Settings.accountCopyAddAccount)) {
                 let accounts = health.accounts ?? []
-                newAccountPicked = RunnerPageFormat.defaultAccountName(accounts)
+                newAccountPicked = RunnerPageFormat.defaultAccountName(accounts, l10n: l10n)
                 newAccountName = newAccountPicked
                 accountsBeforeAdd = Set(accounts.map(\.id))
                 newAccountWaiting = nil
@@ -788,7 +790,7 @@ private struct RunnerEngineContent: View {
                 .font(.orbitLabel)
                 .foregroundStyle(Color.secondary)
             Spacer(minLength: 8)
-            Button(RunnerAccountCopy.RUNNER_DEFAULT_USE_AGAIN) { restoreDefault(login, name: name) }
+            Button(RunnerAccountCopy.defaultUseAgain(l10n)) { restoreDefault(login, name: name) }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
@@ -804,11 +806,11 @@ private struct RunnerEngineContent: View {
     private func cursorUsageUnavailable(plan: String?) -> some View {
         var line = AttributedString()
         if let plan {
-            var name = AttributedString("\(plan) plan")
+            var name = AttributedString(l10n.t(OrbitL10n.Projects.runnerPlanNamed, ["plan": .text(plan)]))
             name.inlinePresentationIntent = .stronglyEmphasized
-            line = name + AttributedString(" · ")
+            line = name + AttributedString(RunnerPageCopy.lineSeparator(l10n))
         }
-        line += AttributedString(CursorRuntime.usageUnavailable(plan: plan))
+        line += AttributedString(CursorRuntime.usageUnavailable(plan: plan, l10n: l10n))
         return Text(line)
             .font(.orbitLabel)
             .foregroundStyle(Color.secondary)
@@ -845,15 +847,15 @@ private struct RunnerEngineContent: View {
             if engine == CursorRuntime.engine, let label = CursorRuntime.state(of: runner).blocksLabel {
                 return AttributedString(label)
             }
-            return AttributedString(RunnerPageCopy.RUNNER_ENGINE_NOT_INSTALLED)
+            return AttributedString(RunnerPageCopy.engineNotInstalled(l10n))
         }
         let version = RunnerPageFormat.engineVersion(health.version)
         var line = AttributedString(version ?? "")
         // Cursor CLI's build is the one Orbit pins, which its note says.
         if let note = RunnerAttention.updateNoteOf(health.update, nowMs: RunnerPageFormat.nowMs(now),
                                                    pinned: engine == CursorRuntime.engine,
-                                                   dismissed: runner.engineUpdateDismissals?[engine]) {
-            if version != nil { line += AttributedString(RunnerPageCopy.RUNNER_LINE_SEPARATOR) }
+                                                   dismissed: runner.engineUpdateDismissals?[engine], l10n: l10n) {
+            if version != nil { line += AttributedString(RunnerPageCopy.lineSeparator(l10n)) }
             var words = AttributedString(note.text)
             if note.tone == .warn { words[Colour.self] = RunnerInk.amber }
             line += words
@@ -861,8 +863,8 @@ private struct RunnerEngineContent: View {
         // The machine blocked for the Claude region: the head says so in the row's own words, as the
         // machine page's Claude Code row does.
         if RunnerPageFormat.claudeRegionBlocked(runner, engine: engine) {
-            if !line.characters.isEmpty { line += AttributedString(RunnerPageCopy.RUNNER_LINE_SEPARATOR) }
-            var words = AttributedString(ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED)
+            if !line.characters.isEmpty { line += AttributedString(RunnerPageCopy.lineSeparator(l10n)) }
+            var words = AttributedString(ClaudeRegionCopy.notSupported(l10n))
             words[Colour.self] = RunnerInk.amber
             line += words
         }
@@ -882,13 +884,13 @@ private struct RunnerEngineContent: View {
     }
 
     private func signOutQuestion(_ line: RunnerPageFormat.AccountLine) -> RunnerPageFormat.RemovalQuestion {
-        RunnerPageFormat.signOutQuestion(line, engine: engine, runner: runner)
+        RunnerPageFormat.signOutQuestion(line, engine: engine, runner: runner, l10n: l10n)
     }
 
     /// The second question names the sessions the runner refused over.
     private func forcingSignOutQuestion(_ line: RunnerPageFormat.AccountLine) -> RunnerPageFormat.RemovalQuestion {
-        let count = RunnerPageFormat.removal(runner.accountRemove, engine: engine, account: line.id)?.blocking.count ?? 0
-        return RunnerPageFormat.signOutAgainQuestion(line, count: count)
+        let count = RunnerPageFormat.removal(runner.accountRemove, engine: engine, account: line.id, l10n: l10n)?.blocking.count ?? 0
+        return RunnerPageFormat.signOutAgainQuestion(line, count: count, l10n: l10n)
     }
 
     private var setDefaultAsked: Binding<Bool> {
@@ -900,12 +902,12 @@ private struct RunnerEngineContent: View {
     }
 
     private var removalTitle: String {
-        guard let line = pendingRemoval else { return "Remove" }
+        guard let line = pendingRemoval else { return l10n.t(OrbitL10n.Settings.poolRemove) }
         return removalQuestion(line).title
     }
 
     private var setDefaultTitle: String {
-        guard let line = pendingSetDefault else { return RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT }
+        guard let line = pendingSetDefault else { return RunnerAccountCopy.setDefault(l10n) }
         return setDefaultQuestion(line).title
     }
 
@@ -921,12 +923,12 @@ private struct RunnerEngineContent: View {
     /// removed from Orbit — the web's, which never send its workspaces to Default (`removalQuestion`).
     private func removalQuestion(_ line: RunnerPageFormat.AccountLine) -> RunnerPageFormat.RemovalQuestion {
         let health = RunnerPageFormat.engines(runner).first { $0.engine == engine } ?? RunnerEngineHealth(engine: engine)
-        return RunnerPageFormat.removalQuestion(line, health: health, runner: runner)
+        return RunnerPageFormat.removalQuestion(line, health: health, runner: runner, l10n: l10n)
     }
 
     private func setDefaultQuestion(_ line: RunnerPageFormat.AccountLine) -> RunnerPageFormat.RemovalQuestion {
         let health = RunnerPageFormat.engines(runner).first { $0.engine == engine } ?? RunnerEngineHealth(engine: engine)
-        return RunnerPageFormat.setDefaultQuestion(line, health: health, runner: runner)
+        return RunnerPageFormat.setDefaultQuestion(line, health: health, runner: runner, l10n: l10n)
     }
 
     // MARK: presses
@@ -951,7 +953,7 @@ private struct RunnerEngineContent: View {
     /// so — signed in, and no longer a login about to lapse (a renewal moves the lapse a month on).
     private func foldsBack(_ line: RunnerPageFormat.AccountLine, now: Date) -> Bool {
         signingIn == line.id && landedHere == line.id && line.auth == "yes"
-            && RunnerPageFormat.loginExpiresLine(line, now: now) == nil
+            && RunnerPageFormat.loginExpiresLine(line, now: now, l10n: l10n) == nil
     }
 
     /// Pause an account for `minutes`, or resume it (nil): the Pause Account sheet's press, a swipe's
@@ -993,7 +995,7 @@ private struct RunnerEngineContent: View {
         guard let added = newAccount(health), added.auth == "yes" else { return false }
         return !newAccountFocused && newAccountWaiting == nil && !newAccountRenaming
             && newAccountName.trimmingCharacters(in: .whitespacesAndNewlines)
-                == CodexAccounts.label(added.id, accounts: [added])
+                == CodexAccounts.label(added.id, accounts: [added], l10n: l10n)
     }
 
     /// Save the name typed for the account Add Account is adding. An empty one changes nothing, as in
@@ -1002,7 +1004,7 @@ private struct RunnerEngineContent: View {
         let name = newAccountName.trimmingCharacters(in: .whitespacesAndNewlines)
         let added = newAccount(health)
         if name.isEmpty {
-            newAccountName = added.map { CodexAccounts.label($0.id, accounts: [$0]) }
+            newAccountName = added.map { CodexAccounts.label($0.id, accounts: [$0], l10n: l10n) }
                 ?? newAccountWaiting ?? newAccountPicked
         } else if let added {
             renameNewAccount(added, to: name)
@@ -1014,7 +1016,7 @@ private struct RunnerEngineContent: View {
     /// Rename… for the account Add Account added; the name it already has changes nothing.
     private func renameNewAccount(_ account: RunnerEngineAccount, to name: String) {
         guard let login = RunnerPageFormat.loginEngine(engine),
-              name != CodexAccounts.label(account.id, accounts: [account]) else { return }
+              name != CodexAccounts.label(account.id, accounts: [account], l10n: l10n) else { return }
         let id = runner.id
         newAccountRenaming = true
         Task {
@@ -1040,7 +1042,7 @@ private struct RunnerEngineContent: View {
         Task {
             if let failure = await runners.signOutDefault(id, engine: login, force: force) {
                 signOutSent = false
-                show(RunnerAccountCopy.runnerDefaultSignOutFailed(name: line.name) + " — " + failure)
+                show(RunnerAccountCopy.runnerDefaultSignOutFailed(name: line.name, l10n: l10n) + " — " + failure)
             }
         }
     }
@@ -1052,7 +1054,7 @@ private struct RunnerEngineContent: View {
               state.status != "pending" else { return }
         signOutSent = false
         guard state.status == "failed", !state.sessions.isEmpty,
-              let line = RunnerPageFormat.accountLines(health ?? RunnerEngineHealth(engine: engine), usage: nil)
+              let line = RunnerPageFormat.accountLines(health ?? RunnerEngineHealth(engine: engine), usage: nil, l10n: l10n)
                   .first(where: { $0.isDefault }) else { return }
         forcingSignOut = line
     }
@@ -1065,7 +1067,7 @@ private struct RunnerEngineContent: View {
         swapPressing = true
         Task {
             if let failure = await runners.setDefaultAccount(id, engine: login, account: line.id) {
-                show(RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name) + " — " + failure)
+                show(RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name, l10n: l10n) + " — " + failure)
             }
             swapPressing = false
         }
@@ -1078,7 +1080,7 @@ private struct RunnerEngineContent: View {
         restoring = true
         Task {
             if let failure = await runners.restoreDefault(id, engine: login) {
-                show(RunnerAccountCopy.runnerDefaultUseAgainFailed(name: name) + "\n" + failure)
+                show(RunnerAccountCopy.runnerDefaultUseAgainFailed(name: name, l10n: l10n) + "\n" + failure)
             }
             restoring = false
         }
@@ -1106,7 +1108,7 @@ private struct RunnerEngineContent: View {
         fixPressing = true
         Task {
             if let failure = await runners.fixAttention(id, target: target) {
-                show("\(RunnerPageCopy.AGENT_FIX_FAILED) — \(failure)")
+                show("\(RunnerPageCopy.agentFixFailed(l10n)) — \(failure)")
             }
             fixPressing = false
         }
@@ -1131,7 +1133,7 @@ private struct RunnerEngineContent: View {
         let id = runner.id
         Task {
             if let failure = await runners.checkRegion(id) {
-                show("\(ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED) — \(failure)")
+                show("\(ClaudeRegionCopy.checkFailed(l10n)) — \(failure)")
             }
         }
     }

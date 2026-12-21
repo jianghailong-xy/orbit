@@ -134,6 +134,7 @@ struct ProjectMeter: View {
 /// definition, Completed (folded) — each in its own order, searchable by title and goal.
 struct ProjectsListView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     /// How rows navigate: the three-column shells select, the compact stack pushes.
     var rowNavigation: SessionRowNavigation = .selection
     @State private var query = ""
@@ -176,12 +177,12 @@ struct ProjectsListView: View {
             // The sessions list's arrangement too: the field held under an inline title, where the
             // system lays it out, rather than floating at the bottom of the phone.
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Search projects")
+                        prompt: l10n.t(OrbitL10n.Projects.projectSearchLabel))
             .overlay {
                 ProjectsPlaceholder(store: store,
                                     noMatch: !query.isEmpty && filtered(store.projects).isEmpty)
             }
-            .navigationTitle("Projects")
+            .navigationTitle(l10n.t(OrbitL10n.Common.navProjects))
             .navigationBarTitleDisplayMode(.inline)
             .task { await store.load() }
         } else {
@@ -209,6 +210,7 @@ private struct ProjectGroupSection: View {
     let now: Date
     let rowNavigation: SessionRowNavigation
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Section {
@@ -233,7 +235,8 @@ private struct ProjectGroupSection: View {
                 .foregroundStyle(Color.secondary)
             Spacer(minLength: 0)
             if group.section.defaultCollapsed, query.isEmpty {
-                Button(showsCompleted ? "Hide" : "Show") { showsCompleted.toggle() }
+                Button(l10n.t(showsCompleted ? OrbitL10n.Projects.projectNativeLaneHide
+                                             : OrbitL10n.Projects.projectNativeLaneShow)) { showsCompleted.toggle() }
                     .font(.orbitSubtext)
                     .buttonStyle(.borderless)
             }
@@ -348,6 +351,7 @@ private struct ProjectsPlaceholder: View {
     let store: ProjectsModel
     /// A search is on and matched nothing.
     let noMatch: Bool
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.projects.isEmpty) {
@@ -355,15 +359,15 @@ private struct ProjectsPlaceholder: View {
             ProgressView()
         case .failed:
             ContentUnavailableView {
-                Label("Projects couldn't be loaded", systemImage: "square.grid.2x2")
+                Label(l10n.t(OrbitL10n.Projects.projectNativeListLoadFailed), systemImage: "square.grid.2x2")
             } description: {
-                Text("Check the connection, then try again.")
+                Text(l10n.t(OrbitL10n.Projects.projectNativeListLoadFailedDetail))
             } actions: {
-                Button("Retry") { Task { await store.load() } }
+                Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.load() } }
             }
         case .empty:
-            ContentUnavailableView("No projects", systemImage: "square.grid.2x2",
-                                   description: Text("Ask an agent in any session to start a project: it files the goal, the criteria and the first tasks, and the project shows up here."))
+            ContentUnavailableView(l10n.t(OrbitL10n.Projects.projectNativeNoProjects), systemImage: "square.grid.2x2",
+                                   description: Text(l10n.t(OrbitL10n.Projects.projectNativeNoProjectsDetail)))
         case .content:
             if noMatch {
                 ContentUnavailableView.search
@@ -378,6 +382,7 @@ private struct ProjectsPlaceholder: View {
 /// or, over it, the task one of its rows opened (the pair the phone pushes), with the way back to it.
 struct ProjectDetailPane: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if let taskID = model.nav.taskDetailOnTop, model.nav.projectBeneathTask != nil {
@@ -386,15 +391,15 @@ struct ProjectDetailPane: View {
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
                         Button { model.nav.pop() } label: {
-                            Label("Back to the project", systemImage: "chevron.backward")
+                            Label(l10n.t(OrbitL10n.Projects.projectNativeBackToProject), systemImage: "chevron.backward")
                         }
                     }
                 }
         } else if let id = model.selectedProjectID {
             ProjectDetailView(projectID: id).id(id)
         } else {
-            ContentUnavailableView("Projects", systemImage: "square.grid.2x2",
-                                   description: Text("Select a project to see what it is waiting on."))
+            ContentUnavailableView(l10n.t(OrbitL10n.Common.navProjects), systemImage: "square.grid.2x2",
+                                   description: Text(l10n.t(OrbitL10n.Projects.projectNativeSelectProject)))
         }
     }
 }
@@ -403,6 +408,7 @@ struct ProjectDetailPane: View {
 /// page only when something needs the reader.
 struct ProjectDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #else
@@ -480,15 +486,15 @@ struct ProjectDetailView: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             Group {
                 if store.missing {
-                    ContentUnavailableView("This project is gone", systemImage: "square.grid.2x2",
-                                           description: Text("It was deleted, or it belongs to another account."))
+                    ContentUnavailableView(l10n.t(OrbitL10n.Projects.projectNativeGone), systemImage: "square.grid.2x2",
+                                           description: Text(l10n.t(OrbitL10n.Projects.projectNativeGoneDetail)))
                 } else if let document = store.document {
                     page(store, document, now: context.date)
                 } else if store.loadState.lastLoadFailed {
                     ContentUnavailableView {
-                        Label("The project couldn't be loaded", systemImage: "exclamationmark.triangle")
+                        Label(l10n.t(OrbitL10n.Projects.projectNativeLoadFailed), systemImage: "exclamationmark.triangle")
                     } actions: {
-                        Button("Retry") { Task { await store.load() } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.load() } }
                     }
                 } else {
                     ProgressView().controlSize(.large).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -502,7 +508,8 @@ struct ProjectDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         #else
         .navigationTitle(headerOnScreen && store.document != nil
-                         ? "" : (store.document?.title ?? model.projects?.project(projectID)?.title ?? "Project"))
+                         ? "" : (store.document?.title ?? model.projects?.project(projectID)?.title
+                                 ?? l10n.t(OrbitL10n.Common.project)))
         #endif
         #if os(iOS)
         .toolbar {
@@ -529,9 +536,9 @@ struct ProjectDetailView: View {
             }
         }
         .refreshable { await store.load() }
-        .alert("Couldn't do that", isPresented: Binding(get: { notice != nil },
+        .alert(l10n.t(OrbitL10n.Projects.projectNativeNoticeTitle), isPresented: Binding(get: { notice != nil },
                                                           set: { if !$0 { notice = nil } })) {
-            Button("OK", role: .cancel) { notice = nil }
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { notice = nil }
         } message: {
             Text(notice ?? "")
         }
@@ -550,7 +557,7 @@ struct ProjectDetailView: View {
                     // The card's "View tasks ›": the page's own task list, under the card.
                     OwnerStartProjectSheet(store: store) {
                         pageSheet = nil
-                        let anchor = ProjectDetailView.tasksAnchor(ProjectPage.taskGroups(store.tasks))
+                        let anchor = ProjectDetailView.tasksAnchor(ProjectPage.taskGroups(store.tasks, l10n: l10n))
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                             withAnimation { proxy.scrollTo(anchor, anchor: .top) }
                         }
@@ -600,20 +607,20 @@ struct ProjectDetailView: View {
                                   })
         }
         // Held on the list rather than beside the page's own alert: one view, one alert.
-        .alert(blockerToResolve.map(ProjectPage.resolveBlockerTitle) ?? "",
+        .alert(blockerToResolve.map { ProjectPage.resolveBlockerTitle($0, l10n: l10n) } ?? "",
                isPresented: Binding(get: { blockerToResolve != nil },
                                     set: { if !$0 { blockerToResolve = nil } }),
                presenting: blockerToResolve) { blocker in
-            TextField(ProjectPage.resolveBlockerQuestion(blocker), text: $resolveReason)
-            Button(ProjectPage.resolveBlockerKeep(blocker), role: .cancel) { blockerToResolve = nil }
-            Button(ProjectPage.resolveBlockerConfirm(blocker)) {
+            TextField(ProjectPage.resolveBlockerQuestion(blocker, l10n: l10n), text: $resolveReason)
+            Button(ProjectPage.resolveBlockerKeep(blocker, l10n: l10n), role: .cancel) { blockerToResolve = nil }
+            Button(ProjectPage.resolveBlockerConfirm(blocker, l10n: l10n)) {
                 let reason = String(resolveReason.trimmingCharacters(in: .whitespacesAndNewlines)
                     .prefix(ProjectPage.blockerReasonLimit))
                 Task { notice = await store.resolveBlocker(blocker.id, reason: reason) }
             }
             .disabled(resolveReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: { blocker in
-            Text(ProjectPage.resolveBlockerMessage(blocker))
+            Text(ProjectPage.resolveBlockerMessage(blocker, l10n: l10n))
         }
         // Change workspace's one question (04-change): Move conversation or Start a new one there
         // where both work, only the new start — saying why — where the conversation cannot come.
@@ -715,7 +722,7 @@ struct ProjectDetailView: View {
                                                          horizontalPadding: OrbitTokens.Space.pageSide)
         return HStack(spacing: 0) {
             Button { model.selectedProjectID = nil } label: {
-                Label("Back", systemImage: "arrow.left")
+                Label(l10n.t(OrbitL10n.Common.back), systemImage: "arrow.left")
                     .labelStyle(.titleAndIcon)
                     .font(.orbitListTitle)
                     .foregroundStyle(OrbitTokens.Palette.brand)
@@ -806,14 +813,14 @@ struct ProjectDetailView: View {
     /// menu's, under its share items, so the row has one menu and no status presses of its own.
     @ViewBuilder
     private func macPresses(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
-        Button { sharing = true } label: { Label("Share", systemImage: "globe") }
+        Button { sharing = true } label: { Label(l10n.t(OrbitL10n.Projects.projectShare), systemImage: "globe") }
             .buttonStyle(MacWebButtonStyle(small: true))
         if let url = model.projectWebURL(document.id) {
             Button {
                 PlatformPasteboard.copyString(url.absoluteString)
                 model.showToast(SharePanelCopy.linkCopied)
             } label: {
-                Label("Copy link", systemImage: "link")
+                Label(l10n.t(OrbitL10n.Projects.projectCopyLinkAction), systemImage: "link")
             }
             .buttonStyle(MacWebButtonStyle(small: true))
         }
@@ -827,20 +834,20 @@ struct ProjectDetailView: View {
     /// The web's never-opened coordinator card: what the conversation is for, and where it would open.
     @ViewBuilder
     private func macNeverOpened(_ status: ProjectCoordinatorStatus) -> some View {
-        Text("This conversation is where you and it **decide what runs next** — and where every judgment this project needs is answered.")
+        boldTagged(OrbitL10n.Projects.projectCoordinatorPurpose)
             .font(.orbitSubtext)
             .foregroundStyle(OrbitTokens.Palette.text2)
             .fixedSize(horizontal: false, vertical: true)
         if let name = status.openability.landing?.workspaceName ?? status.coordination.workspaceName {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
-                    Text("Opens in").foregroundStyle(OrbitTokens.Palette.text2)
+                    Text(l10n.t(OrbitL10n.Projects.projectCoordinatorOpensIn)).foregroundStyle(OrbitTokens.Palette.text2)
                     Text(name).fontWeight(.semibold).lineLimit(1)
                     Spacer(minLength: 8)
-                    Button("Change") { pageSheet = .coordinatorChange }
+                    Button(l10n.t(OrbitL10n.Projects.projectChangeLink)) { pageSheet = .coordinatorChange }
                         .foregroundStyle(OrbitTokens.Palette.brand)
                 }
-                Text("You can move it to another workspace later.")
+                Text(l10n.t(OrbitL10n.Projects.projectCoordinatorMoveLater))
                     .font(.orbitLabel)
                     .foregroundStyle(OrbitTokens.Palette.text3)
             }
@@ -858,14 +865,14 @@ struct ProjectDetailView: View {
     private func iosNeverOpened(_ store: ProjectDetailModel, _ status: ProjectCoordinatorStatus) -> some View {
         let landingName = status.openability.landing?.workspaceName ?? status.coordination.workspaceName
         let noLanding = status.openability.refusalCode == "NO_LANDING_WORKSPACE" || landingName == nil
-        Text("This conversation is where you and it **decide what runs next** — and where every judgment this project needs is answered.")
+        boldTagged(OrbitL10n.Projects.projectCoordinatorPurpose)
             .font(.orbitSubtext)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         if noLanding {
             let prompt = status.openability.refusalDetail == "NO_TASK_ASSIGNEE"
-                ? "No task here is assigned to a workspace yet, so there is none to borrow. Name the one this conversation runs in."
-                : (status.openability.requiredAction ?? "There is no workspace to open in yet — name the one this conversation runs in.")
+                ? l10n.t(OrbitL10n.Projects.projectCoordinatorNoAssignee)
+                : (status.openability.requiredAction ?? l10n.t(OrbitL10n.Projects.projectCoordinatorNoWorkspace))
             Text(prompt)
                 .font(.orbitSubtext)
                 .foregroundStyle(.secondary)
@@ -874,7 +881,7 @@ struct ProjectDetailView: View {
             Button { pageSheet = .coordinatorChange } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text("Opens in")
+                        Text(l10n.t(OrbitL10n.Projects.projectCoordinatorOpensIn))
                             .foregroundStyle(Color.primary)
                         Spacer(minLength: 8)
                         Text(name)
@@ -885,7 +892,7 @@ struct ProjectDetailView: View {
                             .font(.orbitMeta.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
-                    Text("You can move it to another workspace later.")
+                    Text(l10n.t(OrbitL10n.Projects.projectCoordinatorMoveLater))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -949,9 +956,9 @@ struct ProjectDetailView: View {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .frame(width: 20)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(ProjectPage.startNewCoordinator)
+                        Text(ProjectPage.Words(l10n).startNewCoordinator)
                             .lineLimit(1)
-                        Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
+                        Text(ProjectPage.startNewCoordinatorDetail(finished: finished, l10n: l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1009,7 +1016,7 @@ struct ProjectDetailView: View {
         // An open project nobody has started says so, in grey, rather than reading like one
         // that runs.
         let running = document.status == .open && document.started != false
-        Text(projectStatusLabel(document))
+        Text(projectStatusLabel(document, l10n: l10n))
             .font(.orbitLabel.weight(.semibold))
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
@@ -1018,7 +1025,7 @@ struct ProjectDetailView: View {
                         in: RoundedRectangle(cornerRadius: 6))
         // The coordinator asked to record it done: the same words its session row says.
         if ProjectDone.readyToClose(status: document.status, openItems: store.openItems) {
-            Text(ProjectDone.readyToClose)
+            Text(ProjectDone.Words(l10n).readyToClose)
                 .font(.orbitLabel.weight(.semibold))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
@@ -1032,7 +1039,7 @@ struct ProjectDetailView: View {
     private func doneProvenance(_ document: ProjectDocument) -> some View {
         if document.status == .done {
             Text(ProjectDone.provenance(doneBy: document.doneBy,
-                                        acceptedGaps: document.acceptedGaps.count))
+                                        acceptedGaps: document.acceptedGaps.count, l10n: l10n))
                 #if os(macOS)
                 .font(.orbitSubtext)
                 .foregroundStyle(OrbitTokens.Palette.text2)
@@ -1073,7 +1080,7 @@ struct ProjectDetailView: View {
     private func integrationLine(_ store: ProjectDetailModel, _ document: ProjectDocument,
                                  now: Date) -> (text: String, branch: Bool)? {
         guard let view = store.integration else { return nil }
-        if let facts = ProjectPage.integrationFacts(view, now: now) {
+        if let facts = ProjectPage.integrationFacts(view, now: now, l10n: l10n) {
             return (facts.joined(separator: " · "), view.line == .projectBranch)
         }
         guard view.line == nil, document.started == false else { return nil }
@@ -1108,22 +1115,22 @@ struct ProjectDetailView: View {
         #if os(iOS)
         Section {
             ForEach(links) { link in
-                Button(link.label) { jump(to: link, store: store, proxy: proxy) }
+                Button(link.label(l10n)) { jump(to: link, store: store, proxy: proxy) }
             }
         } header: {
-            sectionHeader(ProjectPage.detailsTitle, detail: nil)
+            sectionHeader(ProjectPage.Words(l10n).detailsTitle, detail: nil)
         }
         #else
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
             HStack(spacing: 6) {
-                Text(ProjectPage.detailsTitle)
+                Text(ProjectPage.Words(l10n).detailsTitle)
                     .fontWeight(.semibold)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .padding(.trailing, 6)
                 ForEach(links) { link in
                     Button { jump(to: link, store: store, proxy: proxy) } label: {
-                        Text(link.label)
+                        Text(link.label(l10n))
                             .foregroundStyle(OrbitTokens.Palette.text2)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 3)
@@ -1145,7 +1152,7 @@ struct ProjectDetailView: View {
     private func jump(to link: ProjectPage.DetailsLink, store: ProjectDetailModel, proxy: ScrollViewProxy) {
         let anchor: String
         switch link {
-        case .tasks: anchor = Self.tasksAnchor(ProjectPage.taskGroups(store.tasks))
+        case .tasks: anchor = Self.tasksAnchor(ProjectPage.taskGroups(store.tasks, l10n: l10n))
         case .howItRuns: anchor = Self.howItRunsAnchor
         case .instructions: anchor = Self.instructionsAnchor
         }
@@ -1159,7 +1166,7 @@ struct ProjectDetailView: View {
                                                   items: store.openItems)
         return Button { pageSheet = .openItems } label: {
             HStack(spacing: 6) {
-                Text(ProjectPage.openItemsHeading)
+                Text(ProjectPage.Words(l10n).openItemsHeading)
                 if let summary, summary.count > 0 {
                     Text(summary.count.formatted())
                         .font(.orbitMeta.weight(.semibold))
@@ -1174,8 +1181,10 @@ struct ProjectDetailView: View {
             .font(.orbitLabel.weight(.semibold))
         }
         .tint(Color.primary)
-        .accessibilityLabel(ProjectPage.openItemsHeading)
-        .accessibilityValue(summary?.subtitle ?? (store.openItemsUnread ? "Couldn't load open items" : "Loading"))
+        .accessibilityLabel(ProjectPage.Words(l10n).openItemsHeading)
+        .accessibilityValue(summary?.subtitle(l10n)
+            ?? l10n.t(store.openItemsUnread ? OrbitL10n.Projects.projectNativeOpenItemsCantLoad
+                                            : OrbitL10n.Projects.projectNativeOpenItemsLoading))
     }
 
     /// Open items on the page itself (web's `ProjectOpenItems` with `sayWhenEmpty`), under the coordinator row: the
@@ -1188,14 +1197,14 @@ struct ProjectDetailView: View {
                                       now: Date) -> some View {
         switch ProjectPage.openItemsBlock(status: document.status, started: document.started,
                                           derivedDone: document.derivedDone, items: store.openItems,
-                                          readFailed: store.openItemsReadFailed) {
+                                          readFailed: store.openItemsReadFailed, l10n: l10n) {
         case .items(let section)?:
             pageSection {
                 if section.drawsNeedsYou {
                     #if os(macOS)
                     // The web's rows (`.project-open-item-row`): the group's 10 over the first, a rule between rows
                     // with 10 over and under it, and the card's 12 under the last, measured by ink.
-                    groupLabel(ProjectPage.needsYouGroup).padding(.top, 5)
+                    groupLabel(ProjectPage.Words(l10n).needsYouGroup).padding(.top, 5)
                     VStack(alignment: .leading, spacing: 0) {
                         if let start = section.start { startItem(start, store: store, now: now) }
                         if let done = section.done {
@@ -1211,7 +1220,7 @@ struct ProjectDetailView: View {
                     }
                     .padding(.bottom, 7)
                     #else
-                    groupLabel(ProjectPage.needsYouGroup)
+                    groupLabel(ProjectPage.Words(l10n).needsYouGroup)
                     if let start = section.start { startItem(start, store: store, now: now) }
                     if let done = section.done { doneItem(done, store: store, now: now) }
                     ForEach(section.needsYou) { row in openItem(row, store: store, now: now) }
@@ -1220,7 +1229,7 @@ struct ProjectDetailView: View {
                 beingFixedGroup(section.beingFixed, store: store, now: now)
             } header: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(ProjectPage.openItemsHeading)
+                    Text(ProjectPage.Words(l10n).openItemsHeading)
                     Text(section.hint)
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
@@ -1237,17 +1246,17 @@ struct ProjectDetailView: View {
                     #else
                     .foregroundStyle(Color.green)
                     #endif
-                Text(ProjectPage.nothingNeedsYou)
+                Text(ProjectPage.Words(l10n).nothingNeedsYou)
             }
         case .unreadable?:
             openItemsLine {
-                Text(ProjectPage.openItemsUnreadable)
+                Text(ProjectPage.Words(l10n).openItemsUnreadable)
                     #if os(macOS)
                     .foregroundStyle(OrbitTokens.Palette.error)
                     #else
                     .foregroundStyle(Color.red)
                     #endif
-                Button(ProjectPage.openItemsRetry) { Task { await store.load(refreshGraph: false) } }
+                Button(ProjectPage.Words(l10n).retry) { Task { await store.load(refreshGraph: false) } }
                     .buttonStyle(.borderless)
                     .disabled(store.loadState.loading)
             }
@@ -1285,7 +1294,7 @@ struct ProjectDetailView: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(ProjectPage.openItemsHeading).font(.title2.weight(.bold))
+                    Text(ProjectPage.Words(l10n).openItemsHeading).font(.title2.weight(.bold))
                     Spacer()
                     Button { pageSheet = nil } label: {
                         Image(systemName: "xmark.circle.fill")
@@ -1295,14 +1304,14 @@ struct ProjectDetailView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Close open items")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Projects.projectNativeCloseOpenItems))
                     .keyboardShortcut(.cancelAction)
                 }
                 .padding([.horizontal, .top], 20)
                 if let document = store.document,
                    let summary = ProjectPage.openItemsSummary(status: document.status, started: document.started,
                                                               items: store.openItems) {
-                    Text(summary.subtitle)
+                    Text(summary.subtitle(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1320,7 +1329,7 @@ struct ProjectDetailView: View {
                             case .openItems:
                                 openItemsSection(store, document, now: context.date)
                             case .empty:
-                                Text("Nothing is waiting on you or the coordinator.")
+                                Text(l10n.t(OrbitL10n.Projects.projectNativeNothingWaiting))
                                     .font(.orbitSubtext)
                                     .foregroundStyle(.secondary)
                             }
@@ -1334,9 +1343,9 @@ struct ProjectDetailView: View {
                     .refreshable { await store.load(refreshGraph: false) }
                 } else if store.openItemsUnread {
                     ContentUnavailableView {
-                        Label("Open items couldn't be loaded", systemImage: "exclamationmark.triangle")
+                        Label(l10n.t(OrbitL10n.Projects.projectNativeOpenItemsUnread), systemImage: "exclamationmark.triangle")
                     } actions: {
-                        Button("Retry") { Task { await store.load(refreshGraph: false) } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await store.load(refreshGraph: false) } }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1365,7 +1374,7 @@ struct ProjectDetailView: View {
                 if let done { doneItem(done, store: store, now: now) }
                 ForEach(needsYou) { row in openItem(row, store: store, now: now) }
             } header: {
-                groupLabel(ProjectPage.needsYouGroup)
+                groupLabel(ProjectPage.Words(l10n).needsYouGroup)
             }
         }
         if let beingFixed = store.openItems?.withWorkSession, !beingFixed.isEmpty {
@@ -1401,7 +1410,7 @@ struct ProjectDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Circle().fill(Color.orange).frame(width: 8, height: 8)
-                Text(StartProject.title).font(.orbitSubtext.weight(.semibold))
+                Text(StartProject.Words(l10n).title).font(.orbitSubtext.weight(.semibold))
             }
             VStack(alignment: .leading, spacing: 4) {
                 // Directly into the main branch the start card opens with.
@@ -1410,13 +1419,13 @@ struct ProjectDetailView: View {
                         suggested: $0.settings.upstreamRef, standing: store.integration))
                 } ?? row.detailLine)
                     .font(.orbitLabel).foregroundStyle(.secondary)
-                Text("\(ProjectPage.who(row)) · \(ProjectPage.waitingLabel(row, now: now))")
+                Text("\(ProjectPage.who(row, l10n: l10n)) · \(ProjectPage.waitingLabel(row, now: now, l10n: l10n))")
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             Button { reviewStart(store) } label: {
-                Text(ProjectPage.actionLabel(.review) ?? "").frame(maxWidth: .infinity)
+                Text(ProjectPage.actionLabel(.review, l10n: l10n) ?? "").frame(maxWidth: .infinity)
             }
             .font(.orbitLabel.weight(.semibold))
             .buttonStyle(.borderedProminent)
@@ -1444,7 +1453,7 @@ struct ProjectDetailView: View {
 
     /// The group's heading in the board's violet: `BEING FIXED BY ITS SESSION · 1`.
     private func beingFixedLabel(_ count: Int) -> some View {
-        Text(ProjectPage.beingFixedHeading(count).uppercased())
+        Text(ProjectPage.beingFixedHeading(count, l10n: l10n).uppercased())
             .font(.orbitMeta.weight(.semibold))
             .foregroundStyle(Color.purple)
             .accessibilityIdentifier("being-fixed-heading")
@@ -1495,7 +1504,7 @@ struct ProjectDetailView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Circle().fill(owner ? Color.orange : Color.accentColor).frame(width: 8, height: 8)
-                Text(ProjectPage.who(row)).font(.orbitMeta).foregroundStyle(.secondary)
+                Text(ProjectPage.who(row, l10n: l10n)).font(.orbitMeta).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.baseline == nil ? row.listTitle(owner: language) : ExceptionCards.headingLine(row)).font(.orbitSubtext.weight(.semibold))
@@ -1505,7 +1514,7 @@ struct ProjectDetailView: View {
                             Text(fact.label.isEmpty ? fact.value : fact.label + ": " + fact.value).font(.orbitLabel)
                         }
                     }
-                    DisclosureGroup(LandingCheckCopy.viewHeld) {
+                    DisclosureGroup(LandingCheckCopy.Words(l10n).viewHeld) {
                         ForEach(row.heldTaskIds, id: \.self) { id in
                             Link(id, destination: URL(string: "orbit-task:\(id)")!).font(.orbitLabel)
                         }
@@ -1526,11 +1535,11 @@ struct ProjectDetailView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            Text(ProjectPage.waitingLabel(row, now: now))
+            Text(ProjectPage.waitingLabel(row, now: now, l10n: l10n))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let action = ProjectPage.primaryAction(row), let label = ProjectPage.actionLabel(action) {
+            if let action = ProjectPage.primaryAction(row), let label = ProjectPage.actionLabel(action, l10n: l10n) {
                 Button { perform(action, on: row, store: store) } label: {
                     Text(label).frame(maxWidth: .infinity)
                 }
@@ -1677,9 +1686,11 @@ struct ProjectDetailView: View {
                                                   line: document.integration?.line, started: document.started,
                                                   paused: document.pausedAt != nil,
                                                   manualReadyCount: manual?.count ?? 0,
-                                                  main: RunSettings.mainBranchName(store.integration?.upstreamRef))
+                                                  main: RunSettings.mainBranchName(store.integration?.upstreamRef),
+                                                  l10n: l10n)
             let line = ProjectPage.statusLine(cells, taskCount: panorama.shape.taskCount,
-                                              started: document.started, paused: document.pausedAt != nil)
+                                              started: document.started, paused: document.pausedAt != nil,
+                                              l10n: l10n)
             #if os(iOS)
             Section {
                 overviewBody(store, document, line: line, cells: cells, buckets: buckets, manual: manual)
@@ -1728,8 +1739,8 @@ struct ProjectDetailView: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "play.circle").foregroundStyle(.secondary).padding(.top, 3)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(ProjectPage.manualReadyTitle).font(.orbitSubtext.weight(.semibold))
-                    Text(ProjectPage.manualReadySentence(manual.count))
+                    Text(ProjectPage.Words(l10n).manualReadyTitle).font(.orbitSubtext.weight(.semibold))
+                    Text(ProjectPage.manualReadySentence(manual.count, l10n: l10n))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                     Button { openTask(manual.taskId) } label: {
                         HStack {
@@ -1740,7 +1751,7 @@ struct ProjectDetailView: View {
                         .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    Button(ProjectPage.manualReadyPress) { openTask(manual.taskId) }
+                    Button(ProjectPage.Words(l10n).manualReadyPress) { openTask(manual.taskId) }
                         .font(.orbitLabel.weight(.semibold))
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
@@ -1751,8 +1762,8 @@ struct ProjectDetailView: View {
             .listRowBackground(Color.secondary.opacity(0.04))
         }
         if ProjectPage.wrappingUp(status: document.status, buckets, inFlight: store.integration?.inFlight) {
-            banner(glyph: .check, title: ProjectPage.wrapUpTitle,
-                   text: ProjectPage.wrapUpSentence(settled: buckets.done + buckets.cancelled)) {
+            banner(glyph: .check, title: ProjectPage.Words(l10n).wrapUpTitle,
+                   text: ProjectPage.wrapUpSentence(settled: buckets.done + buckets.cancelled, l10n: l10n)) {
                 EmptyView()
             }
             .listRowBackground(Color.accentColor.opacity(0.08))
@@ -1788,11 +1799,11 @@ struct ProjectDetailView: View {
         if let status = store.coordinator, ProjectPage.coordinatorRow(status) {
             coordinatorRow(store, status)
         } else if let status = store.coordinator {
-            let pill = ProjectPage.coordinatorPill(status)
+            let pill = ProjectPage.coordinatorPill(status, l10n: l10n)
             let coordination = status.coordination
             pageSection {
                 if let session = coordination.session {
-                    Text(session.title ?? "Coordinator").font(.orbitSubtext.weight(.semibold))
+                    Text(session.title ?? l10n.t(OrbitL10n.Projects.projectCoordinator)).font(.orbitSubtext.weight(.semibold))
                 }
                 #if os(macOS)
                 if status.state == .neverOpened { macNeverOpened(status) }
@@ -1803,7 +1814,7 @@ struct ProjectDetailView: View {
                     #if os(iOS)
                     Button { pageSheet = .coordinatorChange } label: {
                         HStack(spacing: 8) {
-                            Text("Workspace")
+                            Text(l10n.t(OrbitL10n.Common.workspace))
                                 .foregroundStyle(Color.primary)
                             Spacer(minLength: 8)
                             if changeMoving {
@@ -1827,15 +1838,17 @@ struct ProjectDetailView: View {
                     .disabled(store.busy || changeMoving)
                     .accessibilityIdentifier("coordinator-workspace-row")
                     #else
-                    LabeledContent("Workspace", value: workspace)
+                    LabeledContent(l10n.t(OrbitL10n.Common.workspace), value: workspace)
                     #endif
                 }
                 if showsRunFacts(status), let wakeups = coordination.wakeups {
-                    LabeledContent("Wake-ups", value: ProjectPage.wakeupsLine(wakeups, now: now))
+                    LabeledContent(l10n.t(OrbitL10n.Projects.projectWakeups),
+                                   value: ProjectPage.wakeupsLine(wakeups, now: now, l10n: l10n))
                 }
                 if showsRunFacts(status), let fuse = coordination.fuse {
                     VStack(alignment: .leading, spacing: 6) {
-                        LabeledContent("Self-started today", value: ProjectPage.selfStartedLine(fuse))
+                        LabeledContent(l10n.t(OrbitL10n.Projects.projectSelfStarted),
+                                       value: ProjectPage.selfStartedLine(fuse, l10n: l10n))
                         if let fraction = ProjectPage.selfStartedFraction(fuse) {
                             ProgressView(value: fraction).tint(fuse.paused ? .orange : .accentColor)
                         }
@@ -1865,7 +1878,8 @@ struct ProjectDetailView: View {
                 }
                 if status.openability.canOpen {
                     Button { openCoordinator(store, focus: nil) } label: {
-                        Text(status.state == .neverOpened ? "Start coordinator" : "Start a new coordinator")
+                        Text(l10n.t(status.state == .neverOpened ? OrbitL10n.Projects.projectStartCoordinator
+                                                                 : OrbitL10n.Sessions.composerNewCoordinator))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -1874,7 +1888,7 @@ struct ProjectDetailView: View {
                 } else if status.state == .neverOpened {
                     #if os(iOS)
                     Button { pageSheet = .coordinatorChange } label: {
-                        Text("Choose a workspace…")
+                        Text(l10n.t(OrbitL10n.Projects.projectChooseWorkspace))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -1884,7 +1898,7 @@ struct ProjectDetailView: View {
                 }
             } header: {
                 HStack(spacing: 8) {
-                    Text("Coordinator")
+                    Text(l10n.t(OrbitL10n.Projects.projectCoordinator))
                     #if os(macOS)
                     Spacer(minLength: 8)
                     #endif
@@ -1905,7 +1919,7 @@ struct ProjectDetailView: View {
     /// button under the rest.
     @ViewBuilder
     private func coordinatorRow(_ store: ProjectDetailModel, _ status: ProjectCoordinatorStatus) -> some View {
-        let pill = ProjectPage.coordinatorPill(status)
+        let pill = ProjectPage.coordinatorPill(status, l10n: l10n)
         let finished = ProjectPage.coordinatorFinished(status)
         let waiting = status.coordination.session?.pendingApprovals ?? 0
         let title = status.coordination.session?.title ?? ""
@@ -1955,7 +1969,7 @@ struct ProjectDetailView: View {
     /// "Coordinator", the workspace it runs in, and its state.
     private func coordinatorRowFacts(_ status: ProjectCoordinatorStatus, pill: ProjectPage.Pill) -> some View {
         HStack(spacing: 10) {
-            Text(ProjectPage.coordinatorRowLabel)
+            Text(ProjectPage.Words(l10n).coordinatorRowLabel)
                 .font(.orbitSubtext)
                 .foregroundStyle(.secondary)
                 .fixedSize()
@@ -2001,7 +2015,7 @@ struct ProjectDetailView: View {
                 Button {
                     openCoordinator(store, focus: nil)
                 } label: {
-                    Text(ProjectPage.coordinatorPress(finished: finished, waiting: waiting))
+                    Text(ProjectPage.coordinatorPress(finished: finished, waiting: waiting, l10n: l10n))
                         .font(.orbitListTitle.weight(.medium))
                         .foregroundStyle(Color.white)
                         .lineLimit(1)
@@ -2019,8 +2033,8 @@ struct ProjectDetailView: View {
                         pageSheet = .coordinatorChange
                     }
                     OrbitMenuAction(
-                        ProjectPage.startNewCoordinator,
-                        subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished),
+                        ProjectPage.Words(l10n).startNewCoordinator,
+                        subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished, l10n: l10n),
                         systemImage: "arrow.triangle.2.circlepath"
                     ) {
                         startNewCoordinator(store, finished: finished)
@@ -2033,7 +2047,7 @@ struct ProjectDetailView: View {
                         .background(isOpen ? Color.black.opacity(0.12) : Color.clear)
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Coordinator options")
+                .accessibilityLabel(l10n.t(OrbitL10n.Projects.projectNativeCoordinatorOptions))
             }
             .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
@@ -2045,7 +2059,7 @@ struct ProjectDetailView: View {
                 Button {
                     openCoordinator(store, focus: nil)
                 } label: {
-                    Text(ProjectPage.coordinatorPress(finished: finished, waiting: waiting))
+                    Text(ProjectPage.coordinatorPress(finished: finished, waiting: waiting, l10n: l10n))
                         .lineLimit(1)
                 }
                 .buttonStyle(.borderedProminent)
@@ -2061,7 +2075,7 @@ struct ProjectDetailView: View {
                     iosCoordinatorMenuPopover(store, finished: finished)
                         .presentationCompactAdaptation(.popover)
                 }
-                .accessibilityLabel("Coordinator options")
+                .accessibilityLabel(l10n.t(OrbitL10n.Projects.projectNativeCoordinatorOptions))
                 .accessibilityIdentifier("coordinator-options-menu")
             }
             .fixedSize()
@@ -2069,11 +2083,11 @@ struct ProjectDetailView: View {
             #endif
         }
         // On the menu that asks, so the panel opens against it rather than at the top of the page.
-        .orbitConfirmation(ProjectPage.replaceCoordinatorQuestion, isPresented: $confirmingReplace) {
-            Button(ProjectPage.replaceCoordinatorConfirm, role: .destructive) { replaceCoordinator(store) }
-            Button(ProjectPage.replaceCoordinatorKeep, role: .cancel) {}
+        .orbitConfirmation(ProjectPage.Words(l10n).replaceCoordinatorQuestion, isPresented: $confirmingReplace) {
+            Button(ProjectPage.Words(l10n).replaceCoordinatorConfirm, role: .destructive) { replaceCoordinator(store) }
+            Button(ProjectPage.Words(l10n).replaceCoordinatorKeep, role: .cancel) {}
         } message: {
-            Text(ProjectPage.replaceCoordinatorDetail)
+            Text(ProjectPage.Words(l10n).replaceCoordinatorDetail)
         }
     }
 
@@ -2114,14 +2128,14 @@ struct ProjectDetailView: View {
                         onNotice: { err in if let err { notice = err } })
                     .id(Self.howItRunsAnchor)
                 } else if store.landingPolicyUnread && store.integrationUnread {
-                    Text(LandingSettingsCopy.policyNotLoaded).font(.orbitLabel).foregroundStyle(.red)
+                    Text(LandingSettingsCopy.Words(l10n).policyNotLoaded).font(.orbitLabel).foregroundStyle(.red)
                         .id(Self.howItRunsAnchor)
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
                         .id(Self.howItRunsAnchor)
                 }
             } header: {
-                sectionHeader(LandingSettingsCopy.sectionTitle, detail: nil)
+                sectionHeader(LandingSettingsCopy.Words(l10n).sectionTitle, detail: nil)
             }
 
             pageSection {
@@ -2137,7 +2151,7 @@ struct ProjectDetailView: View {
                     ProgressView().frame(maxWidth: .infinity)
                 }
             } header: {
-                sectionHeader(StartProject.howItRuns, detail: RunSettings.appliesFromNextTask)
+                sectionHeader(StartProject.Words(l10n).howItRuns, detail: RunSettings.HowItRunsWords(l10n).appliesFromNextTask)
             }
         }
     }
@@ -2178,9 +2192,9 @@ struct ProjectDetailView: View {
         if view.locked {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(RunSettings.tasksLandOn)
+                    Text(RunSettings.Words(l10n).tasksLandOn)
                     Spacer(minLength: 8)
-                    Label(view.line == .main ? RunSettings.lineMain(main) : RunSettings.shortBranch(branch),
+                    Label(view.line == .main ? RunSettings.lineMain(main, l10n: l10n) : RunSettings.shortBranch(branch),
                           systemImage: "lock.fill")
                         .labelStyle(.titleAndIcon)
                         .foregroundStyle(.secondary)
@@ -2195,12 +2209,12 @@ struct ProjectDetailView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Text(RunSettings.tasksLandOn)
-                lineOption(store, view, .projectBranch, title: RunSettings.lineProjectBranch,
-                           branch: RunSettings.shortBranch(branch), hint: RunSettings.lineProjectBranchHint)
+                Text(RunSettings.Words(l10n).tasksLandOn)
+                lineOption(store, view, .projectBranch, title: RunSettings.Words(l10n).lineProjectBranch,
+                           branch: RunSettings.shortBranch(branch), hint: RunSettings.Words(l10n).lineProjectBranchHint)
                 // While the agent pushes, no merge into main asks anybody (§10.5 O-L2): its own words.
-                lineOption(store, view, .main, title: RunSettings.lineMain(main), branch: nil,
-                           hint: RunSettings.lineMainHint(view, main: main))
+                lineOption(store, view, .main, title: RunSettings.lineMain(main, l10n: l10n), branch: nil,
+                           hint: RunSettings.lineMainHint(view, main: main, l10n: l10n))
             }
         }
     }
@@ -2245,7 +2259,7 @@ struct ProjectDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if view.locked {
                     HStack(spacing: 8) {
-                        Text(RunSettings.mainBranch)
+                        Text(RunSettings.Words(l10n).mainBranch)
                         Spacer(minLength: 8)
                         Label(main, systemImage: "lock.fill")
                             .labelStyle(.titleAndIcon)
@@ -2256,7 +2270,7 @@ struct ProjectDetailView: View {
                 } else {
                     Button { pageSheet = .mainBranch } label: {
                         HStack(spacing: 8) {
-                            Text(RunSettings.mainBranch).foregroundStyle(Color.primary)
+                            Text(RunSettings.Words(l10n).mainBranch).foregroundStyle(Color.primary)
                             Spacer(minLength: 8)
                             Text(main)
                                 .font(.orbitProse.monospaced())
@@ -2292,26 +2306,26 @@ struct ProjectDetailView: View {
             let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
             let current = RunSettings.delivery(of: view)
             VStack(alignment: .leading, spacing: 8) {
-                Text(RunSettings.delivery)
-                ForEach(RunSettings.deliveryChoices(line: view.line, main: main)) { choice in
+                Text(RunSettings.Words(l10n).delivery)
+                ForEach(RunSettings.deliveryChoices(line: view.line, main: main, l10n: l10n)) { choice in
                     deliveryOption(store, view, choice, chosen: choice.mode == current)
                 }
             }
             // Moving to the agent's way while a merge into main is live asks first: the waiting card
             // stays, and the reader is told so. Cancel writes nothing.
-            .orbitConfirmation(RunSettings.agentPushConfirmTitle(main),
+            .orbitConfirmation(RunSettings.agentPushConfirmTitle(main, l10n: l10n),
                                isPresented: Binding(get: { confirmingAgentPush != nil },
                                                     set: { if !$0 { confirmingAgentPush = nil } })) {
-                Button(RunSettings.agentPushConfirm) {
+                Button(RunSettings.Words(l10n).agentPushConfirm) {
                     let asked = confirmingAgentPush
                     confirmingAgentPush = nil
                     if let asked {
                         Task { notice = await store.updateIntegration(RunSettings.deliveryWrite(asked, to: .agentPush)) }
                     }
                 }
-                Button(RunSettings.agentPushCancel, role: .cancel) { confirmingAgentPush = nil }
+                Button(RunSettings.Words(l10n).agentPushCancel, role: .cancel) { confirmingAgentPush = nil }
             } message: {
-                Text(RunSettings.agentPushConfirmBody(main))
+                Text(RunSettings.agentPushConfirmBody(main, l10n: l10n))
             }
         }
     }
@@ -2355,9 +2369,10 @@ struct ProjectDetailView: View {
     /// (docs/mocks/all-projects-automatic ①).
     private func coordinatorSetting(_ view: ProjectIntegrationView) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(RunSettings.coordinator)
+            Text(RunSettings.Words(l10n).coordinator)
             Text(RunSettings.automaticHint(view,
-                                           main: RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch))
+                                           main: RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch,
+                                           l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2368,12 +2383,12 @@ struct ProjectDetailView: View {
     private func atMostSetting(_ store: ProjectDetailModel, document: ProjectDocument) -> some View {
         let count = store.pendingConcurrency ?? document.maxConcurrentTasks ?? 1
         return HStack(spacing: 8) {
-            Text(RunSettings.atMost)
+            Text(RunSettings.Words(l10n).atMost)
             Spacer(minLength: 8)
-            Text("\(count) \(RunSettings.tasksAtATime(count))")
+            Text(RunSettings.countAtATime(count, l10n: l10n))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            Stepper(RunSettings.atMost, value: Binding(
+            Stepper(RunSettings.Words(l10n).atMost, value: Binding(
                 get: { count },
                 set: { next in store.stepConcurrency(to: next) { notice = $0 } }),
                     in: 1...StartProject.maxConcurrentTasks)
@@ -2410,7 +2425,7 @@ struct ProjectDetailView: View {
         let goal = document.goal?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return pageSection {
             if goal.isEmpty {
-                Text(ProjectPage.noGoal).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(ProjectPage.Words(l10n).noGoal).font(.orbitLabel).foregroundStyle(.secondary)
             } else {
                 ProjectGoalText(source: goal, expanded: $goalExpanded)
             }
@@ -2422,7 +2437,7 @@ struct ProjectDetailView: View {
                     #else
                     .foregroundStyle(Color.accentColor)
                     #endif
-                Text(ProjectPage.goalHeading)
+                Text(ProjectPage.Words(l10n).goalHeading)
             }
             .textCase(nil)
         }
@@ -2436,7 +2451,9 @@ struct ProjectDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(maxHeight: expanded.wrappedValue ? nil : height, alignment: .top)
                 .clipped()
-            Button(expanded.wrappedValue ? "Less" : "More") { expanded.wrappedValue.toggle() }
+            Button(l10n.t(expanded.wrappedValue ? OrbitL10n.Projects.startLess : OrbitL10n.Projects.startMore)) {
+                expanded.wrappedValue.toggle()
+            }
                 .font(.orbitLabel)
                 .buttonStyle(.borderless)
         }
@@ -2459,7 +2476,8 @@ struct ProjectDetailView: View {
                         .padding(.vertical, 12)
                 }
             } header: {
-                sectionHeader("Task graph", detail: "Prerequisite → dependent")
+                sectionHeader(l10n.t(OrbitL10n.Projects.projectTaskGraph),
+                              detail: l10n.t(OrbitL10n.Projects.depGraphDirection))
             }
         }
     }
@@ -2472,10 +2490,10 @@ struct ProjectDetailView: View {
         if let blockers = document.blockers, !blockers.open.isEmpty {
             pageSection {
                 ForEach(blockers.open) { blocker in blockerRow(blocker, store: store, now: now) }
-                if let summary = ProjectPage.blockersResolvedSummary(blockers) {
+                if let summary = ProjectPage.blockersResolvedSummary(blockers, l10n: l10n) {
                     DisclosureGroup {
                         ForEach(blockers.resolved) { blocker in
-                            Text(ProjectPage.blockerResolvedLine(blocker))
+                            Text(ProjectPage.blockerResolvedLine(blocker, l10n: l10n))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                         }
@@ -2484,13 +2502,13 @@ struct ProjectDetailView: View {
                     }
                 }
             } header: {
-                sectionHeader("Blockers", detail: ProjectPage.blockersOpen(blockers.open.count))
+                sectionHeader(ProjectPage.Words(l10n).blockersTitle, detail: ProjectPage.blockersOpen(blockers.open.count, l10n: l10n))
             }
         }
     }
 
     private func blockerRow(_ blocker: ProjectBlocker, store: ProjectDetailModel, now: Date) -> some View {
-        let headline = ProjectPage.blockerHeadline(blocker)
+        let headline = ProjectPage.blockerHeadline(blocker, l10n: l10n)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(headline.tag)
@@ -2501,16 +2519,16 @@ struct ProjectDetailView: View {
                     .background(ProjectPalette.tone(headline.tone).opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
                 Text(headline.title).font(.orbitLabel.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 4)
-                Text(ProjectPage.blockerSince(blocker.firstSeenAt, now: now))
+                Text(ProjectPage.blockerSince(blocker.firstSeenAt, now: now, l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
             }
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    if let subject = ProjectPage.blockerSubjectLine(blocker) {
+                    if let subject = ProjectPage.blockerSubjectLine(blocker, l10n: l10n) {
                         Text(subject).font(.orbitSubtext).lineLimit(2)
                     }
-                    if let decision = ProjectPage.blockerDecision(blocker) {
+                    if let decision = ProjectPage.blockerDecision(blocker, l10n: l10n) {
                         Text(decision.question)
                             .font(.orbitSubtext.weight(.semibold))
                             .fixedSize(horizontal: false, vertical: true)
@@ -2533,7 +2551,7 @@ struct ProjectDetailView: View {
                     }
                 }
                 Spacer(minLength: 6)
-                Button(ProjectPage.resolveBlockerPress(blocker)) {
+                Button(ProjectPage.resolveBlockerPress(blocker, l10n: l10n)) {
                     resolveReason = ""
                     blockerToResolve = blocker
                 }
@@ -2554,7 +2572,7 @@ struct ProjectDetailView: View {
         if let queue = store.readyQueue {
             pageSection {
                 if let truncated = queue.impactTruncated {
-                    let notice = ProjectPage.queueImpactTruncated(maxTasks: truncated.maxTasks)
+                    let notice = ProjectPage.queueImpactTruncated(maxTasks: truncated.maxTasks, l10n: l10n)
                     Label {
                         Text("\(notice.title). \(notice.detail)")
                     } icon: {
@@ -2564,15 +2582,15 @@ struct ProjectDetailView: View {
                     .foregroundStyle(.orange)
                 }
                 if queue.items.isEmpty {
-                    Text(ProjectPage.queueEmpty).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(ProjectPage.Words(l10n).queueEmpty).font(.orbitLabel).foregroundStyle(.secondary)
                 } else {
                     ForEach(queue.items) { item in queueRow(item, store: store) }
                 }
             } header: {
-                sectionHeader("Run queue", detail: ProjectPage.queueSummary(queue))
+                sectionHeader(ProjectPage.Words(l10n).runQueueTitle, detail: ProjectPage.queueSummary(queue, l10n: l10n))
             } footer: {
                 if !queue.items.isEmpty {
-                    Text(ProjectPage.queueHelp(queue))
+                    Text(ProjectPage.queueHelp(queue, l10n: l10n))
                 }
             }
         }
@@ -2584,11 +2602,11 @@ struct ProjectDetailView: View {
                 Text(item.title).font(.orbitSubtext).lineLimit(1)
                 HStack(spacing: 5) {
                     queueStateMark(item.runState)
-                    Text(ProjectPage.queueRowState(item))
+                    Text(ProjectPage.queueRowState(item, l10n: l10n))
                 }
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
-                Text(ProjectPage.queueImpact(item))
+                Text(ProjectPage.queueImpact(item, l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -2623,7 +2641,7 @@ struct ProjectDetailView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "play.fill")
                         .font(.orbitMeta.weight(.semibold))
-                    Text(store.starting.contains(item.taskId) ? ProjectPage.runPressStarting : ProjectPage.runPress)
+                    Text(store.starting.contains(item.taskId) ? ProjectPage.Words(l10n).runPressStarting : ProjectPage.Words(l10n).runPress)
                 }
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
@@ -2639,9 +2657,9 @@ struct ProjectDetailView: View {
             .buttonStyle(.plain)
             .opacity(store.busy ? 0.5 : 1)
             .disabled(store.busy)
-            .accessibilityLabel("Run \(item.title)")
+            .accessibilityLabel(l10n.t(OrbitL10n.Projects.projectRunTask, ["title": .text(item.title)]))
         case .paused where item.pausedList != nil:
-            Button(ProjectPage.resumeListPress) { listToResume = item }
+            Button(ProjectPage.Words(l10n).resumeListPress) { listToResume = item }
                 .font(.orbitLabel.weight(.semibold))
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
@@ -2649,12 +2667,12 @@ struct ProjectDetailView: View {
                 .disabled(store.busy)
                 // On the row's own button, so the panel opens against it rather than at the top of
                 // the page.
-                .orbitConfirmation({ $0.pausedList.map(ProjectPage.resumeListQuestion) ?? "" },
+                .orbitConfirmation({ $0.pausedList.map { ProjectPage.resumeListQuestion($0, l10n: l10n) } ?? "" },
                                     isPresented: Binding(get: { listToResume != nil },
                                                          set: { if !$0 { listToResume = nil } }),
                                     presenting: listToResume) { item in
                     if let list = item.pausedList {
-                        Button(ProjectPage.resumeListPress) {
+                        Button(ProjectPage.Words(l10n).resumeListPress) {
                             Task { notice = await store.resumeList(list.id) }
                         }
                     }
@@ -2662,16 +2680,16 @@ struct ProjectDetailView: View {
                     // be could be dismissed by tapping outside, so every alert says Cancel.
                     Button(SharePanelCopy.cancel, role: .cancel) {}
                 } message: { item in
-                    Text(ProjectPage.resumeListDetail(item))
+                    Text(ProjectPage.resumeListDetail(item, l10n: l10n))
                 }
         case .running where item.sessionId != nil, .queued where item.sessionId != nil:
-            Button(ProjectPage.openRunSession) {
+            Button(ProjectPage.Words(l10n).openRunSession) {
                 if let session = item.sessionId { model.route(to: .session(session)) }
             }
             .font(.orbitLabel.weight(.semibold))
             .buttonStyle(.borderless)
         default:
-            Text(ProjectPage.queueRowTag(item.runState))
+            Text(ProjectPage.queueRowTag(item.runState, l10n: l10n))
                 .font(.orbitMeta.weight(.semibold))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
@@ -2693,10 +2711,10 @@ struct ProjectDetailView: View {
         let owner = OwnerCardTranslations.ownerLanguage(model.user)
         return pageSection {
             if criteria.isEmpty {
-                Text(ProjectPage.noCriteria).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(ProjectPage.Words(l10n).noCriteria).font(.orbitLabel).foregroundStyle(.secondary)
             } else {
-                Text(confirmed > 0 ? ProjectDone.acceptanceStanding(total: criteria.count, confirmed: confirmed)
-                                   : ProjectPage.criteriaStanding(count: criteria.count))
+                Text(confirmed > 0 ? ProjectDone.acceptanceStanding(total: criteria.count, confirmed: confirmed, l10n: l10n)
+                                   : ProjectPage.criteriaStanding(count: criteria.count, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2711,7 +2729,8 @@ struct ProjectDetailView: View {
                     criteriaShowOriginal.toggle()
                 }
                 if let disclosure = ProjectPage.criteriaDisclosure(total: criteria.count, limit: criteriaLimit,
-                                                                   expanded: criteriaExpanded, compact: compact) {
+                                                                   expanded: criteriaExpanded, compact: compact,
+                                                                   l10n: l10n) {
                     VStack(spacing: 4) {
                         Button {
                             withAnimation { criteriaExpanded.toggle() }
@@ -2733,10 +2752,10 @@ struct ProjectDetailView: View {
                               openProject: { model.openProject($0) })
             }
         } header: {
-            sectionHeader("Acceptance criteria", detail: nil)
+            sectionHeader(l10n.t(OrbitL10n.Projects.projectAcceptanceCriteria), detail: nil)
         } footer: {
             if !criteria.isEmpty {
-                Text(confirmed > 0 ? ProjectDone.acceptanceNoteMixed : ProjectPage.criteriaOutcomeNote)
+                Text(confirmed > 0 ? ProjectDone.Words(l10n).acceptanceNoteMixed : ProjectPage.Words(l10n).criteriaOutcomeNote)
             }
         }
     }
@@ -2752,15 +2771,15 @@ struct ProjectDetailView: View {
                 if let moved = criterion.movedFrom {
                     // Board 02 I: where it came from.
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(ProjectDone.movedFrom).foregroundStyle(.secondary)
+                        Text(ProjectDone.Words(l10n).movedFrom).foregroundStyle(.secondary)
                         Button(moved.fromProjectTitle) { model.openProject(moved.fromProjectId) }.linkButtonStyle()
-                        Text(ProjectDone.movedByLine(moved.movedAt, withTime: false)).foregroundStyle(.secondary)
+                        Text(ProjectDone.movedByLine(moved.movedAt, withTime: false, l10n: l10n)).foregroundStyle(.secondary)
                     }
                     .font(.orbitLabel)
                 }
                 if criterion.satisfiedBy == .confirmation {
                     confirmationWork(store, criterion)
-                } else if let work = ProjectPage.criterionWork(criterion, integrationRef: ref, main: main) {
+                } else if let work = ProjectPage.criterionWork(criterion, integrationRef: ref, main: main, l10n: l10n) {
                     (Text(work.state).fontWeight(.semibold)
                         .foregroundColor(criterion.satisfied == true ? .green : .primary)
                      + Text(work.landing.map { " · \($0)" } ?? "")
@@ -2790,7 +2809,7 @@ struct ProjectDetailView: View {
                         HStack(spacing: 4) {
                             Image(systemName: open ? "chevron.down" : "chevron.right")
                                 .font(.orbitMeta.weight(.semibold))
-                            Text(ProjectPage.howItsChecked)
+                            Text(ProjectPage.Words(l10n).howItsChecked)
                         }
                         .font(.orbitLabel)
                     }
@@ -2815,7 +2834,7 @@ struct ProjectDetailView: View {
     /// wording, or nobody yet — what they said under it, and the owner's presses.
     @ViewBuilder
     private func confirmationWork(_ store: ProjectDetailModel, _ criterion: ProjectCriterion) -> some View {
-        let row = ProjectDone.confirmationRow(criterion.confirmation)
+        let row = ProjectDone.confirmationRow(criterion.confirmation, l10n: l10n)
         (Text(row.sentence).fontWeight(.semibold)
             .foregroundColor(row.met ? .green : row.failed || row.stale ? .red : .primary)
          + Text(row.when.map { " · \($0)" } ?? "").foregroundColor(.secondary))
@@ -2827,7 +2846,7 @@ struct ProjectDetailView: View {
                 .foregroundStyle(row.failed ? Color.red : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if let shots = ProjectDone.screenshotCount(row.screenshots.count) {
+        if let shots = ProjectDone.screenshotCount(row.screenshots.count, l10n: l10n) {
             Label(shots, systemImage: "photo").font(.orbitLabel).foregroundStyle(.secondary)
         }
         if row.stale, comparing.contains(criterion.id), let then = row.staleConfirmation {
@@ -2835,15 +2854,15 @@ struct ProjectDetailView: View {
         }
         HStack(spacing: 8) {
             if row.met {
-                Button(ProjectDone.criterionWithdraw) {
+                Button(ProjectDone.Words(l10n).criterionWithdraw) {
                     Task { if let refused = await store.withdrawConfirmation(criterion.id) {
-                        notice = "\(ProjectDone.criterionActionFailed) — \(refused)"
+                        notice = "\(ProjectDone.Words(l10n).criterionActionFailed) — \(refused)"
                     } }
                 }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("criterion-withdraw-\(criterion.ordinal)")
             } else {
-                Button(ProjectDone.confirmLabel(criterion.confirmation)) {
+                Button(ProjectDone.confirmLabel(criterion.confirmation, l10n: l10n)) {
                     confirmingCriterion = ConfirmCriterionSubject(
                         criterionID: criterion.id, ordinal: criterion.ordinal, text: criterion.text,
                         verificationMethod: criterion.verificationMethod, revision: criterion.revision)
@@ -2851,26 +2870,26 @@ struct ProjectDetailView: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("criterion-confirm-\(criterion.ordinal)")
                 if !row.running {
-                    Button(ProjectDone.runCheckLabel(criterion.confirmation)) {
+                    Button(ProjectDone.runCheckLabel(criterion.confirmation, l10n: l10n)) {
                         Task { if let refused = await store.startCriterionCheck(criterion.id) {
-                            notice = "\(ProjectDone.criterionActionFailed) — \(refused)"
+                            notice = "\(ProjectDone.Words(l10n).criterionActionFailed) — \(refused)"
                         } }
                     }
                     .buttonStyle(.bordered)
                 }
                 if row.stale {
                     let open = comparing.contains(criterion.id)
-                    Button(open ? ProjectDone.criterionHideChanges : ProjectDone.criterionWhatChanged) {
+                    Button(open ? ProjectDone.Words(l10n).criterionHideChanges : ProjectDone.Words(l10n).criterionWhatChanged) {
                         if open { comparing.remove(criterion.id) } else { comparing.insert(criterion.id) }
                     }
                     .buttonStyle(.bordered)
                 }
             }
             if let run = row.viewRun {
-                Button(ProjectDone.criterionViewRun) { model.pushConsole(run) }.buttonStyle(.bordered)
+                Button(ProjectDone.Words(l10n).criterionViewRun) { model.pushConsole(run) }.buttonStyle(.bordered)
             }
             if let conversation = row.openConversation, row.met {
-                Button(ProjectDone.criterionOpenConversation) { model.pushConsole(conversation) }
+                Button(ProjectDone.Words(l10n).criterionOpenConversation) { model.pushConsole(conversation) }
                     .buttonStyle(.bordered)
             }
         }
@@ -2883,13 +2902,13 @@ struct ProjectDetailView: View {
     private func whatChanged(_ criterion: ProjectCriterion, then: CriterionConfirmationView) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(ProjectDone.criterionWordingConfirmed.replacingOccurrences(of: "{r}", with: String(then.revision)))
+                Text(ProjectDone.criterionWordingConfirmed(then.revision, l10n: l10n))
                     .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
-                Text(then.criterionText ?? ProjectDone.criterionWordingNotKept)
+                Text(then.criterionText ?? ProjectDone.Words(l10n).criterionWordingNotKept)
                     .strikethrough(then.criterionText != nil)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(ProjectDone.criterionWordingNow.replacingOccurrences(of: "{r}", with: String(criterion.revision ?? 0)))
+                Text(ProjectDone.criterionWordingNow(criterion.revision ?? 0, l10n: l10n))
                     .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
                 Text(criterion.text)
             }
@@ -2905,12 +2924,12 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func modeMenu(_ store: ProjectDetailModel, _ criterion: ProjectCriterion) -> some View {
         OrbitMenu(align: .leading, minWidth: 260, wrapLabels: true) {
-            modeOptionNode(store, criterion, .tasks, ProjectDone.criterionModeTasks, ProjectDone.criterionModeTasksHint)
-            modeOptionNode(store, criterion, .confirmation, ProjectDone.criterionModeConfirmation,
-                           ProjectDone.criterionModeConfirmationHint)
+            modeOptionNode(store, criterion, .tasks, ProjectDone.Words(l10n).criterionModeTasks, ProjectDone.Words(l10n).criterionModeTasksHint)
+            modeOptionNode(store, criterion, .confirmation, ProjectDone.Words(l10n).criterionModeConfirmation,
+                           ProjectDone.Words(l10n).criterionModeConfirmationHint)
         } label: { _ in
             HStack(spacing: 3) {
-                Text(ProjectDone.metByLabel(criterion.satisfiedBy))
+                Text(ProjectDone.metByLabel(criterion.satisfiedBy, l10n: l10n))
                 Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
             }
             .font(.orbitLabel)
@@ -2932,7 +2951,7 @@ struct ProjectDetailView: View {
             guard mode != criterion.satisfiedBy else { return }
             Task {
                 let answer = await store.setCriterionMode(criterion.id, mode)
-                if let refused = answer.error { notice = "\(ProjectDone.criterionModeNotChanged) — \(refused)" }
+                if let refused = answer.error { notice = "\(ProjectDone.Words(l10n).criterionModeNotChanged) — \(refused)" }
                 modeNotices[criterion.id] = answer.notice
             }
         })
@@ -2967,11 +2986,11 @@ struct ProjectDetailView: View {
                 folded(text, expanded: $instructionsExpanded, height: 180)
                     .id(Self.instructionsAnchor)
             } else {
-                Text(ProjectPage.noInstructions).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(ProjectPage.Words(l10n).noInstructions).font(.orbitLabel).foregroundStyle(.secondary)
                     .id(Self.instructionsAnchor)
             }
         } header: {
-            sectionHeader(ProjectPage.instructionsHeading, detail: nil)
+            sectionHeader(ProjectPage.Words(l10n).instructionsHeading, detail: nil)
         }
     }
 
@@ -2979,10 +2998,10 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func tasksSection(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
-        let groups = ProjectPage.taskGroups(store.tasks)
+        let groups = ProjectPage.taskGroups(store.tasks, l10n: l10n)
         pageSection {
             if groups.isEmpty {
-                Text("No tasks yet.").font(.orbitLabel).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Projects.listEmpty)).font(.orbitLabel).foregroundStyle(.secondary)
                     .id(Self.tasksAnchor([]))
             }
             ForEach(groups) { group in
@@ -2995,19 +3014,19 @@ struct ProjectDetailView: View {
                 Button {
                     Task { await store.loadMoreTasks() }
                 } label: {
-                    if store.loadingMoreTasks { ProgressView() } else { Text("Load more tasks") }
+                    if store.loadingMoreTasks { ProgressView() } else { Text(l10n.t(OrbitL10n.Projects.projectNativeLoadMoreTasks)) }
                 }
                 .font(.orbitLabel)
             }
         } header: {
-            sectionHeader("Tasks", detail: "\(document.taskCount)")
+            sectionHeader(l10n.t(OrbitL10n.Projects.projectTasks), detail: "\(document.taskCount)")
         }
     }
 
     private func taskRow(_ task: ProjectTaskRow, document: ProjectDocument,
                          group: ProjectPage.TaskGroup) -> some View {
         let tags = ProjectPage.rowTags(task, heading: group.heading, ref: document.integration?.ref,
-                                       upstreamRef: document.integration?.upstreamRef)
+                                       upstreamRef: document.integration?.upstreamRef, l10n: l10n)
         return Button {
             // `Landing · fixing` (revision 42, §12.7): the row opens the task's own session, which has it.
             if let session = ProjectPage.fixingSessionID(task) {
@@ -3041,10 +3060,10 @@ struct ProjectDetailView: View {
                                                 in: RoundedRectangle(cornerRadius: 5))
                             }
                             if task.unmetCount > 0 {
-                                Text("waits \(task.unmetCount)").font(.orbitMeta).foregroundStyle(.orange)
+                                Text(l10n.t(OrbitL10n.Projects.projectRowWaits, ["count": .number(task.unmetCount)])).font(.orbitMeta).foregroundStyle(.orange)
                             }
                             if task.blocksCount > 0 {
-                                Text("blocks \(task.blocksCount)").font(.orbitMeta).foregroundStyle(Color.accentColor)
+                                Text(l10n.t(OrbitL10n.Projects.projectRowBlocks, ["count": .number(task.blocksCount)])).font(.orbitMeta).foregroundStyle(Color.accentColor)
                             }
                         }
                     }
@@ -3096,16 +3115,16 @@ struct ProjectDetailView: View {
                         onAnswer: { decision in answerCrossing(row, decision, store: store) })
                 }
             } header: {
-                sectionHeader(ProjectCrossings.title,
-                              detail: ProjectCrossings.waiting(ProjectCrossings.waitingCount(rows)))
+                sectionHeader(ProjectCrossings.Words(l10n).title,
+                              detail: ProjectCrossings.Words(l10n).waiting(ProjectCrossings.waitingCount(rows)))
             }
         } else if store.crossingsUnread {
             pageSection {
-                Label(ProjectCrossings.unreadable, systemImage: "exclamationmark.triangle")
+                Label(ProjectCrossings.Words(l10n).unreadable, systemImage: "exclamationmark.triangle")
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             } header: {
-                sectionHeader(ProjectCrossings.title, detail: nil)
+                sectionHeader(ProjectCrossings.Words(l10n).title, detail: nil)
             }
         }
     }
@@ -3157,7 +3176,7 @@ struct ProjectDetailView: View {
                         // fetched for the copy.
                         PlatformPasteboard.copyString(ShareMarkdown.project(document, link: url.absoluteString,
                                                                            buckets: store.panorama?.buckets,
-                                                                           tasks: store.tasks))
+                                                                           tasks: store.tasks, l10n: l10n))
                         PlatformHaptics.success()
                         model.showToast(SharePanelCopy.markdownCopied)
                     }
@@ -3166,31 +3185,31 @@ struct ProjectDetailView: View {
             OrbitMenuSection {
                 if actions.contains(.start) {
                     // The owner's own start needs no plan: the start card over the page, set by the default rule.
-                    OrbitMenuAction(ProjectPage.MenuAction.start.label, systemImage: "play.circle") {
+                    OrbitMenuAction(ProjectPage.MenuAction.start.label(l10n), systemImage: "play.circle") {
                         pageSheet = .start
                     }
                 }
                 if actions.contains(.done) {
                     // On a server with the owner's done door, the same card the coordinator's request is
                     // answered on; on an older one, the status door it had (web's `hasDoneGate`).
-                    OrbitMenuAction(ProjectPage.MenuAction.done.label, systemImage: "checkmark.circle") {
+                    OrbitMenuAction(ProjectPage.MenuAction.done.label(l10n), systemImage: "checkmark.circle") {
                         if document.derivedDone?.counts != nil { pageSheet = .done } else { confirmingStatus = .done }
                     }
                 }
                 if actions.contains(.cancelled) {
-                    OrbitMenuAction(ProjectPage.MenuAction.cancelled.label, systemImage: "xmark.circle") {
+                    OrbitMenuAction(ProjectPage.MenuAction.cancelled.label(l10n), systemImage: "xmark.circle") {
                         confirmingStatus = .cancelled
                     }
                 }
                 if actions.contains(.reopen) {
-                    OrbitMenuAction(ProjectPage.MenuAction.reopen.label, systemImage: "arrow.uturn.backward.circle") {
+                    OrbitMenuAction(ProjectPage.MenuAction.reopen.label(l10n), systemImage: "arrow.uturn.backward.circle") {
                         confirmingStatus = .open
                     }
                 }
             }
             if ProjectPage.menuOffersDelete(taskCount: document.taskCount) {
                 OrbitMenuSection {
-                    OrbitMenuAction(ProjectPage.MenuAction.delete.label, systemImage: "trash", role: .destructive) {
+                    OrbitMenuAction(ProjectPage.MenuAction.delete.label(l10n), systemImage: "trash", role: .destructive) {
                         confirmingDelete = true
                     }
                 }
@@ -3217,13 +3236,13 @@ struct ProjectDetailView: View {
             Text(confirmMessage(store))
         }
         // The one press on this page nothing undoes, so the question names the project.
-        .orbitConfirmation(ProjectPage.deleteTitle(document.title), isPresented: $confirmingDelete) {
-            Button(ProjectPage.deleteConfirm, role: .destructive) {
+        .orbitConfirmation(ProjectPage.deleteTitle(document.title, l10n: l10n), isPresented: $confirmingDelete) {
+            Button(ProjectPage.Words(l10n).deleteConfirm, role: .destructive) {
                 Task { notice = await store.delete() }
             }
             Button(SharePanelCopy.cancel, role: .cancel) {}
         } message: {
-            Text(ProjectPage.deleteMessage)
+            Text(ProjectPage.Words(l10n).deleteMessage)
         }
     }
 
@@ -3235,20 +3254,21 @@ struct ProjectDetailView: View {
     }
 
     private var confirmTitle: String {
-        let title = model.projects?.detail(projectID).document?.title ?? "this project"
+        let title = model.projects?.detail(projectID).document?.title
+            ?? l10n.t(OrbitL10n.Projects.projectNativeThisProject)
         switch confirmingStatus {
-        case .done?: return "Record “\(title)” as done?"
-        case .cancelled?: return "Stop pursuing “\(title)”?"
-        case .open?: return "Reopen “\(title)”?"
+        case .done?: return l10n.t(OrbitL10n.Projects.projectPressDoneTitle, ["project": .text(title)])
+        case .cancelled?: return l10n.t(OrbitL10n.Projects.projectPressCancelTitle, ["project": .text(title)])
+        case .open?: return l10n.t(OrbitL10n.Projects.projectPressReopenTitle, ["project": .text(title)])
         default: return ""
         }
     }
 
     private func confirmButton(_ status: ProjectStatus) -> String {
         switch status {
-        case .done: return "Record as done"
-        case .cancelled: return "Record as cancelled"
-        default: return "Reopen"
+        case .done: return l10n.t(OrbitL10n.Projects.projectPressDone)
+        case .cancelled: return l10n.t(OrbitL10n.Projects.projectPressCancel)
+        default: return l10n.t(OrbitL10n.Projects.projectPressReopen)
         }
     }
 
@@ -3257,17 +3277,17 @@ struct ProjectDetailView: View {
     private func confirmMessage(_ store: ProjectDetailModel) -> String {
         switch confirmingStatus {
         case .done?:
-            return ProjectDone.recordAsDoneTally(store.document)
+            return ProjectDone.recordAsDoneTally(store.document, l10n: l10n)
         case .cancelled?:
             var unfinished = 0
             if let b = store.panorama?.buckets {
                 unfinished = b.running + b.ready + b.blocked
                 unfinished += b.awaitingVerification + b.failed
             }
-            let stays = unfinished == 1 ? "task stays" : "tasks stay"
-            return "\(unfinished) unfinished \(stays) filed under it and won’t start. A run already going is not stopped."
+            return l10n.t(OrbitL10n.Projects.projectPressCancelUnfinished, ["count": .number(unfinished)])
+                + " " + l10n.t(OrbitL10n.Projects.projectNativeRunNotStopped)
         default:
-            return "Reopening puts this project back to Open, so its tasks can start again, and changes nothing else: its tasks, its stated criteria and its history stay as they are."
+            return l10n.t(OrbitL10n.Projects.projectNativeReopenBody)
         }
     }
 
@@ -3280,6 +3300,18 @@ struct ProjectDetailView: View {
     /// Where the Details links' How it runs and Instructions land (web's `#project-how-it-runs`, `#project-instructions`).
     static let howItRunsAnchor = "project-how-it-runs"
     static let instructionsAnchor = "project-instructions"
+
+    /// A catalog sentence whose `<0>…</0>` part is set bold.
+    private func boldTagged(_ key: String, _ args: [String: OrbitL10n.Argument] = [:]) -> Text {
+        l10n.segments(key, args).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let s): return acc + Text(s)
+            case .tag(_, let children):
+                let inner = children.map { if case .text(let v) = $0 { return v } else { return "" } }.joined()
+                return acc + Text(inner).bold()
+            }
+        }
+    }
 
     private func sectionHeader(_ title: String, detail: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -3299,6 +3331,7 @@ struct ProjectDetailView: View {
 /// The goal's Markdown held to its first two lines until Show full goal (web's `.project-goal-content.is-folded`):
 /// drawn whole and clipped, so no word is cut short with an ellipsis, and the last line fades.
 private struct ProjectGoalText: View {
+    @Environment(\.l10n) private var l10n
     let source: String
     @Binding var expanded: Bool
     /// Two lines of the goal's prose, measured off a two-line probe so the fold follows the reader's text size.
@@ -3328,7 +3361,7 @@ private struct ProjectGoalText: View {
                         .hidden()
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { twoLines = $0 }
                 }
-            Button(ProjectPage.goalToggle(expanded: expanded)) { expanded.toggle() }
+            Button(ProjectPage.goalToggle(expanded: expanded, l10n: l10n)) { expanded.toggle() }
                 .font(.orbitLabel)
                 #if os(macOS)
                 .foregroundStyle(OrbitTokens.Palette.brand)
@@ -3342,6 +3375,7 @@ private struct ProjectGoalText: View {
 /// The bar's title once the page's own header has scrolled away — the session page's shape: the
 /// name over a status line, centred, cut short rather than wrapped.
 private struct ProjectNavTitle: View {
+    @Environment(\.l10n) private var l10n
     let document: ProjectDocument
 
     var body: some View {
@@ -3350,7 +3384,8 @@ private struct ProjectNavTitle: View {
                 .font(.headline)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Text("\(projectStatusLabel(document)) · \(document.taskCount) task\(document.taskCount == 1 ? "" : "s")")
+            Text("\(projectStatusLabel(document, l10n: l10n)) · "
+                 + l10n.t(OrbitL10n.Projects.projectTaskCount, ["count": .number(document.taskCount)]))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -3363,9 +3398,14 @@ private struct ProjectNavTitle: View {
 
 /// The page's status tag, and the bar's status line: an open project nobody has started is "Not
 /// started" (mock board3 ②) rather than reading like one that runs.
-private func projectStatusLabel(_ document: ProjectDocument) -> String {
-    if document.status == .open && document.started == false { return StartProject.notStarted }
-    return document.status == .done ? "Completed" : document.status.label
+private func projectStatusLabel(_ document: ProjectDocument, l10n: OrbitL10n) -> String {
+    if document.status == .open && document.started == false { return StartProject.PageWords(l10n).notStarted }
+    switch document.status {
+    case .open: return l10n.t(OrbitL10n.Common.statusOpen)
+    case .done: return l10n.t(OrbitL10n.Common.statusCompleted)
+    case .cancelled: return l10n.t(OrbitL10n.Common.statusCancelled)
+    default: return document.status.label
+    }
 }
 
 /// A workspace picked in Change workspace, and the `move-targets` answer it was read from (nil when
@@ -3400,6 +3440,7 @@ struct OwnerStartProjectSheet: View {
     /// Where the card's "View tasks ›" goes: the page's own task list, under the sheet.
     let onViewTasks: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     /// The owner's edits, once there are any; until then the default rule's settings, as the reads
     /// resolve them.
     @State private var edited: StartSettingsDraft?
@@ -3470,7 +3511,7 @@ struct OwnerStartProjectSheet: View {
                 error: error,
                 graph: store.graph)
         } else if store.confirmationUnread || store.integrationUnread {
-            Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
+            Text(AcceptanceConfirmations.staleExplanation(nil, l10n: l10n) ?? "")
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()

@@ -331,7 +331,22 @@ final class SharePanelCopyParityTests: XCTestCase {
     // MARK: the ⋯ menus
 
     func testTheTaskAndProjectMenusOfferTheWebsThreeInItsOrder() throws {
-        for file in [Self.taskPanel, Self.projectControls] {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        // Each menu draws its words from the catalog; the task panel's are the share dialog's own
+        // keys, the project header's its own: the English is one and the same, which is what this
+        // client draws in both menus.
+        let menus: [(file: String, copyLink: String, linkCopied: String, share: String, liveLink: String,
+                     copyAsMarkdown: String, markdownCopied: String)] = [
+            (Self.taskPanel, OrbitL10n.Settings.sharedLinksCopyLink, OrbitL10n.Settings.sharedLinksLinkCopied,
+             OrbitL10n.Projects.taskShare, OrbitL10n.Settings.shareLiveLink, OrbitL10n.Settings.shareCopyAsMarkdown,
+             OrbitL10n.Settings.shareMarkdownCopied),
+            (Self.projectControls, OrbitL10n.Projects.projectCopyLinkAction, OrbitL10n.Projects.projectLinkCopied,
+             OrbitL10n.Projects.projectShareEllipsis, OrbitL10n.Projects.projectLiveLink,
+             OrbitL10n.Projects.projectCopyMarkdown, OrbitL10n.Projects.projectMarkdownCopied),
+        ]
+        for menu in menus {
+            let file = menu.file
             let web = try source(file)
             let items = try slice(web, from: "key: 'copy-link'", to: "</Dropdown>")
             let order = ["key: 'copy-link'", "key: 'share'", "key: 'copy-markdown'"].map {
@@ -341,21 +356,33 @@ final class SharePanelCopyParityTests: XCTestCase {
             XCTAssertEqual(order.compactMap { $0 }, order.compactMap { $0 }.sorted(), "\(file) reordered its menu")
 
             let copyLink = try slice(items, from: "key: 'copy-link'", to: "key: 'share'")
-            assertSays(copyLink, "label: 'Copy link'", in: file)
-            XCTAssertEqual(SharePanelCopy.copyLink, titleCased("Copy link"), "the same words, as a menu item")
+            assertSays(copyLink, "label: t('\(menu.copyLink)')", in: file)
+            XCTAssertEqual(SharePanelCopy.copyLink, titleCased(en.t(menu.copyLink)), "the same words, as a menu item")
             // The web's copy can fail and says so; a native pasteboard write has no failure to report.
-            assertSays(copyLink, "'\(SharePanelCopy.linkCopied)'", in: file)
+            assertSays(copyLink, "t('\(menu.linkCopied)')", in: file)
+            XCTAssertEqual(SharePanelCopy.linkCopied, en.t(menu.linkCopied))
 
             let share = try slice(items, from: "key: 'share'", to: "key: 'copy-markdown'")
-            assertSays(share, "\(SharePanelCopy.share)<span className=\"scope-menu-value\">\(SharePanelCopy.liveLink)</span>",
+            assertSays(share, "{t('\(menu.share)')}<span className=\"scope-menu-value\">{t('\(menu.liveLink)')}</span>",
                        in: file)
-            assertSays(share, "'\(SharePanelCopy.share)'", in: file)
+            assertSays(share, "t('\(menu.share)')", in: file)
+            XCTAssertEqual(SharePanelCopy.share, en.t(menu.share))
+            XCTAssertEqual(SharePanelCopy.liveLink, en.t(menu.liveLink))
 
             let markdown = try slice(items, from: "key: 'copy-markdown'", to: nil)
-            assertSays(markdown, "label: '\(SharePanelCopy.copyAsMarkdown)'", in: file)
+            assertSays(markdown, "label: t('\(menu.copyAsMarkdown)')", in: file)
+            XCTAssertEqual(SharePanelCopy.copyAsMarkdown, en.t(menu.copyAsMarkdown))
             XCTAssertEqual(SharePanelCopy.copyAsMarkdown, titleCased(SharePanelCopy.copyAsMarkdown))
-            assertSays(web, "'\(SharePanelCopy.markdownCopied)'", in: file)
+            assertSays(web, "t('\(menu.markdownCopied)')", in: file)
+            XCTAssertEqual(SharePanelCopy.markdownCopied, en.t(menu.markdownCopied))
         }
+        // The keys this client draws, in Chinese.
+        XCTAssertEqual(zh.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle), "复制链接")
+        XCTAssertEqual(zh.t(OrbitL10n.Settings.shareMenuAction), "分享…")
+        XCTAssertEqual(zh.t(OrbitL10n.Settings.shareLiveLink), "公开链接")
+        XCTAssertEqual(zh.t(OrbitL10n.Settings.shareCopyAsMarkdown), "复制为 Markdown")
+        XCTAssertEqual(zh.t(OrbitL10n.Settings.sharedLinksLinkCopied), "链接已复制")
+        XCTAssertEqual(zh.t(OrbitL10n.Settings.shareMarkdownCopied), "已复制 Markdown")
         // Without a link open, the menu says so in the Access picker's own words.
         XCTAssertEqual(SharePanel.menuStatus(ShareLinkRead(link: nil)), SharePanelCopy.onlyYou)
     }
@@ -363,78 +390,181 @@ final class SharePanelCopyParityTests: XCTestCase {
     // MARK: Copy as Markdown
 
     func testATasksMarkdownIsWrittenInThePanelsWords() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.taskPanel)
-        for phrase in ["`# ${task.title}`", "`**Status:** ${status}`", "`**Outcome:** ${supersession}`",
-                       "`**Link:** ${link}`", "'## Acceptance'",
-                       "`Command: \\`${task.acceptanceCommand}\\` — done when it exits \\`${task.acceptanceExpectedExitCode}\\``",
-                       "'## Dependencies'", "'No dependencies'",
-                       "`- Needs: ${t.title} — ${taskOutcomeChip(t).label}`",
-                       "`- Unblocks: ${t.title} — ${taskOutcomeChip(t).label}`",
-                       "'## Runs'", "'No runs yet'", "`${runs.length} run${runs.length === 1 ? '' : 's'}`",
+        for phrase in ["`# ${task.title}`", "t('projects.taskMdStatus', { status })",
+                       "t('projects.taskMdOutcome', { outcome: supersession })",
+                       "t('projects.taskMdLink', { link })", "`## ${t('projects.taskAcceptanceTitle')}`",
+                       "task.acceptanceCriteria?.trim() || t('projects.taskAcceptanceEmpty')",
+                       "t('projects.taskMdCommand', { command: task.acceptanceCommand, code: String(task.acceptanceExpectedExitCode) })",
+                       "`## ${t('sessions.approvalDagDependencies')}`", "t('projects.taskNoDependencies')",
+                       "t('projects.taskMdNeeds', { title: need.title, status: taskOutcomeChip(need, t).label })",
+                       "t('projects.taskMdUnblocks', { title: next.title, status: taskOutcomeChip(next, t).label })",
+                       "`## ${t('projects.taskRuns')}`", "t('projects.taskNoRuns')",
+                       "t('projects.taskMdRuns', { count: runs.length })",
                        // With the session facts the run's words are the state and its marks (web `sessionDisplayText`,
                        // Apple `SessionDisplay.written`), else the run state's label, as before.
-                       "const runLabel = sessionDisplayText(s) ?? sessionStatusMeta(s).label;",
-                       "`- ${runLabel} · ${fmt(s.createdAt)}${s.workspace?.name ? ` · ${s.workspace.name}` : ''}`",
-                       "`- …and ${runs.length - MARKDOWN_RUNS} earlier`",
+                       "const runLabel = sessionDisplayText(s, t) ?? sessionStatusMeta(s, t).label;",
+                       "`- ${runLabel} · ${fmt(s.createdAt, locales)}${s.workspace?.name ? ` · ${s.workspace.name}` : ''}`",
+                       "t('projects.taskMdEarlier', { count: String(runs.length - MARKDOWN_RUNS) })",
                        "const MARKDOWN_RUNS = \(ShareMarkdown.listedRuns);",
                        "judged?.replace(' · ', ' ')", "month: 'short',"] {
             assertSays(web, phrase, in: Self.taskPanel)
         }
-        let states: [(String, SessionRunState)] = [("RUNNING", .running), ("SUCCEEDED", .succeeded),
-                                                   ("FAILED", .failed), ("AWAITING_INPUT", .awaitingInput),
-                                                   ("INTERRUPTED", .interrupted), ("ENDED", .ended)]
-        for (key, state) in states {
-            assertSays(web, "\(key): { label: '\(ShareMarkdown.runLabel(state))'", in: Self.taskPanel)
+        // This client writes the same keys (`ShareMarkdown.task`), and they read so in both languages.
+        let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/App/ShareMarkdown.swift")
+        for key in ["Projects.taskMdStatus", "Projects.taskMdOutcome", "Projects.taskMdLink",
+                    "Projects.taskAcceptanceTitle", "Projects.taskAcceptanceEmpty", "Projects.taskMdCommand",
+                    "Sessions.approvalDagDependencies", "Projects.taskNoDependencies", "Projects.taskMdNeeds",
+                    "Projects.taskMdUnblocks", "Projects.taskRuns", "Projects.taskNoRuns", "Projects.taskMdRuns",
+                    "Projects.taskMdEarlier"] {
+            assertSays(swift, "OrbitL10n.\(key)", in: "ShareMarkdown.swift")
         }
-        assertSays(web, "QUEUED: { label: QUEUED_LABEL", in: Self.taskPanel)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskMdStatus, ["status": "Open"]), "**Status:** Open")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.taskMdStatus, ["status": "开启"]), "**状态：** 开启")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskMdCommand, ["command": "make test", "code": "0"]),
+                       "Command: `make test` — done when it exits `0`")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.taskMdCommand, ["command": "make test", "code": "0"]),
+                       "命令：`make test`，退出码为 `0` 时视为完成")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskMdRuns, ["count": 2]), "2 runs")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskMdRuns, ["count": 1]), "1 run")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.taskMdRuns, ["count": 2]), "2 次运行")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskMdEarlier, ["count": "3"]), "…and 3 earlier")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.taskMdEarlier, ["count": "3"]), "…以及更早的 3 次")
+
+        // A run's state word: the web's key for it reads in English as this client's label.
+        let states: [(String, String, SessionRunState)] = [
+            ("RUNNING", OrbitL10n.Common.running, .running), ("SUCCEEDED", OrbitL10n.Sessions.displayFinished, .succeeded),
+            ("FAILED", OrbitL10n.Common.statusFailed, .failed),
+            ("AWAITING_INPUT", OrbitL10n.Sessions.displayAwaitingReply, .awaitingInput),
+            ("INTERRUPTED", OrbitL10n.Sessions.displayInterrupted, .interrupted),
+            ("ENDED", OrbitL10n.Sessions.displayEnded, .ended)]
+        for (state, key, value) in states {
+            assertSays(web, "\(state): { label: '\(key)'", in: Self.taskPanel)
+            XCTAssertEqual(en.t(key), ShareMarkdown.runLabel(value))
+        }
+        assertSays(web, "QUEUED: { label: 'settings.runnerUpdatingQueued'", in: Self.taskPanel)
         assertSays(try source(Self.runnerSlots), "export const QUEUED_LABEL = enT('settings.runnerUpdatingQueued');",
                    in: Self.runnerSlots)
-        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.runnerUpdatingQueued), ShareMarkdown.runLabel(.queued))
-        assertSays(try source(Self.taskPage), "export const ACCEPTANCE_EMPTY = '\(ShareMarkdown.acceptanceEmpty)';",
+        XCTAssertEqual(en.t(OrbitL10n.Settings.runnerUpdatingQueued), ShareMarkdown.runLabel(.queued))
+        assertSays(try source(Self.taskPage), "export const ACCEPTANCE_EMPTY = englishT('projects.taskAcceptanceEmpty');",
                    in: Self.taskPage)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskAcceptanceEmpty), ShareMarkdown.acceptanceEmpty)
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.taskAcceptanceEmpty), "未设置验收标准。")
 
         let outcome = try source(Self.outcome)
-        for status in ["OPEN", "IN_PROGRESS", "DONE", "FAILED", "CANCELLED"] {
-            assertSays(outcome, "\(status): { label: '\(ShareMarkdown.outcomeLabel(status: status))'", in: Self.outcome)
+        let outcomes: [(String, String, String)] = [
+            ("OPEN", OrbitL10n.Common.statusOpen, "开启"), ("IN_PROGRESS", OrbitL10n.Common.statusInProgress, "进行中"),
+            ("DONE", OrbitL10n.Common.statusDone, "已完成"), ("FAILED", OrbitL10n.Common.statusFailed, "失败"),
+            ("CANCELLED", OrbitL10n.Common.statusCancelled, "已取消")]
+        for (status, key, chinese) in outcomes {
+            assertSays(outcome, "\(status): { key: '\(key)'", in: Self.outcome)
+            XCTAssertEqual(en.t(key), ShareMarkdown.outcomeLabel(status: status))
+            XCTAssertEqual(ShareMarkdown.outcomeLabel(status: status, l10n: zh), chinese)
         }
-        for reason in ["SUPERSEDED", "ABANDONED"] {
-            let label = ShareMarkdown.outcomeLabel(status: "CANCELLED", terminalReason: reason)
-            assertSays(outcome, "\(reason): { label: '\(label)'", in: Self.outcome)
+        for (reason, key, chinese) in [("SUPERSEDED", OrbitL10n.Projects.taskOutcomeSuperseded, "已被取代"),
+                                       ("ABANDONED", OrbitL10n.Projects.taskOutcomeAbandoned, "已放弃")] {
+            assertSays(outcome, "\(reason): { key: '\(key)'", in: Self.outcome)
+            XCTAssertEqual(en.t(key), ShareMarkdown.outcomeLabel(status: "CANCELLED", terminalReason: reason))
+            XCTAssertEqual(ShareMarkdown.outcomeLabel(status: "CANCELLED", terminalReason: reason, l10n: zh), chinese)
         }
-        for phrase in ["'Superseded — the task that replaced it has been deleted'", "'Superseded by a later attempt'",
-                       "`Superseded by ${head.title}`",
-                       "`Superseded — ${head.title} is the live attempt, ${chain.length} replacements on`",
-                       "`Replaces ${replaced[0].title}`", "`Replaces ${replaced.length} earlier attempts`"] {
+        for phrase in ["t('projects.taskSupersededDeleted')", "t('projects.taskSupersededLater')",
+                       "t('projects.taskSupersededBy', { title: head.title })",
+                       "t('projects.taskSupersededChain', { title: head.title, count: chain.length })",
+                       "t('sessions.transcriptTasksReplaces', { title: replaced[0].title })",
+                       "t('projects.taskReplacesAttempts', { count: replaced.length })"] {
             assertSays(outcome, phrase, in: Self.outcome)
         }
+        for key in ["Projects.taskSupersededDeleted", "Projects.taskSupersededLater", "Projects.taskSupersededBy",
+                    "Projects.taskSupersededChain", "Sessions.transcriptTasksReplaces", "Projects.taskReplacesAttempts"] {
+            assertSays(swift, "OrbitL10n.\(key)", in: "ShareMarkdown.swift")
+        }
+        XCTAssertEqual(en.t(OrbitL10n.Projects.taskSupersededChain, ["title": "B", "count": 2]),
+                       "Superseded — B is the live attempt, 2 replacements on")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.taskSupersededBy, ["title": "B"]), "已被“B”取代")
     }
 
     func testAProjectsMarkdownIsWrittenInTheProjectPagesWords() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.projectControls)
-        for status in [ProjectStatus.open, .done, .cancelled] {
-            assertSays(web, "\(status.rawValue): '\(ShareMarkdown.projectStatusWord(status))'", in: Self.projectControls)
+        let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/App/ShareMarkdown.swift")
+        for (status, key, chinese) in [(ProjectStatus.open, OrbitL10n.Common.statusOpen, "开启"),
+                                       (.done, OrbitL10n.Common.statusCompleted, "已完成"),
+                                       (.cancelled, OrbitL10n.Common.statusCancelled, "已取消")] {
+            assertSays(web, "\(status.rawValue): '\(key)'", in: Self.projectControls)
+            XCTAssertEqual(ShareMarkdown.projectStatusWord(status), en.t(key))
+            XCTAssertEqual(ShareMarkdown.projectStatusWord(status, l10n: zh), chinese)
         }
-        for (landing, words) in ShareMarkdown.landingWords {
-            assertSays(web, "\(landing): '\(words)'", in: Self.projectControls)
+        for (landing, key) in ShareMarkdown.landingKeys {
+            assertSays(web, "'\(key)'", in: Self.projectControls)
+            XCTAssertEqual(ShareMarkdown.landingWords(landing, main: "main"), en.t(key, ["main": "main"]))
         }
-        for (key, word) in [("done", "done"), ("running", "running"), ("ready", "ready"), ("blocked", "waiting"),
-                            ("awaitingVerification", "awaiting verification"), ("failed", "failed"),
-                            ("cancelled", "cancelled")] {
-            assertSays(web, "{ key: '\(key)', word: '\(word)' }", in: Self.projectControls)
+        assertSays(web, "if (landing === 'LANDED') return t('\(OrbitL10n.Projects.projectCopyOnMain)', { main });",
+                   in: Self.projectControls)
+        assertSays(web, "if (landing === 'ON_INTEGRATION_LINE') return t('\(OrbitL10n.Projects.projectCopyOnBranch)', { main });",
+                   in: Self.projectControls)
+        assertSays(web, "return landing === 'UNKNOWN' ? t('\(OrbitL10n.Projects.projectCopyNoReceipt)') : landing;",
+                   in: Self.projectControls)
+        XCTAssertEqual(ShareMarkdown.landingWords("ON_INTEGRATION_LINE", main: "main", l10n: zh), "已在项目分支 · 尚未进入 main")
+        // The progress lanes, in the Work overview's order, and the words this client counts them in.
+        let lanes: [(String, String, String)] = [
+            ("done", OrbitL10n.Projects.projectCopyDone, "3 done"),
+            ("running", OrbitL10n.Projects.projectCopyRunning, "3 running"),
+            ("ready", OrbitL10n.Projects.projectCopyReady, "3 ready"),
+            ("blocked", OrbitL10n.Projects.projectCopyWaiting, "3 waiting"),
+            ("awaitingVerification", OrbitL10n.Projects.projectCopyAwaitingVerification, "3 awaiting verification"),
+            ("failed", OrbitL10n.Projects.projectCopyFailed, "3 failed"),
+            ("cancelled", OrbitL10n.Projects.projectCopyCancelled, "3 cancelled")]
+        var lastLane = web.startIndex
+        for (lane, key, english) in lanes {
+            let entry = "{ key: '\(lane)', word: '\(key)' }"
+            assertSays(web, entry, in: Self.projectControls)
+            if let found = web.range(of: entry) {
+                XCTAssertGreaterThan(found.lowerBound, lastLane, "\(lane) moved in the progress line")
+                lastLane = found.lowerBound
+            }
+            assertSays(swift, "OrbitL10n.Projects.\(key.replacingOccurrences(of: "projects.", with: ""))",
+                       in: "ShareMarkdown.swift")
+            XCTAssertEqual(en.t(key, ["count": "3"]), english)
         }
-        for phrase in ["`${tasks} task${tasks === 1 ? '' : 's'}`", "`# ${project.title}`", "`**Status:** ${status}`",
-                       "`**Link:** ${link}`", "'## Goal'", "'No goal set'", "'## Acceptance criteria'",
-                       "'No criteria are stated for this project.'", "` — Met by its work",
-                       "' — Not met by its work'", "`${criterion.ordinal}. ${criterion.text.trim()}${answer}`",
-                       "'## Tasks'", "'No top-level tasks yet'",
-                       "`- ${task.title} — ${taskStatusLabel(task.status, task.workState === 'RUNNING')}`"] {
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.projectCopyAwaitingVerification, ["count": "3"]), "3 个等待验证")
+        for phrase in ["t('projects.projectTaskCount', { count: tasks })", "`# ${project.title}`",
+                       "t('projects.projectCopyStatus', { status })", "t('projects.projectCopyLink', { link })",
+                       "`## ${t('projects.projectGoal')}`", "t('projects.projectNoGoal')",
+                       "`## ${t('projects.projectAcceptanceCriteria')}`", "t('projects.projectCopyNoCriteria')",
+                       "` — ${t('projects.projectCopyMet')}", "` — ${t('projects.projectCopyNotMet')}`",
+                       "`${criterion.ordinal}. ${criterion.text.trim()}${answer}`",
+                       "`## ${t('projects.projectTasks')}`", "t('projects.projectNoTopLevelTasks')",
+                       "t('projects.projectListSeparator')",
+                       "`- ${task.title} — ${taskStatusLabel(task.status, task.workState === 'RUNNING', undefined, undefined, t)}`"] {
             assertSays(web, phrase, in: Self.projectControls)
         }
-        let pill = try source(Self.statusPill)
-        for status in ["DONE", "IN_PROGRESS", "OPEN", "FAILED", "CANCELLED"] {
-            let row = line(in: pill, containing: "  \(status): { cls: ") ?? ""
-            assertSays(row, "label: '\(ShareMarkdown.taskStatusLabel(status, running: false))' }", in: Self.statusPill)
+        for key in ["projectTaskCount", "projectCopyStatus", "projectCopyLink", "projectGoal", "projectNoGoal",
+                    "projectAcceptanceCriteria", "projectCopyNoCriteria", "projectCopyMet", "projectCopyNotMet",
+                    "projectTasks", "projectNoTopLevelTasks", "projectListSeparator"] {
+            assertSays(swift, "OrbitL10n.Projects.\(key)", in: "ShareMarkdown.swift")
         }
-        assertSays(pill, "if (running) return '\(ShareMarkdown.taskStatusLabel("OPEN", running: true))';", in: Self.statusPill)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.projectTaskCount, ["count": 1]), "1 task")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.projectTaskCount, ["count": 4]), "4 tasks")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.projectTaskCount, ["count": 4]), "4 个任务")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.projectCopyStatus, ["status": "开启"]), "**状态：** 开启")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.projectCopyNoCriteria), "此项目没有设置验收标准。")
+
+        let pill = try source(Self.statusPill)
+        let pills: [(String, String, String)] = [
+            ("DONE", OrbitL10n.Common.statusDone, "已完成"), ("IN_PROGRESS", OrbitL10n.Common.statusInProgress, "进行中"),
+            ("OPEN", OrbitL10n.Common.statusOpen, "开启"), ("FAILED", OrbitL10n.Common.statusFailed, "失败"),
+            ("CANCELLED", OrbitL10n.Common.statusCancelled, "已取消")]
+        for (status, key, chinese) in pills {
+            let row = line(in: pill, containing: "  \(status): { cls: ") ?? ""
+            assertSays(row, "key: '\(key)' }", in: Self.statusPill)
+            XCTAssertEqual(ShareMarkdown.taskStatusLabel(status, running: false), en.t(key))
+            XCTAssertEqual(ShareMarkdown.taskStatusLabel(status, running: false, l10n: zh), chinese)
+        }
+        assertSays(pill, "if (running) return t('\(OrbitL10n.Common.running)');", in: Self.statusPill)
+        XCTAssertEqual(ShareMarkdown.taskStatusLabel("OPEN", running: true), en.t(OrbitL10n.Common.running))
+        XCTAssertEqual(ShareMarkdown.taskStatusLabel("OPEN", running: true, l10n: zh), "运行中")
     }
 }

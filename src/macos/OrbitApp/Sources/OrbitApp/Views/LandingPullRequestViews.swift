@@ -8,6 +8,7 @@ import OrbitKit
 struct LandingPullRequestBlock: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     @AppStorage("orbit.landing.fasterTipHidden") private var tipHidden = false
     let pullRequest: LandingPullRequestView
     let main: String
@@ -15,7 +16,7 @@ struct LandingPullRequestBlock: View {
     var openSession: (() -> Void)? = nil
     @State private var settingsFor: Agent?
 
-    private var card: LandingPullRequestCard { .make(pullRequest, main: main) }
+    private var card: LandingPullRequestCard { .make(pullRequest, main: main, l10n: l10n) }
 
     private var ink: Color {
         switch card.tone {
@@ -52,7 +53,7 @@ struct LandingPullRequestBlock: View {
             if openSessionShown || !card.actions.isEmpty {
                 HStack(spacing: 12) {
                     if openSessionShown, let openSession {
-                        Button(LandingPullRequestWords.openSession, action: openSession)
+                        Button(LandingPullRequestWords.Words(l10n).openSession, action: openSession)
                     }
                     ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in
                         Button(action.label) { perform(action) }
@@ -77,16 +78,16 @@ struct LandingPullRequestBlock: View {
     private var tip: some View {
         HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(LandingPullRequestWords.tip).font(.orbitMeta).foregroundStyle(.secondary)
+                Text(LandingPullRequestWords.Words(l10n).tip).font(.orbitMeta).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(LandingPullRequestWords.tipLink) { settingsFor = workspace }
+                Button(LandingPullRequestWords.Words(l10n).tipLink) { settingsFor = workspace }
                     .font(.orbitLabel.weight(.semibold)).buttonStyle(.plain)
                     .foregroundStyle(Color.accentColor).disabled(workspace == nil)
             }
             Spacer(minLength: 4)
             Button { tipHidden = true } label: { Image(systemName: "xmark") }
                 .font(.orbitMeta).buttonStyle(.plain).foregroundStyle(.secondary)
-                .accessibilityLabel(LandingPullRequestWords.dismiss)
+                .accessibilityLabel(LandingPullRequestWords.Words(l10n).dismiss)
         }
         .padding(.top, 4)
     }

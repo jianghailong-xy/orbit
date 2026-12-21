@@ -102,21 +102,21 @@ public enum RunnerEngineTableLogic {
     }
 
     /// Account lines for a group head, with Cursor plan usage attached. Empty when not grouped.
-    public static func groupLines(_ health: RunnerEngineHealth, runner: Runner) -> [RunnerPageFormat.AccountLine] {
+    public static func groupLines(_ health: RunnerEngineHealth, runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> [RunnerPageFormat.AccountLine] {
         guard !groupAccounts(health, runner: runner).isEmpty else { return [] }
         let usage = CodexAccounts.usage(health.engine, planUsage: runner.planUsage, engines: runner.engines)
-        return RunnerPageFormat.accountLines(health, usage: usage)
+        return RunnerPageFormat.accountLines(health, usage: usage, l10n: l10n)
     }
 
     /// Later slots whose fingerprint matches an earlier slot in the same group (web `duplicateAccounts`).
     /// Maps duplicate slot id → earlier slot's display name.
-    public static func duplicateAccountNames(_ accounts: [RunnerEngineAccount]) -> [String: String] {
+    public static func duplicateAccountNames(_ accounts: [RunnerEngineAccount], l10n: OrbitL10n = OrbitL10n(.en)) -> [String: String] {
         var firstSeen: [String: RunnerEngineAccount] = [:]
         var repeats: [String: String] = [:]
         for account in accounts {
             guard let fp = account.fingerprintPrefix, !fp.isEmpty else { continue }
             if let first = firstSeen[fp] {
-                repeats[account.id] = CodexAccounts.label(first.id, accounts: accounts)
+                repeats[account.id] = CodexAccounts.label(first.id, accounts: accounts, l10n: l10n)
             } else {
                 firstSeen[fp] = account
             }
@@ -179,49 +179,50 @@ public enum RunnerEngineTableLogic {
         signIn: Bool,
         pausedUntil: String? = nil,
         now: Date,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> StatusBadge {
         if AccountPause.isPaused(pausedUntil, now: now) {
-            return StatusBadge(text: "Paused", tone: .muted,
-                               detail: kind == .signedIn ? RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN : nil)
+            return StatusBadge(text: l10n.t(OrbitL10n.Sessions.linePaused), tone: .muted,
+                               detail: kind == .signedIn ? RunnerPageCopy.engineSignedIn(l10n) : nil)
         }
         if kind == .signedIn, engine == CursorRuntime.engine,
            let spent = CursorRuntime.usageLimit(snapshot, now: now) {
-            return StatusBadge(text: CursorRuntime.spentStatus(spent, now: now, timeZone: timeZone), tone: .warn)
+            return StatusBadge(text: CursorRuntime.spentStatus(spent, now: now, timeZone: timeZone, l10n: l10n), tone: .warn)
         }
         if kind == .signedIn, let binding = snapshot?.bindingRow(at: now) {
             if binding.window.utilization < 100 {
-                return StatusBadge(text: "Available", tone: .ok)
+                return StatusBadge(text: l10n.t(OrbitL10n.Settings.poolStatusAvailable), tone: .ok)
             }
             if let resetsAt = binding.window.resetsAt,
-               let when = RunnerPageFormat.resetsWhen(resetsAt, now: now, timeZone: timeZone) {
-                return StatusBadge(text: "Spent · resets \(when)", tone: .warn)
+               let when = RunnerPageFormat.resetsWhen(resetsAt, now: now, timeZone: timeZone, l10n: l10n) {
+                return StatusBadge(text: l10n.t(OrbitL10n.Settings.poolStatusSpentResets, ["when": .text(when)]), tone: .warn)
             }
-            return StatusBadge(text: "Spent", tone: .warn)
+            return StatusBadge(text: l10n.t(OrbitL10n.Settings.poolStatusSpent), tone: .warn)
         }
         switch kind {
         case .signedIn:
-            return StatusBadge(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN, tone: .ok)
+            return StatusBadge(text: RunnerPageCopy.engineSignedIn(l10n), tone: .ok)
         case .signedOut:
-            return StatusBadge(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_OUT, tone: .warn)
+            return StatusBadge(text: RunnerPageCopy.engineSignedOut(l10n), tone: .warn)
         case .unknown:
             if !signIn {
                 if health.openCodeOrbitKeys == true {
-                    return StatusBadge(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted)
+                    return StatusBadge(text: RunnerPageCopy.engineUsesApiKeys(l10n), tone: .muted)
                 }
                 if health.openCodeNoKey == true || health.piNoKey == true {
-                    return StatusBadge(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted)
+                    return StatusBadge(text: RunnerPageCopy.engineNoProviderKey(l10n), tone: .muted)
                 }
             }
-            return StatusBadge(text: RunnerPageCopy.RUNNER_ENGINE_COULDNT_CHECK, tone: .muted)
+            return StatusBadge(text: RunnerPageCopy.engineCouldntCheck(l10n), tone: .muted)
         case .missing:
-            return StatusBadge(text: RunnerPageCopy.RUNNER_ENGINE_NOT_INSTALLED, tone: .muted)
+            return StatusBadge(text: RunnerPageCopy.engineNotInstalled(l10n), tone: .muted)
         case .installing:
-            return StatusBadge(text: "Installing…", tone: .info)
+            return StatusBadge(text: l10n.t(OrbitL10n.Settings.machinesInstallingEllipsis), tone: .info)
         case .installed:
-            return StatusBadge(text: "Installed", tone: .ok)
+            return StatusBadge(text: l10n.t(OrbitL10n.Projects.runnerEngineInstalled), tone: .ok)
         case .installFailed:
-            return StatusBadge(text: "Install failed", tone: .bad)
+            return StatusBadge(text: l10n.t(OrbitL10n.Settings.machinesInstallFailed), tone: .bad)
         }
     }
 
@@ -249,7 +250,8 @@ public enum RunnerEngineTableLogic {
         singleBindingOnly: Bool = false,
         next: String? = nil,
         now: Date,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> QuotaPresentation {
         if kind == .signedIn, let snapshot {
             let windows: [PlanUsageRow]
@@ -259,7 +261,7 @@ public enum RunnerEngineTableLogic {
                 windows = snapshot.currentRows(at: now)
             }
             if !windows.isEmpty {
-                let stale = staleLine(fetchedAt: snapshot.fetchedAt, online: online, now: now, timeZone: timeZone)
+                let stale = staleLine(fetchedAt: snapshot.fetchedAt, online: online, now: now, timeZone: timeZone, l10n: l10n)
                 return .windows(windows, stale: stale, next: next)
             }
         }
@@ -270,12 +272,12 @@ public enum RunnerEngineTableLogic {
         switch kind {
         case .signedIn:
             let noLimit = isKimiNoQuotaLimit(engine: engine, snapshot: reportedSnapshot ?? snapshot)
-            return .message(noLimit ? RunnerPageCopy.RUNNER_ENGINE_NO_QUOTA_LIMIT : RunnerPageCopy.RUNNER_ENGINE_NO_QUOTA,
+            return .message(noLimit ? RunnerPageCopy.engineNoQuotaLimit(l10n) : RunnerPageCopy.engineNoQuota(l10n),
                             next: next)
         case .signedOut:
-            return .message("Sign in to see quota", next: next)
+            return .message(l10n.t(OrbitL10n.Projects.usageSignInToSee), next: next)
         case .unknown where signIn:
-            return .message(RunnerPageCopy.RUNNER_ENGINE_NO_READING, next: next)
+            return .message(RunnerPageCopy.engineNoReading(l10n), next: next)
         default:
             return .dash
         }
@@ -288,12 +290,12 @@ public enum RunnerEngineTableLogic {
     }
 
     private static func staleLine(fetchedAt: String?, online: Bool, now: Date,
-                                  timeZone: TimeZone) -> String? {
+                                  timeZone: TimeZone, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard online, let fetchedAt, let read = RelativeTime.parse(fetchedAt),
               now.timeIntervalSince(read) > staleQuotaInterval,
-              let when = RunnerPageFormat.resetsWhen(fetchedAt, now: now, timeZone: timeZone) else { return nil }
-        let ago = RunnerAttention.ago(fetchedAt, nowMs: RunnerPageFormat.nowMs(now))
-        return "Usage as of \(when) · \(ago)"
+              let when = RunnerPageFormat.resetsWhen(fetchedAt, now: now, timeZone: timeZone, l10n: l10n) else { return nil }
+        let ago = RunnerAttention.ago(fetchedAt, nowMs: RunnerPageFormat.nowMs(now), l10n: l10n)
+        return l10n.t(OrbitL10n.Projects.usageAsOf, ["resetTime": .text(when), "ago": .text(ago)])
     }
 
     // MARK: - Group summary (head meta, folded status & folded quota)
@@ -318,7 +320,8 @@ public enum RunnerEngineTableLogic {
         _ health: RunnerEngineHealth,
         runner: Runner,
         now: Date,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> GroupSummary? {
         let accounts = groupAccounts(health, runner: runner)
         guard !accounts.isEmpty else { return nil }
@@ -346,15 +349,15 @@ public enum RunnerEngineTableLogic {
         let availabilityLead: String
         let availabilityTail: String?
         if regionBlocked {
-            availabilityLead = ClaudeRegionCopy.claudeRegionAccounts(count: kept.count)
+            availabilityLead = ClaudeRegionCopy.claudeRegionAccounts(count: kept.count, l10n: l10n)
             availabilityTail = nil
         } else if kept.count > 0 && unchecked == kept.count {
-            availabilityLead = RunnerPageCopy.runnerEngineCouldntCheckAccounts(count: kept.count)
+            availabilityLead = RunnerPageCopy.runnerEngineCouldntCheckAccounts(count: kept.count, l10n: l10n)
             availabilityTail = nil
         } else {
-            availabilityLead = "\(ready) of \(kept.count) accounts available"
+            availabilityLead = l10n.t(OrbitL10n.Projects.runnerAccountsAvailable, ["ready": .text("\(ready)"), "count": .text("\(kept.count)")])
             availabilityTail = (unchecked > 0 && unchecked < kept.count)
-                ? RunnerPageCopy.runnerEngineAccountsUnchecked(count: unchecked) : nil
+                ? RunnerPageCopy.runnerEngineAccountsUnchecked(count: unchecked, l10n: l10n) : nil
         }
 
         let nextID = nextGroupAccountID(health, runner: runner, now: now)
@@ -362,7 +365,7 @@ public enum RunnerEngineTableLogic {
         let foldedQuota: QuotaPresentation
 
         if regionBlocked {
-            foldedStatus = StatusBadge(text: ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED, tone: .warn)
+            foldedStatus = StatusBadge(text: ClaudeRegionCopy.notSupported(l10n), tone: .warn)
             foldedQuota = .dash
         } else {
             let nextAcc = nextID.flatMap { id in kept.first { $0.id == id } }
@@ -372,16 +375,16 @@ public enum RunnerEngineTableLogic {
             } ?? .signedOut
             let nextSnap = nextAcc.flatMap { CodexAccounts.snapshot(usage, account: $0.id) }
             let nextReported = nextAcc.flatMap { CodexAccounts.reportedSnapshot(usage, account: $0.id) }
-            let nextName = nextAcc.map { CodexAccounts.label($0.id, accounts: accounts) }
+            let nextName = nextAcc.map { CodexAccounts.label($0.id, accounts: accounts, l10n: l10n) }
 
             if signedOut > 0 {
-                foldedStatus = StatusBadge(text: "\(signedOut) signed out", tone: .warn)
+                foldedStatus = StatusBadge(text: l10n.t(OrbitL10n.Projects.runnerAccountsSignedOut, ["signedOut": .text("\(signedOut)")]), tone: .warn)
             } else if unchecked > 0 {
-                foldedStatus = StatusBadge(text: RunnerPageCopy.runnerEngineAccountsUnchecked(count: unchecked), tone: .muted)
+                foldedStatus = StatusBadge(text: RunnerPageCopy.runnerEngineAccountsUnchecked(count: unchecked, l10n: l10n), tone: .muted)
             } else if let nextAcc {
                 foldedStatus = statusBadge(
                     kind: nextKind, snapshot: nextSnap, health: health, engine: engine,
-                    signIn: true, pausedUntil: nextAcc.pausedUntil, now: now, timeZone: timeZone)
+                    signIn: true, pausedUntil: nextAcc.pausedUntil, now: now, timeZone: timeZone, l10n: l10n)
             } else {
                 foldedStatus = nil
             }
@@ -389,7 +392,7 @@ public enum RunnerEngineTableLogic {
             foldedQuota = quotaPresentation(
                 kind: nextKind, snapshot: nextSnap, reportedSnapshot: nextReported,
                 engine: engine, online: online, signIn: true, singleBindingOnly: true,
-                next: nextName, now: now, timeZone: timeZone)
+                next: nextName, now: now, timeZone: timeZone, l10n: l10n)
         }
 
         return GroupSummary(
@@ -427,7 +430,7 @@ public enum RunnerEngineTableLogic {
         case addKey
     }
 
-    public static func primaryAction(_ health: RunnerEngineHealth, runner: Runner, offline: Bool) -> PrimaryAction? {
+    public static func primaryAction(_ health: RunnerEngineHealth, runner: Runner, offline: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> PrimaryAction? {
         let engine = health.engine
         if engine == "dsh" { return nil }
         if engine == "antigravity" && runner.antigravity?.supported == false { return nil }
@@ -447,10 +450,10 @@ public enum RunnerEngineTableLogic {
             guard runner.antigravity?.googleLogin == .available else { return nil }
             let envKey = kind == .signedIn && health.authSource != "google"
             if (kind == .signedIn && !envKey) || kind == .unknown { return nil }
-            return .signIn(label: envKey ? "Sign in with Google" : "Sign in")
+            return .signIn(label: envKey ? l10n.t(OrbitL10n.Settings.accountCopySignInWithGoogle) : l10n.t(OrbitL10n.Sessions.composerSignIn))
         }
         if offline {
-            return (loginEngine == nil || kind == .signedIn || kind == .unknown) ? nil : .signIn(label: "Sign in")
+            return (loginEngine == nil || kind == .signedIn || kind == .unknown) ? nil : .signIn(label: l10n.t(OrbitL10n.Sessions.composerSignIn))
         }
         switch kind {
         case .missing:
@@ -462,22 +465,24 @@ public enum RunnerEngineTableLogic {
         case .signedIn, .unknown:
             return nil
         case .signedOut, .installed:
-            return loginEngine == nil ? nil : .signIn(label: "Sign in")
+            return loginEngine == nil ? nil : .signIn(label: l10n.t(OrbitL10n.Sessions.composerSignIn))
         }
     }
 
     /// Standalone engine row's subline before any update note (web `metaFor` / `versionOf`).
-    public static func standaloneMeta(_ health: RunnerEngineHealth, runner: Runner) -> String? {
+    public static func standaloneMeta(_ health: RunnerEngineHealth, runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let engine = health.engine
         let cursorBlocked = engine == CursorRuntime.engine && CursorRuntime.state(of: runner).blocks
         if cursorBlocked && health.installed != true { return nil }
         let version = RunnerPageFormat.engineVersion(health.version) ?? RunnerPageFormat.engineName(engine)
         if cursorBlocked { return version }
         let kind = rowKind(health, runner: runner)
-        if kind == .installing { return health.installed == true ? "Reinstalling" : "Not installed yet" }
-        if kind == .installed { return "Waiting for this runner to check in" }
+        if kind == .installing {
+            return l10n.t(health.installed == true ? OrbitL10n.Projects.runnerEngineReinstalling : OrbitL10n.Projects.runnerEngineNotInstalledYet)
+        }
+        if kind == .installed { return l10n.t(OrbitL10n.Projects.runnerEngineWaitingCheckIn) }
         if health.installed != true {
-            return kind == .missing ? "Not installed — Orbit can install it here" : "Not installed"
+            return kind == .missing ? l10n.t(OrbitL10n.Projects.runnerEngineOfferInstall) : RunnerPageCopy.engineNotInstalled(l10n)
         }
         if engine == "kimi", let site = RunnerPageFormat.engineSite(health) {
             return "\(version) · \(site)"
@@ -486,7 +491,7 @@ public enum RunnerEngineTableLogic {
     }
 
     /// Update note beside an engine's version/meta (web `updateNoteOf` in `EngineRow`).
-    public static func updateNote(_ health: RunnerEngineHealth, runner: Runner, now: Date) -> RunnerEngineUpdateNote? {
+    public static func updateNote(_ health: RunnerEngineHealth, runner: Runner, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> RunnerEngineUpdateNote? {
         let kind = rowKind(health, runner: runner)
         let cursorBlocked = health.engine == CursorRuntime.engine && CursorRuntime.state(of: runner).blocks
         guard kind != .missing && !(cursorBlocked && health.installed != true) else { return nil }
@@ -494,21 +499,24 @@ public enum RunnerEngineTableLogic {
             health.update,
             nowMs: RunnerPageFormat.nowMs(now),
             pinned: health.engine == CursorRuntime.engine,
-            dismissed: runner.engineUpdateDismissals?[health.engine]
+            dismissed: runner.engineUpdateDismissals?[health.engine],
+            l10n: l10n
         )
     }
 
     /// OpenCode / Pi hint under an installed row that is not locally signed in (web `openCodeHint`).
-    public static func nonLoginHint(_ health: RunnerEngineHealth, runner: Runner) -> String? {
+    public static func nonLoginHint(_ health: RunnerEngineHealth, runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard RunnerPageFormat.loginEngine(health.engine) == nil, health.engine != "dsh",
               health.installed == true, rowKind(health, runner: runner) != .signedIn else { return nil }
+        // The web sets the command in code (`<0>…</0>`); this line is plain text.
+        let plain = { (key: String) in l10n.t(key) }
         if health.engine == "pi" {
-            return "Runs on your configured API keys, or uses runner-local ~/.pi/agent configuration on that machine."
+            return plain(OrbitL10n.Projects.runnerPiKeysHint)
         }
         if health.openCodeOrbitKeys == true {
-            return "Runs on your configured API keys. For OpenCode’s own providers, run opencode auth login on that machine."
+            return plain(OrbitL10n.Projects.runnerOpenCodeKeysHint)
         }
-        return "Add a provider API key, or run opencode auth login on that machine — OpenCode’s sign-in is provider-specific, so it can’t be driven from here."
+        return plain(OrbitL10n.Projects.runnerOpenCodeAddKeyHint)
     }
 
     /// Standalone engine row's status pill and quota (when `!grouped`, non-DSH).
@@ -517,7 +525,8 @@ public enum RunnerEngineTableLogic {
         runner: Runner,
         single: RunnerPageFormat.AccountLine?,
         now: Date,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> (status: StatusBadge, quota: QuotaPresentation) {
         let engine = health.engine
         let online = !RunnerPageFormat.isOffline(runner, now: now)
@@ -526,9 +535,9 @@ public enum RunnerEngineTableLogic {
         let cursorState = engine == CursorRuntime.engine ? CursorRuntime.state(of: runner) : .ready
 
         if RunnerPageFormat.claudeRegionBlocked(runner, engine: engine) {
-            return (StatusBadge(text: ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED, tone: .warn), .dash)
+            return (StatusBadge(text: ClaudeRegionCopy.notSupported(l10n), tone: .warn), .dash)
         }
-        if let label = cursorState.blocksLabel {
+        if cursorState.blocks, let label = cursorState.words(l10n) {
             return (StatusBadge(text: label, tone: .warn), .dash)
         }
         if signingOutDefault(runner, engine: engine) {
@@ -537,8 +546,8 @@ public enum RunnerEngineTableLogic {
             let reported = CodexAccounts.reportedSnapshot(usage, account: CodexAccounts.defaultID)
             let quota = quotaPresentation(
                 kind: kind, snapshot: snap, reportedSnapshot: reported,
-                engine: engine, online: online, signIn: loginEngine != nil, now: now, timeZone: timeZone)
-            return (StatusBadge(text: RunnerAccountCopy.RUNNER_DEFAULT_SIGNING_OUT, tone: .info), quota)
+                engine: engine, online: online, signIn: loginEngine != nil, now: now, timeZone: timeZone, l10n: l10n)
+            return (StatusBadge(text: RunnerAccountCopy.defaultSigningOut(l10n), tone: .info), quota)
         }
 
         let envKey = engine == "antigravity" && kind == .signedIn && health.authSource != "google"
@@ -548,18 +557,18 @@ public enum RunnerEngineTableLogic {
 
         let status: StatusBadge
         if engine == "antigravity" && runner.antigravity?.supported == false {
-            status = StatusBadge(text: "Update runner", tone: .warn)
+            status = StatusBadge(text: l10n.t(OrbitL10n.Settings.runnerResourcesUpdate), tone: .warn)
         } else {
             status = statusBadge(
                 kind: kind, snapshot: snap, health: health, engine: engine,
-                signIn: loginEngine != nil, pausedUntil: single?.pausedUntil, now: now, timeZone: timeZone)
+                signIn: loginEngine != nil, pausedUntil: single?.pausedUntil, now: now, timeZone: timeZone, l10n: l10n)
         }
 
         let quota: QuotaPresentation = envKey
             ? .envKey
             : quotaPresentation(
                 kind: kind, snapshot: snap, reportedSnapshot: reported,
-                engine: engine, online: online, signIn: loginEngine != nil, now: now, timeZone: timeZone)
+                engine: engine, online: online, signIn: loginEngine != nil, now: now, timeZone: timeZone, l10n: l10n)
         return (status, quota)
     }
 
@@ -570,7 +579,8 @@ public enum RunnerEngineTableLogic {
         runner: Runner,
         signedInHere: Bool = false,
         now: Date,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> (status: StatusBadge, quota: QuotaPresentation) {
         let engine = health.engine
         let online = !RunnerPageFormat.isOffline(runner, now: now)
@@ -585,13 +595,13 @@ public enum RunnerEngineTableLogic {
 
         let status: StatusBadge
         if removing {
-            status = StatusBadge(text: "Removing…", tone: .info)
+            status = StatusBadge(text: l10n.t(OrbitL10n.Projects.runnerAccountRemoving), tone: .info)
         } else if signingOut {
-            status = StatusBadge(text: RunnerAccountCopy.RUNNER_DEFAULT_SIGNING_OUT, tone: .info)
+            status = StatusBadge(text: RunnerAccountCopy.defaultSigningOut(l10n), tone: .info)
         } else {
             status = statusBadge(
                 kind: kind, snapshot: regionBlocked ? nil : snap, health: health, engine: engine,
-                signIn: true, pausedUntil: line.pausedUntil, now: now, timeZone: timeZone)
+                signIn: true, pausedUntil: line.pausedUntil, now: now, timeZone: timeZone, l10n: l10n)
         }
 
         let quota: QuotaPresentation
@@ -602,7 +612,7 @@ public enum RunnerEngineTableLogic {
         } else {
             quota = quotaPresentation(
                 kind: kind, snapshot: snap, reportedSnapshot: reported,
-                engine: engine, online: online, signIn: true, now: now, timeZone: timeZone)
+                engine: engine, online: online, signIn: true, now: now, timeZone: timeZone, l10n: l10n)
         }
         return (status, quota)
     }
@@ -611,13 +621,16 @@ public enum RunnerEngineTableLogic {
     /// optional Kimi site, optional Cursor plan, tilde directory, and optional `account <fp>…`.
     public static func accountMeta(
         _ line: RunnerPageFormat.AccountLine,
-        account: RunnerEngineAccount?
+        account: RunnerEngineAccount?,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> String? {
         let parts: [String?] = [
             line.site,
-            line.plan.map { "\($0) plan" },
+            line.plan.map { l10n.t(OrbitL10n.Projects.runnerPlanNamed, ["plan": .text($0)]) },
             line.home,
-            account?.fingerprintPrefix.flatMap { $0.isEmpty ? nil : "account \($0)…" },
+            account?.fingerprintPrefix.flatMap {
+                $0.isEmpty ? nil : l10n.t(OrbitL10n.Projects.runnerAccountFingerprintShort, ["fingerprint": .text($0)])
+            },
         ]
         let joined = parts.compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
         return joined.isEmpty ? nil : joined
@@ -633,7 +646,8 @@ public enum RunnerEngineTableLogic {
     /// only when the engine keeps accounts and the runner reports exactly one account (and not Cursor-blocked).
     public static func singleAccountLine(
         _ health: RunnerEngineHealth,
-        runner: Runner
+        runner: Runner,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> RunnerPageFormat.AccountLine? {
         guard groupAccounts(health, runner: runner).isEmpty,
               RunnerPageFormat.keepsAccounts(health.engine),
@@ -641,13 +655,14 @@ public enum RunnerEngineTableLogic {
               !(health.engine == CursorRuntime.engine && CursorRuntime.state(of: runner).blocks),
               health.accounts?.count == 1 else { return nil }
         let usage = CodexAccounts.usage(health.engine, planUsage: runner.planUsage, engines: runner.engines)
-        return RunnerPageFormat.accountLines(health, usage: usage).first
+        return RunnerPageFormat.accountLines(health, usage: usage, l10n: l10n).first
     }
 
     /// Whether a standalone (non-grouped) row's ⋯ menu offers Sign In / Re-sign in, and its label (web `EngineRow`).
     public static func standaloneSignInMenuLabel(
         _ health: RunnerEngineHealth,
-        runner: Runner
+        runner: Runner,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> String? {
         let engine = health.engine
         guard groupAccounts(health, runner: runner).isEmpty,
@@ -660,6 +675,6 @@ public enum RunnerEngineTableLogic {
             let envKey = kind == .signedIn && health.authSource != "google"
             guard runner.antigravity?.googleLogin == .available && !envKey else { return nil }
         }
-        return kind == .unknown ? "Sign in" : "Re-sign in"
+        return kind == .unknown ? l10n.t(OrbitL10n.Sessions.composerSignIn) : l10n.t(OrbitL10n.Projects.runnerAccountReSignIn)
     }
 }

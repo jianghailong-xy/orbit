@@ -141,8 +141,10 @@ final class BetaUpdatesTests: XCTestCase {
     /// The held card stands in the Update card's place on both kinds of runner page, and offers no Update Now.
     func testTheHeldCardTakesTheUpdateCardsPlace() throws {
         let card = code(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerBetaHeldSection.swift"))
-        XCTAssertTrue(card.contains("Text(RunnerPageCopy.runnerBetaHeldTitle(latest: latest))"))
-        XCTAssertTrue(card.contains("Text(RunnerPageCopy.RUNNER_BETA_HELD_ACTION)"))
+        XCTAssertTrue(card.contains("Text(RunnerPageCopy.runnerBetaHeldTitle(latest: latest, l10n: l10n))"))
+        XCTAssertTrue(card.contains("Text(RunnerPageCopy.betaHeldAction(l10n))"))
+        XCTAssertEqual(RunnerPageCopy.betaHeldAction(OrbitL10n(.en)), RunnerPageCopy.RUNNER_BETA_HELD_ACTION)
+        XCTAssertNotEqual(RunnerPageCopy.betaHeldAction(OrbitL10n(.zhHans)), RunnerPageCopy.RUNNER_BETA_HELD_ACTION)
         XCTAssertTrue(card.contains("SettingsFromConversation.place(\"acceptBetaUpdates\")"), "the button opens the Beta updates row")
         XCTAssertTrue(card.contains("model.openSettings(at: place)"))
         XCTAssertFalse(card.contains("UPDATE_NOW"), "no Update Now on a held card")
@@ -152,7 +154,7 @@ final class BetaUpdatesTests: XCTestCase {
                                     to: "updateSection(card)")
         XCTAssertTrue(selfManaged.contains("} else if !managedWaiting, let latest = RunnerBetaHeld.held(runner.betaHeld) {\n"
                                            + "                RunnerBetaHeldSection(latest: latest)\n"
-                                           + "            } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now) {"),
+                                           + "            } else if !managedWaiting, let card = RunnerPageFormat.updateCard(runner, now: now, l10n: l10n) {"),
                       "a self-managed runner's hold is drawn before, and in place of, its Update card")
         XCTAssertTrue(page.contains("RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion), RunnerBetaHeld.held(runner.betaHeld) == nil,"),
                       "About offers no Update Runner Now for a held beta")

@@ -78,9 +78,11 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectDone.landedOn(main), ProjectDone.landedOnMain)
         XCTAssertEqual(ProjectDone.waitingDetail(main), ProjectDone.waitingDetail)
         XCTAssertEqual(ProjectDone.needsCallDetail(main), ProjectDone.needsCallDetail)
-        for (landing, words) in ShareMarkdown.landingWords {
-            XCTAssertEqual(ShareMarkdown.landingWords(landing, main: main), words, landing)
+        for (landing, key) in ShareMarkdown.landingKeys {
+            XCTAssertEqual(ShareMarkdown.landingWords(landing, main: main), OrbitL10n(.en).t(key, ["main": .text(main)]),
+                           landing)
         }
+        XCTAssertEqual(ShareMarkdown.landingWords("LANDED", main: main), "on main")
         XCTAssertEqual(ShareMarkdown.landingWords("SOMETHING_NEW", main: main), "SOMETHING_NEW")
         for kind in [OwnerItemKind.promotionApproval, .coordinatorQuestion, .escalated, .fusePaused, .unknown] {
             XCTAssertEqual(NeedsYouLogic.kindWord(kind, main: main), NeedsYouLogic.kindWord(kind), "\(kind)")
@@ -128,24 +130,34 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
     /// the view they draw.
     func testTheOverviewAndTheLandingRowSayItAsTheWebDoes() throws {
         let web = try web(Self.panorama)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let words = ProjectPage.integrationJobWords(Self.branch)
         let phases = ProjectPage.integrationPhaseWords(Self.branch)
-        assertSays(web, "return { ...JOB_WORDS, LAND_PROMOTION: `\(Self.asWeb(words["LAND_PROMOTION"] ?? ""))`, LAND_CANDIDATE: `\(Self.asWeb(words["LAND_CANDIDATE"] ?? ""))` };",
-                   in: Self.panorama)
-        assertSays(web, "return { ...JOB_PHASES, MAIN_SYNC: `\(Self.asWeb(phases["MAIN_SYNC"] ?? ""))` };",
-                   in: Self.panorama)
+        // The two job words and the phase that name the branch: the same keys at both ends, of `main`.
+        assertSays(web, "LAND_PROMOTION: t('projects.projectJobMergeTo', { branch: main }),", in: Self.panorama)
+        assertSays(web, "LAND_CANDIDATE: t('sessions.projectJobLandingTo', { branch: main }),", in: Self.panorama)
+        assertSays(web, "MAIN_SYNC: t('sessions.projectPhaseSyncing', { branch: main }),", in: Self.panorama)
+        XCTAssertEqual(words["LAND_PROMOTION"], "Merge to \(Self.branch)")
+        XCTAssertEqual(words["LAND_CANDIDATE"], "Landing to \(Self.branch)")
+        XCTAssertEqual(phases["MAIN_SYNC"], "syncing \(Self.branch)")
+        XCTAssertEqual(ProjectPage.integrationJobWords(Self.branch, l10n: zh)["LAND_PROMOTION"], "合并到 \(Self.branch)")
+        XCTAssertEqual(ProjectPage.integrationJobWords(Self.branch, l10n: zh)["LAND_CANDIDATE"], "合入 \(Self.branch)")
+        XCTAssertEqual(ProjectPage.integrationPhaseWords(Self.branch, l10n: zh)["MAIN_SYNC"], "正在同步 \(Self.branch)")
         XCTAssertEqual(words.filter { $0.key != "LAND_PROMOTION" && $0.key != "LAND_CANDIDATE" },
                        ProjectPage.integrationJobWords.filter { $0.key != "LAND_PROMOTION" && $0.key != "LAND_CANDIDATE" })
         XCTAssertEqual(phases.filter { $0.key != "MAIN_SYNC" },
                        ProjectPage.integrationPhaseWords.filter { $0.key != "MAIN_SYNC" })
         XCTAssertEqual(web.components(separatedBy: "const main = mainBranchName(view.upstreamRef);").count, 3,
                        "the landing row and its job list each take the branch off the view")
-        for call in ["jobWords(main)[inFlight.kind]", "jobWords(main)[job.kind]",
-                     "running ? (job.phase ? jobPhases(main)[job.phase] ?? 'running' : 'running')",
-                     "job.state === 'PULL_REQUEST' ? 'waiting for GitHub' : 'queued'",
-                     "const stoppedAt = job.phase ? jobPhases(main)[job.phase] ?? 'running' : 'running';"] {
+        for call in ["jobWords(main, t)[inFlight.kind]", "jobWords(main, t)[job.kind]",
+                     "running ? (job.phase ? jobPhases(main, t)[job.phase] ?? t('projects.projectLandingRunning') : t('projects.projectLandingRunning'))",
+                     "job.state === 'PULL_REQUEST' ? t('projects.projectLandingWaitingGitHub') : t('projects.projectLandingQueuedState')",
+                     "const stoppedAt = job.phase ? jobPhases(main, t)[job.phase] ?? t('projects.projectLandingRunning') : t('projects.projectLandingRunning');"] {
             assertSays(web, call, in: Self.panorama)
         }
+        XCTAssertEqual(en.t(OrbitL10n.Projects.projectLandingWaitingGitHub), "waiting for GitHub")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.projectLandingWaitingGitHub), "等待 GitHub")
 
         let integrating = ProjectPanoramaBuckets(running: 1, ready: 1, blocked: 1, awaitingVerification: 1,
                                                  done: 4, failed: 1, cancelled: 1, integrating: 1,
@@ -154,9 +166,15 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
         let cells = ProjectPage.overviewCells(integrating, taskCount: 9, line: .projectBranch, main: Self.branch)
         let branchLane = try XCTUnwrap(cells.first { $0.key == "onIntegrationLine" })
         let upstream = try XCTUnwrap(cells.first { $0.key == "onUpstream" })
-        assertSays(web, "footnote: `\(Self.asWeb(branchLane.footnote))`", in: Self.panorama)
-        assertSays(web, "label: `\(Self.asWeb(upstream.label))`, value: at(buckets.onUpstream), "
-                       + "footnote: `\(Self.asWeb(upstream.footnote))`", in: Self.panorama)
+        assertSays(web, "footnote: t('projects.projectLaneNotOnMain', { branch: main })", in: Self.panorama)
+        assertSays(web, "label: t('projects.projectLandedOn',  { branch: main }), value: at(buckets.onUpstream), "
+                       + "footnote: t('projects.projectLaneLandedOn', { branch: main }),", in: Self.panorama)
+        XCTAssertEqual(branchLane.footnote, "not on \(Self.branch) yet")
+        XCTAssertEqual(upstream.label, "On \(Self.branch)")
+        XCTAssertEqual(upstream.footnote, "landed on \(Self.branch)")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.projectLaneNotOnMain, ["branch": .text(Self.branch)]),
+                       "尚未进入 \(Self.branch)")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.projectLandedOn, ["branch": .text(Self.branch)]), "已在 \(Self.branch)")
         // Every other lane is the same at any branch.
         let atMain = ProjectPage.overviewCells(integrating, taskCount: 9, line: .projectBranch)
         XCTAssertEqual(cells.filter { !["onIntegrationLine", "onUpstream"].contains($0.key) },
@@ -173,8 +191,16 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
         let onLine = ProjectPage.criterionWork(
             ProjectCriterion(id: "c", ordinal: 1, text: "t", satisfied: true, landing: "ON_INTEGRATION_LINE"),
             integrationRef: "project/x", main: Self.branch)
-        assertSays(web, "landing === 'LANDED' ? `\(Self.asWeb(try XCTUnwrap(landed?.landing)))`", in: Self.acceptance)
-        assertSays(web, "tail: `\(Self.asWeb(try XCTUnwrap(onLine?.landingWarning)))`", in: Self.acceptance)
+        assertSays(web, "if (landing === 'LANDED') return { text: t('projects.acceptLandingOn', { branch: main }) };",
+                   in: Self.acceptance)
+        assertSays(web, "tail: t('projects.acceptLandingNotOn', { main }),", in: Self.acceptance)
+        XCTAssertEqual(try XCTUnwrap(landed?.landing), "on \(Self.branch)")
+        XCTAssertEqual(try XCTUnwrap(onLine?.landingWarning), "not on \(Self.branch) yet")
+        let zh = OrbitL10n(.zhHans)
+        let landedZh = ProjectPage.criterionWork(
+            ProjectCriterion(id: "c", ordinal: 1, text: "t", satisfied: true, landing: "LANDED"),
+            integrationRef: nil, main: Self.branch, l10n: zh)
+        XCTAssertEqual(landedZh?.landing, "在 \(Self.branch) 上")
         XCTAssertEqual(onLine?.landing, "on project/x")
     }
 
@@ -187,8 +213,12 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
         let facts = try XCTUnwrap(ProjectPage.integrationFacts(view, now: now))
         XCTAssertEqual(Array(facts.prefix(3)), ["project/x", "7 commits ahead of \(Self.branch) at last measurement",
                                                 "synced with \(Self.branch) 12m ago"])
-        assertSays(web, "commit{ahead === 1 ? '' : 's'} ahead of {main} at last measurement", in: Self.integrationLine)
-        assertSays(web, "synced with {main} {ago(view.lastUpstreamSyncAt, Date.now())}", in: Self.integrationLine)
+        assertSays(web, "segments('projects.projectCommitsAhead', { count: ahead, main })", in: Self.integrationLine)
+        assertSays(web, "t('projects.projectSyncedWith', { main, ago: cardAgo(view.lastUpstreamSyncAt, Date.now(), t) })",
+                   in: Self.integrationLine)
+        let zhFacts = try XCTUnwrap(ProjectPage.integrationFacts(view, now: now, l10n: OrbitL10n(.zhHans)))
+        XCTAssertEqual(zhFacts[1], "上次测量时领先 \(Self.branch) 7 个 commit")
+        XCTAssertTrue(zhFacts[2].hasSuffix("与 \(Self.branch) 同步"), zhFacts[2])
         assertSays(web, "const main = mainBranchName(view.upstreamRef);", in: Self.integrationLine)
     }
 
@@ -196,15 +226,30 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
 
     func testIfYouConfirmSaysItAsTheWebDoes() throws {
         let web = try web(Self.confirmation)
-        for said in [OwnerConfirmations.notOn(Self.branch), OwnerConfirmations.noRecordOn(Self.branch),
-                     OwnerConfirmations.lineThenOwner(Self.branch), OwnerConfirmations.autoMain(Self.branch)] {
-            assertSays(web, "return `\(Self.asWeb(said))`;", in: Self.confirmation)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let P = OrbitL10n.Projects.self
+        for (said, chinese, key) in [
+            (OwnerConfirmations.notOn(Self.branch), OwnerConfirmations.notOn(Self.branch, l10n: zh), P.confirmIfNotOnMain),
+            (OwnerConfirmations.noRecordOn(Self.branch), OwnerConfirmations.noRecordOn(Self.branch, l10n: zh),
+             P.confirmIfNoRecord),
+            (OwnerConfirmations.lineThenOwner(Self.branch), OwnerConfirmations.lineThenOwner(Self.branch, l10n: zh),
+             P.confirmIfLineThenOwner),
+            (OwnerConfirmations.autoMain(Self.branch), OwnerConfirmations.autoMain(Self.branch, l10n: zh),
+             P.confirmIfAutoMain),
+        ] {
+            assertSays(web, "return t('\(key)', { branch: main });", in: Self.confirmation)
+            XCTAssertEqual(said, en.t(key, ["branch": .text(Self.branch)]))
+            XCTAssertEqual(chinese, zh.t(key, ["branch": .text(Self.branch)]))
+            XCTAssertTrue(chinese.contains(Self.branch), chinese)
         }
+        XCTAssertEqual(OwnerConfirmations.notOn(Self.branch), "Not on \(Self.branch) yet")
+        XCTAssertEqual(OwnerConfirmations.autoMain(Self.branch, l10n: zh), "检查通过后自动合入 \(Self.branch)")
         // …of the branch the card's own read names.
         assertSays(web, "const main = mainBranchName(ifConfirmed.mainBranch);", in: Self.confirmation)
-        assertSays(web, "lead: branch.onMain === 'NO' ? ifConfirmedNotOn(main) : ifConfirmedNoRecordOn(main),",
+        assertSays(web, "lead: branch.onMain === 'NO' ? ifConfirmedNotOn(main, t) : ifConfirmedNoRecordOn(main, t),",
                    in: Self.confirmation)
-        assertSays(web, "lead: landing === 'LINE_THEN_OWNER' ? ifConfirmedLineThenOwner(main) : ifConfirmedAutoMain(main),",
+        assertSays(web, "lead: landing === 'LINE_THEN_OWNER' ? ifConfirmedLineThenOwner(main, t) : ifConfirmedAutoMain(main, t),",
                    in: Self.confirmation)
     }
 
@@ -219,67 +264,112 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
 
     /// The card's press, its two receipt headings and its receipt row: `mergeTo`, `mergedHeading`,
     /// `mergedAutomaticallyHeading`, `Now on …` — each of the candidate's own `upstreamRef`, on the
-    /// card and on the sessions page's strip.
+    /// card and on the sessions page's strip, by the same catalog keys at both ends.
     func testTheMergeCardSaysItAsTheWebDoes() throws {
         let web = try web(Self.promotionCard)
-        for said in [PromotionCards.mergeTo(Self.branch), PromotionCards.mergedHeading(Self.branch),
-                     PromotionCards.mergedAutomaticallyHeading(Self.branch)] {
-            assertSays(web, "return `\(Self.asWeb(said))`;", in: Self.promotionCard)
+        let swift = try self.web("src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift")
+        assertSays(web, "return t('sessions.approvalMergeTo', { branch: main });", in: Self.promotionCard)
+        assertSays(web, "return t('projects.mergePageMerged', { branch: main });", in: Self.promotionCard)
+        assertSays(web, "return t('projects.mergePageMergedAuto', { branch: main });", in: Self.promotionCard)
+        for key in ["OrbitL10n.Sessions.approvalMergeTo", "P.mergePageMerged", "P.mergePageMergedAuto", "P.promoteNowOn"] {
+            XCTAssertTrue(swift.contains(key), "PromotionCards no longer says \(key)")
         }
+        XCTAssertEqual(PromotionCards.mergeTo(Self.branch), "Merge to \(Self.branch)")
+        XCTAssertEqual(PromotionCards.mergedHeading(Self.branch), "✓ Merged into \(Self.branch)")
         let merged = candidate(.merged, merged: .init(sha: "8d5a8681", at: "2026-10-10T00:00:00Z"))
         XCTAssertEqual(PromotionCards.title(merged), PromotionCards.mergedHeading(Self.branch))
         let automatic = candidate(.merged, merged: .init(sha: "8d5a8681", at: "2026-10-10T00:00:00Z",
                                                          automatic: true))
         XCTAssertEqual(PromotionCards.title(automatic), PromotionCards.mergedAutomaticallyHeading(Self.branch))
-        assertSays(web, "return promotion.merged?.automatic ? mergedAutomaticallyHeading(upstream) : mergedHeading(upstream);",
+        assertSays(web, "return promotion.merged?.automatic ? mergedAutomaticallyHeading(upstream, t) : mergedHeading(upstream, t);",
                    in: Self.promotionCard)
-        let named = "${mainBranchName(promotion.upstreamRef)}"
-        assertSays(web, "<Row k={`\(Self.asWeb(PromotionCards.nowOnLabel(merged), branch: named))`}>", in: Self.promotionCard)
-        assertSays(web, "{mergeTo(mainBranchName(promotion.upstreamRef))}", in: Self.promotionCard)
+        assertSays(web, "<Row k={t('projects.promoteNowOn', { branch: mainBranchName(promotion.upstreamRef) })}>",
+                   in: Self.promotionCard)
+        XCTAssertEqual(PromotionCards.nowOnLabel(merged), "Now on \(Self.branch)")
+        assertSays(web, "{mergeTo(mainBranchName(promotion.upstreamRef), t)}", in: Self.promotionCard)
         let strip = try self.web(Self.mergeStrip)
-        assertSays(strip, "{mergeTo(mainBranchName(current.upstreamRef))}", in: Self.mergeStrip)
+        assertSays(strip, "{mergeTo(mainBranchName(current.upstreamRef), t)}", in: Self.mergeStrip)
+        // …and in Simplified Chinese, the same keys with the same branch.
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(PromotionCards.mergeTo(Self.branch, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.approvalMergeTo, ["branch": .text(Self.branch)]))
+        XCTAssertEqual(PromotionCards.title(automatic, l10n: zh),
+                       zh.t(OrbitL10n.Projects.mergePageMergedAuto, ["branch": .text(Self.branch)]))
+        XCTAssertNotEqual(PromotionCards.nowOnLabel(merged, l10n: zh), PromotionCards.nowOnLabel(merged))
     }
 
     /// The sentences `lib/projectMerge.ts` names the branch in one way, `mainBranchName`, and this end
-    /// puts the branch exactly where they do — `shortRef` only for the branch merged from.
+    /// puts the branch exactly where they do — `shortRef` only for the branch merged from — through
+    /// the same catalog messages.
     func testTheMergeSentencesPutTheBranchWhereTheWebDoes() throws {
         let web = try web(Self.merge)
-        let named = "${mainBranchName(promotion.upstreamRef)}"
-        func asWeb(_ said: String) -> String {
-            Self.asWeb(said, branch: named).replacingOccurrences(of: Self.source, with: "${shortRef(promotion.sourceRef)}")
-        }
         let merged = candidate(.merged, merged: .init(sha: "8d5a8681", at: "2026-10-10T00:00:00Z"))
         XCTAssertEqual(PromotionCards.receiptLine(merged), "✓ Merged into \(Self.branch) · 8d5a868 · 1 task")
-        assertSays(web, "`\(asWeb("✓ Merged into \(Self.branch)"))`,", in: Self.merge)
-        assertSays(web, "return `\(asWeb(PromotionCards.timelineTitle(merged)))`;", in: Self.merge)
-        assertSays(web, "return { text: `\(asWeb(PromotionCards.eventLine(candidate(.ready)).text))`, tone: 'needsYou' };",
+        assertSays(web, "t('projects.mergePageMerged', { branch: mainBranchName(promotion.upstreamRef) }),", in: Self.merge)
+        assertSays(web, "return t('projects.mergeMergedInto', { branch: mainBranchName(promotion.upstreamRef) });",
                    in: Self.merge)
-        assertSays(web, "return `\(asWeb(PromotionCards.blockedLine(candidate(.blocked, blockedReason: "ALREADY_LANDED"))))`;",
+        XCTAssertEqual(PromotionCards.timelineTitle(merged), "Merged into \(Self.branch)")
+        assertSays(web, "return { text: t('projects.mergeWaitingForYou', { branch: mainBranchName(promotion.upstreamRef) }), tone: 'needsYou' };",
                    in: Self.merge)
+        XCTAssertEqual(PromotionCards.eventLine(candidate(.ready)).text, "Merge into \(Self.branch) is waiting for you")
+        assertSays(web, "return t('projects.mergeNothingAlreadyOn', { source: shortRef(promotion.sourceRef), branch: mainBranchName(promotion.upstreamRef) });",
+                   in: Self.merge)
+        XCTAssertEqual(PromotionCards.blockedLine(candidate(.blocked, blockedReason: "ALREADY_LANDED")),
+                       "nothing to merge — \(Self.source) is already on \(Self.branch)")
         XCTAssertEqual(PromotionCards.branchLine(candidate(.ready)), "\(Self.source) · 2 commits ahead of \(Self.branch)")
-        assertSays(web, "ahead of \(named)`;", in: Self.merge)
+        assertSays(web, "t('projects.mergeCommitsAhead', { count: promotion.commitsAhead, branch: mainBranchName(promotion.upstreamRef) })",
+                   in: Self.merge)
         XCTAssertEqual(PromotionCards.upstreamLine(candidate(.ready, conflicts: ["a.go"])),
                        "1 file conflict with \(Self.branch)")
-        assertSays(web, "`${plural(promotion.conflicts.length, 'file')} conflict with \(named)`", in: Self.merge)
+        assertSays(web, "t('projects.mergeFilesConflictWith', { count: promotion.conflicts.length, branch: mainBranchName(promotion.upstreamRef) })",
+                   in: Self.merge)
         // The page's heading and the merge's status say `into`, which is the same name.
         XCTAssertEqual(PromotionCards.pageTitle(candidate(.ready)), "Merge into \(Self.branch)?")
         XCTAssertEqual(web.components(separatedBy: "const into = mainBranchName(promotion.upstreamRef);").count, 3)
         // Who is in front of a blocked merge: a sync of the branch it merges into.
-        assertSays(web, "jobPhases(mainBranchName(promotion.upstreamRef))[job.phase]", in: Self.merge)
+        assertSays(web, "jobPhases(mainBranchName(promotion.upstreamRef), t)[job.phase]", in: Self.merge)
+        // The same sentences in Simplified Chinese.
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(PromotionCards.branchLine(candidate(.ready), l10n: zh),
+                       "\(Self.source) · " + zh.t(OrbitL10n.Projects.mergeCommitsAhead,
+                                                  ["count": .number(2), "branch": .text(Self.branch)]))
+        XCTAssertEqual(PromotionCards.timelineTitle(merged, l10n: zh),
+                       zh.t(OrbitL10n.Projects.mergeMergedInto, ["branch": .text(Self.branch)]))
+        XCTAssertNotEqual(PromotionCards.pageTitle(candidate(.ready), l10n: zh), PromotionCards.pageTitle(candidate(.ready)))
     }
 
     // MARK: the done cards
 
     func testTheDoneCardsSayItAsTheWebDoes() throws {
         let words = try web(Self.doneWords)
-        for said in [ProjectDone.on(Self.branch), ProjectDone.waitingDetail(Self.branch),
-                     ProjectDone.needsCallDetail(Self.branch), ProjectDone.landedOn(Self.branch)] {
-            assertSays(words, "return `\(Self.asWeb(said))`;", in: Self.doneWords)
-        }
-        assertSays(words, "default: return `\(Self.asWeb(ProjectDone.landingReasonLabel(nil, main: Self.branch)))`;",
-                   in: Self.doneWords)
-
         let card = try web(Self.settlement)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let P = OrbitL10n.Projects.self
+        // Each sentence is a catalog key of the branch, the same at both ends.
+        for (said, chinese, key) in [
+            (ProjectDone.on(Self.branch), ProjectDone.on(Self.branch, l10n: zh), P.doneWhyOnMain),
+            (ProjectDone.waitingDetail(Self.branch), ProjectDone.waitingDetail(Self.branch, l10n: zh),
+             P.doneWhyWaitingDetail),
+            (ProjectDone.needsCallDetail(Self.branch), ProjectDone.needsCallDetail(Self.branch, l10n: zh),
+             P.doneWhyNeedsCallDetail),
+            (ProjectDone.landedOn(Self.branch), ProjectDone.landedOn(Self.branch, l10n: zh), P.doneLandedOnMain),
+            (ProjectDone.landingReasonLabel(nil, main: Self.branch),
+             ProjectDone.landingReasonLabel(nil, main: Self.branch, l10n: zh), P.doneLandingLandedOn),
+        ] {
+            assertSays(words, "t('\(key)', { main", in: Self.doneWords)
+            XCTAssertEqual(said, en.t(key, ["main": .text(Self.branch)]))
+            XCTAssertEqual(chinese, zh.t(key, ["main": .text(Self.branch)]))
+            XCTAssertTrue(said.contains(Self.branch) && chinese.contains(Self.branch), said)
+        }
+        // The two details the Why-not-done card says of the project's own branch.
+        assertSays(card, "t('projects.doneWhyWaitingDetail', { main }) : t('projects.doneWhyNeedsCallDetail', { main })",
+                   in: Self.settlement)
+        assertSays(words, "default: return t('projects.doneLandingLandedOn', { main });", in: Self.doneWords)
+        XCTAssertEqual(ProjectDone.landingReasonLabel(nil, main: Self.branch), "Landed on \(Self.branch)")
+        XCTAssertEqual(ProjectDone.waitingDetail(Self.branch, l10n: zh),
+                       "通过合并检查后进入 \(Self.branch)，协调者正在处理。")
+
         // The card nobody asked for no longer synthesizes gaps (`syntheticDoneGaps` is gone); the
         // server's done check names the main branch in its own findings.
         XCTAssertFalse(card.contains("syntheticDoneGaps"))
@@ -294,13 +384,19 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
 
     func testCopyAsMarkdownSaysItAsTheWebDoes() throws {
         let web = try web(Self.shareControls)
-        assertSays(web, "if (landing === 'LANDED') return `\(Self.asWeb(ShareMarkdown.landingWords("LANDED", main: Self.branch)))`;",
+        assertSays(web, "if (landing === 'LANDED') return t('projects.projectCopyOnMain', { main });", in: Self.shareControls)
+        assertSays(web, "if (landing === 'ON_INTEGRATION_LINE') return t('projects.projectCopyOnBranch', { main });",
                    in: Self.shareControls)
-        assertSays(web, "if (landing === 'ON_INTEGRATION_LINE') return `\(Self.asWeb(ShareMarkdown.landingWords("ON_INTEGRATION_LINE", main: Self.branch)))`;",
-                   in: Self.shareControls)
-        assertSays(web, "return LANDING_WORDS[landing] ?? landing;", in: Self.shareControls)
+        assertSays(web, "return landing === 'UNKNOWN' ? t('projects.projectCopyNoReceipt') : landing;", in: Self.shareControls)
         assertSays(web, "const main = mainBranchName(project.integration?.upstreamRef);", in: Self.shareControls)
-        assertSays(web, "landingWords(criterion.landing, main)", in: Self.shareControls)
+        assertSays(web, "landingWords(criterion.landing, main, t)", in: Self.shareControls)
+        XCTAssertEqual(ShareMarkdown.landingWords("LANDED", main: Self.branch), "on \(Self.branch)")
+        XCTAssertEqual(ShareMarkdown.landingWords("ON_INTEGRATION_LINE", main: Self.branch),
+                       "on the project branch · not on \(Self.branch) yet")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ShareMarkdown.landingWords("LANDED", main: Self.branch, l10n: zh), "已在 \(Self.branch)")
+        XCTAssertEqual(ShareMarkdown.landingWords("ON_INTEGRATION_LINE", main: Self.branch, l10n: zh),
+                       "已在项目分支 · 尚未进入 \(Self.branch)")
     }
 
     // MARK: the rows that ask for a merge
@@ -311,8 +407,10 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
         let attention = try web(Self.attention)
         let approval = ProjectListOwnerItem(kind: .promotionApproval, count: 1, oldestWaitingSince: "")
         let chip = try XCTUnwrap(ProjectAttention.ownerItemSays(approval, main: Self.branch))
-        assertSays(attention, "PROMOTION_APPROVAL: (_item, main) => `\(Self.asWeb(chip))`,", in: Self.attention)
-        assertSays(attention, "const says = OWNER_ITEM_SAYS[item.kind](item, mainBranchName(project.mainBranch));",
+        assertSays(attention, "PROMOTION_APPROVAL: (_item, main, t) => t('projects.projectNeedsMergeApproval', { main }),",
+                   in: Self.attention)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Projects.projectNeedsMergeApproval, ["main": .text(Self.branch)]), chip)
+        assertSays(attention, "const says = OWNER_ITEM_SAYS[item.kind](item, mainBranchName(project.mainBranch), t);",
                    in: Self.attention)
 
         let console = try web(Self.console)

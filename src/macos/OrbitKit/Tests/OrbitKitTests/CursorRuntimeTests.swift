@@ -671,10 +671,15 @@ final class CursorRuntimeTests: XCTestCase {
         let planUsage = try source("src/web/src/lib/planUsage.ts")
         XCTAssertTrue(planUsage.contains("const label = included.period === 'weekly' ? 'Weekly limit' : 'Monthly limit';"))
         let engines = try source("src/web/src/components/RunnerEngines.tsx")
-        XCTAssertTrue(engines.contains("label: spent.resetsAt ? `Spent · resets ${formatResetTime(spent.resetsAt, now)}` : 'Spent' }"))
+        XCTAssertTrue(engines.contains("if (spent) return { color: 'orange', label: spent.resetsAt ? t('settings.poolStatusSpentResets', { when: formatResetTime(spent.resetsAt, now, locale, t) }) : t('settings.poolStatusSpent') };"))
+        XCTAssertEqual(CursorRuntime.spentStatus(CursorRuntime.UsageLimit(resetsAt: nil), now: Date()), "Spent")
+        XCTAssertEqual(CursorRuntime.spentStatus(CursorRuntime.UsageLimit(resetsAt: nil), now: Date(), l10n: OrbitL10n(.zhHans)), "已用尽")
         XCTAssertTrue(engines.contains("Usage unavailable"))
         let runnerEngines = try source("src/web/src/lib/runnerEngines.ts")
-        XCTAssertTrue(runnerEngines.contains("text: `${pinned ? 'pinned · ' : ''}${update.status === 'checked' ? 'checked' : 'updated'} ${ago(update.at, now)}`,"))
+        XCTAssertTrue(runnerEngines.contains("? pinned ? 'projects.runnerEnginePinnedCheckedAgo' : 'projects.runnerEngineCheckedAgo'"))
+        XCTAssertTrue(runnerEngines.contains(": pinned ? 'projects.runnerEnginePinnedUpdatedAgo' : 'projects.runnerEngineUpdatedAgo',"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Projects.runnerEnginePinnedCheckedAgo, ["ago": "5m ago"]), "pinned · checked 5m ago")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(OrbitL10n.Projects.runnerEnginePinnedCheckedAgo, ["ago": "5 分钟前"]), "已固定版本 · 5 分钟前检查")
         let transcript = try source("src/web/src/components/Transcript.tsx")
         for key in [OrbitL10n.Sessions.transcriptCursorAnswered, OrbitL10n.Sessions.transcriptCursorNoRequests,
                     OrbitL10n.Sessions.transcriptCursorNoRequestsUntil, OrbitL10n.Sessions.transcriptCursorNoUsage,
@@ -695,11 +700,30 @@ final class CursorRuntimeTests: XCTestCase {
         XCTAssertEqual(AutoRetryLogic.cursorAnswer(quota("Pro", resetsAt: "2026-10-03T00:00:00Z"), message: said, timeZone: .gmt),
                        en.t(OrbitL10n.Sessions.transcriptCursorNoUsageUntil,
                             args.merging(["plan": .text("Pro plan"), "date": .text("Oct 3")]) { $1 }))
+        // Cursor's sign-in card: the same catalog keys on the web and the native card.
         let signIn = try source("src/web/src/components/RunnerSignIn.tsx")
-        for words in ["Open cursor.com", "Waiting for you to sign in…", "link expires in ${left} min", "'Get a new link'",
-                      "with the account you are adding:", "with this account again:"] {
-            XCTAssertTrue(signIn.contains(words), "RunnerSignIn.tsx no longer says \(words)")
+        let nativeSignIn = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerSignInView.swift")
+        for key in ["runnerSignInOpenCursor", "runnerSignInWaitingYou", "runnerSignInLinkExpires", "runnerSignInLinkExpired",
+                    "runnerSignInCursorAdding", "runnerSignInCursorAgain", "runnerSignInCursorThis"] {
+            XCTAssertTrue(signIn.contains("'projects.\(key)'"), "RunnerSignIn.tsx no longer draws projects.\(key)")
+            XCTAssertTrue(nativeSignIn.contains("OrbitL10n.Projects.\(key)"), "RunnerSignInView.swift no longer draws \(key)")
         }
+        XCTAssertTrue(signIn.contains("t('projects.runnerSignInNewLink')"), "RunnerSignIn.tsx no longer says Get a new link")
+        XCTAssertTrue(nativeSignIn.contains("engine == .cursor ? l10n.t(OrbitL10n.Projects.runnerSignInNewLinkButton)"))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInOpenCursor), "Open cursor.com")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInOpenCursor), "打开 cursor.com")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInWaitingYou), "Waiting for you to sign in…")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInWaitingYou), "正在等待你登录…")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInLinkExpires, ["minutes": "26"]), "link expires in 26 min")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInLinkExpires, ["minutes": "26"]), "链接将在 26 分钟后过期")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInNewLink), "Get a new link")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInNewLink), "获取新链接")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInCursorAdding),
+                       "Sign in on cursor.com with the account you are adding:")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInCursorAdding), "使用你要添加的账号登录 cursor.com：")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInCursorAgain), "Sign in on cursor.com with this account again:")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInCursorAgain), "使用此账号重新登录 cursor.com：")
     }
 
     private func source(_ relative: String) throws -> String {

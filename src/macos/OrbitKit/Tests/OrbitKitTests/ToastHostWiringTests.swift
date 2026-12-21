@@ -106,7 +106,9 @@ final class ToastHostWiringTests: XCTestCase {
     func testTheConflictCardResolvesThroughItsSessionsConsole() throws {
         let worktree = code(try source("WorktreeModel.swift"))
         let conflict = try slice(worktree, from: #"case "conflict":"#, to: #"case "error":"#)
-        XCTAssertTrue(conflict.contains(#"message: "Couldn't merge into \(target)""#), conflict)
+        XCTAssertTrue(conflict.contains(#"message: l10n.t(OrbitL10n.Sessions.consoleMergeFailed, ["target": .text(target)]),"#), conflict)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.consoleMergeFailed, ["target": "main"]), "Couldn't merge into main")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(OrbitL10n.Sessions.consoleMergeFailed, ["target": "main"]), "无法合并到 main")
         XCTAssertTrue(conflict.contains("detail: Self.trimmed(detail.mergeError)"), conflict)
         XCTAssertTrue(conflict.contains("WorktreeBarLogic.conflictTarget("), conflict)
         XCTAssertTrue(conflict.contains("mergeTarget: detail.mergeTarget, targets: detail.mergeTargets ?? []"), conflict)

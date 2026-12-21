@@ -201,7 +201,7 @@ struct SettingsMacSidebar: View {
             serverRunner: control?.serverRunner,
             hasAttention: localAttention,
             now: now
-        )
+        , l10n: l10n)
         let localHostname = localRunner?.hostname ?? control?.hostName
         let showLocalMac = LocalMacSidebarState.matches(
             query: nav.search,
@@ -224,10 +224,10 @@ struct SettingsMacSidebar: View {
                     .opacity(hoveringMachines ? 1 : 0)
                 }
                 if let cloud {
-                    let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus)
+                    let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus, l10n: l10n)
                     let updateAvailable = managedRow != nil && ManagedRunnerUpdateLogic.showsDot(managedStatus)
                     row(icon: "cloud", iconColor: OrbitTokens.Palette.brand,
-                        title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID),
+                        title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID, l10n: l10n),
                         selected: model.selectedSection == .runners && model.selectedRunnerID == cloud.id,
                         trailing: AnyView(cloudRowTrailing(cloud, managedRow: managedRow, updateAvailable: updateAvailable))) {
                         nav.workspaceID = nil
@@ -263,7 +263,7 @@ struct SettingsMacSidebar: View {
                     let selected = model.selectedSection == .runners && model.selectedRunnerID == runner.id
                     machineRow(
                         os: RunnerPageFormat.os(runner),
-                        title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID),
+                        title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID, l10n: l10n),
                         selected: selected,
                         trailing: AnyView(machineRowDot(runner, now: now))
                     ) {
@@ -285,7 +285,7 @@ struct SettingsMacSidebar: View {
             nowMs: RunnerPageFormat.nowMs(now),
             latestVersion: runnersModel.latestVersion,
             managed: false
-        )
+        , l10n: l10n)
         return !items.isEmpty
     }
 
@@ -366,7 +366,7 @@ struct SettingsMacSidebar: View {
                     Circle()
                         .fill(OrbitTokens.Palette.brand)
                         .frame(width: 8, height: 8)
-                    Text(RunnerPageCopy.MANAGED_UPDATE_ROW_LABEL)
+                    Text(RunnerPageCopy.managedUpdateRowLabel(l10n))
                         .font(.orbitShortcutHint)
                         .foregroundStyle(OrbitTokens.Palette.brand)
                         .lineLimit(1)
@@ -426,7 +426,7 @@ struct SettingsMacSidebar: View {
             head(l10n.t(OrbitL10n.Settings.groupWorkspaces))
             ForEach(shown) { workspace in
                 let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }.map {
-                    RunnerPageFormat.displayName($0, managedRunnerID: managedID)
+                    RunnerPageFormat.displayName($0, managedRunnerID: managedID, l10n: l10n)
                 }
                 row(icon: "folder", title: workspace.name, selected: inSettings && nav.workspaceID == workspace.id,
                     trailing: machine.map { AnyView(meta($0)) }) {
@@ -528,7 +528,7 @@ struct SettingsMacContent: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if nav.page == .thisMac,
                        let local = model.runnerControl?.localRunner(in: model.runners?.runners ?? []) {
-                        MacSettingsSubpageBackBar(title: RunnerPageFormat.displayName(local)) {
+                        MacSettingsSubpageBackBar(title: RunnerPageFormat.displayName(local, l10n: l10n)) {
                             nav.workspaceID = nil
                             model.selectedRunnerID = local.id
                             model.selectedSection = .runners

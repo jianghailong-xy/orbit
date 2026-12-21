@@ -116,7 +116,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
                       "the standing is re-derived from the console's read, not stored in @State")
         XCTAssertFalse(card.contains("@State private var standing"),
                        "a frozen frame is the one thing this card may not keep")
-        XCTAssertTrue(card.contains("CriteriaDecisions.staleExplanation(standing)"),
+        XCTAssertTrue(card.contains("CriteriaDecisions.staleExplanation(standing, l10n: l10n)"),
                       "and a disabled card says which refusal it would meet")
     }
 
@@ -150,7 +150,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
                            "\(gone) is the action that put the question down; it went with the "
                                + "moment the question was asked at")
         }
-        XCTAssertTrue(card.contains("Text(criteriaOpen ? AcceptanceConfirmations.showLessLabel"),
+        XCTAssertTrue(card.contains("Text(criteriaOpen ? AcceptanceConfirmations.Words(l10n).showLessLabel"),
                       "the reading toggle is still here — it just is not one of the two answers")
     }
 
@@ -215,10 +215,10 @@ final class CriteriaDecisionWiringTests: XCTestCase {
     func testBothCardsAreDimmedWholeByTheirOpenRuleAndOnlyByTheChrome() throws {
         let weakening = try weakeningCard()
         let confirmation = try confirmationCard()
-        XCTAssertTrue(weakening.contains("ApprovalReviewLayout(title: CriteriaDecisions.title"))
+        XCTAssertTrue(weakening.contains("ApprovalReviewLayout(title: CriteriaDecisions.Words(l10n).title"))
         XCTAssertTrue(weakening.contains("dimmed: CriteriaDecisions.isDimmed(standing)"),
                       "a stale weakening card is dimmed by the derived standing it is drawn from")
-        XCTAssertTrue(confirmation.contains("ApprovalReviewLayout(title: AcceptanceConfirmations.title"))
+        XCTAssertTrue(confirmation.contains("ApprovalReviewLayout(title: AcceptanceConfirmations.Words(l10n).title"))
         XCTAssertTrue(confirmation.contains("dimmed: AcceptanceConfirmations.isDimmed(standing)"),
                       "and so is a confirmation already given at another end")
         let review = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalReview.swift")
@@ -232,12 +232,12 @@ final class CriteriaDecisionWiringTests: XCTestCase {
 
     func testTheProvenanceRidesTheMetaLineAndTheBadgeCarriesTheState() throws {
         let card = try weakeningCard()
-        XCTAssertTrue(card.contains("badge: CriteriaDecisions.badge(standing)"),
+        XCTAssertTrue(card.contains("badge: CriteriaDecisions.badge(standing, l10n: l10n)"),
                       "the badge slot says which of the five states this card is in")
-        XCTAssertTrue(card.contains("Text(CriteriaDecisions.meta(standing))"),
+        XCTAssertTrue(card.contains("Text(CriteriaDecisions.meta(standing, l10n: l10n))"),
                       "and the provenance is on the meta line — the badge is what truncates, and "
                           + "`FROM ORBIT` arriving as `FR…IT` says nothing at all")
-        XCTAssertFalse(card.contains("badge: CriteriaDecisions.provenanceLabel"),
+        XCTAssertFalse(card.contains("badge: CriteriaDecisions.Words(l10n).provenanceLabel"),
                        "which is exactly the wiring this test exists to prevent coming back")
     }
 
@@ -253,7 +253,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
             return XCTFail("the line under the title is no longer drawn for a card nobody can answer")
         }
         let drawn = card[gate.upperBound...].prefix(while: { $0 != "}" })
-        XCTAssertTrue(drawn.contains("Text(CriteriaDecisions.heading(standing))"),
+        XCTAssertTrue(drawn.contains("Text(CriteriaDecisions.heading(standing, l10n: l10n))"),
                       "the verdict is OrbitKit's heading for the derived standing — the words that "
                           + "name an answer given at another end")
     }
@@ -274,7 +274,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
                           + "monochrome screen where a red would not")
         XCTAssertTrue(card.contains("Text(run.text).underline()"),
                       "and what it adds is underlined, for the same reason")
-        XCTAssertTrue(card.contains("CriteriaDecisions.inlineDiffLegend"),
+        XCTAssertTrue(card.contains("CriteriaDecisions.Words(l10n).inlineDiffLegend"),
                       "with the one line that says what those two marks mean")
         XCTAssertFalse(card.contains("CriteriaDecisions.hasRewrite(row.diff) ? \"\""),
                        "the legend is offered where there is a rewrite to read, not unconditionally")
@@ -324,13 +324,13 @@ final class CriteriaDecisionWiringTests: XCTestCase {
     /// The receipt card says what it is and what happened, and offers nothing to press.
     func testTheReceiptCardIsARecordWithNoActions() throws {
         let card = try receiptCard()
-        XCTAssertTrue(card.contains("title: CriteriaDecisions.recordedHeading"),
+        XCTAssertTrue(card.contains("title: CriteriaDecisions.Words(l10n).recordedHeading"),
                       "the heading is the record's, not the question's — the question is answered")
-        XCTAssertTrue(card.contains("CriteriaDecisions.receiptLine(settled)"),
+        XCTAssertTrue(card.contains("CriteriaDecisions.receiptLine(settled, l10n: l10n)"),
                       "and the line is OrbitKit's, from the answer the row carries")
         XCTAssertFalse(card.contains("ApprovalActions"),
                        "a record has no answers left to offer")
-        XCTAssertFalse(card.contains("CriteriaDecisions.approveLabel"),
+        XCTAssertFalse(card.contains("CriteriaDecisions.Words(l10n).approveLabel"),
                        "and no button that would send a second decision to the door")
         // D1 A: the frame and head in the warning tone, the verdict in the success tone.
         XCTAssertTrue(card.contains(".approvalChrome(Self.color(CriteriaDecisions.receiptTone))"),
@@ -342,7 +342,7 @@ final class CriteriaDecisionWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("case .warning: return .orange"), "the warning tone is orange")
         XCTAssertFalse(card.contains("approvalChrome(.green)"), "the receipt is no longer green")
         // The fold, as a DisclosureGroup, from OrbitKit's derivation.
-        XCTAssertTrue(card.contains("CriteriaDecisions.settledFold(settled)"),
+        XCTAssertTrue(card.contains("CriteriaDecisions.settledFold(settled, l10n: l10n)"),
                       "the fold is drawn from OrbitKit's SettledFold")
         XCTAssertTrue(card.contains("DisclosureGroup(isExpanded: $foldOpen)"),
                       "as a disclosure, closed by default")

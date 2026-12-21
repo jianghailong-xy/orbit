@@ -85,7 +85,7 @@ public struct SessionLine: Equatable, Sendable {
             return SessionLine(text: l10n.t(OrbitL10n.Sessions.lineRunning), tone: .running)
         }
         if live && s.effectiveRunState == .queued {
-            if let held = ClaudeRegion.heldWords(s, machine: machine) { return SessionLine(text: held, tone: .queued) }
+            if let held = ClaudeRegion.heldWords(s, machine: machine, l10n: l10n) { return SessionLine(text: held, tone: .queued) }
             // A runner draining for its update is the one queue word in the warning colour (board 5,
             // web `sessionLine`): it can last hours, and only the owner can shorten it.
             if RunnerUpdating.holds(s) { return SessionLine(text: RunnerUpdating.title(s, l10n: l10n), tone: .warning) }

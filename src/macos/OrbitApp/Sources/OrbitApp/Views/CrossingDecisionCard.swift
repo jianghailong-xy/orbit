@@ -10,6 +10,7 @@ struct CrossingDecisionCard: View {
     let console: ConsoleModel
     let batchID: String
     @Environment(\.inApprovalReview) private var inReview
+    @Environment(\.l10n) private var l10n
     @State private var deciding = false
     @State private var showAll = false
     @Environment(AppModel.self) private var app: AppModel?
@@ -30,11 +31,11 @@ struct CrossingDecisionCard: View {
     private func card(_ batch: CrossingBatch, standing: CrossingBatches.Standing) -> some View {
         let live = standing == .live
         VStack(alignment: .leading, spacing: 6) {
-            ApprovalReviewLayout(title: CrossingBatches.title(batch), symbol: "arrow.left.arrow.right",
-                                 tone: .orange, summary: CrossingBatches.summary(batch),
+            ApprovalReviewLayout(title: CrossingBatches.title(batch, l10n: l10n), symbol: "arrow.left.arrow.right",
+                                 tone: .orange, summary: CrossingBatches.summary(batch, l10n: l10n),
                                  dimmed: !live,
-                                 badge: inReview && live ? CrossingBatches.waitingLine(batch)
-                                                         : CrossingBatches.badge(batch)) {
+                                 badge: inReview && live ? CrossingBatches.waitingLine(batch, l10n: l10n)
+                                                         : CrossingBatches.badge(batch, l10n: l10n)) {
                 review(batch.shown(owner: owner, showOriginal: showOriginal))
                 TranslationFootView(parts: batch.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
                     showOriginal.toggle()
@@ -43,12 +44,12 @@ struct CrossingDecisionCard: View {
                 if live {
                     ApprovalActions {
                         Button { decide(.approve) } label: {
-                            Text(CrossingBatches.approveLabel(for: batch)).approvalActionLabel()
+                            Text(CrossingBatches.approveLabel(for: batch, l10n: l10n)).approvalActionLabel()
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(deciding)
                         Button { decide(.deny) } label: {
-                            Text(CrossingBatches.refuseLabel(for: batch)).approvalActionLabel()
+                            Text(CrossingBatches.refuseLabel(for: batch, l10n: l10n)).approvalActionLabel()
                         }
                         .buttonStyle(.bordered)
                         .disabled(deciding)
@@ -61,7 +62,7 @@ struct CrossingDecisionCard: View {
                 refused(refusal)
             }
             if !inReview {
-                if let note = CrossingBatches.refusalNote(refusedCount(batch)) {
+                if let note = CrossingBatches.refusalNote(refusedCount(batch), l10n: l10n) {
                     Label(note, systemImage: "exclamationmark.circle.fill")
                         .font(.orbitLabel).foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,7 +76,7 @@ struct CrossingDecisionCard: View {
     /// sentence, which names every move whose crossing key no longer matches.
     private func refused(_ refusal: ProjectCrossings.Refusal) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(ProjectCrossings.notRecorded, systemImage: "exclamationmark.circle.fill")
+            Label(ProjectCrossings.Words(l10n).notRecorded, systemImage: "exclamationmark.circle.fill")
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(.red)
             (Text(refusal.code.map { "\($0) " } ?? "").font(.orbitMonoFine) + Text(refusal.message))
@@ -91,12 +92,12 @@ struct CrossingDecisionCard: View {
     /// `Decision recorded · ✓ Approved by you at 5:34 PM`, or `Approved at another end`.
     @ViewBuilder
     private func receipt(_ standing: CrossingBatches.Standing) -> some View {
-        if let verdict = CrossingBatches.receiptVerdict(standing) {
+        if let verdict = CrossingBatches.receiptVerdict(standing, l10n: l10n) {
             Group {
                 if case .elsewhere = standing {
                     Text(verdict).foregroundStyle(.secondary)
                 } else {
-                    Text("\(CrossingBatches.recordedHead) · ").foregroundStyle(.secondary)
+                    Text("\(CrossingBatches.Words(l10n).recordedHead) · ").foregroundStyle(.secondary)
                         + Text(verdict).foregroundStyle(.green).fontWeight(.semibold)
                 }
             }
@@ -109,17 +110,17 @@ struct CrossingDecisionCard: View {
     /// The review page: who is speaking, the two ends, the rows, the reasons and what approving does.
     @ViewBuilder
     private func review(_ batch: CrossingBatch) -> some View {
-        Text(CrossingBatches.provenance)
+        Text(CrossingBatches.Words(l10n).provenance)
             .font(.orbitLabel).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
         VStack(alignment: .leading, spacing: 2) {
-            (Text("\(CrossingBatches.fromLabel) ").foregroundStyle(.secondary) + Text(batch.sourceTitle))
-            (Text("\(CrossingBatches.toLabel) ").foregroundStyle(.secondary) + Text(CrossingBatches.toText(batch)))
+            (Text("\(CrossingBatches.Words(l10n).fromLabel) ").foregroundStyle(.secondary) + Text(batch.sourceTitle(l10n)))
+            (Text("\(CrossingBatches.Words(l10n).toLabel) ").foregroundStyle(.secondary) + Text(CrossingBatches.toText(batch, l10n: l10n)))
         }
         .font(.orbitProse)
         .frame(maxWidth: .infinity, alignment: .leading)
 
-        Text(CrossingBatches.listHead(for: batch))
+        Text(CrossingBatches.listHead(for: batch, l10n: l10n))
             .font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
         let shown = showAll ? batch.rows : Array(batch.rows.prefix(CrossingBatches.shownRows))
@@ -130,7 +131,7 @@ struct CrossingDecisionCard: View {
             }
             if batch.rows.count > shown.count {
                 Divider()
-                Button(CrossingBatches.showMore(batch.rows.count - shown.count)) { showAll = true }
+                Button(CrossingBatches.showMore(batch.rows.count - shown.count, l10n: l10n)) { showAll = true }
                     .buttonStyle(.plain)
                     .font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.accentColor)
                     .padding(.horizontal, 10).padding(.vertical, 8)
@@ -141,7 +142,7 @@ struct CrossingDecisionCard: View {
 
         let reasons = CrossingBatches.reasons(batch)
         if !reasons.isEmpty {
-            Text(CrossingBatches.reasonsHead(reasons.count))
+            Text(CrossingBatches.reasonsHead(reasons.count, l10n: l10n))
                 .font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -155,7 +156,7 @@ struct CrossingDecisionCard: View {
         }
         // What a yes does, only while there is a yes to give.
         if batch.verdict == nil {
-            Text(CrossingBatches.consequence(batch))
+            Text(CrossingBatches.consequence(batch, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -166,17 +167,17 @@ struct CrossingDecisionCard: View {
             Text(CrossingBatches.rowTitle(row))
                 .font(.orbitProse)
                 .lineLimit(2)
-            if let line = CrossingBatches.requestedLine(row) {
+            if let line = CrossingBatches.requestedLine(row, l10n: l10n) {
                 Text(line).font(.orbitLabel).foregroundStyle(.secondary)
             }
-            if let line = CrossingBatches.withdrawnLine(row) {
+            if let line = CrossingBatches.withdrawnLine(row, l10n: l10n) {
                 Text(line).font(.orbitLabel).foregroundStyle(.secondary)
             }
-            if let state = CrossingBatches.stateLine(row, in: batch) {
+            if let state = CrossingBatches.stateLine(row, in: batch, l10n: l10n) {
                 Text(state).font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
             }
             if ProjectCrossings.isAnswerable(row.state), let refusal = console.crossingRefusals[row.id] {
-                (Text(ProjectCrossings.notRecorded).fontWeight(.semibold)
+                (Text(ProjectCrossings.Words(l10n).notRecorded).fontWeight(.semibold)
                     + Text(refusal.code.map { " \($0)" } ?? "").font(.orbitMonoFine)
                     + Text(" \(refusal.message)"))
                     .font(.orbitLabel).foregroundStyle(.red)

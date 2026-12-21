@@ -35,7 +35,7 @@ final class ScheduleRunStatusTests: XCTestCase {
         let copy = try XCTUnwrap(contract["runStatusCopy"], "the contract has no runStatusCopy")
         var flat: [String: String] = [:]
         flatten(copy, "", into: &flat)
-        XCTAssertEqual(flat.count, 23)
+        XCTAssertEqual(flat.count, 24, "queued.deadline joined in version 2: a deadline that is not today's, in each language's order")
         for (path, sentence) in flat.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(ScheduleRunStatusCopy.contract[path], sentence, "runStatusCopy.\(path)")
         }
@@ -58,9 +58,10 @@ final class ScheduleRunStatusTests: XCTestCase {
     }
 
     func testTheButtonsAreTheBoards() {
-        XCTAssertEqual([ScheduleRunStatusCopy.Actions.runNow, ScheduleRunStatusCopy.Actions.openSchedule,
-                        ScheduleRunStatusCopy.Actions.cancelRun, ScheduleRunStatusCopy.Actions.openRun],
-                       ["Run now", "Open schedule", "Cancel run", "Open the run →"])
+        let actions = [ScheduleRunStatusCopy.Actions.runNow, ScheduleRunStatusCopy.Actions.openSchedule,
+                       ScheduleRunStatusCopy.Actions.cancelRun, ScheduleRunStatusCopy.Actions.openRun]
+        XCTAssertEqual(actions.map { OrbitL10n(.en).t($0) }, ["Run now", "Open schedule", "Cancel run", "Open the run →"])
+        XCTAssertEqual(actions.map { OrbitL10n(.zhHans).t($0) }, ["立即运行", "打开定时任务", "取消运行", "打开运行 →"])
     }
 
     func testTheQueuedSentenceIsTheQueuedMessageSaidOfTheRun() throws {

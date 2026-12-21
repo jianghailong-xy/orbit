@@ -11,27 +11,28 @@ final class LandingCheckTests: XCTestCase {
             root = parent
         }
         let web = try String(contentsOf: root.appendingPathComponent("src/web/src/lib/landingCheck.ts"), encoding: .utf8)
-        // Every copy object the web declares, each held key by key: a key two objects share (`COMMAND`,
-        // `LABEL`) is held in each of them, and an object this table does not know fails. (This guard
-        // came with main's second port of revision 42 part two; kept, pointed at this client's words.)
-        let objects: [String: [(String, String)]] = [
-            "LANDING_CHECK_COPY": [
-                ("LABEL", LandingCheckCopy.label),
-                ("CONFIRM_TITLE", LandingCheckCopy.confirmTitle),
-                ("CONFIRM_ACTION", LandingCheckCopy.confirmAction),
-                ("APPLIES", LandingCheckCopy.applies),
-                ("WAITING", LandingCheckCopy.waiting),
-                ("RESUMES", LandingCheckCopy.resumes),
-                ("BASELINE_BODY", LandingCheckCopy.baselineBody),
-                ("HELD", LandingCheckCopy.held),
-                ("UPSTREAM", LandingCheckCopy.upstream),
-                ("TIP", LandingCheckCopy.tip),
-                ("BASELINE", LandingCheckCopy.baseline),
-                ("VIEW_HELD", LandingCheckCopy.viewHeld),
+        // Every copy table the web declares, each held key by key: the catalog key the web reads for an
+        // entry renders the native word in English and in Chinese. A table this test does not know, or an
+        // entry without a native counterpart, fails.
+        typealias W = LandingCheckCopy.Words
+        let objects: [String: [(String, (OrbitL10n) -> String)]] = [
+            "landingCheckCopy": [
+                ("LABEL", { W($0).label }),
+                ("CONFIRM_TITLE", { W($0).confirmTitle }),
+                ("CONFIRM_ACTION", { W($0).confirmAction }),
+                ("APPLIES", { W($0).applies }),
+                ("WAITING", { W($0).waiting }),
+                ("RESUMES", { W($0).resumes }),
+                ("BASELINE_BODY", { W($0).baselineBody }),
+                ("HELD", { W($0).held }),
+                ("UPSTREAM", { W($0).upstream }),
+                ("TIP", { W($0).tip }),
+                ("BASELINE", { W($0).baseline }),
+                ("VIEW_HELD", { W($0).viewHeld }),
             ],
         ]
-        let block = try NSRegularExpression(pattern: "(?s)export const ([A-Z_]+) = \\{\\n(.*?)\\n\\} as const;")
-        let entry = try NSRegularExpression(pattern: "(?m)^  ([A-Z_]+): '([^']*)',")
+        let block = try NSRegularExpression(pattern: "(?s)export function ([A-Za-z]+)\\(t: TranslateFn = englishT\\) \\{\\n  return \\{\\n(.*?)\\n  \\};\\n\\}")
+        let entry = try NSRegularExpression(pattern: "(?m)^    ([A-Z_]+): t\\('([a-z]+\\.[A-Za-z0-9]+)'\\),")
         var declared: [String: [String: String]] = [:]
         for match in block.matches(in: web, range: NSRange(web.startIndex..., in: web)) {
             guard let name = Range(match.range(at: 1), in: web).map({ String(web[$0]) }),
@@ -45,12 +46,23 @@ final class LandingCheckTests: XCTestCase {
             }
             declared[name] = keys
         }
-        XCTAssertEqual(Set(declared.keys), Set(objects.keys), "A copy object without a native counterpart must fail")
+        XCTAssertEqual(Set(declared.keys), Set(objects.keys), "A copy table without a native counterpart must fail")
         for (name, pairs) in objects {
             let keys = declared[name] ?? [:]
             XCTAssertEqual(Set(keys.keys), Set(pairs.map { $0.0 }), "A missing parity counterpart in \(name) must fail")
-            for (key, value) in pairs { XCTAssertEqual(keys[key], value, "\(name).\(key)") }
+            for (key, word) in pairs {
+                guard let catalogKey = keys[key] else { continue }
+                for l10n in [OrbitL10n(.en), OrbitL10n(.zhHans)] {
+                    XCTAssertEqual(word(l10n), l10n.t(catalogKey), "\(name).\(key) in \(l10n.language.rawValue)")
+                }
+            }
         }
+        XCTAssertEqual(LandingCheckCopy.label, "Landing check")
+        XCTAssertNotEqual(W(OrbitL10n(.zhHans)).label, LandingCheckCopy.label)
+        XCTAssertTrue(web.contains("t('projects.landingBaselineTitle', { branch })"))
+        XCTAssertTrue(web.contains("t(passed ? 'projects.landingBaselinePasses' : 'projects.landingBaselineAlsoFails')"))
+        XCTAssertEqual(W(OrbitL10n(.zhHans)).title("main"),
+                       OrbitL10n(.zhHans).t(OrbitL10n.Projects.landingBaselineTitle, ["branch": .text("main")]))
         // Dead v1 copy objects are pruned from landingCheck.ts.
         for pruned in ["LANDING_MODE_COPY", "LANDING_CHECK_ORIGIN_COPY", "CHANGES_COPY", "TASK_EXEMPT_COPY"] {
             XCTAssertFalse(web.contains(pruned), "\(pruned) must be removed from landingCheck.ts")

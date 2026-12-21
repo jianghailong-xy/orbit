@@ -178,7 +178,7 @@ struct WorkspaceNavigationRow: View {
     /// This workspace's managed runner, when it runs on it: the shared short state (Asleep, Waking
     /// up…, Ready…) in place of the heartbeat's Offline (D4).
     private var managed: ManagedRunnerRow? {
-        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status)
+        ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID, status: app.managedRunner?.status, l10n: l10n)
     }
 
     var body: some View {
@@ -2782,7 +2782,7 @@ struct NewSessionView: View {
                     if let managed = draft.managed, managed.showsBanner {
                         if managed.display.kind == .sleeping {
                             // Asleep is not a fault: the shared calm line, and sending wakes it.
-                            Text(ManagedRunnerCopy.Asleep.composer)
+                            Text(ManagedRunnerCopy.Asleep.composer(l10n))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2998,10 +2998,10 @@ struct NewSessionView: View {
     /// the Send replaces, and ✕ to keep the current one, which goes back to the project's page.
     private func coordinatorIntentStrip(_ intent: CoordinatorDraftIntent) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            (Text(CoordinatorDraftCopy.banner(project: intent.title))
+            (Text(CoordinatorDraftCopy.banner(project: intent.title, l10n: l10n))
                 .fontWeight(.semibold)
                 .foregroundStyle(CoordinatorIntentStyle.text1)
-             + Text(" " + CoordinatorDraftCopy.detail)
+             + Text(" " + CoordinatorDraftCopy.detail(l10n))
                 .foregroundStyle(CoordinatorIntentStyle.text2))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -3011,8 +3011,8 @@ struct NewSessionView: View {
             } label: { Text("✕") }
                 .buttonStyle(.plain)
                 .foregroundStyle(CoordinatorIntentStyle.text3)
-                .help(CoordinatorDraftCopy.keep)
-                .accessibilityLabel(CoordinatorDraftCopy.keep)
+                .help(CoordinatorDraftCopy.keep(l10n))
+                .accessibilityLabel(CoordinatorDraftCopy.keep(l10n))
                 .accessibilityIdentifier("coordinator-intent-keep")
         }
         .font(CoordinatorIntentStyle.font)

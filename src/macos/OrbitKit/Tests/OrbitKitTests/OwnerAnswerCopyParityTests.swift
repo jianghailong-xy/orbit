@@ -131,7 +131,8 @@ final class OwnerAnswerCopyParityTests: XCTestCase {
             assertBuilt(line, "'sessions.\(key)'", "a word of the line", Self.webLine)
             assertBuilt(native, "OrbitL10n.Sessions.\(key)", "a word of the line", Self.nativeView)
         }
-        assertBuilt(line, "{t('sessions.ownerAnswerSent', { time: decisionReceiptTime(card.deliveredAt) })}",
+        // The receipt time is now formatted in the reader's locale (`dateLocales(resolved)`).
+        assertBuilt(line, "{t('sessions.ownerAnswerSent', { time: decisionReceiptTime(card.deliveredAt, undefined, dateLocales(resolved)) })}",
                     "the line's words", Self.webLine)
 
         // The same English as before the catalog, and as the evidence card's own line.

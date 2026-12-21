@@ -277,11 +277,12 @@ public enum LocalRunnerStatus {
     /// `installed` is whether the LaunchAgent plist exists on disk — distinct from whether it's
     /// currently loaded/running, so a stopped-but-installed service no longer reads as "not
     /// installed" (which it did before the app could install the service itself).
-    public static func line(hasConfig: Bool, installed: Bool, status: ServiceStatus) -> String {
-        guard hasConfig else { return "Not set up on this Mac" }
-        if status.running { return "Running · pid \(status.pid ?? 0)" }
-        if installed || status.loaded { return "Stopped" }
-        return "Service not installed"
+    public static func line(hasConfig: Bool, installed: Bool, status: ServiceStatus,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard hasConfig else { return l10n.t(OrbitL10n.Projects.runnerLocalNotSetUp) }
+        if status.running { return l10n.t(OrbitL10n.Projects.runnerLocalRunningPid, ["pid": .text("\(status.pid ?? 0)")]) }
+        if installed || status.loaded { return l10n.t(OrbitL10n.Common.menuBarStopped) }
+        return l10n.t(OrbitL10n.Projects.runnerLocalServiceNotInstalled)
     }
 }
 
@@ -760,12 +761,14 @@ public struct LocalMacSidebarState: Equatable, Sendable {
         localRunner: Runner?,
         serverRunner: Runner?,
         hasAttention: Bool,
-        now: Date
+        now: Date,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> LocalMacSidebarState {
+        let thisMac = l10n.t(OrbitL10n.Macos.thisMac)
         guard hasLocalRunner else {
             return LocalMacSidebarState(
-                title: "This Mac",
-                trailingTag: isStarting ? nil : "Off",
+                title: thisMac,
+                trailingTag: isStarting ? nil : l10n.t(OrbitL10n.Common.off),
                 indicator: isStarting ? .progress : .notConnected,
                 runnerID: nil
             )
@@ -773,8 +776,8 @@ public struct LocalMacSidebarState: Equatable, Sendable {
 
         if !matchesCurrentServer {
             return LocalMacSidebarState(
-                title: "This Mac",
-                trailingTag: "Other server",
+                title: thisMac,
+                trailingTag: l10n.t(OrbitL10n.Projects.runnerLocalOtherServer),
                 indicator: isStarting ? .progress : .attention,
                 runnerID: nil
             )
@@ -782,8 +785,8 @@ public struct LocalMacSidebarState: Equatable, Sendable {
 
         if serverRunnerMissing {
             let trimmed = configName?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = (trimmed?.isEmpty == false ? trimmed! : "This Mac")
-            let tag = title.caseInsensitiveCompare("This Mac") == .orderedSame ? nil : "This Mac"
+            let title = (trimmed?.isEmpty == false ? trimmed! : thisMac)
+            let tag = title.caseInsensitiveCompare(thisMac) == .orderedSame ? nil : thisMac
             return LocalMacSidebarState(
                 title: title,
                 trailingTag: tag,
@@ -795,11 +798,11 @@ public struct LocalMacSidebarState: Equatable, Sendable {
         let resolvedRunner = localRunner ?? serverRunner
         let title: String
         if let resolvedRunner {
-            title = RunnerPageFormat.displayName(resolvedRunner)
+            title = RunnerPageFormat.displayName(resolvedRunner, l10n: l10n)
         } else if let trimmed = configName?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
             title = trimmed
         } else {
-            title = "This Mac"
+            title = thisMac
         }
 
         let indicator: LocalMacSidebarIndicator
@@ -816,7 +819,7 @@ public struct LocalMacSidebarState: Equatable, Sendable {
             indicator = .online
         }
 
-        let tag = title.caseInsensitiveCompare("This Mac") == .orderedSame ? nil : "This Mac"
+        let tag = title.caseInsensitiveCompare(thisMac) == .orderedSame ? nil : thisMac
         return LocalMacSidebarState(
             title: title,
             trailingTag: tag,

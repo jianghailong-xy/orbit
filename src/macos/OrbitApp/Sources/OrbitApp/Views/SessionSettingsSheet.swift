@@ -397,7 +397,7 @@ struct SessionSettingsForm: View {
     private var runnerName: String? {
         guard let ref = model.detail?.assignedRunner, let name = ref.name else { return nil }
         return RunnerPageFormat.isManaged(ref.id, managedRunnerID: ManagedRunnerIdentity.runnerID)
-            ? RunnerPageCopy.MANAGED_RUNNER_LABEL : name
+            ? RunnerPageCopy.managedRunnerLabel(l10n) : name
     }
 
     private var infoSection: some View {

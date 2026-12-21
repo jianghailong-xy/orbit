@@ -324,30 +324,79 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(OpenItemDeliveryCard.kindLabel(.landedWithoutConfirmation), OpenItemDeliveryCard.header)
     }
 
-    /// Every word the cards say, as the browser declares it.
+    /// Every word the cards say, as the browser declares it: the web names each catalog key, and this
+    /// client's words are that key's text in English (and the catalog carries it in Chinese).
     func testTheCardsWordsAreTheBrowsers() throws {
         let web = try web(Self.progressStatus)
-        assertSays(web, "ACCEPT: '\(ExceptionCards.accept)',", "Accept's label")
-        assertSays(web, "OBSERVE: '\(ExceptionCards.observeAgain)',", "Observe again's label")
-        assertSays(web, "ACCEPT: '\(ExceptionCards.actionConsequences[.accept]!)',", "Accept's consequence")
-        assertSays(web, "OBSERVE: '\(ExceptionCards.actionConsequences[.observe]!)',", "Observe again's consequence")
-        assertSays(web, "export const OBSERVE_MODAL_TITLE = '\(ExceptionCards.observeTitle)';", "the question")
-        assertSays(web, "export const OBSERVE_MODAL_BODY = '\(ExceptionCards.observeBody)';", "what it does")
-        assertSays(web, "export const OBSERVE_REASON_LABEL = '\(ExceptionCards.observeReason)';", "the field")
-        assertSays(web, "export const OBSERVE_FAILED = '\(ExceptionCards.notObserved)';", "its refusal")
-        assertSays(web, "export const ACCEPT_FAILED = '\(ExceptionCards.notAccepted)';", "Accept's refusal")
-        assertSays(web, "export const HANDLING_TAG = '\(ExceptionCards.handlingLabel)';", "the handling row")
-        assertSays(web, "{reason ? <FactRow label=\"\(ExceptionCards.reasonLabel)\">{reason}</FactRow> : null}",
-                   "the reason row")
-        assertSays(web, "return `\(ExceptionCards.observingLine("${branch}"))`;", "the observation's line")
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        typealias P = OrbitL10n.Projects
+        let words: [(String, String, String, String, String)] = [
+            ("ACCEPT: 'projects.projectActionAccept',", P.projectActionAccept, ExceptionCards.accept, "接受",
+             "Accept's label"),
+            ("OBSERVE: 'projects.projectActionObserve',", P.projectActionObserve, ExceptionCards.observeAgain,
+             "重新观察", "Observe again's label"),
+            ("ACCEPT: 'projects.projectWhyAccept',", P.projectWhyAccept,
+             ExceptionCards.actionConsequences[.accept]!, "你接受已合入的工作，此事项随之关闭。", "Accept's consequence"),
+            ("OBSERVE: 'projects.projectWhyObserve',", P.projectWhyObserve,
+             ExceptionCards.actionConsequences[.observe]!, "对该线的一次观察会带着你的原因进入队列。",
+             "Observe again's consequence"),
+            ("export const OBSERVE_MODAL_TITLE = englishT('projects.projectObserveTitle');", P.projectObserveTitle,
+             ExceptionCards.observeTitle, "再次查看该线？", "the question"),
+            ("export const OBSERVE_MODAL_BODY =\n  englishT('projects.projectObserveBody');", P.projectObserveBody,
+             ExceptionCards.observeBody,
+             "运行器会获取该线，并在其中查找每个已完成任务的提交。找到的内容会记录为已合入，等待这些工作的任务随之开始。你的原因会被记录。",
+             "what it does"),
+            ("export const OBSERVE_REASON_LABEL = englishT('projects.projectObserveReason');", P.projectObserveReason,
+             ExceptionCards.observeReason, "为什么要再次查看？", "the field"),
+            ("export const OBSERVE_FAILED = englishT('projects.projectObserveFailed');", P.projectObserveFailed,
+             ExceptionCards.notObserved, "观察未能进入队列", "its refusal"),
+            ("export const ACCEPT_FAILED = englishT('projects.projectAcceptFailed');", P.projectAcceptFailed,
+             ExceptionCards.notAccepted, "工作未能被接受", "Accept's refusal"),
+            ("export const HANDLING_TAG = englishT('projects.projectTagHandling');", P.projectTagHandling,
+             ExceptionCards.handlingLabel, "处理中", "the handling row"),
+            ("{reason ? <FactRow label={t('projects.projectFactReason')}>{reason}</FactRow> : null}",
+             P.projectFactReason, ExceptionCards.reasonLabel, "原因", "the reason row"),
+        ]
+        for (needle, key, said, chinese, what) in words {
+            assertSays(web, needle, what)
+            XCTAssertEqual(en.t(key), said, what)
+            XCTAssertEqual(zh.t(key), chinese, what)
+        }
+        assertSays(web, "<FactRow label={t('projects.projectTagHandling')}>{handlingLine(row, handling, now, main, t)}</FactRow>",
+                   "the handling row's line")
+
+        // The observation's own line, and the whole handling line around it.
+        assertSays(web, "return t('projects.projectObserving', { branch });", "the observation's line")
+        XCTAssertEqual(ExceptionCards.observingLine("main"), en.t(P.projectObserving, ["branch": "main"]))
+        XCTAssertEqual(zh.t(P.projectObserving, ["branch": "main"]), "正在观察 main…")
         assertSays(web, "if (handling.jobKind === 'OBSERVE_LANDING') {", "the observation's own words")
-        assertSays(web, "return `${observingLine(main)} — ${handling.state === 'RUNNING' ? 'running' : 'queued'} · asked "
-                       + "${ago(handling.startedAt, now)}`;", "the observation's whole line")
-        assertSays(web, "const where = handling.state === 'RUNNING' ? 'is running' : 'is queued';", "a rerun's state")
-        assertSays(web, "return `${rerunOf(row, handling.jobKind, main)} — generation ${handling.generation} ${where} "
-                       + "· asked ${ago(handling.startedAt, now)}`;", "a rerun's line")
-        assertSays(web, "return check ? `the re-check of the merge into ${main}` : 'the rerun of the landing';",
+        assertSays(web, "? t('projects.projectHandlingObservingRunning', { line, ago: asked })",
+                   "the observation's whole line, running")
+        assertSays(web, ": t('projects.projectHandlingObservingQueued', { line, ago: asked });",
+                   "the observation's whole line, queued")
+        XCTAssertEqual(en.t(P.projectHandlingObservingQueued, ["line": "Observing main…", "ago": "2m ago"]),
+                       "Observing main… — queued · asked 2m ago")
+        XCTAssertEqual(en.t(P.projectHandlingObservingRunning, ["line": "Observing main…", "ago": "2m ago"]),
+                       "Observing main… — running · asked 2m ago")
+        XCTAssertEqual(zh.t(P.projectHandlingObservingQueued, ["line": "L", "ago": "2 分钟前"]), "L 排队中 · 2 分钟前发起")
+
+        // A rerun's line: which rerun, its generation, where it is.
+        assertSays(web, "? t('projects.projectHandlingRunning', args)", "a rerun's line, running")
+        assertSays(web, ": t('projects.projectHandlingQueued', args);", "a rerun's line, queued")
+        XCTAssertEqual(en.t(P.projectHandlingRunning, ["rerun": "R", "generation": "2", "ago": "2m ago"]),
+                       "R — generation 2 is running · asked 2m ago")
+        XCTAssertEqual(en.t(P.projectHandlingQueued, ["rerun": "R", "generation": "2", "ago": "2m ago"]),
+                       "R — generation 2 is queued · asked 2m ago")
+        XCTAssertEqual(zh.t(P.projectHandlingRunning, ["rerun": "R", "generation": "2", "ago": "A"]),
+                       "R：第 2 代运行中 · A发起")
+        assertSays(web, "return check ? t('projects.projectRerunMerge', { branch: main }) : t('projects.projectRerunLanding');",
                    "which rerun")
+        let item = try landed()
+        XCTAssertEqual(ExceptionCards.rerunOf(item, jobKind: "CHECK_PROMOTION", main: "main"),
+                       en.t(P.projectRerunMerge, ["branch": "main"]))
+        XCTAssertEqual(ExceptionCards.rerunOf(item, jobKind: "LAND_TASK", main: "main"), en.t(P.projectRerunLanding))
+        XCTAssertEqual(zh.t(P.projectRerunMerge, ["branch": "main"]), "重新检查合并到 main")
         assertSays(web, "if (action === 'ASK_COORDINATOR_AGAIN' || action === 'ACCEPT' || action === 'OBSERVE') "
                        + "return row.itemId;", "the two doors need nothing from the row but the row")
         // An item the owner has from birth wears the owner's amber, as this client's card always does.
@@ -391,10 +440,12 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(decoded.deliveredSha, "9f1c2ab7e4d0")
 
         let web = try web(Self.projectsPage)
-        assertSays(web, "const words = `Waiting to be seen on ${branch}`;", "the row's words")
+        assertSays(web, "const words = t('projects.projectWaitingToBeSeen', { branch });", "the row's words")
         assertSays(web, "return deliveredSha ? `${words} · ${deliveredSha.slice(0, 7)}` : words;", "and its commit")
-        assertSays(web, "return { text: waitingToBeSeenOn(branches.upstreamRef ?? 'main', integration.deliveredSha), "
+        assertSays(web, "return { text: waitingToBeSeenOn(branches.upstreamRef ?? 'main', integration.deliveredSha, t), "
                        + "color: 'default' };", "on the project's main branch, in the plain tone")
+        XCTAssertEqual(ProjectPage.waitingToBeSeenOn("main", deliveredSha: "9f1c2ab7e4d0", l10n: OrbitL10n(.zhHans)),
+                       "等待在 main 上确认 · 9f1c2ab")
         // FIXING (revision 42) is in Pending landing at both ends (`ProjectPage.integratingStates`).
         assertSays(web, "'QUEUED', 'RUNNING', 'CONFLICT', 'CHECK_FAILED', 'ERROR', 'FIXING', 'AWAITING_OWNER', 'AWAITING_OBSERVATION',",
                    "in Pending landing")
@@ -603,32 +654,87 @@ final class LandingObservationTests: XCTestCase {
     /// Every sentence about the delivery, as the browser writes it for the project's main branch.
     func testTheDeliveryWordsAreTheBrowsers() throws {
         let web = try web(Self.projectStart)
-        assertSays(web, "export const RUN_DELIVERY = '\(RunSettings.delivery)';", "the row")
-        assertSays(web, "export const RUN_DELIVERY_PLATFORM = '\(RunSettings.deliveryPlatform)';", "Orbit's way")
-        assertSays(web, "export const RUN_DELIVERY_AGENT_PUSH = '\(RunSettings.deliveryAgentPush)';", "the agent's way")
-        assertSays(web, "return `\(RunSettings.deliveryPlatformHint(Self.main))`;", "what Orbit's way means")
-        assertSays(web, "return `\(RunSettings.deliveryAgentPushHint(Self.main))`;", "what the agent's way means")
-        assertSays(web, RunSettings.deliveryNeedsMainLine(Self.main), "why the agent's way is not offered")
-        assertSays(web, "return `\(RunSettings.lineMainHintAgentPush(Self.main))`;", "Directly into main's hint")
-        assertSays(web, RunSettings.automaticHintAgentPush(Self.main), "How it runs' Coordinator sentence")
-        assertSays(web, RunSettings.automaticHintMainNoDelivery(Self.main), "the Coordinator sentence with no Delivery row")
-        assertSays(web, "return `\(RunSettings.agentPushConfirmTitle(Self.main))`;", "the switch's question")
-        assertSays(web, "return `\(RunSettings.agentPushConfirmBody(Self.main))`;", "what the switch leaves standing")
-        assertSays(web, "export const RUN_AGENT_PUSH_CONFIRM = '\(RunSettings.agentPushConfirm)';", "the switch's press")
-        assertSays(web, "export const RUN_AGENT_PUSH_CANCEL = '\(RunSettings.agentPushCancel)';", "and its way out")
+        let settings = try self.web(Self.runSettings)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        typealias P = OrbitL10n.Projects
+        // The row and its two ways: drawn straight from the catalog on the web, the same keys here.
+        assertSays(settings, "{t('projects.startRunDelivery')}</div>", "the row")
+        assertSays(settings, "<b>{t('projects.startRunDeliveryPlatform')}</b>", "Orbit's way")
+        assertSays(settings, "<b>{t('projects.startRunDeliveryAgentPush')}</b>", "the agent's way")
+        XCTAssertEqual(RunSettings.delivery, en.t(P.startRunDelivery))
+        XCTAssertEqual(RunSettings.delivery, "Delivery")
+        XCTAssertEqual(RunSettings.deliveryPlatform, "Orbit lands it")
+        XCTAssertEqual(RunSettings.deliveryAgentPush, "The agent pushes it")
+        XCTAssertEqual(RunSettings.Words(zh).delivery, "交付")
+        XCTAssertEqual(RunSettings.Words(zh).deliveryPlatform, "由 Orbit 合入")
+        XCTAssertEqual(RunSettings.Words(zh).deliveryAgentPush, "由代理推送")
+
+        // Every sentence that names the main branch: the web's function renders the key, and so
+        // does this client's, in either language.
+        let sentences: [(String, String, (String, OrbitL10n) -> String, String)] = [
+            ("return t('projects.startRunDeliveryPlatformHint', { main });", P.startRunDeliveryPlatformHint,
+             { RunSettings.deliveryPlatformHint($0, l10n: $1) }, "what Orbit's way means"),
+            ("return t('projects.startRunDeliveryAgentPushHint', { main });", P.startRunDeliveryAgentPushHint,
+             { RunSettings.deliveryAgentPushHint($0, l10n: $1) }, "what the agent's way means"),
+            ("return t('projects.startRunDeliveryNeedsMainLine', { main });", P.startRunDeliveryNeedsMainLine,
+             { RunSettings.deliveryNeedsMainLine($0, l10n: $1) }, "why the agent's way is not offered"),
+            ("return t('projects.startRunLineMainHintAgentPush', { main });", P.startRunLineMainHintAgentPush,
+             { RunSettings.lineMainHintAgentPush($0, l10n: $1) }, "Directly into main's hint"),
+            ("return t('projects.startRunAutomaticHintAgentPush', { main });", P.startRunAutomaticHintAgentPush,
+             { RunSettings.automaticHintAgentPush($0, l10n: $1) }, "How it runs' Coordinator sentence"),
+            ("return t('projects.startRunAutomaticHintMainNoDelivery', { main });",
+             P.startRunAutomaticHintMainNoDelivery,
+             { RunSettings.automaticHintMainNoDelivery($0, l10n: $1) }, "the Coordinator sentence with no Delivery row"),
+            ("return t('projects.startRunAgentPushConfirmTitle', { main });", P.startRunAgentPushConfirmTitle,
+             { RunSettings.agentPushConfirmTitle($0, l10n: $1) }, "the switch's question"),
+            ("return t('projects.startRunAgentPushConfirmBody', { main });", P.startRunAgentPushConfirmBody,
+             { RunSettings.agentPushConfirmBody($0, l10n: $1) }, "what the switch leaves standing"),
+        ]
+        for (needle, key, said, what) in sentences {
+            assertSays(web, needle, what)
+            XCTAssertEqual(said("trunk", en), en.t(key, ["main": "trunk"]), what)
+            XCTAssertEqual(said("trunk", zh), zh.t(key, ["main": "trunk"]), what)
+            XCTAssertNotEqual(said("trunk", zh), said("trunk", en), what)
+        }
+        XCTAssertEqual(RunSettings.deliveryPlatformHint("trunk"),
+                       "The agent doesn’t push to trunk: Orbit lands its branch once the work is accepted.")
+        XCTAssertEqual(RunSettings.deliveryAgentPushHint("trunk"),
+                       "No merge card. The agent pushes to trunk itself, and Orbit records each commit once it sees it there.")
+        XCTAssertEqual(RunSettings.agentPushConfirmTitle("trunk"), "Let the agent push to trunk?")
+        XCTAssertEqual(RunSettings.agentPushConfirmTitle("trunk", l10n: zh), "让代理推送到 trunk？")
+        XCTAssertEqual(RunSettings.deliveryNeedsMainLine("trunk", l10n: zh),
+                       "只有直接合入 trunk 的项目才能由代理推送。使用项目分支时，由 Orbit 合入工作。")
+        assertSays(web, "export const RUN_AGENT_PUSH_CONFIRM = englishT('projects.startRunAgentPushConfirm');",
+                   "the switch's press")
+        assertSays(web, "export const RUN_AGENT_PUSH_CANCEL = englishT('common.cancel');", "and its way out")
+        XCTAssertEqual(RunSettings.agentPushConfirm, "Let the agent push")
+        XCTAssertEqual(RunSettings.agentPushCancel, en.t(OrbitL10n.Common.cancel))
+        XCTAssertEqual(RunSettings.Words(zh).agentPushConfirm, "让代理推送")
+        XCTAssertEqual(RunSettings.Words(zh).agentPushCancel, "取消")
         let card = try self.web(Self.promotionCard)
-        assertSays(card, "return `\(PromotionCards.askReason(Self.main))`;", "why the merge card asks")
-        assertSays(card, "export const LET_THE_AGENT_PUSH_INSTEAD = '\(PromotionCards.letAgentPushInstead)';",
+        // The merge card's two lines come from the same catalog keys at both ends.
+        assertSays(card, "return t('projects.promoteAsksBecauseMain', { branch: main });", "why the merge card asks")
+        assertSays(card, "export const LET_THE_AGENT_PUSH_INSTEAD = englishT('projects.promoteLetAgentPush');",
                    "the press under it")
+        XCTAssertEqual(PromotionCards.askReason(Self.main),
+                       "Asks you because this project lands directly on \(Self.main), where no merge happens by itself.")
+        XCTAssertEqual(PromotionCards.letAgentPushInstead, "Let the agent push instead…")
+        XCTAssertEqual(PromotionCards.askReason(Self.main, l10n: zh),
+                       zh.t(OrbitL10n.Projects.promoteAsksBecauseMain, ["branch": .text(Self.main)]))
+        XCTAssertNotEqual(PromotionCards.Words(zh).letAgentPushInstead, PromotionCards.letAgentPushInstead)
         // Every project is Automatic: both ends say only the coordinator's half.
-        assertSays(web, "return `\(RunSettings.automaticSaysAgentPush(main: Self.main))`;", "the start card's sentence")
+        assertSays(web, "return t('projects.startRunAutomaticOnAgentPush', { main });", "the start card's sentence")
+        XCTAssertEqual(RunSettings.automaticSaysAgentPush(main: "trunk"),
+                       "The coordinator decides when each task is done. The agent pushes each task’s work to trunk itself.")
+        XCTAssertEqual(RunSettings.automaticSaysAgentPush(main: "trunk", l10n: zh),
+                       "协调者判断每个任务何时完成。代理会自行将每个任务的工作推送到 trunk。")
         assertSays(web, "input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'",
                    "no merge comes to the owner while the agent pushes")
-        assertSays(web, "? [{ text: startEachMergeInto(input.main), detail: null }]", "a main line's merges do")
-        let settings = try self.web(Self.runSettings)
+        assertSays(web, "? [{ text: startEachMergeInto(input.main, t), detail: null }]", "a main line's merges do")
         assertSays(settings, "return draft.line === 'MAIN' ? draft.deliveryMode : 'PLATFORM';",
                    "the agent pushes only on a main line")
-        assertSays(settings, "{draft.line === 'MAIN' ? runDeliveryAgentPushHint(main) : runDeliveryNeedsMainLine(main)}",
+        assertSays(settings, "{draft.line === 'MAIN' ? runDeliveryAgentPushHint(main, t) : runDeliveryNeedsMainLine(main, t)}",
                    "and is drawn but not offered off it, with why")
         assertSays(settings, "{view.locked ? null : delivery === 'AGENT_PUSH' ? (",
                    "Directly into main's hint follows the delivery")
@@ -720,7 +826,8 @@ final class LandingObservationTests: XCTestCase {
         assertSays(web, "'\(ProjectAttentionReason.landedWithoutConfirmation.rawValue)': 1,", "its tier")
         assertSays(web, "'FUSE_PAUSED',\n  'LANDED_WITHOUT_CONFIRMATION',\n];", "its tie order")
         // The coordinator's own phrase for the work not seen, on the list and on the session row.
-        assertSays(web, "LANDING_UNOBSERVED: 'handling work not on the line yet',", "the list's phrase")
+        assertSays(web, "LANDING_UNOBSERVED: 'projects.projectLeadUnobserved',", "the list's phrase")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Projects.projectLeadUnobserved), "handling work not on the line yet")
         XCTAssertEqual(SessionProjectCopy.coordinatorLead(.landingUnobserved), "Handling work not on the line yet")
         assertSays(try self.web(Self.sessionProjects), "LANDING_UNOBSERVED: 'sessions.projectLeadUnobserved',",
                    "the session row's phrase")
@@ -762,11 +869,18 @@ final class LandingObservationTests: XCTestCase {
         ])
         XCTAssertEqual(OwnerConfirmations.agentPushed(RunSettings.defaultMainBranch), OwnerConfirmations.agentPushed)
 
-        let web = try web(Self.confirmationCard)
-        assertSays(web, "return `\(OwnerConfirmations.agentPushed(Self.main))`;", "the landing row")
-        assertSays(web, "detail: landing === 'NONE' || landing === 'LINE_THEN_OWNER' || landing === 'AGENT_PUSHED'",
+        let card = try web(Self.confirmationCard)
+        assertSays(card, "return t('projects.confirmIfAgentPushed', { branch: main });", "the landing row")
+        XCTAssertTrue(try web("src/macos/OrbitKit/Sources/OrbitKit/App/OwnerConfirmation.swift")
+                          .contains("l10n.t(OrbitL10n.Projects.confirmIfAgentPushed, [\"branch\": .text(main)])"),
+                      "and Swift says it under the same key")
+        XCTAssertEqual(OwnerConfirmations.agentPushed("master", l10n: OrbitL10n(.zhHans)),
+                       OrbitL10n(.zhHans).t(OrbitL10n.Projects.confirmIfAgentPushed, ["branch": "master"]))
+        XCTAssertNotEqual(OwnerConfirmations.agentPushed("master", l10n: OrbitL10n(.zhHans)),
+                          OwnerConfirmations.agentPushed("master"))
+        assertSays(card, "detail: landing === 'NONE' || landing === 'LINE_THEN_OWNER' || landing === 'AGENT_PUSHED'",
                    "confirming does not merge it")
-        assertSays(web, "if (landing === 'AGENT_PUSHED') {\n    rows.push({ kind: 'LANDING', lead: ifConfirmedAgentPushed(main), "
+        assertSays(card, "if (landing === 'AGENT_PUSHED') {\n    rows.push({ kind: 'LANDING', lead: ifConfirmedAgentPushed(main, t), "
                        + "added: null, detail: null });", "drawn as the landing row")
     }
 }

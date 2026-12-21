@@ -911,45 +911,40 @@ public enum CriteriaDecisions {
     /// THE AGENT'S TYPING: a transcript is where an agent's words appear, and an agent can write a
     /// paragraph that reads exactly like a decision card. On a phone this rides the meta line —
     /// see the file header for why it may not ride the badge.
-    public static let provenanceLabel = "From Orbit"
-    public static let provenanceNote = "not the requesting agent"
+    public static var provenanceLabel: String { en.provenanceLabel }
+    public static var provenanceNote: String { en.provenanceNote }
 
     /// The card's title: a question, in one line, beside the badge. The browser's longer heading is
     /// carried by `stateLine` below, so nothing it says is lost.
-    public static let title = "Weaken this ruler?"
+    public static var title: String { en.title }
 
     /// The badge slot. Short by construction — `ApprovalHeader` truncates the badge and never the
     /// title — and it says which of the five states the reader is looking at, because a card that
     /// looks identical whether or not it can be answered is the trap the disabled buttons exist to
     /// close.
-    public static let liveBadge = "criteria"
+    public static var liveBadge: String { en.liveBadge }
 
     /// Web's three headings, said here as the line under the title.
-    public static let liveHeading = "A weakening change to this project’s ruler needs your decision"
-    public static let staleHeading = "This decision is no longer yours to make"
-    public static let unreadHeading = "This card could not be re-read just now"
+    public static var liveHeading: String { en.liveHeading }
+    public static var staleHeading: String { en.staleHeading }
+    public static var unreadHeading: String { en.unreadHeading }
     /// The two that stand in for `staleHeading` once the read names the answer given at another
     /// end — the verdict first, because "which was it?" is the question a dimmed card was left
     /// unable to answer.
-    public static let refusedHeading = "Refused at another end — the ruler did not move"
-    public static let approvedHeading = "Approved at another end — the ruler moved"
+    public static var refusedHeading: String { en.refusedHeading }
+    public static var approvedHeading: String { en.approvedHeading }
 
-    public static let approveLabel = "Approve & re-seal"
-    public static let refuseLabel = "Refuse"
+    public static var approveLabel: String { en.approveLabel }
+    public static var refuseLabel: String { en.refuseLabel }
 
     /// What is NOT at stake, said on the card because it is the thing readers get wrong. A held
     /// proposal changes nothing while it is held, so refusing stops the ruler from moving and stops
     /// nothing else — which is what makes `Refuse` an ordinary answer rather than a way of blocking
     /// somebody's work.
-    public static let nothingIsOnHold =
-        "Nothing is on hold. The criteria on record are the ones in force and the session that "
-        + "proposed this was told to keep working against them, so refusing stops the ruler from "
-        + "moving, not the work."
+    public static var nothingIsOnHold: String { en.nothingIsOnHold }
 
     /// What a stale card has instead of the proposal it was asking about.
-    public static let goneBody =
-        "This card holds the proposal’s address and nothing else — what it was asking about is no "
-        + "longer published by the pending read."
+    public static var goneBody: String { en.goneBody }
 
     /// The door's refusal codes, in the door's spelling, so a card can say which one it would meet.
     public static let baseSealMovedRefusal = "PROJECT_CRITERIA_DECISION_BASE_SEAL_MOVED"
@@ -960,14 +955,14 @@ public enum CriteriaDecisions {
     /// One vocabulary for the three things a proposal can do to a criterion, so the badge on a row
     /// and the one-line summary above the list say the same word about the same thing. Compared
     /// against the browser's declarations by `CriteriaDecisionCopyParityTests`.
-    public static let rewordedWord = "reworded"
-    public static let droppedWord = "dropped"
-    public static let addedWord = "added"
+    public static var rewordedWord: String { en.rewordedWord }
+    public static var droppedWord: String { en.droppedWord }
+    public static var addedWord: String { en.addedWord }
 
     /// The badge on one row of the diff.
-    public static let rewordedLabel = "reworded by this proposal"
-    public static let addedLabel = "new in this proposal"
-    public static let droppedLabel = "dropped by this proposal"
+    public static var rewordedLabel: String { en.rewordedLabel }
+    public static var addedLabel: String { en.addedLabel }
+    public static var droppedLabel: String { en.droppedLabel }
 
     /// WHAT THE TWO MARKS ON A REWRITTEN LINE MEAN, SPELLED OUT ONCE.
     ///
@@ -976,29 +971,66 @@ public enum CriteriaDecisions {
     /// that stayed, with the dropped run struck through and the new run underlined in place — so
     /// the label has nothing left to point at and this legend takes its job. Without it the marks
     /// are decoration, and on a phone they are the only thing telling the two apart.
-    public static let inlineDiffLegend = "struck through is dropped · underlined is added"
+    public static var inlineDiffLegend: String { en.inlineDiffLegend }
     /// The second field, shown only when the proposal moved it.
-    public static let methodLabel = "how it is judged"
+    public static var methodLabel: String { en.methodLabel }
 
     /// The line that says how much of the ruler this proposal leaves alone.
     ///
     /// IT IS WHY THE UNTOUCHED ONES ARE FOLDED AND NOT HIDDEN. The question this card answers is
     /// not only "what changed" but "how much of the ruler is being rewritten" — three rows and
     /// nothing else cannot tell a proposal that reworded three criteria from one that replaced the
-    /// whole set with three.
-    public static let unchangedSuffixOne = "criterion is unchanged by this proposal"
-    public static let unchangedSuffixMany = "criteria are unchanged by this proposal"
+    /// whole set with three. `unchangedLine` says it.
 
     /// What a proposal nothing could be read out of says instead of a diff, and what a restatement
     /// that moved nothing says — every criterion came back word for word.
-    public static let changeSummaryUnreadable = "nothing this reader could read"
-    public static let changeSummaryNothingMoves = "nothing moves"
+    public static var changeSummaryUnreadable: String { en.changeSummaryUnreadable }
+    public static var changeSummaryNothingMoves: String { en.changeSummaryNothingMoves }
+
+    /// The words above, in one language. The static members are the English ones, which the
+    /// existing English fixtures read; a view passes its `l10n`.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var provenanceLabel: String { l10n.t(OrbitL10n.Sessions.transcriptFromOrbit) }
+        public var provenanceNote: String { l10n.t(OrbitL10n.Projects.criteriaDecisionProvenanceNote) }
+        public var title: String { l10n.t(OrbitL10n.Sessions.approvalCriteriaWeaken) }
+        public var liveBadge: String { l10n.t(OrbitL10n.Sessions.approvalCriteriaBadge) }
+        public var liveHeading: String { l10n.t(OrbitL10n.Projects.criteriaDecisionHeading) }
+        public var staleHeading: String { l10n.t(OrbitL10n.Projects.criteriaDecisionStaleHeading) }
+        public var unreadHeading: String { l10n.t(OrbitL10n.Projects.criteriaDecisionUnreadHeading) }
+        public var refusedHeading: String { l10n.t(OrbitL10n.Projects.criteriaDecisionRefusedHeading) }
+        public var approvedHeading: String { l10n.t(OrbitL10n.Projects.criteriaDecisionApprovedHeading) }
+        public var approveLabel: String { l10n.t(OrbitL10n.Projects.criteriaDecisionApprove) }
+        public var refuseLabel: String { l10n.t(OrbitL10n.Projects.criteriaDecisionRefuse) }
+        public var nothingIsOnHold: String { l10n.t(OrbitL10n.Projects.criteriaDecisionNothingOnHold) }
+        public var goneBody: String { l10n.t(OrbitL10n.Projects.criteriaDecisionGone) }
+        public var rewordedWord: String { l10n.t(OrbitL10n.Projects.criteriaDecisionWordReworded) }
+        public var droppedWord: String { l10n.t(OrbitL10n.Projects.criteriaDecisionWordDropped) }
+        public var addedWord: String { l10n.t(OrbitL10n.Projects.criteriaDecisionWordAdded) }
+        public var rewordedLabel: String { l10n.t(OrbitL10n.Projects.criteriaDecisionRewordedLabel) }
+        public var addedLabel: String { l10n.t(OrbitL10n.Projects.criteriaDecisionAddedLabel) }
+        public var droppedLabel: String { l10n.t(OrbitL10n.Projects.criteriaDecisionDroppedLabel) }
+        public var inlineDiffLegend: String { l10n.t(OrbitL10n.Projects.criteriaDecisionLegend) }
+        public var methodLabel: String { l10n.t(OrbitL10n.Projects.criteriaDecisionMethod) }
+        public var changeSummaryUnreadable: String { l10n.t(OrbitL10n.Projects.criteriaDecisionUnreadable) }
+        public var changeSummaryNothingMoves: String { l10n.t(OrbitL10n.Projects.criteriaDecisionNothingMoves) }
+        public var recordedHeading: String { l10n.t(OrbitL10n.Sessions.approvalDecisionRecorded) }
+        public var settledApprovedLead: String { l10n.t(OrbitL10n.Projects.criteriaSettledApprovedLead) }
+        public var settledRefusedLead: String { l10n.t(OrbitL10n.Projects.criteriaSettledRefusedLead) }
+        public var settledNoBeforeWords: String { l10n.t(OrbitL10n.Projects.criteriaSettledNoBeforeWords) }
+        public var settledNothingApplied: String { l10n.t(OrbitL10n.Projects.criteriaSettledNothingApplied) }
+        public var settledDroppedWordsGone: String { l10n.t(OrbitL10n.Projects.criteriaSettledWordsGone) }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
 
     // MARK: derivation
 
     /// A seal as a reader compares it: enough to tell two apart, never the whole 64 characters.
-    public static func shortSeal(_ seal: String) -> String {
-        seal.isEmpty ? "(unreadable)" : String(seal.prefix(12))
+    public static func shortSeal(_ seal: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        seal.isEmpty ? l10n.t(OrbitL10n.Sessions.approvalReceiptSealUnreadable) : String(seal.prefix(12))
     }
 
     /// Where one delivered card stands RIGHT NOW, derived from the read and from nothing else.
@@ -1027,93 +1059,86 @@ public enum CriteriaDecisions {
 
     /// The line under the title: which of three things the reader is looking at — and, for a
     /// proposal answered at another end whose answer the read names, which answer.
-    public static func heading(_ standing: CriteriaDecisionStanding) -> String {
+    public static func heading(_ standing: CriteriaDecisionStanding,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
         switch standing.state {
-        case .decidable:    return liveHeading
-        case .unread:       return unreadHeading
+        case .decidable:    return words.liveHeading
+        case .unread:       return words.unreadHeading
         case .alreadySettled(let answer?):
-            return answer.decision == .approve ? approvedHeading : refusedHeading
-        default:            return staleHeading
+            return answer.decision == .approve ? words.approvedHeading : words.refusedHeading
+        default:            return words.staleHeading
         }
     }
 
     /// The badge: the live one, or the one word that says why this card is dead — which, for an
     /// answer the read names, is the answer.
-    public static func badge(_ standing: CriteriaDecisionStanding) -> String {
+    public static func badge(_ standing: CriteriaDecisionStanding,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch standing.state {
-        case .decidable:     return liveBadge
-        case .baseSealMoved: return "seal moved"
-        case .superseded:    return "replaced"
+        case .decidable:     return Words(l10n).liveBadge
+        case .baseSealMoved: return l10n.t(OrbitL10n.Projects.criteriaDecisionBadgeSealMoved)
+        case .superseded:    return l10n.t(OrbitL10n.Projects.criteriaDecisionBadgeReplaced)
         case .alreadySettled(let answer):
             switch answer?.decision {
-            case .approve?: return "approved"
-            case .reject?:  return "refused"
-            case nil:       return "settled"
+            case .approve?: return l10n.t(OrbitL10n.Projects.criteriaDecisionBadgeApproved)
+            case .reject?:  return l10n.t(OrbitL10n.Projects.criteriaDecisionBadgeRefused)
+            case nil:       return l10n.t(OrbitL10n.Projects.criteriaDecisionBadgeSettled)
             }
-        case .unread:        return "unread"
+        case .unread:        return l10n.t(OrbitL10n.Projects.criteriaDecisionBadgeUnread)
         }
     }
 
     /// The meta line: who composed this card, and against which ruler. The provenance is here
     /// rather than in the badge because the badge is what gets truncated.
-    public static func meta(_ standing: CriteriaDecisionStanding) -> String {
-        let mark = "\(provenanceLabel) — \(provenanceNote)."
+    public static func meta(_ standing: CriteriaDecisionStanding,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        let mark = l10n.t(OrbitL10n.Projects.criteriaDecisionMetaMark,
+                          ["label": .text(words.provenanceLabel), "note": .text(words.provenanceNote)])
         guard let row = standing.row else { return mark }
-        var against = "Composed against seal \(shortSeal(row.baselineSeal))"
+        let seal = shortSeal(row.baselineSeal, l10n: l10n)
         if row.baselineSeal == row.currentSeal {
-            against += ", unchanged since it was drafted."
-        } else {
-            against += "; the set in force is now \(shortSeal(row.currentSeal))."
+            return l10n.t(OrbitL10n.Projects.criteriaDecisionMetaUnchanged,
+                          ["mark": .text(mark), "seal": .text(seal)])
         }
-        return "\(mark) \(against)"
+        return l10n.t(OrbitL10n.Projects.criteriaDecisionMetaMoved,
+                      ["mark": .text(mark), "seal": .text(seal),
+                       "current": .text(shortSeal(row.currentSeal, l10n: l10n))])
     }
 
     /// Why this card cannot be answered, addressed to the reader looking at its dead buttons. Each
     /// sentence names the refusal the door would give, because that is the fact — a reader told
     /// only "you cannot" has been told the button is broken.
-    public static func staleExplanation(_ standing: CriteriaDecisionStanding) -> String? {
+    public static func staleExplanation(_ standing: CriteriaDecisionStanding,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        func seal(_ value: String) -> OrbitL10n.Argument { .text(shortSeal(value, l10n: l10n)) }
         switch standing.state {
         case .decidable:
             return nil
         case .baseSealMoved(let row):
-            let refusal = row.decidability.refusal ?? baseSealMovedRefusal
-            let remedy = row.decidability.requiredAction ?? "a proposal against the current standard set"
-            var out = "The base seal moved. This proposal was composed against "
-            out += "\(shortSeal(row.baselineSeal)) and the standard set in force is now "
-            out += "\(shortSeal(row.currentSeal)), so the decision door refuses every answer to it "
-            out += "with \(refusal). Nothing was applied. What clears it is \(remedy) — by the "
-            out += "party that proposed it, which is not you."
-            return out
+            return l10n.t(OrbitL10n.Projects.criteriaDecisionStaleBase, [
+                "base": seal(row.baselineSeal),
+                "current": seal(row.currentSeal),
+                "refusal": .text(row.decidability.refusal ?? baseSealMovedRefusal),
+                "action": .text(row.decidability.requiredAction
+                    ?? l10n.t(OrbitL10n.Projects.criteriaDecisionStaleBaseAction)),
+            ])
         case .superseded(let replacement):
-            var out = "Superseded. A later proposal against this project replaced this one, and a "
-            out += "project holds at most one pending proposal at a time, so what you would be "
-            out += "approving here is not what anybody is asking for any more. Nothing was applied. "
-            out += "The replacement is the proposal now waiting for a decision, composed against "
-            out += "\(shortSeal(replacement.baselineSeal))."
-            return out
+            return l10n.t(OrbitL10n.Projects.criteriaDecisionStaleSuperseded,
+                          ["base": seal(replacement.baselineSeal)])
         case .alreadySettled(let answer?) where answer.decision == .reject:
-            var out = "Refused at another end. Nothing was applied: the criteria on record stayed as "
-            out += "they were, and the seal stayed \(shortSeal(answer.baseSeal)). A decision sent "
-            out += "from this card now would be refused with \(alreadySettledRefusal)."
-            return out
+            return l10n.t(OrbitL10n.Projects.criteriaDecisionStaleRefused,
+                          ["base": seal(answer.baseSeal), "refusal": .text(alreadySettledRefusal)])
         case .alreadySettled(let answer?):
-            var out = "Approved at another end. The weakening was applied: the ruler moved, and the "
-            out += "seal went from \(shortSeal(answer.baseSeal)) to "
-            out += "\(shortSeal(answer.resultingSeal)). A decision sent from this card now would be "
-            out += "refused with \(alreadySettledRefusal)."
-            return out
+            return l10n.t(OrbitL10n.Projects.criteriaDecisionStaleApproved,
+                          ["base": seal(answer.baseSeal), "resulting": seal(answer.resultingSeal),
+                           "refusal": .text(alreadySettledRefusal)])
         case .alreadySettled:
-            var out = "Already answered. This proposal is no longer one of the project’s pending "
-            out += "ones — the answer was recorded at another end, and a decision sent from this "
-            out += "card now would be refused with \(alreadySettledRefusal). Nothing on this card "
-            out += "was applied by you, and nothing here can change what was."
-            return out
+            return l10n.t(OrbitL10n.Projects.criteriaDecisionStaleAnswered,
+                          ["refusal": .text(alreadySettledRefusal)])
         case .unread:
-            var out = "This card could not be re-read just now, so what it is asking about cannot "
-            out += "be shown. It holds no copy of the proposal: everything on it is derived on each "
-            out += "render, and an action nobody can say the door would accept is not offered. The "
-            out += "proposal itself is untouched by this."
-            return out
+            return l10n.t(OrbitL10n.Projects.criteriaDecisionStaleUnread)
         }
     }
 
@@ -1144,7 +1169,7 @@ public enum CriteriaDecisions {
     /// What a receipt says it is, where the card asked a question. Web's
     /// `CRITERIA_DECISION_RECORDED_HEADING`, word for word — the same tripwire the rest of this
     /// file's copy is held to (`CriteriaDecisionCopyParityTests`).
-    public static let recordedHeading = "Decision recorded"
+    public static var recordedHeading: String { en.recordedHeading }
 
     /// The receipt's line: which way it was answered, and the clock the door recorded it at.
     ///
@@ -1152,9 +1177,12 @@ public enum CriteriaDecisions {
     /// is handed to the window that pressed the button and to nobody else, so a record read back
     /// later — on a phone that never saw the card, or after the page was reloaded — says what was
     /// decided rather than claiming a destination it never learned.
-    public static func receiptLine(_ settled: SettledCriteriaDecision, now: Date = Date()) -> String {
-        let verdict = settled.decision == .approve ? "Approved" : "Refused"
-        return "✓ \(verdict) by you at \(receiptClock(settled.decidedAt, now: now))"
+    public static func receiptLine(_ settled: SettledCriteriaDecision, now: Date = Date(),
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let time: [String: OrbitL10n.Argument] = ["time": .text(receiptClock(settled.decidedAt, now: now))]
+        return settled.decision == .approve
+            ? l10n.t(OrbitL10n.Projects.criteriaDecisionApprovedByYou, time)
+            : l10n.t(OrbitL10n.Projects.criteriaDecisionRefusedByYou, time)
     }
 
     /// A receipt's moment: the reader's short clock when it is today, `M/D` before it otherwise —
@@ -1215,27 +1243,45 @@ public enum CriteriaDecisions {
     // MARK: derivation — the diff
 
     /// The line that says how many criteria this proposal leaves alone.
-    public static func unchangedLine(_ count: Int) -> String {
-        "\(count) \(count == 1 ? unchangedSuffixOne : unchangedSuffixMany)"
+    public static func unchangedLine(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.criteriaDecisionUnchangedLine, ["count": .number(count)])
+    }
+
+    /// "2 reworded, 1 dropped": what a proposal moves, counted — or `nothing moves`.
+    private static func movedCounts(reworded: Int, dropped: Int, added: Int, l10n: OrbitL10n) -> String {
+        var moved: [String] = []
+        if reworded > 0 {
+            moved.append(l10n.t(OrbitL10n.Projects.criteriaDecisionCountReworded, ["count": .text(String(reworded))]))
+        }
+        if dropped > 0 {
+            moved.append(l10n.t(OrbitL10n.Projects.criteriaDecisionCountDropped, ["count": .text(String(dropped))]))
+        }
+        if added > 0 {
+            moved.append(l10n.t(OrbitL10n.Projects.criteriaDecisionCountAdded, ["count": .text(String(added))]))
+        }
+        return moved.isEmpty
+            ? Words(l10n).changeSummaryNothingMoves
+            : moved.joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))
     }
 
     /// The size of the decision in one line: what moves, and how much did not.
-    public static func changeSummary(_ diff: CriteriaProposalDiff) -> String {
-        if diff.entries.isEmpty { return changeSummaryUnreadable }
-        var moved: [String] = []
-        if diff.changedCount > 0 { moved.append("\(diff.changedCount) \(rewordedWord)") }
-        if diff.removedCount > 0 { moved.append("\(diff.removedCount) \(droppedWord)") }
-        if diff.newCount > 0 { moved.append("\(diff.newCount) \(addedWord)") }
-        let head = moved.isEmpty ? changeSummaryNothingMoves : moved.joined(separator: ", ")
-        return "\(head), \(diff.sameCount) unchanged"
+    public static func changeSummary(_ diff: CriteriaProposalDiff,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if diff.entries.isEmpty { return Words(l10n).changeSummaryUnreadable }
+        let head = movedCounts(reworded: diff.changedCount, dropped: diff.removedCount,
+                               added: diff.newCount, l10n: l10n)
+        return l10n.t(OrbitL10n.Projects.criteriaDecisionSummary,
+                      ["moved": .text(head), "count": .text(String(diff.sameCount))])
     }
 
     /// The badge one row carries, or nil for the untouched ones, which carry none.
-    public static func changeLabel(_ change: CriteriaProposalChange) -> String? {
+    public static func changeLabel(_ change: CriteriaProposalChange,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let words = Words(l10n)
         switch change {
-        case .changed: return rewordedLabel
-        case .new:     return addedLabel
-        case .removed: return droppedLabel
+        case .changed: return words.rewordedLabel
+        case .new:     return words.addedLabel
+        case .removed: return words.droppedLabel
         case .same:    return nil
         }
     }
@@ -1314,12 +1360,14 @@ public enum CriteriaDecisions {
 
     /// Every criterion this proposal would move, as rows. The untouched ones are not here — they
     /// are `unchangedRows` below, behind a fold, under a count that is always on screen.
-    public static func changeRows(_ row: PendingCriteriaDecisionRow) -> [ChangeRow] {
-        changeRows(row.diff)
+    public static func changeRows(_ row: PendingCriteriaDecisionRow,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> [ChangeRow] {
+        changeRows(row.diff, l10n: l10n)
     }
 
     /// The same rows off a diff alone — the live card's and the receipt's stored one.
-    public static func changeRows(_ diff: CriteriaProposalDiff) -> [ChangeRow] {
+    public static func changeRows(_ diff: CriteriaProposalDiff,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> [ChangeRow] {
         movedEntries(diff).enumerated().map { index, entry in
             let textMoved = entry.change == .changed && entry.changed.contains(.text)
             let plain = (entry.proposed ?? entry.onRecord)?.text ?? ""
@@ -1329,7 +1377,7 @@ public enum CriteriaDecisions {
                 words: textMoved
                     ? rewriteRuns(entry, .text)
                     : [CriterionSegment(side: .kept, text: plain)],
-                badge: changeLabel(entry.change) ?? "",
+                badge: changeLabel(entry.change, l10n: l10n) ?? "",
                 method: entry.changed.contains(.verificationMethod)
                     ? rewriteRuns(entry, .verificationMethod) : nil
             )
@@ -1367,51 +1415,54 @@ public enum CriteriaDecisions {
     /// The fold's lead, which is the whole of how a refusal reads differently: an approval and a
     /// refusal publish the same material, and only the answer says whether any of it took effect.
     /// Web's `SETTLED_APPROVED_LEAD` / `SETTLED_REFUSED_LEAD`, word for word.
-    public static let settledApprovedLead = "What this approved"
-    public static let settledRefusedLead = "What this refused"
-    /// The tail of the proposal's line: how much of the ruler the decision left as it was.
-    public static let settledUnchangedOne = "criterion unchanged"
-    public static let settledUnchangedMany = "criteria unchanged"
+    public static var settledApprovedLead: String { en.settledApprovedLead }
+    public static var settledRefusedLead: String { en.settledRefusedLead }
     /// What keeps the proposal's side from being read as a before-and-after: the words a rewrite
     /// replaced were never stored for a decision older than the stored diff.
-    public static let settledNoBeforeWords =
-        "This is the proposal’s own wording. The words it replaced were never stored, so what is here is one side of the change and not a before-and-after."
+    public static var settledNoBeforeWords: String { en.settledNoBeforeWords }
     /// The half a refusal says first: these words are on record, and nothing else is.
-    public static let settledNothingApplied =
-        "None of this was applied — the criteria on record stayed exactly as they were."
+    public static var settledNothingApplied: String { en.settledNothingApplied }
     /// A dropped criterion's row, which has no words of its own to show.
-    public static let settledDroppedWordsGone = "its words are not on record"
+    public static var settledDroppedWordsGone: String { en.settledDroppedWordsGone }
 
-    public static func settledLead(_ decision: CriteriaDecisionAnswer) -> String {
-        decision == .approve ? settledApprovedLead : settledRefusedLead
+    public static func settledLead(_ decision: CriteriaDecisionAnswer,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        decision == .approve ? Words(l10n).settledApprovedLead : Words(l10n).settledRefusedLead
     }
 
     /// One entry's badge, in the three words the live card's summary counts them in.
-    public static func settledChangeWord(_ change: SettledCriterionChange) -> String {
+    public static func settledChangeWord(_ change: SettledCriterionChange,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
         switch change {
-        case .reworded: return rewordedWord
-        case .added:    return addedWord
-        case .dropped:  return droppedWord
+        case .reworded: return words.rewordedWord
+        case .added:    return words.addedWord
+        case .dropped:  return words.droppedWord
         }
     }
 
     /// The proposal's closed line (web `settledSummary`): which answer, what it moved — by name
     /// when it moved exactly one criterion — and how much it left alone.
-    public static func settledSummary(_ settled: SettledCriteriaDecision) -> String {
-        let lead = settledLead(settled.decision)
+    public static func settledSummary(_ settled: SettledCriteriaDecision,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let lead = settledLead(settled.decision, l10n: l10n)
         guard let proposal = settled.proposal else { return lead }
-        var counts: [String] = []
-        if proposal.rewordedCount > 0 { counts.append("\(proposal.rewordedCount) \(rewordedWord)") }
-        if proposal.droppedCount > 0 { counts.append("\(proposal.droppedCount) \(droppedWord)") }
-        if proposal.addedCount > 0 { counts.append("\(proposal.addedCount) \(addedWord)") }
         let moved: String
         if proposal.changed.count == 1, let only = proposal.changed.first, let ordinal = only.ordinal {
-            moved = "criterion \(ordinal) \(settledChangeWord(only.change))"
+            let key: String
+            switch only.change {
+            case .reworded: key = OrbitL10n.Projects.criteriaSettledOneReworded
+            case .added:    key = OrbitL10n.Projects.criteriaSettledOneAdded
+            case .dropped:  key = OrbitL10n.Projects.criteriaSettledOneDropped
+            }
+            moved = l10n.t(key, ["ordinal": .text(String(ordinal))])
         } else {
-            moved = counts.isEmpty ? changeSummaryNothingMoves : counts.joined(separator: ", ")
+            moved = movedCounts(reworded: proposal.rewordedCount, dropped: proposal.droppedCount,
+                                added: proposal.addedCount, l10n: l10n)
         }
-        let unchanged = proposal.unchangedCount == 1 ? settledUnchangedOne : settledUnchangedMany
-        return "\(lead) · \(moved) · \(proposal.unchangedCount) \(unchanged)"
+        let unchanged = l10n.t(OrbitL10n.Projects.criteriaSettledUnchanged,
+                               ["count": .number(proposal.unchangedCount)])
+        return "\(lead) · \(moved) · \(unchanged)"
     }
 
     /// The receipt's fold "What this approved · …", laid out for a view that only assembles: web's
@@ -1454,9 +1505,11 @@ public enum CriteriaDecisions {
         public let note: String?
     }
 
-    public static func settledFold(_ settled: SettledCriteriaDecision) -> SettledFold? {
+    public static func settledFold(_ settled: SettledCriteriaDecision,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> SettledFold? {
+        let words = Words(l10n)
         if case .snapshot(let diff) = settled.diff {
-            let rows = changeRows(diff).map {
+            let rows = changeRows(diff, l10n: l10n).map {
                 SettledFold.Row(id: $0.id, ordinal: $0.ordinal, words: $0.words, badge: $0.badge,
                                 method: $0.method)
             }
@@ -1466,31 +1519,31 @@ public enum CriteriaDecisions {
                                 badge: "")
             }
             return SettledFold(
-                summary: "\(settledLead(settled.decision)) · \(changeSummary(diff))",
-                legend: hasRewrite(diff) ? inlineDiffLegend : nil,
+                summary: "\(settledLead(settled.decision, l10n: l10n)) · \(changeSummary(diff, l10n: l10n))",
+                legend: hasRewrite(diff) ? words.inlineDiffLegend : nil,
                 rows: rows,
-                unchangedLine: same.isEmpty ? nil : unchangedLine(same.count),
+                unchangedLine: same.isEmpty ? nil : unchangedLine(same.count, l10n: l10n),
                 unchanged: same,
-                note: settled.decision == .reject ? settledNothingApplied : nil)
+                note: settled.decision == .reject ? words.settledNothingApplied : nil)
         }
         guard let proposal = settled.proposal else { return nil }
         let placed = proposal.changed.enumerated().filter { $0.element.ordinal != nil }.map { index, entry in
             SettledFold.Row(id: entry.definitionId ?? "placed-\(index)", ordinal: entry.ordinal,
                             words: [CriterionSegment(side: .kept, text: entry.text ?? "")],
-                            badge: settledChangeWord(entry.change))
+                            badge: settledChangeWord(entry.change, l10n: l10n))
         }
         let dropped = proposal.changed.enumerated().filter { $0.element.ordinal == nil }.map { index, entry in
             SettledFold.Row(id: entry.definitionId ?? "dropped-\(index)", ordinal: nil,
-                            words: [CriterionSegment(side: .kept, text: settledDroppedWordsGone)],
-                            badge: settledChangeWord(entry.change))
+                            words: [CriterionSegment(side: .kept, text: words.settledDroppedWordsGone)],
+                            badge: settledChangeWord(entry.change, l10n: l10n))
         }
         return SettledFold(
-            summary: settledSummary(settled),
+            summary: settledSummary(settled, l10n: l10n),
             legend: nil,
             rows: placed + dropped,
             unchangedLine: nil,
             unchanged: [],
-            note: (settled.decision == .reject ? "\(settledNothingApplied) " : "") + settledNoBeforeWords)
+            note: (settled.decision == .reject ? "\(words.settledNothingApplied) " : "") + words.settledNoBeforeWords)
     }
 
     public static func request(row: PendingCriteriaDecisionRow,
@@ -1513,51 +1566,81 @@ public enum CriteriaDecisions {
 /// could only ever be agreed with.
 public enum AcceptanceConfirmations {
 
-    public static let title = "When is this project done?"
+    /// The card's words in one language. The static members are the English ones, which the
+    /// existing English fixtures read; a view passes its `l10n`.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var title: String { l10n.t(OrbitL10n.Sessions.approvalCriteriaDoneWhen) }
+        public var startLabel: String { l10n.t(OrbitL10n.Projects.startProjectAction) }
+        public var confirmLabel: String { l10n.t(OrbitL10n.Projects.settleConfirmAction) }
+        public var showLessLabel: String { l10n.t(OrbitL10n.Common.showLess) }
+        public var notStarted: String { l10n.t(OrbitL10n.Projects.confirmStateNotStarted) }
+        public var started: String { l10n.t(OrbitL10n.Projects.confirmStateStarted) }
+        public var startNotRead: String { l10n.t(OrbitL10n.Projects.confirmStateStartNotRead) }
+        public var confirmed: String { l10n.t(OrbitL10n.Projects.confirmStateConfirmed) }
+        public var changedSinceConfirmed: String { l10n.t(OrbitL10n.Projects.confirmStateChangedSince) }
+        public var nobodySaidDone: String { l10n.t(OrbitL10n.Projects.confirmStateNobodySaidDone) }
+        public var changedSince: String { l10n.t(OrbitL10n.Projects.confirmChangedSince) }
+        public var receiptCloseLabel: String { l10n.t(OrbitL10n.Sessions.approvalReceiptHide) }
+        public var receiptWordsGone: String { l10n.t(OrbitL10n.Sessions.approvalReceiptWordsGone) }
+        public var receiptTagNew: String { l10n.t(OrbitL10n.Sessions.approvalReceiptTagNew) }
+        public var receiptTagEdited: String { l10n.t(OrbitL10n.Sessions.approvalReceiptTagEdited) }
+        public var receiptTagRemoved: String { l10n.t(OrbitL10n.Sessions.approvalReceiptTagRemoved) }
+        public var receiptWordingNotKept: String { l10n.t(OrbitL10n.Sessions.approvalReceiptNotKept) }
+        public var receiptHeading: String { l10n.t(OrbitL10n.Sessions.approvalDecisionRecorded) }
+        public var planChangePrefix: String { l10n.t(OrbitL10n.Projects.confirmPlanChangePrefix) }
+        public var planChangePlaceholder: String { l10n.t(OrbitL10n.Projects.confirmPlanChangePlaceholder) }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
+    public static var title: String { en.title }
     /// The primary action for the project this card is normally asked about: one that is not
     /// running yet. One press records the confirmation AND starts it, because saying what would
     /// settle a project is what authorises work on it.
-    public static let startLabel = "Start the project"
+    public static var startLabel: String { en.startLabel }
     /// …and what the SAME control says when the project is already handing work out. Two different
     /// facts are being answered, and the verb has to follow the fact: a project already running on
     /// an older version of its plan is not being started by this press, it is being re-confirmed —
     /// "start" would name an act that is not available and a state the project is not in. Web's
     /// `ACCEPTANCE_CONFIRM_LABEL`, word for word.
-    public static let confirmLabel = "Confirm the criteria"
+    public static var confirmLabel: String { en.confirmLabel }
     /// The reading toggle once the criteria are shown whole.
-    public static let showLessLabel = "Show less"
+    public static var showLessLabel: String { en.showLessLabel }
 
     /// What the primary action says, for the project the card is actually about: `started`, read
     /// off `startedAt` (`ProjectCriteriaDocument.started`) and never inferred from the standing. A
     /// nil — a project document that did not answer — keeps the card's own word rather than
     /// guessing a tense for a project nobody has read, which is the rule the meta line's third
     /// field is under.
-    public static func actionLabel(started: Bool?) -> String {
-        started == true ? confirmLabel : startLabel
+    public static func actionLabel(started: Bool?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        started == true ? Words(l10n).confirmLabel : Words(l10n).startLabel
     }
 
     /// The reading toggle's label. It carries the count because the count is the thing confirmed: a
     /// person is agreeing that THESE N conditions, together, express the goal.
-    public static func readLabel(count: Int) -> String {
-        "Read all \(count) in full"
+    public static func readLabel(count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.confirmReadAll, ["count": .text(String(count))])
     }
 
     /// Where the project stands, as the meta line's third field says it: read off the project's own
     /// `startedAt` — the fact a start writes, backfilled for the projects that were running before
     /// starts were recorded — and off nothing else.
-    public static let notStarted = "not started"
-    public static let started = "started"
+    public static var notStarted: String { en.notStarted }
+    public static var started: String { en.started }
     /// …and what that field says when the project itself could not be read. A failed read is not an
     /// answer, and guessing "not started" at a project that is handing work out is the one thing
     /// this field was taken off the standing to stop saying.
-    public static let startNotRead = "start not read"
+    public static var startNotRead: String { en.startNotRead }
 
     /// Where the CONFIRMATION stands, as the meta line's fourth field says it. The other question
     /// entirely, and the only one the standing answers: whether anybody has said what done means
     /// here, and whether that is still the plan.
-    public static let confirmed = "confirmed"
-    public static let changedSinceConfirmed = "changed since it was confirmed"
-    public static let nobodySaidDone = "nobody has said what done means"
+    public static var confirmed: String { en.confirmed }
+    public static var changedSinceConfirmed: String { en.changedSinceConfirmed }
+    public static var nobodySaidDone: String { en.nobodySaidDone }
 
     /// Which project, how many conditions, whether it has been started, whether anybody has said
     /// what done means, and which version of them — in that order. The seal is last because it
@@ -1574,32 +1657,34 @@ public enum AcceptanceConfirmations {
     /// and `asked` off the standing, and neither is inferred from the other.
     public static func meta(_ standing: StandardSetConfirmationStanding?,
                             started: Bool?,
-                            projectTitle: String) -> String {
+                            projectTitle: String,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let standing else {
-            return "\(projectTitle) — the standing could not be read just now."
+            return l10n.t(OrbitL10n.Projects.confirmMetaUnread, ["project": .text(projectTitle)])
         }
+        let words = Words(l10n)
         let count = standing.currentVersion.material.count
-        let seal = CriteriaDecisions.shortSeal(standing.currentVersion.digest)
+        let seal = CriteriaDecisions.shortSeal(standing.currentVersion.digest, l10n: l10n)
         let stands: String
         switch started {
-        case .some(true): stands = Self.started
-        case .some(false): stands = notStarted
-        case .none: stands = startNotRead
+        case .some(true): stands = words.started
+        case .some(false): stands = words.notStarted
+        case .none: stands = words.startNotRead
         }
         let asked: String
         switch standing.state {
-        case .confirmed: asked = Self.confirmed
-        case .stale: asked = changedSinceConfirmed
-        case .unconfirmed: asked = nobodySaidDone
+        case .confirmed: asked = words.confirmed
+        case .stale: asked = words.changedSinceConfirmed
+        case .unconfirmed: asked = words.nobodySaidDone
         }
-        return "\(projectTitle) · \(count) criteria · \(stands) · \(asked) · seal \(seal)"
+        return l10n.t(OrbitL10n.Projects.confirmMeta, [
+            "project": .text(projectTitle), "count": .text(String(count)), "stands": .text(stands),
+            "asked": .text(asked), "seal": .text(seal),
+        ])
     }
 
     /// How a stale standing's first line opens.
-    public static let changedSince =
-        "The criteria changed after they were confirmed, so that confirmation no longer stands."
-    public static let editEndsIt =
-        "Editing any criterion ends this confirmation and Orbit will ask again."
+    public static var changedSince: String { en.changedSince }
 
     /// The one paragraph the card keeps: what a confirmation binds the project to, and what ends it.
     /// It is never dropped — it is the mechanism, and the reason this card is asked before the work
@@ -1615,14 +1700,14 @@ public enum AcceptanceConfirmations {
     /// of it.
     public static func startExplanation(count: Int,
                                         standing: StandardSetConfirmationStanding?,
-                                        started: Bool? = false) -> String {
-        let again = standing?.state == .stale ? "\(changedSince) " : ""
-        guard started == true else {
-            return "\(again)Once this starts, Orbit derives done from these \(count) and from "
-                + "nothing else. " + editEndsIt
-        }
-        return "\(again)Once this is confirmed, Orbit derives done from these \(count) and from "
-            + "nothing else. " + editEndsIt
+                                        started: Bool? = false,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let explains = started == true
+            ? l10n.t(OrbitL10n.Projects.confirmExplainsRunning, ["count": .text(String(count))])
+            : l10n.t(OrbitL10n.Projects.confirmExplainsStart, ["count": .text(String(count))])
+        guard standing?.state == .stale else { return explains }
+        return l10n.t(OrbitL10n.Projects.confirmExplainsAgain,
+                      ["changed": .text(Words(l10n).changedSince), "explains": .text(explains)])
     }
 
     /// Whether the confirm button may be pressed. Both un-confirmed states offer it and it always
@@ -1651,21 +1736,16 @@ public enum AcceptanceConfirmations {
 
     /// Why the button is dead, or nil while it is live. Same rule as the other card: a reader
     /// looking at a disabled action is told which fact made it so.
-    public static func staleExplanation(_ standing: StandardSetConfirmationStanding?) -> String? {
+    public static func staleExplanation(_ standing: StandardSetConfirmationStanding?,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let standing else {
-            var out = "This card could not be re-read just now, so the version it would confirm "
-            out += "cannot be named — and a confirmation that names no version is not one. The "
-            out += "criteria themselves are untouched by this."
-            return out
+            return l10n.t(OrbitL10n.Projects.confirmUnreadExplanation)
         }
         guard standing.state == .confirmed, let confirmation = standing.confirmation else {
             return nil
         }
-        let seal = CriteriaDecisions.shortSeal(confirmation.criteriaDigest)
-        var out = "Already confirmed, at another end, for seal \(seal) — the version standing now. "
-        out += "There is nothing left to answer here; editing any criterion ends that confirmation "
-        out += "and Orbit will ask again."
-        return out
+        let seal = CriteriaDecisions.shortSeal(confirmation.criteriaDigest, l10n: l10n)
+        return l10n.t(OrbitL10n.Projects.confirmAlreadyConfirmed, ["seal": .text(seal)])
     }
 
     /// What a START records: how many criteria the project was started on.
@@ -1676,9 +1756,10 @@ public enum AcceptanceConfirmations {
     /// the one somebody actually signed. The seal it locked is in the fold (`receiptSeal`), where it
     /// is proof rather than the headline. Web's `acceptanceConfirmedLine`, word for word — one
     /// sentence, whether it is drawn the second the door answers or a week later on another device.
-    public static func confirmedLine(_ confirmation: RecordedStandardSetConfirmation) -> String {
-        let count = confirmation.criteriaMaterial.count
-        return "You started the project on \(count) criteria"
+    public static func confirmedLine(_ confirmation: RecordedStandardSetConfirmation,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalReceiptStarted,
+               ["count": .text(String(confirmation.criteriaMaterial.count))])
     }
 
     /// …and what every other confirmation records: the project was running already, and the press
@@ -1686,107 +1767,113 @@ public enum AcceptanceConfirmations {
     /// since the confirmation before it, which the record now keeps (`changes`), so every device
     /// and every reload says the same. A record older than that keeps no changes and says the count
     /// alone. Web's `acceptanceReconfirmedLine`.
-    public static func reconfirmedLine(_ confirmation: RecordedStandardSetConfirmation) -> String {
-        let count = confirmation.criteriaMaterial.count
-        let line = "You confirmed \(count) criteria"
+    public static func reconfirmedLine(_ confirmation: RecordedStandardSetConfirmation,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let line = l10n.t(OrbitL10n.Sessions.approvalReceiptConfirmed,
+                          ["count": .text(String(confirmation.criteriaMaterial.count))])
         guard let changes = confirmation.changes else { return line }
-        let moved = CriteriaChanges.summary(added: changes.added.count,
-                                            stricter: changes.stricter.count,
-                                            revised: changes.revised.count,
-                                            removed: changes.removed.count)
-        let unchanged = changes.unchanged.isEmpty ? "" : "\(changes.unchanged.count) unchanged"
-        let summary = [moved, unchanged].filter { !$0.isEmpty }.joined(separator: ", ")
+        // The counts web's `criteriaChangeSummary` draws, then how many stayed as they were.
+        let counted: [(Int, String)] = [
+            (changes.added.count, OrbitL10n.Projects.criteriaChangeCountNew),
+            (changes.stricter.count, OrbitL10n.Projects.criteriaChangeCountStricter),
+            (changes.revised.count, OrbitL10n.Projects.criteriaChangeCountRevised),
+            (changes.removed.count, OrbitL10n.Projects.criteriaChangeRemoved),
+            (changes.unchanged.count, OrbitL10n.Projects.confirmReceiptUnchanged),
+        ]
+        let summary = counted.filter { $0.0 > 0 }
+            .map { l10n.t($0.1, ["count": .text(String($0.0))]) }
+            .joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))
         return summary.isEmpty ? line : "\(line) · \(summary)"
     }
 
     /// Which of the two a record says: a confirmation that started the project carries what the
     /// start left it with (`startedWith`), and one that started nothing does not. Web's
     /// `acceptanceReceiptLine`.
-    public static func receiptLine(_ confirmation: RecordedStandardSetConfirmation) -> String {
+    public static func receiptLine(_ confirmation: RecordedStandardSetConfirmation,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         confirmation.startedWith != nil
-            ? confirmedLine(confirmation)
-            : reconfirmedLine(confirmation)
+            ? confirmedLine(confirmation, l10n: l10n)
+            : reconfirmedLine(confirmation, l10n: l10n)
     }
 
     // MARK: the fold — what this confirmation was about (docs/mocks/acceptance-receipt-fold)
 
     /// The fold's toggle, closed: what it opens and how much of it there is. Web's
     /// `acceptanceReceiptOpenLabel`.
-    public static func receiptOpenLabel(count: Int) -> String {
-        "What this confirmed · \(count) \(count == 1 ? "criterion" : "criteria")"
+    public static func receiptOpenLabel(count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalReceiptOpen, ["count": .number(count)])
     }
 
     /// …and open. Web's `ACCEPTANCE_RECEIPT_CLOSE_LABEL`.
-    public static let receiptCloseLabel = "Hide what this confirmed"
+    public static var receiptCloseLabel: String { en.receiptCloseLabel }
 
     /// A criterion whose confirmed words nothing kept: a record older than keeping them, about a
     /// criterion that has changed since. Web's `ACCEPTANCE_RECEIPT_WORDS_GONE`.
-    public static let receiptWordsGone = "Its words are not on record"
+    public static var receiptWordsGone: String { en.receiptWordsGone }
 
     /// The tags after a criterion's words. Web's `ACCEPTANCE_RECEIPT_TAG_*`.
-    public static let receiptTagNew = "new"
-    public static let receiptTagEdited = "edited since"
-    public static let receiptTagRemoved = "removed since"
+    public static var receiptTagNew: String { en.receiptTagNew }
+    public static var receiptTagEdited: String { en.receiptTagEdited }
+    public static var receiptTagRemoved: String { en.receiptTagRemoved }
 
     /// Under a record older than keeping the words. Web's `ACCEPTANCE_RECEIPT_WORDING_NOT_KEPT`.
-    public static let receiptWordingNotKept =
-        "This confirmation was recorded before Orbit kept the wording. Criteria that still match "
-        + "it show their words today, which are the same words."
+    public static var receiptWordingNotKept: String { en.receiptWordingNotKept }
 
     /// …and, after it, how many of those criteria have changed and lost the words that were
     /// confirmed. Web's `acceptanceReceiptWordsGone`, leading space included.
-    public static func receiptWordsGoneSentence(_ count: Int) -> String {
-        count == 1
-            ? " One criterion has changed since and its old words are gone."
-            : " \(count) criteria have changed since and their old words are gone."
+    public static func receiptWordsGoneSentence(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalReceiptNotKeptGone, ["count": .number(count)])
     }
 
     /// Under a record whose words were kept, once some of them have moved: which, by number.
     /// Web's `acceptanceReceiptMovedNote`.
-    public static func receiptMovedNote(_ ordinals: [Int]) -> String {
+    public static func receiptMovedNote(_ ordinals: [Int], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let sorted = ordinals.sorted()
-        let who: String
         if sorted.count == 1 {
-            who = "Criterion \(sorted[0]) has"
-        } else {
-            let rest = sorted.dropLast().map(String.init).joined(separator: ", ")
-            who = "Criteria \(rest) and \(sorted[sorted.count - 1]) have"
+            return l10n.t(OrbitL10n.Sessions.approvalReceiptMovedOne, ["ordinal": .text(String(sorted[0]))])
         }
-        return "These are the words you confirmed. \(who) changed since; Orbit asks about the "
-            + "criteria standing now on its own card."
+        return l10n.t(OrbitL10n.Sessions.approvalReceiptMovedMany, [
+            "ordinals": .text(sorted.dropLast().map(String.init)
+                .joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))),
+            "last": .text(String(sorted[sorted.count - 1])),
+        ])
     }
 
     /// The last line of the fold: the version this record names, as proof. Web's
     /// `acceptanceReceiptSeal`.
-    public static func receiptSeal(_ confirmation: RecordedStandardSetConfirmation) -> String {
-        "Seal \(CriteriaDecisions.shortSeal(confirmation.criteriaDigest))"
+    public static func receiptSeal(_ confirmation: RecordedStandardSetConfirmation,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalReceiptSeal,
+               ["seal": .text(CriteriaDecisions.shortSeal(confirmation.criteriaDigest, l10n: l10n))])
     }
 
     /// The note under the fold's list, or nil when there is nothing to say. Web's
     /// `acceptanceReceiptNote`.
-    public static func receiptNote(_ confirmation: RecordedStandardSetConfirmation) -> String? {
+    public static func receiptNote(_ confirmation: RecordedStandardSetConfirmation,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let criteria = confirmation.criteria
         if !confirmation.wordingRecorded {
             let gone = criteria.filter { $0.text == nil }.count
-            return receiptWordingNotKept + (gone > 0 ? receiptWordsGoneSentence(gone) : "")
+            return Words(l10n).receiptWordingNotKept
+                + (gone > 0 ? receiptWordsGoneSentence(gone, l10n: l10n) : "")
         }
         let moved = criteria.filter { $0.since != .unchanged }.compactMap(\.ordinal)
-        return moved.isEmpty ? nil : receiptMovedNote(moved)
+        return moved.isEmpty ? nil : receiptMovedNote(moved, l10n: l10n)
     }
 
     /// The record's heading: the two words the receipts Orbit already draws into a conversation use
     /// (`CriteriaDecisions.recordedHeading`), because it is the same thing — an answer to a question
     /// this conversation asked. Web's `ACCEPTANCE_RECEIPT_HEADING`.
-    public static let receiptHeading = "Decision recorded"
+    public static var receiptHeading: String { en.receiptHeading }
 
     /// Who signed it, under the line above: the browser's own words for the same two facts
     /// (`acceptanceReceiptStamp`). The time is passed in, for `OwnerConfirmations.receiptLine`'s
     /// reason — formatting a clock is the platform's business and not a contract between the two
     /// ends — and a moment this client cannot read is left off rather than rendered as a dangling
     /// preposition.
-    public static func receiptStamp(_ time: String?) -> String {
-        guard let time else { return "by you" }
-        return "by you at \(time)"
+    public static func receiptStamp(_ time: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let time else { return l10n.t(OrbitL10n.Projects.confirmReceiptByYou) }
+        return l10n.t(OrbitL10n.Projects.confirmReceiptByYouAt, ["time": .text(time)])
     }
 
     /// One confirmation this console draws as a record.
@@ -1823,18 +1910,19 @@ public enum AcceptanceConfirmations {
     // MARK: talking about the plan before starting it
 
     /// What the composer's bar says it is about to talk about, ahead of the project's own title.
-    public static let planChangePrefix = "Talking about this plan: "
+    public static var planChangePrefix: String { en.planChangePrefix }
     /// What the armed composer asks for. A message, not an answer: no door is waiting on it.
-    public static let planChangePlaceholder = "What should done mean instead?"
+    public static var planChangePlaceholder: String { en.planChangePlaceholder }
 
     /// What the armed composer asks for, by the card that armed it: the start card asks what should
     /// change before the project starts, the change card what should change about the new criteria,
     /// and this card what done should mean instead. Web's `acceptancePlanChangePlaceholder`.
-    public static func planChangePlaceholder(for question: SettlementQuestion) -> String {
+    public static func planChangePlaceholder(for question: SettlementQuestion,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch question {
-        case .start:          return StartProject.chatPlaceholder
-        case .criteriaChange: return CriteriaChanges.chatPlaceholder
-        case .confirmation:   return planChangePlaceholder
+        case .start:          return l10n.t(OrbitL10n.Projects.startChatPlaceholder)
+        case .criteriaChange: return l10n.t(OrbitL10n.Projects.criteriaChangeChatPlaceholder)
+        case .confirmation:   return Words(l10n).planChangePlaceholder
         }
     }
 

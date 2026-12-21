@@ -130,6 +130,7 @@ private struct ReviewWindowHook: NSViewRepresentable {
 /// window has open, and keeps the detail fresh itself while it is open.
 struct WorktreeChangesWindow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let sessionID: String
     @State private var console: ConsoleModel?
 
@@ -138,10 +139,10 @@ struct WorktreeChangesWindow: View {
             if let console {
                 WorktreeReviewView(console: console)
             } else {
-                Text(app.signedIn ? "Loading…" : "Sign in to Orbit to see these changes.")
+                Text(l10n.t(app.signedIn ? OrbitL10n.Common.loading : OrbitL10n.Projects.worktreeSignInToSeeChanges))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle("Worktree changes")
+                    .navigationTitle(l10n.t(OrbitL10n.Macos.worktreeChanges))
             }
         }
         .frame(minWidth: WorktreeDiff.sheetMinimum.width, minHeight: WorktreeDiff.sheetMinimum.height)
@@ -156,6 +157,7 @@ struct WorktreeChangesWindow: View {
 /// A workspace's Main checkout window: the review the sheet showed, with the model of whoever opened it.
 struct MainCheckoutWindow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let workspaceID: String
 
     var body: some View {
@@ -163,10 +165,10 @@ struct MainCheckoutWindow: View {
             if let opener = ReviewWindows.shared.mainCheckoutOpeners[workspaceID] {
                 MainCheckoutReviewSheet(model: opener.model, workspaceID: workspaceID, console: opener.console)
             } else {
-                Text(app.signedIn ? "Loading…" : "Sign in to Orbit to see this checkout.")
+                Text(l10n.t(app.signedIn ? OrbitL10n.Common.loading : OrbitL10n.Projects.worktreeSignInToSeeCheckout))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle(MainCheckoutCopy.label)
+                    .navigationTitle(MainCheckoutCopy.Words(l10n).label)
             }
         }
         .background(ReviewWindowHook(key: ReviewWindows.mainCheckoutWindowID + ":" + workspaceID))
@@ -183,6 +185,7 @@ struct MainCheckoutWindow: View {
 /// outline, then the file's diff. Previous / Next File and Unified / Split are in the toolbar and the View menu.
 struct WorktreeReviewView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
 
     @AppStorage("wt-diff-mode") private var modeRaw = WorktreeDiff.Mode.default.rawValue
@@ -225,13 +228,15 @@ struct WorktreeReviewView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 270, max: 440)
         } detail: {
             if detail != nil, branch == nil, files.isEmpty {
-                placeholder("This session's worktree is no longer available.")
+                placeholder(l10n.t(OrbitL10n.Projects.worktreeNoLongerAvailable))
             } else {
                 pane(commit: commit, commits: commits, file: active, nav: nav,
                      worktreeDirty: detail?.worktreeDirty == true)
             }
         }
-        .navigationTitle("Worktree changes — \(app.session(id: console.sessionID)?.title ?? "Untitled")")
+        .navigationTitle(l10n.t(OrbitL10n.Projects.worktreeChangesTitled, [
+            "title": .text(app.session(id: console.sessionID)?.title ?? l10n.t(OrbitL10n.Projects.worktreeUntitled)),
+        ]))
         .navigationSubtitle(branch ?? "")
         .toolbar { toolbar(nav: nav, showsMode: active.map { !Self.isBinary($0) } ?? false) }
         .focusedSceneValue(\.worktreeReview, WorktreeReviewCommands(
@@ -314,9 +319,9 @@ struct WorktreeReviewView: View {
                 }
             })
         return List(selection: pick) {
-            Section("Changes") {
+            Section(l10n.t(OrbitL10n.Sessions.approvalMergeChanges)) {
                 HStack {
-                    Label("All changes", systemImage: "square.stack")
+                    Label(l10n.t(OrbitL10n.Projects.branchAllChanges), systemImage: "square.stack")
                     Spacer(minLength: 4)
                     Text("\(files.count)").foregroundStyle(.secondary).monospacedDigit()
                 }
@@ -324,7 +329,8 @@ struct WorktreeReviewView: View {
             }
             if !commits.isEmpty {
                 Section(commits.count >= WorktreeBarLogic.commitsMax
-                        ? "Commits \(WorktreeBarLogic.commitsMax)+" : "Commits") {
+                        ? l10n.t(OrbitL10n.Projects.branchCommitsTab, ["count": .text("\(WorktreeBarLogic.commitsMax)+")])
+                        : l10n.t(OrbitL10n.Projects.branchCommitsHeader)) {
                     ForEach(commits) { c in
                         BranchCommitRow(commit: c).tag(Pick.commit(c.sha))
                     }
@@ -340,7 +346,7 @@ struct WorktreeReviewView: View {
                         .lineLimit(1).truncationMode(.middle)
                         .textSelection(.enabled)
                         .contextMenu {
-                            Button("Copy Branch Name") { PlatformPasteboard.copyString(branch) }
+                            Button(l10n.t(OrbitL10n.Projects.worktreeCopyBranchNameMenu)) { PlatformPasteboard.copyString(branch) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -352,7 +358,7 @@ struct WorktreeReviewView: View {
     /// The picked change's files as a folder outline; a folder of binaries alone starts shut.
     private func filesColumn(tree: [WorktreeDiff.TreeNode], count: Int) -> some View {
         List(selection: $openPath) {
-            Section(count == 1 ? "1 file" : "\(count) files") {
+            Section(WorktreeBarLogic.fileCountLabel(count, l10n: l10n)) {
                 treeRows(tree)
             }
         }
@@ -381,19 +387,23 @@ struct WorktreeReviewView: View {
     private func toolbar(nav: WorktreeDiff.Navigation, showsMode: Bool) -> some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             ControlGroup {
-                Button { if let p = nav.previous { openPath = p } } label: { Label("Previous File", systemImage: "chevron.up") }
+                Button { if let p = nav.previous { openPath = p } } label: {
+                    Label(l10n.t(OrbitL10n.Macos.previousFile), systemImage: "chevron.up")
+                }
                     .disabled(nav.previous == nil)
-                    .help("Previous File (⌥⌘↑)")
-                Button { if let p = nav.next { openPath = p } } label: { Label("Next File", systemImage: "chevron.down") }
+                    .help(l10n.t(OrbitL10n.Macos.previousFile) + " (⌥⌘↑)")
+                Button { if let p = nav.next { openPath = p } } label: {
+                    Label(l10n.t(OrbitL10n.Macos.nextFile), systemImage: "chevron.down")
+                }
                     .disabled(nav.next == nil)
-                    .help("Next File (⌥⌘↓)")
+                    .help(l10n.t(OrbitL10n.Macos.nextFile) + " (⌥⌘↓)")
             }
-            Picker("View", selection: Binding(get: { mode }, set: { modeRaw = $0.rawValue })) {
-                ForEach(WorktreeDiff.Mode.allCases, id: \.self) { Text($0.label).tag($0) }
+            Picker(l10n.t(OrbitL10n.Projects.worktreeDiffModePicker), selection: Binding(get: { mode }, set: { modeRaw = $0.rawValue })) {
+                ForEach(WorktreeDiff.Mode.allCases, id: \.self) { Text($0.label(l10n: l10n)).tag($0) }
             }
             .pickerStyle(.segmented)
             .disabled(!showsMode)
-            .help("Unified (⌥⌘1) or Split (⌥⌘2)")
+            .help(l10n.t(OrbitL10n.Projects.worktreeDiffModeHelp))
         }
     }
 
@@ -419,7 +429,7 @@ struct WorktreeReviewView: View {
                     diffBody(file)
                 }
             } else {
-                placeholder("Select a file to view its diff")
+                placeholder(l10n.t(OrbitL10n.Sessions.consoleDiffSelect))
             }
         }
         .background(OrbitTokens.Palette.bgBase)
@@ -441,7 +451,7 @@ struct WorktreeReviewView: View {
                 .font(.orbitCodeBlock)
             }
             if !position.isEmpty {
-                Text(position.replacingOccurrences(of: "/", with: " of "))
+                Text(WorktreeDiff.positionLabel(position, l10n: l10n))
                     .font(.orbitBadge).monospacedDigit()
                     .foregroundStyle(OrbitTokens.Palette.text4)
             }
@@ -456,13 +466,13 @@ struct WorktreeReviewView: View {
         if let text = patch?.patch, !text.isEmpty {
             ReviewDiffView(patch: text, path: file.path, mode: mode).id(file.path)
         } else if patch?.truncated == true {
-            placeholder("Diff too large to preview inline")
+            placeholder(l10n.t(OrbitL10n.Sessions.consoleDiffTooLarge))
         } else if console.worktree.diffLoading {
-            placeholder("Loading diff…")
+            placeholder(l10n.t(OrbitL10n.Sessions.consoleDiffLoading))
         } else if console.worktree.diffRefreshing {
-            placeholder("Refreshing diff…")
+            placeholder(l10n.t(OrbitL10n.Sessions.consoleDiffRefreshing))
         } else {
-            placeholder("No diff to preview")
+            placeholder(l10n.t(OrbitL10n.Sessions.consoleDiffNone))
         }
     }
 
@@ -549,6 +559,7 @@ private enum ReviewColors {
 
 private struct FolderRowLabel: View {
     let folder: WorktreeDiff.Folder
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(spacing: 6) {
@@ -556,7 +567,7 @@ private struct FolderRowLabel: View {
             Spacer(minLength: 4)
             Text("\(folder.fileCount)").foregroundStyle(OrbitTokens.Palette.text4)
             if folder.binaryOnly {
-                Text("binary").foregroundStyle(OrbitTokens.Palette.text3)
+                Text(l10n.t(OrbitL10n.Sessions.consoleDiffBinary)).foregroundStyle(OrbitTokens.Palette.text3)
             } else {
                 Text("+\(folder.add)").foregroundStyle(ReviewColors.success)
                 Text("−\(folder.del)").foregroundStyle(ReviewColors.error)
@@ -568,6 +579,7 @@ private struct FolderRowLabel: View {
 
 private struct TreeFileRowLabel: View {
     let file: SessionChangedFile
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let status = (file.status.isEmpty ? "M" : String(file.status.prefix(1))).uppercased()
@@ -579,7 +591,7 @@ private struct TreeFileRowLabel: View {
                 .foregroundStyle(OrbitTokens.Palette.text1)
             Spacer(minLength: 4)
             if file.additions < 0 || file.deletions < 0 {
-                Text("binary").foregroundStyle(OrbitTokens.Palette.text3)
+                Text(l10n.t(OrbitL10n.Sessions.consoleDiffBinary)).foregroundStyle(OrbitTokens.Palette.text3)
             } else {
                 Text("+\(file.additions)").foregroundStyle(ReviewColors.success)
                 Text("−\(file.deletions)").foregroundStyle(ReviewColors.error)
@@ -605,6 +617,7 @@ private struct ReviewCommitHead: View {
     let commit: BranchCommit
     let mixed: Bool
     @State private var contentHeight: CGFloat = 0
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         // At most 40% of a tall sheet in the web; here a fixed cap, scrolling past it.
@@ -619,7 +632,7 @@ private struct ReviewCommitHead: View {
     private var content: some View {
         let stat = WorktreeBarLogic.commitStat(commit)
         return VStack(alignment: .leading, spacing: 0) {
-            Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+            Text(WorktreeBarLogic.subject(commit, l10n: l10n))
                 .font(.orbitGlyph.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .textSelection(.enabled)
@@ -629,8 +642,8 @@ private struct ReviewCommitHead: View {
                 if let ago = RelativeTime.ago(commit.committedAt) { Text("· \(ago)") }
                 Text("+\(stat.add)").foregroundStyle(ReviewColors.success).font(.orbitMonoCompact)
                 Text("−\(stat.del)").foregroundStyle(ReviewColors.error).font(.orbitMonoCompact)
-                Text("· \(commit.files.count) \(commit.files.count == 1 ? "file" : "files")")
-                if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) {
+                Text("· " + WorktreeBarLogic.fileCountLabel(commit.files.count, l10n: l10n))
+                if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy, l10n: l10n) {
                     Text(saved)
                         .font(.orbitBadge)
                         .padding(.horizontal, 5)
@@ -648,7 +661,7 @@ private struct ReviewCommitHead: View {
                     .padding(.top, 8)
             }
             if mixed {
-                Text(WorktreeDiff.showsMoreThanCommitNote)
+                Text(WorktreeDiff.showsMoreThanCommitNote(l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                     .padding(.top, 8)
             }
@@ -672,6 +685,7 @@ private struct ReviewDiffView: View {
     let mode: WorktreeDiff.Mode
     /// A long file shows its first rows until asked for the rest (web `DIFF_ROW_CAP`).
     @State private var expanded = false
+    @Environment(\.l10n) private var l10n
 
     /// A row as drawn in the current view: a hunk's header, a unified line, or a side-by-side pair.
     private enum Drawn {
@@ -720,7 +734,8 @@ private struct ReviewDiffView: View {
                 }
                 if capped {
                     let more = drawn.count - WorktreeDiff.rowCap
-                    Button(mode == .split ? "Show \(more) more rows" : "Show \(more) more lines") { expanded = true }
+                    Button(l10n.t(mode == .split ? OrbitL10n.Sessions.consoleDiffMoreRows : OrbitL10n.Projects.projectShowMoreLines,
+                                  ["count": .text(String(more))])) { expanded = true }
                         .buttonStyle(.plain)
                         .font(.orbitLabel)
                         .foregroundStyle(OrbitTokens.Palette.brand)

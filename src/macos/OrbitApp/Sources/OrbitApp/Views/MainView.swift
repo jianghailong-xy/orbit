@@ -1898,7 +1898,7 @@ struct AccountFooter: View {
                             nowMs: RunnerPageFormat.nowMs(now),
                             latestVersion: runnersModel.latestVersion,
                             managed: false
-                        )
+                        , l10n: l10n)
                         return !items.isEmpty
                     }()
                     return LocalMacSidebarState.resolve(
@@ -1913,7 +1913,7 @@ struct AccountFooter: View {
                         serverRunner: control?.serverRunner,
                         hasAttention: hasAttention,
                         now: now
-                    )
+                    , l10n: l10n)
                     #else
                     return nil
                     #endif

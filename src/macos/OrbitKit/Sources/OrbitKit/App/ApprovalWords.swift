@@ -123,7 +123,7 @@ public struct ApprovalWords: Sendable {
     /// A task that starts on a condition keeps that feature's own heading.
     public func heading(_ create: CreateApprovalPreview) -> String {
         if create.isProject { return t(S.approvalCreateProjectTitle, ["title": .text(create.title)]) }
-        return create.startWhen != nil ? ConditionCopy.createTaskTitle : t(S.approvalCreateTaskTitle)
+        return create.startWhen != nil ? t(ConditionCopy.createTaskTitle) : t(S.approvalCreateTaskTitle)
     }
     public func badge(_ create: CreateApprovalPreview) -> String? {
         if create.isProject { return t(S.approvalCreateProjectBadge) }

@@ -77,7 +77,7 @@ public enum SessionHeader {
         if s.confirmationUnderReview != nil { return OwnerConfirmations.underReview }
         switch s.displayRunState {
         case .queued:
-            return ClaudeRegion.heldWords(s, machine: machine)
+            return ClaudeRegion.heldWords(s, machine: machine, l10n: l10n)
                 ?? (RunnerUpdating.holds(s) ? RunnerUpdating.title(s, l10n: l10n)
                     : QueuedCapacity.holds(s) ? QueuedCapacity.title(s, l10n: l10n)
                     : QueuedDiskLow.holds(s) ? QueuedDiskLow.title : s.localizedQueueWord(l10n))

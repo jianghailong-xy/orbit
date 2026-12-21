@@ -180,7 +180,7 @@ private struct NoMachineWelcomeCard: View {
                     .padding(.top, 12)
                 Picker(words.computer, selection: $platform) {
                     ForEach(RunnerPageFormat.Platform.allCases) { platform in
-                        Text(platform.label).tag(platform)
+                        Text(platform.label(l10n)).tag(platform)
                     }
                 }
                 .pickerStyle(.segmented)

@@ -17,6 +17,7 @@ import XCTest
 final class ProjectStartedCopyParityTests: XCTestCase {
 
     private static let webCard = "src/web/src/components/ProjectStartedCard.tsx"
+    private static let swiftCard = "src/macos/OrbitKit/Sources/OrbitKit/Transcript/ProjectStarted.swift"
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -58,19 +59,60 @@ final class ProjectStartedCopyParityTests: XCTestCase {
         guard source.contains(fragment) else { throw ParityError.notFound(fragment) }
     }
 
-    func testTheConstantsAreDeclaredAsTheWebDeclaresThem() throws {
+    private func swiftSource() throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let url = dir.appendingPathComponent(Self.swiftCard)
+            if FileManager.default.fileExists(atPath: url.path) { return try String(contentsOf: url, encoding: .utf8) }
+            dir = dir.deletingLastPathComponent()
+        }
+        throw ParityError.noRepo
+    }
+
+    /// Both ends draw the card's words from the same catalog keys.
+    func testBothEndsDrawTheCardFromTheSameCatalogKeys() throws {
         let web = try webSource()
-        try expect(web, "PROJECT_STARTED_LABEL = '\(ProjectStartedCard.startedLabel)'")
-        try expect(web, "PROJECT_SWITCHED_ON_LABEL = '\(ProjectStartedCard.switchedOnLabel)'")
-        try expect(web, "PROJECT_STARTED_KIND_CONFIRMATION = '\(ProjectStartedCard.kindConfirmation)'")
-        try expect(web, "PROJECT_STARTED_KIND_SWITCH = '\(ProjectStartedCard.kindSwitch)'")
-        try expect(web, "PROJECT_STARTED_NONE_HELD = '\(ProjectStartedCard.noneHeld)'")
-        try expect(web, "PROJECT_STARTED_NOTIFICATION = '\(ProjectStartedCard.notification)'")
-        try expect(web, "PROJECT_STARTED_TOLD = '\(ProjectStartedCard.told)'")
-        try expect(web, "PROJECT_STARTED_SHOW_FEWER = '\(ProjectStartedCard.showFewer)'")
+        let swift = try swiftSource()
+        for key in ["startStartedLabel", "startStartedSwitchedOn", "startStartedKindConfirmation",
+                    "startStartedKindSwitch", "startStartedNoneHeld", "startStartedNotification",
+                    "startStartedTold", "startStartedShowFewer", "startStartedHeldLead", "startStartedBySwitch",
+                    "startStartedByYou", "startStartedByConfirming", "startStartedShowMore",
+                    "startStartedMoreInProject"] {
+            try expect(web, "'projects.\(key)'")
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "ProjectStarted.swift is missing OrbitL10n.Projects.\(key)")
+        }
+        try expect(web, "'sessions.ownerAnswerUndelivered'")
+        XCTAssertTrue(swift.contains("OrbitL10n.Sessions.ownerAnswerUndelivered"))
         try expect(web, "PROJECT_STARTED_TASKS_SHOWN = \(ProjectStartedCard.tasksShown);")
-        // A JSX text node has no quotes, so it is looked for between its tags.
-        try expect(web, ">\(ProjectStartedCard.undelivered)<")
+    }
+
+    func testTheCardsWordsRenderInEnglishAndSimplifiedChinese() {
+        XCTAssertEqual([ProjectStartedCard.startedLabel, ProjectStartedCard.switchedOnLabel,
+                        ProjectStartedCard.kindConfirmation, ProjectStartedCard.kindSwitch,
+                        ProjectStartedCard.noneHeld, ProjectStartedCard.notification,
+                        ProjectStartedCard.told, ProjectStartedCard.showFewer, ProjectStartedCard.undelivered],
+                       ["Project started", "Project switched on", "Criteria confirmed", "Automatic on",
+                        "Every open task starts on its own.", "a notification, not an interruption",
+                        "What the coordinator was told", "Show fewer",
+                        "The session has not confirmed it received this."])
+        let l10n = OrbitL10n(.zhHans)
+        let zh = ProjectStartedCard.Words(l10n)
+        XCTAssertEqual(zh.startedLabel, l10n.t(OrbitL10n.Projects.startStartedLabel))
+        for (chinese, english) in [(zh.startedLabel, ProjectStartedCard.startedLabel),
+                                   (zh.switchedOnLabel, ProjectStartedCard.switchedOnLabel),
+                                   (zh.kindConfirmation, ProjectStartedCard.kindConfirmation),
+                                   (zh.noneHeld, ProjectStartedCard.noneHeld),
+                                   (zh.notification, ProjectStartedCard.notification),
+                                   (zh.told, ProjectStartedCard.told), (zh.showFewer, ProjectStartedCard.showFewer),
+                                   (zh.undelivered, ProjectStartedCard.undelivered)] {
+            XCTAssertNotEqual(chinese, english)
+        }
+        XCTAssertEqual(ProjectStartedCard.heldLead(3, l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.startStartedHeldLead, ["count": .number(3)]))
+        XCTAssertNotEqual(ProjectStartedCard.heldLead(3, l10n: l10n), ProjectStartedCard.heldLead(3))
+        let card = ProjectStarted(by: .confirmation, projectId: "p", projectTitle: "t", criteriaCount: 8)
+        XCTAssertEqual(ProjectStartedCard.meta(card, l10n: l10n),
+                       "\(l10n.t(OrbitL10n.Projects.startStartedByConfirming, ["count": .number(8)])) · \(zh.notification)")
     }
 
     /// The line of settings a start recorded, under the project's title: both cards draw it from
@@ -95,7 +137,7 @@ final class ProjectStartedCopyParityTests: XCTestCase {
         }
         let words = try XCTUnwrap(summary, "RunSettingsSummary.tsx was not found; if it moved, move "
                                       + "this check with it rather than deleting it")
-        XCTAssertTrue(words.contains("{` (${RUN_SETTING_DIFFERS})`}"),
+        XCTAssertTrue(words.contains("{` (${t('projects.startRunSettingDiffers')})`}"),
                       "the web no longer says a changed setting aloud as `(Not what the coordinator "
                           + "suggested)`")
         XCTAssertTrue(words.contains("{index > 0 ? ' · ' : null}"),
@@ -111,24 +153,20 @@ final class ProjectStartedCopyParityTests: XCTestCase {
                            + "time · \(RunSettings.summaryNoMergeCheck)")
     }
 
-    func testTheSentencesWithANumberInThemMatchWhole() throws {
-        let web = try webSource()
-        let sentinel = 23
-        func template(_ rendered: String, _ interpolation: String) -> String {
-            "`" + rendered.replacingOccurrences(of: "\(sentinel)", with: interpolation) + "`"
-        }
-        try expect(web, "`\(ProjectStartedCard.heldLead(1))`")
-        try expect(web, template(ProjectStartedCard.heldLead(sentinel), "${count}"))
-        try expect(web, template(ProjectStartedCard.showMore(sentinel), "${count}"))
-        try expect(web, template(ProjectStartedCard.moreInProject(sentinel), "${count}"))
-
+    /// The sentences with a number in them, in English, are what they always were.
+    func testTheSentencesWithANumberInThemRenderInEnglish() {
+        XCTAssertEqual(ProjectStartedCard.heldLead(1), "1 task is set to start by hand, so it waits for the coordinator:")
+        XCTAssertEqual(ProjectStartedCard.heldLead(23),
+                       "23 tasks are set to start by hand, so they wait for the coordinator:")
+        XCTAssertEqual(ProjectStartedCard.showMore(23), "Show 23 more")
+        XCTAssertEqual(ProjectStartedCard.moreInProject(23), "23 more in the project ↗")
         let start = { (by: ProjectStartedBy, criteria: Int?) in
             ProjectStartedCard.startedBy(ProjectStarted(by: by, projectId: "p", projectTitle: "t",
                                                         criteriaCount: criteria))
         }
-        try expect(web, "`\(start(.switch, nil))`")
-        try expect(web, "`\(start(.confirmation, nil))`")
-        try expect(web, "`\(start(.confirmation, 1))`")
-        try expect(web, template(start(.confirmation, sentinel), "${card.criteriaCount}"))
+        XCTAssertEqual(start(.switch, nil), "Switched on by you")
+        XCTAssertEqual(start(.confirmation, nil), "Started by you")
+        XCTAssertEqual(start(.confirmation, 1), "Started by you, confirming 1 criterion")
+        XCTAssertEqual(start(.confirmation, 23), "Started by you, confirming 23 criteria")
     }
 }

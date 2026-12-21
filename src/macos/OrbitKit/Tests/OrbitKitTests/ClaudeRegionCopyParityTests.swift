@@ -19,6 +19,12 @@ final class ClaudeRegionCopyParityTests: XCTestCase {
     private static let sharedRules = "src/shared/src/claude-region-check.ts"
     private static let sharedList = "src/shared/src/claude-regions.ts"
     private static let dto = "src/shared/src/dto.ts"
+    private static let webRegion = "src/web/src/lib/claudeRegion.ts"
+    private static let kotlinCopy = "src/android/core/src/main/kotlin/io/orbitd/android/core/cards/ClaudeRegion.kt"
+    private static let kotlinParityTest = "src/android/core/src/test/kotlin/io/orbitd/android/core/cards/ClaudeRegionCopyParityTest.kt"
+    /// The web's words Android draws nowhere (its `ClaudeRegionCopyParityTest.webOnly`): the new-session hero's Details,
+    /// which Android's picker has no place for.
+    private static let androidLacks: Set<String> = ["CLAUDE_REGION_DETAILS"]
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -77,11 +83,39 @@ final class ClaudeRegionCopyParityTests: XCTestCase {
         let en = OrbitL10n(.en)
         let zh = OrbitL10n(.zhHans)
         let web = try flat(Self.webCopy)
+        let kotlin = try source(Self.kotlinCopy)
+        let kotlinTest = try source(Self.kotlinParityTest)
         for (name, key, value) in Self.constants {
             assertSays(web, "export const \(name) = englishTranslator.t('\(key)');", in: Self.webCopy)
+            if Self.androidLacks.contains(name) {
+                // Android has no surface for it, and its own parity test says so.
+                assertSays(kotlinTest, "\"\(name)\"", in: Self.kotlinParityTest)
+            } else {
+                assertSays(kotlin, "Settings.\(key.dropFirst("settings.".count))", in: Self.kotlinCopy)
+            }
             XCTAssertEqual(en.t(key), value)
-            XCTAssertFalse(zh.t(key).isEmpty)
+            XCTAssertNotEqual(zh.t(key), value, "\(key) has no Chinese of its own")
         }
+    }
+
+    /// The transcript's stopped line and a held session's status words are said in the UI language: the
+    /// stopped sentence is read for its machine and place (the web's `claudeRegionErrorLine`,
+    /// `projects.regionClaudeStopped`), English giving back the sentence as written.
+    func testTheStoppedLineAndTheHeldWordsFollowTheLanguage() throws {
+        let zh = OrbitL10n(.zhHans)
+        assertSays(try flat(Self.webRegion), "t('projects.regionClaudeStopped', { machine: stopped[1], region: stopped[2] })",
+                   in: Self.webRegion)
+        let sentence = "Claude Code stopped on Mac mini: its connection to Anthropic is now in mainland China, "
+            + "where Anthropic doesn’t offer Claude."
+        let message = "\(ClaudeRegionCopy.CLAUDE_REGION_UNSUPPORTED): " + sentence
+        XCTAssertEqual(ClaudeRegion.errorLine(message), .stopped(sentence))
+        XCTAssertEqual(ClaudeRegion.errorLine(message, l10n: zh),
+                       .stopped(zh.t(OrbitL10n.Projects.regionClaudeStopped,
+                                     ["machine": "Mac mini", "region": "mainland China"])))
+        XCTAssertNotEqual(ClaudeRegion.errorLine(message, l10n: zh), .stopped(sentence))
+        XCTAssertEqual(ClaudeRegion.errorLine("\(ClaudeRegionCopy.CLAUDE_REGION_UNSUPPORTED): refused", l10n: zh), .refusal)
+        XCTAssertEqual(ClaudeRegionCopy.anthropicUnavailableOn(machine: "Mac", l10n: zh),
+                       zh.t(OrbitL10n.Settings.claudeRegionAnthropicUnavailableOn, ["machine": "Mac"]))
     }
 
     func testEveryTemplateIsTheWebsWholeSentence() throws {
@@ -171,11 +205,17 @@ final class ClaudeRegionCopyParityTests: XCTestCase {
         XCTAssertTrue(ClaudeRegion.credentialIsAnthropicBound(.key(presetSlug: "anthropic")))
     }
 
-    /// The card's feet are the web card's own.
+    /// The card's feet are the web card's own: the same catalog keys, the same English.
     func testTheCardsFeetAreTheWebCards() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let card = try flat(Self.card)
-        assertSays(card, "waitingFoot: '\(SessionRunStart.waitingFoot)',", in: Self.card)
-        assertSays(card, "endedFoot: '\(SessionRunStart.endedFoot)',", in: Self.card)
+        assertSays(card, "waitingFoot: t('projects.runnerNeverWaitingFoot'),", in: Self.card)
+        assertSays(card, "endedFoot: t('projects.runnerNeverEndedFoot'),", in: Self.card)
+        XCTAssertEqual(SessionRunStart.waitingFoot, en.t(OrbitL10n.Projects.runnerNeverWaitingFoot))
+        XCTAssertEqual(SessionRunStart.endedFoot, en.t(OrbitL10n.Projects.runnerNeverEndedFoot))
+        XCTAssertNotEqual(zh.t(OrbitL10n.Projects.runnerNeverWaitingFoot), SessionRunStart.waitingFoot)
+        XCTAssertNotEqual(zh.t(OrbitL10n.Projects.runnerNeverEndedFoot), SessionRunStart.endedFoot)
     }
 
     /// A runner page's buttons are title case: its Check Again is the web's words, capitalized.

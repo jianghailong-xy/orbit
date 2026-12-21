@@ -116,28 +116,28 @@ final class ProjectMergeModel: PromotionReviewSource {
     /// M-T4: merge it, with the candidate's own source SHA, so a card drawn before a newer
     /// candidate superseded it is refused rather than merging whatever is on the branch now.
     func confirmMergeToMain(_ view: ProjectPromotionView) async -> String? {
-        await press(failure: "That merge was not confirmed") {
+        await press(failure: OrbitL10n.Projects.mergeNotConfirmedWhy) {
             try await $0.confirmPromotion(projectID: $1, promotionID: view.promotionId, sourceSha: view.sourceSha)
         }
     }
 
     /// M-T5: not now. The branch stays where it is, and the next landing offers it again.
     func declineMergeToMain(_ view: ProjectPromotionView) async -> String? {
-        await press(failure: "That was not recorded") {
+        await press(failure: OrbitL10n.Projects.mergeNotRecordedWhy) {
             try await $0.declinePromotion(projectID: $1, promotionID: view.promotionId)
         }
     }
 
     /// M-T10: call it back, while its job has not reached the push.
     func cancelMergeToMain(_ view: ProjectPromotionView) async -> String? {
-        await press(failure: "That merge was not called back") {
+        await press(failure: OrbitL10n.Projects.mergeNotCalledBackWhy) {
             try await $0.cancelPromotion(projectID: $1, promotionID: view.promotionId)
         }
     }
 
     /// The door's answer is the candidate's new state, drawn at once; then everything the card is
     /// drawn from is read again. The failure is returned for the card or sheet to show where the
-    /// press was made, in the console's words.
+    /// press was made, in the console's words (`failure` is its catalog key).
     private func press(failure: String,
                        _ door: (APIClient, String) async throws -> ProjectPromotionView) async -> String? {
         generation += 1
@@ -145,7 +145,8 @@ final class ProjectMergeModel: PromotionReviewSource {
         do {
             current = try await door(api, projectID)
         } catch {
-            refused = "\(failure) — \(APIClient.failureReason(error))."
+            let l10n = OrbitL10n(UiLanguageCache.resolved(for: api.baseURL))
+            refused = l10n.t(failure, ["reason": .text(APIClient.failureReason(error))])
         }
         await load(force: true)
         return refused

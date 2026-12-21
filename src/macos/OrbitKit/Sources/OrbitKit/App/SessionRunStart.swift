@@ -232,44 +232,32 @@ public enum SessionRunStart {
 
     /// §10.1's one sentence for the next step, in the server's own words.
     ///
-    /// A port of `dispatchRefusalNextStep` (`src/apiserver/src/tasks/task-dispatch-refusal.ts`),
-    /// which is what the task's comment and the coordinator's message say about the same refusal.
-    /// Ported rather than restated: Swift cannot import the TypeScript, so
-    /// `SessionRunStartCopyParityTests` reads that file and compares every sentence below.
-    public static func nextStep(fixAction: String?, ref: String?) -> String {
-        let again = "Until then, a new start meets the same refusal."
-        let line = ref.map { "the integration line \(branchName($0))" } ?? "the line this run starts from"
+    /// A port of `dispatchRefusalNextStep` (`src/shared/src/source-refusal.ts`), which is what the
+    /// task's comment and the coordinator's message say about the same refusal. Both read the same
+    /// catalog keys, so `SessionRunStartCopyParityTests` checks the server's file names each key
+    /// this switch renders.
+    public static func nextStep(fixAction: String?, ref: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        typealias P = OrbitL10n.Projects
         switch fixAction {
         case "SYNC_INTEGRATION_LINE":
-            return "The dependency has landed — what is missing is its landed commit on \(line): the dependency's work "
-                + "reached upstream, and this line has not taken in upstream yet. Bring this line up to date with "
-                + "upstream first (the main sync at the next task landing does that; if it cannot wait, merge upstream "
-                + "into this line from its tip and push it back, with no rebase and no force push), then start it. "
-                + "Until then, a new start meets the same refusal: it begins from the same tip and asks for the same "
-                + "commits."
+            let line = ref.map { l10n.t(P.taskRefusalLineNamed, ["ref": .text(branchName($0))]) }
+                ?? l10n.t(P.taskRefusalLineUnnamed)
+            return l10n.t(P.taskRefusalSyncLine, ["line": .text(line)])
         case "FIX_REF":
-            return "The repository had no \(ref.map { "`\($0)`" } ?? "ref for this run to start from") when "
-                + "it was resolved: it does not exist yet, it was deleted, or it does not match the name in the "
-                + "project's binding. Create it first (this project's first landing on this line creates it), or "
-                + "change the binding's integrationRef to the one that exists, then start it. " + again
-        case "RESTORE_COMMIT":
-            return "The repository of the runner that runs it does not have the pinned commit: fetch or restore it "
-                + "into that repository, then start it. " + again
-        case "ENABLE_ISOLATION":
-            return "The runner could not create a separate worktree at the pinned commit: check that "
-                + "this workspace's workDir is a git repository and that worktree isolation is not turned off, "
-                + "and work through the `git worktree add` error in "
-                + "the runner's own words above, then start it. " + again
-        case "RETRY_OR_FIX_CREDENTIALS":
-            return "The runner could not reach the repository or its credentials were refused. Check the network "
-                + "connection and the runner's git credentials for this repository, then start it. " + again
-        case "CLONE_WORKSPACE_REPO":
-            return "Clone the project repository into the work folder, point the workspace at a clone, or remove the project’s codebase binding."
-        case "FIX_WORKSPACE_REMOTE":
-            return "The checkout on this machine does not have the git remote this project reads from. Add the "
-                + "missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. " + again
-        default:
-            return "Check the refusal details above, fix the repository or workspace setup, then start it. " + again
+            return ref.map { l10n.t(P.taskRefusalFixRef, ["ref": .text($0)]) } ?? l10n.t(P.taskRefusalFixRefUnnamed)
+        case "RESTORE_COMMIT": return l10n.t(P.taskRefusalRestoreCommit)
+        case "ENABLE_ISOLATION": return l10n.t(P.taskRefusalEnableIsolation)
+        case "RETRY_OR_FIX_CREDENTIALS": return l10n.t(P.taskRefusalCredentials)
+        case "CLONE_WORKSPACE_REPO": return l10n.t(P.taskRefusalCloneRepo)
+        case "FIX_WORKSPACE_REMOTE": return l10n.t(P.taskRefusalFixRemote)
+        case "BIND_CODEBASE": return l10n.t(P.taskRefusalBindCodebase)
+        case "FIX_WORKSPACE_REPO": return l10n.t(P.taskRefusalFixRepo)
+        case "UPGRADE_RUNNER": return l10n.t(P.taskRefusalUpgradeRunner)
+        case "START_NEW_RUN": return l10n.t(P.taskRefusalNewRun)
+        case "FIX_CODEBASE_CONFIG": return l10n.t(P.taskRefusalFixConfig)
+        case "ASSIGN_ON_FORK_RUNNER": return l10n.t(P.taskRefusalForkRunner)
+        case "FORK_OUTSIDE_PROJECT": return l10n.t(P.taskRefusalForkOutside)
+        default: return l10n.t(P.taskRefusalDefault)
         }
     }
 

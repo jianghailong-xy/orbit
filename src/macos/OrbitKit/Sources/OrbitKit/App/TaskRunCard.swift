@@ -16,15 +16,18 @@ public enum TaskStatusReason: Equatable, Sendable {
     case runnerLost
     case runFailed
 
-    /// The cause in words (`TASK_STATUS_REASON_COPY`).
-    public var text: String {
+    /// The cause in words (`TASK_STATUS_REASON_COPY`, catalog keys `projects.taskReason…`).
+    public var text: String { text(l10n: OrbitL10n(.en)) }
+
+    /// The cause in the reader's language.
+    public func text(l10n: OrbitL10n) -> String {
         switch self {
-        case .checkExited(let code): return "check exited \(code)"
-        case .runStopped: return "run stopped"
-        case .runInterrupted: return "run interrupted"
-        case .overBudget: return "over budget"
-        case .runnerLost: return "runner lost"
-        case .runFailed: return "run failed"
+        case .checkExited(let code): return l10n.t(OrbitL10n.Projects.taskReasonCheckExited, ["code": .text(String(code))])
+        case .runStopped: return l10n.t(OrbitL10n.Projects.taskReasonRunStopped)
+        case .runInterrupted: return l10n.t(OrbitL10n.Projects.taskReasonRunInterrupted)
+        case .overBudget: return l10n.t(OrbitL10n.Projects.taskReasonOverBudget)
+        case .runnerLost: return l10n.t(OrbitL10n.Projects.taskReasonRunnerLost)
+        case .runFailed: return l10n.t(OrbitL10n.Projects.taskReasonRunFailed)
         }
     }
 
@@ -66,56 +69,130 @@ public enum TaskStatusReason: Equatable, Sendable {
     }
 }
 
-/// The card's words, the web column's.
+/// The card's words, the web column's, by its catalog keys (`TaskDetailPanel.tsx`'s compact column).
 public enum TaskRunCardCopy {
-    public static let kicker = "Task"
-    public static let failed = "Failed"
-    public static let needsYou = "Needs you"
-    public static func needsYouEvidence(_ revision: String) -> String { "Needs you · evidence r\(revision)" }
+    /// The card's words in one language.
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func t(_ key: String, _ args: [String: OrbitL10n.Argument] = [:]) -> String { l10n.t(key, args) }
 
-    public static let reviewTheEvidence = "Review the evidence"
-    public static let accept = "Accept"
-    public static let sendBack = "Send back"
-    public static let delivered = "Delivered"
-    public static func evidenceAccepted(_ revision: String, _ time: String) -> String { "Evidence r\(revision) accepted · \(time)" }
-    public static func checkExited(_ code: Int, _ time: String) -> String { "Check exited \(code) · \(time)" }
-    public static let done = "Done"
-    public static let whyItFailed = "Why it failed"
-    public static func round(exit: Int?, expected: Int, time: String) -> String {
-        "Acceptance check · exit \(exit.map(String.init) ?? "none"), expected \(expected) · \(time)"
+        public var kicker: String { t(OrbitL10n.Sessions.ownerRequestTask) }
+        public var failed: String { t(OrbitL10n.Common.statusFailed) }
+        public var needsYou: String { t(OrbitL10n.Common.needsYou) }
+        /// `Failed · check exited 1`: the failed pill with its cause.
+        public func failedBecause(_ reason: String) -> String { t(OrbitL10n.Projects.taskPillFailed, ["reason": .text(reason)]) }
+        public func needsYouEvidence(_ revision: String) -> String {
+            t(OrbitL10n.Projects.taskPillNeedsYouEvidence, ["revision": .text(revision)])
+        }
+
+        public var reviewTheEvidence: String { t(OrbitL10n.Projects.taskReviewEvidence) }
+        public var accept: String { t(OrbitL10n.Sessions.approvalAccept) }
+        public var sendBack: String { t(OrbitL10n.Projects.evidenceDecisionSendBack) }
+        public var delivered: String { t(OrbitL10n.Projects.taskDelivered) }
+        public func evidenceAccepted(_ revision: String, _ time: String) -> String {
+            t(OrbitL10n.Projects.taskEvidenceAcceptedAt, ["revision": .text(revision), "time": .text(time)])
+        }
+        public func checkExited(_ code: Int, _ time: String) -> String {
+            t(OrbitL10n.Projects.taskCheckExitedAt, ["code": .text(String(code)), "time": .text(time)])
+        }
+        public var done: String { t(OrbitL10n.Common.statusDone) }
+        public var whyItFailed: String { t(OrbitL10n.Projects.taskWhyFailed) }
+        public func round(exit: Int?, expected: Int, time: String) -> String {
+            t(OrbitL10n.Projects.taskRound, ["code": .text(exit.map(String.init) ?? t(OrbitL10n.Projects.taskRoundNone)),
+                                             "expected": .text(String(expected)), "time": .text(time)])
+        }
+        public var output: String { t(OrbitL10n.Sessions.transcriptOutput) }
+        public var printedNothing: String { t(OrbitL10n.Projects.taskRoundNoOutput) }
+        public func latestNote(_ author: String, _ day: String) -> String {
+            t(OrbitL10n.Projects.taskLatestNote, ["author": .text(author), "date": .text(day)])
+        }
+        /// Who wrote a note that names nobody.
+        public var unknownAuthor: String { t(OrbitL10n.Projects.taskUnknownAuthor) }
+        public var read: String { t(OrbitL10n.Projects.taskReadNote) }
+        public var showLess: String { t(OrbitL10n.Common.showLess) }
+        public var rerunTheCheck: String { t(OrbitL10n.Projects.taskRerunCheck) }
+        public var retryTheTask: String { t(OrbitL10n.Projects.taskRetry) }
+        public var closeAsNotNeeded: String { t(OrbitL10n.Projects.taskCloseNotNeeded) }
+
+        public var branch: String { t(OrbitL10n.Sessions.approvalMergeBranch) }
+        public func versus(_ main: String) -> String { t(OrbitL10n.Projects.taskVsMain, ["branch": .text(main)]) }
+        public func inMain(_ main: String) -> String { t(OrbitL10n.Projects.taskInMain, ["branch": .text(main)]) }
+        public func ahead(_ count: Int) -> String { t(OrbitL10n.Projects.taskAhead, ["count": .text(String(count))]) }
+        public var left: String { t(OrbitL10n.Projects.taskCommitsLeft) }
+        public func more(_ count: Int) -> String { t(OrbitL10n.Projects.taskMoreCommits, ["count": .text(String(count))]) }
+        public var landing: String { t(OrbitL10n.Sessions.projectJobLanding) }
+        public func mergedInto(_ target: String) -> String { t(OrbitL10n.Projects.taskMergedInto, ["branch": .text(target)]) }
+        public var notLanded: String { t(OrbitL10n.Projects.taskNotLanded) }
+        public var afterYouAccept: String { t(OrbitL10n.Projects.taskLandsAfterAccept) }
+        public var afterItsDone: String { t(OrbitL10n.Projects.taskLandsAfterDone) }
+
+        public var doneMeans: String { t(OrbitL10n.Projects.taskDoneMeans) }
+        public var criteriaTextBrief: String { t(OrbitL10n.Projects.taskCriteriaAndBrief) }
+        public var show: String { t(OrbitL10n.Sessions.optimizerShow) }
+        public var hide: String { t(OrbitL10n.Sessions.optimizerHide) }
+        public var runs: String { t(OrbitL10n.Projects.taskRuns) }
+        public func run(_ number: Int) -> String { t(OrbitL10n.Projects.taskRunNumber, ["number": .text(String(number))]) }
+        /// ` · this conversation`, after the run this conversation is.
+        public var hereSuffix: String { t(OrbitL10n.Projects.taskHereSuffix) }
+        public var edit: String { t(OrbitL10n.Common.edit) }
+        public func activity(_ count: Int) -> String { t(OrbitL10n.Projects.taskActivityCount, ["count": .text(String(count))]) }
+        public func activity(_ count: Int, filedFrom title: String) -> String {
+            t(OrbitL10n.Projects.taskActivityFiledFrom, ["count": .text(String(count)), "session": .text(title)])
+        }
+        public var untitledSession: String { t(OrbitL10n.Sessions.listUntitled) }
     }
-    public static let output = "Output"
-    public static let printedNothing = "It printed nothing."
-    public static func latestNote(_ author: String, _ day: String) -> String { "Latest note (\(author), \(day)): " }
-    public static let read = "Read"
-    public static let showLess = "Show less"
-    public static let rerunTheCheck = "Re-run the check"
-    public static let retryTheTask = "Retry the task"
-    public static let closeAsNotNeeded = "Close as not needed"
 
-    public static let branch = "Branch"
-    public static func versus(_ main: String) -> String { "vs \(main)" }
-    public static func inMain(_ main: String) -> String { "In \(main)" }
-    public static func ahead(_ count: Int) -> String { "\(count) ahead" }
-    public static let left = "Left"
-    public static func more(_ count: Int) -> String { "\(count) more" }
-    public static let landing = "Landing"
-    public static func mergedInto(_ target: String) -> String { "Merged into \(target)" }
-    public static let notLanded = "Not landed"
-    public static let afterYouAccept = "After you accept"
-    public static let afterItsDone = "After it's done"
+    private static let en = Words(OrbitL10n(.en))
 
-    public static let doneMeans = "Done means"
-    public static let criteriaTextBrief = "Criteria text · Brief"
-    public static let show = "Show"
-    public static let hide = "Hide"
-    public static let runs = "Runs"
-    public static func run(_ number: Int) -> String { "Run \(number)" }
+    public static let kicker = en.kicker
+    public static let failed = en.failed
+    public static let needsYou = en.needsYou
+    public static func needsYouEvidence(_ revision: String) -> String { en.needsYouEvidence(revision) }
+
+    public static let reviewTheEvidence = en.reviewTheEvidence
+    public static let accept = en.accept
+    public static let sendBack = en.sendBack
+    public static let delivered = en.delivered
+    public static func evidenceAccepted(_ revision: String, _ time: String) -> String { en.evidenceAccepted(revision, time) }
+    public static func checkExited(_ code: Int, _ time: String) -> String { en.checkExited(code, time) }
+    public static let done = en.done
+    public static let whyItFailed = en.whyItFailed
+    public static func round(exit: Int?, expected: Int, time: String) -> String {
+        en.round(exit: exit, expected: expected, time: time)
+    }
+    public static let output = en.output
+    public static let printedNothing = en.printedNothing
+    public static func latestNote(_ author: String, _ day: String) -> String { en.latestNote(author, day) }
+    public static let read = en.read
+    public static let showLess = en.showLess
+    public static let rerunTheCheck = en.rerunTheCheck
+    public static let retryTheTask = en.retryTheTask
+    public static let closeAsNotNeeded = en.closeAsNotNeeded
+
+    public static let branch = en.branch
+    public static func versus(_ main: String) -> String { en.versus(main) }
+    public static func inMain(_ main: String) -> String { en.inMain(main) }
+    public static func ahead(_ count: Int) -> String { en.ahead(count) }
+    public static let left = en.left
+    public static func more(_ count: Int) -> String { en.more(count) }
+    public static let landing = en.landing
+    public static func mergedInto(_ target: String) -> String { en.mergedInto(target) }
+    public static let notLanded = en.notLanded
+    public static let afterYouAccept = en.afterYouAccept
+    public static let afterItsDone = en.afterItsDone
+
+    public static let doneMeans = en.doneMeans
+    public static let criteriaTextBrief = en.criteriaTextBrief
+    public static let show = en.show
+    public static let hide = en.hide
+    public static let runs = en.runs
+    public static func run(_ number: Int) -> String { en.run(number) }
     public static let thisConversation = "this conversation"
-    public static let edit = "Edit"
-    public static func activity(_ count: Int) -> String { "Activity · \(count)" }
+    public static let edit = en.edit
+    public static func activity(_ count: Int) -> String { en.activity(count) }
     public static func filedFrom(_ title: String) -> String { " · Filed from \(title)" }
-    public static let untitledSession = "Untitled session"
+    public static let untitledSession = en.untitledSession
 }
 
 /// Which state block the card draws first (`compactTaskState`).
@@ -197,15 +274,14 @@ public enum TaskRunCardLogic {
     /// The status pill, carrying its reason: `Failed · check exited 1`, `Needs you · evidence r1`, or
     /// the page's own pill (`Running · 7m`, `Done`). Needs you draws amber, a queued pill's colour.
     public static func pill(_ task: TaskItem, state: TaskRunCardState?, run: SessionRef?, evidenceRevision: String?,
-                            now: Date = Date()) -> TaskPill {
+                            now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> TaskPill {
+        let words = TaskRunCardCopy.Words(l10n)
         switch state {
         case .failed:
-            let reason = TaskStatusReason.failure(run)
-            return TaskPill(kind: .failed, label: [TaskRunCardCopy.failed, reason?.text].compactMap { $0 }
-                .joined(separator: " · "))
+            let reason = TaskStatusReason.failure(run)?.text(l10n: l10n)
+            return TaskPill(kind: .failed, label: reason.map { words.failedBecause($0) } ?? words.failed)
         case .needsYou:
-            return TaskPill(kind: .queued, label: evidenceRevision.map(TaskRunCardCopy.needsYouEvidence)
-                ?? TaskRunCardCopy.needsYou)
+            return TaskPill(kind: .queued, label: evidenceRevision.map(words.needsYouEvidence) ?? words.needsYou)
         default:
             return TaskDetailLogic.headPill(task, now: now)
         }
@@ -257,13 +333,14 @@ public enum TaskRunCardLogic {
     /// The Branch block's Landing line: the landing's own badge, a merge the conversation made, or
     /// what landing waits on.
     public static func landingLine(landing: String?, mergeStatus: String?, mergeTarget: String?, main: String,
-                                   state: TaskRunCardState?) -> String {
+                                   state: TaskRunCardState?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = TaskRunCardCopy.Words(l10n)
         if let landing { return landing }
-        if mergeStatus == "merged" { return TaskRunCardCopy.mergedInto(mergeTarget ?? main) }
+        if mergeStatus == "merged" { return words.mergedInto(mergeTarget ?? main) }
         switch state {
-        case .done, .failed: return TaskRunCardCopy.notLanded
-        case .needsYou: return TaskRunCardCopy.afterYouAccept
-        default: return TaskRunCardCopy.afterItsDone
+        case .done, .failed: return words.notLanded
+        case .needsYou: return words.afterYouAccept
+        default: return words.afterItsDone
         }
     }
 
@@ -273,10 +350,10 @@ public enum TaskRunCardLogic {
     }
 
     /// The Activity line: how many entries, and the conversation the task was filed from.
-    public static func activityLine(count: Int, filedFrom: SessionRef?) -> String {
-        TaskRunCardCopy.activity(count)
-            + (filedFrom.map { TaskRunCardCopy.filedFrom(($0.title?.isEmpty == false ? $0.title : nil)
-                ?? TaskRunCardCopy.untitledSession) } ?? "")
+    public static func activityLine(count: Int, filedFrom: SessionRef?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = TaskRunCardCopy.Words(l10n)
+        guard let filedFrom else { return words.activity(count) }
+        return words.activity(count, filedFrom: (filedFrom.title?.isEmpty == false ? filedFrom.title : nil) ?? words.untitledSession)
     }
 }
 

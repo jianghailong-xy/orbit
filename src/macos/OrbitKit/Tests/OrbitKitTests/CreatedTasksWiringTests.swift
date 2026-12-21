@@ -99,14 +99,16 @@ final class CreatedTasksWiringTests: XCTestCase {
             XCTAssertFalse(card.contains("\"\(word)") || card.contains("\(word)\""),
                            "the card spells \(word.debugDescription) itself")
         }
-        for use in ["SessionTaskCard(created: console.createdTasks.snapshot", "SessionCreatedTasksCopy.title",
-                    "SessionCreatedTasksCopy.elsewhere", "card.band", "band.failedPart",
-                    "SessionCreatedTasksCopy.replaces(", "SessionCreatedTasksCopy.separator"] {
+        // In the reader's language: one `Words(l10n)` set, read for every word.
+        for use in ["SessionTaskCard(created: console.createdTasks.snapshot",
+                    "private var words: SessionCreatedTasksCopy.Words { SessionCreatedTasksCopy.Words(l10n) }",
+                    "Text(words.title)", "return words.elsewhere", "card.band(l10n: l10n)", "band.failedPart",
+                    "words.replaces(", "SessionCreatedTasksCopy.separator"] {
             XCTAssertTrue(card.contains(use), "the card no longer reads \(use)")
         }
         let chip = code(try slice(source("Views/TasksView.swift"),
                                   from: "private func creatorChip(", to: "\n    }"))
-        XCTAssertTrue(chip.contains("SessionCreatedTasksCopy.createdIn(creator.sessionTitle)"))
+        XCTAssertTrue(chip.contains("SessionCreatedTasksCopy.Words(l10n).createdIn(creator.sessionTitle)"))
         XCTAssertTrue(chip.contains("tasks.clearCreatorFilter()"), "the chip is removable")
     }
 

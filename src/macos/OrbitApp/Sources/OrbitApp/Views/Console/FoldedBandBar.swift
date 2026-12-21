@@ -225,7 +225,7 @@ struct FoldedBandBar: View {
                                  mergeTarget: d.mergeTarget, targets: d.mergeTargets ?? [],
                                  diverged: (d.worktreeBranch.map { !$0.isEmpty && $0 != tracked }) ?? false,
                                  recovering: d.mergeRecovery != nil && d.mergeRecoverySupported == true,
-                                 added: added, deleted: deleted)
+                                 added: added, deleted: deleted, l10n: l10n)
     }
 
     /// A card the band shows now and then, about the message being sent — the managed runner's

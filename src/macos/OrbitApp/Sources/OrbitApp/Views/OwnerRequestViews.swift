@@ -936,11 +936,14 @@ struct OwnerRequestKindTag: View {
 private struct OwnerRequestLandingPolicyDiffView: View {
     let payload: LandingPolicyChangePayload
     let fallbackReason: String
+    @Environment(\.l10n) private var l10n
     @State private var view: PolicyView = .changes
     /// A long policy and a long reason are folded under Show more, so the card's buttons stay near its
     /// title on a phone instead of a few screens down.
     @State private var policyOpen = false
     @State private var reasonOpen = false
+
+    private var change: LandingPolicyChangeCopy.Words { LandingPolicyChangeCopy.Words(l10n) }
 
     private static let foldedPolicyHeight: CGFloat = 132
     private static let foldedReasonLines = 4
@@ -948,15 +951,15 @@ private struct OwnerRequestLandingPolicyDiffView: View {
     private enum PolicyView: Hashable { case changes, proposed, previous }
 
     var body: some View {
-        let diff = LandingPolicyDiff.of(previous: payload.previousPolicyText, proposed: payload.proposedPolicyText)
+        let diff = LandingPolicyDiff.of(previous: payload.previousPolicyText, proposed: payload.proposedPolicyText, l10n: l10n)
         VStack(alignment: .leading, spacing: 10) {
             switch diff {
             case .first, .unchanged:
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(diff == .first ? LandingPolicyChangeCopy.proposedPolicy : LandingPolicyChangeCopy.textUnchanged)
+                    Text(diff == .first ? change.proposedPolicy : change.textUnchanged)
                         .font(.orbitMeta.weight(.semibold))
                     if diff == .first {
-                        Text(LandingPolicyChangeCopy.noPreviousPolicy).font(.orbitMeta).foregroundStyle(.secondary)
+                        Text(change.noPreviousPolicy).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                     policyBox(Text(payload.proposedPolicyText), proposed: true, text: payload.proposedPolicyText)
                 }
@@ -965,10 +968,10 @@ private struct OwnerRequestLandingPolicyDiffView: View {
                     HStack(alignment: .center, spacing: 12) {
                         Text(summary).font(.orbitSubtext.weight(.semibold))
                         Spacer(minLength: 0)
-                        Picker(LandingPolicyChangeCopy.proposedPolicy, selection: $view) {
-                            Text(LandingPolicyChangeCopy.viewChanges).tag(PolicyView.changes)
-                            Text(LandingPolicyChangeCopy.viewProposed).tag(PolicyView.proposed)
-                            Text(LandingPolicyChangeCopy.viewPrevious).tag(PolicyView.previous)
+                        Picker(change.proposedPolicy, selection: $view) {
+                            Text(change.viewChanges).tag(PolicyView.changes)
+                            Text(change.viewProposed).tag(PolicyView.proposed)
+                            Text(change.viewPrevious).tag(PolicyView.previous)
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
@@ -992,10 +995,10 @@ private struct OwnerRequestLandingPolicyDiffView: View {
             }
             if let authority = payload.proposedAuthority {
                 HStack(spacing: 6) {
-                    Text(LandingPolicyChangeCopy.proposedAuthority)
+                    Text(change.proposedAuthority)
                         .font(.orbitMeta.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    Text(authority == .automatic ? LandingSettingsCopy.authorityAutomatic : LandingSettingsCopy.authorityAskMe)
+                    Text(authority == .automatic ? LandingSettingsCopy.Words(l10n).authorityAutomatic : LandingSettingsCopy.Words(l10n).authorityAskMe)
                         .font(.orbitMeta.weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(Color.accentColor.opacity(0.12), in: Capsule())
@@ -1005,7 +1008,7 @@ private struct OwnerRequestLandingPolicyDiffView: View {
             if !reason.isEmpty {
                 let folds = TaskDetailLogic.folds(reason, lines: Self.foldedReasonLines, characters: 240)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(LandingPolicyChangeCopy.reasonLead): “\(reason)”")
+                    Text(change.reasonQuote(reason))
                         .font(.orbitProse)
                         .foregroundStyle(.secondary)
                         .lineLimit(folds && !reasonOpen ? Self.foldedReasonLines : nil)
@@ -1046,7 +1049,7 @@ private struct OwnerRequestLandingPolicyDiffView: View {
     }
 
     private func foldButton(_ open: Binding<Bool>) -> some View {
-        Button(open.wrappedValue ? TaskDetailCopy.showLess : TaskDetailCopy.showMore) {
+        Button(open.wrappedValue ? TaskDetailCopy.Words(l10n).showLess : TaskDetailCopy.Words(l10n).showMore) {
             withAnimation(.easeOut(duration: 0.2)) { open.wrappedValue.toggle() }
         }
         .font(.orbitSubtext.weight(.semibold))

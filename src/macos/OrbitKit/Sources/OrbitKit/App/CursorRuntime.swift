@@ -412,7 +412,7 @@ public enum CursorRuntime {
     /// A spent account's status (web's `Spent · resets …`), its reset in the reader's own words.
     public static func spentStatus(_ limit: UsageLimit, now: Date, timeZone: TimeZone = .current,
                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        guard let resets = limit.resetsAt, let when = RunnerPageFormat.resetsWhen(resets, now: now, timeZone: timeZone)
+        guard let resets = limit.resetsAt, let when = RunnerPageFormat.resetsWhen(resets, now: now, timeZone: timeZone, l10n: l10n)
         else { return l10n.t(OrbitL10n.Settings.poolStatusSpent) }
         return l10n.t(OrbitL10n.Settings.poolStatusSpentResets, ["when": .text(when)])
     }

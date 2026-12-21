@@ -176,13 +176,34 @@ final class LandingPullRequestTests: XCTestCase {
     }
 
     func testTheWordsAreTheWebs() throws {
+        // The card reads the web's catalog keys, so both clients say it in the reader's language.
         let card = try said(Self.card)
-        for words in [LandingPullRequestWords.view, LandingPullRequestWords.review, LandingPullRequestWords.log,
-                      LandingPullRequestWords.tip, LandingPullRequestWords.tipLink, LandingPullRequestWords.dismiss,
-                      "Pull request open", "Waiting for review", "Pull request closed", "Opened a pull request instead",
-                      "Push refused", "Sent back to the session with the log. Fixes update this pull request."] {
-            XCTAssertTrue(card.contains(words), "LandingPullRequest.tsx no longer says \(words)")
+        let native = try said("src/macos/OrbitKit/Sources/OrbitKit/App/LandingPullRequestCard.swift")
+        for key in ["landingPrView", "landingPrReview", "landingPrLog", "landingPrSettings", "landingPrTip",
+                    "landingPrTipLink", "landingPrDismiss", "landingPrCount", "landingPrLandedBy", "landingPrMergedInto",
+                    "landingPrClosed", "landingPrClosedDetail", "landingPrCheckFailed", "landingPrCheckFailedDetail",
+                    "landingPrFellBack", "landingPrPushRefused", "landingPrFellBackDetail", "landingPrCatchingUp",
+                    "landingPrCatchingUpDetail", "landingPrWaiting", "landingPrWaitingDetail", "landingPrOpened",
+                    "landingPrOpenedDetail", "landingFixOpenSessionLink"] {
+            XCTAssertTrue(card.contains("t('projects.\(key)'"), "LandingPullRequest.tsx no longer reads projects.\(key)")
+            XCTAssertTrue(native.contains("P.\(key)") || native.contains("OrbitL10n.Projects.\(key)"),
+                          "LandingPullRequestCard no longer reads projects.\(key)")
         }
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual([LandingPullRequestWords.view, LandingPullRequestWords.review, LandingPullRequestWords.log,
+                        LandingPullRequestWords.dismiss],
+                       ["View on GitHub ↗", "Review on GitHub ↗", "View log ↗", "Hide this tip"], "the English is unchanged")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.landingPrOpened), "Pull request open")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.landingPrWaiting), "Waiting for review")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.landingPrClosed), "Pull request closed")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.landingPrFellBack), "Opened a pull request instead")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.landingPrPushRefused), "Push refused")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.landingPrCheckFailedDetail),
+                       "Sent back to the session with the log. Fixes update this pull request.")
+        let words = LandingPullRequestWords.Words(zh)
+        XCTAssertEqual(words.tip, zh.t(OrbitL10n.Projects.landingPrTip))
+        XCTAssertEqual(words.openSession, zh.t(OrbitL10n.Projects.landingFixOpenSessionLink))
+        XCTAssertNotEqual(words.view, LandingPullRequestWords.view)
         let setting = try said(Self.setting)
         for words in [WorkspaceLandingCopy.lead, WorkspaceLandingCopy.pullRequestBody, WorkspaceLandingCopy.pushAsMeBody,
                       WorkspaceLandingCopy.notConnected, WorkspaceLandingCopy.connect, WorkspaceLandingCopy.notGithub,

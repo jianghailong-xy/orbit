@@ -382,9 +382,9 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
 
         let view = try section(card, from: "private struct AcceptanceConfirmationReceiptCard: View",
                                to: "\n// MARK: -")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptHeading"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptHeading"),
                       "the record draws OrbitKit's heading rather than one composed here")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptLine(confirmed)"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptLine(confirmed, l10n: l10n)"),
                       "and OrbitKit's line — started for a start, confirmed for anything else")
         XCTAssertTrue(view.contains("RunSettingsSummaryText(settings: started.settings,"),
                       "and a start's record says what the project was started with")
@@ -402,19 +402,19 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
                       "and the fold is closed by default")
         XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptOpenLabel("),
                       "the closed toggle says what it opens and how much of it there is")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptCloseLabel"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptCloseLabel"),
                       "and the open one says it closes")
         XCTAssertTrue(view.contains("CriteriaChanges.rows(changes)"),
                       "the change rows are the change card's own, so question and record read alike")
         XCTAssertTrue(view.contains("CriteriaChangeRowView(row: row)"),
                       "drawn by the same row view")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptWordsGone"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptWordsGone"),
                       "a criterion whose words were never kept says so")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptTagNew"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptTagNew"),
                       "and what was new, moved or removed since is tagged")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptNote(confirmed)"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptNote(confirmed, l10n: l10n)"),
                       "with the note under the list when there is one")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptSeal(confirmed)"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptSeal(confirmed, l10n: l10n)"),
                       "and the seal the press locked as the fold's last line")
 
         let console = try source(Self.consolePath)

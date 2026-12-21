@@ -63,6 +63,7 @@ extension View {
 /// runner updating itself or a machine coming back moves the card by itself.
 struct MachineDraftPage: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let runnerID: String
     /// Kept by the app (`AppModel.machineSetup(for:)`): the view comes and goes on the way.
     @State private var setup: MachineSetupModel?
@@ -124,7 +125,7 @@ struct MachineDraftPage: View {
 
     #if os(iOS)
     private var title: some View {
-        Text("Create workspace")
+        Text(MachineSetupCopy.create(l10n))
             .font(.headline)
     }
     #endif
@@ -174,6 +175,7 @@ private struct MachineDraftContent: View {
 /// Creates a workspace from a GitHub repository or a folder checked on the selected machine.
 private struct MachineSetupCard: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.scenePhase) private var scenePhase
     let setup: MachineSetupModel
     /// A new account's first machine (docs/mocks/new-user-onboarding): the welcome card's head in place
@@ -277,7 +279,8 @@ private struct MachineSetupCard: View {
         if fromGithub { return github?.usable == true && !githubRunnerIDs.isEmpty ? setup.repository : nil }
         if setup.existingFolder && !MachineSetup.isFolderPath(folder) { return nil }
         // A managed runner that isn't up takes a name unchecked, but a full path only once it is checked.
-        return MachineSetup.typedPick(folder: folder, found: found, root: root, machine: machine, managedState: managedState)
+        return MachineSetup.typedPick(folder: folder, found: found, root: root, machine: machine, managedState: managedState,
+                                      l10n: l10n)
     }
 
     private var canCreate: Bool {
@@ -298,17 +301,17 @@ private struct MachineSetupCard: View {
         VStack(alignment: .leading, spacing: 0) {
             if welcome { WelcomeHead() } else if !headless { head }
             if let github {
-                Picker("Workspace source", selection: Binding(get: { setup.githubOpen }, set: {
+                Picker(l10n.t(OrbitL10n.Projects.machineSetupSource), selection: Binding(get: { setup.githubOpen }, set: {
                     setup.githubOpen = $0
                     setup.repository = nil
                 })) {
-                    Text(MachineSetupCopy.SETUP_FROM_GITHUB).tag(true)
-                    Text("From a machine").tag(false)
+                    Text(MachineSetupCopy.fromGithub(l10n)).tag(true)
+                    Text(l10n.t(OrbitL10n.Projects.machineSetupFromMachine)).tag(false)
                 }
                 .pickerStyle(.segmented)
                 .padding(.vertical, 10)
-                meta(fromGithub ? "Clone from GitHub. You can attach more machines to this workspace later."
-                                : "Uses a folder on this machine. Stays on this machine.")
+                meta(fromGithub ? l10n.t(OrbitL10n.Projects.machineSetupGithubSub)
+                                : l10n.t(OrbitL10n.Projects.machineSetupLocalSub))
                 if fromGithub {
                     githubField(github)
                     if github.usable { githubMachines }
@@ -339,30 +342,30 @@ private struct MachineSetupCard: View {
     }
 
     private var head: some View {
-        Text("Create workspace").font(.headline)
+        Text(MachineSetupCopy.create(l10n)).font(.headline)
     }
 
     private var localFields: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Machine", selection: Binding(get: { runner.id }, set: {
+            Picker(l10n.t(OrbitL10n.Settings.secretsColMachine), selection: Binding(get: { runner.id }, set: {
                 setup.localRunnerID = $0
                 setup.typed = ""
                 setup.name = WorkspaceNameField()
             })) {
                 ForEach(runners) { row in
-                    let presence = ManagedRunnerLogic.row(runnerID: row.id, status: app.managedRunner?.status)?.label
-                        ?? (AgentListLogic.isOnline(row) ? "Online" : "Offline")
+                    let presence = ManagedRunnerLogic.row(runnerID: row.id, status: app.managedRunner?.status, l10n: l10n)?.label
+                        ?? (AgentListLogic.isOnline(row) ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
                     Text("\(machineLabel(row)) · \(presence)").tag(row.id)
                 }
             }
-            Button("Connect a machine") { addingRunner = true }
+            Button(l10n.t(OrbitL10n.Projects.machineSetupConnect)) { addingRunner = true }
                 .buttonStyle(.borderless)
-            Picker("Folder type", selection: Binding(get: { fullPath }, set: {
+            Picker(l10n.t(OrbitL10n.Projects.machineSetupFolderType), selection: Binding(get: { fullPath }, set: {
                 setup.existingFolder = $0
                 setup.typed = ""
             })) {
-                Text("Existing folder").tag(true)
-                Text("New folder").tag(false)
+                Text(l10n.t(OrbitL10n.Projects.machineSetupExistingFolder)).tag(true)
+                Text(l10n.t(OrbitL10n.Sessions.folderDialogNew)).tag(false)
             }
             .pickerStyle(.segmented)
             folderField
@@ -373,14 +376,14 @@ private struct MachineSetupCard: View {
     @ViewBuilder private var githubMachines: some View {
         if runners.count > 1 {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Run on").fontWeight(.semibold)
+                Text(l10n.t(OrbitL10n.Projects.machineSetupRunOn)).fontWeight(.semibold)
                 ForEach(runners) { row in
                     Toggle(machineLabel(row), isOn: Binding(get: { githubRunnerIDs.contains(row.id) }, set: { selected in
                         setup.githubRunnerIDs = githubRunnerIDs.filter { $0 != row.id }
                         if selected { setup.githubRunnerIDs.append(row.id) }
                     }))
                 }
-                meta("Add more anytime in workspace settings.")
+                meta(l10n.t(OrbitL10n.Projects.machineSetupAddMore))
             }
             .padding(.top, 10)
         }
@@ -390,17 +393,17 @@ private struct MachineSetupCard: View {
     /// from is a machine still coming up, not one gone away, nor one too old to check folders.
     private var notice: String? {
         if let state = managedState {
-            if fromGithub && state == .preparing { return "Orbit Cloud is getting ready. You can choose a repository while your machine starts." }
-            return state == .preparing ? ManagedRunnerCopy.Setup.Notice.preparing : ManagedRunnerCopy.Setup.Notice.asleep
+            if fromGithub && state == .preparing { return l10n.t(OrbitL10n.Projects.machineSetupCloudReadyNotice) }
+            return state == .preparing ? ManagedRunnerCopy.Setup.Notice.preparing(l10n) : ManagedRunnerCopy.Setup.Notice.asleep(l10n)
         }
         if offline {
-            return MachineSetup.isConnecting(runner) ? MachineSetupCopy.setupConnectingCreate(machine: machine)
-                : MachineSetupCopy.setupOfflineCreate(machine: machine)
+            return MachineSetup.isConnecting(runner) ? MachineSetupCopy.setupConnectingCreate(machine: machine, l10n: l10n)
+                : MachineSetupCopy.setupOfflineCreate(machine: machine, l10n: l10n)
         }
         guard !fromGithub, !checksFolders else { return nil }
         return MachineSetup.updatesItself(runner)
-            ? MachineSetupCopy.setupUpdatingCreate(machine: machine)
-            : MachineSetupCopy.setupNeedsUpdate(machine: machine)
+            ? MachineSetupCopy.setupUpdatingCreate(machine: machine, l10n: l10n)
+            : MachineSetupCopy.setupNeedsUpdate(machine: machine, l10n: l10n)
     }
 
     private func noticeLine(_ text: String) -> some View {
@@ -418,7 +421,7 @@ private struct MachineSetupCard: View {
     }
 
     private var openMachine: some View {
-        Button(MachineSetupCopy.SETUP_OPEN_MACHINE) { app.route(to: .runner(runner.id)) }
+        Button(MachineSetupCopy.openMachine(l10n)) { app.route(to: .runner(runner.id)) }
             .buttonStyle(.plain)
             .font(.orbitLabel)
             .foregroundStyle(Color.accentColor)
@@ -428,7 +431,7 @@ private struct MachineSetupCard: View {
 
     private var folderField: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(MachineSetupCopy.SETUP_FOLDER).fontWeight(.semibold)
+            Text(MachineSetupCopy.folder(l10n)).fontWeight(.semibold)
             HStack(spacing: 4) {
                 if !fullPath {
                     Text(MachineSetup.newFolderPath(root: root, name: ""))
@@ -437,7 +440,7 @@ private struct MachineSetupCard: View {
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
-                TextField(setup.existingFolder ? "/path/to/folder" : MachineSetupCopy.SETUP_NEW_FOLDER_NAME,
+                TextField(setup.existingFolder ? "/path/to/folder" : MachineSetupCopy.newFolderName(l10n),
                           text: Binding(get: { setup.typed }, set: { setup.typed = $0 }))
                     .textFieldStyle(.roundedBorder)
                     .font(.orbitMono)
@@ -446,11 +449,11 @@ private struct MachineSetupCard: View {
                     .textInputAutocapitalization(.never)
                     #endif
                     .onSubmit { create() }
-                    .accessibilityLabel(MachineSetupCopy.SETUP_FOLDER)
+                    .accessibilityLabel(MachineSetupCopy.folder(l10n))
             }
             .disabled(disabled || setup.creating)
             if setup.existingFolder && !MachineSetup.isFolderPath(folder) {
-                meta("Enter the full path to an existing folder.")
+                meta(l10n.t(OrbitL10n.Projects.machineSetupFullPath))
             } else { folderLine }
         }
     }
@@ -460,7 +463,7 @@ private struct MachineSetupCard: View {
     @ViewBuilder private var folderLine: some View {
         switch MachineSetup.folderLine(folder: folder, createError: setup.createError, found: found,
                                        unanswered: current != nil && found == nil, machine: machine, managedState: managedState,
-                                       pathHintRoot: addsWorkspace ? root : nil) {
+                                       pathHintRoot: addsWorkspace ? root : nil, l10n: l10n) {
         case .meta(let text):
             meta(text)
         case .verdict(let text, let tone):
@@ -470,7 +473,7 @@ private struct MachineSetupCard: View {
         case .noAnswer:
             noAnswer { attempt += 1 }
         case .checking:
-            Text(MachineSetupCopy.setupChecking(machine: machine))
+            Text(MachineSetupCopy.setupChecking(machine: machine, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
         }
@@ -480,20 +483,20 @@ private struct MachineSetupCard: View {
 
     private var nameField: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(MachineSetupCopy.SETUP_NAME).fontWeight(.semibold)
+            Text(MachineSetupCopy.name(l10n)).fontWeight(.semibold)
             HStack(spacing: 8) {
                 // The folder's until it is edited; from then on what was typed, emptied included.
-                TextField(WorkspaceNameField.placeholder(folder: followed),
+                TextField(WorkspaceNameField.placeholder(folder: followed, l10n: l10n),
                           text: Binding(get: { setup.name.shown(folder: followed) },
                                         set: { setup.name.edit($0, folder: followed) }))
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { create() }
-                    .accessibilityLabel(MachineSetupCopy.SETUP_NAME)
+                    .accessibilityLabel(MachineSetupCopy.name(l10n))
                     .disabled((fromGithub ? offline : disabled) || setup.creating)
                 Button(action: create) {
                     HStack(spacing: 6) {
                         if setup.creating { ProgressView().controlSize(.mini) }
-                        Text(MachineSetupCopy.SETUP_CREATE)
+                        Text(MachineSetupCopy.create(l10n))
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -502,7 +505,7 @@ private struct MachineSetupCard: View {
                 .fontWeight(.semibold)
                 .disabled(!canCreate)
             }
-            let line = setup.name.line(folder: followed)
+            let line = setup.name.line(folder: followed, l10n: l10n)
             if line.bad { verdictLine(line.text, tone: .bad) } else { meta(line.text) }
         }
     }
@@ -513,15 +516,15 @@ private struct MachineSetupCard: View {
                                disabled: setup.creating || (offline && integration.usable),
                                onCandidate: { setup.repository = $0 }, onEnter: { create() })
             if let why = setup.createError {
-                verdictLine(MachineSetupCopy.setupCreateFailed(why: why), tone: .bad)
+                verdictLine(MachineSetupCopy.setupCreateFailed(why: why, l10n: l10n), tone: .bad)
             } else if case .github(let pick)? = setup.repository {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(MachineSetupCopy.setupGithubDonePath(repository: pick.repository,
-                                                              path: MachineSetup.homeShortPath(pick.path)))
+                                                              path: MachineSetup.homeShortPath(pick.path), l10n: l10n))
                         .font(.orbitMono)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    meta(MachineSetupCopy.SETUP_GITHUB_DONE)
+                    meta(MachineSetupCopy.githubDone(l10n))
                 }
             }
         }
@@ -533,8 +536,8 @@ private struct MachineSetupCard: View {
     /// A check the machine gave no answer to, and the way to ask it again.
     private func noAnswer(again: @escaping () -> Void) -> some View {
         HStack(spacing: 6) {
-            verdictLine(MachineSetupCopy.setupNoAnswer(machine: machine), tone: .bad)
-            Button(MachineSetupCopy.SETUP_CHECK_AGAIN, action: again)
+            verdictLine(MachineSetupCopy.setupNoAnswer(machine: machine, l10n: l10n), tone: .bad)
+            Button(MachineSetupCopy.checkAgain(l10n), action: again)
                 .buttonStyle(.plain)
                 .font(.orbitLabel)
                 .foregroundStyle(Color.accentColor)
@@ -560,6 +563,7 @@ private struct MachineSetupCard: View {
 /// ways to change it. Having said that is what lets the send ask nothing more first.
 struct CreatedWorkspaceLineView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let line: CreatedWorkspaceLine
     let console: ConsoleModel
 
@@ -617,12 +621,12 @@ struct CreatedWorkspaceLineView: View {
             }
             if line.live {
                 HStack(spacing: 5) {
-                    Button(MachineSetupCopy.CREATED_RENAME) {
+                    Button(MachineSetupCopy.createdRename(l10n)) {
                         draft = line.name
                         renaming = true
                     }
                     Text(verbatim: "·")
-                    Button(MachineSetupCopy.CREATED_SETTINGS) { showSettings = true }
+                    Button(MachineSetupCopy.createdSettings(l10n)) { showSettings = true }
                         .disabled(app.agents?.agent(line.workspaceID) == nil)
                 }
                 .buttonStyle(.plain)
@@ -633,16 +637,16 @@ struct CreatedWorkspaceLineView: View {
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("created-workspace")
-        .alert(MachineSetupCopy.CREATED_RENAME_LABEL, isPresented: $renaming) {
-            TextField(MachineSetupCopy.CREATED_RENAME_LABEL, text: $draft)
-            Button("Save") {
+        .alert(MachineSetupCopy.createdRenameLabel(l10n), isPresented: $renaming) {
+            TextField(MachineSetupCopy.createdRenameLabel(l10n), text: $draft)
+            Button(l10n.t(OrbitL10n.Common.save)) {
                 Task {
                     await console.renameCreatedWorkspace(draft)
                     await app.agents?.load()
                 }
             }
             .keyboardShortcut(.defaultAction)
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
         .sheet(isPresented: $showSettings) {
             if let agents = app.agents, let agent = agents.agent(line.workspaceID) {
@@ -654,8 +658,8 @@ struct CreatedWorkspaceLineView: View {
     private var made: AttributedString {
         var name = AttributedString(line.name)
         name.inlinePresentationIntent = .stronglyEmphasized
-        return AttributedString("\(MachineSetupCopy.CREATED_WORKSPACE) ") + name
-            + AttributedString(" \(MachineSetupCopy.CREATED_ON) \(line.machine)")
+        return AttributedString("\(MachineSetupCopy.createdWorkspace(l10n)) ") + name
+            + AttributedString(" \(MachineSetupCopy.createdOn(l10n)) \(line.machine)")
     }
 
     private var madeAndWhere: AttributedString {
@@ -669,6 +673,7 @@ struct CreatedWorkspaceLineView: View {
 /// again, or the workspace's settings for a folder already taken.
 struct CloneStatusLineView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     let line: CreatedWorkspaceLine
     let repository: String
@@ -701,9 +706,9 @@ struct CloneStatusLineView: View {
         VStack(spacing: 4) {
             HStack(spacing: 5) {
                 ProgressView().controlSize(.mini)
-                Text(clone.state == .cloning ? MachineSetupCopy.CLONE_CLONING : MachineSetupCopy.CLONE_WAITING)
+                Text(clone.state == .cloning ? MachineSetupCopy.cloneCloning(l10n) : MachineSetupCopy.cloneWaiting(l10n))
                 Text(repository).fontWeight(.semibold).foregroundStyle(.primary)
-                Text(MachineSetupCopy.CREATED_ON)
+                Text(MachineSetupCopy.createdOn(l10n))
                 Text(line.machine).fontWeight(.semibold).foregroundStyle(.primary)
             }
             .lineLimit(1)
@@ -712,7 +717,7 @@ struct CloneStatusLineView: View {
                 HStack(spacing: 6) {
                     ProgressView(value: Double(progress), total: 100)
                         .frame(width: 120)
-                        .accessibilityLabel("\(MachineSetupCopy.CLONE_CLONING) \(repository)")
+                        .accessibilityLabel("\(MachineSetupCopy.cloneCloning(l10n)) \(repository)")
                     Text(verbatim: "\(progress)%").monospacedDigit()
                 }
             }
@@ -733,7 +738,7 @@ struct CloneStatusLineView: View {
                     if let installURL = app.github?.installUrl.flatMap(URL.init(string:)) {
                         Link(destination: installURL) {
                             HStack(spacing: 3) {
-                                Text(MachineSetupCopy.CLONE_INSTALL_ON_GITHUB)
+                                Text(MachineSetupCopy.cloneInstallOnGithub(l10n))
                                 Image(systemName: "arrow.up.right.square")
                             }
                         }
@@ -741,13 +746,13 @@ struct CloneStatusLineView: View {
                     }
                     retryButton
                 case .signInExpired:
-                    Button(MachineSetupCopy.CLONE_RECONNECT) { reconnect() }
+                    Button(MachineSetupCopy.cloneReconnect(l10n)) { reconnect() }
                     Text(verbatim: "·")
                     retryButton
                 case .folderTaken, .other:
                     retryButton
                     Text(verbatim: "·")
-                    Button(MachineSetupCopy.CREATED_SETTINGS) { showSettings = true }
+                    Button(MachineSetupCopy.createdSettings(l10n)) { showSettings = true }
                         .disabled(app.agents?.agent(line.workspaceID) == nil)
                 }
             }
@@ -758,19 +763,19 @@ struct CloneStatusLineView: View {
 
     private func reason(_ failure: CloneFailure) -> String {
         switch failure {
-        case .appRemoved: return MachineSetupCopy.cloneAppRemoved(repository: repository)
-        case .signInExpired: return MachineSetupCopy.CLONE_SIGN_IN_EXPIRED
+        case .appRemoved: return MachineSetupCopy.cloneAppRemoved(repository: repository, l10n: l10n)
+        case .signInExpired: return MachineSetupCopy.cloneSignInExpired(l10n)
         case .folderTaken, .other:
-            return MachineSetupCopy.cloneCouldNot(repository: repository, why: WorkspaceClone.reason(line.cloneError))
+            return MachineSetupCopy.cloneCouldNot(repository: repository, why: WorkspaceClone.reason(line.cloneError), l10n: l10n)
         }
     }
 
     private var retryButton: some View {
-        Button(MachineSetupCopy.CLONE_RETRY) {
+        Button(MachineSetupCopy.cloneRetry(l10n)) {
             retrying = true
             Task {
                 if let why = await app.retryClone(workspaceID: line.workspaceID) {
-                    app.showToast(MachineSetupCopy.CLONE_RETRY_FAILED, detail: why, tone: .error)
+                    app.showToast(MachineSetupCopy.cloneRetryFailed(l10n), detail: why, tone: .error)
                 }
                 retrying = false
             }
@@ -783,7 +788,7 @@ struct CloneStatusLineView: View {
             do {
                 openURL(try await app.githubSignInURL())
             } catch {
-                app.showToast(MachineSetupCopy.setupGithubConnectFailed(why: APIClient.failureReason(error)), tone: .error)
+                app.showToast(MachineSetupCopy.setupGithubConnectFailed(why: APIClient.failureReason(error), l10n: l10n), tone: .error)
             }
         }
     }

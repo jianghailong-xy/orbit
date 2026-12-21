@@ -10,6 +10,7 @@ struct WorkspaceMachinePicker: View {
     /// itself is `ComposerMachinePill`, in the composer's toolbar; this view keeps the no-machine notice and the read.
     var inHero = false
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @State private var adding = false
     #if os(iOS)
     @State private var choosingMachine = false
@@ -24,9 +25,9 @@ struct WorkspaceMachinePicker: View {
         let query = Query(workspace: workspace, parameters: console.placementParameters)
         VStack(alignment: inHero ? .center : .leading, spacing: 4) {
             if workspace.hasNoMachines {
-                Text("No machines attached. Add a machine to start new sessions in this workspace.")
+                Text(l10n.t(OrbitL10n.Sessions.consoleMachinesNone))
                     .multilineTextAlignment(inHero ? .center : .leading)
-                Button("Add a machine") { adding = true }
+                Button(l10n.t(OrbitL10n.Settings.addMachine)) { adding = true }
             }
             #if os(iOS)
             iosPlacement
@@ -64,7 +65,7 @@ struct WorkspaceMachinePicker: View {
                         .truncationMode(.tail)
                         .foregroundStyle(lineInk)
                     if copy.full != nil {
-                        Text("· \(WorkspaceMachinePickerCopy.fullBadge)")
+                        Text("· \(WorkspaceMachinePickerCopy.fullBadge(l10n))")
                             .foregroundStyle(pillWarning)
                     }
                     Image(systemName: "chevron.down")
@@ -77,7 +78,7 @@ struct WorkspaceMachinePicker: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(copy.accessibility)
-            .accessibilityHint("Opens machine choices")
+            .accessibilityHint(l10n.t(OrbitL10n.Projects.machinePickerOpensChoices))
             .sheet(isPresented: $choosingMachine) {
                 WorkspaceRunOnSheet(console: console, workspace: workspace, agents: agents,
                                     managed: app.managedRunner?.status) { id in
@@ -101,7 +102,7 @@ struct WorkspaceMachinePicker: View {
     private var lineInk: Color { copy.noMachineReady ? pillWarning : pillQuiet }
     private var pillWarning: Color { .orange }
     private var pillQuiet: Color { .secondary }
-    private var copy: MachinePillCopy { MachinePillCopy(console: console, agents: agents, app: app) }
+    private var copy: MachinePillCopy { MachinePillCopy(console: console, agents: agents, app: app, l10n: l10n) }
 
     private func choose(_ id: String?) {
         console.selectMachine(id, runners: agents.runnerRows)
@@ -118,15 +119,16 @@ struct ComposerMachinePill: View {
     let workspace: Agent
     let agents: AgentsModel
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @State private var hovering = false
     @FocusState private var isFocused: Bool
 
     var body: some View {
         if let machines = workspace.machines, machines.count > 1 {
-            let copy = MachinePillCopy(console: console, agents: agents, app: app)
+            let copy = MachinePillCopy(console: console, agents: agents, app: app, l10n: l10n)
             OrbitMenu(side: .top, align: .leading, minWidth: 210, maxWidth: 352, wrapLabels: true) {
                 OrbitMenuSection {
-                    OrbitMenuAction("Pick for me", subtitle: copy.autoDetail,
+                    OrbitMenuAction(WorkspaceMachinePickerCopy.pickForMe(l10n), subtitle: copy.autoDetail,
                                     selected: console.explicitMachine == nil) { choose(nil) }
                     for machine in machines {
                         OrbitMenuAction(machine.name, subtitle: copy.detail(machine),
@@ -205,6 +207,7 @@ private struct MachinePillCopy {
     let console: ConsoleModel
     let agents: AgentsModel
     let app: AppModel
+    let l10n: OrbitL10n
 
     /// The pill names the machine itself — the permission mode beside it already says Auto (Fable review, 2026-12-15).
     /// Pinned and automatic both name a machine, so the pin glyph tells them apart; with none ready the pill warns.
@@ -218,41 +221,35 @@ private struct MachinePillCopy {
     }
 
     var label: String {
-        console.explicitMachine?.name ?? console.automaticMachine?.name ?? WorkspaceMachinePickerCopy.noMachineReady
+        console.explicitMachine?.name ?? console.automaticMachine?.name ?? WorkspaceMachinePickerCopy.noMachineReady(l10n)
     }
 
     var iosLabel: String {
-        WorkspaceMachinePickerCopy.iosLabel(explicit: console.explicitMachine, automatic: console.automaticMachine)
+        WorkspaceMachinePickerCopy.iosLabel(explicit: console.explicitMachine, automatic: console.automaticMachine, l10n: l10n)
     }
 
     var accessibility: String {
         WorkspaceMachinePickerCopy.accessibility(explicit: console.explicitMachine,
-                                                 automatic: console.automaticMachine, full: full)
+                                                 automatic: console.automaticMachine, full: full, l10n: l10n)
     }
 
     var help: String {
-        if let explicit = console.explicitMachine { return "Runs on \(explicit.name), pinned to this machine." }
-        if let automatic = console.automaticMachine {
-            if let full {
-                return "Runs on \(automatic.name). All \(full.total) slots are busy, so this session waits for one. No other machine can take it; open the menu to see why."
-            }
-            return "Runs on \(automatic.name). Orbit picks the first ready machine for this model; choose one to pin it."
-        }
-        return console.machinePreview?.message ?? "No machine ready. Choose a machine to run this session on."
+        WorkspaceMachinePickerCopy.help(explicit: console.explicitMachine, automatic: console.automaticMachine,
+                                        preview: console.machinePreview, full: full, l10n: l10n)
     }
 
     var autoDetail: String? {
         WorkspaceMachinePickerCopy.autoDetail(automatic: console.automaticMachine, preview: console.machinePreview,
-                                              full: full)
+                                              full: full, l10n: l10n)
     }
 
     func detail(_ machine: WorkspaceMachine) -> String {
         let row = agents.runnerRow(machine.runnerId) ?? machine.runner
-        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status)?.label
-            ?? (row.map(AgentListLogic.isOnline) == true ? "Online" : "Offline")
+        let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
+            ?? (row.map(AgentListLogic.isOnline) == true ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
         return WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence,
                                                         automatic: console.automaticMachine,
-                                                        preview: console.machinePreview, full: full)
+                                                        preview: console.machinePreview, full: full, l10n: l10n)
     }
 }
 
@@ -267,6 +264,7 @@ private struct WorkspaceRunOnSheet: View {
     let managed: ManagedRunnerStatus?
     let onPick: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     private var machines: [WorkspaceMachine] { workspace.machines ?? [] }
 
@@ -274,7 +272,7 @@ private struct WorkspaceRunOnSheet: View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
-                Text("Run on").font(.headline)
+                Text(l10n.t(OrbitL10n.Projects.machineSetupRunOn)).font(.headline)
                 Spacer()
             }
             .overlay(alignment: .trailing) {
@@ -286,7 +284,7 @@ private struct WorkspaceRunOnSheet: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Close")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
             }
             .padding(.horizontal, 18)
             .padding(.top, 18)
@@ -295,7 +293,7 @@ private struct WorkspaceRunOnSheet: View {
             ScrollView {
                 VStack(spacing: 0) {
                     autoRow
-                    Text("Pin for this session")
+                    Text(l10n.t(OrbitL10n.Projects.machinePickerPinSection))
                         .font(.caption2.weight(.semibold))
                         .tracking(0.6)
                         .textCase(.uppercase)
@@ -307,7 +305,7 @@ private struct WorkspaceRunOnSheet: View {
                     ForEach(machines) { machine in
                         machineRow(machine)
                     }
-                    Text("Choosing a machine pins this session to it. Orbit tries the machines in the order set under Workspace → Machines.")
+                    Text(l10n.t(OrbitL10n.Projects.machinePickerPinNote))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -329,7 +327,7 @@ private struct WorkspaceRunOnSheet: View {
 
     private var autoDetail: String? {
         WorkspaceMachinePickerCopy.autoDetail(automatic: console.automaticMachine, preview: console.machinePreview,
-                                              full: full)
+                                              full: full, l10n: l10n)
     }
 
     private var automaticSelected: Bool { console.explicitMachine == nil }
@@ -338,7 +336,7 @@ private struct WorkspaceRunOnSheet: View {
         Button { onPick(nil); dismiss() } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Pick for me")
+                    Text(WorkspaceMachinePickerCopy.pickForMe(l10n))
                         .font(.body.weight(automaticSelected ? .semibold : .regular))
                         .foregroundStyle(.primary)
                     if let autoDetail {
@@ -398,7 +396,7 @@ private struct WorkspaceRunOnSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(presence(machine) == "Offline" ? 0.55 : 1)
+        .opacity(offline(machine) ? 0.55 : 1)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -416,20 +414,26 @@ private struct WorkspaceRunOnSheet: View {
 
     private func presence(_ machine: WorkspaceMachine) -> String {
         let row = runner(machine)
-        return ManagedRunnerLogic.row(runnerID: machine.runnerId, status: managed)?.label
-            ?? (row.map(AgentListLogic.isOnline) == true ? "Online" : "Offline")
+        return ManagedRunnerLogic.row(runnerID: machine.runnerId, status: managed, l10n: l10n)?.label
+            ?? (row.map(AgentListLogic.isOnline) == true ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
+    }
+
+    /// Offline by the heartbeat, and not the managed runner (whose own word stands in for its presence).
+    private func offline(_ machine: WorkspaceMachine) -> Bool {
+        ManagedRunnerLogic.row(runnerID: machine.runnerId, status: managed) == nil
+            && runner(machine).map(AgentListLogic.isOnline) != true
     }
 
     private func detail(_ machine: WorkspaceMachine) -> String {
         WorkspaceMachinePickerCopy.machineDetail(machine: machine, presence: presence(machine),
                                                  automatic: console.automaticMachine,
-                                                 preview: console.machinePreview, full: full)
+                                                 preview: console.machinePreview, full: full, l10n: l10n)
     }
 
     private func statusColor(_ machine: WorkspaceMachine) -> Color {
         if machine.cloneState == "FAILED" { return .red }
         if machine.cloneState == "CLONING" { return .orange }
-        if presence(machine) == "Offline" { return .secondary }
+        if offline(machine) { return .secondary }
         return (runner(machine).map(AgentListLogic.isOnline) == true) ? .green : .secondary
     }
 }

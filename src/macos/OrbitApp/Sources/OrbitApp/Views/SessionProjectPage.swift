@@ -738,7 +738,7 @@ struct SessionProjectPage: View {
                     .macProjectCardRow()
                     .listRowSeparator(.hidden)
             }
-            if let detail = ProjectDone.staleRequest(app.projectSessionsOpenItems) {
+            if let detail = ProjectDone.staleRequest(app.projectSessionsOpenItems, l10n: l10n) {
                 ProjectStaleDoneRow(detail: detail)
                     .macProjectCardRow()
                     .listRowSeparator(.hidden)
@@ -942,7 +942,7 @@ struct SessionProjectPage: View {
     @ViewBuilder private var firstCard: some View {
         if let subject = doneSubject, ProjectPage.drawsEnding(subject) {
             ProjectNotDoneCard(subject: subject, confirmedAt: app.projectSessionsConfirmedAt, onReopen: {
-                guard let store = app.projects?.detail(address.projectID) else { return ProjectDone.notReopened }
+                guard let store = app.projects?.detail(address.projectID) else { return ProjectDone.Words(l10n).notReopened }
                 if let error = await store.setStatus(.open) { return error }
                 await app.loadProjectDone(address)
                 return nil
@@ -1019,7 +1019,7 @@ struct SessionProjectPage: View {
                     VStack(alignment: .leading, spacing: OrbitTextScale.points(2)) {
                         HStack(spacing: OrbitTextScale.points(7)) {
                             Circle().fill(Color.orange).frame(width: OrbitTextScale.points(8), height: OrbitTextScale.points(8))
-                            Text(StartProject.readyToStart).font(.orbitLabel.weight(.semibold))
+                            Text(StartProject.Words(l10n).readyToStart).font(.orbitLabel.weight(.semibold))
                             Spacer(minLength: 8)
                             if let ago = RelativeTime.format(item.waitingSince) {
                                 Text(SessionProjectCopy.startAsked(ago, l10n: l10n))
@@ -1049,7 +1049,7 @@ struct SessionProjectPage: View {
                         Text(SessionProjectCopy.Words(l10n).startNotAsked).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                     Button { openStart(.own) } label: {
-                        Text(StartProject.rowOwn).font(.orbitLabel.weight(.semibold))
+                        Text(StartProject.PageWords(l10n).rowOwn).font(.orbitLabel.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -1093,11 +1093,11 @@ struct SessionProjectPage: View {
                     // stop it asking: How it runs, on the project's page (owner decision 2026-11-10).
                     askReason: PromotionCards.askReason(
                         merge.current, line: app.projectSessionsIntegration?.line,
-                        deliveryMode: app.projectSessionsIntegration?.deliveryMode),
+                        deliveryMode: app.projectSessionsIntegration?.deliveryMode, l10n: l10n),
                     onLetAgentPush: { openProject() },
                     blockedBy: merge.current.flatMap { view in
                         app.projectSessionsIntegration.flatMap {
-                            PromotionCards.blockedByLine(view, landings: $0.landTasks)
+                            PromotionCards.blockedByLine(view, landings: $0.landTasks, l10n: l10n)
                         }
                     },
                     now: context.date,
@@ -1275,6 +1275,7 @@ struct SessionProjectPage: View {
 ///
 /// Only the asking card is orange: it is the one thing on the page waiting on the reader.
 private struct ProjectMergeCardView: View {
+    @Environment(\.l10n) private var l10n
     let merge: ProjectMergeModel
     let shape: ProjectMergeCard.Shape
     /// The merge job's live line, drawn inside the card while one is in flight.
@@ -1328,7 +1329,7 @@ private struct ProjectMergeCardView: View {
                     }
                     timedOutDoors
                 } else {
-                    if let line = PromotionCards.onPassLine(merge.current) {
+                    if let line = PromotionCards.onPassLine(merge.current, l10n: l10n) {
                         Text(line).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                 }
@@ -1364,7 +1365,7 @@ private struct ProjectMergeCardView: View {
         // M-T10), before any of the card's other lines.
         let shape = merge.current?.cancelRequested == true
             ? ProjectPage.LandingHead(right: line.head.right, isClock: line.head.isClock,
-                                      detail: "\(line.head.detail) · \(PromotionCards.stopRequestedClause)")
+                                      detail: "\(line.head.detail) · \(PromotionCards.Words(l10n).stopRequestedClause)")
             : line.head
         let ink: Color = line.timedOut ? ProjectPalette.warningInk : line.running ? .accentColor : .secondary
         HStack(spacing: OrbitTextScale.points(11)) {
@@ -1408,8 +1409,8 @@ private struct ProjectMergeCardView: View {
     @ViewBuilder private var timedOutDoors: some View {
         HStack(spacing: OrbitTextScale.points(8)) {
             if mergeJobKind == "CHECK_PROMOTION", let view = merge.current {
-                Button { act { await run(PromotionCards.rerunFailed) { try await rerunCheck(view.promotionId) } } } label: {
-                    Text(PromotionCards.rerunTheCheck)
+                Button { act { await run(PromotionCards.Words(l10n).rerunFailed) { try await rerunCheck(view.promotionId) } } } label: {
+                    Text(PromotionCards.Words(l10n).rerunTheCheck)
                 }
                 .font(.orbitLabel.weight(.semibold))
                 .buttonStyle(.borderedProminent)
@@ -1419,8 +1420,8 @@ private struct ProjectMergeCardView: View {
             Spacer(minLength: 8)
             if let mergeJobID {
                 Button(role: .destructive) {
-                    act { await run(PromotionCards.abandonFailed) { try await abandon(mergeJobID) } }
-                } label: { Text(PromotionCards.abandon) }
+                    act { await run(PromotionCards.Words(l10n).abandonFailed) { try await abandon(mergeJobID) } }
+                } label: { Text(PromotionCards.Words(l10n).abandon) }
                     .font(.orbitLabel.weight(.semibold))
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -1463,12 +1464,12 @@ private struct ProjectMergeCardView: View {
     /// A: what would land, the proof it was checked, and the two presses — the full review is a
     /// tap away for anyone who wants every row before pressing.
     @ViewBuilder private func asking(_ view: ProjectPromotionView) -> some View {
-        header(PromotionCards.pageTitle(view), symbol: "arrow.triangle.merge", badge: PromotionCards.needsYouBadge)
-        Text(PromotionCards.branchLine(view))
+        header(PromotionCards.pageTitle(view, l10n: l10n), symbol: "arrow.triangle.merge", badge: PromotionCards.Words(l10n).needsYouBadge)
+        Text(PromotionCards.branchLine(view, l10n: l10n))
             .font(.orbitMeta).foregroundStyle(.secondary)
             .lineLimit(1).truncationMode(.middle)
         Divider()
-        Text(PromotionCards.pageCounts(view)).font(.orbitLabel.weight(.semibold))
+        Text(PromotionCards.pageCounts(view, l10n: l10n)).font(.orbitLabel.weight(.semibold))
         let tasks = PromotionCards.taskTitles(view)
         ForEach(Array(tasks.shown.enumerated()), id: \.offset) { _, title in
             HStack(alignment: .firstTextBaseline, spacing: OrbitTextScale.points(6)) {
@@ -1477,14 +1478,14 @@ private struct ProjectMergeCardView: View {
             }
             .font(.orbitLabel)
         }
-        if let more = PromotionCards.moreTasks(tasks.more) {
+        if let more = PromotionCards.moreTasks(tasks.more, l10n: l10n) {
             Text(more).font(.orbitMeta).foregroundStyle(.secondary)
         }
-        Text("\(PromotionCards.previewChecks(view)) · \(PromotionCards.upstreamLine(view))")
+        Text("\(PromotionCards.previewChecks(view, l10n: l10n)) · \(PromotionCards.upstreamLine(view, l10n: l10n))")
             .font(.orbitMeta.weight(.semibold))
             .foregroundStyle(!view.checks.isEmpty && view.checks.allSatisfy(\.passed) && view.conflicts.isEmpty
                              ? Color.green : Color.primary)
-        if let met = merge.criteriaMet, let line = PromotionCards.criteriaLine(met: met.met, of: met.total) {
+        if let met = merge.criteriaMet, let line = PromotionCards.criteriaLine(met: met.met, of: met.total, l10n: l10n) {
             Text(line).font(.orbitMeta).foregroundStyle(.secondary)
         }
         if let askReason {
@@ -1492,7 +1493,7 @@ private struct ProjectMergeCardView: View {
                 Text(askReason)
                     .font(.orbitMeta).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(PromotionCards.letAgentPushInstead, action: onLetAgentPush)
+                Button(PromotionCards.Words(l10n).letAgentPushInstead, action: onLetAgentPush)
                     .font(.orbitMeta.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
                     .buttonStyle(.plain)
@@ -1503,19 +1504,19 @@ private struct ProjectMergeCardView: View {
         }
         HStack(spacing: OrbitTextScale.points(8)) {
             Button { act { await merge.confirmMergeToMain(view) } } label: {
-                Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef)))
+                Text(PromotionCards.mergeTo(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(acting || !PromotionCards.confirmable(view))
             Button { act { await merge.declineMergeToMain(view) } } label: {
-                Text(PromotionCards.notNow)
+                Text(PromotionCards.Words(l10n).notNow)
             }
             .buttonStyle(.bordered)
             .disabled(acting)
         }
         .padding(.top, OrbitTextScale.points(2))
-        footer(left: PromotionCards.askedLine(view, now: now), view: view)
+        footer(left: PromotionCards.askedLine(view, now: now, l10n: l10n), view: view)
     }
 
     /// B: under way, and the reader may walk away; Cancel until the push begins.
@@ -1530,12 +1531,12 @@ private struct ProjectMergeCardView: View {
         let cancelling = view.cancelRequested
         let tooLate = view.pushBoundaryPassed
         header(cancelling
-               ? (tooLate ? PromotionCards.tooLateToCancel : PromotionCards.cancellingTheMerge)
-               : PromotionCards.pageTitle(view),
+               ? (tooLate ? PromotionCards.Words(l10n).tooLateToCancel : PromotionCards.Words(l10n).cancellingTheMerge)
+               : PromotionCards.pageTitle(view, l10n: l10n),
                symbol: "arrow.triangle.merge")
         Text(cancelling && !tooLate
-             ? PromotionCards.cancelStopsSoon
-             : PromotionCards.mergingStatusLine(view))
+             ? PromotionCards.Words(l10n).cancelStopsSoon
+             : PromotionCards.mergingStatusLine(view, l10n: l10n))
             .font(.orbitLabel)
         if let landing { landingRow(landing) }
         if timedOut {
@@ -1545,17 +1546,17 @@ private struct ProjectMergeCardView: View {
             }
             timedOutDoors
         } else {
-            Text(cancelling ? PromotionCards.cancelMayStillMerge : PromotionCards.pageNothingToDo)
+            Text(cancelling ? PromotionCards.Words(l10n).cancelMayStillMerge : PromotionCards.Words(l10n).pageNothingToDo)
                 .font(.orbitMeta).foregroundStyle(.secondary)
             HStack(spacing: OrbitTextScale.points(8)) {
                 Spacer(minLength: 8)
                 if cancelling {
-                    Text(PromotionCards.cancelRequestedLabel)
+                    Text(PromotionCards.Words(l10n).cancelRequestedLabel)
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(.secondary)
                 } else {
                     Button { act { await merge.cancelMergeToMain(view) } } label: {
-                        Text(PromotionCards.cancel)
+                        Text(PromotionCards.Words(l10n).cancel)
                     }
                     .buttonStyle(.bordered)
                     .disabled(acting || view.execution?.phase == "PUSH")
@@ -1569,19 +1570,19 @@ private struct ProjectMergeCardView: View {
     /// draw (`PromotionCards.holder`).
     @ViewBuilder private func blocked(_ view: ProjectPromotionView) -> some View {
         let holder = PromotionCards.holder(of: view.promotionId, in: merge.openItems)
-        header(PromotionCards.pageTitle(view), symbol: "exclamationmark.triangle.fill")
-        Text(PromotionCards.blockedLine(view)).font(.orbitLabel)
+        header(PromotionCards.pageTitle(view, l10n: l10n), symbol: "exclamationmark.triangle.fill")
+        Text(PromotionCards.blockedLine(view, l10n: l10n)).font(.orbitLabel)
         // Who is in front of it, when the project's own line is busy: the landing holding this
         // branch, and what is holding that one. Absent when the line is doing nothing here.
         if let inFront = blockedBy {
             HStack(alignment: .firstTextBaseline, spacing: OrbitTextScale.points(4)) {
-                Text("\(PromotionCards.blockedByLabel): ").foregroundStyle(.secondary)
+                Text("\(PromotionCards.Words(l10n).blockedByLabel): ").foregroundStyle(.secondary)
                 Text(inFront)
             }
             .font(.orbitMeta)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if let resolving = PromotionCards.resolvingLine(holder, now: now) {
+        if let resolving = PromotionCards.resolvingLine(holder, now: now, l10n: l10n) {
             HStack(spacing: OrbitTextScale.points(6)) {
                 if PromotionCards.resolvingSpins(holder) { ProgressView().controlSize(.mini) }
                 Text(resolving)
@@ -1596,7 +1597,7 @@ private struct ProjectMergeCardView: View {
             // The whole card, as the web strip's blocked card opens it: every row, and why.
             Button { onDetails(view.promotionId) } label: {
                 HStack(spacing: OrbitTextScale.points(2)) {
-                    Text(PromotionCards.details)
+                    Text(PromotionCards.Words(l10n).details)
                     Image(systemName: "chevron.right")
                 }
             }
@@ -1605,7 +1606,7 @@ private struct ProjectMergeCardView: View {
             if let onCoordinator {
                 Button(action: onCoordinator) {
                     HStack(spacing: OrbitTextScale.points(2)) {
-                        Text(PromotionCards.openCoordinator)
+                        Text(PromotionCards.Words(l10n).openCoordinator)
                         Image(systemName: "chevron.right")
                     }
                 }
@@ -1621,7 +1622,7 @@ private struct ProjectMergeCardView: View {
             Spacer(minLength: 8)
             Button { onDetails(view.promotionId) } label: {
                 HStack(spacing: OrbitTextScale.points(2)) {
-                    Text(PromotionCards.details)
+                    Text(PromotionCards.Words(l10n).details)
                     Image(systemName: "chevron.right")
                 }
             }
@@ -1655,6 +1656,7 @@ private struct RequestedStartProjectSheet: View {
     /// Where the card's "View tasks ›" goes: the project's page.
     let onViewTasks: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     @State private var held: ProjectOpenItemRow?
     @State private var edited: StartSettingsDraft?
     @State private var pressed = false
@@ -1722,12 +1724,12 @@ private struct RequestedStartProjectSheet: View {
             .onAppear { if held == nil { held = row } }
         } else if store.document != nil, store.confirmation != nil, store.openItems != nil {
             // The request stopped standing before this sheet could draw it: said, not drawn blank.
-            Text(StartProject.requestGone)
+            Text(StartProject.Words(l10n).requestGone)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
         } else if store.confirmationUnread {
-            Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
+            Text(AcceptanceConfirmations.staleExplanation(nil, l10n: l10n) ?? "")
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()

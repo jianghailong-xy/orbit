@@ -2,28 +2,25 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// The two clients say the same words on "Start this project?", and this is the tripwire that keeps
-/// them saying them.
+/// The two clients say the same words on "Start this project?", by the same catalog keys, and this
+/// is the tripwire that keeps them saying them.
 ///
-/// The browser declares every sentence of the start card, of How it runs and of the settings line
-/// once, in `lib/projectStart.ts` — a constant, or a function for a sentence with a number in it —
-/// and this client holds the same sentences by hand (`StartProject`, `RunSettings`). Nothing in a
-/// build catches a sentence re-worded at one end only, so this reads the other end's source.
+/// The browser draws every sentence of the start card, of How it runs and of the settings line from
+/// the shared catalog (`projects.start…`) in `lib/projectStart.ts` and `StartProjectCard.tsx`, and
+/// this client draws the same sentences from the same keys (`StartProject`, `RunSettings`). Nothing
+/// in a build catches a key changed at one end only, so this reads the other end's source, and both
+/// ends' renders are held in English and in Simplified Chinese.
 ///
 /// Shaped after `AcceptanceConfirmationCopyParityTests`, including the part that matters most: a
-/// missing counterpart is a FAILURE and never an `XCTSkip`. Every sentence is compared whole — one
-/// with a count, a title or a seal in it is rendered here with sentinels, which are then put back as
-/// the web template's own interpolations — so the words either side of a number are held too.
-///
-/// What is NOT compared, deliberately: the provenance badge (`FROM ORBIT`), which the browser takes
-/// from the confirmation card's `PROVENANCE_LABEL` rather than declaring it here, and the `ago` words,
-/// which each end takes from its own clock (`RelativeTime.format` here, `ago` there).
+/// missing counterpart is a FAILURE and never an `XCTSkip`. What is NOT compared, deliberately: the
+/// `ago` words, which each end takes from its own clock.
 final class StartProjectCardCopyParityTests: XCTestCase {
 
     private static let words = "src/web/src/lib/projectStart.ts"
     private static let card = "src/web/src/components/StartProjectCard.tsx"
     private static let workspace = "src/web/src/components/WorkspaceView.tsx"
     private static let console = "src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/App/StartProject.swift"
 
     /// Sentinels that occur in no sentence: a count with no digit the copy uses, and a title and a
     /// seal made of letters the copy never puts together.
@@ -74,98 +71,100 @@ final class StartProjectCardCopyParityTests: XCTestCase {
             .replacingOccurrences(of: "=\\s*\\n\\s*'", with: "= '", options: .regularExpression)
     }
 
-    /// The other end declares this constant with exactly these words.
-    private func assertDeclares(_ web: String, _ name: String, _ value: String,
-                                file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(web.contains("export const \(name) = '\(value)'"),
-                      "\(name) drifted: the web no longer declares it as \(value.debugDescription)",
-                      file: file, line: line)
-    }
-
-    /// The other end writes this sentence as one literal, interpolations and all. The literal may
-    /// close on either quote: a template wrapped onto a quoted string reads back as one literal that
-    /// opens on a backtick and ends on `'`.
-    private func assertSentence(_ web: String, _ rendered: String, _ values: [(String, String)],
-                                _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-        let template = values.reduce(rendered) { text, pair in
-            text.replacingOccurrences(of: pair.0, with: pair.1)
+    /// The web draws `projects.<key>` and this end `OrbitL10n.Projects.<key>`, for every key.
+    private func assertKeys(_ web: String, _ keys: [String], file: StaticString = #filePath, line: UInt = #line) throws {
+        let swift = try flat(Self.swiftCopy)
+        for key in keys {
+            XCTAssertTrue(web.contains("'projects.\(key)'"), "the web no longer draws projects.\(key)",
+                          file: file, line: line)
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"),
+                          "StartProject.swift no longer draws OrbitL10n.Projects.\(key)", file: file, line: line)
         }
-        XCTAssertTrue(web.contains("`\(template)`") || web.contains("`\(template)'"),
-                      "\(what) drifted: the web no longer contains `\(template)`",
-                      file: file, line: line)
     }
 
+    private let zh = OrbitL10n(.zhHans)
     private var n: String { "\(Self.count)" }
-
-    /// One of this end's sentences about main, as the browser writes it for whichever branch is the
-    /// project's main branch: each `main` put back as the template's `${main}`. A project on main then
-    /// reads the same sentence at both ends.
-    private static func onMainBranch(_ sentence: String) -> String {
-        sentence.replacingOccurrences(of: "main", with: "${main}")
-    }
 
     // MARK: the card
 
-    func testTheCardsFixedWordsMatchTheWeb() throws {
-        let web = try flat(Self.words)
-        assertDeclares(web, "START_PROJECT_TITLE", StartProject.title)
-        assertDeclares(web, "READY_TO_START", StartProject.readyToStart)
-        assertDeclares(web, "START_DONE_WHEN", StartProject.doneWhen)
-        assertDeclares(web, "START_PLAN", StartProject.plan)
-        assertDeclares(web, "START_HOW_IT_RUNS", StartProject.howItRuns)
-        assertDeclares(web, "START_VIEW_TASKS", StartProject.viewTasks)
-        assertDeclares(web, "START_TASK_GRAPH", StartProject.taskGraph)
-        assertDeclares(web, "START_PROJECT_ACTION", StartProject.action)
-        assertDeclares(web, "START_CHAT_PLACEHOLDER", StartProject.chatPlaceholder)
-        assertDeclares(web, "START_NOBODY_ASKED", StartProject.nobodyAsked)
-        assertDeclares(web, "START_NO_COORDINATOR_YET", StartProject.noCoordinatorYet)
-        assertDeclares(web, "START_COORDINATOR", StartProject.coordinator)
-        assertDeclares(web, "START_MORE", StartProject.more)
-        assertDeclares(web, "START_LESS", StartProject.less)
-        assertDeclares(web, "START_NOT_RECORDED", StartProject.notRecorded)
-        assertDeclares(web, "START_REQUEST_GONE", StartProject.requestGone)
-        assertDeclares(web, "START_OPENS_COORDINATOR", StartProject.opensCoordinator)
-        assertDeclares(web, "START_NOW", StartProject.now)
-        assertDeclares(web, "START_YOU", StartProject.you)
-        // The conversation's preview (docs/design/start-card-system.md, 1.1).
-        assertDeclares(web, "START_VIEW_DETAILS_AND_ACT", StartProject.viewDetailsAndAct)
-        assertDeclares(web, "START_VIEW_DETAILS", StartProject.viewDetails)
-        // The foot of the one-column plan preview (section 4, rule 3).
-        assertDeclares(web, "START_OPEN_WHOLE_GRAPH", StartProject.openWholeGraph)
-        assertSentence(web, StartProject.previewSummary(Self.title, criteria: Self.count, tasks: 24),
-                       [(Self.title, "${title}"), ("\(Self.count) criteria", "${criteria} criteria"),
-                        ("24 tasks", "${tasks} tasks")], "the preview's summary line")
-        // What still comes to the owner, and whose settings these are.
-        // Every project is Automatic (docs/mocks/all-projects-automatic ③): both ends list only what
-        // still comes to the owner with the coordinator running the project, and the footnote names
-        // no Automatic.
-        assertDeclares(web, "START_COMES_TO_YOU", StartProject.comesToYou)
-        assertDeclares(web, "START_YOU_CONFIRM", StartProject.youConfirm)
-        assertDeclares(web, "START_EACH_MERGE_INTO_MAIN", StartProject.eachMergeIntoMain)
-        assertDeclares(web, "START_CRITERIA_CHANGES", StartProject.criteriaChanges)
-        assertDeclares(web, "START_SETTINGS_SUGGESTED", StartProject.settingsSuggested)
-        assertDeclares(web, "START_CHANGE_THEM_LATER", StartProject.changeThemLater)
-        assertDeclares(web, "START_CHANGE_LATER", StartProject.changeLater)
+    func testTheCardsFixedWordsAreTheWebsKeys() throws {
+        let web = try flat(Self.words) + flat(Self.card)
+        try assertKeys(web, ["startProjectTitle", "startReadyToStart", "startHowItRuns", "startNoLine",
+                             "startViewTasks", "startTaskGraph", "startProjectAction", "startChatPlaceholder",
+                             "startNobodyAsked", "startNoCoordinatorYet", "startNotRecorded", "startRequestGone",
+                             "startOpensCoordinator", "startPreviewSummary", "startDoneWhenHead", "startPlanHead",
+                             "startPlanHeadLevels", "startAskedLine", "startExplanation", "startBarOpensCoordinator",
+                             "startBarStartsNow", "startBarConfirms", "startBarSeal", "startEachMergeInto",
+                             "startTasksYouConfirm", "startProblemsUnresolved", "startWithinMinutes",
+                             "startWithinHours", "startYouConfirm", "startCriteriaChanges",
+                             "startSettingsSuggestedNote", "startChangeLater", "startInParallel"])
+        // The few words the card draws without a constant on the web side are still the web card's.
+        let card = try flat(Self.card) + flat("src/web/src/components/StartPlanGraph.tsx")
+        for key in ["startOpenWholeGraph", "startCoordinator", "startMore",
+                    "startLess", "startNow", "startYou", "startViewDetailsAndAct", "startViewDetails",
+                    "startComesToYou"] {
+            XCTAssertTrue(card.contains("'projects.\(key)'") || web.contains("'projects.\(key)'"),
+                          "the web start card no longer draws projects.\(key)")
+            XCTAssertTrue(try flat(Self.swiftCopy).contains("OrbitL10n.Projects.\(key)"),
+                          "StartProject.swift no longer draws OrbitL10n.Projects.\(key)")
+        }
+    }
+
+    func testTheCardsFixedWordsRenderInEnglishAndSimplifiedChinese() {
+        XCTAssertEqual([StartProject.title, StartProject.readyToStart, StartProject.doneWhen, StartProject.plan,
+                        StartProject.howItRuns, StartProject.landsWhenCommits, StartProject.viewTasks,
+                        StartProject.taskGraph, StartProject.action, StartProject.chatPlaceholder,
+                        StartProject.nobodyAsked, StartProject.noCoordinatorYet, StartProject.coordinator,
+                        StartProject.more, StartProject.less, StartProject.notRecorded, StartProject.now,
+                        StartProject.you, StartProject.viewDetailsAndAct, StartProject.viewDetails,
+                        StartProject.openWholeGraph, StartProject.provenance, StartProject.comesToYou,
+                        StartProject.youConfirm, StartProject.criteriaChanges, StartProject.changeLater],
+                       ["Start this project?", "Ready to start", "Done when", "Plan", "How it runs",
+                        "Lands on the project’s branch when a task commits", "View tasks ›", "Task graph",
+                        "Start the project", "What should change before it starts?", "Nobody asked yet",
+                        "no coordinator yet", "Coordinator", "More", "Less", "That start was not recorded",
+                        "Now", "You", "View details & act", "View details", "Open the whole graph ⤢",
+                        "FROM ORBIT", "Comes to you", "you confirm it", "Any change to the criteria",
+                        "You can change any of these later on the project page."])
+        XCTAssertEqual(StartProject.requestGone,
+                       "The plan changed after the coordinator asked, so this request no longer stands. Orbit "
+                           + "shows the card again when the coordinator asks to start the new plan.")
+        XCTAssertEqual(StartProject.opensCoordinator,
+                       "This project has no coordinator yet. Orbit opens one where its tasks run when it starts.")
+        XCTAssertEqual(StartProject.previewSummary(Self.title, criteria: Self.count, tasks: 24),
+                       "Aurora · 23 criteria · 24 tasks")
+        let words = StartProject.Words(zh)
+        XCTAssertEqual(words.title, zh.t(OrbitL10n.Projects.startProjectTitle))
+        for (chinese, english) in [(words.title, StartProject.title), (words.readyToStart, StartProject.readyToStart),
+                                   (words.howItRuns, StartProject.howItRuns), (words.action, StartProject.action),
+                                   (words.requestGone, StartProject.requestGone),
+                                   (words.opensCoordinator, StartProject.opensCoordinator),
+                                   (words.viewDetailsAndAct, StartProject.viewDetailsAndAct),
+                                   (words.zoomOutForWholePlan, StartProject.zoomOutForWholePlan),
+                                   (words.openGraphLabel, StartProject.openGraphLabel)] {
+            XCTAssertNotEqual(chinese, english)
+        }
+        XCTAssertEqual(StartProject.previewSummary(Self.title, criteria: Self.count, tasks: 24, l10n: zh),
+                       zh.t(OrbitL10n.Projects.startPreviewSummary,
+                            ["title": .text(Self.title), "criteria": .number(Self.count), "tasks": .number(24)]))
     }
 
     /// A request with no line (rulings D1, D8): one sentence in place of the line, main branch,
     /// delivery and landing check rows, sentences that name no branch, and a press that sends no line.
-    /// (Held by main's second port of revision 42 part two; kept on this side's names.)
     func testARequestWithNoLineIsDrawnAndSentAsTheWebDoes() throws {
         let web = try flat(Self.words)
-        assertDeclares(web, "START_NO_LINE", StartProject.landsWhenCommits)
-        assertDeclares(web, "RUN_AUTOMATIC_ON_NO_LINE", RunSettings.automaticSaysNoLine)
-        XCTAssertTrue(web.contains("if (line === null) return RUN_AUTOMATIC_ON_NO_LINE;"),
+        XCTAssertTrue(web.contains("if (line === null) return t('projects.startRunAutomaticOnNoLine');"),
                       "the web no longer words a request with no line on its own")
         XCTAssertTrue(web.contains("input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'"),
                       "the web no longer lists a merge for a main line only")
+        XCTAssertEqual(RunSettings.automaticSaysNoLine, "The coordinator decides when each task is done.")
         let card = try flat(Self.card)
         for literal in [
             "line: settings.line ?? null,",
             "...(draft.line ? { line: draft.line } : {}),",
             "...(draft.line === 'PROJECT_BRANCH' ? {",
             "{draft.line === null ? (",
-            "<div className=\"start-card-hint\">{START_NO_LINE}</div>",
+            "<div className=\"start-card-hint\">{t('projects.startNoLine')}</div>",
             "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (",
         ] {
             XCTAssertTrue(card.contains(literal), "\(Self.card) no longer says \(literal)")
@@ -174,116 +173,129 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         XCTAssertFalse(card.contains("RUN_MERGE_CHECK"), "\(Self.card) must not draw dead v1 Merge check row")
     }
 
-    func testTheSectionHeadsAndTheHeaderLineMatchTheWebWhole() throws {
-        let web = try flat(Self.words)
-        let criteria = "${count === 1 ? 'criterion' : 'criteria'}"
-        assertSentence(web, StartProject.doneWhenHead(Self.count),
-                       [(StartProject.doneWhen, "${START_DONE_WHEN}"), (n, "${count}"),
-                        ("criteria", criteria)], "the Done when head")
-        XCTAssertEqual(StartProject.doneWhenHead(1), "\(StartProject.doneWhen) · 1 criterion")
-        assertSentence(web, StartProject.planHead(Self.count),
-                       [(StartProject.plan, "${START_PLAN}"), (n, "${count}"),
-                        ("tasks", "${count === 1 ? 'task' : 'tasks'}")], "the Plan head")
-        XCTAssertEqual(StartProject.planHead(1), "\(StartProject.plan) · 1 task")
-        XCTAssertTrue(web.contains("`${head} in ${levels} levels`"),
-                      "the web no longer says how many levels the way this end does")
-        XCTAssertEqual(StartProject.planHead(Self.count, levels: 4),
-                       "\(StartProject.planHead(Self.count)) in 4 levels")
-        // Who asked, under the project's name; and the line of a card nobody asked for.
-        assertDeclares(web, "START_COORDINATOR_ASKED", StartProject.coordinatorAsked)
-        assertSentence(web, StartProject.askedLine("AGO"),
-                       [(StartProject.coordinatorAsked, "${START_COORDINATOR_ASKED}"), ("AGO", "${ago}")],
-                       "who asked, and when")
+    func testTheSectionHeadsAndTheHeaderLineRenderInBothLanguages() throws {
+        XCTAssertEqual(StartProject.doneWhenHead(Self.count), "Done when · 23 criteria")
+        XCTAssertEqual(StartProject.doneWhenHead(1), "Done when · 1 criterion")
+        XCTAssertEqual(StartProject.planHead(Self.count), "Plan · 23 tasks")
+        XCTAssertEqual(StartProject.planHead(1), "Plan · 1 task")
+        XCTAssertEqual(StartProject.planHead(Self.count, levels: 4), "Plan · 23 tasks in 4 levels")
+        XCTAssertEqual(StartProject.askedLine("AGO"), "The coordinator asked AGO")
         XCTAssertEqual(StartProject.askedLine(nil), StartProject.coordinatorAsked)
-        assertSentence(web, StartProject.nobodyAskedLine(hasCoordinator: false),
-                       [(StartProject.nobodyAsked, "${START_NOBODY_ASKED}"),
-                        (StartProject.noCoordinatorYet, "${START_NO_COORDINATOR_YET}")],
-                       "a card nobody asked for, on a project with no coordinator")
+        XCTAssertEqual(StartProject.nobodyAskedLine(hasCoordinator: false), "Nobody asked yet · no coordinator yet")
         XCTAssertEqual(StartProject.nobodyAskedLine(hasCoordinator: true), StartProject.nobodyAsked)
+        XCTAssertEqual(StartProject.doneWhenHead(Self.count, l10n: zh),
+                       zh.t(OrbitL10n.Projects.startDoneWhenHead, ["count": .number(Self.count)]))
+        XCTAssertEqual(StartProject.planHead(Self.count, levels: 4, l10n: zh),
+                       zh.t(OrbitL10n.Projects.startPlanHeadLevels, ["count": .number(Self.count), "levels": .number(4)]))
+        XCTAssertEqual(StartProject.askedLine("AGO", l10n: zh), zh.t(OrbitL10n.Projects.startAskedLine, ["ago": "AGO"]))
+        XCTAssertNotEqual(StartProject.nobodyAskedLine(hasCoordinator: false, l10n: zh),
+                          StartProject.nobodyAskedLine(hasCoordinator: false))
     }
 
-    func testTheParagraphsAndTheLineUnderStartMatchTheWebWhole() throws {
+    func testTheParagraphsAndTheLineUnderStartRenderInBothLanguages() throws {
         let web = try flat(Self.words)
-        assertSentence(web, StartProject.explanation(Self.count), [(n, "${count}")],
-                       "what starting binds the project to")
-        // Whose settings these are: the coordinator's suggestion, when one asked.
+        XCTAssertEqual(StartProject.explanation(Self.count),
+                       "Orbit derives done from these 23 criteria and nothing else. If they change later, it "
+                           + "asks you to confirm the new version — the project keeps running.")
         XCTAssertTrue(web.contains(
-            "return asked ? `${START_SETTINGS_SUGGESTED} ${START_CHANGE_THEM_LATER}` : START_CHANGE_LATER;"))
+            "return t(asked ? 'projects.startSettingsSuggestedNote' : 'projects.startChangeLater');"))
         XCTAssertEqual(StartProject.howItRunsNote(asked: true),
                        "\(StartProject.settingsSuggested) \(StartProject.changeThemLater)")
         XCTAssertEqual(StartProject.howItRunsNote(asked: false), StartProject.changeLater)
-        // What pressing Start does, part by part.
-        XCTAssertTrue(web.contains("['opens a coordinator']"))
-        XCTAssertTrue(web.contains("`starts ${joinAnd(input.startsNow)} now`"))
-        XCTAssertTrue(web.contains("'confirms this criterion'"))
-        XCTAssertTrue(web.contains("`confirms these ${input.criteria} criteria`"))
-        XCTAssertTrue(web.contains("`seal ${input.seal}`"))
         XCTAssertEqual(StartProject.barCaption(opensCoordinator: false, startsNow: ["X", "Y"],
                                                criteria: Self.count, seal: Self.seal),
                        "Starts X and Y now · confirms these \(n) criteria · seal \(Self.seal)")
         XCTAssertEqual(StartProject.barCaption(opensCoordinator: true, startsNow: [], criteria: 1,
                                                seal: Self.seal),
                        "Opens a coordinator · confirms this criterion")
+        XCTAssertEqual(StartProject.howItRunsNote(asked: true, l10n: zh), zh.t(OrbitL10n.Projects.startSettingsSuggestedNote))
+        XCTAssertEqual(StartProject.explanation(Self.count, l10n: zh),
+                       zh.t(OrbitL10n.Projects.startExplanation, ["count": .number(Self.count)]))
+        XCTAssertEqual(StartProject.barCaption(opensCoordinator: true, startsNow: [], criteria: 1, seal: Self.seal, l10n: zh),
+                       "\(zh.t(OrbitL10n.Projects.startBarOpensCoordinator)) · "
+                           + zh.t(OrbitL10n.Projects.startBarConfirms, ["count": .number(1)]))
     }
 
     /// What still comes to the owner, in the words both ends build each line from.
     func testWhatComesToTheOwnerIsSaidInTheWebsWords() throws {
         let web = try flat(Self.words)
-        assertSentence(web, StartProject.tasksYouConfirm(Self.count), [(n, "${count}")],
-                       "the tasks the owner confirms, counted")
-        assertSentence(web, StartProject.problemsUnresolved(within: "WITHIN"), [("WITHIN", "${within}")],
-                       "what reaches the owner after the escalation window")
+        XCTAssertEqual(StartProject.tasksYouConfirm(Self.count), "23 tasks you confirm")
+        XCTAssertEqual(StartProject.problemsUnresolved(within: "WITHIN"), "Problems it can’t resolve within WITHIN")
         XCTAssertTrue(web.contains("`${task.label} · ${task.title}`"),
                       "the web no longer names a task the owner confirms the way this end does")
-        XCTAssertTrue(web.contains("`${Math.max(1, Math.round(seconds / 60))} min`"))
-        XCTAssertTrue(web.contains("`${Math.round(seconds / 3600)} h`"))
+        XCTAssertTrue(web.contains("Math.max(1, Math.round(seconds / 60))"))
+        XCTAssertTrue(web.contains("Math.round(seconds / 3600)"))
         XCTAssertEqual(StartProject.within(seconds: 7_200), "2 h")
+        XCTAssertEqual(StartProject.within(seconds: 600), "10 min")
+        XCTAssertEqual(StartProject.eachMergeIntoMain, "Each merge into main")
+        XCTAssertEqual(StartProject.within(seconds: 7_200, l10n: zh),
+                       zh.t(OrbitL10n.Projects.startWithinHours, ["count": .number(2)]))
+        let items = StartProject.comesToYou(line: .main, ownerConfirmed: [], escalationSeconds: 7_200, l10n: zh)
+        XCTAssertEqual(items.map(\.text), [
+            zh.t(OrbitL10n.Projects.startEachMergeInto, ["main": "main"]),
+            zh.t(OrbitL10n.Projects.startCriteriaChanges),
+            zh.t(OrbitL10n.Projects.startProblemsUnresolved,
+                 ["within": .text(zh.t(OrbitL10n.Projects.startWithinHours, ["count": .number(2)]))]),
+        ])
     }
 
     /// The plan's own words: a level of several tasks, the names a list is joined with, and the rule
     /// that reads a task's label off its title.
     func testThePlansWordsMatchTheWebWhole() throws {
         let web = try flat(Self.words)
-        assertSentence(web, StartProject.inParallel(Self.count), [(n, "${count}")], "a level of several tasks")
-        XCTAssertTrue(web.contains("`${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`"),
-                      "the web no longer lists names as `A, B and C`")
+        XCTAssertEqual(StartProject.inParallel(Self.count), "23 in parallel")
+        XCTAssertTrue(web.contains("t('sessions.ownerRequestListSeparator')") && web.contains("t('sessions.ownerRequestListLast')"),
+                      "the web no longer lists names with the catalog's list words")
         XCTAssertEqual(StartProject.joinAnd(["A", "B", "C"]), "A, B and C")
+        XCTAssertNotEqual(StartProject.joinAnd(["A", "B", "C"], l10n: zh), "A, B and C")
         XCTAssertTrue(web.contains("/^([A-Z]\\d{1,2}[a-z]?)(?:[.):：]|\\s)/u"),
                       "the web no longer reads P1a as a label the way this end does")
         XCTAssertEqual(StartProject.planTaskLabel("P1a · wiki-worker"), "P1a")
+        XCTAssertEqual(StartProject.inParallel(Self.count, l10n: zh),
+                       zh.t(OrbitL10n.Projects.startInParallel, ["count": .number(Self.count)]))
     }
 
     // MARK: How it runs
 
-    func testHowItRunsSaysWhatTheWebSays() throws {
-        let web = try flat(Self.words)
-        assertDeclares(web, "RUN_TASKS_LAND_ON", RunSettings.tasksLandOn)
-        assertDeclares(web, "RUN_LINE_PROJECT_BRANCH", RunSettings.lineProjectBranch)
-        assertDeclares(web, "RUN_LINE_PROJECT_BRANCH_HINT", RunSettings.lineProjectBranchHint)
-        assertDeclares(web, "RUN_LINE_MAIN", RunSettings.lineMain)
-        assertDeclares(web, "RUN_LINE_MAIN_HINT", RunSettings.lineMainHint)
-        // Every project is Automatic: the row is the coordinator's, with no switch, and a project with
-        // no repository heads the summary with Not code (docs/mocks/all-projects-automatic ①②).
-        assertDeclares(web, "RUN_COORDINATOR", RunSettings.coordinator)
-        assertDeclares(web, "RUN_NOT_CODE", RunSettings.notCode)
-        assertDeclares(web, "RUN_AUTOMATIC_HINT_PROJECT_BRANCH", RunSettings.automaticHintProjectBranch)
-        assertDeclares(web, "RUN_AUTOMATIC_HINT_MAIN", RunSettings.automaticHintMain)
-        assertDeclares(web, "RUN_AT_MOST", RunSettings.atMost)
-        // The start card's own sentences.
-        assertDeclares(web, "RUN_AUTOMATIC_ON_CHECKED", RunSettings.automaticOnChecked)
-        assertDeclares(web, "RUN_AUTOMATIC_ON_UNCHECKED", RunSettings.automaticOnUnchecked)
-        assertDeclares(web, "RUN_AUTOMATIC_ON_MAIN", RunSettings.automaticOnMain)
-        assertSentence(web, RunSettings.tasksAtATime(Self.count),
-                       [("tasks", "${count === 1 ? 'task' : 'tasks'}")], "the words after the number")
-        XCTAssertEqual(RunSettings.tasksAtATime(1), "task at a time")
-        // The Automatic sentence follows the line, and the merge half is the half that changes. Both
-        // name the project's main branch: this end's two, on a project on main.
-        XCTAssertTrue(web.contains("return line === 'MAIN' ? automaticHintMain(main) : automaticHintProjectBranch(main);"),
-                      "the web no longer picks the Automatic sentence by the line")
-        for sentence in [RunSettings.automaticHintMain, RunSettings.automaticHintProjectBranch] {
-            XCTAssertTrue(web.contains("return '\(Self.onMainBranch(sentence))';"),
-                          "the web no longer says \(sentence.debugDescription) of the project's main branch")
+    func testHowItRunsDrawsTheWebsKeys() throws {
+        // The card draws "Tasks land on" itself (its row head and the select's label), not `projectStart.ts`.
+        let web = try flat(Self.words) + flat(Self.card)
+        try assertKeys(web, ["startRunTasksLandOn", "startRunLineProjectBranch", "startRunLineProjectBranchHint",
+                             "startRunLineMain", "startRunLineMainHint", "startRunCoordinator", "startRunNotCode",
+                             "startRunAutomaticHintProjectBranch", "startRunAutomaticHintMain",
+                             "startRunAutomaticHintMainNoDelivery", "startRunAutomaticOnChecked",
+                             "startRunAutomaticOnUnchecked", "startRunAutomaticOnMain", "startRunAutomaticOnNoLine",
+                             "startRunAutomaticOnAgentPush", "startRunAutomaticHintAgentPush", "startRunTasksAtATime",
+                             "startRunCountAtATime", "startRunMainBranch", "startRunMainBranchHint",
+                             "startRunLastChoiceFor", "startRunMainBranchRemembers", "startRunLastChosen",
+                             "startRunBranchesIn", "startRunTypeABranch", "startRunUseBranch",
+                             "startRunDeliveryPlatformHint", "startRunDeliveryAgentPushHint",
+                             "startRunAgentPushConfirmTitle", "startRunAgentPushConfirmBody",
+                             "startRunAgentPushConfirm", "startRunDeliveryNeedsMainLine",
+                             "startRunLineMainHintAgentPush"])
+        let card = try flat(Self.card) + web
+        for key in ["startRunDelivery", "startRunDeliveryPlatform", "startRunDeliveryAgentPush", "startRunAtMost"] {
+            XCTAssertTrue(card.contains("'projects.\(key)'"), "the web no longer draws projects.\(key)")
+            XCTAssertTrue(try flat(Self.swiftCopy).contains("OrbitL10n.Projects.\(key)"))
         }
+        XCTAssertEqual(RunSettings.tasksAtATime(1), "task at a time")
+        XCTAssertEqual(RunSettings.tasksAtATime(Self.count), "tasks at a time")
+        XCTAssertEqual(RunSettings.lineMain, "Directly into main")
+        XCTAssertEqual(RunSettings.lineMain("master"), "Directly into master")
+        XCTAssertEqual(RunSettings.automaticHintMain,
+                       "The coordinator runs it for you: it decides when each task is done and handles conflicts "
+                           + "and failed checks. Merging into main always asks you — to skip that card, choose “The agent "
+                           + "pushes it” under Delivery. The criteria and anything irreversible stay yours.")
+        XCTAssertEqual(RunSettings.automaticOnMain,
+                       "The coordinator decides when each task is done. Each merge into main still asks you.")
+        // The Automatic sentence follows the line, and the merge half is the half that changes.
+        XCTAssertTrue(web.contains("t(line === 'MAIN' ? 'projects.startRunAutomaticHintMain' : 'projects.startRunAutomaticHintProjectBranch', { main })"),
+                      "the web no longer picks the Automatic sentence by the line")
+        XCTAssertEqual(RunSettings.automaticHint(.main, main: "trunk", l10n: zh),
+                       zh.t(OrbitL10n.Projects.startRunAutomaticHintMain, ["main": "trunk"]))
+        XCTAssertNotEqual(RunSettings.Words(zh).tasksLandOn, RunSettings.tasksLandOn)
+        XCTAssertNotEqual(RunSettings.deliveryHint(line: .main, mode: .agentPush, l10n: zh),
+                          RunSettings.deliveryHint(line: .main, mode: .agentPush))
         // The most tasks the number accepts is the door's bound at both ends.
         XCTAssertTrue(try flat(Self.card).contains(
             "export const START_MAX_CONCURRENT_TASKS = \(StartProject.maxConcurrentTasks);"),
@@ -294,12 +306,10 @@ final class StartProjectCardCopyParityTests: XCTestCase {
     /// started card — every part of it in the web's words.
     func testTheSettingsLineIsBuiltFromTheWebsWords() throws {
         let web = try flat(Self.words)
-        assertDeclares(web, "RUN_SUMMARY_MERGE_CHECK_SET", RunSettings.summaryMergeCheckSet)
-        assertDeclares(web, "RUN_SUMMARY_NO_MERGE_CHECK", RunSettings.summaryNoMergeCheck)
-        assertDeclares(web, "RUN_SETTING_DIFFERS", RunSettings.settingDiffers)
+        try assertKeys(web, ["startRunSummaryMergeCheckSet", "startRunSummaryNoMergeCheck", "startRunSettingDiffers"])
         XCTAssertFalse(web.contains("key: 'automatic'"),
                        "the web says Automatic in the settings line again, which this end no longer does")
-        XCTAssertTrue(web.contains("text: `${tasks} ${runTasksAtATime(tasks)}`"),
+        XCTAssertTrue(web.contains("text: t('projects.startRunCountAtATime', { count: tasks })"),
                       "the web no longer says the count the way this end does")
         XCTAssertTrue(web.contains("`project/${project[1]!.slice(0, 5)}…`"),
                       "the web no longer shortens a project branch the way this end does")
@@ -308,22 +318,25 @@ final class StartProjectCardCopyParityTests: XCTestCase {
                                             automatic: false, maxConcurrentTasks: Self.count,
                                             mergeCheckCommand: nil)
         XCTAssertEqual(RunSettings.parts(settings).map(\.text),
-                       ["project/34Wvw…", "\(n) \(RunSettings.tasksAtATime(Self.count))", RunSettings.summaryNoMergeCheck])
+                       ["project/34Wvw…", "\(n) tasks at a time", "no merge check"])
         XCTAssertEqual(RunSettings.parts(settings).map(\.key), ProjectStartSettingKey.allCases.filter { $0 != .automatic },
                        "the parts are in card order, the order `PROJECT_START_SETTING_KEYS` lists, less `automatic`")
+        XCTAssertEqual(RunSettings.parts(settings, l10n: zh).map(\.text),
+                       ["project/34Wvw…", zh.t(OrbitL10n.Projects.startRunCountAtATime, ["count": .number(Self.count)]),
+                        zh.t(OrbitL10n.Projects.startRunSummaryNoMergeCheck)])
     }
 
     // MARK: the card's actions, and where else its words are said
 
     func testTheSecondActionAndTheSessionRowSayTheSharedWords() throws {
         // The second action, at both ends, is the word three other controls already use.
-        XCTAssertTrue(try flat(Self.card).contains("{OWNER_SEND_BACK_ACTION}"),
+        XCTAssertTrue(try flat(Self.card).contains("{t('sessions.ownerRequestChat')}"),
                       "the web start card no longer takes its second action's word from the "
-                          + "shared constant (`Approvals.chatAction` at this end)")
+                          + "shared key (`Approvals.chatAction` at this end)")
         XCTAssertEqual(OwnerConfirmations.sendBackAction, Approvals.chatAction)
         // The session row over a project waiting to be started says what the card asks.
         XCTAssertTrue(try flat(Self.workspace).contains(
-            "if (s.waitingKind === 'START_REQUEST') return READY_TO_START;"),
+            "if (s.waitingKind === 'START_REQUEST') return t('projects.startReadyToStart');"),
                       "the web session row no longer says Ready to start for a start request")
         XCTAssertEqual(SessionWaitingKind(rawValue: "START_REQUEST"), .startRequest)
     }

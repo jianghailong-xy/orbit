@@ -6,16 +6,17 @@ import OrbitKit
 enum RunnerEngineSetDefaultViews {
 
     /// Web's DEFAULT chip: a Default renamed in Orbit (or promoted by Set as default while keeping its name).
-    static let defaultChip = "DEFAULT"
+    static func defaultChip(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerAccountDefaultChip) }
 
     /// The Set as default item in an account's long-press menu: its name, and what it does or why not.
     struct MenuItemLabel: View {
+        @Environment(\.l10n) private var l10n
         let blocked: String?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 2) {
-                Text(RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT)
-                Text(blocked ?? RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_HINT)
+                Text(RunnerAccountCopy.setDefault(l10n))
+                Text(blocked ?? RunnerAccountCopy.setDefaultHint(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             }
@@ -24,8 +25,9 @@ enum RunnerEngineSetDefaultViews {
 
     /// The confirmation's title, body and Make default / Cancel — what `.orbitConfirmation` asks.
     struct Confirm: View {
+        @Environment(\.l10n) private var l10n
         let question: RunnerPageFormat.RemovalQuestion
-        var confirm = RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_CONFIRM
+        var confirm: String? = nil
 
         var body: some View {
             VStack(spacing: 14) {
@@ -37,11 +39,11 @@ enum RunnerEngineSetDefaultViews {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 HStack(spacing: 0) {
-                    Text("Cancel")
+                    Text(l10n.t(OrbitL10n.Common.cancel))
                         .frame(maxWidth: .infinity)
                         .foregroundStyle(Color.accentColor)
                     Divider().frame(height: 36)
-                    Text(confirm)
+                    Text(confirm ?? RunnerAccountCopy.setDefaultConfirm(l10n))
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                         .foregroundStyle(Color.accentColor)
@@ -56,18 +58,19 @@ enum RunnerEngineSetDefaultViews {
 
     /// Under an account while a swap waits, fails, or — with nothing left — once it is done.
     struct SwapStatus: View {
+        @Environment(\.l10n) private var l10n
         let runner: Runner
         let line: RunnerPageFormat.AccountLine
 
         var body: some View {
             VStack(alignment: .leading, spacing: 2) {
-                if let setting = RunnerPageFormat.settingDefaultLine(runner, line: line) {
+                if let setting = RunnerPageFormat.settingDefaultLine(runner, line: line, l10n: l10n) {
                     Text(setting)
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
                 if let failed = RunnerPageFormat.failedSwap(runner, line: line) {
-                    Text(RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name))
+                    Text(RunnerAccountCopy.runnerAccountSetDefaultFailed(name: line.name, l10n: l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(RunnerInk.red)
                     if let message = failed.message, !message.isEmpty {
@@ -75,7 +78,7 @@ enum RunnerEngineSetDefaultViews {
                             .font(.orbitLabel)
                             .foregroundStyle(RunnerInk.red)
                     }
-                    Text(RunnerAccountCopy.RUNNER_ACCOUNT_SET_DEFAULT_UNCHANGED)
+                    Text(RunnerAccountCopy.setDefaultUnchanged(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
@@ -96,7 +99,7 @@ enum RunnerEngineSetDefaultViews {
                     HStack(spacing: 4) {
                         Text(line.name).font(.headline)
                         if line.isDefault && line.name != "Default" {
-                            PoolChip(text: RunnerEngineSetDefaultViews.defaultChip)
+                            PoolChip(text: RunnerEngineSetDefaultViews.defaultChip(l10n))
                         }
                         if next { PoolChip(text: SharedPoolPage.nextChip) }
                     }
@@ -120,6 +123,7 @@ enum RunnerEngineSetDefaultViews {
 
     /// The engine-page account row as Set as default shots draw it: head + swap status.
     struct AccountRow: View {
+        @Environment(\.l10n) private var l10n
         let runner: Runner
         let line: RunnerPageFormat.AccountLine
         var next = false
@@ -127,8 +131,8 @@ enum RunnerEngineSetDefaultViews {
         var body: some View {
             VStack(alignment: .leading, spacing: 10) {
                 AccountHead(line: line, next: next,
-                            status: RunnerPageFormat.authStatus(line.auth)?.text,
-                            statusTone: RunnerPageFormat.authStatus(line.auth)?.tone ?? .muted)
+                            status: RunnerPageFormat.authStatus(line.auth, l10n: l10n)?.text,
+                            statusTone: RunnerPageFormat.authStatus(line.auth, l10n: l10n)?.tone ?? .muted)
                 SwapStatus(runner: runner, line: line)
             }
             .padding(.vertical, 4)

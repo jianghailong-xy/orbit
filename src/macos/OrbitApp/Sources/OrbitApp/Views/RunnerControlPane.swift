@@ -58,6 +58,7 @@ struct RunnerManagerWindow: View {
 /// LaunchAgent network proxy configuration + live log tail, or one-click Connect this Mac (with
 /// optional pre-connect proxy configuration).
 struct RunnerControlPane: View {
+    @Environment(\.l10n) private var l10n
     let control: RunnerControl
     let accountEmail: String?
     let displayName: String
@@ -288,7 +289,7 @@ struct RunnerControlPane: View {
                 .frame(width: 8, height: 8)
             Text(LocalRunnerStatus.line(hasConfig: control.hasLocalRunner,
                                         installed: control.serviceInstalled,
-                                        status: control.status))
+                                        status: control.status, l10n: l10n))
                 .font(.orbitMeta)
                 .foregroundStyle(OrbitTokens.Palette.text1)
         }

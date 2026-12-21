@@ -8,6 +8,7 @@ import OrbitKit
 /// it would pick through `onCandidate`; the card's button sends it.
 struct GithubFolderOption: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     let runner: Runner
     let integration: GithubIntegration
@@ -113,12 +114,12 @@ struct GithubFolderOption: View {
     // MARK: not connected
 
     @ViewBuilder private var connectBody: some View {
-        SetupMeta(MachineSetupCopy.SETUP_GITHUB_META)
+        SetupMeta(MachineSetupCopy.githubMeta(l10n))
         if integration.needsReconnect {
-            SetupVerdict(MachineSetupCopy.setupGithubSignInAgain(login: integration.login ?? ""), tone: .warn)
+            SetupVerdict(MachineSetupCopy.setupGithubSignInAgain(login: integration.login ?? "", l10n: l10n), tone: .warn)
         }
         if let connectError {
-            SetupVerdict(MachineSetupCopy.setupGithubConnectFailed(why: connectError), tone: .bad)
+            SetupVerdict(MachineSetupCopy.setupGithubConnectFailed(why: connectError, l10n: l10n), tone: .bad)
         }
         HStack(spacing: 8) {
             Button {
@@ -126,14 +127,14 @@ struct GithubFolderOption: View {
             } label: {
                 HStack(spacing: 5) {
                     if connecting { ProgressView().controlSize(.mini) } else { GithubMark() }
-                    Text(integration.needsReconnect ? MachineSetupCopy.SETUP_RECONNECT_GITHUB : MachineSetupCopy.SETUP_CONNECT_GITHUB)
+                    Text(integration.needsReconnect ? MachineSetupCopy.reconnectGithub(l10n) : MachineSetupCopy.connectGithub(l10n))
                 }
             }
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .controlSize(.small)
             .disabled(disabled || connecting)
-            SetupMeta(MachineSetupCopy.SETUP_CONNECT_GITHUB_META)
+            SetupMeta(MachineSetupCopy.connectGithubMeta(l10n))
         }
         .padding(.top, 4)
         tooOld
@@ -154,8 +155,8 @@ struct GithubFolderOption: View {
 
     @ViewBuilder private var tooOld: some View {
         if !clones {
-            SetupVerdict(MachineSetup.updatesItself(runner) ? MachineSetupCopy.setupCloneUpdating(machine: machine)
-                         : MachineSetupCopy.setupCloneNeedsUpdate(machine: machine), tone: .warn)
+            SetupVerdict(MachineSetup.updatesItself(runner) ? MachineSetupCopy.setupCloneUpdating(machine: machine, l10n: l10n)
+                         : MachineSetupCopy.setupCloneNeedsUpdate(machine: machine, l10n: l10n), tone: .warn)
         }
     }
 
@@ -168,7 +169,7 @@ struct GithubFolderOption: View {
 
     @ViewBuilder private var searchBody: some View {
         HStack(spacing: 4) {
-            Text(MachineSetupCopy.setupGithubAccount(login: integration.login ?? "", repositories: integration.repositoryCount))
+            Text(MachineSetupCopy.setupGithubAccount(login: integration.login ?? "", repositories: integration.repositoryCount, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -179,14 +180,14 @@ struct GithubFolderOption: View {
         if clones {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(MachineSetupCopy.SETUP_GITHUB_SEARCH, text: $search)
+                TextField(MachineSetupCopy.githubSearch(l10n), text: $search)
                     .textFieldStyle(.plain)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
                     .onSubmit { if let first = shown.first { pick(first) } }
-                    .accessibilityLabel(MachineSetupCopy.SETUP_GITHUB_SEARCH)
+                    .accessibilityLabel(MachineSetupCopy.githubSearch(l10n))
             }
             .font(.orbitLabel)
             .padding(.horizontal, 8)
@@ -197,12 +198,12 @@ struct GithubFolderOption: View {
             VStack(alignment: .leading, spacing: 0) {
                 switch listing {
                 case .loading:
-                    note(MachineSetupCopy.SETUP_GITHUB_LOADING)
+                    note(MachineSetupCopy.githubLoading(l10n))
                 case .failed(let why):
-                    SetupVerdict(MachineSetupCopy.setupGithubListFailed(why: why), tone: .bad).padding(8)
+                    SetupVerdict(MachineSetupCopy.setupGithubListFailed(why: why, l10n: l10n), tone: .bad).padding(8)
                 case .loaded:
                     if shown.isEmpty {
-                        note(MachineSetupCopy.SETUP_GITHUB_NONE)
+                        note(MachineSetupCopy.githubNone(l10n))
                     } else {
                         ForEach(shown) { repository in
                             Button { pick(repository) } label: { RepositoryRow(repository: repository) }
@@ -215,10 +216,10 @@ struct GithubFolderOption: View {
                 if let installUrl = integration.installUrl.flatMap(URL.init(string:)) {
                     Divider()
                     HStack(spacing: 4) {
-                        Text(MachineSetupCopy.SETUP_GITHUB_NOT_LISTED).foregroundStyle(.secondary)
+                        Text(MachineSetupCopy.githubNotListed(l10n)).foregroundStyle(.secondary)
                         Link(destination: installUrl) {
                             HStack(spacing: 3) {
-                                Text(MachineSetupCopy.SETUP_GITHUB_ADD_REPOSITORIES)
+                                Text(MachineSetupCopy.githubAddRepositories(l10n))
                                 Image(systemName: "arrow.up.right.square")
                             }
                         }
@@ -230,7 +231,7 @@ struct GithubFolderOption: View {
             .background(SetupInk.card, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5) }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(MachineSetupCopy.SETUP_GITHUB_SEARCH)
+            .accessibilityLabel(MachineSetupCopy.githubSearch(l10n))
         }
     }
 
@@ -257,7 +258,7 @@ struct GithubFolderOption: View {
             Text(repo.fullName).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
             if !branchOpen {
                 HStack(spacing: 2) {
-                    Image(systemName: "arrow.triangle.branch").accessibilityLabel(MachineSetupCopy.SETUP_DEFAULT_BRANCH)
+                    Image(systemName: "arrow.triangle.branch").accessibilityLabel(MachineSetupCopy.defaultBranch(l10n))
                     Text(repo.defaultBranch)
                 }
                 .font(.orbitLabel)
@@ -272,7 +273,7 @@ struct GithubFolderOption: View {
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
                     SetupField(repo.defaultBranch, text: $branch) { if candidate != nil { onEnter() } }
-                        .accessibilityLabel(MachineSetupCopy.SETUP_BRANCH)
+                        .accessibilityLabel(MachineSetupCopy.branch(l10n))
                 }
                 let typed = branch.trimmingCharacters(in: .whitespaces)
                 let matching = branches.filter { $0 != typed && (typed.isEmpty || $0.localizedCaseInsensitiveContains(typed)) }.prefix(5)
@@ -296,15 +297,15 @@ struct GithubFolderOption: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.head)
-            SetupField(MachineSetupCopy.SETUP_NEW_FOLDER_NAME, text: $folder) { if candidate != nil { onEnter() } }
-                .accessibilityLabel(MachineSetupCopy.SETUP_NEW_FOLDER_NAME)
+            SetupField(MachineSetupCopy.newFolderName(l10n), text: $folder) { if candidate != nil { onEnter() } }
+                .accessibilityLabel(MachineSetupCopy.newFolderName(l10n))
         }
         .padding(.top, 4)
         if !queued { folderVerdict }
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            SetupMeta(MachineSetupCopy.SETUP_GITHUB_CLONED_META)
+            SetupMeta(MachineSetupCopy.githubClonedMeta(l10n))
             if !branchOpen {
-                Button(MachineSetupCopy.SETUP_OTHER_BRANCH) { branchOpen = true }
+                Button(MachineSetupCopy.otherBranch(l10n)) { branchOpen = true }
                     .buttonStyle(.plain)
                     .font(.orbitLabel)
                     .foregroundStyle(Color.accentColor)
@@ -317,23 +318,23 @@ struct GithubFolderOption: View {
         if name.isEmpty {
             EmptyView()
         } else if !MachineSetup.isValidNewFolder(name) {
-            SetupVerdict(MachineSetupCopy.SETUP_NEW_FOLDER_INVALID, tone: .bad)
+            SetupVerdict(MachineSetupCopy.newFolderInvalid(l10n), tone: .bad)
         } else if let probed {
             if let error = probed.error, !error.isEmpty {
                 SetupVerdict(error, tone: .bad)
             } else if probed.exists {
-                SetupVerdict(MachineSetupCopy.setupGithubFolderExists(machine: machine), tone: .bad)
+                SetupVerdict(MachineSetupCopy.setupGithubFolderExists(machine: machine, l10n: l10n), tone: .bad)
             }
         } else if answer?.question == question {
             HStack(spacing: 6) {
-                SetupVerdict(MachineSetupCopy.setupNoAnswer(machine: machine), tone: .bad)
-                Button(MachineSetupCopy.SETUP_CHECK_AGAIN) { attempt += 1 }
+                SetupVerdict(MachineSetupCopy.setupNoAnswer(machine: machine, l10n: l10n), tone: .bad)
+                Button(MachineSetupCopy.checkAgain(l10n)) { attempt += 1 }
                     .buttonStyle(.plain)
                     .font(.orbitLabel)
                     .foregroundStyle(Color.accentColor)
             }
         } else {
-            Text(MachineSetupCopy.setupChecking(machine: machine))
+            Text(MachineSetupCopy.setupChecking(machine: machine, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
         }
@@ -344,6 +345,7 @@ struct GithubFolderOption: View {
 /// last pushed.
 private struct RepositoryRow: View {
     let repository: GithubRepository
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(spacing: 8) {
@@ -352,7 +354,7 @@ private struct RepositoryRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 6)
-            Text(MachineSetupCopy.pushedAgo(repository.pushedAt))
+            Text(MachineSetupCopy.pushedAgo(repository.pushedAt, l10n: l10n))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -367,13 +369,14 @@ private struct RepositoryRow: View {
 /// A private repository's lock, or GitHub's mark.
 struct RepositoryMark: View {
     let isPrivate: Bool
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if isPrivate {
             Image(systemName: "lock.fill")
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel(MachineSetupCopy.SETUP_GITHUB_PRIVATE)
+                .accessibilityLabel(MachineSetupCopy.githubPrivate(l10n))
         } else {
             GithubMark().foregroundStyle(.secondary)
         }
@@ -421,9 +424,10 @@ struct SetupVerdict: View {
 
 struct SetupChange: View {
     let action: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
-        Button(MachineSetupCopy.SETUP_CHANGE, action: action)
+        Button(MachineSetupCopy.change(l10n), action: action)
             .buttonStyle(.plain)
             .font(.orbitLabel)
             .foregroundStyle(Color.accentColor)

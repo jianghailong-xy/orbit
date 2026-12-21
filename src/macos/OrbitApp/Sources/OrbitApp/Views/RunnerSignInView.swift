@@ -2,10 +2,11 @@ import SwiftUI
 import OrbitKit
 
 struct GoogleSignInTermsView: View {
+    @Environment(\.l10n) private var l10n
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(EngineAuth.googleTermsWarning)
-            Link("Google terms", destination: EngineAuth.googleTermsURL)
+            Text(l10n.t(OrbitL10n.Settings.accountCopyGoogleTermsWarning))
+            Link(l10n.t(OrbitL10n.Settings.accountCopyGoogleTerms), destination: EngineAuth.googleTermsURL)
         }
         .font(.orbitLabel)
         .foregroundStyle(Color.secondary)
@@ -58,6 +59,7 @@ struct RunnerSignInView: View {
     var hidden = false
 
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     @State private var model: RunnerSignInModel?
     /// The Cursor CLI sign-in link last copied from this card, so its button says it was.
@@ -109,8 +111,8 @@ struct RunnerSignInView: View {
             case .done:
                 signedIn
             case .pending:
-                waiting(model, "Starting sign-in on the runner…",
-                        hint: "The runner picks it up on its next check-in, so the link can take up to a minute to show here.")
+                waiting(model, l10n.t(OrbitL10n.Projects.runnerSignInStarting),
+                        hint: l10n.t(OrbitL10n.Projects.runnerSignInStartingHint))
             case .awaitingApproval:
                 if engine == .cursor, model.url != nil {
                     cursorLink(model)
@@ -119,8 +121,8 @@ struct RunnerSignInView: View {
                 }
             case .awaitingCode:
                 if model.verifying {
-                    waiting(model, "Signing in with your code…",
-                            hint: "The runner picks it up on its next check-in, so this can take up to a minute.")
+                    waiting(model, l10n.t(OrbitL10n.Projects.runnerSignInWithCode),
+                            hint: l10n.t(OrbitL10n.Projects.runnerSignInWithCodeHint))
                 } else {
                     PasteBackForm(model: model, onClose: onClose)
                 }
@@ -139,9 +141,9 @@ struct RunnerSignInView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                Text("Signed in — this runner is ready.").font(.orbitLabel)
+                Text(l10n.t(OrbitL10n.Projects.runnerSignInReady)).font(.orbitLabel)
                 if let onDone {
-                    Button("Retry my message") { Task { await onDone() } }
+                    Button(l10n.t(OrbitL10n.Projects.runnerSignInRetryMessage)) { Task { await onDone() } }
                         .buttonStyle(.borderless).font(.orbitLabel)
                 }
             }
@@ -171,7 +173,7 @@ struct RunnerSignInView: View {
         // on a card adding one, the account being added.
         let site = model.site
         VStack(alignment: .leading, spacing: 8) {
-            Text((model.adding ? site?.enterCodeAdding : site?.enterCode) ?? "Enter this one-time code on the sign-in page:")
+            Text((model.adding ? site?.enterCodeAdding(l10n) : site?.enterCode(l10n)) ?? l10n.t(OrbitL10n.Settings.accountCopyEnterCode))
                 .font(.orbitLabel).foregroundStyle(.secondary)
             if let code = model.userCode {
                 // Its own Copy, for whoever signs in somewhere other than this device (the runner's
@@ -189,7 +191,7 @@ struct RunnerSignInView: View {
                             copiedCode = false
                         }
                     } label: {
-                        Label(copiedCode ? "Copied" : "Copy", systemImage: copiedCode ? "checkmark" : "doc.on.doc")
+                        Label(copiedCode ? l10n.t(OrbitL10n.Settings.accountCopyCopied) : l10n.t(OrbitL10n.Settings.runnerCopy), systemImage: copiedCode ? "checkmark" : "doc.on.doc")
                     }
                     .buttonStyle(.borderless)
                     .font(.orbitLabel)
@@ -205,16 +207,16 @@ struct RunnerSignInView: View {
                     openURL(url)
                 } label: {
                     if model.userCode != nil {
-                        Label(site?.copyCodeAndOpen ?? "Copy Code & Open Sign-In Page", systemImage: "doc.on.doc")
+                        Label(site?.copyCodeAndOpen(l10n) ?? l10n.t(OrbitL10n.Settings.accountCopyCopyCodeAndOpen), systemImage: "doc.on.doc")
                     } else {
-                        Label(site?.openPage ?? "Open the sign-in page", systemImage: "arrow.up.forward.square")
+                        Label(site?.openPage(l10n) ?? l10n.t(OrbitL10n.Settings.accountCopyOpenPage), systemImage: "arrow.up.forward.square")
                     }
                 }
                 .buttonStyle(.borderedProminent)
             }
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Waiting for you to approve it…").font(.orbitLabel)
+                Text(l10n.t(OrbitL10n.Projects.runnerSignInWaitingApproval)).font(.orbitLabel)
             }
             // The wrong site is the one mistake the user can't see until they are on its page: their
             // account isn't there. Starting over on the other one — under the same name, for an account
@@ -222,7 +224,7 @@ struct RunnerSignInView: View {
             HStack(spacing: 16) {
                 cancelButton(model)
                 if let site {
-                    Button(site.other.useInstead) {
+                    Button(site.other.useInstead(l10n)) {
                         Task { await model.begin(accountName: accountName, site: KimiSite.named(site.other, on: model.runner)) }
                     }
                     .buttonStyle(.borderless)
@@ -243,7 +245,7 @@ struct RunnerSignInView: View {
                 .font(.orbitLabel).foregroundStyle(.secondary)
             if let url = model.url {
                 HStack(spacing: 8) {
-                    Button { openURL(url) } label: { Text("Open cursor.com") }
+                    Button { openURL(url) } label: { Text(l10n.t(OrbitL10n.Projects.runnerSignInOpenCursor)) }
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.capsule)
                     Button {
@@ -251,7 +253,7 @@ struct RunnerSignInView: View {
                         PlatformHaptics.success()
                         copiedLink = url
                     } label: {
-                        Text(copiedLink == url ? "Sign-In Link Copied" : "Copy Sign-In Link")
+                        Text(l10n.t(copiedLink == url ? OrbitL10n.Projects.runnerSignInLinkCopiedButton : OrbitL10n.Projects.runnerSignInCopyLinkButton))
                     }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
@@ -262,7 +264,7 @@ struct RunnerSignInView: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Waiting for you to sign in…" + cursorExpiry(model.expiresAt, now: context.date))
+                    Text(l10n.t(OrbitL10n.Projects.runnerSignInWaitingYou) + cursorExpiry(model.expiresAt, now: context.date))
                         .font(.orbitLabel)
                 }
             }
@@ -272,18 +274,26 @@ struct RunnerSignInView: View {
 
     /// Whose account the link signs in: the one being added, this one again, or the runner's own.
     private func cursorLinkPrompt(_ model: RunnerSignInModel) -> AttributedString {
-        var site = AttributedString("cursor.com")
-        site.inlinePresentationIntent = .stronglyEmphasized
-        let tail = model.adding ? " with the account you are adding:"
-            : account != nil ? " with this account again:" : " with the account this runner should use:"
-        return AttributedString("Sign in on ") + site + AttributedString(tail)
+        let key = model.adding ? OrbitL10n.Projects.runnerSignInCursorAdding
+            : account != nil ? OrbitL10n.Projects.runnerSignInCursorAgain : OrbitL10n.Projects.runnerSignInCursorThis
+        return l10n.segments(key).reduce(AttributedString()) { line, segment in
+            switch segment {
+            case .text(let words): return line + AttributedString(words)
+            case .tag:
+                var site = AttributedString("cursor.com")
+                site.inlinePresentationIntent = .stronglyEmphasized
+                return line + site
+            }
+        }
     }
 
     /// ` · link expires in 26 min`, or that it has run out; nothing where the runner named no time.
     private func cursorExpiry(_ expiresAt: Date?, now: Date) -> String {
         guard let expiresAt else { return "" }
         let left = Int((expiresAt.timeIntervalSince(now) / 60).rounded(.up))
-        return left > 0 ? " · link expires in \(left) min" : " · the link has expired"
+        return RunnerPageCopy.lineSeparator(l10n) + (left > 0
+            ? l10n.t(OrbitL10n.Projects.runnerSignInLinkExpires, ["minutes": .text(String(left))])
+            : l10n.t(OrbitL10n.Projects.runnerSignInLinkExpired))
     }
 
     /// Idle, or a failed attempt to try again. Signing in fixes this one machine with the account
@@ -301,7 +311,7 @@ struct RunnerSignInView: View {
 
     @ViewBuilder private var useApiKeyButton: some View {
         if let onUseApiKey {
-            Button(MachineSetupCopy.SETUP_USE_API_KEY, action: onUseApiKey)
+            Button(MachineSetupCopy.useApiKey(l10n), action: onUseApiKey)
                 .buttonStyle(.bordered)
                 .fontWeight(.semibold)
         }
@@ -317,7 +327,7 @@ struct RunnerSignInView: View {
             if model.status == .failed, let m = model.relayMessage {
                 Text(m).font(.orbitLabel).foregroundStyle(.orange)
             }
-            Text(KimiSite.question).font(.orbitLabel)
+            Text(KimiSite.question(l10n)).font(.orbitLabel)
             ForEach(KimiSite.allCases) { site in
                 Button {
                     Task { await model.begin(accountName: accountName, site: KimiSite.named(site, on: model.runner)) }
@@ -325,11 +335,11 @@ struct RunnerSignInView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(site.domain).font(.headline)
-                            Text(site.place).font(.orbitLabel).foregroundStyle(.secondary)
+                            Text(site.place(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
                         if model.currentSite == site {
-                            Text(KimiSite.currentMark)
+                            Text(KimiSite.currentMark(l10n))
                                 .font(.orbitLabel.weight(.semibold))
                                 .foregroundStyle(Color.accentColor)
                                 .padding(.horizontal, 8)
@@ -342,7 +352,7 @@ struct RunnerSignInView: View {
                 .buttonStyle(.bordered)
                 .disabled(model.busy || !model.runnerRead || !nameReady)
             }
-            Text(KimiSite.separateAccounts)
+            Text(KimiSite.separateAccounts(l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
             closeButton
@@ -361,11 +371,13 @@ struct RunnerSignInView: View {
                     Task { await model.begin(accountName: accountName) }
                 } label: {
                     Text(model.busy
-                         ? "Starting…"
+                         ? l10n.t(OrbitL10n.Settings.codexSignInStarting)
                          : model.status == .failed
                            // Cursor's link is what ran out or failed: a new run of `agent login` hands a new one.
-                           ? (engine == .cursor ? "Get a New Link" : "Try signing in to \(engine.displayName) again")
-                           : signInTitle ?? (engine == .antigravity ? "Sign in with Google" : "Sign in to \(engine.displayName)"))
+                           ? (engine == .cursor ? l10n.t(OrbitL10n.Projects.runnerSignInNewLinkButton)
+                              : l10n.t(OrbitL10n.Projects.runnerSignInTryAgain, ["engine": .text(engine.displayName)]))
+                           : signInTitle ?? (engine == .antigravity ? l10n.t(OrbitL10n.Settings.accountCopySignInWithGoogle)
+                              : l10n.t(OrbitL10n.Projects.runnerBrowserSignInTo, ["site": .text(engine.displayName)])))
                 }
                 .buttonStyle(.borderedProminent)
                 .fontWeight(signInTitle == nil ? nil : .semibold)
@@ -388,7 +400,7 @@ struct RunnerSignInView: View {
     /// with it — unless cancelling failed, which leaves the card up to say so. (The page's own button
     /// is gone: the device flow's one press copies the code and opens the page itself.)
     private func cancelButton(_ model: RunnerSignInModel) -> some View {
-        Button("Cancel") {
+        Button(l10n.t(OrbitL10n.Common.cancel)) {
             Task {
                 await model.cancel()
                 if model.errorText == nil { onClose?() }
@@ -403,7 +415,7 @@ struct RunnerSignInView: View {
     /// one has landed and the page has yet to fold the card.
     @ViewBuilder private var closeButton: some View {
         if let onClose {
-            Button("Close", action: onClose)
+            Button(l10n.t(OrbitL10n.Common.close), action: onClose)
                 .buttonStyle(.borderless)
                 .font(.orbitLabel)
         }
@@ -421,6 +433,7 @@ private struct PasteBackForm: View {
     @Bindable var model: RunnerSignInModel
     var onClose: (() -> Void)?
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     @Environment(\.scenePhase) private var scenePhase
     @State private var opened = false
     @State private var returned = false
@@ -437,7 +450,7 @@ private struct PasteBackForm: View {
             if let url = model.url {
                 if returned {
                     Button { openURL(url) } label: {
-                        Label("Open the sign-in page", systemImage: "arrow.up.forward.square")
+                        Label(l10n.t(OrbitL10n.Settings.accountCopyOpenPage), systemImage: "arrow.up.forward.square")
                     }
                     .buttonStyle(.borderless)
                     .font(.orbitLabel)
@@ -446,15 +459,15 @@ private struct PasteBackForm: View {
                         opened = true
                         openURL(url)
                     } label: {
-                        Label("Open the sign-in page", systemImage: "arrow.up.forward.square")
+                        Label(l10n.t(OrbitL10n.Settings.accountCopyOpenPage), systemImage: "arrow.up.forward.square")
                     }
                     .buttonStyle(.borderedProminent)
                 }
             }
-            Text("Approve it there, then paste the code the page gives you:")
+            Text(l10n.t(OrbitL10n.Settings.accountCopyApproveThenPaste))
                 .font(.orbitLabel).foregroundStyle(.secondary)
             HStack(spacing: 6) {
-                TextField("Paste the code", text: $model.code)
+                TextField(l10n.t(OrbitL10n.Settings.accountCopyPasteTheCode), text: $model.code)
                     .textFieldStyle(.roundedBorder)
                     .font(.orbitControl)
                     .autocorrectionDisabled()
@@ -463,7 +476,7 @@ private struct PasteBackForm: View {
                     #endif
                     .onSubmit { Task { await model.submitCode() } }
                 if typed {
-                    Button("Submit") { Task { await model.submitCode() } }
+                    Button(l10n.t(OrbitL10n.Settings.accountCopySubmit)) { Task { await model.submitCode() } }
                         .buttonStyle(.bordered)
                         .disabled(model.busy)
                 } else {
@@ -481,7 +494,7 @@ private struct PasteBackForm: View {
                     .disabled(model.busy)
                 }
             }
-            Button("Cancel") {
+            Button(l10n.t(OrbitL10n.Common.cancel)) {
                 Task {
                     await model.cancel()
                     if model.errorText == nil { onClose?() }
@@ -520,6 +533,7 @@ struct AuthErrorCardView: View {
     var settled: TranscriptSettlement.Auth? = nil
     @State private var expanded = false
     @State private var signedInHere = false
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
@@ -606,7 +620,7 @@ struct AuthErrorCardView: View {
                                             runnerName: console.runnerName)
         }
         // Switched from a signed-out local engine onto an API key / pool provider.
-        return "Ready to run on \(console.currentProviderDisplayName)"
+        return l10n.t(OrbitL10n.Sessions.transcriptReadyOn, ["provider": .text(console.currentProviderDisplayName)])
     }
 
     private func settledRow(_ settled: TranscriptSettlement.Auth) -> some View {
@@ -615,7 +629,7 @@ struct AuthErrorCardView: View {
                 HStack(spacing: 8) {
                     if settled == .resolved {
                         Image(systemName: "checkmark").foregroundStyle(.green)
-                        Text("\(title) — resolved")
+                        Text(l10n.t(OrbitL10n.Sessions.transcriptAuthResolved, ["title": .text(title)]))
                     } else {
                         Image(systemName: "exclamationmark.triangle")
                         Text(title)
@@ -638,16 +652,16 @@ struct AuthErrorCardView: View {
     private var title: String {
         switch remedy {
         case .signIn:
-            guard let name = console.runnerName, !name.isEmpty else { return "Sign-in expired" }
-            return "Sign-in expired on “\(name)”"
+            guard let name = console.runnerName, !name.isEmpty else { return l10n.t(OrbitL10n.Sessions.transcriptSignInExpired) }
+            return l10n.t(OrbitL10n.Sessions.transcriptSignInExpiredOn, ["machine": .text(name)])
         case .runCommand:
-            return "Sign-in expired"
+            return l10n.t(OrbitL10n.Sessions.transcriptSignInExpired)
         case .connectGemini:
             return EngineAuth.antigravityTitle(.needsKey, runnerName: console.runnerName)
         case .piOwnConfig:
             return EngineAuth.piNoKeyTitle(runnerName: console.runnerName)
         case .apiKey:
-            return "Provider authentication failed"
+            return l10n.t(OrbitL10n.Sessions.transcriptProviderAuthFailed)
         }
     }
 
@@ -665,21 +679,21 @@ struct AuthErrorCardView: View {
                 // No runner on the session record (an older payload, or a session that never got
                 // assigned): there is no machine to point the relay at, so say so rather than
                 // offering a button with nowhere to send it.
-                Text("Sign in to \(engine.displayName) on the runner this session belongs to.")
+                Text(l10n.t(OrbitL10n.Sessions.transcriptSignInOnRunner, ["engine": .text(engine.displayName)]))
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
         case .runCommand(let command):
-            Text("Run \(Text(command).font(.orbitMono)) on that machine and choose the provider there — OpenCode's sign-in is provider-specific, so it can't be driven from here.")
+            monoText(l10n.segments(OrbitL10n.Projects.runnerAuthRunCommand, ["command": .text(command)]))
                 .font(.orbitLabel).foregroundStyle(.secondary)
         case .connectGemini:
             EmptyView()
         case .piOwnConfig:
             Text(EngineAuth.piNoKeyBody).font(.orbitLabel).foregroundStyle(.secondary)
             if let url = console.webFixURL(engine: SessionProviderChoices.piConnectFix) {
-                Button("Use an API key") { openURL(url) }.buttonStyle(.bordered)
+                Button(l10n.t(OrbitL10n.Sessions.transcriptUseApiKey)) { openURL(url) }.buttonStyle(.bordered)
             }
         case .apiKey(let slug):
-            Text("The API key for \(Text(slug).font(.orbitMono)) was rejected. Update it on the Machines & models page of the Orbit web app, then send your message again.")
+            monoText(l10n.segments(OrbitL10n.Projects.runnerAuthKeyRejected, ["slug": .text(slug)]))
                 .font(.orbitLabel).foregroundStyle(.secondary)
         }
     }
@@ -698,7 +712,7 @@ struct AuthErrorCardView: View {
                     .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
             HStack(spacing: 8) {
-                let label = continues ? "Continue" : "Retry — re-send my last message"
+                let label = l10n.t(continues ? OrbitL10n.Sessions.transcriptContinue : OrbitL10n.Sessions.transcriptRetryResend)
                 if ready {
                     Button(label) { Task { await retry() } }
                         .buttonStyle(.borderedProminent)
@@ -711,7 +725,7 @@ struct AuthErrorCardView: View {
                         .disabled(console.sending || console.retryInFlight)
                 }
                 if continues {
-                    Text("Sends “\(AutoRetryLogic.continueMessage)”")
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptSendsMessage, ["message": .text(AutoRetryLogic.continueMessage)]))
                         .font(.orbitMeta).foregroundStyle(.secondary)
                 }
             }
@@ -721,6 +735,18 @@ struct AuthErrorCardView: View {
     private func retry() async {
         await console.retryLastMessage()
     }
+
+    /// A catalog sentence whose tagged part is code, drawn in the mono face.
+    private func monoText(_ segments: [OrbitL10n.Segment]) -> Text {
+        segments.reduce(Text(verbatim: "")) { line, segment in
+            switch segment {
+            case .text(let words): return line + Text(verbatim: words)
+            case .tag(_, let inner):
+                let code = inner.map { if case .text(let v) = $0 { return v } else { return "" } }.joined()
+                return line + Text(verbatim: code).font(.orbitMono)
+            }
+        }
+    }
 }
 
 
@@ -729,6 +755,7 @@ struct AntigravityRepairCardView: View {
     let console: ConsoleModel
     let repair: EngineAuth.AntigravityRepair
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
@@ -750,9 +777,9 @@ struct AntigravityRepairCardView: View {
             }
             HStack {
                 if repair == .needsKey {
-                    Button("Connect Gemini") { Task { openURL(await console.connectGeminiURL()) } }
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptConnectGemini)) { Task { openURL(await console.connectGeminiURL()) } }
                         .buttonStyle(.borderedProminent)
-                    Button("Switch to Gemini") {
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptSwitchToGemini)) {
                         if let choice = console.geminiSwitchChoice {
                             Task { await console.selectProvider(choice.slug) }
                         }
@@ -761,12 +788,12 @@ struct AntigravityRepairCardView: View {
                     .disabled(console.geminiSwitchChoice == nil)
                 } else {
                     if repair == .notInstalled {
-                        Button("Install") { Task { await console.installAntigravity() } }
+                        Button(l10n.t(OrbitL10n.Sessions.transcriptInstall)) { Task { await console.installAntigravity() } }
                             .buttonStyle(.borderedProminent)
                             .disabled(!console.canInstallAntigravity)
                     }
                     // This runner's Antigravity page, in the app: where it is installed and signed in.
-                    Button("Open in Machines & models") {
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptOpenInMachines)) {
                         if let runnerID = console.runnerID { app.openRunnerEngine(runnerID, engine: "antigravity") }
                     }
                     .buttonStyle(.bordered)
@@ -800,15 +827,16 @@ struct AntigravityRepairCardView: View {
 struct DshRepairCardView: View {
     let console: ConsoleModel
     let repair: DshRuntime.Repair
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
 
     private var title: String {
         let machine = console.runnerName.flatMap { $0.isEmpty ? nil : "“\($0)”" }
         switch repair {
         case .notInstalled:
-            return machine.map { "DeepSeek Harness isn't installed on \($0)" } ?? repair.title
+            return machine.map { l10n.t(OrbitL10n.Sessions.transcriptDshNotInstalledTitle, ["machine": .text($0)]) } ?? repair.title
         case .unsupportedPlatform:
-            return machine.map { "DeepSeek Harness can't run on \($0)" } ?? repair.title
+            return machine.map { l10n.t(OrbitL10n.Sessions.transcriptDshCantRunTitle, ["machine": .text($0)]) } ?? repair.title
         default:
             return repair.title
         }
@@ -824,15 +852,15 @@ struct DshRepairCardView: View {
                 .font(.orbitLabel).foregroundStyle(.secondary)
             HStack {
                 if repair.isKeyProblem {
-                    Button("Update the API key") { Task { openURL(await console.dshKeyURL()) } }
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptUpdateApiKey)) { Task { openURL(await console.dshKeyURL()) } }
                         .buttonStyle(.borderedProminent)
                     if !console.retryMessageText.isEmpty {
-                        Button("Retry — re-send my last message") { Task { await console.retryLastMessage() } }
+                        Button(l10n.t(OrbitL10n.Sessions.transcriptRetryResend)) { Task { await console.retryLastMessage() } }
                             .buttonStyle(.bordered)
                             .disabled(console.sending || console.retryInFlight)
                     }
                 } else if repair == .notInstalled {
-                    Button("Install") { Task { await console.installDsh() } }
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptInstall)) { Task { await console.installDsh() } }
                         .buttonStyle(.borderedProminent)
                         .disabled(!console.canInstallDsh)
                 }

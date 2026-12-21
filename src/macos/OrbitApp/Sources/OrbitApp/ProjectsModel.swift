@@ -148,6 +148,8 @@ final class ProjectDetailModel {
     @ObservationIgnored private var concurrencyWrite: Task<Void, Never>?
 
     private let api: APIClient
+    /// The reader's language, for the sentences a refused press shows.
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
     /// Tell the list a write changed what its row says.
     private let onChanged: () -> Void
 
@@ -274,7 +276,7 @@ final class ProjectDetailModel {
     /// Record the project done or cancelled, or reopen it. Nil when it went through; otherwise the
     /// sentence to show.
     func setStatus(_ status: ProjectStatus) async -> String? {
-        await write("change the project's status") {
+        await write(OrbitL10n.Projects.projectNativeStatusChangeFailed) {
             self.document = try await self.api.updateProjectStatus(self.projectID, to: status)
         }
     }
@@ -285,7 +287,7 @@ final class ProjectDetailModel {
     /// page read. Every project is Automatic, so nothing else is written here.
     func updateAuthorization(maxConcurrentTasks: Int? = nil) async -> String? {
         guard let revision = document?.configRevision else {
-            return "\(RunSettings.notSaved) — reload the project and try again."
+            return l10n.t(OrbitL10n.Projects.projectNativeNotSavedReload, ["what": .text(RunSettings.notSaved)])
         }
         return await runWrite(RunSettings.notSaved) {
             self.document = try await self.api.updateProjectAuthorization(
@@ -407,8 +409,11 @@ final class ProjectDetailModel {
     /// Record the project done from the card over the page (`POST /projects/:id/done`) — the
     /// coordinator's request when it asked, the owner's own record when nobody did. The record, or
     /// what the card says when the door did not take it.
+    /// The done cards' words in the reader's language.
+    private var doneWords: ProjectDone.Words { ProjectDone.Words(OrbitL10n(UiLanguageCache.resolved(for: api.baseURL))) }
+
     func recordDone(_ body: ProjectDoneRequestBody) async -> Result<ProjectDoneRecord, ProjectActionError> {
-        guard !busy else { return .failure(ProjectActionError(message: ProjectDone.notRecorded)) }
+        guard !busy else { return .failure(ProjectActionError(message: doneWords.notRecorded)) }
         busy = true
         defer { busy = false }
         do {
@@ -427,7 +432,7 @@ final class ProjectDetailModel {
     /// sentence to show.
     func declineDone(itemID: String?, note: String, sendAsWritten: Bool = false) async -> String? {
         var untranslated: [SessionTranslation.FootPart]? = nil
-        let refused = await runWrite(ProjectDone.notDeclined) {
+        let refused = await runWrite(doneWords.notDeclined) {
             do {
                 _ = try await self.api.declineProjectDone(projectID: self.projectID, requestID: itemID, note: note,
                                                           sendAsWritten: sendAsWritten)
@@ -515,7 +520,7 @@ final class ProjectDetailModel {
     /// Remove the project. Only an empty one can go; the server's refusal says how many tasks it
     /// still holds.
     func delete() async -> String? {
-        await write("delete the project") {
+        await write(OrbitL10n.Projects.projectNativeDeleteFailed) {
             try await self.api.deleteProject(self.projectID)
             self.missing = true
         }
@@ -532,14 +537,14 @@ final class ProjectDetailModel {
 
     /// Lift the coordinator's pause.
     func resumeFuse(episodeID: String) async -> String? {
-        await write("resume the coordinator") {
+        await write(OrbitL10n.Projects.projectNativeFuseResumeFailed) {
             _ = try await self.api.resumeProjectFuse(projectID: self.projectID, episodeID: episodeID)
         }
     }
 
     /// End a blocker, with the reason the server records beside who gave it.
     func resolveBlocker(_ blockerID: String, reason: String) async -> String? {
-        await write("resolve the blocker") {
+        await write(OrbitL10n.Projects.projectNativeBlockerResolveFailed) {
             try await self.api.resolveProjectBlocker(projectID: self.projectID, blockerID: blockerID,
                                                      reason: reason)
         }
@@ -569,14 +574,14 @@ final class ProjectDetailModel {
         let triggerId = PublicID.newToken()
         starting.insert(taskID)
         defer { starting.remove(taskID) }
-        return await write("start the task") {
+        return await write(OrbitL10n.Projects.projectNativeTaskStartFailed) {
             try await self.api.executeTask(taskID, triggerId: triggerId)
         }
     }
 
     /// Lift the pause on the list holding a ready task, so Run is offered for it.
     func resumeList(_ listID: String) async -> String? {
-        await write("resume the task list") {
+        await write(OrbitL10n.Projects.projectNativeListResumeFailed) {
             try await self.api.resumeTaskList(listID, note: ProjectPage.resumeListNote)
         }
     }
@@ -594,7 +599,8 @@ final class ProjectDetailModel {
         } catch {
             await load()
             return .failure(ProjectActionError(
-                message: "Couldn't start a new coordinator: \(APIClient.failureReason(error))."))
+                message: l10n.t(OrbitL10n.Projects.projectNativeCoordinatorReplaceFailed,
+                                ["reason": .text(APIClient.failureReason(error))])))
         }
     }
 
@@ -604,7 +610,8 @@ final class ProjectDetailModel {
             return .success(try await api.openProjectCoordinator(projectID))
         } catch {
             return .failure(ProjectActionError(
-                message: "Couldn't open the coordinator: \(APIClient.failureReason(error))."))
+                message: l10n.t(OrbitL10n.Projects.projectNativeCoordinatorOpenFailed,
+                                ["reason": .text(APIClient.failureReason(error))])))
         }
     }
 
@@ -621,11 +628,13 @@ final class ProjectDetailModel {
             return nil
         } catch {
             await load()
-            return "\(refused) — \(APIClient.failureReason(error))."
+            return l10n.t(OrbitL10n.Projects.projectNativeNotDone,
+                          ["what": .text(refused), "reason": .text(APIClient.failureReason(error))])
         }
     }
 
-    private func write(_ what: String, _ body: @escaping () async throws -> Void) async -> String? {
+    /// `key` is the catalog's "Couldn't …: {reason}." for the press.
+    private func write(_ key: String, _ body: @escaping () async throws -> Void) async -> String? {
         guard !busy else { return nil }
         busy = true
         defer { busy = false }
@@ -636,7 +645,7 @@ final class ProjectDetailModel {
             return nil
         } catch {
             await load()
-            return "Couldn't \(what): \(APIClient.failureReason(error))."
+            return l10n.t(key, ["reason": .text(APIClient.failureReason(error))])
         }
     }
 }

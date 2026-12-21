@@ -16,6 +16,7 @@ private struct WorktreeSharedFolderNudgeView: View {
     let console: ConsoleModel
     @Binding var noticeHiddenFor: String?
     @State private var confirmingInitGit = false
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let workspaceID = console.worktree.detail?.workspace?.id
@@ -26,7 +27,7 @@ private struct WorktreeSharedFolderNudgeView: View {
                                                             autoInitGit: workspace?.autoInitGit) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    noticeHeadline(notice.headline(workDir: workspace?.workDir))
+                    noticeHeadline(notice.headline(workDir: workspace?.workDir, l10n: l10n))
                         .font(.orbitLabel.weight(.semibold)).foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                         .layoutPriority(1)
@@ -34,26 +35,26 @@ private struct WorktreeSharedFolderNudgeView: View {
                     if notice == .noBranch {
                         noticeClose(notice) { noticeHiddenFor = console.sessionID }
                     } else if let workspaceID {
-                        WTPillButton(title: WorktreeBarLogic.initializeGit, tint: .orange) { confirmingInitGit = true }
+                        WTPillButton(title: WorktreeBarLogic.initializeGit(l10n: l10n), tint: .orange) { confirmingInitGit = true }
                             .fixedSize()
                         noticeClose(notice) { app.setWorktreeIsolation(false, inWorkspace: workspaceID) }
                     }
                 }
-                Text(notice.detail)
+                Text(notice.detail(l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.4)))
-            .orbitConfirmation(WorktreeBarLogic.initializeGitTitle, isPresented: $confirmingInitGit) {
-                Button(WorktreeBarLogic.initializeGitConfirm) {
+            .orbitConfirmation(WorktreeBarLogic.initializeGitTitle(l10n: l10n), isPresented: $confirmingInitGit) {
+                Button(WorktreeBarLogic.initializeGitConfirm(l10n: l10n)) {
                     if let workspaceID { app.initializeGit(inWorkspace: workspaceID) }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: {
                 Text(WorktreeBarLogic.initializeGitMessage(workDir: workspace?.workDir,
-                                                           workspaceName: workspace?.name))
+                                                           workspaceName: workspace?.name, l10n: l10n))
             }
             .padding(.bottom, .composerBandGap)
         }
@@ -71,13 +72,14 @@ private struct WorktreeSharedFolderNudgeView: View {
                 .padding(4).contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundStyle(.secondary)
-        .accessibilityLabel(notice.closeLabel)
-        .help(notice.closeHelp)
+        .accessibilityLabel(notice.closeLabel(l10n: l10n))
+        .help(notice.closeHelp(l10n: l10n))
     }
 }
 
 struct WorktreeBar: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -251,18 +253,20 @@ struct WorktreeBar: View {
         // below is for a failed merge.
         let commitFailure = WorktreeBarLogic.commitFailure(commitStatus: d.commitStatus,
                                                            commitError: d.commitError,
-                                                           commitResultMessage: d.commitResultMessage)
+                                                           commitResultMessage: d.commitResultMessage,
+                                                           l10n: l10n)
         let conflict = commitFailure != nil ? nil : WorktreeBarLogic.mergeConflict(mergeStatus: d.mergeStatus,
                                                                                   mergeError: d.mergeError,
                                                                                   mergeTarget: d.mergeTarget,
-                                                                                  branch: branch)
+                                                                                  branch: branch, l10n: l10n)
         let failure = commitFailure != nil || conflict != nil ? nil
             : WorktreeBarLogic.failureMessage(mergeStatus: d.mergeStatus, mergeError: d.mergeError,
-                                              commitStatus: d.commitStatus, commitError: d.commitError)
+                                              commitStatus: d.commitStatus, commitError: d.commitError,
+                                              l10n: l10n)
         // Work handed to the platform to land (board docs/mocks/session-landing-slot-ios): the landing
         // is the one state the card says, so the merge control gives way to it — its second row while
         // it is on its way, a chip at the end of this row once it settled.
-        let landing = SessionProjectLandings.sourceSlot(d.sourceLanding, membership: d.projectMembership)
+        let landing = SessionProjectLandings.sourceSlot(d.sourceLanding, membership: d.projectMembership, l10n: l10n)
         #if os(macOS)
         let canExpandCommits = WorktreeBarLogic.canExpandCommits(commits: d.branchCommits, fileCount: files.count)
         #endif
@@ -301,8 +305,8 @@ struct WorktreeBar: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(commitsOpen ? "Hide commits" : "Show commits")
-                    .accessibilityLabel(commitsOpen ? "Hide commits" : "Show commits")
+                    .help(l10n.t(commitsOpen ? OrbitL10n.Projects.branchHideCommits : OrbitL10n.Projects.branchShowCommits))
+                    .accessibilityLabel(l10n.t(commitsOpen ? OrbitL10n.Projects.branchHideCommits : OrbitL10n.Projects.branchShowCommits))
                 }
             }
             // Pin to the same 30pt collapsed-row height as the background tray below (web parity: both
@@ -386,8 +390,8 @@ struct WorktreeBar: View {
                     }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                     .disabled(console.worktree.busy)
-                    .accessibilityLabel("Dismiss")
-                    .help("Dismiss")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Common.dismiss))
+                    .help(l10n.t(OrbitL10n.Common.dismiss))
                     .padding(.top, -4)
                 }
                 .padding(.leading, 10).padding(.trailing, 6).padding(.top, 9).padding(.bottom, 10)
@@ -474,7 +478,7 @@ struct WorktreeBar: View {
         }
         .buttonStyle(.plain)
         .onHover { hoveringBranch = $0 }
-        .help("Copy branch name")
+        .help(l10n.t(OrbitL10n.Sessions.consoleCopyBranch))
         .contextMenu { copyBranchButton(branch) }
         .layoutPriority(1)
 
@@ -485,9 +489,9 @@ struct WorktreeBar: View {
             }
             .buttonStyle(.plain)
             .layoutPriority(1)
-            .accessibilityLabel(commitsOpen ? "Hide commits" : "Show commits")
-            .accessibilityHint(commitsOpen ? "Collapses the commit list" : "Expands the commit list")
-            .help(commitsOpen ? "Hide commits" : "Show commits")
+            .accessibilityLabel(l10n.t(commitsOpen ? OrbitL10n.Projects.branchHideCommits : OrbitL10n.Projects.branchShowCommits))
+            .accessibilityHint(l10n.t(commitsOpen ? OrbitL10n.Projects.branchCollapsesList : OrbitL10n.Projects.branchExpandsList))
+            .help(l10n.t(commitsOpen ? OrbitL10n.Projects.branchHideCommits : OrbitL10n.Projects.branchShowCommits))
         } else {
             macCommitSummaryAndStat(commits: commits, dirty: dirty, add: add, del: del, fileCount: count)
                 .layoutPriority(1)
@@ -498,23 +502,23 @@ struct WorktreeBar: View {
                                          add: Int, del: Int, fileCount: Int) -> some View {
         HStack(spacing: 6) {
             if commits.isEmpty {
-                (Text("Uncommitted").fontWeight(.semibold)
-                    + Text(" · \(fileCount) \(fileCount == 1 ? "file" : "files")").foregroundStyle(.secondary))
+                (Text(l10n.t(OrbitL10n.Projects.branchUncommitted)).fontWeight(.semibold)
+                    + Text(" · " + WorktreeBarLogic.fileCountLabel(fileCount, l10n: l10n)).foregroundStyle(.secondary))
                     .font(.orbitLabel)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             } else {
                 let latest = commits[0]
-                let subject = latest.subject.isEmpty ? "(no message)" : latest.subject
+                let subject = WorktreeBarLogic.subject(latest, l10n: l10n)
                 if commits.count > 1 {
-                    Text(WorktreeBarLogic.commitCountLabel(commits.count))
+                    Text(WorktreeBarLogic.commitCountLabel(commits.count, l10n: l10n))
                         .font(.orbitLabel.weight(.semibold))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .layoutPriority(1)
                 }
                 if dirty {
-                    Text("+ uncommitted")
+                    Text(l10n.t(OrbitL10n.Projects.branchPlusUncommitted))
                         .font(.orbitBadge)
                         .foregroundStyle(.orange)
                         .padding(.horizontal, 5).padding(.vertical, 1)
@@ -524,7 +528,7 @@ struct WorktreeBar: View {
                         .layoutPriority(1)
                 }
                 (commits.count > 1
-                    ? Text("· latest: ").foregroundStyle(.secondary) + Text(subject)
+                    ? Text(l10n.t(OrbitL10n.Projects.branchLatest)).foregroundStyle(.secondary) + Text(subject)
                     : Text(subject))
                     .font(.orbitLabel)
                     .lineLimit(1)
@@ -575,8 +579,8 @@ struct WorktreeBar: View {
             .buttonStyle(.plain)
             .layoutPriority(1)
             .contextMenu { copyBranchButton(branch) }
-            .accessibilityHint("Opens the diff")
-            .help("View diff")
+            .accessibilityHint(l10n.t(OrbitL10n.Projects.worktreeOpensDiff))
+            .help(l10n.t(OrbitL10n.Projects.landingCardViewDiff))
         }
     }
 
@@ -602,7 +606,7 @@ struct WorktreeBar: View {
 
     private func copyBranchButton(_ branch: String) -> some View {
         Button { copyBranch(branch) } label: {
-            Label("Copy branch name", systemImage: "doc.on.doc")
+            Label(l10n.t(OrbitL10n.Sessions.consoleCopyBranch), systemImage: "doc.on.doc")
         }
     }
 
@@ -634,10 +638,11 @@ struct WorktreeBar: View {
     private func commitsStatView(commits: [BranchCommit], dirty: Bool, add: Int, del: Int, fileCount: Int) -> some View {
         let lines = (Text("+\(add)").foregroundStyle(.green) + Text(" −\(del)").foregroundStyle(.red)).font(.orbitMono)
         let label = commits.isEmpty
-            ? Text("Uncommitted").fontWeight(.semibold)
-                + Text(" · \(fileCount) \(fileCount == 1 ? "file" : "files")").foregroundStyle(.secondary)
-            : Text(WorktreeBarLogic.commitCountLabel(commits.count)).fontWeight(.semibold)
-        let pending = dirty && !commits.isEmpty ? Text(" + uncommitted").foregroundStyle(.orange) : Text("")
+            ? Text(l10n.t(OrbitL10n.Projects.branchUncommitted)).fontWeight(.semibold)
+                + Text(" · " + WorktreeBarLogic.fileCountLabel(fileCount, l10n: l10n)).foregroundStyle(.secondary)
+            : Text(WorktreeBarLogic.commitCountLabel(commits.count, l10n: l10n)).fontWeight(.semibold)
+        let pending = dirty && !commits.isEmpty
+            ? Text(" " + l10n.t(OrbitL10n.Projects.branchPlusUncommitted)).foregroundStyle(.orange) : Text("")
         let latest = commits.first.map { Text(" · ").foregroundStyle(.secondary) + Text($0.subject) } ?? Text("")
         return ViewThatFits(in: .horizontal) {
             if showsLatestSubject {
@@ -666,10 +671,12 @@ struct WorktreeBar: View {
     /// beside it says as much), then the file count — so the Merge button keeps its title on a phone.
     private func statView(add: Int, del: Int, count: Int, committed: Bool) -> some View {
         let lines = Text("+\(add)").foregroundStyle(.green) + Text(" −\(del)").foregroundStyle(.red)
-        let files = lines + Text(" · \(count) \(count == 1 ? "file" : "files")").foregroundStyle(.secondary)
+        let files = lines + Text(" " + l10n.t(OrbitL10n.Sessions.consoleWorktreeFiles, ["count": .number(count)]))
+            .foregroundStyle(.secondary)
         return ViewThatFits(in: .horizontal) {
             if committed {
-                (files + Text(" · committed").foregroundStyle(.secondary)).fixedSize()
+                (lines + Text(" " + l10n.t(OrbitL10n.Sessions.consoleWorktreeFilesCommitted, ["count": .number(count)]))
+                    .foregroundStyle(.secondary)).fixedSize()
             }
             files.fixedSize()
             lines.fixedSize()
@@ -694,7 +701,7 @@ struct WorktreeBar: View {
         }
         .contextMenu {
             Button { copyFailureText(message) } label: {
-                Label("Copy failure reason", systemImage: "doc.on.doc")
+                Label(l10n.t(OrbitL10n.Projects.worktreeCopyFailureReason), systemImage: "doc.on.doc")
             }
         }
         .accessibilityLabel(message)
@@ -720,6 +727,7 @@ private struct WorktreeCommitListPanel: View {
     let onOpenCommit: (String) -> Void
     let onOpenAll: () -> Void
     @State private var hoveringAllChanges = false
+    @Environment(\.l10n) private var l10n
     /// The rows' own height, measured: the list is as tall as its rows up to `listCap`, then scrolls.
     @State private var rowsHeight: CGFloat = 0
 
@@ -753,19 +761,19 @@ private struct WorktreeCommitListPanel: View {
             Divider().opacity(0.5)
             HStack(spacing: 6) {
                 Button(action: onOpenAll) {
-                    Text("All changes")
+                    Text(l10n.t(OrbitL10n.Projects.branchAllChanges))
                         .font(.orbitLabel)
                         .foregroundStyle(Color.accentColor)
                         .underline(hoveringAllChanges)
                 }
                 .buttonStyle(.plain)
                 .onHover { hoveringAllChanges = $0 }
-                Text("· \(fileCount) \(fileCount == 1 ? "file" : "files")")
+                Text("· " + WorktreeBarLogic.fileCountLabel(fileCount, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 if let baseLabel {
-                    Text("based on \(baseLabel)")
+                    Text(l10n.t(OrbitL10n.Projects.branchBasedOn, ["base": .text(baseLabel)]))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -784,9 +792,10 @@ private struct WorktreeInlineCommitRow: View {
     let commit: BranchCommit
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
-        let saved = WorktreeBarLogic.savedByLabel(commit.savedBy)
+        let saved = WorktreeBarLogic.savedByLabel(commit.savedBy, l10n: l10n)
         let stat = WorktreeBarLogic.commitStat(commit)
         Button(action: action) {
             HStack(spacing: 10) {
@@ -795,7 +804,7 @@ private struct WorktreeInlineCommitRow: View {
                     .background(Circle().fill(saved == nil ? Color.secondary : Color.clear))
                     .frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                    Text(WorktreeBarLogic.subject(commit, l10n: l10n))
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
@@ -814,7 +823,7 @@ private struct WorktreeInlineCommitRow: View {
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: 4))
                                 .layoutPriority(1)
-                                .help(WorktreeBarLogic.savedByTitle(commit.savedBy) ?? saved)
+                                .help(WorktreeBarLogic.savedByTitle(commit.savedBy, l10n: l10n) ?? saved)
                         }
                     }
                     .font(.orbitMeta)
@@ -833,12 +842,11 @@ private struct WorktreeInlineCommitRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(WorktreeBarLogic.commitRowTooltip(commit))
+        .help(WorktreeBarLogic.commitRowTooltip(commit, l10n: l10n))
     }
 
     private var meta: String {
-        let n = commit.files.count
-        let files = "\(n)\(commit.filesTruncated == true ? "+" : "") \(n == 1 ? "file" : "files")"
+        let files = WorktreeBarLogic.fileCountLabel(commit.files.count, atLeast: commit.filesTruncated == true, l10n: l10n)
         if let ago = RelativeTime.ago(commit.committedAt) { return "· \(ago) · \(files)" }
         return "· \(files)"
     }
@@ -848,6 +856,7 @@ private struct WorktreeInlineCommitRow: View {
 private struct WorktreeInlinePendingRow: View {
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Button(action: action) {
@@ -856,10 +865,10 @@ private struct WorktreeInlinePendingRow: View {
                     .strokeBorder(Color.orange, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
                     .frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Uncommitted changes")
+                    Text(l10n.t(OrbitL10n.Projects.branchPendingTitle))
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text1)
-                    Text("Not committed yet · shown under All changes")
+                    Text(l10n.t(OrbitL10n.Projects.branchPendingMeta))
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                 }
@@ -873,7 +882,7 @@ private struct WorktreeInlinePendingRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("Changes in the worktree that no commit holds yet")
+        .help(l10n.t(OrbitL10n.Projects.branchPendingTip))
     }
 }
 #endif
@@ -902,6 +911,7 @@ struct BranchLabelView: View {
 /// error → "Retry merge".
 private struct WorktreeMergeControl: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     let detail: SessionDetail
     let branch: String
@@ -932,13 +942,16 @@ private struct WorktreeMergeControl: View {
             EmptyView()
         } else if status == "merged" {
             let elsewhere = detail.mergeTarget != nil && detail.mergeTarget != "main" && detail.mergeTarget != "master"
-            WTChip(title: "✓ Merged" + (elsewhere ? " → \(detail.mergeTarget!)" : ""))
+            WTChip(title: elsewhere
+                   ? l10n.t(OrbitL10n.Sessions.consoleMergedArrow, ["target": .text(detail.mergeTarget!)])
+                   : l10n.t(OrbitL10n.Sessions.consoleMerged))
         } else if detail.branchMerged == true && status == nil {
             let landed = detail.mergeTarget
                 ?? (targets.contains("main") ? "main" : targets.contains("master") ? "master" : "main")
-            WTChip(title: "✓ In \(landed)")
+            WTChip(title: l10n.t(OrbitL10n.Sessions.consoleMergeIn, ["target": .text(landed)]))
         } else if status == "pull_request" {
-            let line = WorktreeBarLogic.mergePullRequestLine(detail.mergePullRequest, target: detail.mergeTarget ?? defaultTarget ?? "main")
+            let line = WorktreeBarLogic.mergePullRequestLine(detail.mergePullRequest, target: detail.mergeTarget ?? defaultTarget ?? "main",
+                                                             l10n: l10n)
             if let url = line.url.flatMap(URL.init(string:)) {
                 Button { openURL(url) } label: { WTChip(title: line.label + " ↗", color: pullRequestInk(line.tone)) }
                     .buttonStyle(.plain)
@@ -947,24 +960,25 @@ private struct WorktreeMergeControl: View {
                 WTChip(title: line.label, color: pullRequestInk(line.tone)).help(line.detail)
             }
         } else if status == "pending" {
-            WTPillButton(title: "Merging…", disabled: true) {}
+            WTPillButton(title: l10n.t(OrbitL10n.Sessions.transcriptBandMerging), disabled: true) {}
         } else if status == "conflict" || status == "error" {
             if WorktreeBarLogic.resolvable(mergeStatus: status) {
                 let onto = WorktreeBarLogic.conflictTarget(
                     mergeTarget: detail.mergeTarget, targets: targets,
                     agentDefaultTarget: detail.agent?.defaultMergeTarget)
-                WTPillButton(title: busy ? "Resuming…" : "Resolve in session", tint: .red, disabled: busy) {
+                WTPillButton(title: l10n.t(busy ? OrbitL10n.Sessions.consoleMergeResuming : OrbitL10n.Common.resolveInSession),
+                             tint: .red, disabled: busy) {
                     Task { await console.worktree.resolveInSession(branch: branch, target: onto) }
                 }
             } else {
                 let target = picked ?? detail.mergeTarget ?? defaultTarget
-                mergeSplit(title: "Retry merge to \(targetName(target))",
+                mergeSplit(title: l10n.t(OrbitL10n.Sessions.consoleRetryMergeTo, ["target": .text(targetName(target))]),
                            tint: .red, busy: busy, primaryTarget: target,
                            targets: targets, currentTarget: target)
             }
         } else {
             let target = picked ?? defaultTarget
-            mergeSplit(title: "Merge to \(targetName(target))",
+            mergeSplit(title: l10n.t(OrbitL10n.Projects.worktreeMergeTo, ["target": .text(targetName(target))]),
                        tint: .accentColor, busy: busy, primaryTarget: target,
                        targets: targets, currentTarget: target)
         }
@@ -991,10 +1005,11 @@ private struct WorktreeMergeControl: View {
     /// (re-points the session) so Merge/diff act on the real work instead of a stale "✓ In main".
     private func adoptControl(worktreeBranch: String, busy: Bool) -> some View {
         HStack(spacing: 8) {
-            Text("⚠ On \(worktreeBranch)")
+            Text(l10n.t(OrbitL10n.Sessions.consoleDivergedOn, ["branch": .text(worktreeBranch)]))
                 .font(.orbitLabel.weight(.semibold)).foregroundStyle(.orange).lineLimit(1)
-                .help("This worktree is on \"\(worktreeBranch)\", which Orbit isn't tracking — the session tracks \"\(branch)\". Adopt it to merge and diff the work on this branch.")
-            WTPillButton(title: busy ? "Adopting…" : "Adopt", tint: .orange, disabled: busy) {
+                .help(l10n.t(OrbitL10n.Sessions.consoleDivergedTip, ["worktree": .text(worktreeBranch), "tracked": .text(branch)]))
+            WTPillButton(title: l10n.t(busy ? OrbitL10n.Sessions.consoleAdopting : OrbitL10n.Sessions.consoleAdopt),
+                         tint: .orange, disabled: busy) {
                 Task { await console.worktree.adopt() }
             }
         }
@@ -1047,6 +1062,7 @@ private struct MergeTargetCaret: View {
     /// NOT run here, it waits for the primary button tap.
     let onPick: (String) -> Void
     @State private var showPicker = false
+    @Environment(\.l10n) private var l10n
 
     /// Past this many branches the inline menu is a chore to scan, so switch to the search sheet
     /// (matches web's merge-target search threshold).
@@ -1056,7 +1072,7 @@ private struct MergeTargetCaret: View {
         if targets.count > Self.searchThreshold {
             Button { showPicker = true } label: { caretLabel }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Choose a branch to merge into")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleMergeChooseBranch))
                 .sheet(isPresented: $showPicker) {
                     MergeTargetPickerSheet(targets: targets, currentTarget: currentTarget, onPick: onPick)
                 }
@@ -1092,6 +1108,7 @@ private struct MergeTargetPickerSheet: View {
     let onPick: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @Environment(\.l10n) private var l10n
 
     private var filtered: [String] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -1110,14 +1127,14 @@ private struct MergeTargetPickerSheet: View {
             }
             .listStyle(.plain)
             .softTopEdgeEffect()
-            .searchable(text: $query, prompt: "Search branches")
+            .searchable(text: $query, prompt: l10n.t(OrbitL10n.Projects.worktreeSearchBranches))
             .overlay { if filtered.isEmpty { ContentUnavailableView.search } }
-            .navigationTitle("Merge into")
+            .navigationTitle(l10n.t(OrbitL10n.Projects.worktreeMergeIntoTitle))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() } }
             }
         }
         #if os(iOS)
@@ -1157,12 +1174,14 @@ private struct WorktreeCommitControl: View {
     let console: ConsoleModel
     let detail: SessionDetail
     let turnActive: Bool
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let status = detail.commitStatus
         let busy = console.worktree.busy
         let pending = status == "pending"
-        let title = pending ? "Committing…" : (status == "error" ? "Retry commit" : "Commit")
+        let title = l10n.t(pending ? OrbitL10n.Sessions.consoleCommitting
+                           : (status == "error" ? OrbitL10n.Sessions.consoleRetryCommit : OrbitL10n.Sessions.approvalMergeCommit))
         WTPillButton(title: title, tint: status == "error" ? .red : .accentColor,
                      disabled: pending || turnActive || busy) {
             Task { await console.worktree.commit() }
@@ -1178,6 +1197,7 @@ private struct WorktreeCommitFailureView: View {
     let failure: WorktreeBarLogic.CommitFailure
     let branch: String
     @State private var showGitOutput = false
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1194,20 +1214,21 @@ private struct WorktreeCommitFailureView: View {
                 .textSelection(.enabled)
             HStack(spacing: 12) {
                 let busy = console.worktree.busy
-                WTPillButton(title: busy ? "Resuming…" : "Resolve in session", tint: .red, disabled: busy) {
+                WTPillButton(title: l10n.t(busy ? OrbitL10n.Sessions.consoleMergeResuming : OrbitL10n.Common.resolveInSession),
+                             tint: .red, disabled: busy) {
                     Task { await console.worktree.resolveCommitInSession(branch: branch, why: failure.why) }
                 }
                 if failure.gitOutput != nil {
                     Button { showGitOutput.toggle() } label: {
                         HStack(spacing: 3) {
-                            Text(showGitOutput ? "Hide git output" : "Show git output")
+                            Text(l10n.t(showGitOutput ? OrbitL10n.Projects.worktreeHideGitOutput : OrbitL10n.Projects.worktreeShowGitOutput))
                             Image(systemName: showGitOutput ? "chevron.down" : "chevron.right")
                         }
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityValue(showGitOutput ? "Shown" : "Hidden")
+                    .accessibilityValue(l10n.t(showGitOutput ? OrbitL10n.Sessions.transcriptFilterShown : OrbitL10n.Projects.worktreeGitOutputHidden))
                 }
             }
             .padding(.top, 2)
@@ -1224,11 +1245,11 @@ private struct WorktreeCommitFailureView: View {
         }
         .contextMenu {
             Button { copy(failure.why) } label: {
-                Label("Copy failure reason", systemImage: "doc.on.doc")
+                Label(l10n.t(OrbitL10n.Projects.worktreeCopyFailureReason), systemImage: "doc.on.doc")
             }
             if let gitOutput = failure.gitOutput {
                 Button { copy(gitOutput) } label: {
-                    Label("Copy git output", systemImage: "terminal")
+                    Label(l10n.t(OrbitL10n.Projects.worktreeCopyGitOutput), systemImage: "terminal")
                 }
             }
         }
@@ -1247,6 +1268,7 @@ private struct WorktreeMergeConflictView: View {
     let conflict: WorktreeBarLogic.MergeConflict
     @State private var showGitOutput = false
     @State private var copied: String?
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1272,7 +1294,7 @@ private struct WorktreeMergeConflictView: View {
                             .font(.orbitMeta)
                             .foregroundStyle(.secondary)
                         Button { copy(step.command) } label: {
-                            Text(copied == step.command ? "Copied" : step.command)
+                            Text(copied == step.command ? l10n.t(OrbitL10n.Sessions.transcriptCopied) : step.command)
                                 .font(.orbitMono)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1280,8 +1302,8 @@ private struct WorktreeMergeConflictView: View {
                                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
                         }
                         .buttonStyle(.plain)
-                        .help("Copy")
-                        .accessibilityLabel("Copy \(step.command)")
+                        .help(l10n.t(OrbitL10n.Sessions.ownerRequestStepCopy))
+                        .accessibilityLabel(l10n.t(OrbitL10n.Projects.worktreeCopyCommand, ["command": .text(step.command)]))
                     }
                 }
                 .padding(.top, 2)
@@ -1289,14 +1311,14 @@ private struct WorktreeMergeConflictView: View {
             if conflict.gitOutput != nil {
                 Button { showGitOutput.toggle() } label: {
                     HStack(spacing: 3) {
-                        Text(showGitOutput ? "Hide git output" : "Show git output")
+                        Text(l10n.t(showGitOutput ? OrbitL10n.Projects.worktreeHideGitOutput : OrbitL10n.Projects.worktreeShowGitOutput))
                         Image(systemName: showGitOutput ? "chevron.down" : "chevron.right")
                     }
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityValue(showGitOutput ? "Shown" : "Hidden")
+                .accessibilityValue(l10n.t(showGitOutput ? OrbitL10n.Sessions.transcriptFilterShown : OrbitL10n.Projects.worktreeGitOutputHidden))
                 .padding(.top, 2)
             }
             if showGitOutput, let gitOutput = conflict.gitOutput {
@@ -1313,7 +1335,7 @@ private struct WorktreeMergeConflictView: View {
         .contextMenu {
             if let gitOutput = conflict.gitOutput {
                 Button { copy(gitOutput) } label: {
-                    Label("Copy git output", systemImage: "terminal")
+                    Label(l10n.t(OrbitL10n.Projects.worktreeCopyGitOutput), systemImage: "terminal")
                 }
             }
         }
@@ -1321,7 +1343,7 @@ private struct WorktreeMergeConflictView: View {
 
     /// The why, with the button it names in the primary colour and semibold (web's `<b>`).
     private var why: Text {
-        let button = "Resolve in session"
+        let button = l10n.t(OrbitL10n.Common.resolveInSession)
         guard let range = conflict.why.range(of: button) else { return Text(conflict.why) }
         return Text(conflict.why[..<range.lowerBound])
             + Text(button).fontWeight(.semibold).foregroundColor(.primary)
@@ -1390,6 +1412,7 @@ struct DiffSheet: View {
     #endif
     /// The tab chosen by hand; nil until then, which reads as the opening tab.
     @State private var chosenTab: WorktreeBarLogic.DiffTab?
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         // The Mac opens its own Worktree changes window instead (`ReviewWindows`).
@@ -1433,7 +1456,7 @@ struct DiffSheet: View {
                         }
                     } footer: {
                         if let based = WorktreeBarLogic.basedOn(mergeTarget: detail?.mergeTarget, baseSha: detail?.baseSha) {
-                            Text("Based on \(based)")
+                            Text(l10n.t(OrbitL10n.Projects.branchBasedOnFooter, ["base": .text(based)]))
                         }
                     }
                 } else {
@@ -1449,10 +1472,11 @@ struct DiffSheet: View {
             // The switcher stays above the list rather than in a section of it, which left a gap over and under it.
             .safeAreaInset(edge: .top, spacing: 0) {
                 if opening != nil {
-                    Picker("Show", selection: Binding(get: { tab }, set: { chosenTab = $0 })) {
+                    Picker(l10n.t(OrbitL10n.Sessions.optimizerShow), selection: Binding(get: { tab }, set: { chosenTab = $0 })) {
                         Text(commitsTabTitle(commits.count))
                             .tag(WorktreeBarLogic.DiffTab.commits)
-                        Text("All changes \(files.count)").tag(WorktreeBarLogic.DiffTab.allChanges)
+                        Text(l10n.t(OrbitL10n.Projects.branchAllChangesCount, ["count": .text(String(files.count))]))
+                            .tag(WorktreeBarLogic.DiffTab.allChanges)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -1467,12 +1491,12 @@ struct DiffSheet: View {
             .listSectionSpacing(.compact)
             .contentMargins(.top, 8, for: .scrollContent)
             #endif
-            .navigationTitle("Worktree changes")
+            .navigationTitle(l10n.t(OrbitL10n.Macos.worktreeChanges))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(l10n.t(OrbitL10n.Common.done)) { dismiss() } }
             }
         }
         // Re-run when a heartbeat changes the file summary while this sheet stays open. The model's
@@ -1484,7 +1508,8 @@ struct DiffSheet: View {
     }
 
     private func commitsTabTitle(_ n: Int) -> String {
-        n >= WorktreeBarLogic.commitsMax ? "Commits \(WorktreeBarLogic.commitsMax)+" : "Commits \(n)"
+        l10n.t(OrbitL10n.Projects.branchCommitsTab,
+               ["count": .text(n >= WorktreeBarLogic.commitsMax ? "\(WorktreeBarLogic.commitsMax)+" : String(n))])
     }
 }
 
@@ -1494,6 +1519,7 @@ struct BranchCommitRow: View {
     let commit: BranchCommit
     /// The iPad's commit column has room for a subject's second line.
     var subjectLineLimit = 1
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1502,7 +1528,7 @@ struct BranchCommitRow: View {
                 .background(Circle().fill(saved == nil ? Color.secondary : Color.clear))
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
-                Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                Text(WorktreeBarLogic.subject(commit, l10n: l10n))
                     .font(.orbitLabel.weight(.semibold)).lineLimit(subjectLineLimit)
                 HStack(spacing: 5) {
                     // The sha and the tag stay whole in a narrow row (the web's flex: none); the age gives way.
@@ -1526,11 +1552,10 @@ struct BranchCommitRow: View {
         .padding(.vertical, 2)
     }
 
-    private var saved: String? { WorktreeBarLogic.savedByLabel(commit.savedBy) }
+    private var saved: String? { WorktreeBarLogic.savedByLabel(commit.savedBy, l10n: l10n) }
 
     private var meta: String {
-        let n = commit.files.count
-        let files = "\(n)\(commit.filesTruncated == true ? "+" : "") \(n == 1 ? "file" : "files")"
+        let files = WorktreeBarLogic.fileCountLabel(commit.files.count, atLeast: commit.filesTruncated == true, l10n: l10n)
         if let ago = RelativeTime.ago(commit.committedAt) { return "· \(ago) · \(files)" }
         return "· \(files)"
     }
@@ -1538,12 +1563,14 @@ struct BranchCommitRow: View {
 
 /// The commit list's first row while the worktree holds work no commit has.
 struct PendingCommitRow: View {
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         HStack(spacing: 10) {
             Circle().strokeBorder(Color.orange, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2])).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Uncommitted changes").font(.orbitLabel.weight(.semibold))
-                Text("Not committed yet · shown under All changes").font(.orbitMeta).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Projects.branchPendingTitle)).font(.orbitLabel.weight(.semibold))
+                Text(l10n.t(OrbitL10n.Projects.branchPendingMeta)).font(.orbitMeta).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.orbitMeta).foregroundStyle(.tertiary)
@@ -1562,6 +1589,7 @@ struct CommitDetailView: View {
     let commits: [BranchCommit]
     let branchFiles: [SessionChangedFile]
     let worktreeDirty: Bool
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         List {
@@ -1580,10 +1608,10 @@ struct CommitDetailView: View {
                     }
                 }
             } header: {
-                Text("Files")
+                Text(l10n.t(OrbitL10n.Projects.projectFactFiles))
             } footer: {
                 if WorktreeBarLogic.commitDiffsShowMore(commit, among: commits, worktreeDirty: worktreeDirty) {
-                    Text(WorktreeBarLogic.commitDiffsShowMoreNote)
+                    Text(WorktreeBarLogic.commitDiffsShowMoreNote(l10n: l10n))
                 }
             }
         }
@@ -1598,11 +1626,12 @@ struct CommitDetailView: View {
 /// then the body.
 struct CommitMessageView: View {
     let commit: BranchCommit
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let stat = WorktreeBarLogic.commitStat(commit)
         VStack(alignment: .leading, spacing: 6) {
-            Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+            Text(WorktreeBarLogic.subject(commit, l10n: l10n))
                 .font(.headline).textSelection(.enabled)
             HStack(spacing: 5) {
                 if let ago = RelativeTime.ago(commit.committedAt) {
@@ -1611,8 +1640,8 @@ struct CommitMessageView: View {
                 }
                 Text("+\(stat.add)").foregroundStyle(.green).font(.orbitMono)
                 Text("−\(stat.del)").foregroundStyle(.red).font(.orbitMono)
-                Text("· \(commit.files.count) \(commit.files.count == 1 ? "file" : "files")")
-                if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) { Text("· \(saved)") }
+                Text("· " + WorktreeBarLogic.fileCountLabel(commit.files.count, l10n: l10n))
+                if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy, l10n: l10n) { Text("· \(saved)") }
             }
             .font(.orbitMeta).foregroundStyle(.secondary)
             if let body = commit.body, !body.isEmpty {
@@ -1627,6 +1656,7 @@ struct CommitMessageView: View {
 /// The merge recovery sheet lists its candidate diff with it too, so a diff has one look in the app.
 struct DiffFileRow: View {
     let file: SessionChangedFile
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(spacing: 8) {
@@ -1635,7 +1665,7 @@ struct DiffFileRow: View {
             pathText.font(.orbitMono).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
             if file.additions < 0 || file.deletions < 0 {
-                Text("binary").font(.orbitMeta).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.consoleDiffBinary)).font(.orbitMeta).foregroundStyle(.secondary)
             } else {
                 (Text("+\(file.additions)").foregroundStyle(.green)
                     + Text(" −\(file.deletions)").foregroundStyle(.red))
@@ -1670,6 +1700,7 @@ struct DiffFileView: View {
     let file: SessionChangedFile
     /// The phone wraps long lines to its width; the iPad's diff column scrolls them sideways instead.
     var wrapsLines = true
+    @Environment(\.l10n) private var l10n
 
     // Cap the rendered lines so a huge file doesn't build a giant string; the runner already caps
     // the patch, but a large in-cap diff still gets trimmed for the preview.
@@ -1694,20 +1725,20 @@ struct DiffFileView: View {
                         .fixedSize(horizontal: !wrapsLines, vertical: false)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if trimmed {
-                        Text("(preview trimmed)").font(.orbitMeta).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Projects.mergeRecoveryPreviewTrimmed)).font(.orbitMeta).foregroundStyle(.secondary)
                     } else if patch?.truncated == true {
-                        Text("(diff truncated)").font(.orbitMeta).foregroundStyle(.secondary)
+                        Text(l10n.t(OrbitL10n.Projects.worktreeDiffTruncated)).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                 }
                 .padding(12)
             } else if patch?.truncated == true {
-                placeholder("Diff too large to preview")
+                placeholder(l10n.t(OrbitL10n.Projects.worktreeDiffTooLarge))
             } else if console.worktree.diffLoading {
-                placeholder("Loading diff…")
+                placeholder(l10n.t(OrbitL10n.Sessions.consoleDiffLoading))
             } else if console.worktree.diffRefreshing {
-                placeholder("Refreshing diff…")
+                placeholder(l10n.t(OrbitL10n.Sessions.consoleDiffRefreshing))
             } else {
-                placeholder("No diff to preview")
+                placeholder(l10n.t(OrbitL10n.Sessions.consoleDiffNone))
             }
         }
         // A diff narrower than the column starts at its left edge, not centred.
@@ -1981,6 +2012,7 @@ private struct BackgroundRow: View {
     var onStop: (() async throws -> Void)? = nil
     @State private var asking = false
     @State private var stopFailed: String?
+    @Environment(\.l10n) private var l10n
 
     /// An async agent or a workflow rather than a shell: named by kind, and opening to its progress.
     private var isTask: Bool { proc.kind == "agent" || proc.kind == "workflow" }
@@ -2024,7 +2056,7 @@ private struct BackgroundRow: View {
                 Text(stopFailed).font(.orbitMeta).foregroundStyle(.red).padding(.leading, 26)
             }
             // Where a running workflow is, or what a running agent is on — the row's second line.
-            if isTask, proc.status == "running", let progress, let line = TaskProgressCopy.trayLine(progress) {
+            if isTask, proc.status == "running", let progress, let line = TaskProgressCopy.trayLine(progress, l10n: l10n) {
                 Text(line).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
                     .padding(.leading, 26)
             }
@@ -2083,6 +2115,7 @@ private struct BackgroundRow: View {
 /// runner's capability it still says what it sees, with no buttons. Dirty isn't broken: grey, never red.
 struct MainCheckoutBarView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
 
     var body: some View {
@@ -2091,7 +2124,8 @@ struct MainCheckoutBarView: View {
            let bar = MainCheckoutBar.make(health: ctx.workspace?.repoHealth,
                                           isolationStatus: console.worktree.detail?.isolationStatus,
                                           isolated: ctx.isolated, actionsSupported: ctx.actionsSupported,
-                                          commitsListed: console.mainCheckout.commitsListed == true) {
+                                          commitsListed: console.mainCheckout.commitsListed == true,
+                                          l10n: l10n) {
             let model = console.mainCheckout
             HStack(spacing: 8) {
                 Button { if ctx.actionsSupported { model.openReview(workspaceID: workspaceID) } } label: {
@@ -2135,7 +2169,7 @@ struct MainCheckoutBarView: View {
             Circle().fill(bar.dirty ? Color.orange : Color.secondary.opacity(0.6))
                 .frame(width: 6, height: 6)
             if label {
-                Text(MainCheckoutCopy.label).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(MainCheckoutCopy.Words(l10n).label).font(.orbitLabel).foregroundStyle(.secondary)
                     .lineLimit(1).fixedSize()
             }
             if let branch = bar.branch {

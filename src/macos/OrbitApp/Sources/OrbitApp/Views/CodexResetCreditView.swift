@@ -176,7 +176,7 @@ private func resetOperationResult(_ operation: CodexRateLimitResetOperation, _ l
 /// On the Engines page's clock (`RunnerPageFormat.resetsWhen`), as the plan-usage rows above it are.
 private func formatCodexResetDate(_ iso: String, _ l10n: OrbitL10n) -> String {
     guard l10n.language != .en, let at = RelativeTime.parse(iso) else {
-        return RunnerPageFormat.resetsWhen(iso, now: Date()) ?? iso
+        return RunnerPageFormat.resetsWhen(iso, now: Date(), l10n: l10n) ?? iso
     }
     let time = l10n.formatTime(at)
     return Calendar.current.isDateInToday(at) ? time : "\(l10n.formatDate(at)) \(time)"

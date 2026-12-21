@@ -223,39 +223,55 @@ final class SharePanelWiringTests: XCTestCase {
         let view = code(try appSource("Views/TasksView.swift"))
         let menu = try slice(view, from: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {",
                              to: "} label: {")
-        let order = try positions(["OrbitMenuAction(SharePanelCopy.copyLink,", "OrbitMenuAction(SharePanelCopy.share,",
-                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,", "OrbitMenuAction(\"Delete task\""], in: menu)
+        let words = Words.localized
+        let order = try positions(["OrbitMenuAction(\(words.copyLink),", "OrbitMenuAction(\(words.share),",
+                                   "OrbitMenuAction(\(words.copyAsMarkdown),",
+                                   "OrbitMenuAction(l10n.t(OrbitL10n.Projects.taskDeleteAction)"], in: menu)
         XCTAssertEqual(order, order.sorted(), "Copy Link / Share… / Copy as Markdown / Delete task")
         let copyLink = try slice(menu, from: "if let url = model.taskWebURL(taskID) {",
-                                 to: "model.showToast(SharePanelCopy.linkCopied)")
-        XCTAssertTrue(copyLink.contains("OrbitMenuAction(SharePanelCopy.copyLink,"))
+                                 to: "model.showToast(\(words.linkCopied))")
+        XCTAssertTrue(copyLink.contains("OrbitMenuAction(\(words.copyLink),"))
         XCTAssertTrue(copyLink.contains("PlatformPasteboard.copyString(url.absoluteString)"),
                       "Copy Link puts the task's signed-in address on the pasteboard")
-        try assertShareAndMarkdown(in: menu, markdown: "ShareMarkdown.task(task, link: url.absoluteString)",
-                                   file: "Views/TasksView.swift")
+        try assertShareAndMarkdown(in: menu, markdown: "ShareMarkdown.task(task, link: url.absoluteString, l10n: l10n)",
+                                   file: "Views/TasksView.swift", words: words)
         XCTAssertTrue(view.contains(".shareLink(.task, taskID)"), "the status is read when the task opens")
         XCTAssertFalse(menu.contains("#if"), "one menu for both apps")
         XCTAssertEqual(try branches(of: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {", in: view),
                        [], "iOS and macOS show the same menu")
         XCTAssertTrue(view.contains("ToolbarItem(placement: .primaryAction) {\n                    taskActionsMenu(task, icon: \"ellipsis.circle\")"),
                       "the window toolbar's ⋯ is that menu")
-        let panelBar = try slice(view, from: "private func panelTopBar(_ task: TaskItem) -> some View {", to: ".help(\"More actions\")")
+        let panelBar = try slice(view, from: "private func panelTopBar(_ task: TaskItem) -> some View {", to: ".help(l10n.t(OrbitL10n.Sessions.listMoreActions))")
         XCTAssertTrue(panelBar.contains("taskActionsMenu(task, icon: \"ellipsis\")"), "the Mac Tasks panel's ⋮ is that menu")
     }
 
     /// Share… opens the panel and says under itself whether a link is open; Copy as Markdown copies
     /// the page's Markdown; each copy says so in the web's words. Neither link goes to the system
     /// share sheet from here: that is the panel's Share Link….
-    private func assertShareAndMarkdown(in menu: String, markdown: String, file: String,
+    /// The words are SharePanelCopy's English (`SharePanelCopy.x`) or, on a page drawn in the reader's
+    /// language, the same catalog keys read through `l10n` (`Words.localized`).
+    private struct Words {
+        var copyLink = "SharePanelCopy.copyLink", share = "SharePanelCopy.share"
+        var copyAsMarkdown = "SharePanelCopy.copyAsMarkdown"
+        var linkCopied = "SharePanelCopy.linkCopied", markdownCopied = "SharePanelCopy.markdownCopied"
+        static let english = Words()
+        static let localized = Words(copyLink: "l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle)",
+                                     share: "l10n.t(OrbitL10n.Settings.shareMenuAction)",
+                                     copyAsMarkdown: "l10n.t(OrbitL10n.Settings.shareCopyAsMarkdown)",
+                                     linkCopied: "l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied)",
+                                     markdownCopied: "l10n.t(OrbitL10n.Settings.shareMarkdownCopied)")
+    }
+
+    private func assertShareAndMarkdown(in menu: String, markdown: String, file: String, words: Words = .english,
                                         line: UInt = #line) throws {
         XCTAssertTrue(menu.contains("let shareStatus = SharePanel.menuStatus(shareRead)"),
                       "\(file): Share… says whether a public link is open", line: line)
-        let share = try slice(menu, from: "OrbitMenuAction(SharePanelCopy.share,", to: "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,")
+        let share = try slice(menu, from: "OrbitMenuAction(\(words.share),", to: "OrbitMenuAction(\(words.copyAsMarkdown),")
         XCTAssertTrue(share.contains("sharing = true"), "\(file): Share… opens the share panel", line: line)
         XCTAssertTrue(share.contains("shareStatus"), "\(file): Share… carries the open-link status", line: line)
         XCTAssertTrue(menu.contains("PlatformPasteboard.copyString(\(markdown)"), "\(file): Copy as Markdown", line: line)
-        XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.linkCopied)"), file, line: line)
-        XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.markdownCopied)"), file, line: line)
+        XCTAssertTrue(menu.contains("model.showToast(\(words.linkCopied))"), file, line: line)
+        XCTAssertTrue(menu.contains("model.showToast(\(words.markdownCopied))"), file, line: line)
         XCTAssertFalse(menu.contains("ShareLink("), "\(file): the menu hands nothing to the share sheet", line: line)
     }
 }

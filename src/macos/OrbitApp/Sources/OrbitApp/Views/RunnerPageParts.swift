@@ -263,6 +263,7 @@ struct RunnerAttentionRow<Action: View>: View {
 
 /// Fix with an agent's button: gone while an agent is fixing the warning, greyed while it is blocked.
 struct RunnerAgentFixButton: View {
+    @Environment(\.l10n) private var l10n
     let state: RunnerAgentFixState
     let pressing: Bool
     let press: () -> Void
@@ -272,7 +273,7 @@ struct RunnerAgentFixButton: View {
         case .fixing:
             EmptyView()
         case .ready, .blocked:
-            Button(RunnerPageCopy.AGENT_FIX_BUTTON, action: press)
+            Button(RunnerPageCopy.agentFixButton(l10n), action: press)
                 .buttonStyle(RunnerCapsuleButtonStyle())
                 .disabled(pressing || blocked)
         }
@@ -287,6 +288,7 @@ struct RunnerAgentFixButton: View {
 /// The line under Fix with an agent's row: why it is greyed, where its session would start, or — while an
 /// agent is at it — "An agent is fixing this in <workspace> · " with a blue dot and Open session.
 struct RunnerAgentFixLine: View {
+    @Environment(\.l10n) private var l10n
     let state: RunnerAgentFixState
     let openSession: (String) -> Void
 
@@ -309,9 +311,9 @@ struct RunnerAgentFixLine: View {
                 Circle()
                     .fill(Color.accentColor)
                     .frame(width: 6, height: 6)
-                Text(RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName))
+                Text(RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName, l10n: l10n))
                     .foregroundStyle(Color.secondary)
-                Button(RunnerPageCopy.AGENT_FIX_OPEN_SESSION) { openSession(entry.sessionId) }
+                Button(RunnerPageCopy.agentFixOpenSession(l10n)) { openSession(entry.sessionId) }
                     .linkButtonStyle()
             }
             .font(.orbitLabel)
@@ -359,6 +361,7 @@ struct RunnerCapsule<Label: View>: View {
 /// failed update that has become its problem, Sign In when a login it needs is out, and the quota
 /// window closest to its limit — with several accounts, that of the one a new session starts on, named.
 struct RunnerEngineRow: View {
+    @Environment(\.l10n) private var l10n
     let health: RunnerEngineHealth
     let runner: Runner
     let offline: Bool
@@ -366,7 +369,7 @@ struct RunnerEngineRow: View {
 
     var body: some View {
         let windows = RunnerPageFormat.engineWindows(runner, engine: health.engine)
-        let next = RunnerPageFormat.engineNextAccount(runner, engine: health.engine)
+        let next = RunnerPageFormat.engineNextAccount(runner, engine: health.engine, l10n: l10n)
         HStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 ProviderMark(provider: health.engine, size: 28, label: RunnerPageFormat.engineName(health.engine))
@@ -377,7 +380,7 @@ struct RunnerEngineRow: View {
                         .font(.orbitListSubtitle)
                         .foregroundStyle(Color.secondary)
                     let dismissed = runner.engineUpdateDismissals?[health.engine]
-                    if let failed = RunnerPageFormat.updateFailedLine(health, now: now, dismissed: dismissed) {
+                    if let failed = RunnerPageFormat.updateFailedLine(health, now: now, dismissed: dismissed, l10n: l10n) {
                         Text(failed)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(RunnerInk.amber)
@@ -392,12 +395,12 @@ struct RunnerEngineRow: View {
                         // On a machine blocked for the Claude region no Claude sign-in starts: the page
                         // draws Check Again under this row instead, a press of its own.
                         if !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
-                            RunnerCapsule(enabled: !offline) { Text(RunnerPageCopy.RUNNER_SIGN_IN) }
+                            RunnerCapsule(enabled: !offline) { Text(RunnerPageCopy.signIn(l10n)) }
                         }
                     } else if !RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine),
                               !(health.engine == CursorRuntime.engine
                                 && CursorRuntime.state(of: runner).blocks),
-                              let note = RunnerPageFormat.couldntCheckNote(health, engine: health.engine) {
+                              let note = RunnerPageFormat.couldntCheckNote(health, engine: health.engine, l10n: l10n) {
                         // A check that got no answer: said where Sign In would be, because signing in
                         // is not its fix (web's note under the group head).
                         Text(note)
@@ -407,7 +410,7 @@ struct RunnerEngineRow: View {
                     }
                     // Several accounts: whose window this is — the account a new session starts on.
                     if let next {
-                        Text(RunnerPageCopy.runnerEngineNext(account: next))
+                        Text(RunnerPageCopy.runnerEngineNext(account: next, l10n: l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(Color.secondary)
                             .padding(.top, 8)
@@ -415,7 +418,7 @@ struct RunnerEngineRow: View {
                     if !windows.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(windows) { row in
-                                RunnerWindowRow(row: row, resets: RunnerPageFormat.resetsLine(row, now: now))
+                                RunnerWindowRow(row: row, resets: RunnerPageFormat.resetsLine(row, now: now, l10n: l10n))
                             }
                         }
                         .padding(.top, next == nil ? 8 : 4)
@@ -447,12 +450,12 @@ struct RunnerEngineRow: View {
     /// `2.1.1 · kimi.ai · Signed in`, as the web's row says it.
     private var statusLine: AttributedString {
         typealias Colour = AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute
-        let status = RunnerPageFormat.engineStatus(health, runner: runner)
+        let status = RunnerPageFormat.engineStatus(health, runner: runner, l10n: l10n)
         let version = health.installed == true ? RunnerPageFormat.engineVersion(health.version) : nil
         let head = [version, health.installed == true ? RunnerPageFormat.engineSite(health) : nil].compactMap { $0 }
-        var line = AttributedString(head.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR))
+        var line = AttributedString(head.joined(separator: RunnerPageCopy.lineSeparator(l10n)))
         if let status {
-            if !head.isEmpty { line += AttributedString(RunnerPageCopy.RUNNER_LINE_SEPARATOR) }
+            if !head.isEmpty { line += AttributedString(RunnerPageCopy.lineSeparator(l10n)) }
             var words = AttributedString(status.text)
             if status.tone != .muted { words[Colour.self] = RunnerInk.status(status.tone) }
             line += words
@@ -463,6 +466,7 @@ struct RunnerEngineRow: View {
 
 /// One of the runner's workspaces: where it works, and how many of its sessions are running.
 struct RunnerWorkspaceRow: View {
+    @Environment(\.l10n) private var l10n
     let workspace: Agent
     var runnerID: String? = nil
     let running: Int
@@ -477,7 +481,7 @@ struct RunnerWorkspaceRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(workspace.name)
                     .lineLimit(1)
-                let line = RunnerPageFormat.workspaceLine(workspace, runnerID: runnerID)
+                let line = RunnerPageFormat.workspaceLine(workspace, runnerID: runnerID, l10n: l10n)
                 if !line.isEmpty {
                     Text(line)
                         .font(.orbitListSubtitle)
@@ -487,7 +491,7 @@ struct RunnerWorkspaceRow: View {
             }
             Spacer(minLength: 8)
             if running > 0 {
-                Text(RunnerPageCopy.runnerWorkspaceRunning(count: running))
+                Text(RunnerPageCopy.runnerWorkspaceRunning(count: running, l10n: l10n))
                     .font(.orbitListSubtitle.weight(.medium))
                     .foregroundStyle(Color.accentColor)
             }
@@ -502,6 +506,7 @@ struct RunnerWorkspaceRow: View {
 /// Anthropic's Supported regions after it; then when it was checked and where Claude's connection came
 /// out — and, offline, that nothing here can be pressed until it is back.
 struct ClaudeRegionNoteView: View {
+    @Environment(\.l10n) private var l10n
     let region: RunnerPageFormat.RegionNote
     let offline: Bool
 
@@ -512,7 +517,7 @@ struct ClaudeRegionNoteView: View {
                 Text(checked)
             }
             if offline {
-                Text(RunnerPageCopy.RUNNER_ENGINES_OFFLINE_FOOTER)
+                Text(RunnerPageCopy.enginesOfflineFooter(l10n))
             }
         }
     }
@@ -520,7 +525,7 @@ struct ClaudeRegionNoteView: View {
     private var noteText: AttributedString {
         typealias Colour = AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute
         var text = AttributedString(region.note + " ")
-        var link = AttributedString(ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS)
+        var link = AttributedString(ClaudeRegionCopy.supportedRegions(l10n))
         link.link = URL(string: ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS_URL)
         link[Colour.self] = Color.accentColor
         text += link
@@ -595,12 +600,13 @@ extension View {
 /// Resources' header: the title, and on its right where the readings come from — a green dot while
 /// live, a grey one offline, none for a runner that reads only its workspaces' disk.
 struct RunnerResourcesHeader: View {
+    @Environment(\.l10n) private var l10n
     let note: String
     let dot: MachineResources.Dot?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(RunnerPageCopy.RUNNER_RESOURCES)
+            Text(RunnerPageCopy.resources(l10n))
             Spacer(minLength: 8)
             HStack(spacing: 6) {
                 if let dot {
@@ -622,6 +628,7 @@ struct RunnerResourcesHeader: View {
 /// One Resources tile: the figure's name, its reading large, what that is in cores or GB, and its last
 /// hour as a line — or, from a runner too old to read it, Update runner and why.
 struct RunnerResourceTile: View {
+    @Environment(\.l10n) private var l10n
     let tile: MachineResources.Tile
     /// Nil when the runner reads no resources: no line is drawn.
     let line: [[MachineResources.Point]]?
@@ -658,7 +665,7 @@ struct RunnerResourceTile: View {
                 .font(.orbitListSubtitle.weight(.medium))
                 .foregroundStyle(Color.secondary)
             if let update = tile.update {
-                Text(RunnerPageCopy.RUNNER_RESOURCES_UPDATE)
+                Text(RunnerPageCopy.resourcesUpdate(l10n))
                     .font(.orbitLabel.weight(.medium))
                     .foregroundStyle(RunnerInk.amber)
                     .padding(.horizontal, 7)

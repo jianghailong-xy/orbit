@@ -67,16 +67,18 @@ public enum FoldedBand {
     /// is nothing to count.
     public static func branch(mergeStatus: String?, branchMerged: Bool?, mergeTarget: String?,
                               targets: [String], diverged: Bool, recovering: Bool,
-                              added: Int, deleted: Int) -> Branch? {
+                              added: Int, deleted: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> Branch? {
         if !diverged && !recovering {
             if mergeStatus == "merged" {
                 let elsewhere = mergeTarget != nil && mergeTarget != "main" && mergeTarget != "master"
-                return .landed("✓ Merged" + (elsewhere ? " → \(mergeTarget!)" : ""))
+                return .landed(elsewhere
+                               ? l10n.t(OrbitL10n.Sessions.consoleMergedArrow, ["target": .text(mergeTarget!)])
+                               : l10n.t(OrbitL10n.Sessions.consoleMerged))
             }
             if branchMerged == true && mergeStatus == nil {
                 let landed = mergeTarget
                     ?? (targets.contains("main") ? "main" : targets.contains("master") ? "master" : "main")
-                return .landed("✓ In \(landed)")
+                return .landed(l10n.t(OrbitL10n.Sessions.consoleMergeIn, ["target": .text(landed)]))
             }
             if mergeStatus == "pending" { return .merging }
         }

@@ -15,8 +15,11 @@ import XCTest
 /// part that matters most: a missing counterpart is a FAILURE and never an `XCTSkip`. A check that
 /// quietly opts out reports green on exactly the day the thing it watches goes missing.
 ///
-/// Every sentence is compared whole: a line with a title, a count or a seal in it is rendered here
-/// with sentinel values, which are then put back as the web template's own interpolations. One
+/// The words come from one catalog (`src/shared/locales/*/projects.json`, `sessions.json`), so what
+/// is compared is the KEY each end draws a sentence from — and the sentence is rendered here in
+/// English and in Simplified Chinese. The one paragraph an agent reads (`planChangeContext`) stays
+/// English at both ends and is still compared whole, with sentinel values put back as the web
+/// template's own interpolations. One
 /// thing is NOT compared, deliberately: the browser card's `FROM ORBIT` badge and its tooltip,
 /// which that end draws in the card's head the way its other two Orbit cards do. This end has no
 /// badge on this card, and nothing else about the card differs.
@@ -30,6 +33,7 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
 
     private static let webCard = "src/web/src/components/AcceptanceConfirmationCard.tsx"
     private static let console = "src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/App/CriteriaDecision.swift"
 
     /// Sentinels that cannot occur inside each other or inside any sentence: a count with no digit
     /// the copy uses, two seals made of letters only, and a project title made of neither.
@@ -89,13 +93,27 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
             .replacingOccurrences(of: "=\\s*\\n\\s*'", with: "= '", options: .regularExpression)
     }
 
-    /// The other end declares this constant with exactly these words.
-    private func assertDeclares(_ web: String, _ name: String, _ value: String, _ what: String,
+    /// One word both ends draw from the catalog: the web names the key, this end's source names it
+    /// as `OrbitL10n.<Namespace>.<name>`, and this end's word is the catalog's in both languages.
+    private func assertKey(_ web: String, _ swift: String, _ key: String,
+                           _ word: (AcceptanceConfirmations.Words) -> String, _ what: String,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        assertNamesKey(web, swift, key, what, file: file, line: line)
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(word(AcceptanceConfirmations.Words(en)), en.t(key), what, file: file, line: line)
+        XCTAssertEqual(word(AcceptanceConfirmations.Words(zh)), zh.t(key), what, file: file, line: line)
+        XCTAssertNotEqual(zh.t(key), en.t(key), "\(what) has no Chinese", file: file, line: line)
+    }
+
+    /// Both ends name this key: the web as `'ns.key'`, this end as `OrbitL10n.Ns.key`.
+    private func assertNamesKey(_ web: String, _ swift: String, _ key: String, _ what: String,
                                 file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(web.contains("\(name) = '\(value)'"),
-                      "\(what) drifted: the web card no longer declares "
-                          + "\(name) as \(value.debugDescription)",
+        let dot = key.firstIndex(of: ".")!
+        let namespace = key[..<dot].prefix(1).uppercased() + key[..<dot].dropFirst()
+        XCTAssertTrue(web.contains("'\(key)'"), "\(what): the web card no longer draws \(key)",
                       file: file, line: line)
+        XCTAssertTrue(swift.contains("OrbitL10n.\(namespace).\(key[key.index(after: dot)...])"),
+                      "\(what): this end no longer draws \(key)", file: file, line: line)
     }
 
     /// The other end writes this sentence as one template literal, interpolations and all.
@@ -140,23 +158,26 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
 
     func testTheTitleAndTheActionsMatchTheWebCard() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
 
-        assertDeclares(web, "ACCEPTANCE_CONFIRMATION_TITLE", AcceptanceConfirmations.title,
-                       "the card's title")
-        assertDeclares(web, "ACCEPTANCE_START_LABEL", AcceptanceConfirmations.startLabel,
-                       "the action that starts the project")
-        assertDeclares(web, "ACCEPTANCE_SHOW_LESS_LABEL", AcceptanceConfirmations.showLessLabel,
-                       "the reading toggle once the criteria are open")
-        assertTemplate(web, AcceptanceConfirmations.readLabel(count: Self.count),
-                       [(count, "${count}")], "the reading toggle")
+        assertKey(web, swift, "sessions.approvalCriteriaDoneWhen", \.title, "the card's title")
+        assertKey(web, swift, "projects.startProjectAction", \.startLabel, "the action that starts the project")
+        assertKey(web, swift, "common.showLess", \.showLessLabel, "the reading toggle once the criteria are open")
+        assertNamesKey(web, swift, "projects.confirmReadAll", "the reading toggle")
+        XCTAssertEqual(AcceptanceConfirmations.title, "When is this project done?")
+        XCTAssertEqual(AcceptanceConfirmations.startLabel, "Start the project")
+        XCTAssertEqual(AcceptanceConfirmations.readLabel(count: Self.count), "Read all \(count) in full")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(AcceptanceConfirmations.readLabel(count: Self.count, l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmReadAll, ["count": .text(count)]))
 
         // The second action, at both ends, is the word three other controls already use. A card
         // that declared its own would be the fourth name for one thing.
-        XCTAssertTrue(web.contains("{OWNER_SEND_BACK_ACTION}"),
-                      "the web card no longer takes its second action's word from the constant the "
+        XCTAssertTrue(web.contains("{t('sessions.ownerRequestChat')}"),
+                      "the web card no longer takes its second action's word from the key the "
                           + "other composer handoffs share (`Approvals.chatAction` at this end)")
         XCTAssertEqual(OwnerConfirmations.sendBackAction, Approvals.chatAction,
-                       "and that constant is the one this end's card reaches for")
+                       "and that word is the one this end's card reaches for")
     }
 
     /// The line that says which project, how many conditions, where the project stands, where its
@@ -164,79 +185,86 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
     /// not be read.
     func testTheMetaLineMatchesTheWebCardWhole() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
 
         // Where the PROJECT stands, off its own `startedAt` — three words, because a read that did
         // not answer is neither of the other two.
-        assertDeclares(web, "ACCEPTANCE_NOT_STARTED", AcceptanceConfirmations.notStarted,
-                       "where a project nobody has started stands")
-        assertDeclares(web, "ACCEPTANCE_STARTED", AcceptanceConfirmations.started,
-                       "where a project that is handing work out stands")
-        assertDeclares(web, "ACCEPTANCE_START_NOT_READ", AcceptanceConfirmations.startNotRead,
-                       "what the line says when the project itself could not be read")
+        assertKey(web, swift, "projects.confirmStateNotStarted", \.notStarted,
+                  "where a project nobody has started stands")
+        assertKey(web, swift, "projects.confirmStateStarted", \.started,
+                  "where a project that is handing work out stands")
+        assertKey(web, swift, "projects.confirmStateStartNotRead", \.startNotRead,
+                  "what the line says when the project itself could not be read")
         // And where the CONFIRMATION stands, off the standing. The second field exists because the
         // first stopped answering both: an unconfirmed project may well have been started.
-        assertDeclares(web, "ACCEPTANCE_CONFIRMED", AcceptanceConfirmations.confirmed,
-                       "a set somebody has confirmed")
-        assertDeclares(web, "ACCEPTANCE_CHANGED_SINCE_CONFIRMED",
-                       AcceptanceConfirmations.changedSinceConfirmed,
-                       "a set whose criteria moved under the confirmation")
-        assertDeclares(web, "ACCEPTANCE_NOBODY_SAID_DONE",
-                       AcceptanceConfirmations.nobodySaidDone,
-                       "a set nobody has ever confirmed")
+        assertKey(web, swift, "projects.confirmStateConfirmed", \.confirmed, "a set somebody has confirmed")
+        assertKey(web, swift, "projects.confirmStateChangedSince", \.changedSinceConfirmed,
+                  "a set whose criteria moved under the confirmation")
+        assertKey(web, swift, "projects.confirmStateNobodySaidDone", \.nobodySaidDone,
+                  "a set nobody has ever confirmed")
         // The count, then where the project stands, then where the confirmation does, then the
-        // seal: order is the copy here, not just the words.
-        assertTemplate(web, AcceptanceConfirmations.meta(standing(.unconfirmed), started: false,
-                                                        projectTitle: Self.project),
-                       [(Self.project, "${projectTitle}"), (count, "${count}"),
-                        (AcceptanceConfirmations.notStarted, "${stands}"),
-                        (AcceptanceConfirmations.nobodySaidDone, "${asked}"),
-                        (currentSeal, "${shortSeal(standing.currentVersion.digest)}")],
-                       "the meta line")
-        assertTemplate(web, AcceptanceConfirmations.meta(nil, started: nil,
-                                                         projectTitle: Self.project),
-                       [(Self.project, "${projectTitle}")],
-                       "the meta line of a standing that could not be read")
+        // seal: order is the copy here, not just the words — and it is the catalog's.
+        assertNamesKey(web, swift, "projects.confirmMeta", "the meta line")
+        assertNamesKey(web, swift, "projects.confirmMetaUnread", "the meta line of a standing that could not be read")
+        XCTAssertEqual(AcceptanceConfirmations.meta(standing(.unconfirmed), started: false, projectTitle: Self.project),
+                       "\(Self.project) · \(count) criteria · not started · nobody has said what done means · seal \(currentSeal)")
+        XCTAssertEqual(AcceptanceConfirmations.meta(nil, started: nil, projectTitle: Self.project),
+                       "\(Self.project) — the standing could not be read just now.")
+        let zh = OrbitL10n(.zhHans)
+        let words = AcceptanceConfirmations.Words(zh)
+        XCTAssertEqual(AcceptanceConfirmations.meta(standing(.stale), started: true, projectTitle: Self.project, l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmMeta, [
+                           "project": .text(Self.project), "count": .text(count), "stands": .text(words.started),
+                           "asked": .text(words.changedSinceConfirmed), "seal": .text(currentSeal)]))
     }
 
     /// The one paragraph the card keeps: what starting binds the project to, and what ends it.
     func testTheParagraphAboutStartingMatchesTheWebCard() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
 
-        assertDeclares(web, "CONFIRMATION_CHANGED_SINCE", AcceptanceConfirmations.changedSince,
-                       "the sentence saying a confirmation no longer stands")
-        assertDeclares(web, "CONFIRMATION_EDIT_ENDS_IT", AcceptanceConfirmations.editEndsIt,
-                       "the sentence saying an edit ends the confirmation")
-
-        // The middle, which the browser writes as one template with those two round it: the tail is
-        // taken off here so what is compared is the sentence and not the seam.
-        let whole = AcceptanceConfirmations.startExplanation(count: Self.count,
-                                                            standing: standing(.unconfirmed))
-        XCTAssertTrue(whole.hasSuffix(AcceptanceConfirmations.editEndsIt), whole)
-        let middle = String(whole.dropLast(AcceptanceConfirmations.editEndsIt.count))
-        assertTemplate(web, "AGAIN" + middle, [("AGAIN", "${again}"), (count, "${count}")],
-                       "what starting binds the project to")
+        assertKey(web, swift, "projects.confirmChangedSince", \.changedSince,
+                  "the sentence saying a confirmation no longer stands")
+        for key in ["projects.confirmExplainsStart", "projects.confirmExplainsRunning", "projects.confirmExplainsAgain"] {
+            assertNamesKey(web, swift, key, "what confirming binds the project to")
+        }
+        XCTAssertEqual(AcceptanceConfirmations.startExplanation(count: Self.count, standing: standing(.unconfirmed)),
+                       "Once this starts, Orbit derives done from these \(count) and from nothing else. "
+                           + "Editing any criterion ends this confirmation and Orbit will ask again.")
 
         // And a second asking opens by saying why, with the space that separates the two sentences.
         XCTAssertTrue(
             AcceptanceConfirmations.startExplanation(count: Self.count, standing: standing(.stale))
                 .hasPrefix(AcceptanceConfirmations.changedSince + " "),
             "a stale standing must open by saying why it is being asked again")
-        XCTAssertTrue(web.contains("`${CONFIRMATION_CHANGED_SINCE} `"),
-                      "the web card no longer opens a stale card with that sentence, or has lost "
-                          + "the space that keeps it from running into the next one")
+        XCTAssertTrue(web.contains("t('projects.confirmExplainsAgain', { changed: t('projects.confirmChangedSince'), explains })"),
+                      "the web card no longer opens a stale card with that sentence")
+        let zh = OrbitL10n(.zhHans)
+        let explains = zh.t(OrbitL10n.Projects.confirmExplainsStart, ["count": .text(count)])
+        XCTAssertEqual(AcceptanceConfirmations.startExplanation(count: Self.count, standing: standing(.stale), l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmExplainsAgain,
+                            ["changed": .text(zh.t(OrbitL10n.Projects.confirmChangedSince)), "explains": .text(explains)]))
     }
 
     /// The two explanations over a dead button: they are the sentences a reader acts on when the
     /// card will not take a confirmation.
     func testTheStaleExplanationsMatchTheWebCardWordForWord() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
 
-        assertDeclares(web, "CONFIRMATION_UNREAD_EXPLANATION",
-                       AcceptanceConfirmations.staleExplanation(nil) ?? "",
-                       "why a card that could not be re-read offers nothing")
-        assertTemplate(web, AcceptanceConfirmations.staleExplanation(standing(.confirmed)) ?? "",
-                       [(currentSeal, "${seal}")],
-                       "why a card confirmed at another end offers nothing")
+        assertNamesKey(web, swift, "projects.confirmUnreadExplanation", "why a card that could not be re-read offers nothing")
+        assertNamesKey(web, swift, "projects.confirmAlreadyConfirmed", "why a card confirmed at another end offers nothing")
+        XCTAssertTrue(AcceptanceConfirmations.staleExplanation(nil)?.hasPrefix(
+            "This card could not be re-read just now, so the version it would confirm cannot be named") == true)
+        XCTAssertEqual(AcceptanceConfirmations.staleExplanation(standing(.confirmed)),
+                       "Already confirmed, at another end, for seal \(currentSeal) — the version standing now. "
+                           + "There is nothing left to answer here; editing any criterion ends that confirmation "
+                           + "and Orbit will ask again.")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(AcceptanceConfirmations.staleExplanation(nil, l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmUnreadExplanation))
+        XCTAssertEqual(AcceptanceConfirmations.staleExplanation(standing(.confirmed), l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmAlreadyConfirmed, ["seal": .text(currentSeal)]))
     }
 
     /// The line a confirmation records: the count of the set that was SIGNED — which is the point
@@ -245,16 +273,21 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
     /// is asserted on a confirmation whose set has since moved.
     func testTheLineAConfirmationLeavesMatchesTheWebCard() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
 
-        assertTemplate(web, AcceptanceConfirmations.confirmedLine(recorded(.confirmed)),
-                       [(count, "${count}")],
-                       "the line a start leaves where it was pressed")
+        assertNamesKey(web, swift, "sessions.approvalReceiptStarted", "the line a start leaves where it was pressed")
+        assertNamesKey(web, swift, "sessions.approvalReceiptSeal", "the fold's seal line")
+        XCTAssertEqual(AcceptanceConfirmations.confirmedLine(recorded(.confirmed)),
+                       "You started the project on \(count) criteria")
         let sealLine = AcceptanceConfirmations.receiptSeal(recorded(.stale))
-        XCTAssertTrue(sealLine.contains(priorSeal), sealLine)
+        XCTAssertEqual(sealLine, "Seal \(priorSeal)")
         XCTAssertFalse(sealLine.contains(currentSeal),
                        "the record must name the version somebody signed, not the one standing now")
-        assertTemplate(web, sealLine, [(priorSeal, "${shortSeal(confirmation.criteriaDigest)}")],
-                       "the fold's seal line, for a confirmation the criteria have since moved under")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(AcceptanceConfirmations.confirmedLine(recorded(.confirmed), l10n: zh),
+                       zh.t(OrbitL10n.Sessions.approvalReceiptStarted, ["count": .text(count)]))
+        XCTAssertEqual(AcceptanceConfirmations.receiptSeal(recorded(.stale), l10n: zh),
+                       zh.t(OrbitL10n.Sessions.approvalReceiptSeal, ["seal": .text(priorSeal)]))
     }
 
     /// …and what every OTHER confirmation leaves: the project was running already, so the record
@@ -264,11 +297,14 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
     /// both ends.
     func testTheLineAReConfirmationLeavesMatchesTheWebCard() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
         let line = AcceptanceConfirmations.reconfirmedLine(recorded(.confirmed))
-        assertTemplate(web, line, [(count, "${count}")], "the line a re-confirmation leaves")
+        assertNamesKey(web, swift, "sessions.approvalReceiptConfirmed", "the line a re-confirmation leaves")
+        assertNamesKey(web, swift, "projects.confirmReceiptUnchanged", "how many criteria stayed as they were")
+        XCTAssertEqual(line, "You confirmed \(count) criteria")
 
         // What the press changed is the record's own fact now, not the pressing window's memory —
-        // the words are the change card's own (`CriteriaChanges.summary`, parity-checked next door).
+        // the words are the change card's own counts (`criteriaChangeSummary` in the browser).
         let moved = RecordedStandardSetConfirmation(
             criteriaDigest: Self.current, criteriaMaterial: recorded(.confirmed).criteriaMaterial,
             confirmedAt: "2026-09-11T03:00:00.000Z", confirmedById: "u1",
@@ -277,10 +313,21 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
                 unchanged: [1, 2, 3, 4, 5, 6]))
         XCTAssertEqual(AcceptanceConfirmations.reconfirmedLine(moved),
                        "You confirmed \(Self.count) criteria · 1 new, 6 unchanged")
-        XCTAssertTrue(web.contains("`${line} · ${summary}`"),
+        XCTAssertTrue(web.contains("return summary ? `${line} · ${summary}` : line;"),
                       "the web no longer appends the change summary to the re-confirmation line")
         XCTAssertTrue(web.contains("criteriaChangeSummary({"),
                       "whose words are the change card's own summary")
+        for key in ["criteriaChangeCountNew", "criteriaChangeCountStricter", "criteriaChangeCountRevised",
+                    "criteriaChangeRemoved"] {
+            XCTAssertTrue(try source("src/web/src/lib/projectStart.ts").contains("'projects.\(key)'"), key)
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), key)
+        }
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(AcceptanceConfirmations.reconfirmedLine(moved, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.approvalReceiptConfirmed, ["count": .text(count)]) + " · "
+                           + zh.t(OrbitL10n.Projects.criteriaChangeCountNew, ["count": "1"])
+                           + zh.t(OrbitL10n.Sessions.ownerRequestListSeparator)
+                           + zh.t(OrbitL10n.Projects.confirmReceiptUnchanged, ["count": "6"]))
         XCTAssertEqual(AcceptanceConfirmations.reconfirmedLine(
                            RecordedStandardSetConfirmation(
                                criteriaDigest: Self.current,
@@ -291,8 +338,8 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
 
         XCTAssertTrue(web.contains("return confirmation.startedWith"),
                       "the web no longer picks the receipt's line off the record's own start")
-        XCTAssertTrue(web.contains("? acceptanceConfirmedLine(confirmation)"))
-        XCTAssertTrue(web.contains(": acceptanceReconfirmedLine(confirmation)"))
+        XCTAssertTrue(web.contains("? acceptanceConfirmedLine(confirmation, t)"))
+        XCTAssertTrue(web.contains(": acceptanceReconfirmedLine(confirmation, t)"))
         XCTAssertEqual(AcceptanceConfirmations.receiptLine(recorded(.confirmed)), line,
                        "a record that started nothing says confirmed")
         let start = RecordedStandardSetConfirmation(
@@ -314,67 +361,77 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
     // MARK: the fold — what the confirmation was about
 
     /// The fold's words: its two toggle labels, the missing-words line, the tags, both notes and
-    /// the seal line, each compared against the web receipt's own declaration of it
+    /// the seal line, drawn from the keys the web receipt draws them from
     /// (`AcceptanceReceiptFold`, docs/mocks/acceptance-receipt-fold).
     func testTheFoldWordsMatchTheWebCard() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
 
         // The toggle, closed and open: the count is the thing confirmed, in both.
-        assertTemplate(web, AcceptanceConfirmations.receiptOpenLabel(count: Self.count),
-                       [(count, "${count}"), ("criteria", "${count === 1 ? 'criterion' : 'criteria'}")],
-                       "the fold's toggle, closed")
+        assertNamesKey(web, swift, "sessions.approvalReceiptOpen", "the fold's toggle, closed")
+        XCTAssertEqual(AcceptanceConfirmations.receiptOpenLabel(count: Self.count),
+                       "What this confirmed · \(count) criteria")
         XCTAssertEqual(AcceptanceConfirmations.receiptOpenLabel(count: 1),
                        "What this confirmed · 1 criterion")
-        assertDeclares(web, "ACCEPTANCE_RECEIPT_CLOSE_LABEL",
-                       AcceptanceConfirmations.receiptCloseLabel, "the fold's toggle, open")
-
-        assertDeclares(web, "ACCEPTANCE_RECEIPT_WORDS_GONE", AcceptanceConfirmations.receiptWordsGone,
-                       "a criterion whose confirmed words nothing kept")
-        assertDeclares(web, "ACCEPTANCE_RECEIPT_TAG_NEW", AcceptanceConfirmations.receiptTagNew,
-                       "the tag on a criterion this confirmation added")
-        assertDeclares(web, "ACCEPTANCE_RECEIPT_TAG_EDITED", AcceptanceConfirmations.receiptTagEdited,
-                       "the tag on one that moved since")
-        assertDeclares(web, "ACCEPTANCE_RECEIPT_TAG_REMOVED", AcceptanceConfirmations.receiptTagRemoved,
-                       "and on one that is gone")
+        assertKey(web, swift, "sessions.approvalReceiptHide", \.receiptCloseLabel, "the fold's toggle, open")
+        assertKey(web, swift, "sessions.approvalReceiptWordsGone", \.receiptWordsGone,
+                  "a criterion whose confirmed words nothing kept")
+        assertKey(web, swift, "sessions.approvalReceiptTagNew", \.receiptTagNew,
+                  "the tag on a criterion this confirmation added")
+        assertKey(web, swift, "sessions.approvalReceiptTagEdited", \.receiptTagEdited, "the tag on one that moved since")
+        assertKey(web, swift, "sessions.approvalReceiptTagRemoved", \.receiptTagRemoved, "and on one that is gone")
 
         // The note under a record older than keeping the words, and how many words are gone.
-        assertDeclares(web, "ACCEPTANCE_RECEIPT_WORDING_NOT_KEPT",
-                       AcceptanceConfirmations.receiptWordingNotKept,
-                       "the note under a record older than keeping the words")
-        XCTAssertTrue(web.contains("' One criterion has changed since and its old words are gone.'"),
-                      "the web no longer has the words-gone sentence for one")
+        assertKey(web, swift, "sessions.approvalReceiptNotKept", \.receiptWordingNotKept,
+                  "the note under a record older than keeping the words")
+        assertNamesKey(web, swift, "sessions.approvalReceiptNotKeptGone", "how many words are gone")
         XCTAssertEqual(AcceptanceConfirmations.receiptWordsGoneSentence(1),
                        " One criterion has changed since and its old words are gone.")
-        assertTemplate(web, AcceptanceConfirmations.receiptWordsGoneSentence(2),
-                       [(" 2", " ${n}")], "…and for more than one")
+        XCTAssertEqual(AcceptanceConfirmations.receiptWordsGoneSentence(2),
+                       " 2 criteria have changed since and their old words are gone.")
 
         // The note under a record whose words were kept, once some of them have moved: which, by
         // number, ascending.
-        assertTemplate(web, AcceptanceConfirmations.receiptMovedNote([3]),
-                       [("Criterion 3 has", "${who}")],
-                       "the note under a kept record whose criteria moved since")
-        assertTemplate(web, AcceptanceConfirmations.receiptMovedNote([5, 2, 3]),
-                       [("Criteria 2, 3 and 5 have", "${who}")],
-                       "…which names the numbers ascending, however they arrive")
+        assertNamesKey(web, swift, "sessions.approvalReceiptMovedOne", "the note naming one moved criterion")
+        assertNamesKey(web, swift, "sessions.approvalReceiptMovedMany", "the note naming several")
+        XCTAssertEqual(AcceptanceConfirmations.receiptMovedNote([3]),
+                       "These are the words you confirmed. Criterion 3 has changed since; Orbit asks about the "
+                           + "criteria standing now on its own card.")
+        XCTAssertEqual(AcceptanceConfirmations.receiptMovedNote([5, 2, 3]),
+                       "These are the words you confirmed. Criteria 2, 3 and 5 have changed since; Orbit asks "
+                           + "about the criteria standing now on its own card.")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(AcceptanceConfirmations.receiptOpenLabel(count: 1, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.approvalReceiptOpen, ["count": .number(1)]))
+        XCTAssertEqual(AcceptanceConfirmations.receiptMovedNote([5, 2, 3], l10n: zh),
+                       zh.t(OrbitL10n.Sessions.approvalReceiptMovedMany, [
+                           "ordinals": .text("2" + zh.t(OrbitL10n.Sessions.ownerRequestListSeparator) + "3"),
+                           "last": "5"]))
+        XCTAssertNotEqual(AcceptanceConfirmations.receiptWordsGoneSentence(2, l10n: zh),
+                          AcceptanceConfirmations.receiptWordsGoneSentence(2))
     }
 
     /// The record itself: what it is headed, and the stamp under it saying who signed it and when.
     func testTheReceiptAConfirmationLeavesMatchesTheWebCard() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
 
-        assertDeclares(web, "ACCEPTANCE_RECEIPT_HEADING", AcceptanceConfirmations.receiptHeading,
-                       "what the record of a confirmation is headed")
+        assertKey(web, swift, "sessions.approvalDecisionRecorded", \.receiptHeading,
+                  "what the record of a confirmation is headed")
         // Both ends point at this row by id from elsewhere, so the id is one vocabulary: the row the
         // native transcript draws carries exactly what the web element declares.
-        assertDeclares(web, "ACCEPTANCE_RECEIPT_ID",
-                       DeliveredDecisionCard(
-                           kind: .acceptanceConfirmationReceipt(confirmed: recorded(.confirmed))).id,
-                       "the id of the row a confirmation's record is drawn in")
+        XCTAssertTrue(web.contains("ACCEPTANCE_RECEIPT_ID = '\(DeliveredDecisionCard(kind: .acceptanceConfirmationReceipt(confirmed: recorded(.confirmed))).id)'"),
+                      "the id of the row a confirmation's record is drawn in")
         // The time is passed in here and formatted there, for `OwnerConfirmations.receiptLine`'s
         // reason: a clock is the platform's business and not a contract between the two ends.
-        assertTemplate(web, AcceptanceConfirmations.receiptStamp("08:00"),
-                       [("08:00", "${receiptClock(confirmation.confirmedAt)}")],
-                       "who signed it, and when")
+        assertNamesKey(web, swift, "projects.confirmReceiptByYouAt", "who signed it, and when")
+        XCTAssertEqual(AcceptanceConfirmations.receiptStamp("08:00"), "by you at 08:00")
+        XCTAssertEqual(AcceptanceConfirmations.receiptStamp(nil), "by you")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(AcceptanceConfirmations.receiptStamp("08:00", l10n: zh),
+                       zh.t(OrbitL10n.Projects.confirmReceiptByYouAt, ["time": "08:00"]))
+        XCTAssertEqual(AcceptanceConfirmations.receiptStamp(nil, l10n: zh), zh.t(OrbitL10n.Projects.confirmReceiptByYou))
+        XCTAssertNotEqual(AcceptanceConfirmations.receiptStamp(nil, l10n: zh), "by you")
     }
 
     /// A project that is already handing work out is not a project this card can start, and the two
@@ -382,9 +439,10 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
     /// start, and the paragraph is in that project's own tense.
     func testTheWordsForAProjectAlreadyRunningMatchTheWebCard() throws {
         let web = try flatWebCard()
+        let swift = try source(Self.swiftCopy)
 
-        assertDeclares(web, "ACCEPTANCE_CONFIRM_LABEL", AcceptanceConfirmations.confirmLabel,
-                       "the action that re-confirms a project already running")
+        assertKey(web, swift, "projects.settleConfirmAction", \.confirmLabel,
+                  "the action that re-confirms a project already running")
         XCTAssertEqual(AcceptanceConfirmations.actionLabel(started: true),
                        AcceptanceConfirmations.confirmLabel,
                        "a started project must not be offered a start")
@@ -395,20 +453,18 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
                        AcceptanceConfirmations.startLabel,
                        "a project nobody has read keeps the card's own word rather than a guess")
 
-        // The paragraph, in that project's tense — the same seam the not-started one is compared
-        // at, so what is compared is the sentence and not the way the line is wrapped.
+        // The paragraph, in that project's tense.
         let whole = AcceptanceConfirmations.startExplanation(count: Self.count,
                                                             standing: standing(.stale),
                                                             started: true)
-        XCTAssertTrue(whole.hasPrefix(AcceptanceConfirmations.changedSince + " "), whole)
-        XCTAssertTrue(whole.hasSuffix(AcceptanceConfirmations.editEndsIt), whole)
-        let again = AcceptanceConfirmations.changedSince + " "
-        let middle = String(String(whole.dropFirst(again.count))
-            .dropLast(AcceptanceConfirmations.editEndsIt.count))
-        XCTAssertFalse(middle.contains("Once this starts"),
+        XCTAssertEqual(whole, AcceptanceConfirmations.changedSince + " "
+                           + "Once this is confirmed, Orbit derives done from these \(count) and from nothing else. "
+                           + "Editing any criterion ends this confirmation and Orbit will ask again.")
+        XCTAssertFalse(whole.contains("Once this starts"),
                        "a project already running was told when this starts")
-        assertTemplate(web, "AGAIN" + middle, [("AGAIN", "${again}"), (count, "${count}")],
-                       "what confirming binds a project already running to")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(AcceptanceConfirmations.actionLabel(started: true, l10n: zh),
+                       zh.t(OrbitL10n.Projects.settleConfirmAction))
     }
 
     // MARK: the words the second action hands to the composer
@@ -419,12 +475,11 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
     func testThePlanChangeWordsMatchTheWebCard() throws {
         let web = try flatWebCard()
 
-        assertDeclares(web, "ACCEPTANCE_PLAN_CHANGE_PREFIX",
-                       AcceptanceConfirmations.planChangePrefix,
-                       "what the composer's bar says it is talking about")
-        assertDeclares(web, "ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER",
-                       AcceptanceConfirmations.planChangePlaceholder,
-                       "what the armed composer asks for")
+        let swift = try source(Self.swiftCopy)
+        assertKey(web, swift, "projects.confirmPlanChangePrefix", \.planChangePrefix,
+                  "what the composer's bar says it is talking about")
+        assertKey(web, swift, "projects.confirmPlanChangePlaceholder", \.planChangePlaceholder,
+                  "what the armed composer asks for")
 
         // One criterion, so the numbered list the paragraph ends on is a single line: it is put
         // back as the web's own `${numbered}` before the count is, because it is the only other
@@ -444,16 +499,22 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
     /// questions at both ends.
     func testTheWordsEachSettlementCardHandsTheComposerMatchTheWebCard() throws {
         let web = try flatWebCard()
-        XCTAssertTrue(web.contains("if (question === 'START') return START_CHAT_PLACEHOLDER;"))
+        let swift = try source(Self.swiftCopy)
+        XCTAssertTrue(web.contains("if (question === 'START') return t('projects.startChatPlaceholder');"))
         XCTAssertTrue(web.contains(
-            "if (question === 'CRITERIA_CHANGE') return CRITERIA_CHANGE_CHAT_PLACEHOLDER;"))
-        XCTAssertTrue(web.contains("return ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER;"))
+            "if (question === 'CRITERIA_CHANGE') return t('projects.criteriaChangeChatPlaceholder');"))
+        XCTAssertTrue(web.contains("return t('projects.confirmPlanChangePlaceholder');"))
+        XCTAssertTrue(swift.contains("case .start:          return l10n.t(OrbitL10n.Projects.startChatPlaceholder)"))
+        XCTAssertTrue(swift.contains("case .criteriaChange: return l10n.t(OrbitL10n.Projects.criteriaChangeChatPlaceholder)"))
         XCTAssertEqual(AcceptanceConfirmations.planChangePlaceholder(for: .start),
                        StartProject.chatPlaceholder)
         XCTAssertEqual(AcceptanceConfirmations.planChangePlaceholder(for: .criteriaChange),
                        CriteriaChanges.chatPlaceholder)
         XCTAssertEqual(AcceptanceConfirmations.planChangePlaceholder(for: .confirmation),
                        AcceptanceConfirmations.planChangePlaceholder)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(AcceptanceConfirmations.planChangePlaceholder(for: .start, l10n: zh),
+                       zh.t(OrbitL10n.Projects.startChatPlaceholder))
         XCTAssertTrue(web.contains("if (plan.question === 'CRITERIA_CHANGE') {"))
         let carried = AcceptanceConfirmations.planChangeContext(
             projectTitle: Self.project, criteriaDigest: Self.prior, criteria: ["alpha"],
@@ -481,9 +542,10 @@ final class AcceptanceConfirmationCopyParityTests: XCTestCase {
 
         // The words, not the tail: what follows the dash is the reason prose, which both ends build
         // from their own error (`APIClient.failureReason` here, `error.message` in the browser).
-        XCTAssertTrue(console.contains("\"That confirmation was not recorded — "),
+        XCTAssertTrue(console.contains("statusMessage = \"\\(l10n.t(OrbitL10n.Projects.confirmNotRecorded)) — "),
                       "the native console no longer says \"That confirmation was not recorded\"")
-        assertDeclares(web, "CONFIRMATION_NOT_RECORDED", "That confirmation was not recorded",
-                       "what a refused confirmation says")
+        XCTAssertTrue(web.contains("t('projects.confirmNotRecorded')"), "what a refused confirmation says")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Projects.confirmNotRecorded), "That confirmation was not recorded")
+        XCTAssertNotEqual(OrbitL10n(.zhHans).t(OrbitL10n.Projects.confirmNotRecorded), "That confirmation was not recorded")
     }
 }

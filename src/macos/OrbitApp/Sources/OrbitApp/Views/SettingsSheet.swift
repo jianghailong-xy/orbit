@@ -532,7 +532,7 @@ private struct SettingsMachinesSection: View {
                 }
             }
             ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID)) { r in
-                let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status)
+                let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status, l10n: l10n)
                 SettingsLink(NavNode.runnerDetail(runnerID: r.id)) {
                     RunnerRow(runner: r, workspaces: runners?.agents(forRunner: r.id) ?? [],
                               latestVersion: runners?.latestVersion, managed: managed,
