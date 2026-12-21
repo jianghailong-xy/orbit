@@ -496,6 +496,42 @@ test('LANDING_WORK_READY is null when empty, dedupes by (taskId, sha), and ignor
       { taskId: 'b2', title: 'two', sha: sha('a') },
     ]),
   );
+
+  // Empty episode keeps the baseline digest byte-identical so existing wakes do not re-fire on deploy.
+  assert.equal(
+    landingWorkReadyVersion(work, { reopenedAt: null, latestUncoveringCandidateId: null }),
+    landingWorkReadyVersion(work),
+  );
+
+  // An episode component (`reopenedAt` and/or newest uncovering terminal candidate id) moves the
+  // digest for the same `(taskId, sha)` set, while staying idempotent within the same episode.
+  const reopened1 = landingWorkReadyFact(PROJECT, work, {
+    reopenedAt: new Date('2026-12-21T06:00:00.000Z'),
+  })!;
+  const reopened1Replay = landingWorkReadyFact(PROJECT, work, {
+    reopenedAt: '2026-12-21T06:00:00.000Z',
+  })!;
+  const reopened2 = landingWorkReadyFact(PROJECT, work, {
+    reopenedAt: new Date('2026-12-21T07:00:00.000Z'),
+  })!;
+  assert.notEqual(wakeIdempotencyKey(reopened1), wakeIdempotencyKey(fact));
+  assert.equal(wakeIdempotencyKey(reopened1Replay), wakeIdempotencyKey(reopened1));
+  assert.notEqual(wakeIdempotencyKey(reopened2), wakeIdempotencyKey(reopened1));
+
+  const afterCancel1 = landingWorkReadyFact(PROJECT, work, {
+    latestUncoveringCandidateId: SESSION_ONE,
+  })!;
+  const afterCancel2 = landingWorkReadyFact(PROJECT, work, {
+    latestUncoveringCandidateId: SESSION_TWO,
+  })!;
+  const afterReopenAndCancel = landingWorkReadyFact(PROJECT, work, {
+    reopenedAt: new Date('2026-12-21T06:00:00.000Z'),
+    latestUncoveringCandidateId: SESSION_ONE,
+  })!;
+  assert.notEqual(wakeIdempotencyKey(afterCancel1), wakeIdempotencyKey(fact));
+  assert.notEqual(wakeIdempotencyKey(afterCancel2), wakeIdempotencyKey(afterCancel1));
+  assert.notEqual(wakeIdempotencyKey(afterReopenAndCancel), wakeIdempotencyKey(reopened1));
+  assert.notEqual(wakeIdempotencyKey(afterReopenAndCancel), wakeIdempotencyKey(afterCancel1));
 });
 
 // Pointed at the newest migration — 2287 since `LANDING_CANDIDATE_DECLINED` joined the set
