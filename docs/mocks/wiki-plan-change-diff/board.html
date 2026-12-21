@@ -1,0 +1,306 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Plan change: show the difference in the wiki</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.45 -apple-system, "SF Pro Text", "Inter", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; color: #1f2329; }
+  .board { width: 1600px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 22px; max-width: 1460px; }
+  h2 { font-size: 16px; margin: 26px 0 10px; display: flex; gap: 8px; align-items: center; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .rec { background: #e7f0ff; color: #2563eb; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .tag { background: #eceef2; color: #555; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .note { color: #666; font-size: 12.5px; margin: 8px 2px 0; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  /* chat card, as .wk-draft-card */
+  .card { background: #fff; border: 1px solid #dee0e3; border-radius: 10px; padding: 10px 12px 11px; font-size: 13px; }
+  .card .kind { font-size: 11px; font-weight: 700; letter-spacing: .06em; }
+  .card .kind .d { color: #e8711a; } .card .kind .p { color: #3370ff; }
+  .card .hd { font-weight: 650; font-size: 14px; margin: 2px 0 6px; }
+  .grid { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px 10px; font-size: 12.5px; }
+  .grid .l { color: #8f959e; } .grid .v { color: #1f2329; }
+  .clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .acts { display: flex; gap: 8px; margin-top: 10px; }
+  .btn { flex-shrink: 0; white-space: nowrap; font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 1px solid #dee0e3; background: #fff; }
+  .btn.pri { background: #3370ff; border-color: #3370ff; color: #fff; }
+  .btn.lk { border-color: transparent; color: #3370ff; padding: 3px 4px; }
+  .wall { color: #1f2329; font-size: 12px; line-height: 1.55; }
+  .faded { position: relative; max-height: 520px; overflow: hidden; }
+  .faded::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 90px; background: linear-gradient(transparent, #fff); }
+
+  /* the counts strip and mini outline */
+  .counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+  .chip { font-size: 11.5px; padding: 1px 7px; border-radius: 10px; font-weight: 600; }
+  .chip.add { background: #e8f6ec; color: #1a7f37; } .chip.chg { background: #fff4e6; color: #c2710c; }
+  .chip.rem { background: #fdeceb; color: #cf3b35; } .chip.mv { background: #eceef2; color: #646a73; }
+  .mini { border: 1px solid #eceef1; border-radius: 8px; overflow: hidden; font-size: 12px; }
+  .mini .r { display: grid; grid-template-columns: 16px 46px minmax(0, 1fr) auto; gap: 6px; padding: 3px 8px; align-items: baseline; }
+  .mini .r + .r { border-top: 1px solid #f1f2f4; }
+  .mini .m { font-weight: 700; text-align: center; }
+  .mini .n { font: 600 11px ui-monospace, Menlo, monospace; color: #8f959e; }
+  .mini .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini .w { color: #8f959e; font-size: 11px; white-space: nowrap; }
+  .r.add { background: #e8f6ec; } .r.add .m, .r.add .n { color: #1a7f37; }
+  .r.rem { background: #fdeceb; } .r.rem .m, .r.rem .n { color: #cf3b35; } .r.rem .t { text-decoration: line-through; color: #8a2a25; }
+  .r.chg .m { color: #c2710c; } .r.ctx { color: #8f959e; } .r.fold { color: #8f959e; font-style: italic; }
+
+  /* desktop frame: plan page beside the docked chat */
+  .frame { display: grid; grid-template-columns: minmax(0, 1fr) 400px; background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); overflow: hidden; }
+  .pg { padding: 18px 28px 26px; border-right: 1px solid #eceef1; min-width: 0; }
+  .chat { background: #fafbfc; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .chat .who { font-size: 12px; color: #8f959e; }
+  .bubble { align-self: flex-end; background: #e7f0ff; border-radius: 10px; padding: 7px 10px; font-size: 12.5px; max-width: 85%; }
+  .crumb { font-size: 12px; color: #8f959e; }
+  .ptitle { font-size: 22px; font-weight: 700; margin: 2px 0 10px; }
+  .banner { display: flex; align-items: center; gap: 10px; background: #fff4e6; border: 1px solid #ffd591; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 14px; }
+  .step { flex-shrink: 0; display: inline-flex; align-items: center; border: 1px solid #dee0e3; border-radius: 6px; background: #fff; font-size: 12.5px; overflow: hidden; }
+  .step span { padding: 3px 9px; white-space: nowrap; } .step .pv, .step .nx { color: #3370ff; } .step .pv { border-right: 1px solid #dee0e3; } .step .nx { border-left: 1px solid #dee0e3; font-weight: 600; }
+  .step .at { color: #1f2329; font-variant-numeric: tabular-nums; } .step .at b { color: #1f2329; }
+  .kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid #dee0e3; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: #646a73; background: #fff; }
+  .cur { box-shadow: inset 3px 0 0 #3370ff, 0 0 0 2px #c9dafe; position: relative; z-index: 1; }
+  .curtag { font-size: 11px; font-weight: 600; color: #3370ff; margin-left: 6px; }
+  .vbar { width: 1px; height: 22px; background: #ffd591; flex-shrink: 0; }
+  .pend { display: flex; align-items: center; gap: 8px; margin-top: auto; background: #fff; border: 1px solid #ffd591; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; }
+  .pend .dot { width: 8px; height: 8px; border-radius: 4px; background: #fa8c16; flex-shrink: 0; }
+  .pend .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .composer { border: 1px solid #dee0e3; border-radius: 10px; background: #fff; padding: 9px 12px; color: #8f959e; font-size: 13px; }
+  .ref { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 14px; }
+  .ref > div { background: #fff; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: #444; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .ref b { color: #1f2329; display: block; margin-bottom: 3px; }
+  .ref .y { color: #1a7f37; font-weight: 700; } .ref .n { color: #8f959e; font-weight: 700; }
+  .opt { background: #fff7e6; color: #c2710c; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .dec { display: inline-flex; gap: 6px; margin-left: 8px; }
+  .gate { grid-column: 3 / -1; margin-top: 6px; background: #fff; border: 1px solid #ffccc7; border-radius: 6px; padding: 6px 10px; font-size: 12.5px; color: #8a2a25; }
+  .gate b { color: #cf3b35; }
+  .tally { font-size: 12px; color: #646a73; white-space: nowrap; }
+  .sec.kept { opacity: .55; } .sec.kept .was { color: #1a7f37; font-weight: 600; }
+  .banner b { color: #c2710c; } .banner .sp { flex: 1; } .banner .sub { color: #646a73; }
+  .doc { border: 1px solid #dee0e3; border-radius: 10px; padding: 12px 16px 6px; }
+  .doc .dh { display: flex; align-items: baseline; gap: 8px; }
+  .doc .dh .no { font: 600 13px ui-monospace, Menlo, monospace; color: #8f959e; }
+  .doc .dh .tt { font-weight: 650; font-size: 15px; }
+  .doc .dh .sp { flex: 1; }
+  .f { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 12px; margin-top: 10px; font-size: 12.5px; }
+  .f .l { color: #8f959e; padding-top: 4px; }
+  .del, .ins { position: relative; padding: 4px 8px 4px 22px; border-radius: 6px; line-height: 1.6; }
+  .del + .ins, .ins + .del, .ins + .ins, .del + .del { margin-top: 3px; }
+  .ins { background: #e8f6ec; color: #155c2b; }
+  .del { background: #fdeceb; color: #8a2a25; text-decoration: line-through; text-decoration-color: rgba(207,59,53,.55); }
+  .ins::before { content: "+"; position: absolute; left: 8px; color: #1a7f37; font-weight: 700; }
+  .del::before { content: "\2212"; position: absolute; left: 8px; color: #cf3b35; font-weight: 700; text-decoration: none; }
+  .same { color: #646a73; padding: 4px 8px; }
+  i.x { background: #fdeceb; color: #8a2a25; text-decoration: line-through; font-style: normal; border-radius: 3px; padding: 0 2px; }
+  i.y { background: #e8f6ec; color: #155c2b; font-style: normal; border-radius: 3px; padding: 0 2px; }
+
+  .secs { margin-top: 12px; border-top: 1px solid #eceef1; }
+  .secs .h { padding: 10px 0 4px; font-size: 13px; font-weight: 650; display: flex; gap: 8px; align-items: baseline; }
+  .secs .h .c { font-weight: 400; color: #8f959e; font-size: 12px; }
+  .sec { display: grid; grid-template-columns: 16px 40px minmax(0, 1fr) 86px 64px 60px; gap: 10px; align-items: baseline; padding: 6px 8px; border-top: 1px solid #eceef1; font-size: 13px; }
+  .sec .m { font-weight: 700; text-align: center; }
+  .sec .n { font: 600 12px ui-monospace, Menlo, monospace; color: #8f959e; text-align: right; }
+  .sec .cov { display: block; font-size: 12px; color: #8f959e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sec .ty, .sec .len { font-size: 12px; color: #646a73; white-space: nowrap; }
+  .sec .was { font-size: 11px; color: #8f959e; white-space: nowrap; }
+  .sec.add { background: #e8f6ec; } .sec.add .m, .sec.add .n { color: #1a7f37; } .sec.add .t { font-weight: 600; } .sec.add .cov { font-weight: 400; }
+  .sec.rem { background: #fdeceb; } .sec.rem .m, .sec.rem .n { color: #cf3b35; } .sec.rem .t { text-decoration: line-through; color: #8a2a25; }
+  .sec.chg .m { color: #c2710c; } .sec.chg .n { color: #c2710c; }
+  .sec.open { background: #fffaf2; }
+  .sec .body { grid-column: 3 / -1; font-size: 12.5px; margin-top: 4px; }
+  .sec .body .lab { color: #8f959e; font-size: 11.5px; margin: 6px 0 2px; }
+  .sec.fold { color: #8f959e; font-size: 12.5px; font-style: italic; }
+  .chg-t { color: #c2710c; font-size: 11px; font-weight: 600; margin-left: 6px; }
+  .ann { display: inline-flex; width: 18px; height: 18px; border-radius: 9px; background: #e8711a; color: #fff; font-size: 11px; font-weight: 700; align-items: center; justify-content: center; margin-right: 4px; vertical-align: 1px; }
+  .keys { margin: 14px 2px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; font-size: 12.5px; color: #444; }
+</style></head>
+<body><div class="board">
+  <h1>Plan change: show the difference in the wiki, not as a wall of text</h1>
+  <p class="lede">A plan-change card today lists the new values only: an Adds line, a Changes line and one Covers row per section, eleven paragraphs for the 3.1 draft. It never shows what a section said before, where new sections land, or that the old §2 goes away. Proposed: the card shrinks to what changes and how much, and <b>Preview in wiki</b> opens the plan page with the draft laid over the confirmed plan. Sections the draft adds are green, the ones it removes are struck through, changed fields show before and after, and Apply / Discard are on the page. Section content is the owner's wiki text and stays as written; everything the product draws is English. Reference: Nimbalyst's AI-edit review (a bar pinned over the document with ‹ 1 of 6 › Undo / Keep / Undo All / Keep All, and an Edited list above the chat input); what this board takes from it is in ⓪.</p>
+
+  <h2><span class="num">0</span> From the reference <span class="tag">Nimbalyst AI-edit review</span></h2>
+  <div class="ref">
+    <div><b><span class="y">Taken</span> · the diff is where you read</b>Their chat keeps only a small "Edit · applied" record; the red/green is in the document. Same move as ② and ③.</div>
+    <div><b><span class="y">Taken</span> · one bar, step and decide</b>Stepper and Keep All / Undo All sit in one bar over the document. ③'s banner now groups them the same way.</div>
+    <div><b><span class="y">Taken</span> · waiting changes above the input</b>Their "Edited 1 · file" stays above the composer. ③ adds "1 plan draft waiting · Review", the way back into the preview once the card has scrolled away.</div>
+    <div><b><span class="n">Option</span> · Keep / Undo one change</b>Their counter drops as each change is decided (1 of 6 → 1 of 5). A plan is gated whole, so each choice re-checks the draft: drawn as ④ for a decision. <b style="display:inline;color:#8f959e">Not taken:</b> writing before review (their shadow state); ours writes nothing until Apply.</div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2><span class="num">1</span> Chat card as built <span class="tag">today</span></h2>
+      <div class="card faded">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span></div>
+        <div class="hd">3.1 Session 运行与恢复</div>
+        <div class="grid wall">
+          <span class="l">Document</span><span class="v">Changes its question, audience, scope, what it leaves out and length</span>
+          <span class="l">Adds</span><span class="v">§3 三态 phase 与“正在工作”的定义 · §4 phase 旁边的事实：released、turn_state 与 turn 结果 · §5 lifecycleState 与客户端 capability · §6 Legacy 状态词投影与 wire 兼容 · §7 状态模型的设计决策与被否决的方案 · §8 session.status 退役：D1–D4 部署与演练 · §9 状态误判的已知坑与守卫</span>
+          <span class="l">Changes</span><span class="v">§1 概览 (covers and length) · §2 状态模型总览：从七个状态词到三态加事实 (title, kind, covers, length and sources) · §13 Session Resume Continuation 与 Graceful Drain (covers) · §15 已知的坑与竞态边界 (covers and sources)</span>
+          <span class="l">Covers</span><span class="v">§1 概览：界定本篇覆盖 Session 的状态模型（三态 phase 加旁边的事实，session.status 已退役）以及从创建、dispatch 到 runner 执行、断线恢复的流转……</span>
+          <span class="l">Covers</span><span class="v">§2 状态模型总览：说明旧模型（一个存储列 session.status 的七个词 PENDING/RUNNING/AWAITING_INPUT/…）为何混淆了 session 自身活动与 turn、task……</span>
+          <span class="l">Covers</span><span class="v">§3 三态 phase 与“正在工作”的定义：PENDING、RUNNING、IDLE 各自的含义；phase 由数据库 trigger 从事实维护……</span>
+          <span class="l">Covers</span><span class="v">§4 phase 旁边的事实：released（finished_at）与 held 的区别及其对 task claim、项目 slot……</span>
+          <span class="l">Covers</span><span class="v">§5 lifecycleState 与客户端 capability：lifecycleState（OPEN / COMPLETED / TRASH）依 completedAt……</span>
+          <span class="l">Covers</span><span class="v">… six more</span>
+        </div>
+      </div>
+      <p class="note">Eleven new-only paragraphs, then Why. The old §2 is missing: the server gave its key <code>s2</code> to the first new section (<code>assignKeys</code>), so it reads as "changed: title, kind, covers, length and sources" instead of removed plus added.</p>
+    </div>
+
+    <div>
+      <h2><span class="num">2</span> Chat card, proposed <span class="rec">Recommended</span></h2>
+      <div class="card">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span></div>
+        <div class="hd">3.1 Session 运行与恢复</div>
+        <div class="counts">
+          <span class="chip add">+8 sections</span><span class="chip rem">−1 section</span><span class="chip chg">~3 changed</span><span class="chip mv">6 renumbered</span><span class="chip chg">Document: 5 fields</span>
+        </div>
+        <div class="mini">
+          <div class="r chg"><span class="m">~</span><span class="n">§1</span><span class="t">概览：Session 运行与恢复的边界</span><span class="w">covers · length</span></div>
+          <div class="r rem"><span class="m">−</span><span class="n">§2</span><span class="t">Session 状态机：runState 七态</span><span class="w">removed</span></div>
+          <div class="r add"><span class="m">+</span><span class="n">§2–9</span><span class="t">状态模型总览 · 三态 phase · phase 旁边的事实 · …</span><span class="w">8 new</span></div>
+          <div class="r fold"><span class="m"></span><span class="n">§10–12</span><span class="t">3 unchanged, were §3–§5</span><span class="w"></span></div>
+          <div class="r chg"><span class="m">~</span><span class="n">§13</span><span class="t">Session Resume Continuation 与 Graceful Drain</span><span class="w">was §6 · covers</span></div>
+          <div class="r fold"><span class="m"></span><span class="n">§14</span><span class="t">1 unchanged, was §7</span><span class="w"></span></div>
+          <div class="r chg"><span class="m">~</span><span class="n">§15</span><span class="t">已知的坑与竞态边界</span><span class="w">was §8 · covers · sources</span></div>
+        </div>
+        <div class="grid" style="margin-top:8px">
+          <span class="l">Why</span><span class="v clip">The session-state redesign is in main: three phases (PENDING/RUNNING/IDLE), turn_state, released, and session.status retired through deploys D1–D4 (migrations 1611/1671/1711). The wiki doesn't cover it, and 3.1 §2 still describes the old seven-value runState…</span>
+        </div>
+        <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Preview in wiki</span><span class="btn">Discard</span><span class="btn lk">Show all changes</span></div>
+        <p class="note" style="margin:8px 0 0">Clicking a row opens the preview at that change, with Next counting from there.</p>
+      </div>
+      <p class="note">The outline is the whole document in its new order: every added, removed and changed section is a row, and runs of unchanged sections fold into one grey line that says where they moved from. Covers text is left off the card. <b>Show all changes</b> unfolds each row's before and after in place, for the phone and the session page; <b>Preview in wiki</b> (replacing Open in Plan) is ③.</p>
+      <div class="keys">
+        <span><b style="color:#1a7f37">+</b> added (green)</span><span><b style="color:#cf3b35">−</b> removed (struck through)</span>
+        <span><b style="color:#c2710c">~</b> changed: the fields named on the right</span><span>grey: unchanged, kept for context</span>
+      </div>
+    </div>
+  </div>
+
+  <h2><span class="num">3</span> Preview in wiki: the plan page with the draft laid over it <span class="rec">Recommended</span></h2>
+  <div class="frame">
+    <div class="pg">
+      <div class="crumb">Wiki › Plan</div>
+      <div class="ptitle">Plan</div>
+      <div class="banner"><b style="white-space:nowrap">Previewing a chat draft</b><span class="sub">over plan v14 · nothing is written until you apply</span><span class="sp"></span><span class="step"><span class="pv">‹ Previous</span><span class="at">Change <b>3</b> of 6</span><span class="nx">Next ›</span></span><span class="vbar"></span><span class="btn">Discard</span><span class="btn pri">Apply &amp; rebuild</span><span class="btn lk">Close</span></div>
+
+      <div class="doc">
+        <div class="dh"><span class="no">3.1</span><span class="tt">Session 运行与恢复</span><span class="chip chg">changed</span><span class="sp"></span><span class="crumb">15 sections (was 8) · ~18,000 chars (was 9,000)</span></div>
+
+        <div class="f">
+          <span class="l">Question</span>
+          <div><div class="del">一个 Session 从创建到结束经历哪些 runState，断线后如何恢复？</div><div class="ins">Session 的状态由什么事实决定（三态 phase 加旁边的事实），从创建、dispatch、执行到断线恢复如何流转？</div></div>
+          <span class="l">Audience</span>
+          <div class="same">Server developers · Runner developers <i class="y">· Client developers</i> <i class="y">· On-call</i></div>
+          <span class="l">Leaves out</span>
+          <div class="same"><i class="x">session.status 迁移细节</i> <i class="y">Task 与 Project 自身的状态机</i></div>
+          <span class="l">Scope · Length</span>
+          <div class="same">2 more fields changed <span class="btn lk">Show</span></div>
+        </div>
+
+        <div class="secs">
+          <div class="h">Sections <span class="c">new order · 8 added, 1 removed, 3 changed, 3 unchanged</span></div>
+
+          <div class="sec chg open">
+            <span class="m">~</span><span class="n">1</span>
+            <span class="t">概览：Session 运行与恢复的边界<span class="chg-t">covers · length</span></span>
+            <span class="ty">Overview</span><span class="len">1,000 → 1,400</span><span class="was"></span>
+            <div class="body">
+              <div class="lab">Covers</div>
+              <div class="same">界定本篇覆盖 Session 的状态模型<i class="y">（三态 phase 加旁边的事实，session.status 已退役）</i>以及从创建、dispatch 到 runner 执行、断线恢复的流转，at-least-once 投递语义下故障定位的基本思路。</div>
+              <div class="del">概括后续的 runState 状态机、传输机制、投递保证、Turn 序列化、Resume 机制及消息路由契约。</div>
+              <div class="ins">概括后续的状态模型各节、传输机制、投递保证、Turn 序列化、Resume 机制及消息路由契约。</div>
+            </div>
+          </div>
+
+          <div class="sec rem cur">
+            <span class="m">−</span><span class="n">2</span>
+            <span class="t">Session 状态机：runState 七态<span class="cov">七个状态词 PENDING/RUNNING/AWAITING_INPUT/… 及 endReason 的转换规则</span></span>
+            <span class="ty">Concept</span><span class="len">1,500</span><span class="was">removed</span>
+          </div>
+
+          <div class="sec add"><span class="m">+</span><span class="n">2</span><span class="t">状态模型总览：从七个状态词到三态加事实<span class="cov">说明旧模型（一个存储列 session.status 的七个词）为何混淆了 session 自身活动与 turn、task、结束动作的结果……</span></span><span class="ty">Concept</span><span class="len">1,200</span><span class="was">new</span></div>
+          <div class="sec add"><span class="m">+</span><span class="n">3</span><span class="t">三态 phase 与“正在工作”的定义<span class="cov">PENDING、RUNNING、IDLE 各自的含义；phase 由数据库 trigger 从事实维护……</span></span><span class="ty">Concept</span><span class="len">1,500</span><span class="was">new</span></div>
+          <div class="sec add"><span class="m">+</span><span class="n">4</span><span class="t">phase 旁边的事实：released、turn_state 与 turn 结果<span class="cov">released（finished_at）与 held 的区别及其对 task claim、项目 slot……</span></span><span class="ty">Reference</span><span class="len">1,500</span><span class="was">new</span></div>
+          <div class="sec add"><span class="m">+</span><span class="n">5–9</span><span class="t">lifecycleState 与客户端 capability · Legacy 状态词投影与 wire 兼容 · 状态模型的设计决策 · session.status 退役：D1–D4 · 状态误判的已知坑与守卫</span><span class="ty">5 new</span><span class="len">6,800</span><span class="was"><span class="btn lk" style="padding:0">Show 5</span></span></div>
+
+          <div class="sec fold"><span class="m"></span><span class="n">10–12</span><span class="t">传输机制 · 投递保证 · Turn 序列化 — unchanged, renumbered from §3–§5</span><span class="ty"></span><span class="len"></span><span class="was"></span></div>
+
+          <div class="sec chg open">
+            <span class="m">~</span><span class="n">13</span>
+            <span class="t">Session Resume Continuation 与 Graceful Drain<span class="chg-t">covers</span></span>
+            <span class="ty">Recipe</span><span class="len">1,800</span><span class="was">was §6</span>
+            <div class="body">
+              <div class="lab">Covers</div>
+              <div class="same">描述当 Runner 断线或 Session <i class="x">处于 INTERRUPTED</i><i class="y">已释放</i>时，Resume 请求如何恢复上下文继续执行，以及 Graceful Drain 如何在 Runner 下线前完成当前 Turn 并安全转移 Session 状态。</div>
+            </div>
+          </div>
+
+          <div class="sec fold"><span class="m"></span><span class="n">14</span><span class="t">消息路由契约 — unchanged, was §7</span><span class="ty"></span><span class="len"></span><span class="was"></span></div>
+
+          <div class="sec chg">
+            <span class="m">~</span><span class="n">15</span>
+            <span class="t">已知的坑与竞态边界<span class="chg-t">covers · sources</span><span class="cov">汇总 Session 运行与恢复中常见的坑……；状态误判类的坑见状态模型的坑一节。</span></span>
+            <span class="ty">Pitfall</span><span class="len">1,600</span><span class="was">was §8</span>
+          </div>
+        </div>
+      </div>
+      <p class="note" style="margin-top:12px"><b>Next</b> steps through the changes in reading order and scrolls each to the middle of the page, outlined in blue: ① Document fields · ② §1 · ③ §2 removed · ④ §2–9 added (one stop for a run, unfolding it) · ⑤ §13 · ⑥ §15. Renumbering alone is not a stop. In a draft that touches several documents, Next goes on into the next document and the counter counts them all; at "6 of 6" Next is disabled and Apply &amp; rebuild is the next thing to press. Keys: <span class="kbd">N</span> next, <span class="kbd">P</span> previous, <span class="kbd">Esc</span> close preview. The banner stays pinned at the top while the page scrolls, so Next is always in reach.</p>
+      <p class="note">Other documents of the plan stay collapsed and unmarked. Covers and the document's text fields diff sentence by sentence, the way See changes already draws a section's write (the shared <code>wikiDocSentenceDiff</code>); a short edit inside one sentence marks just the words. Lists (Audience, Leaves out) mark the items added and removed.</p>
+    </div>
+
+    <div class="chat">
+      <div class="who">Wiki chat · Orbit</div>
+      <div class="bubble">3.1 still describes the old runState. Rewrite it for the new state model.</div>
+      <div class="card" style="border-color:#ffd591; box-shadow: 0 0 0 3px #fff4e6;">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span> <span class="tag" style="margin-left:6px">Previewing</span></div>
+        <div class="hd">3.1 Session 运行与恢复</div>
+        <div class="counts"><span class="chip add">+8</span><span class="chip rem">−1</span><span class="chip chg">~3</span><span class="chip mv">6 renumbered</span></div>
+        <div class="grid"><span class="l">Why</span><span class="v clip">The session-state redesign is in main: three phases (PENDING/RUNNING/IDLE), turn_state, released, and session.status retired through deploys D1–D4…</span></div>
+        <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="step" style="margin-left:auto"><span class="pv">‹</span><span class="at">3 / 6</span><span class="nx">›</span></span></div>
+      </div>
+      <p class="note" style="margin:0">While the page previews a card, the card says so and drops its outline; the page shows it. Its ‹ 3 / 6 › stepper is the same as the banner's, so the owner can read the reasons in the chat and step through the page beside it. Apply, Discard or a newer card ends the preview.</p>
+      <div class="pend"><span class="dot"></span><span class="t"><b>1 plan draft waiting</b> · 3.1 Session 运行与恢复 · +8 −1 ~3</span><span class="btn lk">Review</span></div>
+      <div class="composer">Ask about the wiki, or tell it what to change…</div>
+      <p class="note" style="margin:0">The strip above the input lists the chat's drafts not yet applied or discarded (as the reference's Edited list). Review opens the preview at the first change; several drafts list one row each.</p>
+    </div>
+  </div>
+
+  <h2><span class="num">4</span> Option: keep or drop one change at a time <span class="opt">Needs a decision</span></h2>
+  <div class="frame" style="grid-template-columns: minmax(0,1fr) 400px">
+    <div class="pg">
+      <div class="banner"><b style="white-space:nowrap">Previewing a chat draft</b><span class="tally">2 kept · 0 dropped · 4 left</span><span class="sp"></span><span class="step"><span class="pv">‹</span><span class="at">Change <b>1</b> of 4</span><span class="nx">›</span></span><span class="btn">Drop</span><span class="btn pri" style="background:#1a7f37;border-color:#1a7f37">Keep</span><span class="vbar"></span><span class="btn">Discard all</span><span class="btn pri">Apply kept &amp; rebuild</span></div>
+      <div class="doc">
+        <div class="dh"><span class="no">3.1</span><span class="tt">Session 运行与恢复</span><span class="chip chg">changed</span><span class="sp"></span><span class="crumb">Document fields and §1 kept</span></div>
+        <div class="secs">
+          <div class="sec chg kept"><span class="m">~</span><span class="n">1</span><span class="t">概览：Session 运行与恢复的边界<span class="chg-t">covers · length</span></span><span class="ty">Overview</span><span class="len">1,400</span><span class="was">✓ kept</span></div>
+          <div class="sec rem cur">
+            <span class="m">−</span><span class="n">2</span><span class="t">Session 状态机：runState 七态<span class="cov">七个状态词 PENDING/RUNNING/AWAITING_INPUT/… 及 endReason 的转换规则</span></span><span class="ty">Concept</span><span class="len">1,500</span><span class="was">removed</span>
+            <div class="gate"><b>Can't drop this change.</b> Keeping the old §2 next to the eight new sections puts 3.1 at 19,500 characters, over its 18,000 limit. Keep the removal, or drop some added sections first.</div>
+          </div>
+          <div class="sec add"><span class="m">+</span><span class="n">2–9</span><span class="t">状态模型总览 · 三态 phase · phase 旁边的事实 · … 8 sections</span><span class="ty">8 new</span><span class="len">9,500</span><span class="was">next</span></div>
+          <div class="sec chg"><span class="m">~</span><span class="n">13</span><span class="t">Session Resume Continuation 与 Graceful Drain<span class="chg-t">covers</span></span><span class="ty">Recipe</span><span class="len">1,800</span><span class="was">was §6</span></div>
+          <div class="sec chg"><span class="m">~</span><span class="n">15</span><span class="t">已知的坑与竞态边界<span class="chg-t">covers · sources</span></span><span class="ty">Pitfall</span><span class="len">1,600</span><span class="was">was §8</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="chat" style="gap:8px">
+      <p class="note" style="margin:0 0 4px"><b>How it would work.</b></p>
+      <p class="note" style="margin:0">Keep or Drop decides the outlined change and moves to the next; the counter counts what is left (1 of 6 → 1 of 4 after two Keeps), as in the reference.</p>
+      <p class="note" style="margin:0">Each Drop re-runs the plan's gate on the draft without that change. If the result fails, Drop is refused in place with the gate's reason and the change stays undecided, as on §2 here.</p>
+      <p class="note" style="margin:0">Undecided changes count as kept, so Apply kept &amp; rebuild works at any point; with nothing dropped it is ③'s Apply &amp; rebuild.</p>
+      <p class="note" style="margin:0"><b>Cost:</b> the gate becomes a call per Drop (a dry run of <code>plan/edits</code>), and a dropped run of added sections may renumber the rest. Without ④, ③ stays all-or-nothing and the owner asks the chat to change the draft instead.</p>
+    </div>
+  </div>
+
+  <h2><span class="num">5</span> What it needs</h2>
+  <div class="keys" style="font-size:13px; color:#1f2329">
+    <span><span class="ann">a</span><b>Fix the key reuse first.</b> <code>assignKeys</code> (wiki-plan.ts:696) must not hand a removed section's key to a new one, or the old §2 shows as "changed" and the new §2 inherits its version history.</span>
+    <span><span class="ann">b</span><b>The card's change carries the draft plan.</b> An added <code>change.draft</code> (the proposed docs, as stored) beside <code>baseVersion</code>; the web reads the base plan it already queries and diffs the two. Contract and Apple/Android parity: additive field, older clients ignore it.</span>
+    <span><span class="ann">c</span><b>Renumbering is a change.</b> A kept section whose position moved reports "was §N", so §13/§15 no longer hide that they were §6/§8.</span>
+    <span><span class="ann">e</span><b>Only for ④:</b> a dry-run gate for the draft minus the dropped changes, and the card keeping which changes were dropped, so Undo and the chat record what was applied.</span>
+    <span><span class="ann">d</span><b>Preview in wiki replaces Open in Plan.</b> Today it opens the confirmed plan, so a document the draft adds is "not in this version of the plan" and a split's other documents are ignored.</span>
+  </div>
+</div></body></html>

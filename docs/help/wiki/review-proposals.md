@@ -6,7 +6,7 @@ routes: [/wiki/:space/review, /wiki/:space/settings]
 errors: []
 platforms: [web, macos, ios, android]
 common: false
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 
 Sessions propose new wiki entries and changes as they work. Proposals that need a person wait in **Review**. Each [wiki](orbit:/wiki) has its own Review, for its own proposals: open it from that wiki's **Activity**.
@@ -43,8 +43,8 @@ Open **Wiki settings** for the space (`/wiki/:space/settings`) and pick a **Revi
 
 - **Manual**: every change from sessions, maintenance and imports waits for you in Review.
 - **Tiered**: your own words and machine-checked entries apply at once; the rest show as Unreviewed and are not sent to agents.
-- **Automatic** (the default): the System model checks each change against its sources first. Supported changes apply, partly supported ones show as Unreviewed, and the rest are rejected with a reason.
+- **Automatic** (the default): the System model checks each change against its sources first. Supported changes apply, partly supported ones show as Unreviewed, and the rest are rejected with a reason. This includes changes to entries you wrote or confirmed: only a change based on web content still waits for you.
 
-Tiered sends 1 in 10 of the changes it applies to Review as spot checks. With Automatic, **Spot-check Automatic** sends 1 in 200 of the changes it applied to Review, so you can see what it lets through.
+Tiered sends 1 in 10 of the changes it applies to Review as spot checks. In Automatic, maintenance handles 1-in-200 spot checks on its own in the background without sending Spot check cards to Review.
 
 Full guide: [Self-hosting: Wiki System model](../../self-hosting.md#wiki-system-model).

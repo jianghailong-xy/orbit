@@ -444,7 +444,10 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 
 	// A worktree detached at the target tip: everything below happens there, and nothing below
 	// touches the checkout the agents work in.
-	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, targetSha); err != nil {
+	if err := addIntegrationWorktree(stop, repoRoot, scratch, targetSha); err != nil {
+		if stop.Err() != nil {
+			return integrationStoppedResult(stop, "FETCH")
+		}
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": "could not stage an integration worktree: " + gitStderr(err),
 		})
@@ -677,7 +680,10 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 					// add to refuse as before.
 					_, _ = git(repoRoot, "worktree", "unlock", baseline)
 					_, _ = git(repoRoot, "worktree", "prune")
-					if _, err := git(repoRoot, "worktree", "add", "--detach", baseline, baselineSha); err != nil {
+					if err := addIntegrationWorktree(stop, repoRoot, baseline, baselineSha); err != nil {
+						if stop.Err() != nil {
+							return integrationStoppedResult(stop, "CHECK")
+						}
 						return result
 					}
 					defer removeIntegrationWorktree(repoRoot, baseline)
@@ -1258,7 +1264,10 @@ func promoteOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scra
 	// upstream).
 	result.UnknownPushes = checkUnknownPushes(repoRoot, upstreamSha, cmd.UnknownPushes)
 
-	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, upstreamSha); err != nil {
+	if err := addIntegrationWorktree(stop, repoRoot, scratch, upstreamSha); err != nil {
+		if stop.Err() != nil {
+			return integrationStoppedResult(stop, "FETCH")
+		}
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": "could not stage a promotion worktree: " + gitStderr(err),
 		})

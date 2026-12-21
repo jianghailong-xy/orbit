@@ -281,11 +281,11 @@ describe('the selection (board ③ note 1, drive-chat 03 ② ④)', () => {
     chats.chats = [row({ sessionId: 'S1' })];
     await open('/drive');
     const scope = () => text(document.querySelector('.wk-chat-scope'));
-    expect(scope()).toBe('In all of Drive');
+    expect(document.querySelector('.wk-chat-scope')).toBeNull();
     await clickWith(rowOf('a.pdf'), { ctrlKey: true });
     await clickWith(rowOf('c.pdf'), { ctrlKey: true });
     expect(chips()).toEqual([]);
-    expect(scope()).toBe('In all of Drive · 2 files selected');
+    expect(scope()).toBe('2 files selected');
     await type('Put these in Receipts');
     await press(byLabel('Send'));
     const sent = writes.find((w) => w.path === '/api/sessions/S1/turns/current-work-routing')!;
@@ -293,7 +293,7 @@ describe('the selection (board ③ note 1, drive-chat 03 ② ④)', () => {
 
     await clickWith(rowOf('a.pdf'), {});
     await clickWith(rowOf('c.pdf'), { shiftKey: true });
-    expect(scope()).toBe('In all of Drive · 3 files selected');
+    expect(scope()).toBe('3 files selected');
   });
 });
 

@@ -467,11 +467,41 @@ export async function moveSessionRequestToTurn(
  *      (`moveSessionRequestToTurn`) — so it runs again. `retryAt` is the row as the caller has just
  *      written it;
  *   7. a sandbox it asked for that has not started yet (`SANDBOX_ON_ITS_WAY`): queued for room or still
- *      being made. The sandbox sweep tells the session when it runs or fails, as a turn.
+ *      being made. The sandbox sweep tells the session when it runs or fails, as a turn;
+ *   8. a SubAgent or SubAgent workflow still running — `session.running_subagents` (which also covers
+ *      engine-native subagents), a `subagent_run` or `subagent_workflow_run` in `RUNNING`, or one that
+ *      ended with an owed wake not yet filed (`wake_owed = true, wake_filed_at IS NULL`).
  */
+export async function hasPendingSubagentOrWorkflowWake(
+  tx: Prisma.TransactionClient,
+  sessionId: string,
+): Promise<boolean> {
+  const subagent = await tx.subagentRun.findFirst({
+    where: {
+      sessionId,
+      OR: [{ status: 'RUNNING' }, { wakeOwed: true, wakeFiledAt: null }],
+    },
+    select: { id: true },
+  });
+  if (subagent) return true;
+  const workflow = await tx.subagentWorkflowRun.findFirst({
+    where: {
+      sessionId,
+      OR: [{ status: 'RUNNING' }, { wakeOwed: true, wakeFiledAt: null }],
+    },
+    select: { id: true },
+  });
+  return workflow != null;
+}
+
 export async function hasPendingWakeSource(
   tx: Prisma.TransactionClient,
-  session: { id: string; runningBgJobs: readonly string[]; retryAt: Date | null },
+  session: {
+    id: string;
+    runningBgJobs: readonly string[];
+    runningSubagents?: readonly string[];
+    retryAt: Date | null;
+  },
 ): Promise<boolean> {
   const sessionId = session.id;
   const watch = await tx.watch.findFirst({
@@ -480,7 +510,9 @@ export async function hasPendingWakeSource(
   });
   if (watch) return true;
   if (session.runningBgJobs.length > 0) return true;
+  if ((session.runningSubagents?.length ?? 0) > 0) return true;
   if (session.retryAt != null) return true;
+  if (await hasPendingSubagentOrWorkflowWake(tx, sessionId)) return true;
   const wakeup = await tx.sessionScheduledWakeup.findFirst({
     where: { sessionId, state: 'PENDING' },
     select: { id: true },
@@ -553,6 +585,7 @@ export async function closeUnansweredRequests(
   session: {
     id: string;
     runningBgJobs: readonly string[];
+    runningSubagents?: readonly string[];
     retryAt: Date | null;
     lastAssistantText: string | null;
   },

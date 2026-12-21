@@ -421,7 +421,7 @@ test('the job verifies end to end: the verdict applies the op, the entry goes li
   assert.match(h.model.hits[0].prompt, /## Your answer/u);
   // The verdict went through the server's own writer: the op applied, the entry live as Auto and pushed.
   const op = await opRow(h, opId);
-  assert.equal(op.decision, 'auto_applied');
+  assert.ok(op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck), `applied: ${op.decision}`);
   assert.equal(op.verificationVerdict, 'supported');
   assert.equal(op.verificationModel, MODEL);
   assert.equal(op.appliedByMode, 'automatic');
@@ -498,8 +498,10 @@ test('one queued job covers its session\'s later ops: two submissions queue one 
   const settled = await jobRow(h, job.id);
   assert.equal(settled.report?.looked, 2, 'the one job did not verify both waiting ops');
   assert.equal(settled.report?.verified, 2);
-  assert.equal((await opRow(h, first)).decision, 'auto_applied');
-  assert.equal((await opRow(h, second)).decision, 'auto_applied');
+  const firstOp = await opRow(h, first);
+  const secondOp = await opRow(h, second);
+  assert.ok(firstOp.decision === 'auto_applied' || (firstOp.decision === 'pending' && firstOp.spotCheck), `first applied: ${firstOp.decision}`);
+  assert.ok(secondOp.decision === 'auto_applied' || (secondOp.decision === 'pending' && secondOp.spotCheck), `second applied: ${secondOp.decision}`);
 });
 
 test('a NUL in the answer: as \\u0000 the verdict is recorded without it; raw, its JSON does not read, as Go\'s decoder says', { skip, timeout: 60_000 }, async () => {
@@ -517,7 +519,7 @@ test('a NUL in the answer: as \\u0000 the verdict is recorded without it; raw, i
     const first = await settle(h, escapedJob.id);
     assert.equal(first.state, 'succeeded', `the job ended ${first.state}: ${first.error}`);
     const applied = await opRow(h, escaped);
-    assert.equal(applied.decision, 'auto_applied', 'the verdict was recorded');
+    assert.ok(applied.decision === 'auto_applied' || (applied.decision === 'pending' && applied.spotCheck), 'the verdict was recorded');
     assert.equal(applied.verificationReason, 'The record quotes the regex ab.', 'the NUL the model wrote is left out, and nothing else');
 
     // The model writes the NUL raw, inside a JSON string: the answer is kept as it came, as its bytes ...

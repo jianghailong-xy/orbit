@@ -275,6 +275,79 @@ func TestSweepReclaimsTheSurplusPastTheRetentionCapEvenOnARoomyDisk(t *testing.T
 	}
 }
 
+// HPC, 2026-12-20 03:08Z: a sweep read the disk above its floor when it began, and its conversation pass, reading it
+// again seconds later, found it under the floor and removed 53 SubAgent conversations. The checkout half had judged
+// on the first reading alone and reclaimed nothing, while 115 clean checkouts of ended sessions (about 255 GB) sat
+// in the worktrees root. Under the floor every clean ended checkout goes; work no branch has, a HEAD no ref keeps,
+// and an open session's checkout stay.
+func TestSweepReclaimsCleanEndedCheckoutsOnceTheDiskIsUnderTheFloorMidSweep(t *testing.T) {
+	f := newGCFixture(t)
+	clean := []string{f.checkout(t, "sess-ended-1"), f.checkout(t, "sess-ended-2"), f.checkout(t, "sess-ended-3")}
+	dirty := f.checkout(t, "sess-ended-dirty")
+	if err := os.WriteFile(filepath.Join(dirty, "sess-ended-dirty.txt"), []byte("not committed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unreferenced := f.checkout(t, "sess-ended-detached")
+	mustGit(t, unreferenced, "checkout", "-q", "--detach")
+	commitFile(t, unreferenced, "detached.txt", "on no branch\n", "a commit no ref has")
+	open := f.checkout(t, "sess-open")
+	f.resumable["sess-open"] = true
+
+	pressure := roomyDisk()
+	pressure.reread = diskUnderTheFloor
+
+	gcWorktrees(f.transport, poolSupervising(), pressure)
+
+	for _, path := range clean {
+		requireCheckoutReclaimed(t, path, "a clean checkout of an ended session, its HEAD on its branch, goes under the floor")
+	}
+	requireCheckoutOnDisk(t, dirty, "uncommitted work is never reclaimed")
+	requireCheckoutOnDisk(t, unreferenced, "a HEAD that no branch, remote ref or tag holds is never reclaimed")
+	requireCheckoutOnDisk(t, open, "an open session's checkout is never this half's to take")
+	for _, branch := range []string{"orbit/sess-ended-1", "orbit/sess-ended-2", "orbit/sess-ended-3"} {
+		if _, err := git(f.repo, "rev-parse", "--verify", branch); err != nil {
+			t.Errorf("branch %s must outlive its checkout: %v", branch, err)
+		}
+	}
+}
+
+// HPC, 2026-12-15 to 12-20: the oldest ended checkouts held uncommitted work, and removeWorktree refuses those. The
+// cap took the oldest `surplus` checkouts and nothing more, so every sweep tried the same dirty ones ("worktree remove
+// refused" ten times a sweep) and the clean ones past the cap were never reached. A refused checkout is carried past
+// the cap, and the next oldest goes in its place.
+func TestSweepPastTheRetentionCapGoesOnPastCheckoutsItMayNotRemove(t *testing.T) {
+	f := newGCFixture(t)
+	surplus := 2
+	paths := make([]string, 0, maxRetainedEligibleCheckouts+surplus)
+	touched := time.Now().Add(-24 * time.Hour)
+	for i := 0; i < maxRetainedEligibleCheckouts+surplus; i++ {
+		path := f.checkout(t, gcSessionName(i))
+		if i < surplus {
+			if err := os.WriteFile(filepath.Join(path, gcSessionName(i)+".txt"), []byte("not committed\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(path, touched, touched); err != nil {
+			t.Fatalf("chtimes %s: %v", path, err)
+		}
+		touched = touched.Add(time.Minute)
+		paths = append(paths, path)
+	}
+
+	gcWorktrees(f.transport, poolSupervising(), roomyDisk())
+
+	for i, path := range paths {
+		switch {
+		case i < surplus:
+			requireCheckoutOnDisk(t, path, "uncommitted work is never reclaimed")
+		case i < 2*surplus:
+			requireCheckoutReclaimed(t, path, "the oldest clean checkouts go in place of the refused ones")
+		default:
+			requireCheckoutOnDisk(t, path, "the cap reclaims only the surplus, newest kept")
+		}
+	}
+}
+
 func gcSessionName(i int) string {
 	return "sess-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
 }
@@ -476,7 +549,7 @@ func TestTerminalFinalizeCommitsToTheBranchAndLeavesTheCheckoutStanding(t *testi
 // breaks silently. Nothing fails, nothing logs — a checkout is simply deleted at the wrong moment,
 // or never deleted at all, and only a disk filling up months later says so.
 func TestGcWorktreesIsTheOnlyDeleterAndTheRunLoopKeepsCallingIt(t *testing.T) {
-	session, err := os.ReadFile("session.go")
+	session, err := readGoSource("session.go")
 	if err != nil {
 		t.Fatalf("read session.go: %v", err)
 	}
@@ -489,7 +562,7 @@ func TestGcWorktreesIsTheOnlyDeleterAndTheRunLoopKeepsCallingIt(t *testing.T) {
 			"lease-loss branch in particular must not carry a second copy of the reclamation")
 	}
 
-	loop, err := os.ReadFile("runloop.go")
+	loop, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}

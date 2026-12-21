@@ -433,7 +433,10 @@ test('a plan card: the page brings the plan, the gate answers the agent, one pre
     const read = await card(cardA);
     assert.equal(read.status, 200, read.text);
     assert.deepEqual([read.json.kind, read.json.state, read.json.label, read.json.undoable, read.json.rewrite], ['plan', 'draft', 'Plan change', false, null]);
-    assert.deepEqual(read.json.change, {
+    // The draft itself, whole and keyed, rides beside what the card says (Preview in wiki lays it over version 1).
+    const { draft: cardDraft, dropped: cardDropped, ...said } = read.json.change;
+    assert.deepEqual([cardDraft.docs.map((d: { slug: string }) => d.slug), cardDropped], [[SLUG], []], 'the card carries its draft, nothing dropped');
+    assert.deepEqual(said, {
       baseVersion: 1, version: null,
       docs: [{
         slug: SLUG, title: 'Sessions runtime', number: '1.1', added: false,
@@ -477,6 +480,17 @@ test('a plan card: the page brings the plan, the gate answers the agent, one pre
     const writes = await planWrites();
     const refused = await press(cardA, 'apply', asChat);
     assert.deepEqual([refused.status, refused.json.code], [403, 'WIKI_OWNER_CHANNEL_ONLY'], 'the owner door alone');
+    // Keep / Drop (contract `chat.presses.check`, apply's dropped): the check writes nothing; dropping the card's one
+    // change leaves nothing to apply; an Apply that names no change of the card is refused before anything is written.
+    const check = (dropped: unknown) => api('POST', `/api/wiki/chat-drafts/${pub(cardA)}/check`, ownerToken, { dropped });
+    const all = `sec:${SLUG}:recovery`;
+    assert.deepEqual([(await check([])).status, (await check([])).json], [200, { ok: true }], 'nothing dropped passes the gate as drafted');
+    const none = await check([all]);
+    assert.deepEqual([none.status, none.json.code], [400, 'WIKI_SCHEMA'], none.text);
+    assert.match(none.json.message, /Discard the card instead/u);
+    const unknown = await api('POST', `/api/wiki/chat-drafts/${pub(cardA)}/apply`, ownerToken, { dropped: ['sec:nowhere:s9'] });
+    assert.deepEqual([unknown.status, unknown.json.code], [400, 'WIKI_SCHEMA'], unknown.text);
+    assert.deepEqual(await planWrites(), writes, 'neither the checks nor the refused Apply wrote anything');
     const pressed = await press(cardA, 'apply');
     assert.equal(pressed.status, 200, pressed.text);
     // Undoable while the plan stands where the press left it (C17).

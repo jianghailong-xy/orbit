@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,7 +66,7 @@ func TestTurnMemoryGateRefusesBelowTheReserve(t *testing.T) {
 // The claim loop asks the gate before every claim, ahead of the saturation check, and a refusal claims nothing: it
 // waits and goes round again. The startup reclaim's active starts wait on the pool's permit with the same gate.
 func TestRunLoopClaimsNothingBelowTheMemoryReserve(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

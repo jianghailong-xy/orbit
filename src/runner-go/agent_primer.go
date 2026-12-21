@@ -103,6 +103,11 @@ const (
 
 	agentPrimerRederive = "After compaction or a resume, read before you act -- task_get with no id reads this " +
 		"session's task -- and never rebuild an id, a status or an approval from memory or a summary."
+
+	// agentPrimerRederiveFree is the same rule for a session with no current task (ORBIT_TASK_ID unset),
+	// where calling task_get with no id fails with TASK_ID_REQUIRED.
+	agentPrimerRederiveFree = "After compaction or a resume, read before you act, and never rebuild an id, a status " +
+		"or an approval from memory or a summary."
 )
 
 // agentPrimer is the whole primer, as `initialize` sends it and as each engine's instructions begin.

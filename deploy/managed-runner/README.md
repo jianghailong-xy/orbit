@@ -22,8 +22,8 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.179.0, Claude Code 2.1.353 (which also runs
-Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.6.6, Kimi Code 2.10.1, Antigravity CLI 1.6.1,
+package snapshot and every engine Orbit runs: Codex 0.179.0, Claude Code 2.1.354 (which also runs
+Anthropic-dialect API keys, DeepSeek's included), OpenCode 2.6.6, Kimi Code 2.10.2, Antigravity CLI 1.6.1,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
 the SHA-256/SHA-512 their publishers' manifests give; Codex, Claude Code and OpenCode are their npm
@@ -377,6 +377,13 @@ clients cooperatively; neither is the protection here. Three pieces are, togethe
    with its kubelet's report until the manager has recorded it; the manager then takes the
    finalizer off and starts the next generation by itself. Without it the kubelet's final delete
    would remove the report before the manager's next look, and a routine deletion would fence.
+   A deleted Pod of a mapping the manager no longer drives (`FAILED`, or not wanted running) is
+   released by the manager too. It waits until no container is running, the Pod has ended or a
+   container is reported terminated (a node reboot does this), and 300 s have passed since its
+   deletion stamp. Then it records the kubelet's report as the stop proof, or fences the mapping
+   with `STOP_REPORT_MISSING` if that report is incomplete. A live runner keeps the finalizer until
+   its report arrives
+   ([operations](../../docs/managed-runner-kubernetes-operations.md#the-stop-report-finalizer)).
 
 ### Fencing receipt
 

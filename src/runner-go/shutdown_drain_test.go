@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"regexp"
 	"runtime"
 	"slices"
@@ -348,7 +347,7 @@ func TestTheStopRunsOnThisOperatingSystemsBudget(t *testing.T) {
 var spacesAfterColons = regexp.MustCompile(`: +`)
 
 func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}
