@@ -1675,6 +1675,10 @@ class WikiMaintainRun {
    */
   private async verify(): Promise<void> {
     if (this.context.reviewMode !== 'automatic') return;
+    // What still waits for the owner that Automatic decides today goes to its verification first, so this run adopts it.
+    const { job } = this.jobContext;
+    const handedOver = await this.deps.wiki.verifyWaitingOpsForMaintenance(job.ownerId, job.spaceId);
+    if (handedOver > 0) this.jobContext.log(`${handedOver} op(s) that waited for the owner now wait for their verification`);
     const repoVerify = this.negativeRepoVerifier();
     await this.verifyOwn(repoVerify);
     await this.adopt(repoVerify);

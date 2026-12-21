@@ -3685,11 +3685,11 @@ export class WikiService {
         let applied = false;
         const target = op.entryId ? await this.ownEntryById(tx, ownerId, op.entryId) : null;
         const floor = target ? await this.reviewTarget(tx, ownerId, target) : null;
+        // Automatic changes any live entry, the owner's own too (`floors.ownerVouchedWaits`); a tainted op never gets here.
         const validTarget = target !== null
           && floor !== null
           && target.currentRevision === op.baseRevision
-          && floor.machineWritten
-          && !floor.ownerVouched;
+          && floor.live;
         if (validTarget) {
           if (op.op === 'retire' && op.entryId) {
             await this.applyOp(tx, ownerId, spaceId, {
@@ -3707,7 +3707,7 @@ export class WikiService {
           status = 'applied';
           decision = 'auto_applied';
         } else {
-          // Target moved, left active, or passed into Vouched Tier while waiting: reject proposed
+          // Target moved or left active while waiting: reject proposed
           // successor on supersede so zero proposed rows leak.
           if (op.op === 'supersede' && op.resultEntryId) {
             await this.applyOp(tx, ownerId, spaceId, {
@@ -3747,11 +3747,12 @@ export class WikiService {
           }, author);
           applied = true;
         } else if (op.op === 'amend' && op.entryId) {
-          // The floors again, at the moment it applies: the entry may have moved, or passed into the
-          // owner's hands, while its op waited — and then the machine does not change it.
+          // The floors again, at the moment it applies: the entry may have moved or left active while its op
+          // waited — and then the machine does not change it. Automatic changes the owner's own entries too,
+          // but not on a tainted op's word (`floors.ownerVouchedWaits`, `floors.taintedWaits`).
           const target = await this.ownEntryById(tx, ownerId, op.entryId);
           const floor = target ? await this.reviewTarget(tx, ownerId, target) : null;
-          if (target && floor && target.currentRevision === op.baseRevision && floor.machineWritten && !floor.ownerVouched) {
+          if (target && floor && target.currentRevision === op.baseRevision && floor.live && (!op.tainted || wikiMachineTier(floor))) {
             const sources = await this.sourcesOfOp(tx, ownerId, op.changeset.sessionId, payload, op.id);
             try {
               const written = await this.applyOp(tx, ownerId, spaceId, {
@@ -4819,37 +4820,72 @@ export class WikiService {
     }
 
     if (space.settings.reviewMode === 'automatic') {
-      for (let after: string | null = null; ;) {
-        const page: Array<{ id: string; changeset: { sessionId: string | null } }> = await this.prisma.wikiChangesetOp.findMany({
-          where: {
-            ownerId,
-            op: { in: ['add', 'amend'] },
-            decision: 'pending',
-            tainted: true,
-            spotCheck: false,
-            ...(after ? { id: { gt: after } } : {}),
-            changeset: { spaceId: space.id, origin: { not: 'owner' }, ...scope },
-          },
-          orderBy: { id: 'asc' },
-          take: 100,
-          select: { id: true, changeset: { select: { sessionId: true } } },
-        });
-        if (page.length === 0) break;
-        after = page[page.length - 1].id;
-        for (const row of page) {
-          const skipped = await move((tx) => this.verifyTaintedOp(tx, ownerId, space.id, row.id));
-          if (skipped === null) {
-            result.toVerification.push(row.id);
-            if (row.changeset.sessionId) waiting.add(row.changeset.sessionId);
-          } else result.skipped.push({ opId: row.id, reason: skipped });
-        }
-      }
+      const moved = await this.verifyWaitingOps(ownerId, space.id, scope, move);
+      result.toVerification.push(...moved.toVerification);
+      result.skipped.push(...moved.skipped);
+      for (const sessionId of moved.sessions) waiting.add(sessionId);
     }
 
     if (result.reopened.length > 0 || result.toVerification.length > 0) this.realtime?.publishWikiChanged(ownerId, space.id);
     await this.queueVerificationsFor(ownerId, space.id, waiting);
     const now = await this.requireSpace(ownerId, space.id);
     return { ...result, mode: now.settings.reviewMode };
+  }
+
+  /**
+   * What an automatic space's ops still wait for the owner for that Automatic would verify today — proposed before the
+   * space turned automatic, or before the owner let it change their own entries (`floors.ownerVouchedWaits`, 2026-12-21)
+   * — sent to their verification, which the space's maintenance run adopts. Its maintain job calls this before it
+   * verifies (`maintenance.job.run.steps verify`); nothing is moved in a space that is not automatic.
+   */
+  async verifyWaitingOpsForMaintenance(ownerId: string, spaceId: string): Promise<number> {
+    const space = await this.requireSpace(ownerId, spaceId);
+    if (space.settings.reviewMode !== 'automatic') return 0;
+    const moved = await this.verifyWaitingOps(ownerId, space.id, {}, async (step) => {
+      try {
+        return await withTransactionRetry(this.prisma, step, loggedRetry(this.logger, 'wiki.verifyWaitingOps'));
+      } catch (error) {
+        if (error instanceof ConflictException) return 'it changed while this ran';
+        throw error;
+      }
+    });
+    if (moved.toVerification.length > 0) this.realtime?.publishWikiChanged(ownerId, space.id);
+    return moved.toVerification.length;
+  }
+
+  /** {@link verifyWaitingOp} over every op of the space that waits for the owner and is not a spot check or the owner's own. */
+  private async verifyWaitingOps(
+    ownerId: string,
+    spaceId: string,
+    scope: Prisma.WikiChangesetWhereInput,
+    move: (step: (tx: Tx) => Promise<string | null>) => Promise<string | null>,
+  ): Promise<{ toVerification: string[]; skipped: Array<{ opId: string; reason: string }>; sessions: Set<string> }> {
+    const out = { toVerification: [] as string[], skipped: [] as Array<{ opId: string; reason: string }>, sessions: new Set<string>() };
+    for (let after: string | null = null; ;) {
+      const page: Array<{ id: string; changeset: { sessionId: string | null } }> = await this.prisma.wikiChangesetOp.findMany({
+        where: {
+          ownerId,
+          op: { in: ['add', 'amend', 'retire', 'supersede'] },
+          decision: 'pending',
+          spotCheck: false,
+          ...(after ? { id: { gt: after } } : {}),
+          changeset: { spaceId, origin: { not: 'owner' }, ...scope },
+        },
+        orderBy: { id: 'asc' },
+        take: 100,
+        select: { id: true, changeset: { select: { sessionId: true } } },
+      });
+      if (page.length === 0) break;
+      after = page[page.length - 1].id;
+      for (const row of page) {
+        const skipped = await move((tx) => this.verifyWaitingOp(tx, ownerId, spaceId, row.id));
+        if (skipped === null) {
+          out.toVerification.push(row.id);
+          if (row.changeset.sessionId) out.sessions.add(row.changeset.sessionId);
+        } else out.skipped.push({ opId: row.id, reason: skipped });
+      }
+    }
+    return out;
   }
 
   /**
@@ -4928,35 +4964,35 @@ export class WikiService {
   }
 
   /**
-   * One tainted op that waits for the owner in an automatic space, sent to its verification instead
-   * when Automatic would take it today (`wikiReviewEffect`, `floors.taintedWaits`); the reason it
-   * stays, otherwise.
+   * One op that waits for the owner in an automatic space, sent to its verification instead when
+   * Automatic would take it today (`wikiReviewEffect`, `floors.taintedWaits`, `floors.ownerVouchedWaits`);
+   * the reason it stays, otherwise.
    */
-  private async verifyTaintedOp(tx: Tx, ownerId: string, spaceId: string, opId: string): Promise<string | null> {
-    const waiting = { id: opId, ownerId, decision: 'pending', tainted: true, spotCheck: false };
+  private async verifyWaitingOp(tx: Tx, ownerId: string, spaceId: string, opId: string): Promise<string | null> {
+    const waiting = { id: opId, ownerId, decision: 'pending', spotCheck: false };
     const op = await tx.wikiChangesetOp.findFirst({
       where: waiting,
-      select: { id: true, op: true, entryId: true, changeset: { select: { origin: true } } },
+      select: { id: true, op: true, entryId: true, tainted: true, changeset: { select: { origin: true } } },
     });
     if (!op) return 'it no longer waits for the owner';
     const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: spaceId, ownerId }, select: { settings: true } });
     const settings = wikiSpaceSettings(space.settings);
-    const target = op.op === 'amend' && op.entryId ? await this.ownEntryById(tx, ownerId, op.entryId) : null;
+    const target = op.op !== 'add' && op.entryId ? await this.ownEntryById(tx, ownerId, op.entryId) : null;
     const decided = wikiReviewEffect({
       mode: settings.reviewMode,
       origin: op.changeset.origin as WikiChangesetOrigin,
       op: op.op as WikiOp,
-      tainted: true,
+      tainted: op.tainted,
       autoAcceptReinforce: settings.autoAcceptReinforce !== false,
       target: target ? await this.reviewTarget(tx, ownerId, target) : null,
       basis: null,
     });
     if (decided.effect !== 'verifying') {
       return settings.reviewMode !== 'automatic'
-        ? `the space is ${settings.reviewMode} now, where a tainted op waits for the owner`
-        : 'it changes what the owner wrote or confirmed, or an entry no longer live: it waits for the owner';
+        ? `the space is ${settings.reviewMode} now, where it waits for the owner`
+        : 'it is tainted and changes what the owner wrote or confirmed, or an entry no longer live: it waits for the owner';
     }
-    const moved = await tx.wikiChangesetOp.updateMany({ where: waiting, data: { decision: 'verifying' } });
+    const moved = await tx.wikiChangesetOp.updateMany({ where: { ...waiting, tainted: op.tainted }, data: { decision: 'verifying' } });
     return moved.count === 1 ? null : 'it changed while this ran';
   }
 
