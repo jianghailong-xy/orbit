@@ -32,9 +32,22 @@ docs/evidence/
 # src/web RunnerEngines.antigravityGoogle.test.tsx, src/android AntigravityAccountsTest.kt,
 # src/macos/OrbitKit AntigravityGoogleClientTests.swift
 !docs/evidence/antigravity-google-login/
-# src/web/ui-migration (the P0 screenshot registries cite documents across it),
+# src/web/ui-migration (P0 baseline + drift/accepted registries and their cited documents),
 # src/web/scripts/audit-antd.mjs and verify-antd-inventory.mjs
-!docs/evidence/base-ui-migration/
+!docs/evidence/base-ui-migration/audit-baseline.json
+!docs/evidence/base-ui-migration/ownership.json
+!docs/evidence/base-ui-migration/css-ownership.json
+!docs/evidence/base-ui-migration/routes-and-tests.md
+!docs/evidence/base-ui-migration/component-contracts.md
+!docs/evidence/base-ui-migration/inventory-delta/
+!docs/evidence/base-ui-migration/p0.2/
+!docs/evidence/base-ui-migration/p0-drift/
+!docs/evidence/base-ui-migration/p0-drift-2/isolation/profile-validation-b1-fix.json
+!docs/evidence/base-ui-migration/p2.3-b1/README.md
+!docs/evidence/base-ui-migration/p3.2/README.md
+!docs/evidence/base-ui-migration/p4.1/README.md
+!docs/evidence/base-ui-migration/p5.3/README.md
+!docs/evidence/base-ui-migration/webkit-scroll-lock/README.md
 # README.md and the public guides link to it
 !docs/evidence/clean-install-2026-09-29.md
 # src/runner-go codex_rate_limit_reset_test.go, src/shared codexRateLimitReset.spec.ts

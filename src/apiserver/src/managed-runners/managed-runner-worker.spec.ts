@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 
+import { loopTicks, resetBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import type { ManagedRunnerManager, ReconcileOutcome, TransientWaitClearance, TransientWaitKind } from './managed-runner-manager';
 import { ManagedRunnerWorker } from './managed-runner-worker';
 
@@ -14,6 +15,7 @@ function fakeManager(
     backend: { location: { clusterKey: 'k', namespace: 'ns' } },
     onTransientWait: undefined as ((mappingId: string, kind: TransientWaitKind, cleared?: TransientWaitClearance) => void) | undefined,
     sweepDemand: async () => 0,
+    releaseAbandonedStopReports: async () => 0,
     dueMappings: async () => ids(),
     reconcile: async (id: string) =>
       handler(id, (kind, cleared) => {
@@ -342,4 +344,24 @@ test('a mapping that goes on to another wait is no longer asked about the volume
   } finally {
     await worker.stop();
   }
+});
+
+test('a pass is one timed tick, its items the mappings it reconciled', async () => {
+  resetBackgroundLoopMetrics();
+  const ticks = () => {
+    const { count, items, failed } = loopTicks('managed_runner_worker');
+    return { count, items, failed };
+  };
+  const manager = fakeManager(async (id) => {
+    if (id === 'm-2') throw new Error('one mapping that fails is not a failed pass');
+    return 'READY';
+  }, () => ['m-1', 'm-2', 'm-3']);
+  await new ManagedRunnerWorker(manager, STEADY_MS, quiet).drain();
+  assert.deepEqual(ticks(), { count: 1, items: 3, failed: 0 });
+
+  (manager as unknown as { dueMappings: () => Promise<string[]> }).dueMappings = async () => {
+    throw new Error('the database went away');
+  };
+  await assert.rejects(new ManagedRunnerWorker(manager, STEADY_MS, quiet).drain(), /the database went away/);
+  assert.deepEqual(ticks(), { count: 2, items: 3, failed: 1 });
 });

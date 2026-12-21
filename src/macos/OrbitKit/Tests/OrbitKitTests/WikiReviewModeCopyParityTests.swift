@@ -224,7 +224,6 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             let lead: String
             let defaultTag: String
             let modes: [Mode]
-            let spotCheck: Words
             let floors: Floors
             let maintenance: Maintenance
             let fallbacks: [Fallback]
@@ -371,8 +370,6 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             XCTAssertEqual(WikiModeCopy.modeNote(mode.mode), mode.note)
             XCTAssertEqual(mode.mode == WikiModeLogic.defaultMode, mode.default)
         }
-        XCTAssertEqual(WikiModeCopy.spotCheck, settings.spotCheck.title)
-        XCTAssertEqual(WikiModeCopy.spotCheckNote, settings.spotCheck.note)
         XCTAssertEqual(WikiModeCopy.floorsLead, settings.floors.lead)
         XCTAssertEqual(WikiModeCopy.floorsNote, settings.floors.note)
 
@@ -630,8 +627,6 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             ("WIKI_REVIEW_MODE_HINT", WikiModeCopy.reviewModeHint),
             ("WIKI_REVIEW_MODE_LEAD", WikiModeCopy.reviewModeLead),
             ("WIKI_MODE_DEFAULT", WikiModeCopy.modeDefault),
-            ("WIKI_SPOT_CHECK", WikiModeCopy.spotCheck),
-            ("WIKI_SPOT_CHECK_NOTE", WikiModeCopy.spotCheckNote),
             ("WIKI_FLOORS_LEAD", WikiModeCopy.floorsLead),
             ("WIKI_FLOORS_NOTE", WikiModeCopy.floorsNote),
             ("WIKI_MAINTENANCE", WikiModeCopy.maintenance),
@@ -719,7 +714,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             assertSays(notes, "\(mode.rawValue): '\(WikiModeCopy.modeNote(mode))'", in: Self.lib)
         }
         assertSays(lib, "export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', 'automatic'];", in: Self.lib)
-        assertSays(lib, "export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'tiered';", in: Self.lib)
+        assertSays(lib, "export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'automatic';", in: Self.lib)
         let verdicts = try slice(lib, from: "export const WIKI_VERDICT_WORDS", to: "};")
         for verdict in WikiVerificationVerdict.allCases where verdict != .unknown {
             assertSays(verdicts, "\(verdict.rawValue): '\(WikiModeCopy.verdictWord(verdict))'", in: Self.lib)
@@ -755,9 +750,8 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let reviewMode = try slice(page, from: "title={WIKI_REVIEW_MODE}", to: "title={<MaintenanceTitle space={space} />}")
         assertSays(page, "const fallback = wikiModeFallback(settings);", in: Self.settingsPage)
         assertOrder(reviewMode, ["{fallback && (", "{WIKI_REVIEW_MODE_LEAD}", "WIKI_MODE_ORDER.map(",
-                                 "{WIKI_MODE_DEFAULT}", "{WIKI_MODE_NOTES[value]}", "{WIKI_SPOT_CHECK}",
-                                 "{WIKI_SPOT_CHECK_NOTE}", "{WIKI_FLOORS_LEAD}"], "the web's Review mode card")
-        assertSays(reviewMode, "disabled={mode !== 'automatic' || write.isPending}", in: Self.settingsPage)
+                                 "{WIKI_MODE_DEFAULT}", "{WIKI_MODE_NOTES[value]}", "{WIKI_FLOORS_LEAD}"], "the web's Review mode card")
+        XCTAssertFalse(reviewMode.contains("automaticSpotChecks"), "the web's Review mode card has no separate spot-check switch")
         let off = try slice(page, from: "<div className=\"wk-maint-off\">", to: "{setUp && (")
         assertOrder(off, ["{WIKI_MAINTENANCE_NAME}", "{WIKI_MAINTENANCE_NOTE_SERVER}",
                           "{WIKI_OFF}", "{WIKI_SET_UP}", "{server && <WikiPrivacyNote />}"], "the web's maintenance off")
@@ -799,8 +793,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         assertOrder(members, ["actions.setWorkspace(row.id, $0)", "Text(WikiModeCopy.workspaceLeftOut)",
                               "OrbitMenuSection(WikiModeCopy.addWorkspaceGroup)", "actions.setWorkspace(row.id, true)", "Text(WikiModeCopy.addWorkspace)"],
                     "the native section writes each row and each addition")
-        assertOrder(arms, ["case .reviewMode:", "ForEach(WikiModeLogic.modes, id: \\.self)", "Text(WikiModeCopy.spotCheck)",
-                           "Text(WikiModeCopy.spotCheckNote)", ".disabled(mode != .automatic)", "Text(WikiModeCopy.floorsLead)",
+        assertOrder(arms, ["case .reviewMode:", "ForEach(WikiModeLogic.modes, id: \\.self)", "Text(WikiModeCopy.floorsLead)",
                            "case .workspaces:", "Text(WikiModeCopy.workspacesEmpty)", "workspaceRow(row)", "addWorkspaceMenu(workspaces.addable)",
                            "Text(WikiModeCopy.workspacesLead)",
                            "case .maintenance:", "WikiModeCopy.status",
@@ -1122,9 +1115,9 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         XCTAssertEqual(changedBy.components(separatedBy: " | "),
                        WikiReviewModeChangedBy.allCases.map(\.rawValue).filter { $0 != "unknown" })
         let spotChecks = try XCTUnwrap(settings["automaticSpotChecks"] as? [String: Any])
-        XCTAssertEqual(spotChecks["default"] as? Bool, false)
+        XCTAssertEqual(spotChecks["deprecated"] as? Bool, true)
         let rules = try XCTUnwrap(reviewModes["rules"] as? [String: Any])
-        XCTAssertEqual(rules["automaticSpotCheckEvery"] as? Int, 200, "the spot check's sentence says 1 in 200")
+        XCTAssertEqual(rules["automaticSpotCheckEvery"] as? Int, 200)
         let agentSurface = try XCTUnwrap(contract["agentSurface"] as? [String: Any])
         let doors = try XCTUnwrap(agentSurface["doors"] as? [String: Any])
         let routes = Set(try XCTUnwrap((doors["user"] as? [String: Any])?["routes"] as? [String]))

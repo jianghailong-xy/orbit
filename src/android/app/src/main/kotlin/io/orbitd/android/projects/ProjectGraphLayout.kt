@@ -51,6 +51,8 @@ data class DependencyGraph(val marks: List<GraphMark>, val edges: List<GraphEdge
 }
 
 object ProjectGraphLayout {
+    /** The project page's graph with no marks, word for word as the web's `ProjectDependencyGraph` says it. */
+    const val empty = "No tasks to draw yet"
     enum class State { PENDING, ACTIVE, QUEUED, COMPLETE, FAILED }
     enum class Tone { READY, BLOCKED, ACTIVE, QUEUED, COMPLETE, FAILED }
     enum class Direction { LEFT_TO_RIGHT, TOP_TO_BOTTOM }

@@ -1047,20 +1047,136 @@ internal object RunnerPage {
         }
     }
 
-    private fun quotaWindow(row: UsageRow) = claudeWindows[row.key]
-        // An Antigravity bucket, by the window agy names for it.
-        ?: antigravityWindows[row.label]
-        ?: codexWindows.firstOrNull { row.label.endsWith(it.first) }?.second ?: "usage limit"
+    /** The model group an Antigravity bucket belongs to, from its id (`<group>-<window>`). */
+    private fun antigravityBucketGroup(id: String, window: String): String {
+        val lower = id.lowercase(Locale.US)
+        val suffix = "-${window.lowercase(Locale.US)}"
+        return if (lower.endsWith(suffix)) lower.removeSuffix(suffix) else lower
+    }
+
+    /** The model group of an Antigravity [UsageRow]. */
+    private fun antigravityRowGroup(row: UsageRow): String {
+        val win = when (row.label) {
+            "Weekly" -> "weekly"
+            "5-hour" -> "5h"
+            else -> row.label
+        }
+        return antigravityBucketGroup(row.key, win)
+    }
+
+    /** What a quota sentence calls an Antigravity bucket group (shared `antigravityGroupName`). */
+    private fun antigravityGroupName(group: String) = when (group) {
+        "gemini" -> "Gemini"
+        "3p" -> "third-party"
+        else -> group
+    }
+
+    /** Strict Antigravity bucket matching for a model (shared `antigravitySpentBuckets`): empty when no bucket for
+     *  that model's group was reported. */
+    private fun antigravitySpentBuckets(buckets: List<JsonObject>, model: String): List<JsonObject> {
+        val name = model.trim().lowercase(Locale.US)
+        if (name.isEmpty()) return buckets
+        val family = if (name.startsWith("gemini-")) "gemini" else "3p"
+        val words = name.split('-').toSet()
+        val own = buckets.filter { bucket ->
+            val group = antigravityBucketGroup(bucket.text("id"), bucket.text("window"))
+            group.startsWith("$family-") && group.removePrefix("$family-").split('-').any { it in words }
+        }
+        return if (own.isNotEmpty()) own else buckets.filter { antigravityBucketGroup(it.text("id"), it.text("window")) == family }
+    }
+
+    private fun quotaWindow(row: UsageRow, engine: String? = null): String {
+        claudeWindows[row.key]?.let { return it }
+        // An Antigravity bucket belongs to a model group (`gemini`, `3p`, …), never the whole engine.
+        if (engine == "antigravity" || row.label in antigravityWindows) {
+            val base = antigravityWindows[row.label] ?: "usage limit"
+            val groupName = antigravityGroupName(antigravityRowGroup(row))
+            return if (groupName.isEmpty()) base else "$groupName $base"
+        }
+        return codexWindows.firstOrNull { row.label.endsWith(it.first) }?.second ?: "usage limit"
+    }
 
     /** How much of a window is used, whichever way its row counts it: Cursor's allowance says what is left. */
     private fun usedPercent(row: UsageRow) = if (row.remaining) 100 - row.percent else row.percent
 
+    private fun quotaAttentionItem(engine: String, row: UsageRow, users: List<String>): AttentionItem {
+        val name = loginNames.getValue(engine)
+        val window = quotaWindow(row, engine)
+        val percent = usedPercent(row)
+        return AttentionItem("quotaNearLimit", "warn", "$name $window $percent%", "$name $window at $percent%",
+            if (users.size == 1) "${users[0]} runs on this machine’s $name login — its sessions pause if the limit runs out."
+            else "${namesPhrase(users)} run on this machine’s $name login — their sessions pause if the limit runs out.",
+            resetsAt = row.window.str("resetsAt"), names = users)
+    }
+
+    /** Antigravity reports independent per-model-group buckets (`gemini`, `3p`, …), never an account total: evaluate each
+     *  group independently across all candidate accounts and scope workspaces with a `lastModel` strictly to the buckets
+     *  that model spends. */
+    private fun antigravityQuotaItems(
+        snapshots: List<JsonObject?>,
+        engineWorkspaces: List<JsonObject>,
+        nowMs: Long,
+    ): List<AttentionItem> {
+        if (snapshots.isEmpty() || snapshots.any { it == null }) return emptyList()
+        val valid = snapshots.filterNotNull()
+        fun roomiestNear(selectBuckets: (JsonObject) -> List<JsonObject>): UsageRow? {
+            var fullest: UsageRow? = null
+            for (snapshot in valid) {
+                val scoped = JsonObject(snapshot + ("buckets" to JsonArray(selectBuckets(snapshot))))
+                val near = usageRows(scoped).filter { row -> row.nearLimit && isoMs(row.window.str("resetsAt"))?.let { it <= nowMs } != true }
+                var accountFullest = near.firstOrNull() ?: return null
+                for (row in near.drop(1)) if (usedPercent(row) > usedPercent(accountFullest)) accountFullest = row
+                if (fullest == null || usedPercent(accountFullest) < usedPercent(fullest)) fullest = accountFullest
+            }
+            return fullest
+        }
+        val allGroups = mutableListOf<String>()
+        for (snapshot in valid) {
+            for (bucket in snapshot.list("buckets")) {
+                val group = antigravityBucketGroup(bucket.text("id"), bucket.text("window"))
+                if (group !in allGroups) allGroups.add(group)
+            }
+        }
+        val fullestByGroup = mutableMapOf<String, UsageRow>()
+        val usersByGroup = mutableMapOf<String, MutableList<String>>()
+        fun record(group: String, row: UsageRow, workspaceName: String) {
+            if (group !in fullestByGroup) {
+                fullestByGroup[group] = row
+                usersByGroup[group] = mutableListOf(workspaceName)
+            } else {
+                val names = usersByGroup.getValue(group)
+                if (workspaceName !in names) names.add(workspaceName)
+            }
+        }
+        for (ws in engineWorkspaces) {
+            val name = ws.text("name")
+            val model = ws.str("lastModel")?.trim().orEmpty()
+            if (model.isNotEmpty()) {
+                roomiestNear { antigravitySpentBuckets(it.list("buckets"), model) }?.let { row ->
+                    record(antigravityRowGroup(row), row, name)
+                }
+            } else {
+                for (group in allGroups) {
+                    roomiestNear { snapshot ->
+                        snapshot.list("buckets").filter { antigravityBucketGroup(it.text("id"), it.text("window")) == group }
+                    }?.let { row -> record(group, row, name) }
+                }
+            }
+        }
+        return allGroups.mapNotNull { group ->
+            val row = fullestByGroup[group] ?: return@mapNotNull null
+            val users = usersByGroup[group]?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            quotaAttentionItem("antigravity", row, users)
+        }
+    }
+
     /** Warn only when every candidate account is near its limit; name the fullest window of the roomiest. An Antigravity
      * Default that runs on the machine's Gemini key (runsOnEnvKey) has no quota to run out of. */
-    private fun quotaItems(runner: JsonObject, workspaces: List<JsonObject>, nowMs: Long) = loginEngines.mapNotNull { engine ->
-        val users = workspacesOn(workspaces, engine).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+    private fun quotaItems(runner: JsonObject, workspaces: List<JsonObject>, nowMs: Long) = loginEngines.flatMap { engine ->
+        val engineWorkspaces = workspaces.filter { it.str("lastProvider") == engine && (it.str("lastEngine") ?: engine) == engine }
+        val users = engineWorkspaces.map { it.text("name") }.takeIf { it.isNotEmpty() } ?: return@flatMap emptyList()
         // No Anthropic account runs on a machine blocked for the region, nor is its usage read there.
-        if (claudeRegionBlocked(runner, engine)) return@mapNotNull null
+        if (claudeRegionBlocked(runner, engine)) return@flatMap emptyList()
         // Antigravity's quota travels with its engine's health, not in the runner's plan usage.
         val usage = EngineAccounts.usage(engine, runner)
         val health = engineHealth(runner, engine)
@@ -1069,21 +1185,16 @@ internal object RunnerPage {
             fun onKey(account: JsonObject) = runsOnEnvKey(health, account.text("id"), account.str("auth"))
             accounts.filter { it.str("auth") != "no" || onKey(it) }.map { if (onKey(it)) null else accountSnapshot(usage, it.text("id")) }
         } else listOf(usage)
+        if (engine == "antigravity") return@flatMap antigravityQuotaItems(snapshots, engineWorkspaces, nowMs)
         var fullest: UsageRow? = null
         for (snapshot in snapshots) {
             val near = snapshot?.let(::usageRows).orEmpty().filter { row -> row.nearLimit && isoMs(row.window.str("resetsAt"))?.let { it <= nowMs } != true }
-            var accountFullest = near.firstOrNull() ?: return@mapNotNull null
+            var accountFullest = near.firstOrNull() ?: return@flatMap emptyList()
             for (row in near.drop(1)) if (usedPercent(row) > usedPercent(accountFullest)) accountFullest = row
             if (fullest == null || usedPercent(accountFullest) < usedPercent(fullest)) fullest = accountFullest
         }
-        val row = fullest ?: return@mapNotNull null
-        val name = loginNames.getValue(engine)
-        val window = quotaWindow(row)
-        val percent = usedPercent(row)
-        AttentionItem("quotaNearLimit", "warn", "$name $window $percent%", "$name $window at $percent%",
-            if (users.size == 1) "${users[0]} runs on this machine’s $name login — its sessions pause if the limit runs out."
-            else "${namesPhrase(users)} run on this machine’s $name login — their sessions pause if the limit runs out.",
-            resetsAt = row.window.str("resetsAt"), names = users)
+        val row = fullest ?: return@flatMap emptyList()
+        listOf(quotaAttentionItem(engine, row, users))
     }
 
     /** Below Keep Free when one is set; with none, under 10% of the disk free. */

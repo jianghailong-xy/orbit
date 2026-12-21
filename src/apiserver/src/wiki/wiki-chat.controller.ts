@@ -30,6 +30,11 @@ interface WikiChatEditBody {
   ops?: unknown;
 }
 
+/** An Apply's or a check's body (contract `chat.presses.apply`, dropped): `{ dropped? }`, held to that shape by `WikiChatDrafts`. No id. */
+interface WikiChatDroppedBody {
+  dropped?: unknown;
+}
+
 @UseGuards(JwtAuthGuard, WikiRolloutGuard)
 @Controller('wiki')
 export class WikiChatController {
@@ -106,9 +111,23 @@ export class WikiChatController {
   apply(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
+    @Body() body: WikiChatDroppedBody | undefined,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.drafts.apply(user.userId, user.userId, id, actingSession(request.headers));
+    return this.drafts.apply(user.userId, user.userId, id, actingSession(request.headers), body);
+  }
+
+  /** Check (contract `chat.presses.check`): whether a plan card without the changes in `{ dropped }` passes the plan's gate. Writes nothing. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post('chat-drafts/:id/check')
+  @HttpCode(HttpStatus.OK)
+  check(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() body: WikiChatDroppedBody | undefined,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+  ) {
+    return this.drafts.check(user.userId, id, body, actingSession(request.headers));
   }
 
   /** Edit (contract `chat.presses.edit`): `{ ops: [{ seq, changes }] }` laid over the card's ops, then Apply's. */

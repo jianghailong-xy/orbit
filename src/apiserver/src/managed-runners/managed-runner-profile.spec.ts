@@ -348,6 +348,8 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['a CPU request factor of zero', (s) => (s.sizes.cpuRequestFactor = 0), /sandbox\.sizes\.cpuRequestFactor must be a number greater than 0 and at most 1/],
     ['a CPU request factor above 1', (s) => (s.sizes.cpuRequestFactor = 1.25), /sandbox\.sizes\.cpuRequestFactor must be a number greater than 0 and at most 1/],
     ['a CPU limit factor of zero', (s) => (s.sizes.cpuLimitFactor = 0), /sandbox\.sizes\.cpuLimitFactor must be a number of at least 1/],
+    ['a memory request factor of zero', (s) => (s.sizes.memoryRequestFactor = 0), /sandbox\.sizes\.memoryRequestFactor must be a number greater than 0 and at most 1/],
+    ['a memory request factor above 1', (s) => (s.sizes.memoryRequestFactor = 1.25), /sandbox\.sizes\.memoryRequestFactor must be a number greater than 0 and at most 1/],
     ['a size that is no object', (s) => (s.sizes.cpuMillis = 1000), /sandbox\.sizes\.cpuMillis must be an object \(default\)/],
     ['a seeding that is no object', (s) => (s.deadlines.seeding = 120), /sandbox\.deadlines\.seeding must be an object/],
   ];

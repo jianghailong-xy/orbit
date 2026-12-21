@@ -14,6 +14,7 @@ export const DONE_DECLINE_HEADING = 'You said not yet';
 export const DONE_DECLINE_HINT = 'The card comes back after the coordinator changes something.';
 
 export const DONE_CARD_HEADING = 'Is this project done?';
+export const DONE_CARD_RECORD_HEADING = 'Record as done?';
 export const DONE_CARD_COORDINATOR_CALL = 'Coordinator’s call';
 export const DONE_CARD_DONE_WHEN = 'Done when';
 export const DONE_CARD_WHAT_ORBIT_CANT_PROVE = 'What Orbit can’t prove';
@@ -33,6 +34,17 @@ export const DONE_CARD_FINDINGS_ACCEPTED = 'These will be kept as the gaps you a
 export const DONE_CARD_RECORD_ANYWAY = 'Record as done anyway';
 export const DONE_CARD_NOT_YET = 'Not yet…';
 export const DONE_CARD_MISSING = 'What’s missing before it’s done?';
+export const DONE_CARD_NOT_YET_OPTIONAL_LABEL = 'Tell the coordinator what’s next (optional)';
+export const DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER = 'Optional note — leave blank to send the findings above to the coordinator';
+export const DONE_CARD_NOT_YET_ESCALATED_HINT = 'Closes this card, clears Needs you, and wakes the coordinator with these findings. It won’t return until the project changes.';
+export const DONE_CARD_KEEP_OPEN = 'Keep project open';
+export const DONE_CARD_CANCEL = 'Cancel';
+export const DONE_CARD_LAND_ON_MAIN = 'Land project branch on {main}';
+export const DONE_CARD_ASK_COORDINATOR_LAND = 'Ask coordinator';
+export const DONE_CARD_REVIEW_AND_ACT = 'Review & act';
+export const DONE_CARD_ESCALATED_META = 'all criteria met · coordinator hasn’t closed it';
+export const DONE_CARD_OWNER_CHECK_META = 'owner close-out check';
+export const DONE_CHECK_ON_PROJECT_BRANCH_GROUP = '{criteria} are on the project branch, not on {main} yet';
 export const DONE_CARD_RECEIPT = 'You recorded this project done';
 export const DONE_CARD_GAPS_ACCEPTED = 'gaps accepted';
 export const DONE_CARD_SEE_ACCEPTED = 'See what you accepted';
@@ -245,6 +257,17 @@ export const PROJECT_DONE_COPY = {
   openItems: 'Open items',
   askedByCoordinator: DONE_CARD_ASKED_BY_COORDINATOR,
   noRequestMeta: 'record as done anyway',
+  escalatedMeta: DONE_CARD_ESCALATED_META,
+  ownerCheckMeta: DONE_CARD_OWNER_CHECK_META,
+  recordHeading: DONE_CARD_RECORD_HEADING,
+  notYetOptionalLabel: DONE_CARD_NOT_YET_OPTIONAL_LABEL,
+  notYetOptionalPlaceholder: DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER,
+  notYetEscalatedHint: DONE_CARD_NOT_YET_ESCALATED_HINT,
+  keepProjectOpen: DONE_CARD_KEEP_OPEN,
+  cancel: DONE_CARD_CANCEL,
+  landOnMain: DONE_CARD_LAND_ON_MAIN,
+  askCoordinatorLand: DONE_CARD_ASK_COORDINATOR_LAND,
+  reviewAndAct: DONE_CARD_REVIEW_AND_ACT,
   recordingExplanation: DONE_CARD_EXPLANATION,
   notYetHint: DONE_CARD_NOT_YET_HINT,
   sendToCoordinator: DONE_CARD_SEND_TO_COORDINATOR,
@@ -528,6 +551,7 @@ export function projectDoneCardTally(
   if (!counts) return '';
   const waiting = options.waitingConfirmation ?? 0;
   const waitPart = waiting > 0 ? [DONE_CARD_WAIT_CONFIRMATION.replace('{n}', String(waiting))] : [];
+  const onProjectBranch = counts.byReason?.ON_PROJECT_BRANCH ?? 0;
   const noBranch = counts.byReason?.NO_BRANCH ?? 0;
   const nothing = nothingToLandCount(counts);
   // The unmet criteria, apart from any landing reason; those waiting for a confirmation are said by
@@ -536,6 +560,7 @@ export function projectDoneCardTally(
   return [
     `${counts.met} met`,
     `${counts.onMain} ${landedOn(main)}`,
+    ...(onProjectBranch > 0 ? [`${onProjectBranch} ${REASON_LABELS.ON_PROJECT_BRANCH}`] : []),
     ...(noBranch > 0 ? [`${noBranch} ${REASON_LABELS.NO_BRANCH}`] : []),
     ...(nothing > 0 ? [`${nothing} ${PROJECT_DONE_COPY.nothingToLand}`] : []),
     ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),
@@ -721,7 +746,9 @@ export function doneCriterionRowState(
   if (!criterion.satisfied) return { text: met, warn: false };
   return {
     text: `${met} · ${landingReasonLabel(criterion.landingReason, options.main)}`,
-    warn: criterion.landingReason === 'NO_BRANCH',
+    warn: criterion.landingReason === 'NO_BRANCH'
+      || criterion.landingReason === 'ON_PROJECT_BRANCH'
+      || criterion.landingReason === 'NO_RECEIPT',
   };
 }
 
@@ -740,6 +767,65 @@ export function criteriaPhrase(ordinals: readonly number[]): string {
   if (ordinals.length === 1) return `criterion ${ordinals[0]}`;
   const head = ordinals.slice(0, -1).join(', ');
   return `criteria ${head} and ${ordinals[ordinals.length - 1]}`;
+}
+
+/** Capitalized range phrase for grouped warnings: "Criteria 1–5", "Criteria 1 and 3", "Criteria 1, 2 and 4". */
+export function criteriaRangePhrase(ordinals: readonly number[]): string {
+  const sorted = [...new Set(ordinals.filter((n) => n > 0))].sort((a, b) => a - b);
+  if (sorted.length === 0) return 'Criteria';
+  if (sorted.length === 1) return `Criterion ${sorted[0]}`;
+  const contiguous = sorted.every((n, i) => i === 0 || n === sorted[i - 1]! + 1);
+  if (contiguous && sorted.length >= 3) return `Criteria ${sorted[0]}–${sorted[sorted.length - 1]}`;
+  const head = sorted.slice(0, -1).join(', ');
+  return `Criteria ${head} and ${sorted[sorted.length - 1]}`;
+}
+
+/** Collapse 2+ ON_PROJECT_BRANCH warnings into one summary line while preserving other warnings verbatim. */
+export function summarizedWarningLines(
+  warnings: readonly ProjectDoneFinding[],
+  main: string = DEFAULT_MAIN_BRANCH,
+): { lines: string[]; hasOnProjectBranch: boolean } {
+  const onBranch = warnings.filter(
+    (finding) => finding.code === 'DONE_CRITERION_UNLANDED' && finding.reason === 'ON_PROJECT_BRANCH',
+  );
+  const others = warnings.filter(
+    (finding) => !(finding.code === 'DONE_CRITERION_UNLANDED' && finding.reason === 'ON_PROJECT_BRANCH'),
+  );
+  const lines: string[] = [];
+  if (onBranch.length >= 2) {
+    const ordinals = onBranch.map((f) => f.criterion?.ordinal ?? 0).filter((n) => n > 0);
+    lines.push(
+      DONE_CHECK_ON_PROJECT_BRANCH_GROUP
+        .replace('{criteria}', criteriaRangePhrase(ordinals))
+        .replaceAll('{main}', main),
+    );
+  } else {
+    for (const finding of onBranch) lines.push(doneFindingLine(finding, main));
+  }
+  for (const finding of others) lines.push(doneFindingLine(finding, main));
+  return { lines, hasOnProjectBranch: onBranch.length > 0 };
+}
+
+/** Unified owner "Not yet…" door: uses the item's decline route for a named DONE_REQUEST (for
+ *  rolling-upgrade compatibility) and `POST /projects/:id/done/decline` when `requestId` is null. */
+export function declineProjectDone(
+  projectId: string,
+  body: { requestId?: string | null; note?: string; sendAsWritten?: boolean },
+): Promise<unknown> {
+  if (body.requestId) {
+    return api(
+      `/projects/${encodeURIComponent(projectId)}/done-requests/${encodeURIComponent(body.requestId)}/decline`,
+      { method: 'POST', body: { note: body.note ?? '', ...(body.sendAsWritten ? { sendAsWritten: true } : {}) } },
+    );
+  }
+  return api(`/projects/${encodeURIComponent(projectId)}/done/decline`, {
+    method: 'POST',
+    body: {
+      requestId: null,
+      note: body.note ?? '',
+      ...(body.sendAsWritten ? { sendAsWritten: true } : {}),
+    },
+  });
 }
 
 export type MoveCriterionResult = {

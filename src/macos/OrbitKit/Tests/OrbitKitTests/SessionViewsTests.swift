@@ -126,8 +126,9 @@ final class SessionViewsTests: XCTestCase {
                             lastTurnAt: "2026-08-26T11:55:00Z",
                             listedAt: "2026-08-19T12:00:00Z")
 
-        XCTAssertEqual(SessionListTime.format(for: woken, now: now), RelativeTime.format("2026-08-19T12:00:00Z", now: now))
-        XCTAssertNotEqual(SessionListTime.format(for: woken, now: now), "5m ago")
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        XCTAssertEqual(SessionListTime.format(for: woken, now: now, calendar: utc), "7d ago")
     }
 
     /// The list nests the agent — filtering must read `agent.id`, not the (absent) flat `agentId`.

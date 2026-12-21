@@ -287,6 +287,38 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         assertSays(lib, "const SETTLED_MIN_MEMBERS = 2;", in: Self.graphLib)
     }
 
+    /// A project with no tasks still gets its Task graph section, saying the web's empty-state words,
+    /// and it still sits before the acceptance criteria; a graph with marks keeps its card, and a graph
+    /// not yet read draws nothing.
+    func testAZeroTaskProjectStillDrawsTheGraphSection() throws {
+        let web = try source(Self.graph)
+        assertSays(web, "if (!view || !elements || elements.nodes.length === 0) {", in: Self.graph)
+        assertSays(web, "return <Empty description=\"\(ProjectGraph.emptyNotice)\" />;", in: Self.graph)
+        XCTAssertEqual(ProjectGraph.emptyNotice, "No tasks to draw yet")
+        let page = try source(Self.page)
+        assertSays(page, "<ProjectPageBlock name=\"task-graph\"> <ProjectTasksGraph projectId={id} />",
+                   in: Self.page)
+
+        XCTAssertEqual(ProjectGraph.section(ProjectDependencyGraph()), .empty)
+        XCTAssertEqual(ProjectGraph.section(ProjectDependencyGraph(marks: [], edges: [], taskCount: 0)), .empty)
+        let one = ProjectGraphMark.task(id: "t1", title: "One", status: "OPEN", workState: "READY")
+        XCTAssertEqual(ProjectGraph.section(ProjectDependencyGraph(marks: [one])), .card)
+        XCTAssertNil(ProjectGraph.section(nil))
+
+        let rows = ProjectPageListLogic.rows
+        let graph = try XCTUnwrap(rows.firstIndex(of: .graph))
+        let criteria = try XCTUnwrap(rows.firstIndex(of: .criteria))
+        XCTAssertLessThan(graph, criteria)
+
+        // The shared Mac/iPhone view draws the section from that answer, not only when there are marks.
+        let view = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift")
+        assertSays(view, "if let graph = store.graph, let section = ProjectGraph.section(graph) {",
+                   in: "ProjectsView.swift")
+        assertSays(view, "case .empty: Text(ProjectGraph.emptyNotice)", in: "ProjectsView.swift")
+        XCTAssertFalse(view.contains("if let graph = store.graph, !graph.marks.isEmpty {"),
+                       "ProjectsView.swift still hides the Task graph section for a zero-task project")
+    }
+
     /// The native page draws the web's sections in the web's order (Agent-First): the goal, where the
     /// work stands, who coordinates it and what needs the reader; then the decisions — blockers,
     /// crossings, the plan, acceptance and the run queue — and below the Details links, How it runs

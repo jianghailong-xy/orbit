@@ -365,11 +365,18 @@ describe('the coordinator conversation', () => {
       await mount('DONE_REQUEST');
       await until(() => text().includes(PROJECT_DONE_COPY.heading), 'the owner card');
       expect(text()).toContain(PROJECT_DONE_COPY.askedByCoordinator);
-      expect(text()).toContain(PROJECT_DONE_COPY.notYet);
-      expect(text()).toContain(PROJECT_DONE_COPY.recordAsDoneAnyway);
+      expect(text()).toContain(PROJECT_DONE_COPY.reviewAndAct);
+      // Open the compact preview into its review dialog.
+      const previewBtn = node!.querySelector<HTMLButtonElement>('#done-settlement-preview .review-card-preview');
+      await act(async () => {
+        previewBtn!.click();
+      });
+      await until(() => Boolean(document.body.textContent?.includes(PROJECT_DONE_COPY.notYet)), 'the review dialog');
+      expect(document.body.textContent).toContain(PROJECT_DONE_COPY.notYet);
+      expect(document.body.textContent).toContain(PROJECT_DONE_COPY.recordAsDoneAnyway);
       expect(node!.querySelector('.project-why-not-done')).toBeNull();
 
-      const press = [...node!.querySelectorAll<HTMLButtonElement>('.project-done-card button')]
+      const press = [...document.body.querySelectorAll<HTMLButtonElement>('.project-done-card button')]
         .find((button) => button.textContent?.includes(PROJECT_DONE_COPY.recordAsDoneAnyway));
       await act(async () => {
         press!.click();
@@ -385,7 +392,7 @@ describe('the coordinator conversation', () => {
     it('draws the owner’s card for the row’s Record as done…, with no request behind it', async () => {
       await mount('RECORD_AS_DONE');
       await until(() => text().includes(PROJECT_DONE_COPY.heading), 'the unasked owner card');
-      expect(text()).toContain(PROJECT_DONE_COPY.noRequestMeta);
+      expect(text()).toContain(PROJECT_DONE_COPY.escalatedMeta);
       expect(text()).not.toContain(PROJECT_DONE_COPY.askedByCoordinator);
     });
 

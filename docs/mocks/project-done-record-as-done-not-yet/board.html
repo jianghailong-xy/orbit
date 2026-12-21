@@ -1,0 +1,1141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>“Is this project done?” — RECORD_AS_DONE &amp; “Not yet…” Design Mockup</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #e5e5ea;
+    font: 14px/1.48 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Noto Sans SC", sans-serif;
+    color: #1c1c1e;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .board {
+    width: 1520px;
+    padding: 36px 44px 40px;
+    background: #f5f5f7;
+    margin: 0 0 8px;
+  }
+  .board h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0 0 6px;
+  }
+  .board .sub {
+    color: #5c5c61;
+    font-size: 15px;
+    margin: 0 0 26px;
+    max-width: 1120px;
+  }
+  .row {
+    display: flex;
+    gap: 38px;
+    align-items: flex-start;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .stage-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #1c1c1e;
+  }
+  .stage-title small {
+    display: block;
+    font-weight: 400;
+    font-size: 13.5px;
+    color: #636366;
+    margin-top: 2px;
+  }
+  .pill-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 5px;
+    vertical-align: 1px;
+    margin-left: 6px;
+  }
+  .pill-red { background: #ffe5e5; color: #c92a2a; }
+  .pill-green { background: #e3f7e8; color: #1f7a38; }
+  .pill-blue { background: #e3f0ff; color: #0a58ca; }
+
+  /* iPhone Light Mode Frame (matches user's screenshot) */
+  .ph {
+    position: relative;
+    width: 440px;
+    height: 920px;
+    border-radius: 52px;
+    background: #e9e9ee;
+    overflow: hidden;
+    box-shadow: 0 0 0 9px #2c2c2e, 0 18px 42px rgba(0, 0, 0, .18);
+    color: #1c1c1e;
+    font: 15px/1.38 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Noto Sans SC", sans-serif;
+  }
+  .ph-status {
+    height: 50px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 32px 0;
+    font-weight: 600;
+    font-size: 15px;
+    color: #1c1c1e;
+  }
+  .ph-status-r {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .bat {
+    display: inline-block;
+    background: #1c1c1e;
+    color: #fff;
+    border-radius: 5px;
+    padding: 1px 5px;
+    font-size: 11px;
+  }
+
+  /* iOS Modal Sheet */
+  .sheet {
+    position: absolute;
+    top: 52px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #f5f5f7;
+    border-radius: 34px 34px 0 0;
+    overflow: hidden;
+    box-shadow: 0 -2px 14px rgba(0, 0, 0, .06);
+  }
+  .grab {
+    width: 38px;
+    height: 5px;
+    border-radius: 3px;
+    background: #c7c7cc;
+    margin: 7px auto 0;
+  }
+  .nav {
+    min-height: 56px;
+    display: grid;
+    grid-template-columns: 44px 1fr 44px;
+    align-items: center;
+    padding: 4px 16px 8px;
+    background: rgba(245, 245, 247, .94);
+    border-bottom: 1px solid rgba(0, 0, 0, .06);
+  }
+  .nav-center {
+    text-align: center;
+  }
+  .nav-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #1c1c1e;
+    line-height: 1.2;
+  }
+  .nav-sub {
+    font-size: 12px;
+    font-weight: 500;
+    color: #636366;
+    margin-top: 2px;
+  }
+  .nav-x {
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    background: #ffffff;
+    border: 1px solid rgba(0, 0, 0, .08);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .06);
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    color: #1c1c1e;
+    justify-self: end;
+    font-weight: 400;
+  }
+
+  .sheet-body {
+    position: absolute;
+    top: 68px;
+    left: 0;
+    right: 0;
+    bottom: 92px;
+    overflow: hidden;
+    padding: 10px 16px 14px;
+  }
+  .sheet-body.tall-bar {
+    bottom: 136px;
+  }
+  .sheet-body.composer-bar {
+    bottom: 92px;
+  }
+
+  .meta-line {
+    font-size: 12.5px;
+    color: #636366;
+    margin: 0 0 10px;
+  }
+  .sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin: 0 0 2px;
+  }
+  .sec-head b {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: #6e6e73;
+  }
+  .tally {
+    font-size: 12.5px;
+    color: #636366;
+    margin: 0 0 8px;
+  }
+  .tally .warn-txt {
+    color: #a65c00;
+    font-weight: 600;
+  }
+
+  .panel {
+    background: #ffffff;
+    border-radius: 14px;
+    border: 1px solid rgba(0, 0, 0, .06);
+    overflow: hidden;
+  }
+  .panel .r {
+    padding: 9px 12px;
+  }
+  .panel .r + .r {
+    border-top: 1px solid #efeff4;
+  }
+  .crit {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .crit .n {
+    font-size: 12.5px;
+    color: #8e8e93;
+    min-width: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .crit .b {
+    flex: 1;
+    min-width: 0;
+  }
+  .crit .t {
+    font-size: 13.5px;
+    line-height: 1.35;
+    color: #1c1c1e;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .crit .t.clamp3 {
+    -webkit-line-clamp: 3;
+  }
+  .crit .st {
+    margin-top: 4px;
+    font-size: 12.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .st-green { color: #248a3d; }
+  .st-amber { color: #a65c00; }
+  .ico {
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    display: inline-grid;
+    place-items: center;
+    font-size: 9.5px;
+    font-weight: 800;
+    color: #fff;
+    flex: none;
+  }
+  .ico-green { background: #34c759; }
+  .ico-amber { background: #d97706; }
+
+  .checked-row {
+    display: flex;
+    gap: 7px;
+    align-items: flex-start;
+    margin: 12px 0 10px;
+    font-size: 12.5px;
+    line-height: 1.38;
+    color: #636366;
+  }
+  .checked-row .ico {
+    margin-top: 2px;
+  }
+
+  .amber-box {
+    background: #fdf3e7;
+    border: 1px solid #ecc693;
+    border-radius: 12px;
+    padding: 11px 12px;
+    color: #8f4f00;
+    font-size: 12.5px;
+    line-height: 1.44;
+  }
+  .amber-box h4 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #8f4f00;
+  }
+  .amber-box p {
+    margin: 0;
+  }
+  .amber-action {
+    margin-top: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #ffffff;
+    border: 1px solid #e5b878;
+    border-radius: 9px;
+    padding: 8px 11px;
+    color: #1c1c1e;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .amber-action span.go {
+    color: #007aff;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .note-below {
+    font-size: 12px;
+    color: #6e6e73;
+    margin: 8px 2px 0;
+    line-height: 1.35;
+  }
+
+  /* Composer inside Not yet */
+  .notyet-box {
+    margin-top: 12px;
+    background: #ffffff;
+    border: 1.5px solid #007aff;
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+  .notyet-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #007aff;
+    margin-bottom: 5px;
+  }
+  .notyet-input {
+    font-size: 13.5px;
+    color: #8e8e93;
+    min-height: 46px;
+    line-height: 1.38;
+  }
+  .notyet-hint {
+    font-size: 12px;
+    color: #636366;
+    margin-top: 7px;
+    line-height: 1.38;
+  }
+
+  /* Pinned Footer */
+  .sheet-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 92px;
+    padding: 12px 16px 24px;
+    background: rgba(245, 245, 247, .96);
+    border-top: 1px solid rgba(0, 0, 0, .08);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .sheet-bar.stacked {
+    height: 136px;
+    flex-direction: column;
+    gap: 8px;
+    padding: 11px 16px 22px;
+    align-items: stretch;
+  }
+  .btn {
+    flex: 1;
+    height: 46px;
+    border-radius: 23px;
+    display: grid;
+    place-items: center;
+    font-size: 15.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .btn-primary {
+    background: #007aff;
+    color: #ffffff;
+  }
+  .btn-secondary {
+    background: #e5e5ea;
+    color: #1c1c1e;
+  }
+  .btn-override {
+    background: #ffffff;
+    color: #9a5200;
+    border: 1.5px solid #e2b476;
+  }
+  .btn-cancel {
+    background: #e5e5ea;
+    color: #1c1c1e;
+    flex: 0.72;
+  }
+  .btn-row {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+  }
+
+  /* Annotations */
+  .mk {
+    position: absolute;
+    z-index: 20;
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: #ff3b30;
+    color: #fff;
+    font: 700 13px/24px -apple-system, sans-serif;
+    text-align: center;
+    box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.22);
+  }
+  .mk.ok { background: #248a3d; }
+
+  .legend {
+    margin-top: 24px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 14px 28px;
+    background: #ffffff;
+    border: 1px solid #dcdce0;
+    border-radius: 14px;
+    padding: 16px 20px;
+  }
+  .leg-item {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    font-size: 13.5px;
+    line-height: 1.42;
+  }
+  .leg-n {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    background: #ff3b30;
+    color: #fff;
+    font-weight: 700;
+    font-size: 12px;
+    display: grid;
+    place-items: center;
+    margin-top: 1px;
+  }
+  .leg-n.ok { background: #248a3d; }
+  .leg-item b { color: #1c1c1e; }
+  .leg-item code {
+    font: 12px "SF Mono", "JetBrains Mono", monospace;
+    background: #f2f2f7;
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+
+  /* Board 2: Conversation + Manual Sheet + Web */
+  .chat-screen {
+    position: absolute;
+    top: 50px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #f5f5f7;
+    display: flex;
+    flex-direction: column;
+  }
+  .chat-top {
+    height: 52px;
+    padding: 6px 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .chat-pill {
+    background: #ffffff;
+    border: 1px solid rgba(0,0,0,.07);
+    border-radius: 20px;
+    height: 38px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0,0,0,.04);
+  }
+  .chat-pill.grow { flex: 1; justify-content: space-between; }
+  .badge-clear {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #248a3d;
+    background: #e6f6ea;
+    padding: 2px 8px;
+    border-radius: 10px;
+  }
+  .chat-body {
+    flex: 1;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .agent-msg {
+    font-size: 14px;
+    color: #1c1c1e;
+    line-height: 1.44;
+  }
+  .decline-card {
+    background: #ececf0;
+    border: 1px solid #d8d8de;
+    border-radius: 12px;
+    padding: 11px 13px;
+  }
+  .decline-card b {
+    display: block;
+    font-size: 13px;
+    color: #1c1c1e;
+    margin-bottom: 3px;
+  }
+  .decline-card p {
+    margin: 0;
+    font-size: 12.5px;
+    color: #5c5c61;
+    line-height: 1.4;
+  }
+  .work-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #ffffff;
+    border: 1px solid #dcdce0;
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: #3a3a3c;
+  }
+  .dot-blue {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: #007aff;
+  }
+  .chat-composer {
+    margin: 0 14px 26px;
+    height: 46px;
+    border-radius: 23px;
+    background: #ffffff;
+    border: 1px solid #d8d8de;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 7px 0 16px;
+    color: #8e8e93;
+    font-size: 14px;
+  }
+  .chat-composer b {
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: #e5e5ea;
+    color: #8e8e93;
+    display: grid;
+    place-items: center;
+  }
+
+  /* Web Panel */
+  .web-col {
+    width: 520px;
+  }
+  .web-box {
+    background: #ffffff;
+    border: 1px solid #d5d5da;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .08);
+  }
+  .web-chrome {
+    height: 36px;
+    background: #f2f2f7;
+    border-bottom: 1px solid #e2e2e7;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 14px;
+    font-size: 12.5px;
+    color: #636366;
+    font-weight: 600;
+  }
+  .web-dot { width: 10px; height: 10px; border-radius: 5px; background: #d1d1d6; }
+  .web-inner {
+    padding: 16px 18px;
+    background: #f9f9fb;
+  }
+  .web-preview {
+    background: #f3f7ff;
+    border: 1px solid #bed5ff;
+    border-radius: 12px;
+    padding: 13px 15px;
+  }
+  .web-preview-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .web-preview-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #1c1c1e;
+  }
+  .web-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    color: #0a58ca;
+    background: #dceaff;
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+  .web-preview-meta {
+    font-size: 12.5px;
+    color: #5c5c61;
+    margin-top: 4px;
+  }
+  .web-preview-foot {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid #d7e4ff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: #007aff;
+  }
+
+  .web-dialog {
+    margin-top: 14px;
+    background: #ffffff;
+    border: 1px solid #d5d5da;
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .09);
+    overflow: hidden;
+  }
+  .web-dialog-head {
+    padding: 13px 16px;
+    border-bottom: 1px solid #efeff4;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .web-dialog-body {
+    padding: 14px 16px;
+  }
+  .web-dialog-foot {
+    padding: 12px 16px;
+    background: #f9f9fb;
+    border-top: 1px solid #efeff4;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .wbtn {
+    padding: 8px 15px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .wbtn-p { background: #007aff; color: #fff; }
+  .wbtn-o { background: #fff; color: #9a5200; border: 1.5px solid #e2b476; }
+  .wbtn-g { background: #ececf0; color: #1c1c1e; }
+
+  .matrix {
+    margin-top: 16px;
+    background: #ffffff;
+    border: 1px solid #d5d5da;
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+  .matrix h3 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .matrix table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .matrix th, .matrix td {
+    text-align: left;
+    padding: 7px 8px;
+    border-top: 1px solid #efeff4;
+    vertical-align: top;
+  }
+  .matrix th {
+    border-top: none;
+    color: #636366;
+    font-weight: 700;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+  }
+  .matrix code {
+    font: 11px "SF Mono", "JetBrains Mono", monospace;
+    background: #f2f2f7;
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== BOARD 1: iOS BEFORE vs AFTER ==================== -->
+<section class="board" id="board-1">
+  <h1>“Is this project done?” · RECORD_AS_DONE Redesign (iOS)</h1>
+  <p class="sub">When Orbit escalates a finished-looking project whose coordinator hasn’t closed it (all 5 criteria sitting unmerged on <code>project/&lt;slug&gt;</code>), the owner needs a clear way to say <strong>Not yet</strong>, wake the coordinator to land on <code>main</code>, and clear the <code>Needs you</code> badge—without being nudged into a permanent override.</p>
+
+  <div class="row">
+
+    <!-- ① TODAY -->
+    <div class="col">
+      <div class="stage-title">① Today <span class="pill-tag pill-red">Your Screenshot</span><small>Only “Record as done anyway”; X leaves badge stuck</small></div>
+      <div class="ph">
+        <div class="ph-status"><span>9:46</span><span class="ph-status-r">5G+ <span class="bat">73</span></span></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="nav">
+            <div></div>
+            <div class="nav-center">
+              <div class="nav-title">Is this project done?</div>
+            </div>
+            <div class="nav-x">✕</div>
+          </div>
+
+          <div class="mk" style="top:18px;right:54px;">1</div>
+          <div class="mk" style="top:131px;left:252px;">2</div>
+          <div class="mk" style="top:545px;right:24px;">3</div>
+          <div class="mk" style="bottom:68px;right:24px;">4</div>
+
+          <div class="sheet-body">
+            <div class="panel">
+              <div class="r"><div class="crit"><span class="n">1</span><div class="b">
+                <div class="t">On iOS and macOS, folder Completed (and All) views read GET /sessions/listing?workspaceId=…&amp;folderId=…&amp;limit=40</div>
+                <div class="st st-green"><span class="ico ico-green">✓</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">2</span><div class="b">
+                <div class="t">Paginated Apple session lists auto-load the next page via after=&lt;next&gt;; no “Show more” row is ever drawn…</div>
+                <div class="st st-green"><span class="ico ico-green">✓</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">3</span><div class="b">
+                <div class="t">Workspace Completed and All folder rows derive counts and status from the listing’s folders summary…</div>
+                <div class="st st-green"><span class="ico ico-green">✓</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">4</span><div class="b">
+                <div class="t">Project rows on paginated Apple lists are built from GET /sessions/project-placement so open coordinators stay…</div>
+                <div class="st st-green"><span class="ico ico-green">✓</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">5</span><div class="b">
+                <div class="t">Server changes remain additive: older clients and Web continue working; /sessions/listing apiserver tests pass.</div>
+                <div class="st st-green"><span class="ico ico-green">✓</span>Met · On the project branch</div>
+              </div></div></div>
+            </div>
+
+            <div class="checked-row">
+              <span class="ico ico-green">✓</span>
+              <span>Orbit checked: every criterion is met by its work · nothing running · no open items · criteria confirmed by you on Dec 20</span>
+            </div>
+
+            <div class="amber-box">
+              <h4>Orbit can’t prove 5 things</h4>
+              <p>Criterion 1 is on the project branch, not on main yet<br>
+                 Criterion 2 is on the project branch, not on main yet<br>
+                 Criterion 3 is on the project branch, not on main yet<br>
+                 Criterion 4 is on the project branch, not on main yet<br>
+                 Criterion 5 is on the project branch, not on main yet</p>
+            </div>
+            <p class="note-below">These will be kept as the gaps you accepted.</p>
+          </div>
+
+          <div class="sheet-bar">
+            <div class="btn btn-primary">Record as done anyway</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ② PROPOSED DEFAULT -->
+    <div class="col">
+      <div class="stage-title">② Proposed — Escalated Card <span class="pill-tag pill-green">After</span><small>“Not yet…” leads, 1-tap land action, honest amber states</small></div>
+      <div class="ph">
+        <div class="ph-status"><span>9:46</span><span class="ph-status-r">5G+ <span class="bat">73</span></span></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="nav">
+            <div></div>
+            <div class="nav-center">
+              <div class="nav-title">Is this project done?</div>
+              <div class="nav-sub">Apple session pagination</div>
+            </div>
+            <div class="nav-x">✕</div>
+          </div>
+
+          <div class="mk ok" style="top:24px;left:18px;">5</div>
+          <div class="mk ok" style="top:198px;left:252px;">6</div>
+          <div class="mk ok" style="top:594px;right:22px;">7</div>
+          <div class="mk ok" style="bottom:118px;right:22px;">8</div>
+
+          <div class="sheet-body tall-bar">
+            <p class="meta-line">All criteria met · coordinator hasn’t closed it</p>
+            <div class="sec-head"><b>Done when · 5 criteria</b></div>
+            <p class="tally">5 met · 0 landed on main · <span class="warn-txt">5 on the project branch</span></p>
+
+            <div class="panel">
+              <div class="r"><div class="crit"><span class="n">1</span><div class="b">
+                <div class="t">On iOS and macOS, folder Completed (and All) views read GET /sessions/listing?workspaceId=…&amp;folderId=…&amp;limit=40</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">2</span><div class="b">
+                <div class="t">Paginated Apple session lists auto-load the next page via after=&lt;next&gt;; no “Show more” row is ever drawn…</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">3</span><div class="b">
+                <div class="t">Workspace Completed and All folder rows derive counts and status from the listing’s folders summary…</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">4</span><div class="b">
+                <div class="t">Project rows on paginated Apple lists are built from GET /sessions/project-placement…</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">5</span><div class="b">
+                <div class="t">Server changes remain additive: older clients and Web continue working; /sessions/listing tests pass.</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+            </div>
+
+            <div class="checked-row">
+              <span class="ico ico-green">✓</span>
+              <span>Orbit checked: every criterion is met by its work · nothing running · no open items · confirmed Dec 20</span>
+            </div>
+
+            <div class="amber-box">
+              <h4>Orbit can’t prove 5 things</h4>
+              <p>Criteria 1–5 are on the project branch, not on <code>main</code> yet.</p>
+              <div class="amber-action">
+                <span>Land project branch on main</span>
+                <span class="go">Ask coordinator ›</span>
+              </div>
+            </div>
+            <p class="note-below">Recording anyway keeps these 5 unlanded criteria as accepted gaps.</p>
+          </div>
+
+          <div class="sheet-bar stacked">
+            <div class="btn btn-primary" style="flex:none;">Not yet…</div>
+            <div class="btn btn-override" style="flex:none;">Record as done anyway</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ③ PROPOSED NOT YET COMPOSER -->
+    <div class="col">
+      <div class="stage-title">③ Tapping “Not yet…” <span class="pill-tag pill-blue">Optional Note</span><small>1-tap send even if blank; clears badge &amp; wakes coordinator</small></div>
+      <div class="ph">
+        <div class="ph-status"><span>9:46</span><span class="ph-status-r">5G+ <span class="bat">73</span></span></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="nav">
+            <div></div>
+            <div class="nav-center">
+              <div class="nav-title">Is this project done?</div>
+              <div class="nav-sub">Apple session pagination</div>
+            </div>
+            <div class="nav-x">✕</div>
+          </div>
+
+          <div class="mk ok" style="top:396px;right:22px;">9</div>
+
+          <div class="sheet-body composer-bar">
+            <div class="panel">
+              <div class="r"><div class="crit"><span class="n">4</span><div class="b">
+                <div class="t">Project rows on paginated Apple lists are built from GET /sessions/project-placement…</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">5</span><div class="b">
+                <div class="t">Server changes remain additive: older clients and Web continue working; /sessions/listing tests pass.</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+            </div>
+
+            <div class="checked-row">
+              <span class="ico ico-green">✓</span>
+              <span>Orbit checked: every criterion is met by its work · nothing running · no open items · confirmed Dec 20</span>
+            </div>
+
+            <div class="amber-box">
+              <h4>Orbit can’t prove 5 things</h4>
+              <p>Criteria 1–5 are on the project branch, not on <code>main</code> yet.</p>
+            </div>
+
+            <div class="notyet-box">
+              <div class="notyet-label">Tell the coordinator what’s next (optional)</div>
+              <div class="notyet-input">Optional note — leave blank to send the 5 unlanded items above to the coordinator…</div>
+            </div>
+            <p class="notyet-hint">Closes this card, clears <strong>Needs you</strong>, and wakes the coordinator with these findings. It won’t return until the project changes.</p>
+          </div>
+
+          <div class="sheet-bar">
+            <div class="btn btn-secondary" style="flex:0.65;">Back</div>
+            <div class="btn btn-primary">Send to coordinator</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Legend -->
+  <div class="legend">
+    <div class="leg-item"><span class="leg-n">1</span><div><b>No negative exit &amp; lost context:</b> Tapping <code>X</code> only closes locally—<code>RECORD_AS_DONE</code> stays lit in <code>Needs you</code> and APNs badges, and scrolling hides the project name.</div></div>
+    <div class="leg-item"><span class="leg-n">2</span><div><b>Contradictory green checks:</b> <code>ON_PROJECT_BRANCH</code> renders green <code>✓</code>, fighting the amber warning box right underneath.</div></div>
+    <div class="leg-item"><span class="leg-n">3</span><div><b>Repeated dead bullets:</b> 5 identical “not on main yet” lines with no action to trigger landing.</div></div>
+    <div class="leg-item"><span class="leg-n">4</span><div><b>Inverted button hierarchy:</b> Permanent override (“Record as done anyway”) is the sole full-width primary blue button.</div></div>
+    <div class="leg-item"><span class="leg-n ok">5</span><div><b>Pinned subtitle + accurate meta:</b> Project name stays visible in the nav bar; meta explains why Orbit escalated, and tally includes <code>5 on the project branch</code>.</div></div>
+    <div class="leg-item"><span class="leg-n ok">6</span><div><b>Honest amber criterion tint:</b> <code>ON_PROJECT_BRANCH</code> &amp; <code>NO_RECEIPT</code> use amber <code>!</code>; green <code>✓</code> is reserved for criteria proven on <code>main</code> (or confirmed/codeless).</div></div>
+    <div class="leg-item"><span class="leg-n ok">7</span><div><b>Grouped warning + 1-tap remedy:</b> Collapses repeated branch lines and offers <code>Ask coordinator ›</code> to submit the landing candidate in one tap.</div></div>
+    <div class="leg-item"><span class="leg-n ok">8</span><div><b>Safe default leads:</b> <code>Not yet…</code> is primary blue when findings exist; <code>Record as done anyway</code> drops to outlined amber override.</div></div>
+    <div class="leg-item"><span class="leg-n ok">9</span><div><b>Optional note on escalation:</b> Unlike <code>DONE_REQUEST</code> (note required), <code>RECORD_AS_DONE</code> already knows what’s unproven—<code>Send to coordinator</code> works immediately even blank (or says <code>Keep project open</code> if the coordinator ended).</div></div>
+  </div>
+</section>
+
+<!-- ==================== BOARD 2: AFTER DECLINE + MANUAL + WEB ==================== -->
+<section class="board" id="board-2">
+  <h1>After “Not yet…”, Owner Manual Mode &amp; Web Parity</h1>
+  <p class="sub">Distinguishing all three entry points: (1) Coordinator’s <code>DONE_REQUEST</code>, (2) Orbit’s <code>RECORD_AS_DONE</code> escalation, and (3) Owner’s manual <code>Record as done…</code> sheet—plus unified compact preview on Web.</p>
+
+  <div class="row">
+
+    <!-- ④ AFTER DECLINE -->
+    <div class="col">
+      <div class="stage-title">④ After “Not yet…” <span class="pill-tag pill-green">Badge Cleared</span><small>Durable receipt in chat; coordinator wakes with findings</small></div>
+      <div class="ph">
+        <div class="ph-status"><span>9:47</span><span class="ph-status-r">5G+ <span class="bat">73</span></span></div>
+        <div class="chat-screen">
+          <div class="chat-top">
+            <div class="chat-pill">‹</div>
+            <div class="chat-pill grow">
+              <span>Apple session pagination</span>
+              <span class="badge-clear">0 open</span>
+            </div>
+            <div class="chat-pill">···</div>
+          </div>
+
+          <div class="chat-body">
+            <div class="agent-msg">
+              All five tasks for Apple session pagination have finished and staged cleanly onto <code>project/apple-session-pagination</code>.
+            </div>
+
+            <div class="decline-card">
+              <b>You said not yet · Dec 21, 09:47</b>
+              <p>“Land the project branch onto main first.” The card comes back after the coordinator changes something.</p>
+            </div>
+
+            <div class="work-pill">
+              <span class="dot-blue"></span>
+              <span><strong>Coordinator working</strong> · calling <code>landing_submit_candidate</code> for <code>project/apple-session-pagination</code>…</span>
+            </div>
+
+            <div class="amber-box" style="margin-top:auto;background:#eef6ff;border-color:#bdd6ff;color:#143d73;">
+              <h4 style="color:#0a58ca;">Backend invariants fixed alongside UI</h4>
+              <p>• Unified <code>POST /projects/:id/done/decline</code> accepts <code>requestId: null</code> (writes a <code>RESOLVED / DECLINED</code> row, wakes coordinator, syncs APNs badge).<br>
+                 • <code>projectsToRecordAsDone</code> suppresses escalation while coordinator is active AND for the declined <code>(criteriaDigest, stateDigest)</code>—fixing the <code>0ms</code> re-flash bug when declining an older <code>DONE_REQUEST</code>.<br>
+                 • <code>buildLooksFinishedMessage</code> instructs coordinators to call <code>landing_submit_candidate</code>.</p>
+            </div>
+          </div>
+
+          <div class="chat-composer">
+            <span>Message the coordinator…</span>
+            <b>↑</b>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ⑤ MODE 3: OWNER MANUAL -->
+    <div class="col">
+      <div class="stage-title">⑤ Manual “Record as done…” <span class="pill-tag pill-blue">Project Page</span><small>No badge lit → Cancel exits cleanly with zero server write</small></div>
+      <div class="ph">
+        <div class="ph-status"><span>9:47</span><span class="ph-status-r">5G+ <span class="bat">73</span></span></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="nav">
+            <div></div>
+            <div class="nav-center">
+              <div class="nav-title">Record as done?</div>
+              <div class="nav-sub">Apple session pagination</div>
+            </div>
+            <div class="nav-x">✕</div>
+          </div>
+
+          <div class="sheet-body">
+            <p class="meta-line">Owner close-out check · no coordinator request</p>
+            <div class="sec-head"><b>Done when · 5 criteria</b></div>
+            <p class="tally">5 met · 0 landed on main · <span class="warn-txt">5 on the project branch</span></p>
+
+            <div class="panel">
+              <div class="r"><div class="crit"><span class="n">1</span><div class="b">
+                <div class="t">On iOS and macOS, folder Completed (and All) views read GET /sessions/listing…</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">2</span><div class="b">
+                <div class="t">Paginated Apple session lists auto-load the next page via after=&lt;next&gt;…</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+              <div class="r"><div class="crit"><span class="n">3</span><div class="b">
+                <div class="t">Workspace Completed and All folder rows derive counts from folders summary…</div>
+                <div class="st st-amber"><span class="ico ico-amber">!</span>Met · On the project branch</div>
+              </div></div></div>
+            </div>
+
+            <div class="checked-row">
+              <span class="ico ico-green">✓</span>
+              <span>Orbit checked: every criterion is met by its work · nothing running · no open items · confirmed Dec 20</span>
+            </div>
+
+            <div class="amber-box">
+              <h4>Orbit can’t prove 5 things</h4>
+              <p>Criteria 1–5 are on the project branch, not on <code>main</code> yet.</p>
+              <div class="amber-action">
+                <span>Land project branch on main</span>
+                <span class="go">Ask coordinator ›</span>
+              </div>
+            </div>
+            <p class="note-below">Uses <code>inApprovalReview</code> so footer buttons stay pinned cleanly—replacing the double-framed scroll view on Project page.</p>
+          </div>
+
+          <div class="sheet-bar">
+            <div class="btn btn-cancel">Cancel</div>
+            <div class="btn btn-override">Record as done anyway</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ⑥ WEB PARITY + MODE MATRIX -->
+    <div class="col web-col">
+      <div class="stage-title">⑥ Web Parity &amp; 3-Mode Contract <span class="pill-tag pill-blue">Web / Desktop</span><small>Compact preview in chat + dialog with safe button hierarchy</small></div>
+
+      <div class="web-box">
+        <div class="web-chrome">
+          <span class="web-dot"></span><span class="web-dot"></span><span class="web-dot"></span>
+          <span style="margin-left:6px;">Coordinator transcript · compact preview (replaces full inline wall)</span>
+        </div>
+        <div class="web-inner">
+          <div class="web-preview">
+            <div class="web-preview-top">
+              <span class="web-preview-title">Is this project done?</span>
+              <span class="web-badge">FROM ORBIT</span>
+            </div>
+            <div class="web-preview-meta">Apple session pagination · 5 met · 0 landed on main · 5 on the project branch</div>
+            <div class="web-preview-foot">
+              <span>All criteria met · coordinator hasn’t closed it</span>
+              <span>Review &amp; act ›</span>
+            </div>
+          </div>
+
+          <div class="web-dialog">
+            <div class="web-dialog-head">
+              <div>
+                <div style="font-weight:700;font-size:15px;">Is this project done?</div>
+                <div style="font-size:12px;color:#636366;">Apple session pagination · all criteria met, not closed yet</div>
+              </div>
+              <span style="color:#8e8e93;font-size:16px;">✕</span>
+            </div>
+            <div class="web-dialog-body">
+              <div class="amber-box">
+                <h4>Orbit can’t prove 5 things</h4>
+                <p>Criteria 1–5 are on the project branch, not on <code>main</code> yet.</p>
+                <div class="amber-action" style="margin-top:8px;padding:6px 10px;font-size:12.5px;">
+                  <span>Land project branch on main</span>
+                  <span class="go">Ask coordinator ›</span>
+                </div>
+              </div>
+              <p class="note-below" style="margin-top:8px;">No bare <code>Enter</code> hotkey on “Record as done anyway” (only enabled on plain “Record as done” with 0 gaps).</p>
+            </div>
+            <div class="web-dialog-foot">
+              <span class="wbtn wbtn-o">Record as done anyway</span>
+              <span class="wbtn wbtn-p">Not yet…</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="matrix">
+        <h3>Three Entry Points — Actions &amp; Badge Behavior</h3>
+        <table>
+          <thead>
+            <tr><th>Mode</th><th>Source</th><th>Primary / Secondary</th><th>Exit / Badge</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>1. Asked</b><br><code>DONE_REQUEST</code></td>
+              <td>Coordinator called <code>project_request_done</code></td>
+              <td><b>Record as done</b> (blue) + <b>Not yet…</b> (required note)</td>
+              <td><code>Not yet…</code> clears <code>Ready to close</code> &amp; wakes coordinator</td>
+            </tr>
+            <tr>
+              <td><b>2. Escalated</b><br><code>RECORD_AS_DONE</code></td>
+              <td><code>openItems.recordAsDone</code> after timeout / ended</td>
+              <td>If findings: <b>Not yet…</b> (blue, optional note) + <b>Record as done anyway</b> (outlined)</td>
+              <td><code>Not yet…</code> clears badge &amp; holds state until project changes</td>
+            </tr>
+            <tr>
+              <td><b>3. Manual</b><br><code>Record as done…</code></td>
+              <td>Owner opened from Project page (no badge)</td>
+              <td><b>Record as done</b> (blue if 0 gaps; outlined if <i>anyway</i>) + <b>Cancel</b></td>
+              <td><code>Cancel</code> / <code>✕</code> closes cleanly (no server write)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+</body>
+</html>

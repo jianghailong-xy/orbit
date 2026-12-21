@@ -1092,7 +1092,7 @@ struct RunnerDetailContent: View {
     @ViewBuilder private func resourcesSection(_ workspaces: [Agent], now: Date) -> some View {
         let answer = runners.resources[runner.id]
         let section = MachineResources.section(runner: runner, answer: answer,
-                                               workspaceDisk: RunnerAttention.runnerDisk(workspaces), now: now)
+                                               workspaceDisk: RunnerAttention.runnerDisk(workspaces, forRunner: runner.id), now: now)
         let draw = { (tile: MachineResources.Tile) in
             RunnerResourceTile(tile: tile, line: section.showsLines
                 ? MachineResources.line(answer?.samples ?? [], kind: tile.kind, endMs: section.endMs) : nil)
@@ -1279,6 +1279,7 @@ struct RunnerDetailContent: View {
             ForEach(workspaces) { workspace in
                 Button { openWorkspace(workspace.id) } label: {
                     RunnerWorkspaceRow(workspace: workspace,
+                                       runnerID: runner.id,
                                        running: RunnerPageFormat.runningCount(workspace,
                                                                               counts: runners.sessionCounts))
                         .foregroundStyle(Color.primary)

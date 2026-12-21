@@ -1,5 +1,8 @@
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
+import { usePicturesInFlight } from '../lib/picturesInFlight';
+import { sessionScheduleCardsQuery } from '../lib/schedules';
+import { useRevealHeld } from '../lib/useRevealHeld';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
 import {
@@ -69,7 +72,7 @@ import {
   UndoOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useIsFetching, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AgentToolsDrawer, agentToolsMenuStatus } from './AgentToolsDrawer';
 import { useReportChatOnScreen } from './BootGate';
 import {
@@ -238,7 +241,7 @@ import {
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
-import { folderPreview, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
+import { conversationListPage, folderPreview, folderPreviewOrder, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
@@ -440,20 +443,16 @@ import {
   updateSessionConfig,
   switchSessionAccount,
   uploadAttachment,
-  retryTurnTranslation,
-  sendTurnAsWritten,
-  retryReplyTranslation,
   stopSubagentRun,
 } from '../api';
-import { DshRepairCard } from './Transcript';
+import { DshRepairCard, TRANSCRIPT_MEDIA_SIZED } from './Transcript';
 import { useAgentFix } from './AgentFix';
 import { sandboxFixTarget } from '../lib/agentFix';
-import type { SessionSearchHit, TranslationActionResponse } from '@orbit/shared';
+import type { SessionSearchHit } from '@orbit/shared';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import {
   agentLanguageOf,
   answerRefusedUntranslated,
-  bilingualOn,
   heldForTranslation,
   translationLanguageOf,
   translationOn,
@@ -461,8 +460,8 @@ import {
   unavailableTranslationTag,
   useTranslationUnavailable,
 } from '../lib/translation';
-import { QuestionTranslationsCtx, RefusedSendBack, TranslationCtx, type TranslationActions } from './TranslationParts';
-import { useQuestionTranslations } from '../lib/questionTranslations';
+import { RefusedSendBack, TranslationCtx } from './TranslationParts';
+import { mergeQueuedTurn, useSessionTranslation } from '../lib/useSessionTranslation';
 import type { RunnerLoginState } from '@orbit/shared';
 import {
   RunNeverStartedCard,
@@ -4267,11 +4266,12 @@ export function WorkspaceView({
   const urlFolder = searchParams.get('folder');
   // A conversation opened with its row already read (a reload, which the splash read it for) starts on the page it
   // is filed on, where the effect after `listedSessions` would take it a moment later: the list reads that page
-  // once, the read the splash warmed, instead of the workspace's own list and then the page.
+  // once, the read the splash warmed, instead of the workspace's own list and then the page. A folder open in place
+  // on the workspace's list keeps the list, where its rows show the session (conversationListPage).
   const [conversationPage, setConversationPage] = useState<string | null>(() => {
     if (urlFolder || pageInUrl) return urlFolder;
     const opened = qc.getQueryData(sessionQuery(selectedId).queryKey);
-    return opened && placedByOwnFiling(opened) ? filedListPage(opened) : null;
+    return opened && placedByOwnFiling(opened) ? conversationListPage(opened, opened.workspace?.id ?? scopeWorkspaceId) : null;
   });
   if (pageInUrl && conversationPage !== urlFolder) setConversationPage(urlFolder);
   const folderParam = pageInUrl ? urlFolder : conversationPage;
@@ -5129,20 +5129,26 @@ export function WorkspaceView({
   // project whose row the page shows: that row is the one selected for it. Decided once a conversation,
   // when its row and this workspace's list and folders are in.
   const placedSessionId = useRef<string | null>(null);
+  // Its folder open in place on this list: the folder's rows, the read its open row makes (FolderPreviewRows), say
+  // whether they show it, so the placing below waits for them — on a reload they are not in yet.
+  const openHere = !folderParam && selectedSession?.folderId && openFolders.ids.has(selectedSession.folderId)
+    ? selectedSession.folderId : null;
+  const openHereQ = useInfiniteQuery({
+    ...sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere }),
+    enabled: !!openHere && !!scopeWorkspaceId,
+  });
   useEffect(() => {
     if (!selectedId || placedSessionId.current === selectedId || !selectedSession) return;
     if (!scopeWorkspaceId || scopeWorkspaceId !== resolvedWorkspaceId) return;
     if (!sessionsQ.isSuccess || sessionsQ.isPlaceholderData || !foldersQ.isSuccess) return;
     // A member is placed where its project's row is, the coordinator's place, once the project's reads say where.
     if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
+    if (openHere && !listProjectId && !openHereQ.isFetched) return;
     placedSessionId.current = selectedId;
     if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
     // Its folder is open in place on this list and has it read: the folder's rows show it (folderPreview keeps the
-    // open one). One the folder's read doesn't hold yet is placed on the folder's page, as before.
-    const openHere = selectedSession.folderId && openFolders.ids.has(selectedSession.folderId) ? selectedSession.folderId : null;
-    if (!folderParam && openHere && listingRows(qc.getQueryData(sessionListingQuery({
-      runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere,
-    }).queryKey)).some((s) => s.id === selectedId)) return;
+    // open one). One the folder's read doesn't hold is placed on the folder's page, as before.
+    if (openHere && listingRows(openHereQ.data).some((s) => s.id === selectedId)) return;
     const memberOf = selectedSession.projectMembership?.projectId;
     if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
     // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
@@ -5153,7 +5159,7 @@ export function WorkspaceView({
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
-    selectedRole, headerCoordinator, headerCoordinatorRead, openFolders, qc, listRunnerId, listingView]);
+    selectedRole, headerCoordinator, headerCoordinatorRead, openHere, openHereQ.isFetched, openHereQ.data]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder ? `?folder=${encodeId(openFolder.id)}` : '';
   // The project's page on a list's own address (a phone's list): beside a conversation the console
@@ -6395,6 +6401,7 @@ export function WorkspaceView({
     transcriptEvents,
     visibleQueuedTurns,
     seeding,
+    settling,
     detached,
     loadingOlder,
     loadingNewer,
@@ -6418,8 +6425,6 @@ export function WorkspaceView({
     detachedNow,
     backToLatest: streamBackToLatest,
   } = stream;
-  // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
-  useReportChatOnScreen(!!selectedId && eventsSessionId === selectedId && !seeding);
   // The top pill: what is loading above, or the way back up once the reader has left the tail. It is
   // drawn in the header row — centred in it on a wide window, on a line of its own on a phone.
   // A page that lands within LOADING_OLDER_SHOW_AFTER_MS says nothing: only a slow one is announced.
@@ -6493,49 +6498,15 @@ export function WorkspaceView({
   // retry a held message's translation or send it as written (1A), retry a reply's (2A) — and whether
   // the account translates now, which greys a streaming reply. The queue is refetched on the stream's
   // `queued_turns_changed` either way; the answer is written into the row so the chip moves at once.
-  const translationIsOn = translationOn(me.data);
-  const translationBilingual = bilingualOn(me.data);
-  const translationAgentLanguage = agentLanguageOf(me.data);
-  const questionTranslations = useQuestionTranslations(selectedId ?? null, approvals, translationIsOn);
   // Declared further down (it needs the composer); the failed message's Cancel reads it when pressed.
   const restoreUndeliveredRef = useRef<typeof restoreUndelivered>(null);
-  const translationActions = useMemo<TranslationActions>(() => {
-    const settle = (res: TranslationActionResponse) =>
-      setQueued((current) =>
-        current.map((turn) => (turn.turnId === res.turnId ? { ...turn, translation: res.translation } : turn)),
-      );
-    const failed = (what: string) => (e: unknown) =>
-      message.error(what, e instanceof Error ? e.message : undefined);
-    return {
-      on: translationIsOn,
-      bilingual: translationBilingual,
-      agentLanguage: translationAgentLanguage,
-      retryTurn: (turnId) =>
-        selectedId
-          ? retryTurnTranslation(selectedId, turnId).then(settle, failed("Couldn't retry the translation"))
-          : Promise.resolve(),
-      sendAsWritten: (turnId) =>
-        selectedId
-          ? sendTurnAsWritten(selectedId, turnId).then(settle, failed("Couldn't send the message"))
-          : Promise.resolve(),
-      // Withdraw a message held because its translation failed: gone from the conversation, and what
-      // the owner wrote (not a translation) goes back into the composer, as a withdrawn queued message does.
-      cancelTurn: (turnId) => {
-        if (!selectedId) return Promise.resolve();
-        const held = queued.find((turn) => turn.turnId === turnId);
-        return cancelQueuedTurn(selectedId, turnId).then(() => {
-          setQueued((current) => current.filter((turn) => turn.turnId !== turnId));
-          const body = held ? (held.translation?.original ?? held.content) : '';
-          restoreUndeliveredRef.current?.(held?.shell ? `!${body}` : body, held?.attachments);
-        }, failed("Couldn't cancel the message"));
-      },
-      canCancelTurn: (turnId) => queued.some((turn) => turn.turnId === turnId && !turn.opening),
-      retryReply: (seq) =>
-        selectedId
-          ? retryReplyTranslation(selectedId, seq).catch(failed("Couldn't retry the translation"))
-          : Promise.resolve(),
-    };
-  }, [translationIsOn, translationBilingual, translationAgentLanguage, selectedId, queued, setQueued, message]);
+  const translationActions = useSessionTranslation({
+    sessionId: selectedId ?? null,
+    me: me.data,
+    queued,
+    setQueued,
+    onRestoreUndelivered: (text, files) => restoreUndeliveredRef.current?.(text, files),
+  });
   // Walk the pages back until the session's first message is loaded, then sit at the top.
   //
   // Scrolling up alone can't get there: each page lands with the reader's position anchored
@@ -6996,7 +6967,14 @@ export function WorkspaceView({
         el.scrollTo({ top: el.scrollHeight });
     };
     el.addEventListener('load', onLoad, { capture: true });
+    // A fetched picture announces itself as it takes its size, before that frame is painted.
+    const onMediaSized = (): void => {
+      if (keepLanding()) return;
+      if (atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
+    };
+    window.addEventListener(TRANSCRIPT_MEDIA_SIZED, onMediaSized);
     return () => {
+      window.removeEventListener(TRANSCRIPT_MEDIA_SIZED, onMediaSized);
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener(REVIEW_CARD_REVEALED, onReviewRevealed);
       for (const type of readerEvents) el.removeEventListener(type, onReaderInput);
@@ -7986,6 +7964,22 @@ export function WorkspaceView({
     ...sessionCreatedTasksQuery(selectedId ?? ''),
     enabled: Boolean(selectedId) && !selectedTrashed,
   });
+
+  // A cold open shows its conversation once, whole (useRevealHeld): its rows are laid out hidden
+  // behind the skeleton until the window has settled and what draws around it has come — the
+  // Tasks strip and the schedule cards above the composer, and the pictures in its rows.
+  const scheduleCardsLoading = useIsFetching({ queryKey: sessionScheduleCardsQuery(selectedId ?? '').queryKey }) > 0;
+  const picturesInFlight = usePicturesInFlight();
+  const transcriptLanded = !!selectedId && eventsSessionId === selectedId && !seeding;
+  const revealHeld = useRevealHeld({
+    sessionId: selectedId ?? null,
+    seeding: !!selectedId && eventsSessionId === selectedId && seeding,
+    landed: transcriptLanded,
+    eligible: transcriptEvents.length > 0 && !recordAt && !chatReveal && !waitingReveal,
+    pending: settling || createdTasks.isLoading || scheduleCardsLoading || picturesInFlight,
+  });
+  // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
+  useReportChatOnScreen(transcriptLanded && !revealHeld);
   // What a watch's wake line calls the targets it names (WatchWakeCard), by either spelling of their
   // ids: the title the watch itself carries for each target, else the row this conversation's Tasks
   // card holds for it. Both reads are already on this page for the strips above the composer.
@@ -8542,19 +8536,7 @@ export function WorkspaceView({
             current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
           );
         }
-        setQueued((current) =>
-          current.some((turn) => turn.turnId === queuedItem.turnId)
-            ? current.map((turn) => {
-                if (turn.turnId !== queuedItem.turnId) return turn;
-                // The active snapshot can see the translation settle before the send returns.
-                if (
-                  queuedItem.translation?.state === 'TRANSLATING' &&
-                  turn.translation && turn.translation.state !== 'TRANSLATING'
-                ) return turn;
-                return { ...turn, ...queuedItem };
-              })
-            : [...current, queuedItem],
-        );
+        setQueued((current) => mergeQueuedTurn(current, queuedItem));
       } else {
         setIdle(false); // a turn is now starting
         // Shell sends settle into a Bash card rather than a user bubble. Ordinary accepted sends
@@ -8838,20 +8820,84 @@ export function WorkspaceView({
       onUndo: () => restoreMut.mutate({ ...session, notify: false }),
     });
   };
+  const folderListingEntries = (folderId: string, pages: readonly SessionListingPage[]) =>
+    sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
+      ...listingOptions,
+      view: listingView,
+      folderId,
+      motion: (s) => statusGlyphMotion(s),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
+    }).entries;
+  // A row currently shown inside an inline-expanded folder on the workspace list.
+  const inOpenFolder = (id: string): SessionListItem | undefined => {
+    for (const [folderId, sessions] of folderSteps.current) {
+      if (!openFolders.ids.has(folderId)) continue;
+      const found = sessions.find((s) => s.id === id);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  // When `id` belongs to an inline-expanded folder on the workspace list, return that folder's
+  // sessions in preview order (needs-you first, then listing order — including loaded rows past
+  // the preview cap so completing the last previewed row advances to the row sliding into view).
+  const openFolderSessionsOf = (id: string): SessionListItem[] | null => {
+    if (openFolder) return null;
+    const fromSteps = [...folderSteps.current.entries()]
+      .find(([folderId, sessions]) => openFolders.ids.has(folderId) && sessions.some((s) => s.id === id))?.[0];
+    const folderId = fromSteps ?? (
+      selectedSession?.id === id && selectedSession.folderId && openFolders.ids.has(selectedSession.folderId)
+        ? selectedSession.folderId
+        : null
+    );
+    if (!folderId) return null;
+    const cached = qc.getQueryData(
+      sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId }).queryKey,
+    );
+    if (cached?.pages.length) {
+      const ordered = folderPreviewOrder(
+        folderListingEntries(folderId, cached.pages),
+        (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)),
+      );
+      const sessions = ordered.flatMap((e): SessionListItem[] =>
+        e.kind === 'project' ? (e.coordinator ? [e.coordinator] : []) : [e],
+      );
+      if (sessions.some((s) => s.id === id)) return sessions;
+    }
+    return folderSteps.current.get(folderId) ?? null;
+  };
   // Completing/trashing the Open session drops it from the Open list. Keep the
   // selection at the same row: step to the next session down (or the previous one
   // when we just completed the last row) so the cursor stays put instead of jumping
-  // to the top of the list. With nothing left to land on, fall back to the workspace's
+  // to the top of the list. Inside an inline-expanded folder, stay inside that folder
+  // until no sessions remain there, then step to the nearest visible session in the list.
+  // With nothing left to land on, fall back to the workspace's
   // list (same move as the tab switcher) — that re-scopes the left column (a null
   // `selected` would collapse `scopeWorkspaceId` and leak every workspace's sessions) and
   // shows its empty/compose state. A non-open row leaves the conversation untouched.
   const leaveIfOpen = (id: string): void => {
     if (id !== selectedId) return;
-    const idx = orderedSessions.findIndex((s) => s.id === id);
-    const next = idx >= 0 ? (orderedSessions[idx + 1] ?? orderedSessions[idx - 1]) : null;
-    if (next) {
-      navigate(sessionPath(next.id));
-      return;
+    const inFolder = openFolderSessionsOf(id);
+    if (inFolder) {
+      const fIdx = inFolder.findIndex((s) => s.id === id);
+      const nextInFolder = fIdx >= 0 ? (inFolder[fIdx + 1] ?? inFolder[fIdx - 1]) : null;
+      if (nextInFolder) {
+        navigate(sessionPath(nextInFolder.id));
+        return;
+      }
+      const visible = stepLines().flatMap((line) => ('session' in line ? [line.session] : []));
+      const vIdx = visible.findIndex((s) => s.id === id);
+      const nextVisible = vIdx >= 0 ? (visible[vIdx + 1] ?? visible[vIdx - 1]) : (orderedSessions[0] ?? null);
+      if (nextVisible) {
+        navigate(sessionPath(nextVisible.id));
+        return;
+      }
+    } else {
+      const idx = orderedSessions.findIndex((s) => s.id === id);
+      const next = idx >= 0 ? (orderedSessions[idx + 1] ?? orderedSessions[idx - 1]) : null;
+      if (next) {
+        navigate(sessionPath(next.id));
+        return;
+      }
     }
     const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
     navigate(a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`);
@@ -9020,7 +9066,7 @@ export function WorkspaceView({
           if (completeFinishedProject(project)) setMenuOpenId(null);
           return;
         }
-        const row = orderedSessions.find((s) => s.id === menuOpenId);
+        const row = orderedSessions.find((s) => s.id === menuOpenId) ?? inOpenFolder(menuOpenId);
         const source = selectedSession?.id === menuOpenId ? selectedSession : row;
         const sourceView = source ? sessionRowView(source) : rowView;
         if (
@@ -9053,13 +9099,14 @@ export function WorkspaceView({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [menuOpenId, orderedSessions, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
+  }, [menuOpenId, orderedSessions, openFolders, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
     folderListing.projects, effectiveView, completeProjectMut]);
   useEffect(() => {
     if (menuOpenId && !orderedSessions.some((s) => s.id === menuOpenId) &&
+      !inOpenFolder(menuOpenId) &&
       !folderListing.projects.some((p) => p.id === menuOpenId) &&
       !(projectColumnOpen && projectMembers.some((s) => s.id === menuOpenId))) setMenuOpenId(null);
-  }, [menuOpenId, orderedSessions, folderListing.projects, projectColumnOpen, projectMembers]);
+  }, [menuOpenId, orderedSessions, openFolders, folderListing.projects, projectColumnOpen, projectMembers]);
   const deleteMut = useMutation({
     mutationFn: (session: SessionToastTarget) => deleteSession(session.id),
     onSuccess: (_d, session) => {
@@ -12113,13 +12160,7 @@ export function WorkspaceView({
             view={listingView}
             selectedId={selectedId}
             poll={(query) => listPollMs(controlLive, query)}
-            entries={(pages) => sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
-              ...listingOptions,
-              view: listingView,
-              folderId: row.folder.id,
-              motion: (s) => statusGlyphMotion(s),
-              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
-            }).entries}
+            entries={(pages) => folderListingEntries(row.folder.id, pages)}
             renderEntry={(entry) => entryRow(entry, null)}
             onShown={(folderId, sessions) => {
               if (sessions) folderSteps.current.set(folderId, sessions);
@@ -14592,9 +14633,14 @@ export function WorkspaceView({
               <div className="chat-note">Session not found.</div>
             </div>
           ) : selectedId ? (
-            <div className="workspace-sessions" ref={scrollRef}>
+            <>
+            {revealHeld && (
+              <div className="transcript-reveal-cover">
+                <TranscriptSkeleton />
+              </div>
+            )}
+            <div className={`workspace-sessions${revealHeld ? ' reveal-held' : ''}`} ref={scrollRef}>
               <TranslationCtx.Provider value={translationActions}>
-              <QuestionTranslationsCtx.Provider value={questionTranslations}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
               {/* The way back up and the way to the person's last message live in the header's
@@ -15052,9 +15098,9 @@ export function WorkspaceView({
               )}
               </ExchangeTreeCtx.Provider>
               </WatchWakeNamesCtx.Provider>
-              </QuestionTranslationsCtx.Provider>
               </TranslationCtx.Provider>
             </div>
+            </>
           ) : setupCardPage ? (
             // A scroller of its own, not `scrollRef`: this is no conversation, and the card is read from
             // its top, where the tail pin would take a pane shorter than the card away from it.

@@ -143,10 +143,11 @@ internal object SessionListTime {
         }
     }
 
-    fun format(session: DirectorySession, now: Instant = Instant.now()): String? =
+    fun format(session: DirectorySession, now: Instant = Instant.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? =
         if (session.hasWorkingSpinner()) session.currentTurnStartedAt?.let { TaskTime.elapsed(it, now) }
-        // listedAt, not lastTurnAt: the time a row shows agrees with where it sits (owner 2026-11-26).
-        else (session.listedAt ?: session.createdAt)?.let { WikiDate.relative(it, now) }
+        // listedAt, not lastTurnAt: the time a row shows agrees with where it sits (owner 2026-11-26), counted by calendar day as
+        // its heading is.
+        else (session.listedAt ?: session.createdAt)?.let { sessionRowTime(it, now, zone) }
 }
 
 /**

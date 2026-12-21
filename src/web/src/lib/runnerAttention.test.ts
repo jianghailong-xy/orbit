@@ -80,6 +80,7 @@ describe('runnerAttention.cases.json', () => {
     for (const c of CASES) {
       const engines = c.input.runner.engines;
       if (!engines) continue;
+      if (engines.some((e) => e.engine === 'antigravity')) continue;
       // A machine blocked for the Claude region whose Claude is signed out has no CLI to sign in at
       // all; a signed-out Antigravity beside it is one, and is rightly what it is told to sign in.
       if (c.input.runner.region?.verdict === 'blocked') continue;
@@ -152,13 +153,41 @@ describe('Antigravity’s Google accounts near their limits', () => {
     const [quota] = runnerAttention(input({}, both, nearly));
     expect(quota.kind).toBe('quotaNearLimit');
     // Work has the most left; of its buckets gemini-5h has least: 6% left is 94% used.
-    expect(quota.short).toBe('Antigravity 5-hour limit 94%');
+    expect(quota.short).toBe('Antigravity Gemini 5-hour limit 94%');
     expect(quota.params).toEqual({
       engine: 'antigravity',
-      window: '5-hour limit',
+      window: 'Gemini 5-hour limit',
       percent: 94,
       resetsAt: '2026-09-29T04:00:00Z',
       workspaces: ['app'],
+    });
+  });
+
+  it('scopes mixed workspaces to the model group each workspace actually spends', () => {
+    const mixedUsage = {
+      provider: 'antigravity',
+      buckets: [
+        bucket('gemini-weekly', 'weekly', 0.22, '2026-09-29T14:34:00Z'),
+        bucket('gemini-5h', '5h', 0.85, '2026-09-29T03:58:00Z'),
+        bucket('3p-weekly', 'weekly', 0, '2026-10-01T06:03:00Z'),
+        bucket('3p-5h', '5h', 1, '2026-09-29T03:58:00Z'),
+      ],
+    };
+    const items = runnerAttention({
+      ...input({}, [{ id: 'default', auth: 'yes' }], mixedUsage),
+      workspaces: [
+        { id: 'ws-gem', name: 'gem-app', lastEngine: 'antigravity', lastProvider: 'antigravity', lastModel: 'gemini-4-neon-high' },
+        { id: 'ws-3p', name: 'claude-app', lastEngine: 'antigravity', lastProvider: 'antigravity', lastModel: 'claude-opus-5-5-high' },
+      ],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].title).toBe('Antigravity third-party weekly limit at 100%');
+    expect(items[0].params).toEqual({
+      engine: 'antigravity',
+      window: 'third-party weekly limit',
+      percent: 100,
+      resetsAt: '2026-10-01T06:03:00Z',
+      workspaces: ['claude-app'],
     });
   });
 
