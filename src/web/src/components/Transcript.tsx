@@ -257,7 +257,7 @@ import {
   targetForReference,
   type OrbitLinkRef,
 } from '../lib/orbitLink';
-import { OrbitLinkCardsCtx, OrbitLinkCreated, orbitLinkCardComponents } from './OrbitLinkCard';
+import { OrbitCreatedToolCard, OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
 import { claudeRegionErrorLine } from '../lib/claudeRegion';
@@ -4824,7 +4824,19 @@ function resolveAttachmentName(label: string, headerFileName: string | null): st
 // message (`card`), it is drawn as a file card instead — a badge for its kind, the name, and the
 // kind or its state under it (docs/mocks/chat-file-attachment, option A); a link in a reply's
 // text keeps the inline chip.
-export function AttachmentFile({ id, name, mime, card = false }: { id: string; name?: string; mime?: string; card?: boolean }) {
+export function AttachmentFile({
+  id,
+  name,
+  mime,
+  card = false,
+  inline = false,
+}: {
+  id: string;
+  name?: string;
+  mime?: string;
+  card?: boolean;
+  inline?: boolean;
+}) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
   const panel = useHtmlFilePanelAvailable();
@@ -4856,12 +4868,12 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       </span>
     </>
   );
-  const cardClass = kind ? ' is-card' : '';
+  const surfaceClass = kind ? ' is-card' : inline ? ' is-inline' : '';
   // Static export: the download endpoint is bearer-guarded and non-image files aren't
   // embedded, so surface the attachment's name as an inert chip rather than a dead button.
   if (exp) {
     return (
-      <span className={`chat-file${cardClass}`} title={label}>
+      <span className={`chat-file${surfaceClass}`} title={label}>
         {kind ? cardFace(kind.kind) : <><PaperClipOutlined /><span className="chat-file-name">{label}</span></>}
       </span>
     );
@@ -4870,7 +4882,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
   if (expired) {
     return (
       <Tooltip content={label} truncatedOnly>
-        <span className={`chat-file is-expired${cardClass}`}>
+        <span className={`chat-file is-expired${surfaceClass}`}>
           {kind ? cardFace(evidenceFileExpiredLine(expired.at)) : (
             <>
               <PaperClipOutlined />
@@ -4899,7 +4911,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
         mime={effectiveMime}
         previewKind={previewKind}
         face={kind ? cardFace(kind.kind) : undefined}
-        cardClass={cardClass}
+        cardClass={surfaceClass}
         open={previewing}
         onOpenChange={setPreviewing}
         load={hit ? hit.load : () => resolveFileObjectUrl(resolve, id)}
@@ -4978,7 +4990,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
     <Tooltip content={actionLabel}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}${cardClass}`}
+        className={`chat-file${failed ? ' is-error' : ''}${surfaceClass}`}
         onClick={download}
         aria-label={actionLabel}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
@@ -5018,7 +5030,7 @@ function AttachmentLink({ id, name }: { id: string; name?: string }) {
       active = false;
     };
   }, [id, readFolder, exp]);
-  if (!folder || exp) return <AttachmentFile id={id} name={name} />;
+  if (!folder || exp) return <AttachmentFile id={id} name={name} inline />;
   return <AttachmentFolderView folder={folder} title={name || folder.label || folder.name || 'Folder'} />;
 }
 
@@ -5471,10 +5483,12 @@ function LocalArtifactFile({
   artifactPath,
   label,
   downloadName,
+  inline = false,
 }: {
   artifactPath: string;
   label?: string;
   downloadName?: string;
+  inline?: boolean;
 }) {
   const resolve = useContext(ArtifactResolverContext);
   const exp = useContext(ExportCtx);
@@ -5486,9 +5500,9 @@ function LocalArtifactFile({
   if (!resolve || exp) {
     return (
       <Tooltip content={artifactPath} delay={TEXT_TOOLTIP_DELAY_MS}>
-        <span className="md-image-unavailable">
+        <span className={`md-image-unavailable${inline ? ' is-inline' : ''}`}>
           <PaperClipOutlined />
-          <code>{shown}</code>
+          {inline ? <span className="chat-file-name">{shown}</span> : <code>{shown}</code>}
         </span>
       </Tooltip>
     );
@@ -5516,6 +5530,7 @@ function LocalArtifactFile({
         label={shown}
         path={artifactPath}
         previewKind={previewKind}
+        cardClass={inline ? ' is-inline' : ''}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, artifactPath)}
@@ -5526,7 +5541,7 @@ function LocalArtifactFile({
     <Tooltip content={failed ? `Retry download ${filename}` : `Download ${filename}`}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}`}
+        className={`chat-file${failed ? ' is-error' : ''}${inline ? ' is-inline' : ''}`}
         onClick={download}
         aria-label={failed ? `Retry download ${filename}` : `Download ${filename}`}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
@@ -5673,6 +5688,7 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
         artifactPath={artifactPath}
         label={label}
         downloadName={fileLabel(artifactPath)}
+        inline
       />
     );
   }
@@ -5682,14 +5698,14 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
     if (looksLikeImagePath(relativePath)) {
       return <LocalArtifactImage artifactPath={relativePath} alt={label} />;
     }
-    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} />;
+    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} inline />;
   }
   if (typeof href === 'string' && isLocalFileSrc(href)) {
     return (
       <Tooltip content={href} delay={TEXT_TOOLTIP_DELAY_MS} mono>
-        <span className="md-image-unavailable">
+        <span className="md-image-unavailable is-inline">
           <PaperClipOutlined />
-          <code>{fileLabel(href)}</code>
+          <span className="chat-file-name">{fileLabel(href)}</span>
         </span>
       </Tooltip>
     );
@@ -6187,17 +6203,22 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // distinct "Shell" card, not Claude's Bash tool — see describeTool's isShell branch.
   const isShell = node.id.startsWith('shell-');
   const exp = useContext(ExportCtx);
+  const linkCards = useContext(OrbitLinkCardsCtx);
   // A wiki chat's drafting call (contract `chat.drafts.toolResult`) is drawn as the card its answer names, wherever the
   // chat is shown — the panel and the full session page provide the card's host; a share link and an export do not.
   const draftCall = useContext(WikiDraftCardCtx) !== null && wikiChatDraftingCall(node.name, node.input);
+  const createCall = ORBIT_CREATE_TOOLS.has(node.name);
+  const hasPreviewCreated =
+    createCall && linkCards !== null && !!node.result && !node.result.isError &&
+    createdLinks(node.name, node.result.content, node.result.isError).length > 0;
   // A plan is the point of the turn — open it by default. A result carrying an image no longer
   // opens (owner, 11-11): an agent reading a screenshot is a step, and its picture waits for a click
   // like any other output; the click is what fetches back bytes the server clipped.
   // A static export opens every card (nothing can be un-folded after the fact).
-  // A created batch joins them: it is a write to state outside this session, the titles it names
-  // appear nowhere else in the transcript, and under auto-approval the panel that would have shown
-  // them was never on screen. The folded row carries the shape and the count — which is what the
-  // batch *is*, not what it did.
+  // A created batch joins them when it has no live unified card yet: it is a write to state outside
+  // this session, the titles it names appear nowhere else in the transcript, and under auto-approval
+  // the panel that would have shown them was never on screen. Once the unified create card shows the
+  // live task list directly, the static batch list waits behind the header fold so titles aren't drawn twice.
   // A failure used to open too. It is the loudest thing a call can do and the least
   // proportionate to unfold: the input is what has the lines (a heredoc clamps at
   // sixteen), the reason is four — and the agent, not the reader, is the first responder
@@ -6209,7 +6230,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     !!startOpen ||
     node.name === 'ExitPlanMode' ||
     isShell ||
-    isAutoOpenBatch(node);
+    (!hasPreviewCreated && isAutoOpenBatch(node));
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
   const isQuestion = node.name === 'AskUserQuestion';
   // Opening a clipped card pulls its untrimmed call/result back (see useFullPayload); until
@@ -6223,8 +6244,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // So does the owner's chat reply to a card, whose words are the end of the result.
   const chatReply = ownerChatReplyOf(node) !== null;
   const landingSubmitCall = isLandingSubmitCandidateTool(node.name);
-  // A create draws what it wrote under its row (`OrbitLinkCreated`), read off its receipt while folded.
-  const createCall = ORBIT_CREATE_TOOLS.has(node.name);
+  // A create draws what it wrote in its unified card (`OrbitCreatedToolCard`), read off its receipt while folded.
   const needsWholeResult =
     node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall || createCall;
   const hideResult = resultRepeatsBody(node);
@@ -6265,7 +6285,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     !node.result.isError &&
     answer !== '' &&
     (!node.result.truncated || !!fullResult);
-  const defaultOpen = usuallyOpen || questionUnread;
+  const unifiedCreate = createCall && created.length > 0 && linkCards !== null;
+  const defaultOpen = (unifiedCreate && node.name === 'mcp__orbit__task_create_batch' ? !!exp || !!startOpen : usuallyOpen) || questionUnread;
   const open = manualOpen ?? defaultOpen;
   // `input` keeps its reference across tree rebuilds (the source event object is reused when
   // events are appended, and a refetched payload is held in state), so this holds the computed
@@ -6364,6 +6385,76 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
     if (draftId) return <WikiDraftCard draftId={draftId} />;
     if (node.result.truncated && !fullResult) return null;
   }
+  const detailNode = hasDetail && open ? (
+    <div className="chat-tool-detail">
+      {isDelegate && subagentIsQueued(run) && <SubagentQueuedDetail slotWait={run.slotWait} runId={runId} />}
+      {why && <SubagentWhy why={why} run={run} />}
+      {/* A failed call is opened to find out why, and the input is rarely the answer — a
+          heredoc alone clamps to sixteen lines, which is enough to push the reason off the
+          bottom of the card. Put the error first when there is one; everywhere else the
+          call still reads input-then-output. */}
+      {node.result?.isError && !outcome && (
+        <ToolResult seq={node.seq} content={resultContent} isError compact markdown={isSubWorkspace} />
+      )}
+      {node.name === 'Workflow' && (
+        <WorkflowProgressDetail
+          node={node}
+          live={live}
+          // Before a runner that reports progress, a workflow's receipt is still all there is.
+          // An agent's ack is internal metadata; its own transcript below says what it did.
+          fallback={
+            launchReceipt && node.name === 'Workflow' ? (
+              <ToolResult seq={node.seq} content={resultContent} compact />
+            ) : null
+          }
+        />
+      )}
+      {body && (node.name === 'Workflow' || node.name === ORBIT_WORKFLOW_TOOL ? (
+        <details className="chat-workflow-source" open={exp ? true : undefined}>
+          <summary>Workflow source</summary>
+          <div className="chat-tool-body">{body}</div>
+        </details>
+      ) : <div className="chat-tool-body">{body}</div>)}
+      {node.name !== 'Workflow' && (node.children.length > 0 || waitingLine) && (
+        <div className="chat-subagent">
+          <NodeList nodes={node.children} live={live} />
+          {waitingLine}
+        </div>
+      )}
+      {/* A sub-agent's totals close its transcript rather than open it. */}
+      {isBackgroundTask && node.name !== 'Workflow' && <TaskProgressDetail id={node.id} />}
+      {/* A question's result, once read, is only the replay above said again. */}
+      {/* An interrupted run's result is only the runner saying it was interrupted: its end says that, once. */}
+      {isDelegate
+        ? node.result && !node.result.isError && ended?.status !== 'INTERRUPTED' && (
+            <DelegateResult content={resultContent} run={run} seq={node.seq} steps={node.children} />
+          )
+        : node.result && !node.result.isError && !hideResult && !launchReceipt && !outcome && (
+            <ToolResult seq={node.seq} content={resultContent} compact markdown={isSubWorkspace} />
+          )}
+      {!node.result && isShell && <LiveShellOutput toolUseId={node.id} seq={node.seq} />}
+      {ended && <SubagentEndBlock run={ended} runId={runId} wake={endWake} />}
+    </div>
+  ) : null;
+  if (unifiedCreate) {
+    return (
+      <>
+        <OrbitCreatedToolCard
+          seq={node.seq}
+          label={label}
+          icon={icon}
+          fallbackTitle={title}
+          batchSummary={node.name === 'mcp__orbit__task_create_batch' ? title : undefined}
+          links={created}
+          hasDetail={hasDetail}
+          open={open}
+          onToggle={hasDetail ? () => setManualOpen((prev) => !(prev ?? defaultOpen)) : undefined}
+          detail={detailNode}
+        />
+        {ownerWords && <OwnerChatBubble words={ownerWords} />}
+      </>
+    );
+  }
   return (
     <>
       <div
@@ -6428,11 +6519,6 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             ) : (
               <SubagentLiveLine node={node} live={live} />
             )))}
-        {created.length > 0 && (
-          <div className="chat-tool-created">
-            <OrbitLinkCreated links={created} />
-          </div>
-        )}
         {questions.length > 0 && !(hasDetail && open) && (
           <QuestionFolded
             questions={shown}
@@ -6440,57 +6526,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             onOpen={() => setManualOpen((prev) => !(prev ?? defaultOpen))}
           />
         )}
-        {hasDetail && open && (
-          <div className="chat-tool-detail">
-            {isDelegate && subagentIsQueued(run) && <SubagentQueuedDetail slotWait={run.slotWait} runId={runId} />}
-            {why && <SubagentWhy why={why} run={run} />}
-            {/* A failed call is opened to find out why, and the input is rarely the answer — a
-                heredoc alone clamps to sixteen lines, which is enough to push the reason off the
-                bottom of the card. Put the error first when there is one; everywhere else the
-                call still reads input-then-output. */}
-            {node.result?.isError && !outcome && (
-              <ToolResult seq={node.seq} content={resultContent} isError compact markdown={isSubWorkspace} />
-            )}
-            {node.name === 'Workflow' && (
-              <WorkflowProgressDetail
-                node={node}
-                live={live}
-                // Before a runner that reports progress, a workflow's receipt is still all there is.
-                // An agent's ack is internal metadata; its own transcript below says what it did.
-                fallback={
-                  launchReceipt && node.name === 'Workflow' ? (
-                    <ToolResult seq={node.seq} content={resultContent} compact />
-                  ) : null
-                }
-              />
-            )}
-            {body && (node.name === 'Workflow' || node.name === ORBIT_WORKFLOW_TOOL ? (
-              <details className="chat-workflow-source" open={exp ? true : undefined}>
-                <summary>Workflow source</summary>
-                <div className="chat-tool-body">{body}</div>
-              </details>
-            ) : <div className="chat-tool-body">{body}</div>)}
-            {node.name !== 'Workflow' && (node.children.length > 0 || waitingLine) && (
-              <div className="chat-subagent">
-                <NodeList nodes={node.children} live={live} />
-                {waitingLine}
-              </div>
-            )}
-            {/* A sub-agent's totals close its transcript rather than open it. */}
-            {isBackgroundTask && node.name !== 'Workflow' && <TaskProgressDetail id={node.id} />}
-            {/* A question's result, once read, is only the replay above said again. */}
-            {/* An interrupted run's result is only the runner saying it was interrupted: its end says that, once. */}
-            {isDelegate
-              ? node.result && !node.result.isError && ended?.status !== 'INTERRUPTED' && (
-                  <DelegateResult content={resultContent} run={run} seq={node.seq} steps={node.children} />
-                )
-              : node.result && !node.result.isError && !hideResult && !launchReceipt && !outcome && (
-                  <ToolResult seq={node.seq} content={resultContent} compact markdown={isSubWorkspace} />
-                )}
-            {!node.result && isShell && <LiveShellOutput toolUseId={node.id} seq={node.seq} />}
-            {ended && <SubagentEndBlock run={ended} runId={runId} wake={endWake} />}
-          </div>
-        )}
+        {detailNode}
         {/* Its end turn still on the queue: the agent has not read it, and the reader can keep it back. */}
         {ended && dontSend && <SubagentWakeQueued onDontSend={dontSend} />}
       </div>

@@ -4064,7 +4064,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2330 gives owner_request an Ask origin: asked_by_session_id becomes nullable, asked_by_help_ask_id and its
       // foreign key are added, and the kind, payload and origin CHECKs are set. Catalog changes on owner_request only:
       // no row is written, no task or judgment data changes, and it creates or replaces no function.
-      '2330_owner_request_ask_origin'],
+      '2330_owner_request_ask_origin',
+      // 2331 replaces session_project_capacity_serialize() (1421) and session_admission_lock_order() (1422) with their
+      // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
+      // preserved relation or DONE fence changes, and no row is written.
+      '2331_session_non_live_trigger_fast_path'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

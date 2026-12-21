@@ -3055,16 +3055,30 @@ describe('tool run folding', () => {
     expect(bare.querySelector('.chat-session-card-status')?.textContent).toBe('pending');
   });
 
-  // A create's receipt names what it wrote; the row draws that task's card under itself
-  // (docs/mocks/task-create-card, A), and only once the receipt says it was written.
-  it('draws the task a create wrote under its row', () => {
+  // A create's receipt names what it wrote; once written inside a live conversation, the call
+  // becomes one unified card (docs/mocks/task-create-card-polish, Option A) with the title once,
+  // clean metadata in the header, and the live status in place of the green tool check.
+  it('renders a written task create as one unified card without duplicating the title', () => {
     const taskUuid = '0193f2a1-0000-7000-8000-000000000002';
     const linkCards: OrbitLinkCards = {
       host: 'orbit.test',
       register: () => {},
       previewFor: (link) =>
         link.target.kind === 'task' && link.target.id === taskUuid
-          ? ({ kind: 'task', id: taskUuid, state: 'ok', task: { title: 'Fix login redirect', status: 'TODO', runs: 0 } } as any)
+          ? ({
+              kind: 'task',
+              id: taskUuid,
+              state: 'ok',
+              task: {
+                title: 'Fix login redirect',
+                status: 'IN_PROGRESS',
+                running: true,
+                queued: false,
+                assignee: { id: 'w1', name: 'orbit-ws01' },
+                runs: 1,
+                lastRun: { status: 'RUNNING', runState: 'RUNNING', numTurns: 0, endedAt: null },
+              },
+            } as any)
           : undefined,
       stateWord: (row: any) => String(row.status),
     };
@@ -3083,23 +3097,149 @@ describe('tool run folding', () => {
         renderToStaticMarkup(
           <MemoryRouter>
             <OrbitLinkCardsCtx.Provider value={linkCards}>
-              <Transcript events={callWith('mcp__orbit__task_create', { title: 'Fix login redirect' }, receipt(outcome))} />
+              <Transcript events={callWith('mcp__orbit__task_create', { title: 'Fix login redirect', description: 'Fix the redirect loop.' }, receipt(outcome))} />
             </OrbitLinkCardsCtx.Provider>
           </MemoryRouter>,
         ),
       ).window.document;
 
     const written = draw('written');
-    const under = written.querySelector('.chat-tool-card .chat-tool-created');
-    expect(under?.textContent).toContain('Fix login redirect');
+    const card = written.querySelector('.chat-tool-card.chat-tool-create');
+    expect(card).toBeTruthy();
+    // Title appears once (in the clickable task row), never duplicated in the header row.
+    expect(card?.textContent?.split('Fix login redirect').length).toBe(2);
+    expect(card?.querySelector('.chat-tool-create-head')?.textContent).toContain('Create task');
+    expect(card?.querySelector('.chat-tool-create-meta')?.textContent).toContain('orbit-ws01 · run 1');
+    expect(card?.querySelector('.chat-tool-create-meta')?.textContent).not.toContain('last Running');
+    expect(card?.querySelector('.chat-tool-create-status')?.textContent).toContain('Running');
+    expect(card?.querySelector('a.chat-tool-create-row')?.getAttribute('href')).toBe(`/tasks/${encodeId(taskUuid)}`);
 
-    // Waiting on the owner's card, or declined: nothing was written, so there is no card.
-    expect(draw('pending').querySelector('.chat-tool-created')).toBeNull();
-    expect(draw('declined').querySelector('.chat-tool-created')).toBeNull();
+    // Waiting on the owner's card, or declined: nothing was written, so it stays a plain tool row.
+    expect(draw('pending').querySelector('.chat-tool-create')).toBeNull();
+    expect(draw('declined').querySelector('.chat-tool-create')).toBeNull();
   });
 
-  // The agent then links what it filed, as it is told to: that task's card is already under the row,
-  // so the reply keeps the link and draws no second card. Another task in the reply still gets one.
+  // A written project create uses the same unified two-line card (Option A), and a written batch
+  // integrates its live rows into one unified card without auto-opening the duplicate static list.
+  it('renders written project and batch creates in the unified card', () => {
+    const projectUuid = '0193f2a1-0000-7000-8000-000000000010';
+    const t1Uuid = '0193f2a1-0000-7000-8000-000000000011';
+    const t2Uuid = '0193f2a1-0000-7000-8000-000000000012';
+    const linkCards: OrbitLinkCards = {
+      host: 'orbit.test',
+      register: () => {},
+      previewFor: (link) => {
+        if (link.target.kind === 'project' && link.target.id === projectUuid) {
+          return {
+            kind: 'project',
+            id: projectUuid,
+            state: 'ok',
+            project: {
+              title: 'Windows ACP test parity',
+              status: 'OPEN',
+              total: 5,
+              buckets: { running: 1, ready: 2, blocked: 0, awaitingVerification: 0, done: 2, failed: 0, cancelled: 0 },
+              coordinatorSessionId: null,
+              coordinator: { status: 'RUNNING', runState: 'RUNNING', lastTurnAt: null, updatedAt: null },
+            },
+          } as any;
+        }
+        if (link.target.kind === 'task' && link.target.id === t1Uuid) {
+          return {
+            kind: 'task',
+            id: t1Uuid,
+            state: 'ok',
+            task: {
+              title: 'Move tests',
+              status: 'DONE',
+              running: false,
+              queued: false,
+              project: { id: projectUuid, title: 'Windows ACP' },
+              assignee: { id: 'w1', name: 'orbit-ws01' },
+              runs: 1,
+              lastRun: { status: 'SUCCEEDED', runState: 'SUCCEEDED', numTurns: 12, endedAt: null },
+            },
+          } as any;
+        }
+        if (link.target.kind === 'task' && link.target.id === t2Uuid) {
+          return {
+            kind: 'task',
+            id: t2Uuid,
+            state: 'ok',
+            task: {
+              title: 'Drop skip list',
+              status: 'IN_PROGRESS',
+              running: true,
+              queued: false,
+              project: { id: projectUuid, title: 'Windows ACP' },
+              assignee: { id: 'w1', name: 'orbit-ws01' },
+              runs: 1,
+              lastRun: { status: 'RUNNING', runState: 'RUNNING', numTurns: 3, endedAt: null },
+            },
+          } as any;
+        }
+        return undefined;
+      },
+      stateWord: (row: any) => (row.runState === 'RUNNING' ? 'Running' : 'Finished'),
+    };
+    const projectReceipt = JSON.stringify({
+      receiptVersion: 1,
+      ok: true,
+      outcome: 'written',
+      operation: 'project_create',
+      entityType: 'project',
+      id: encodeId(projectUuid),
+      link: `orbit-project:${encodeId(projectUuid)}`,
+    });
+    const batchReceipt = JSON.stringify({
+      receiptVersion: 1,
+      ok: true,
+      outcome: 'written',
+      operation: 'task_create_batch',
+      items: [
+        { entityType: 'task', id: encodeId(t1Uuid), link: `orbit-task:${encodeId(t1Uuid)}` },
+        { entityType: 'task', id: encodeId(t2Uuid), link: `orbit-task:${encodeId(t2Uuid)}` },
+      ],
+    });
+    const doc = new JSDOM(
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <OrbitLinkCardsCtx.Provider value={linkCards}>
+            <Transcript
+              events={[
+                ...callWith('mcp__orbit__project_create', { title: 'Windows ACP test parity', goal: 'Run tests on Windows.' }, projectReceipt),
+                ...callWith(
+                  'mcp__orbit__task_create_batch',
+                  { tasks: [{ title: 'Move tests' }, { title: 'Drop skip list' }] },
+                  batchReceipt,
+                  10,
+                ),
+              ]}
+            />
+          </OrbitLinkCardsCtx.Provider>
+        </MemoryRouter>,
+      ),
+    ).window.document;
+
+    const projCard = doc.querySelector('.chat-tool-create[data-kind="project"]');
+    expect(projCard).toBeTruthy();
+    expect(projCard?.textContent?.split('Windows ACP test parity').length).toBe(2);
+    expect(projCard?.querySelector('.chat-tool-create-meta')?.textContent).toContain('Done 2 / 5 · Open 3 · Running 1');
+    expect(projCard?.querySelector('.chat-tool-create-status')?.textContent).toContain('Running');
+    expect(projCard?.querySelector('a.chat-tool-create-row')?.getAttribute('href')).toBe(`/projects/${encodeId(projectUuid)}`);
+
+    const batchCard = doc.querySelector('.chat-tool-create.is-batch');
+    expect(batchCard).toBeTruthy();
+    expect(batchCard?.querySelector('.chat-tool-create-meta')?.textContent).toContain('Windows ACP · 2 tasks · 1 done');
+    expect(batchCard?.querySelector('.chat-tool-create-status')?.textContent).toContain('1 running');
+    expect(batchCard?.querySelectorAll('.chat-tool-create-batch-row')).toHaveLength(2);
+    // Live batch card stays folded over the static `.tool-batch` list so titles are not drawn twice.
+    expect(batchCard?.querySelector('.tool-batch')).toBeNull();
+  });
+
+  // The agent then links what it filed, as it is told to: that task is already drawn by the unified
+  // create card above, so the reply keeps the link and draws no second card. Another task in the
+  // reply still gets one.
   it('does not draw a created task twice when the reply links it', () => {
     const taskUuid = '0193f2a1-0000-7000-8000-000000000002';
     const otherUuid = '0193f2a1-0000-7000-8000-000000000003';
@@ -3130,11 +3270,12 @@ describe('tool run folding', () => {
       ),
     ).window.document;
 
+    // One unified create card for Task 2, and one standalone link card for Task 3 in the reply.
+    expect(doc.querySelectorAll('.chat-tool-create')).toHaveLength(1);
     const cards = [...doc.querySelectorAll('.orbit-link-card')];
-    // One under the create row, one for the other task in the reply — none for the created task in the reply.
-    expect(cards.map((card) => !!card.closest('.chat-tool-created'))).toEqual([true, false]);
-    expect(cards[1].textContent).toContain('Task 3');
-    const reply = [...doc.querySelectorAll('a')].find((a) => a.textContent === 'Task 2');
+    expect(cards).toHaveLength(1);
+    expect(cards[0].textContent).toContain('Task 3');
+    const reply = [...doc.querySelectorAll('a:not(.chat-tool-create-row)')].find((a) => a.textContent === 'Task 2');
     expect(reply).toBeTruthy();
   });
 

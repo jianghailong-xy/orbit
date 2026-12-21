@@ -469,6 +469,20 @@ public struct ProjectDoneDeclineBody: Codable, Equatable, Sendable {
     }
 }
 
+/// `POST /projects/:id/done/decline` — unified owner "Not yet…" for either a named `DONE_REQUEST`
+/// or an Orbit-escalated `RECORD_AS_DONE` (`requestId == nil`, note optional).
+public struct ProjectDoneUnifiedDeclineBody: Codable, Equatable, Sendable {
+    public let requestId: String?
+    public let note: String
+    public let sendAsWritten: Bool?
+
+    public init(requestId: String? = nil, note: String = "", sendAsWritten: Bool = false) {
+        self.requestId = requestId
+        self.note = note
+        self.sendAsWritten = sendAsWritten ? true : nil
+    }
+}
+
 /// The request ended by "Not yet…", and where the note went (`ProjectDoneRequestDeclined`). Only
 /// the item is read: what the card says afterwards is drawn from the reads that follow.
 public struct ProjectDoneRequestDeclined: Codable, Equatable, Sendable {
@@ -575,6 +589,8 @@ public enum ProjectDone {
     public static let declineHeading = "You said not yet"
     public static let declineHint = "The card comes back after the coordinator changes something."
     public static let heading = "Is this project done?"
+    /// `DONE_CARD_RECORD_HEADING`.
+    public static let recordHeading = "Record as done?"
     /// `DONE_CARD_COORDINATOR_CALL`.
     public static let coordinatorCall = "Coordinator’s call"
     /// `DONE_CARD_DONE_WHEN`.
@@ -603,6 +619,28 @@ public enum ProjectDone {
     public static let notYet = "Not yet…"
     /// `DONE_CARD_MISSING` — what "Not yet…" asks for.
     public static let missingBeforeDone = "What’s missing before it’s done?"
+    /// `DONE_CARD_NOT_YET_OPTIONAL_LABEL`.
+    public static let notYetOptionalLabel = "Tell the coordinator what’s next (optional)"
+    /// `DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER`.
+    public static let notYetOptionalPlaceholder = "Optional note — leave blank to send the findings above to the coordinator"
+    /// `DONE_CARD_NOT_YET_ESCALATED_HINT`.
+    public static let notYetEscalatedHint = "Closes this card, clears Needs you, and wakes the coordinator with these findings. It won’t return until the project changes."
+    /// `DONE_CARD_KEEP_OPEN`.
+    public static let keepProjectOpen = "Keep project open"
+    /// `DONE_CARD_CANCEL`.
+    public static let cancel = "Cancel"
+    /// `DONE_CARD_LAND_ON_MAIN`.
+    public static let landOnMain = "Land project branch on {main}"
+    /// `DONE_CARD_ASK_COORDINATOR_LAND`.
+    public static let askCoordinatorLand = "Ask coordinator"
+    /// `DONE_CARD_REVIEW_AND_ACT`.
+    public static let reviewAndAct = "Review & act"
+    /// `DONE_CARD_ESCALATED_META`.
+    public static let escalatedMeta = "all criteria met · coordinator hasn’t closed it"
+    /// `DONE_CARD_OWNER_CHECK_META`.
+    public static let ownerCheckMeta = "owner close-out check"
+    /// `DONE_CHECK_ON_PROJECT_BRANCH_GROUP`.
+    public static let checkOnProjectBranchGroup = "{criteria} are on the project branch, not on {main} yet"
     /// `DONE_CARD_RECEIPT`.
     public static let receipt = "You recorded this project done"
     /// `DONE_CARD_GAPS_ACCEPTED`.
@@ -809,16 +847,19 @@ public enum ProjectDone {
         guard let counts else { return "" }
         let waitPart = waitingConfirmation > 0
             ? [cardWaitConfirmation.replacingOccurrences(of: "{n}", with: String(waitingConfirmation))] : []
+        let onProjectBranch = counts.count(.onProjectBranch)
         let noBranch = counts.count(.noBranch)
         let nothing = nothingToLandCount(counts)
         // The unmet criteria, apart from any landing reason; those waiting for a confirmation are
         // said by their own part, so none is counted twice.
         let unmet = max(0, notMetCount(counts) - waitingConfirmation)
-        return (["\(counts.met) met", "\(counts.onMain) \(landedOn(main))"]
-                + (noBranch > 0 ? ["\(noBranch) \(reasonLabel(.noBranch))"] : [])
-                + (nothing > 0 ? ["\(nothing) \(nothingToLand)"] : [])
-                + (unmet > 0 ? ["\(unmet) \(notMet)"] : [])
-                + waitPart).joined(separator: " · ")
+        var parts = ["\(counts.met) met", "\(counts.onMain) \(landedOn(main))"]
+        if onProjectBranch > 0 { parts.append("\(onProjectBranch) \(reasonLabel(.onProjectBranch))") }
+        if noBranch > 0 { parts.append("\(noBranch) \(reasonLabel(.noBranch))") }
+        if nothing > 0 { parts.append("\(nothing) \(nothingToLand)") }
+        if unmet > 0 { parts.append("\(unmet) \(notMet)") }
+        parts.append(contentsOf: waitPart)
+        return parts.joined(separator: " · ")
     }
 
     /// `projectDoneReceiptTally` — the receipt's: how many were met, then the same three.
@@ -924,9 +965,13 @@ public enum ProjectDone {
     }
 
     /// The card's meta line: which project, and who asked and how long it has waited — or that
-    /// nobody asked: "Aurora · asked by the coordinator · waiting 25m".
-    public static func meta(projectTitle: String, asked: Bool, waiting: String?) -> String {
-        guard asked else { return "\(projectTitle) · \(noRequestMeta)" }
+    /// Orbit escalated it / owner opened close-out check.
+    public static func meta(projectTitle: String, asked: Bool, waiting: String?,
+                            escalated: Bool = false, ownerInitiated: Bool = false) -> String {
+        guard asked else {
+            let tail = escalated ? escalatedMeta : ownerInitiated ? ownerCheckMeta : noRequestMeta
+            return "\(projectTitle) · \(tail)"
+        }
         return ([projectTitle, askedByCoordinator] + [waiting].compactMap { $0 }).joined(separator: " · ")
     }
 
@@ -1147,10 +1192,11 @@ public enum ProjectDone {
     /// `ProjectNotDoneCard` keeps the card's whole body, as the browser keeps
     /// `ProjectWhyNotDoneCard`'s: only its settled branch is drawn, and only on the project page.
     public static func slot(subject: ProjectDoneSubject?, request: ProjectOpenItemRow?,
-                            waitingKind: SessionWaitingKind?, record: ProjectDoneRecord?) -> Slot {
+                            waitingKind: SessionWaitingKind?, record: ProjectDoneRecord?,
+                            recordAsDone: Bool = false) -> Slot {
         guard let subject, subject.counts != nil else { return .none }
         // Asked, reminded, or just recorded here: the owner's card, or the receipt it turned into.
-        if request != nil || waitingKind == .recordAsDone || record != nil {
+        if request != nil || waitingKind == .recordAsDone || recordAsDone || record != nil {
             return .done(requestID: request?.itemId)
         }
         // DONE, read off the document so that it survives a reload: the owner's record keeps its

@@ -8,6 +8,7 @@ import OrbitKit
 private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     static var queries: [[String: String]] = []
+    static var paths: [String] = []
     static var inFlight = 0
     static var mostInFlight = 0
     static var timesOut = false
@@ -20,6 +21,7 @@ private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
     static func reset() {
         lock.lock()
         queries = []
+        paths = []
         inFlight = 0
         mostInFlight = 0
         timesOut = false
@@ -49,6 +51,7 @@ private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
         }
         Self.lock.lock()
         Self.queries.append(Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") }))
+        Self.paths.append(request.url?.path ?? "")
         Self.inFlight += 1
         Self.mostInFlight = max(Self.mostInFlight, Self.inFlight)
         let timesOut = Self.timesOut
@@ -66,9 +69,12 @@ private final class CompletedListURLProtocol: URLProtocol, @unchecked Sendable {
                 client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
                 return
             }
-            let body = "[" + (0..<rows).map {
+            let sessions = (0..<rows).map {
                 #"{"id":"S\#($0)","title":"Done","status":"SUCCEEDED","lifecycleState":"\#(state)","agentId":"W1"\#(membership)}"#
-            }.joined(separator: ",") + "]"
+            }
+            let body = request.url?.path == "/api/sessions/listing"
+                ? #"{"entries":["# + sessions.map { #"{"kind":"session","session":\#($0)}"# }.joined(separator: ",") + #"],"next":null}"#
+                : "[" + sessions.joined(separator: ",") + "]"
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -97,6 +103,9 @@ final class CompletedListReadTests: XCTestCase {
         return AgentsModel(api: api)
     }
 
+    private let completed = SessionListScope(agentID: "W1", view: .completed)
+    private let trash = SessionListScope(agentID: "W1", view: .trash)
+
     private var sent: [[String: String]] {
         CompletedListURLProtocol.lock.lock()
         defer { CompletedListURLProtocol.lock.unlock() }
@@ -105,18 +114,19 @@ final class CompletedListReadTests: XCTestCase {
 
     func testTheCompletedReadCarriesALimitAndTheWorkspace() async {
         let agents = model()
-        await agents.loadSessions(agentID: "W1", view: .completed, reset: true)
+        await agents.loadSessions(completed, reset: true)
 
         XCTAssertEqual(sent, [["view": "completed", "workspaceId": "W1", "limit": "40"]])
         XCTAssertEqual(agents.agentSessions.map(\.id), ["S0"])
-        XCTAssertFalse(agents.hasMoreSessions, "a short page is the whole list")
+        XCTAssertEqual(CompletedListURLProtocol.paths, ["/api/sessions/listing"])
+        XCTAssertFalse(agents.hasMore(completed), "a page with nothing after it is the whole list")
     }
 
     /// The page's first read, its poll and a row action's refresh falling together are one read.
     func testAtMostOneCompletedReadIsInFlight() async {
         let agents = model()
         let loads = (0..<3).map { _ in
-            Task { await agents.loadSessions(agentID: "W1", view: .completed) }
+            Task { await agents.loadSessions(completed) }
         }
         for load in loads { await load.value }
 
@@ -124,7 +134,7 @@ final class CompletedListReadTests: XCTestCase {
         XCTAssertEqual(CompletedListURLProtocol.mostInFlight, 1)
         XCTAssertEqual(agents.agentSessions.map(\.id), ["S0"])
 
-        await agents.loadSessions(agentID: "W1", view: .completed)
+        await agents.loadSessions(completed)
         XCTAssertEqual(sent.count, 2, "once it has answered, the next read goes out")
     }
 
@@ -132,37 +142,58 @@ final class CompletedListReadTests: XCTestCase {
     /// after it send nothing, and the rows on screen stay.
     func testNoImmediateIdenticalReReadAfterAClientTimeout() async {
         let agents = model()
-        await agents.loadSessions(agentID: "W1", view: .completed)
+        await agents.loadSessions(completed)
         XCTAssertEqual(agents.agentSessions.map(\.id), ["S0"])
 
         CompletedListURLProtocol.lock.lock()
         CompletedListURLProtocol.timesOut = true
         CompletedListURLProtocol.lock.unlock()
-        await agents.loadSessions(agentID: "W1", view: .completed)
+        await agents.loadSessions(completed)
         XCTAssertEqual(sent.count, 2)
 
-        await agents.loadSessions(agentID: "W1", view: .completed)
+        await agents.loadSessions(completed)
         await agents.reloadCurrentSessions()
         XCTAssertEqual(sent.count, 2, "no identical read went out straight after the timeout")
         XCTAssertEqual(agents.agentSessions.map(\.id), ["S0"], "the rows on screen stay")
     }
 
-    /// A full page offers Show more, which reads the list a page longer.
-    func testShowMoreReadsAPageLonger() async {
+    /// A list whose first read timed out has nothing on its way, also when it is left and come back to
+    /// while the identical read may not go out yet.
+    func testAFailedFirstReadIsNotLeftLoading() async {
+        CompletedListURLProtocol.lock.lock()
+        CompletedListURLProtocol.timesOut = true
+        CompletedListURLProtocol.lock.unlock()
+        let agents = model()
+        XCTAssertTrue(agents.isLoading(completed))
+        await agents.loadSessions(completed, reset: true)
+        XCTAssertFalse(agents.isLoading(completed))
+        XCTAssertNotNil(agents.errorText)
+
+        await agents.loadSessions(trash, reset: true)
+        await agents.loadSessions(completed, reset: true)
+        XCTAssertFalse(agents.isLoading(completed))
+        XCTAssertEqual(sent.map { $0["view"] }, ["completed", "trash"])
+    }
+
+    /// Trash and a list by tag are read flat: a full page has more behind it, and its end reads the list a page longer.
+    func testAFlatListReadsItsNextPageAsALongerOne() async {
         CompletedListURLProtocol.lock.lock()
         CompletedListURLProtocol.rows = SessionListPage.size
         CompletedListURLProtocol.lock.unlock()
         let agents = model()
-        await agents.loadSessions(agentID: "W1", view: .completed, reset: true)
-        XCTAssertTrue(agents.hasMoreSessions)
+        await agents.loadSessions(trash, reset: true)
+        XCTAssertTrue(agents.hasMore(trash))
 
-        await agents.loadMoreSessions()
+        await agents.loadNextPage(trash)
         XCTAssertEqual(sent.map { $0["limit"] }, ["40", "80"])
         XCTAssertEqual(agents.sessionLimit, 80)
 
         // Another list starts at a page again.
-        await agents.loadSessions(agentID: "W1", view: .trash, reset: true)
-        XCTAssertEqual(sent.last, ["view": "trash", "workspaceId": "W1", "limit": "40"])
+        let byTag = SessionListScope(agentID: "W1", view: .completed, byTag: true)
+        await agents.loadSessions(byTag, reset: true)
+        XCTAssertEqual(sent.last, ["view": "completed", "workspaceId": "W1", "limit": "40"])
+        XCTAssertNil(agents.pages(byTag))
+        XCTAssertEqual(Set(CompletedListURLProtocol.paths), ["/api/sessions"])
     }
 
     /// A project whose members this workspace's Completed page shows, coordinated from another
@@ -175,7 +206,7 @@ final class CompletedListReadTests: XCTestCase {
         CompletedListURLProtocol.projectMembers = true
         CompletedListURLProtocol.lock.unlock()
         let agents = model()
-        await agents.loadSessions(agentID: "W1", view: .completed, reset: true)
+        await agents.loadSessions(completed, reset: true)
 
         XCTAssertEqual(sent, [["view": "completed", "workspaceId": "W1", "limit": "40"]])
         CompletedListURLProtocol.lock.lock()
@@ -187,21 +218,15 @@ final class CompletedListReadTests: XCTestCase {
                                         "workspace W2's coordinator is in what W1's Completed list groups by")
         XCTAssertEqual(coordinator.agentId, "W2")
 
-        // The grouping the Completed list draws (AgentPanes.projectListing), from the model's rows.
-        let isCoordinator = { (session: Session) in session.projectMembership?.role == .coordinator }
-        let listing = SessionProjectGrouping.listing(agents.agentSessions, folders: [], projects: [],
-                                                     view: .completed, byTag: false, workspaceID: "W1",
-                                                     coordinators: agents.allProjectSessions.filter(isCoordinator),
-                                                     contentSessions: agents.allProjectSessions)
+        // The grouping the Completed list draws (AgentPanes.projectListing), from the model's pages.
+        let inputs = SessionListInputs(workspaceID: "W1", sessions: agents.agentSessions, pages: agents.pages(completed),
+                                       placements: agents.placements(completed), accountSessions: [],
+                                       allSessions: agents.allProjectSessions, folders: [], projects: [], watches: [:],
+                                       view: .completed, searching: false, runnerOffline: false)
+        let listing = try XCTUnwrap(inputs.pagedListing(line: { SessionLine.make(for: $0, live: true) }))
         XCTAssertTrue(listing.projects.isEmpty, "no project row in W1 for a coordinator that runs in W2")
         XCTAssertEqual(listing.sessions.map(\.id), ["S0"])
         XCTAssertEqual(listing.marks["S0"]?.projectId, "P1")
-
-        // Without the placement read — what the page alone holds — the member would be drawn under
-        // a project row of W1's own.
-        let pageOnly = SessionProjectGrouping.listing(agents.agentSessions, folders: [], projects: [],
-                                                      view: .completed, byTag: false, workspaceID: "W1")
-        XCTAssertEqual(pageOnly.projects.map(\.id), ["P1"])
     }
 
     /// The same in Open: the account's Open list holds every Open coordinator, but not one that was
@@ -213,7 +238,7 @@ final class CompletedListReadTests: XCTestCase {
             """.utf8))
         let agents = model()
         agents.refreshOpen = { [member] }
-        await agents.loadSessions(agentID: "W1", view: .open, reset: true)
+        await agents.loadSessions(SessionListScope(agentID: "W1", view: .open), reset: true)
 
         for _ in 0..<40 where !agents.allProjectSessions.contains(where: { $0.id == "C1" }) {
             try await Task.sleep(for: .milliseconds(50))
@@ -234,7 +259,7 @@ final class CompletedListReadTests: XCTestCase {
         XCTAssertEqual(listing.marks["S0"]?.projectId, "P1")
 
         // The same list again asks nothing more.
-        await agents.loadSessions(agentID: "W1", view: .open)
+        await agents.loadSessions(SessionListScope(agentID: "W1", view: .open))
         CompletedListURLProtocol.lock.lock()
         XCTAssertEqual(CompletedListURLProtocol.placementQueries.count, 1)
         CompletedListURLProtocol.lock.unlock()

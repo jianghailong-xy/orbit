@@ -29,6 +29,7 @@ object ProjectDone {
     const val declineHeading = "You said not yet"
     const val declineHint = "The card comes back after the coordinator changes something."
     const val heading = "Is this project done?"
+    const val recordHeading = "Record as done?"
     const val coordinatorCall = "Coordinator’s call"
     const val doneWhen = "Done when"
     const val whatOrbitCantProve = "What Orbit can’t prove"
@@ -48,6 +49,17 @@ object ProjectDone {
     const val recordAsDoneAnyway = "Record as done anyway"
     const val notYet = "Not yet…"
     const val missingBeforeDone = "What’s missing before it’s done?"
+    const val notYetOptionalLabel = "Tell the coordinator what’s next (optional)"
+    const val notYetOptionalPlaceholder = "Optional note — leave blank to send the findings above to the coordinator"
+    const val notYetEscalatedHint = "Closes this card, clears Needs you, and wakes the coordinator with these findings. It won’t return until the project changes."
+    const val keepProjectOpen = "Keep project open"
+    const val cancel = "Cancel"
+    const val landOnMain = "Land project branch on {main}"
+    const val askCoordinatorLand = "Ask coordinator"
+    const val reviewAndAct = "Review & act"
+    const val escalatedMeta = "all criteria met · coordinator hasn’t closed it"
+    const val ownerCheckMeta = "owner close-out check"
+    const val checkOnProjectBranchGroup = "{criteria} are on the project branch, not on {main} yet"
     const val receipt = "You recorded this project done"
     const val gapsAccepted = "gaps accepted"
     const val seeWhatAccepted = "See what you accepted"
@@ -123,13 +135,15 @@ object ProjectDone {
     fun cardTally(counts: JsonObject?, main: String = RunSettings.defaultMainBranch, waitingConfirmation: Int = 0): String {
         counts ?: return ""
         val wait = listOfNotNull(waitingConfirmation.takeIf { it > 0 }?.let { DoneCopy.DONE_CARD_WAIT_CONFIRMATION.replace("{n}", "$it") })
+        val onProjectBranch = counts.obj("byReason")?.number("ON_PROJECT_BRANCH") ?: 0
         val noBranch = counts.obj("byReason")?.number("NO_BRANCH") ?: 0
         val nothing = nothingToLandCount(counts)
         // The unmet criteria, apart from any landing reason; those waiting for a confirmation are said by their own part, so none is
         // counted twice.
         val unmet = max(0, notMetCount(counts) - waitingConfirmation)
         return (listOf("${counts.n("met")} met", "${counts.n("onMain")} ${landedOn(main)}") +
-            listOfNotNull(noBranch.takeIf { it > 0 }?.let { "$it ${reasonLabel("NO_BRANCH")}" }, nothing.takeIf { it > 0 }?.let { "$it $nothingToLand" },
+            listOfNotNull(onProjectBranch.takeIf { it > 0 }?.let { "$it ${reasonLabel("ON_PROJECT_BRANCH")}" },
+                noBranch.takeIf { it > 0 }?.let { "$it ${reasonLabel("NO_BRANCH")}" }, nothing.takeIf { it > 0 }?.let { "$it $nothingToLand" },
                 unmet.takeIf { it > 0 }?.let { "$it $notMet" }) + wait)
             .joinToString(" · ")
     }
@@ -258,8 +272,17 @@ object ProjectDone {
     fun requestWaiting(waitingSince: String?, now: Instant): String? = ProjectTime.parse(waitingSince)?.let { "waiting ${ProjectTime.span(ProjectTime.between(it, now))}" }
     /** The card's meta line: which project, and who asked and how long it has waited — or that nobody asked:
      * "Aurora · asked by the coordinator · waiting 25m". */
-    fun meta(projectTitle: String, asked: Boolean, waiting: String?) =
-        if (!asked) "$projectTitle · $noRequestMeta" else (listOf(projectTitle, askedByCoordinator) + listOfNotNull(waiting)).joinToString(" · ")
+    fun meta(projectTitle: String, asked: Boolean, waiting: String?, escalated: Boolean = false, ownerInitiated: Boolean = false): String {
+        if (!asked) {
+            val tail = when {
+                escalated -> escalatedMeta
+                ownerInitiated -> ownerCheckMeta
+                else -> noRequestMeta
+            }
+            return "$projectTitle · $tail"
+        }
+        return (listOf(projectTitle, askedByCoordinator) + listOfNotNull(waiting)).joinToString(" · ")
+    }
     /** What the record press says: anyway while some criterion is not met. */
     /** The press on a card: "anyway" while some criterion is not met, or — on a card nobody asked for — while the check found
      * something or has not answered; with every criterion met and nothing found it is plainly Record as done (board 02 ⑤ H). */
@@ -335,9 +358,9 @@ object ProjectDone {
      * done… or a press here recorded it — or its receipt once it is recorded. Nothing asks "Why is this project not done?" in a
      * conversation (21090b959). */
     sealed interface Slot { data object None : Slot; data class Done(val requestId: String?) : Slot }
-    fun slot(doc: JsonObject?, request: JsonObject?, waitingKind: String?, record: JsonObject?): Slot {
+    fun slot(doc: JsonObject?, request: JsonObject?, waitingKind: String?, record: JsonObject?, recordAsDone: Boolean = false): Slot {
         if (doc == null || counts(doc) == null) return Slot.None
-        if (request != null || waitingKind == "RECORD_AS_DONE" || record != null) return Slot.Done(request?.text("itemId"))
+        if (request != null || waitingKind == "RECORD_AS_DONE" || recordAsDone || record != null) return Slot.Done(request?.text("itemId"))
         if (ProjectDoc.status(doc) == "DONE" && doc.text("doneBy") == "OWNER") return Slot.Done(null)
         return Slot.None
     }

@@ -59,10 +59,10 @@ final class SessionListSwitchWiringTests: XCTestCase {
     /// the error text.
     func testALoadSupersededMidFlightWritesNothing() throws {
         let agents = code(try appSource("AgentsModel.swift"))
-        let load = try slice(agents, from: "func loadSessions(agentID: String, view: SessionView, reset: Bool = false) async {",
+        let load = try slice(agents, from: "func loadSessions(_ scope: SessionListScope, reset: Bool = false) async {",
                              to: "\n    }\n")
 
-        let order = try positions(["let isCurrent = { self.lastSessionQuery.map",
+        let order = try positions(["let isCurrent = { self.lastSessionQuery?.source == scope.source }",
                                    "let read = try await sessionListReads.read(",
                                    "guard isCurrent(), view == .open || limit == sessionLimit else { return }",
                                    "SessionFilter.forAgent(all, agentID: agentID, view: view)"], in: load)
@@ -74,5 +74,14 @@ final class SessionListSwitchWiringTests: XCTestCase {
                      "catch { if isCurrent() { assignIfChanged(\\.errorText, friendly(error)) } }"] {
             XCTAssertTrue(load.contains(part), "a superseded load doesn't touch `\(part)`")
         }
+
+        // The pages of a Completed / All list are its own: they are written unless the workspace or the
+        // view has moved on, whichever of its lists is on screen.
+        let listing = try slice(agents, from: "private func loadListing(_ scope: SessionListScope) async {", to: "\n    }\n")
+        let pages = try positions(["let isHeld = { self.lastSessionQuery.map { $0.agentID == scope.agentID && $0.view == scope.view } ?? false }",
+                                   "try await readListingPage(scope, after: pages.last?.next)",
+                                   "guard isHeld() else { return }",
+                                   "write(pages, placements, to: scope)"], in: listing)
+        XCTAssertEqual(pages, pages.sorted())
     }
 }
