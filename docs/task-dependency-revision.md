@@ -151,7 +151,7 @@ COMMIT 时重读该 Session（**不信 `NEW`**——延迟约束触发器在 COM
 若它是 `dispatch_origin = 'PROJECT_COORDINATOR'` 且其 Task 还有未完成前置，就 `RAISE EXCEPTION
 DISPATCH_DEPENDENCY_CHANGED`，整个 dispatch（action、Session、状态写）一起回滚，交给 reconciler 重试。
 
-它不是装饰，它是**滚动升级期间的那张网**：新副本靠 revision 行锁互斥，旧副本不知道要取它——这条检查是
+它不是装饰，它是**滚动升级期间的那张网**（HISTORY: the 0132 rollout）：新副本靠 revision 行锁互斥，旧副本不知道要取它——这条检查是
 两个版本都绕不过去的。谓词与授权适配器计数的那条完全同形（同 owner、只有 `DONE` 算满足），并且只对
 Coordinator 派发生效：用户手动"开始执行"一个前置未完成的任务是合法的，`dependenciesReady` 是准入事实
 不是数据规则。
@@ -170,13 +170,13 @@ Coordinator 派发生效：用户手动"开始执行"一个前置未完成的任
 
 ## 5. (HISTORY) 上线、回滚、混版
 
-**滚动升级（新 schema + 新旧副本混跑）**
+**滚动升级（新 schema + 新旧副本混跑）** (HISTORY: the 0132 rollout)
 
 * 新副本：取 revision 行，互斥成立。
 * 旧副本：不取，但它的 dispatch 在 COMMIT 撞上 `session_dispatch_dependency_check`——要么本来就对，
   要么整笔回滚由 reconciler 重试。**不会静默错误 dispatch**，这一条有专门用例覆盖
   （`an old replica that skips the revision is refused at COMMIT`）。
-* 旧副本建的 Task 照样有 revision 行（seed 触发器在数据库里）。
+* 旧副本建的 Task 照样有 revision 行（the seed trigger was in the database until 2341）。
 
 **新代码 + 旧 schema（先发代码后跑 migration）**：新代码会查一张不存在的表 → dispatch 直接报错、
 不 dispatch。所以顺序必须是**先 migration 后代码**，与本仓库既有的部署顺序（apiserver 启动时跑
