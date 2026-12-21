@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HelpArticle, HelpIndex } from '@orbit/shared';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
+import { LocaleProvider } from './lib/locale';
 import { ThemeProvider } from './lib/theme';
 import { HELP_DRAWER_EVENT } from './lib/help/openHelpDrawer';
 import { HELP_FAQ } from './lib/homeSeo';
@@ -224,11 +225,13 @@ async function visit(path: string): Promise<void> {
     root!.render(
       <QueryClientProvider client={client}>
         <ThemeProvider>
-          <BrowserRouter>
-            <BootGate>
-              <App />
-            </BootGate>
-          </BrowserRouter>
+          <LocaleProvider>
+            <BrowserRouter>
+              <BootGate>
+                <App />
+              </BootGate>
+            </BrowserRouter>
+          </LocaleProvider>
         </ThemeProvider>
       </QueryClientProvider>,
     );
@@ -387,9 +390,9 @@ describe('the article language', () => {
     expect(requests.map((r) => r.url)).toContain('/api/help/articles/machine-offline?lang=zh-Hans');
   });
 
-  it("a signed-in account whose Your language is Chinese reads the articles in Chinese until it chooses otherwise", async () => {
+  it('a signed-in account whose interface is Chinese reads the articles in Chinese until it chooses otherwise', async () => {
     signIn();
-    mePreferences = { translationLanguage: 'zh-Hans' };
+    mePreferences = { uiLanguage: 'zh-Hans' };
     await visit('/help');
     expect(picker()?.value).toBe('zh-Hans');
     expect(requests.map((r) => r.url)).toContain('/api/help?lang=zh-Hans');
