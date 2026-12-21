@@ -31748,6 +31748,9 @@ button.project-open-item-action:disabled {
 .wk-home-state { margin-top: 6px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
 /* The home's content line with Run now at its end. */
 .wk-home-state:has(.wk-status-run) { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+/* There it stands beside the 32px Agent button, so it takes the Agent's box rather than a small button's. */
+.wk-home-state span.wk-status-run { display: inline-flex; }
+.wk-home-state .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
 .wk-pl-doc .main > .q.lead { color: var(--text-2); }
 .wk-pl-doc.todo .main > .t { color: var(--text-3); }
 .wk-pl-doc.phone.topic { grid-template-columns: minmax(0, 1fr) 12px; }
