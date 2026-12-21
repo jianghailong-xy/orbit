@@ -321,6 +321,11 @@ test('the orphan sweep’s notices to this conversation are read off its ledger 
   const at = new Date('2026-12-04T11:15:00.000Z');
   const nobody = { id: randomUUID(), clientTurnId: derivedUuid(`project-orphan:v1:${PROJECT}:TASK_RUN:x`), content: '[Nobody has this: …]' };
   const reminder = { id: randomUUID(), clientTurnId: derivedUuid(`project-orphan:v1:${PROJECT}:EVIDENCE_REMIND:e:0`), content: '[Reminder 1: …]' };
+  const landingReminder = {
+    id: randomUUID(),
+    clientTurnId: derivedUuid(`project-orphan:v1:${PROJECT}:LANDING_WORK_READY_REMIND:w:0`),
+    content: '[Reminder 1: staged code work is still waiting for a landing candidate]',
+  };
   const untitled = { id: randomUUID(), clientTurnId: derivedUuid(`project-orphan:v1:${PROJECT}:gone`), content: '[Nobody has this: …]' };
   const gone = randomUUID();
   let asked: unknown;
@@ -331,21 +336,22 @@ test('the orphan sweep’s notices to this conversation are read off its ledger 
       return [
         { taskId: TASK, orphanKey: 'TASK_RUN:x', clientTurnId: nobody.clientTurnId, createdAt: at },
         { taskId: TASK, orphanKey: 'EVIDENCE_REMIND:e:0', clientTurnId: reminder.clientTurnId, createdAt: at },
+        { taskId: TASK, orphanKey: 'LANDING_WORK_READY_REMIND:w:0', clientTurnId: landingReminder.clientTurnId, createdAt: at },
         { taskId: gone, orphanKey: 'gone', clientTurnId: untitled.clientTurnId, createdAt: at },
       ];
     } },
     task: { findMany: async () => [{ id: TASK, title: 'Turn in place at the goal' }] },
   };
-  const read = await readCoordinatorDeliveryCards(db as never, sessionId, [nobody, reminder, untitled]);
+  const read = await readCoordinatorDeliveryCards(db as never, sessionId, [nobody, reminder, landingReminder, untitled]);
   const task = { id: TASK, title: 'Turn in place at the goal' };
   assert.deepEqual(read, new Map([
     [nobody.id, card({ kind: 'NOBODY_HAS_THIS', task, deliveredAt: at.toISOString() })],
     [reminder.id, card({ kind: 'EVIDENCE_UNDECIDED', task, deliveredAt: at.toISOString() })],
-  ]), 'a notice whose task no longer reads has no card, and stays the words');
+  ]), 'a landing-work-ready reminder and a notice whose task no longer reads stay plain words');
   assert.deepEqual(asked, {
     sessionId,
     recipient: 'COORDINATOR',
-    clientTurnId: { in: [nobody.clientTurnId, reminder.clientTurnId, untitled.clientTurnId] },
+    clientTurnId: { in: [nobody.clientTurnId, reminder.clientTurnId, landingReminder.clientTurnId, untitled.clientTurnId] },
   }, 'only notices told to this conversation, under these turns’ keys');
 });
 

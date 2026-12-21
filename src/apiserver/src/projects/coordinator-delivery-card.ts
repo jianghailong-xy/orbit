@@ -83,6 +83,7 @@ export async function readCoordinatorDeliveryCards(
         select: { id: true, title: true },
       })).map((task) => [task.id, task.title]));
       for (const notice of notices) {
+        if (notice.orphanKey.startsWith('LANDING_WORK_READY_REMIND:')) continue;
         const turn = notice.clientTurnId ? byKey.get(notice.clientTurnId) : undefined;
         const title = titles.get(notice.taskId);
         if (!turn || !title || title.trim() === '') continue;
