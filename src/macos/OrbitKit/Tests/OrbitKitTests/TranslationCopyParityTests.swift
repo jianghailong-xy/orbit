@@ -79,42 +79,40 @@ final class TranslationCopyParityTests: XCTestCase {
     }
 
     func testTheSettingsCardsWordsAreTheWebs() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.settings)
-        assertContains(web, #"<SettingsSection title="\#(TranslationCopy.title)">"#, in: Self.settings)
-        // The page draws each row's title and description from settingsIndex.ts, which says their words.
-        let index = try source(Self.settingsIndex)
-        // The switch's line names the agent language: built by `translationEnabledDescription`, which
-        // the row is drawn with, and the index's own entry is its English default.
-        let hint = TranslationCopy.translateConversationsHint(.en)
-        let template = "`" + hint.replacingOccurrences(of: "English", with: "${agentLanguage}") + "`"
-        assertContains(index, "translationEnabledDescription(agentLanguage: string): string { return \(template); }",
-                       in: Self.settingsIndex)
-        assertContains(index, "'translationEnabled', '/settings/general', \(literal(TranslationCopy.translateConversations)), translationEnabledDescription('English'), ",
-                       in: Self.settingsIndex)
-        assertContains(web, "description={translationEnabledDescription(TRANSLATION_LANGUAGE_NAMES[agentLanguageOf(me)])}",
-                       in: Self.settings)
-        for (anchor, title, hint) in [
-            ("translationLanguage", TranslationCopy.yourLanguage, TranslationCopy.yourLanguageHint),
-            ("agentLanguage", TranslationCopy.agentsWorkIn, TranslationCopy.agentsWorkInHint),
+        assertContains(web, "<SettingsSection title={t('settings.sectionTranslation')}>", in: Self.settings)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sectionTranslation), TranslationCopy.title)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.translateConversations), TranslationCopy.translateConversations)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.translateConversationsDescription, ["language": .text("English")]),
+                       TranslationCopy.translateConversationsHint(.en))
+        assertContains(web, "t('settings.translateConversations')", in: Self.settings)
+        assertContains(web, "t('settings.translateConversationsDescription',", in: Self.settings)
+        for (titleKey, descKey, title, hint) in [
+            ("settings.yourLanguage", "settings.yourLanguageDescription", TranslationCopy.yourLanguage, TranslationCopy.yourLanguageHint),
+            ("settings.agentsWorkIn", "settings.agentsWorkInDescription", TranslationCopy.agentsWorkIn, TranslationCopy.agentsWorkInHint),
         ] {
-            assertContains(web, "title={S.\(anchor).title} description={S.\(anchor).description}", in: Self.settings)
-            assertContains(index, "'\(anchor)', '/settings/general', \(literal(title)), \(literal(hint))", in: Self.settingsIndex)
+            assertContains(web, "title={t('\(titleKey)')} description={t('\(descKey)')}", in: Self.settings)
+            XCTAssertEqual(en.t(titleKey), title)
+            XCTAssertEqual(en.t(descKey), hint)
+            XCTAssertFalse(zh.t(titleKey).isEmpty)
         }
         // Both pickers over the one list.
-        assertContains(web, "aria-label=\"\(TranslationCopy.agentsWorkIn)\"", in: Self.settings)
+        assertContains(web, "aria-label={t('settings.agentsWorkIn')}", in: Self.settings)
         XCTAssertEqual(web.components(separatedBy: "options={TRANSLATION_LANGUAGE_OPTIONS}").count - 1, 2,
                        "\(Self.settings): both pickers offer TRANSLATION_LANGUAGE_OPTIONS")
-        assertContains(web, TranslationCopy.footnote, in: Self.settings)
+        assertContains(web, "t('settings.translationBilingualFootnote')", in: Self.settings)
+        assertContains(web, "t('settings.translationFootnote')", in: Self.settings)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.translationBilingualFootnote), TranslationCopy.bilingualFootnote)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.translationFootnote), TranslationCopy.footnote)
         // Show both languages (02-bilingual.png): its row has a title only, and the footer's sentence.
-        assertContains(web, "title={S.translationBilingual.title}", in: Self.settings)
-        assertContains(index, "'translationBilingual', '/settings/general', \(literal(TranslationCopy.showBothLanguages)), undefined, { titleKey: 'settings.showBothLanguages', })",
-                       in: Self.settingsIndex)
-        assertContains(web, #"aria-label="\#(TranslationCopy.showBothLanguages)""#, in: Self.settings)
-        assertContains(web, TranslationCopy.bilingualFootnote, in: Self.settings)
-        // The notice names the variable in <code> on the web; the words around it are the same.
-        let notice = TranslationCopy.unavailable
-            .replacingOccurrences(of: "DEEPSEEK_API_KEY", with: "<code>DEEPSEEK_API_KEY</code>")
-        assertContains(web, notice, in: Self.settings)
+        assertContains(web, "title={t('settings.showBothLanguages')}", in: Self.settings)
+        assertContains(web, "aria-label={t('settings.showBothLanguages')}", in: Self.settings)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.showBothLanguages), TranslationCopy.showBothLanguages)
+        assertContains(web, "segments('settings.translationUnavailable')", in: Self.settings)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.translationUnavailable), TranslationCopy.unavailable)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.translationUnavailable).isEmpty)
     }
 
     func testTheLanguagesAreSharedsInItsOrder() throws {

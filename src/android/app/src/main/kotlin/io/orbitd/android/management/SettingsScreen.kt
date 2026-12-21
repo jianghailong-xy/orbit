@@ -131,7 +131,7 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
 
 fun settingsTitle(page: String?, record: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when (page) {
     "share" -> ShareCopy.title(record?.substringBefore(':') ?: "SESSION")
-    "profile" -> l10n.t(Settings.pageEditProfile); "account" -> l10n.t(Settings.groupProfile); "password" -> "Change password"
+    "profile" -> l10n.t(Settings.pageEditProfile); "account" -> l10n.t(Settings.groupProfile); "password" -> l10n.t(Settings.changePassword)
     // A pool's page and a DeepSeek key's are titled by its name once read, as iOS titles them.
     "machines-and-models" -> when {
         record?.startsWith("key:") == true -> providerKeyTitle(record.removePrefix("key:"))
@@ -611,13 +611,14 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
  * The name and photo are the header's edit card. */
 @Composable
 private fun ProfileSettingsPage(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val user = record.value as? JsonObject
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
-        SettingsGroup(null) { SettingsValue("Email", R.drawable.ic_mail, user?.text("email").orEmpty()) }
-        SettingsGroup(null) { SettingsLink("Change password", R.drawable.ic_password) { open(OrbitRoute(Destination.SETTINGS, "password")) } }
+        SettingsGroup(null) { SettingsValue(l10n.t(Settings.email), R.drawable.ic_mail, user?.text("email").orEmpty()) }
+        SettingsGroup(null) { SettingsLink(l10n.t(Settings.changePassword), R.drawable.ic_password) { open(OrbitRoute(Destination.SETTINGS, "password")) } }
     }
 }
 
@@ -626,6 +627,7 @@ private fun ProfileSettingsPage(api: ManagementApi, revision: Long, open: (Orbit
  * the web has them. Each is written alone the moment it moves; absent on the server means on. */
 @Composable
 private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -634,21 +636,21 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
     val user = record.value as? JsonObject
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
-        SettingsGroup(null, footer = DEFAULT_PERMISSION_HINT) {
-            SettingsPicker("Default permission", null, preferences.text("defaultPermissionMode").ifBlank { "auto" }, personalPermissions,
+        SettingsGroup(null, footer = l10n.t(Settings.defaultPermissionModeFull)) {
+            SettingsPicker(l10n.t(Settings.defaultPermission), null, preferences.text("defaultPermissionMode").ifBlank { "auto" }, personalPermissions,
                 record.ready, Modifier.settingRow("defaultPermissionMode")) { preference("defaultPermissionMode", JsonPrimitive(it)) }
             SettingChangedLine("defaultPermissionMode", user, preference)
         }
         // Settings › Translation (docs/mocks/session-translation, frame 9): one account-wide switch, absent = off, and the language
         // the owner writes and reads in, and the one agents work in, both picked from the one list.
         TranslationGroup(record.value as? JsonObject, record.ready) { key, value -> preference(key, value) }
-        SettingsGroup(null, footer = SESSION_ORCHESTRATION_HINT) {
-            SettingsSwitch("Session orchestration", on("enableOrchestration"), record.ready, Modifier.settingRow("enableOrchestration")) { preference("enableOrchestration", JsonPrimitive(it)) }
+        SettingsGroup(null, footer = l10n.t(Settings.letSessionsOrchestrateFull)) {
+            SettingsSwitch(l10n.t(Settings.sessionOrchestration), on("enableOrchestration"), record.ready, Modifier.settingRow("enableOrchestration")) { preference("enableOrchestration", JsonPrimitive(it)) }
             SettingChangedLine("enableOrchestration", user, preference)
         }
         // The engine's guess at the next message after a Claude turn (docs/prompt-suggestions-design.md).
-        SettingsGroup(null, footer = SUGGESTED_REPLIES_HINT) {
-            SettingsSwitch(SUGGESTED_REPLIES, on("promptSuggestions"), record.ready, Modifier.settingRow("promptSuggestions")) { preference("promptSuggestions", JsonPrimitive(it)) }
+        SettingsGroup(null, footer = l10n.t(Settings.suggestedRepliesFull)) {
+            SettingsSwitch(l10n.t(Settings.suggestedReplies), on("promptSuggestions"), record.ready, Modifier.settingRow("promptSuggestions")) { preference("promptSuggestions", JsonPrimitive(it)) }
             SettingChangedLine("promptSuggestions", user, preference)
         }
         // Prompt optimizer (docs/mocks/prompt-optimizer, frame 1): under Suggested replies, off by default; a server without a DeepSeek
@@ -656,13 +658,13 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
         PromptOptimizerGroup(record.value as? JsonObject, record.ready, undo = preference) { preference("promptOptimizer", JsonPrimitive(it)) }
         // The server's rolling recap on a session's list row (0418). One switch for the whole account, so turning it off holds on
         // the phone and on the web at once — the moment the server has taken the change, the lists behind Settings redraw without it.
-        SettingsGroup(null, footer = SESSION_RECAPS_HINT) {
-            SettingsSwitch(SESSION_RECAPS, sessionRecapsEnabled(preferences), record.ready, Modifier.settingRow("recaps")) { preference("recaps", JsonPrimitive(it)) }
+        SettingsGroup(null, footer = l10n.t(Settings.sessionRecapsFull)) {
+            SettingsSwitch(l10n.t(Settings.sessionRecaps), sessionRecapsEnabled(preferences), record.ready, Modifier.settingRow("recaps")) { preference("recaps", JsonPrimitive(it)) }
             SettingChangedLine("recaps", user, preference)
         }
         // The last group of the page, as on the web: one account-wide switch, off unless explicitly on.
-        SettingsGroup("Updates", footer = BETA_UPDATES_HINT) {
-            SettingsSwitch(BETA_UPDATES, betaUpdatesEnabled(preferences), record.ready, Modifier.settingRow("acceptBetaUpdates")) { preference("acceptBetaUpdates", JsonPrimitive(it)) }
+        SettingsGroup(l10n.t(Settings.updates), footer = l10n.t(Settings.betaUpdatesDescription)) {
+            SettingsSwitch(l10n.t(Settings.betaUpdates), betaUpdatesEnabled(preferences), record.ready, Modifier.settingRow("acceptBetaUpdates")) { preference("acceptBetaUpdates", JsonPrimitive(it)) }
             SettingChangedLine("acceptBetaUpdates", user, preference)
         }
     }
@@ -746,6 +748,7 @@ internal fun SettingsSwitch(title: String, checked: Boolean, enabled: Boolean, m
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String, JsonPrimitive) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val preferences = user?.get("preferences") as? JsonObject
     val unavailable = user != null && !Translation.available(user)
     val enabled = ready && !unavailable
@@ -753,28 +756,28 @@ internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String,
     val agentLanguage = Translation.agentLanguage(preferences)
     // Which picker's sheet is open: the preference key it writes, or null.
     var picking by remember { mutableStateOf<String?>(null) }
-    SettingsGroup(TranslationCopy.TITLE, footer = TranslationCopy.BILINGUAL_FOOTER + " " + TranslationCopy.FOOTER) {
+    SettingsGroup(l10n.t(Settings.sectionTranslation), footer = l10n.t(Settings.translationBilingualFootnote) + " " + l10n.t(Settings.translationFootnote)) {
         val on = !unavailable && Translation.enabled(preferences)
-        ListItem(headlineContent = { Text(TranslationCopy.TRANSLATE_CONVERSATIONS) }, colors = settingsRowColors(),
-            supportingContent = { Text(TranslationCopy.translateConversationsHint(agentLanguage)) },
+        ListItem(headlineContent = { Text(l10n.t(Settings.translateConversations)) }, colors = settingsRowColors(),
+            supportingContent = { Text(l10n.t(Settings.translateConversationsDescription, mapOf("language" to Translation.name(agentLanguage)))) },
             trailingContent = { Switch(checked = on, onCheckedChange = null, enabled = enabled) },
             modifier = Modifier.settingRow("translationEnabled").toggleable(value = on, enabled = enabled, role = Role.Switch) { write("translationEnabled", JsonPrimitive(it)) })
         SettingChangedLine("translationEnabled", user, write)
-        if (unavailable) Text(TranslationCopy.UNAVAILABLE, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
+        if (unavailable) Text(l10n.t(Settings.translationUnavailable), Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
             .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(10.dp).testTag("translation-unavailable"),
             color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-        ListItem(headlineContent = { Text(TranslationCopy.YOUR_LANGUAGE) }, colors = settingsRowColors(),
+        ListItem(headlineContent = { Text(l10n.t(Settings.yourLanguage)) }, colors = settingsRowColors(),
             supportingContent = { Text(Translation.name(language)) },
             modifier = Modifier.settingRow("translationLanguage").clickable(enabled = enabled, role = Role.DropdownList) { picking = "translationLanguage" }.alpha(if (unavailable) 0.5f else 1f))
         SettingChangedLine("translationLanguage", user, write)
-        ListItem(headlineContent = { Text(TranslationCopy.AGENTS_WORK_IN) }, colors = settingsRowColors(),
+        ListItem(headlineContent = { Text(l10n.t(Settings.agentsWorkIn)) }, colors = settingsRowColors(),
             supportingContent = { Text(Translation.name(agentLanguage)) },
             modifier = Modifier.settingRow("translationAgentLanguage").clickable(enabled = enabled, role = Role.DropdownList) { picking = "translationAgentLanguage" }.alpha(if (unavailable) 0.5f else 1f))
         SettingChangedLine("translationAgentLanguage", user, write)
         // "Show both languages" (02-bilingual.png, mark A): only while translation is on.
         if (on) {
             val both = Translation.bilingual(preferences)
-            ListItem(headlineContent = { Text(TranslationCopy.SHOW_BOTH_LANGUAGES) }, colors = settingsRowColors(),
+            ListItem(headlineContent = { Text(l10n.t(Settings.showBothLanguages)) }, colors = settingsRowColors(),
                 trailingContent = { Switch(checked = both, onCheckedChange = null, enabled = enabled) },
                 modifier = Modifier.testTag("translation-bilingual").settingRow("translationBilingual")
                     .toggleable(value = both, enabled = enabled, role = Role.Switch) { write("translationBilingual", JsonPrimitive(it)) })
@@ -782,7 +785,7 @@ internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String,
         }
     }
     val key = picking ?: return
-    val (title, current) = if (key == "translationAgentLanguage") TranslationCopy.AGENTS_WORK_IN to agentLanguage else TranslationCopy.YOUR_LANGUAGE to language
+    val (title, current) = if (key == "translationAgentLanguage") l10n.t(Settings.agentsWorkIn) to agentLanguage else l10n.t(Settings.yourLanguage) to language
     ModalBottomSheet(onDismissRequest = { picking = null }) {
         Text(title, Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium)
@@ -807,15 +810,16 @@ internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String,
  */
 @Composable
 internal fun PromptOptimizerGroup(user: JsonObject?, ready: Boolean, undo: (String, JsonPrimitive) -> Unit = { _, _ -> }, write: (Boolean) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val unavailable = PromptOptimizer.unavailable(user)
     val enabled = ready && !unavailable
     val on = !unavailable && PromptOptimizer.enabled(user?.get("preferences") as? JsonObject)
-    SettingsGroup(null, footer = PromptOptimizerCopy.HINT) {
-        ListItem(headlineContent = { Text(PromptOptimizerCopy.TITLE) }, colors = settingsRowColors(),
+    SettingsGroup(null, footer = l10n.t(Settings.promptOptimizerDescription)) {
+        ListItem(headlineContent = { Text(l10n.t(Settings.promptOptimizer)) }, colors = settingsRowColors(),
             trailingContent = { Switch(checked = on, onCheckedChange = null, enabled = enabled) },
             modifier = Modifier.testTag("settings-prompt-optimizer").settingRow("promptOptimizer").toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = write))
         SettingChangedLine("promptOptimizer", user, undo)
-        if (unavailable) Text(PromptOptimizerCopy.UNAVAILABLE, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+        if (unavailable) Text(l10n.t(Settings.promptOptimizerUnavailable), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
             .testTag("prompt-optimizer-unavailable"), color = Ink.amber, style = MaterialTheme.typography.bodySmall)
     }
 }

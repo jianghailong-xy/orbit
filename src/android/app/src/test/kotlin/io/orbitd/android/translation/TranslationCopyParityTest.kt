@@ -50,8 +50,10 @@ class TranslationCopyParityTest {
     }
 
     @Test fun webSaysTheSameWords() {
-        // The web draws the language names from @orbit/shared (TRANSLATION_LANGUAGE_NAMES), so its words are its own and shared's.
-        val web = source("src/web/src", setOf("ts", "tsx")) + " " + source("src/shared/src", setOf("ts"))
+        // The web draws the language names from @orbit/shared (TRANSLATION_LANGUAGE_NAMES) and settings copy from the shared i18n catalog.
+        val locales = File(root, "src/shared/locales/en").walkTopDown().filter { it.isFile && it.extension == "json" }
+            .joinToString("\n") { it.readText().replace(Regex("</?[0-9]+>"), "") }
+        val web = source("src/web/src", setOf("ts", "tsx")) + " " + source("src/shared/src", setOf("ts")) + " " + locales
         assertTrue("Web has no Settings › Translation copy in src/web/src/lib/translation.ts", web.contains(TranslationCopy.TRANSLATE_CONVERSATIONS))
         assertEquals("Android words the web does not say", emptyMap<String, String>(), missing(web))
     }

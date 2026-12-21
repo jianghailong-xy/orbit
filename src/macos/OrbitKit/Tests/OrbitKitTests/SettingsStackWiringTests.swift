@@ -325,12 +325,12 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(page.contains("case .translation:"), "Translation is drawn where groups puts it")
         XCTAssertEqual(page.components(separatedBy: "translationSection").count - 1, 2,
                        "Translation is drawn once, from the groups, and defined once")
-        XCTAssertTrue(page.contains("Text(SessionSettings.footer(row))"), "each row's hint is its footer")
+        XCTAssertTrue(page.contains("Text(SessionSettings.footer(row, l10n: l10n))"), "each row's hint is its footer")
         // Route by tier and Optimize For moved to Model routing (`testModelRoutingHoldsTheRoutingSwitchesAndTheModels`).
         for gone in ["$modelRouting", "$optimizeFor", "UpdatePreferencesRequest(modelRouting:", "UpdatePreferencesRequest(optimizeFor:"] {
             XCTAssertFalse(page.contains(gone), "General still draws \(gone)")
         }
-        XCTAssertTrue(page.contains(".navigationTitle(SettingsPage.general.title)"))
+        XCTAssertTrue(page.contains(".navigationTitle(SettingsPage.general.title(l10n: l10n))"))
         let controls = try slice(page, from: "@ViewBuilder private func control(_ row: SessionSettings.Row) -> some View {",
                                  to: "private func seed()")
         for row in SessionSettings.Row.allCases {
@@ -348,14 +348,14 @@ final class SettingsStackWiringTests: XCTestCase {
              "promptSuggestions = p?.suggestedReplies ?? true"),
             ("Toggle(title, isOn: $recaps)", "UpdatePreferencesRequest(recaps: value)", "recaps = p?.showRecaps ?? true"),
             // Settings › Translation: absent is off, and a server without a key draws it off.
-            ("Toggle(TranslationCopy.translateConversations, isOn: $translation)",
+            ("Toggle(l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)",
              "UpdatePreferencesRequest(translationEnabled: value)",
              "translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true"),
             // Settings › Prompt optimizer: absent is on, and a server without a key draws it off.
-            ("Toggle(PromptOptimizerCopy.title, isOn: $promptOptimizer)", "UpdatePreferencesRequest(promptOptimizer: value)",
+            ("Toggle(l10n.t(OrbitL10n.Settings.promptOptimizer), isOn: $promptOptimizer)", "UpdatePreferencesRequest(promptOptimizer: value)",
              "promptOptimizer = !PromptOptimizer.unavailable(model.user) && PromptOptimizer.switchedOn(p)"),
             // Show both languages (02-bilingual.png, mark A): absent is off.
-            ("Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)",
+            ("Toggle(l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)",
              "UpdatePreferencesRequest(translationBilingual: value)",
              "bilingual = p?.translationBilingual == true"),
         ] {
@@ -467,7 +467,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("failed = await model.saveAvatar(jpeg)"))
         XCTAssertTrue(card.contains("failed = await model.removeAvatar()"))
         XCTAssertTrue(card.contains("failed = await model.saveName(name)"))
-        XCTAssertTrue(card.contains("Button(SharePanelCopy.cancel) { dismiss() }"))
+        XCTAssertTrue(card.contains("Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }"))
 
         let saveName = code(try slice(try appSource("AppModel.swift"),
                                       from: "func saveName(_ name: String) async -> String? {",
@@ -483,10 +483,10 @@ final class SettingsStackWiringTests: XCTestCase {
         let sheet = code(try appSource("Views/SettingsSheet.swift"))
         let card = try slice(sheet, from: "private struct ProfileEditSheet: View {", to: "private struct CameraBadge: View {")
         XCTAssertTrue(card.contains("Menu {"))
-        XCTAssertTrue(card.contains("Label(SettingsCopy.photoLibrary, systemImage: \"photo.on.rectangle\")"))
+        XCTAssertTrue(card.contains("Label(l10n.t(OrbitL10n.Settings.photoLibrary), systemImage: \"photo.on.rectangle\")"))
         XCTAssertTrue(card.contains("Button { photoFlow = .camera } label: {"))
-        XCTAssertTrue(card.contains("Label(SettingsCopy.chooseFile, systemImage: \"folder\")"))
-        XCTAssertTrue(card.contains("Label(SettingsCopy.removePhoto, systemImage: \"trash\")"))
+        XCTAssertTrue(card.contains("Label(l10n.t(OrbitL10n.Settings.chooseFile), systemImage: \"folder\")"))
+        XCTAssertTrue(card.contains("Label(l10n.t(OrbitL10n.Settings.removePhoto), systemImage: \"trash\")"))
         XCTAssertTrue(card.contains("avatar.overlay(alignment: .bottomTrailing) { CameraBadge() }"))
         XCTAssertFalse(card.contains("confirmationDialog") || card.contains("orbitConfirmation"),
                        "the photo's actions are a menu at the avatar, not a sheet from the bottom")
@@ -568,13 +568,14 @@ final class SettingsStackWiringTests: XCTestCase {
     /// on iOS), and the legacy grouped `SettingsView` is gone.
     func testMacOSKeepsTheWholeForm() throws {
         let pages = code(try appSource("Views/SettingsMacCorePages.swift"))
-        for section in ["New sessions", "Orchestration", "Basic information", "Sign-in methods"] {
-            XCTAssertTrue(pages.contains("SettingsMacSection(title: \"\(section)\")"), "SettingsMacCorePages lost its \(section) section")
+        for key in ["sectionNewSessions", "sectionOrchestration", "sectionBasicInfo", "signInMethods"] {
+            XCTAssertTrue(pages.contains("SettingsMacSection(title: l10n.t(OrbitL10n.Settings.\(key)))"),
+                          "SettingsMacCorePages lost its \(key) section")
         }
         // The Mac's own Release channel went with its switch (docs/runner-beta-updates-design.md, D2): General's
         // Updates section, the account's Beta updates, decides the app's channel.
         XCTAssertFalse(pages.contains("Release channel"), "the Mac's own Release channel is gone")
-        XCTAssertTrue(pages.contains("SettingsMacSection(title: SettingsCopy.updates)"), "General ends in Updates")
+        XCTAssertTrue(pages.contains("SettingsMacSection(title: l10n.t(OrbitL10n.Settings.updates))"), "General ends in Updates")
         XCTAssertTrue(pages.contains("#if os(macOS)") && pages.contains("#endif"), "the whole file is macOS's")
         XCTAssertFalse(pages.contains("var category:"), "no categories: nothing splits the pages")
     }

@@ -102,7 +102,8 @@ final class BetaUpdatesTests: XCTestCase {
         XCTAssertTrue(shared.contains("'acceptBetaUpdates', '/settings/general', '\(SettingsCopy.betaUpdates)', '\(SettingsCopy.betaUpdatesHint)',"),
                       "settingsIndex.ts's acceptBetaUpdates row no longer says what the Apple clients say")
         let web = try source("src/web/src/pages/settings/GeneralPage.tsx")
-        XCTAssertTrue(web.contains("<SettingsSection title=\"\(SettingsCopy.updates)\">"))
+        XCTAssertTrue(web.contains("<SettingsSection title={t('settings.updates')}>"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.updates), SettingsCopy.updates)
     }
 
     // MARK: the views draw it
@@ -111,9 +112,9 @@ final class BetaUpdatesTests: XCTestCase {
     func testIOSGeneralDrawsTheSwitch() throws {
         let sheet = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsSheet.swift")
         let page = code(try slice(sheet, from: "private struct SessionSettingsPage: View {", to: "// MARK: - Notifications"))
-        for part in ["case .updates:", "updatesSection", "Toggle(SettingsCopy.betaUpdates, isOn: $betaUpdates)",
-                     ".settingRow(\"acceptBetaUpdates\")", "SettingsHeader(SettingsCopy.updates)",
-                     "Text(SettingsCopy.betaUpdatesHint)", "@State private var betaUpdates = false",
+        for part in ["case .updates:", "updatesSection", "Toggle(l10n.t(OrbitL10n.Settings.betaUpdates), isOn: $betaUpdates)",
+                     ".settingRow(\"acceptBetaUpdates\")", "SettingsHeader(l10n.t(OrbitL10n.Settings.updates))",
+                     "Text(l10n.t(OrbitL10n.Settings.betaUpdatesDescription))", "@State private var betaUpdates = false",
                      "betaUpdates = p?.betaUpdatesOn ?? false",
                      "guard (model.user?.preferences?.betaUpdatesOn ?? false) != value else { return }",
                      "UpdatePreferencesRequest(acceptBetaUpdates: value)"] {
@@ -127,8 +128,8 @@ final class BetaUpdatesTests: XCTestCase {
         let page = code(try slice(pages, from: "struct SettingsMacGeneralPage: View {", to: "\n// MARK: -"))
         let body = try slice(page, from: "SettingsMacPageBody {", to: "}")
         XCTAssertTrue(body.contains("orchestrationSection\n            updatesSection\n"), "Updates is General's last section")
-        for part in ["SettingsMacSection(title: SettingsCopy.updates)", "SettingsMacRow(title: SettingsCopy.betaUpdates,",
-                     "description: SettingsCopy.betaUpdatesHint,", "SettingsMacSwitch(label: SettingsCopy.betaUpdates, isOn: $betaUpdates)",
+        for part in ["SettingsMacSection(title: l10n.t(OrbitL10n.Settings.updates))", "SettingsMacRow(title: l10n.t(OrbitL10n.Settings.betaUpdates),",
+                     "description: l10n.t(OrbitL10n.Settings.betaUpdatesDescription),", "SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.betaUpdates), isOn: $betaUpdates)",
                      "settingRowBlock(\"acceptBetaUpdates\")", "@State private var betaUpdates = false",
                      "betaUpdates = p?.betaUpdatesOn ?? false",
                      "guard (model.user?.preferences?.betaUpdatesOn ?? false) != betaUpdates else { return }",

@@ -106,18 +106,27 @@ class SettingsCopyParityTest {
         assertEquals("1 needs you", settingsNeedsYouValue(1, en))
         assertTrue(settingsNeedsYouValue(1, zh)!!.isNotBlank())
         assertTrue("iOS uses Common.needsYouCount", source.contains("OrbitL10n.Common.needsYouCount"))
-        listOf(DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT, SUGGESTED_REPLIES, SUGGESTED_REPLIES_HINT).forEach {
-            assertTrue("\"$it\" is not in SettingsHome.swift", source.contains("\"$it\""))
+        assertEquals(en.t(Settings.defaultPermissionModeFull), DEFAULT_PERMISSION_HINT)
+        assertEquals(en.t(Settings.letSessionsOrchestrateFull), SESSION_ORCHESTRATION_HINT)
+        assertEquals(en.t(Settings.suggestedReplies), SUGGESTED_REPLIES)
+        assertEquals(en.t(Settings.suggestedRepliesFull), SUGGESTED_REPLIES_HINT)
+        for (key in listOf("OrbitL10n.Settings.defaultPermissionModeFull", "OrbitL10n.Settings.letSessionsOrchestrateFull",
+            "OrbitL10n.Settings.suggestedReplies", "OrbitL10n.Settings.suggestedRepliesFull")) {
+            assertTrue("$key is not in SettingsHome.swift", source.contains(key))
         }
     }
 
     /** The session recaps switch says what iOS says, and iOS is held to the web's own Settings page by `SettingsCopyParityTests`
      * (OrbitKit), so all three clients put the same words on this row. */
     @Test fun theSessionRecapsSwitchSaysWhatIosSays() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val source = swift("SettingsHome.swift")
-        listOf(SESSION_RECAPS, SESSION_RECAPS_HINT).forEach {
-            assertTrue("\"$it\" is not in SettingsHome.swift", source.contains("\"$it\""))
-        }
+        assertTrue("OrbitL10n.Settings.sessionRecaps is not in SettingsHome.swift", source.contains("OrbitL10n.Settings.sessionRecaps"))
+        assertTrue("OrbitL10n.Settings.sessionRecapsFull is not in SettingsHome.swift", source.contains("OrbitL10n.Settings.sessionRecapsFull"))
+        assertEquals(en.t(Settings.sessionRecaps), SESSION_RECAPS)
+        assertEquals(en.t(Settings.sessionRecapsFull), SESSION_RECAPS_HINT)
+        assertTrue(zh.t(Settings.sessionRecaps).isNotBlank())
     }
 
     @Test fun deepSeekBalanceWordsAreIosOwnButTheBrowser() {

@@ -481,7 +481,7 @@ final class PromptOptimizerWiringTests: XCTestCase {
             XCTAssertTrue(page.contains("promptOptimizer = !PromptOptimizer.unavailable(model.user) && PromptOptimizer.switchedOn(p)"))
             XCTAssertTrue(page.contains("guard !PromptOptimizer.unavailable(model.user),\n"))
         }
-        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: PromptOptimizerCopy.title, isOn: $promptOptimizer)"))
+        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.promptOptimizer), isOn: $promptOptimizer)"))
         XCTAssertTrue(mac.contains(".disabled(PromptOptimizer.unavailable(model.user))"))
     }
 }

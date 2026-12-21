@@ -39,6 +39,87 @@ object Settings {
     const val notificationsOffTitle = "settings.notificationsOffTitle"
     const val notificationsOffDetail = "settings.notificationsOffDetail"
     const val turnOn = "settings.turnOn"
+    const val sectionNewSessions = "settings.sectionNewSessions"
+    const val sectionTranslation = "settings.sectionTranslation"
+    const val sectionOrchestration = "settings.sectionOrchestration"
+    const val promptOptimizerUnavailable = "settings.promptOptimizerUnavailable"
+    const val translationUnavailable = "settings.translationUnavailable"
+    const val translationBilingualFootnote = "settings.translationBilingualFootnote"
+    const val translationFootnote = "settings.translationFootnote"
+    const val notificationsThisBrowser = "settings.notificationsThisBrowser"
+    const val notificationsAllDevices = "settings.notificationsAllDevices"
+    const val notificationsSentAllDevices = "settings.notificationsSentAllDevices"
+    const val notificationsThisDevice = "settings.notificationsThisDevice"
+    const val notificationsAllow = "settings.notificationsAllow"
+    const val notificationsIosFooter = "settings.notificationsIosFooter"
+    const val notificationsAlwaysHeader = "settings.notificationsAlwaysHeader"
+    const val notificationsAlways = "settings.notificationsAlways"
+    const val notificationsAlwaysFooter = "settings.notificationsAlwaysFooter"
+    const val notificationsAlwaysToolApprovals = "settings.notificationsAlwaysToolApprovals"
+    const val notificationsAlwaysProjectsWaiting = "settings.notificationsAlwaysProjectsWaiting"
+    const val notificationsAlwaysEngineSignOuts = "settings.notificationsAlwaysEngineSignOuts"
+    const val notificationsAlwaysWatchMatches = "settings.notificationsAlwaysWatchMatches"
+    const val browserPushPrompt = "settings.browserPushPrompt"
+    const val browserPushBlocked = "settings.browserPushBlocked"
+    const val browserPushUnsupported = "settings.browserPushUnsupported"
+    const val browserPushEnableFailed = "settings.browserPushEnableFailed"
+    const val browserPushDisableFailed = "settings.browserPushDisableFailed"
+    const val sectionBasicInfo = "settings.sectionBasicInfo"
+    const val namePlaceholder = "settings.namePlaceholder"
+    const val nameCaption = "settings.nameCaption"
+    const val nameSaved = "settings.nameSaved"
+    const val nameNotSaved = "settings.nameNotSaved"
+    const val nameNotSavedReason = "settings.nameNotSavedReason"
+    const val choosePhoto = "settings.choosePhoto"
+    const val removePhoto = "settings.removePhoto"
+    const val photoLibrary = "settings.photoLibrary"
+    const val takePhoto = "settings.takePhoto"
+    const val chooseFile = "settings.chooseFile"
+    const val saveProfile = "settings.saveProfile"
+    const val photoNotSaved = "settings.photoNotSaved"
+    const val photoNotSavedReason = "settings.photoNotSavedReason"
+    const val photoNotRemoved = "settings.photoNotRemoved"
+    const val photoUnreadable = "settings.photoUnreadable"
+    const val photoUnreadableMac = "settings.photoUnreadableMac"
+    const val photoCameraUnreadable = "settings.photoCameraUnreadable"
+    const val photoCameraUnavailable = "settings.photoCameraUnavailable"
+    const val photoCropPreview = "settings.photoCropPreview"
+    const val zoomIn = "settings.zoomIn"
+    const val zoomOut = "settings.zoomOut"
+    const val refreshRequired = "settings.refreshRequired"
+    const val refresh = "settings.refresh"
+    const val changePassword = "settings.changePassword"
+    const val currentPassword = "settings.currentPassword"
+    const val newPassword = "settings.newPassword"
+    const val confirmNewPassword = "settings.confirmNewPassword"
+    const val passwordRule = "settings.passwordRule"
+    const val passwordsDoNotMatch = "settings.passwordsDoNotMatch"
+    const val enterCurrentPassword = "settings.enterCurrentPassword"
+    const val enterNewPassword = "settings.enterNewPassword"
+    const val confirmNewPasswordRequired = "settings.confirmNewPasswordRequired"
+    const val passwordChanged = "settings.passwordChanged"
+    const val passwordChangeFailed = "settings.passwordChangeFailed"
+    const val tokensRevokedCount = "settings.tokensRevokedCount"
+    const val revokeAllTokens = "settings.revokeAllTokens"
+    const val revokeAllTokensHint = "settings.revokeAllTokensHint"
+    const val signInMethods = "settings.signInMethods"
+    const val passwordLabel = "settings.passwordLabel"
+    const val passwordSetDetail = "settings.passwordSetDetail"
+    const val passwordNotSetDetail = "settings.passwordNotSetDetail"
+    const val statusSet = "settings.statusSet"
+    const val statusNotSet = "settings.statusNotSet"
+    const val changeAction = "settings.changeAction"
+    const val googleConnectedAs = "settings.googleConnectedAs"
+    const val notConnected = "settings.notConnected"
+    const val connectGoogle = "settings.connectGoogle"
+    const val disconnect = "settings.disconnect"
+    const val googleConnected = "settings.googleConnected"
+    const val googleDisconnected = "settings.googleDisconnected"
+    const val googleConnectFailed = "settings.googleConnectFailed"
+    const val disconnectGoogleTitle = "settings.disconnectGoogleTitle"
+    const val disconnectGoogleDetail = "settings.disconnectGoogleDetail"
+    const val googleOnlyWayIn = "settings.googleOnlyWayIn"
+    const val googleOff = "settings.googleOff"
     const val addMachine = "settings.addMachine"
     const val connectProvider = "settings.connectProvider"
     const val newWorkspace = "settings.newWorkspace"
@@ -202,6 +283,87 @@ internal val settingsEn: Map<String, List<Node>> = mapOf(
     "settings.notificationsOffTitle" to listOf(Node.Text("Notifications are off")),
     "settings.notificationsOffDetail" to listOf(Node.Text("Hear when a session finishes or an agent asks for you.")),
     "settings.turnOn" to listOf(Node.Text("Turn on")),
+    "settings.sectionNewSessions" to listOf(Node.Text("New sessions")),
+    "settings.sectionTranslation" to listOf(Node.Text("Translation")),
+    "settings.sectionOrchestration" to listOf(Node.Text("Orchestration")),
+    "settings.promptOptimizerUnavailable" to listOf(Node.Text("This server has no DeepSeek key ("), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text("), so it cannot optimize prompts.")),
+    "settings.translationUnavailable" to listOf(Node.Text("This server has no DeepSeek key, so it can't translate. Whoever runs it sets "), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text(" and restarts it.")),
+    "settings.translationBilingualFootnote" to listOf(Node.Text("With both languages on, each translated message also shows the words the agent read or wrote, in the language agents work in.")),
+    "settings.translationFootnote" to listOf(Node.Text("Translated by the server's DeepSeek model. Applies to every session from its next message; what's already in a conversation stays as it was.")),
+    "settings.notificationsThisBrowser" to listOf(Node.Text("This browser")),
+    "settings.notificationsAllDevices" to listOf(Node.Text("All your devices")),
+    "settings.notificationsSentAllDevices" to listOf(Node.Text("Sent to all your devices")),
+    "settings.notificationsThisDevice" to listOf(Node.Text("This "), Node.Arg("device")),
+    "settings.notificationsAllow" to listOf(Node.Text("Allow notifications")),
+    "settings.notificationsIosFooter" to listOf(Node.Text("Set in iOS Settings — tap to open.")),
+    "settings.notificationsAlwaysHeader" to listOf(Node.Text("Always sent")),
+    "settings.notificationsAlways" to listOf(Node.Text("Always")),
+    "settings.notificationsAlwaysFooter" to listOf(Node.Text("Each one waits on you, or is a watch you set up.")),
+    "settings.notificationsAlwaysToolApprovals" to listOf(Node.Text("Tool approvals")),
+    "settings.notificationsAlwaysProjectsWaiting" to listOf(Node.Text("Projects waiting on you")),
+    "settings.notificationsAlwaysEngineSignOuts" to listOf(Node.Text("Engine sign-outs")),
+    "settings.notificationsAlwaysWatchMatches" to listOf(Node.Text("Watch matches")),
+    "settings.browserPushPrompt" to listOf(Node.Text("Allow notifications in the browser's prompt…")),
+    "settings.browserPushBlocked" to listOf(Node.Text("Blocked for this site. Allow notifications in your browser's site settings, then turn this on.")),
+    "settings.browserPushUnsupported" to listOf(Node.Text("This browser can't show Orbit notifications. On iPhone, add Orbit to the Home Screen first, or use the Orbit app.")),
+    "settings.browserPushEnableFailed" to listOf(Node.Text("Couldn't turn on notifications here. Try again.")),
+    "settings.browserPushDisableFailed" to listOf(Node.Text("Couldn't turn off notifications here. Try again.")),
+    "settings.sectionBasicInfo" to listOf(Node.Text("Basic information")),
+    "settings.namePlaceholder" to listOf(Node.Text("Your name")),
+    "settings.nameCaption" to listOf(Node.Text("People in your shared pools see you by this name.")),
+    "settings.nameSaved" to listOf(Node.Text("Name saved")),
+    "settings.nameNotSaved" to listOf(Node.Text("Couldn't save your name")),
+    "settings.nameNotSavedReason" to listOf(Node.Text("Couldn't save your name — "), Node.Arg("reason"), Node.Text(".")),
+    "settings.choosePhoto" to listOf(Node.Text("Choose photo")),
+    "settings.removePhoto" to listOf(Node.Text("Remove photo")),
+    "settings.photoLibrary" to listOf(Node.Text("Photo library")),
+    "settings.takePhoto" to listOf(Node.Text("Take photo")),
+    "settings.chooseFile" to listOf(Node.Text("Choose file")),
+    "settings.saveProfile" to listOf(Node.Text("Save profile")),
+    "settings.photoNotSaved" to listOf(Node.Text("Couldn't save your photo")),
+    "settings.photoNotSavedReason" to listOf(Node.Text("Couldn't save your photo — "), Node.Arg("reason"), Node.Text(".")),
+    "settings.photoNotRemoved" to listOf(Node.Text("Couldn't remove your photo")),
+    "settings.photoUnreadable" to listOf(Node.Text("that file isn't an image Orbit can read")),
+    "settings.photoUnreadableMac" to listOf(Node.Text("that file isn't an image this Mac can read")),
+    "settings.photoCameraUnreadable" to listOf(Node.Text("the camera photo couldn't be read")),
+    "settings.photoCameraUnavailable" to listOf(Node.Text("the camera couldn't be opened")),
+    "settings.photoCropPreview" to listOf(Node.Text("Photo crop preview")),
+    "settings.zoomIn" to listOf(Node.Text("Zoom in")),
+    "settings.zoomOut" to listOf(Node.Text("Zoom out")),
+    "settings.refreshRequired" to listOf(Node.Text("Refresh required before making changes.")),
+    "settings.refresh" to listOf(Node.Text("Refresh")),
+    "settings.changePassword" to listOf(Node.Text("Change password")),
+    "settings.currentPassword" to listOf(Node.Text("Current password")),
+    "settings.newPassword" to listOf(Node.Text("New password")),
+    "settings.confirmNewPassword" to listOf(Node.Text("Confirm new password")),
+    "settings.passwordRule" to listOf(Node.Text("At least 6 characters")),
+    "settings.passwordsDoNotMatch" to listOf(Node.Text("Passwords do not match")),
+    "settings.enterCurrentPassword" to listOf(Node.Text("Enter your current password")),
+    "settings.enterNewPassword" to listOf(Node.Text("Enter a new password")),
+    "settings.confirmNewPasswordRequired" to listOf(Node.Text("Confirm your new password")),
+    "settings.passwordChanged" to listOf(Node.Text("Password changed")),
+    "settings.passwordChangeFailed" to listOf(Node.Text("Couldn't change the password")),
+    "settings.tokensRevokedCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" access token revoked")), "other" to listOf(Node.Arg("count"), Node.Text(" access tokens revoked"))))),
+    "settings.revokeAllTokens" to listOf(Node.Text("Also revoke all my access tokens")),
+    "settings.revokeAllTokensHint" to listOf(Node.Text("Scripts and the orbit CLI using them stop working at once. Unticked, they keep working.")),
+    "settings.signInMethods" to listOf(Node.Text("Sign-in methods")),
+    "settings.passwordLabel" to listOf(Node.Text("Password")),
+    "settings.passwordSetDetail" to listOf(Node.Text("You can sign in with your email and password.")),
+    "settings.passwordNotSetDetail" to listOf(Node.Text("No password is set: you sign in with Google. An administrator can set one for you.")),
+    "settings.statusSet" to listOf(Node.Text("Set")),
+    "settings.statusNotSet" to listOf(Node.Text("Not set")),
+    "settings.changeAction" to listOf(Node.Text("Change")),
+    "settings.googleConnectedAs" to listOf(Node.Text("Connected as "), Node.Tag(0, listOf(Node.Arg("email")))),
+    "settings.notConnected" to listOf(Node.Text("Not connected")),
+    "settings.connectGoogle" to listOf(Node.Text("Connect Google")),
+    "settings.disconnect" to listOf(Node.Text("Disconnect")),
+    "settings.googleConnected" to listOf(Node.Text("Google connected")),
+    "settings.googleDisconnected" to listOf(Node.Text("Google disconnected")),
+    "settings.googleConnectFailed" to listOf(Node.Text("Couldn't connect Google")),
+    "settings.disconnectGoogleTitle" to listOf(Node.Text("Disconnect Google?")),
+    "settings.disconnectGoogleDetail" to listOf(Node.Text("You won't be able to sign in with "), Node.Arg("email"), Node.Text(" any more. You can connect it again later.")),
+    "settings.googleOnlyWayIn" to listOf(Node.Text("Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.")),
+    "settings.googleOff" to listOf(Node.Text("Google sign-in is turned off on this server.")),
     "settings.addMachine" to listOf(Node.Text("Add a machine")),
     "settings.connectProvider" to listOf(Node.Text("Connect a provider")),
     "settings.newWorkspace" to listOf(Node.Text("New workspace")),
@@ -365,6 +527,87 @@ internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.notificationsOffTitle" to listOf(Node.Text("通知已关闭")),
     "settings.notificationsOffDetail" to listOf(Node.Text("会话完成或代理需要您时接收提醒。")),
     "settings.turnOn" to listOf(Node.Text("开启")),
+    "settings.sectionNewSessions" to listOf(Node.Text("新建会话")),
+    "settings.sectionTranslation" to listOf(Node.Text("翻译")),
+    "settings.sectionOrchestration" to listOf(Node.Text("编排")),
+    "settings.promptOptimizerUnavailable" to listOf(Node.Text("此服务器未配置 DeepSeek 密钥（"), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text("），因此无法优化提示词。")),
+    "settings.translationUnavailable" to listOf(Node.Text("此服务器未配置 DeepSeek 密钥，因此无法翻译。服务器管理员需要设置 "), Node.Tag(0, listOf(Node.Text("DEEPSEEK_API_KEY"))), Node.Text(" 并重启服务。")),
+    "settings.translationBilingualFootnote" to listOf(Node.Text("开启双语显示后，每条翻译后的消息也会以代理工作语言显示代理实际读取或写入的内容。")),
+    "settings.translationFootnote" to listOf(Node.Text("由服务器的 DeepSeek 模型翻译。从下一条消息起应用于所有会话；对话中已有内容保持不变。")),
+    "settings.notificationsThisBrowser" to listOf(Node.Text("此浏览器")),
+    "settings.notificationsAllDevices" to listOf(Node.Text("所有设备")),
+    "settings.notificationsSentAllDevices" to listOf(Node.Text("发送至你的所有设备")),
+    "settings.notificationsThisDevice" to listOf(Node.Text("此"), Node.Arg("device")),
+    "settings.notificationsAllow" to listOf(Node.Text("允许通知")),
+    "settings.notificationsIosFooter" to listOf(Node.Text("在 iOS 设置中配置 — 点击打开。")),
+    "settings.notificationsAlwaysHeader" to listOf(Node.Text("始终发送")),
+    "settings.notificationsAlways" to listOf(Node.Text("始终")),
+    "settings.notificationsAlwaysFooter" to listOf(Node.Text("每项都在等待你处理，或是你设置的监控项。")),
+    "settings.notificationsAlwaysToolApprovals" to listOf(Node.Text("工具审批")),
+    "settings.notificationsAlwaysProjectsWaiting" to listOf(Node.Text("待你处理的项目")),
+    "settings.notificationsAlwaysEngineSignOuts" to listOf(Node.Text("引擎登录失效")),
+    "settings.notificationsAlwaysWatchMatches" to listOf(Node.Text("监控命中")),
+    "settings.browserPushPrompt" to listOf(Node.Text("请在浏览器弹窗中允许通知…")),
+    "settings.browserPushBlocked" to listOf(Node.Text("此网站的通知已被拦截。请在浏览器的网站设置中允许通知，然后再开启。")),
+    "settings.browserPushUnsupported" to listOf(Node.Text("此浏览器无法显示 Orbit 通知。在 iPhone 上请先将 Orbit 添加到主屏幕，或使用 Orbit 应用。")),
+    "settings.browserPushEnableFailed" to listOf(Node.Text("无法在此开启通知，请重试。")),
+    "settings.browserPushDisableFailed" to listOf(Node.Text("无法在此关闭通知，请重试。")),
+    "settings.sectionBasicInfo" to listOf(Node.Text("基本信息")),
+    "settings.namePlaceholder" to listOf(Node.Text("你的姓名")),
+    "settings.nameCaption" to listOf(Node.Text("共享池中的成员将看到你使用此名称。")),
+    "settings.nameSaved" to listOf(Node.Text("名称已保存")),
+    "settings.nameNotSaved" to listOf(Node.Text("无法保存名称")),
+    "settings.nameNotSavedReason" to listOf(Node.Text("无法保存名称 — "), Node.Arg("reason"), Node.Text("。")),
+    "settings.choosePhoto" to listOf(Node.Text("选择照片")),
+    "settings.removePhoto" to listOf(Node.Text("移除照片")),
+    "settings.photoLibrary" to listOf(Node.Text("照片图库")),
+    "settings.takePhoto" to listOf(Node.Text("拍照")),
+    "settings.chooseFile" to listOf(Node.Text("选择文件")),
+    "settings.saveProfile" to listOf(Node.Text("保存个人资料")),
+    "settings.photoNotSaved" to listOf(Node.Text("无法保存照片")),
+    "settings.photoNotSavedReason" to listOf(Node.Text("无法保存照片 — "), Node.Arg("reason"), Node.Text("。")),
+    "settings.photoNotRemoved" to listOf(Node.Text("无法移除照片")),
+    "settings.photoUnreadable" to listOf(Node.Text("该文件不是 Orbit 可读取的图片")),
+    "settings.photoUnreadableMac" to listOf(Node.Text("该文件不是此 Mac 可读取的图片")),
+    "settings.photoCameraUnreadable" to listOf(Node.Text("无法读取拍摄的照片")),
+    "settings.photoCameraUnavailable" to listOf(Node.Text("无法打开相机")),
+    "settings.photoCropPreview" to listOf(Node.Text("照片裁剪预览")),
+    "settings.zoomIn" to listOf(Node.Text("放大")),
+    "settings.zoomOut" to listOf(Node.Text("缩小")),
+    "settings.refreshRequired" to listOf(Node.Text("修改前需要先刷新。")),
+    "settings.refresh" to listOf(Node.Text("刷新")),
+    "settings.changePassword" to listOf(Node.Text("修改密码")),
+    "settings.currentPassword" to listOf(Node.Text("当前密码")),
+    "settings.newPassword" to listOf(Node.Text("新密码")),
+    "settings.confirmNewPassword" to listOf(Node.Text("确认新密码")),
+    "settings.passwordRule" to listOf(Node.Text("至少 6 个字符")),
+    "settings.passwordsDoNotMatch" to listOf(Node.Text("两次输入的密码不一致")),
+    "settings.enterCurrentPassword" to listOf(Node.Text("请输入当前密码")),
+    "settings.enterNewPassword" to listOf(Node.Text("请输入新密码")),
+    "settings.confirmNewPasswordRequired" to listOf(Node.Text("请确认新密码")),
+    "settings.passwordChanged" to listOf(Node.Text("密码已修改")),
+    "settings.passwordChangeFailed" to listOf(Node.Text("无法修改密码")),
+    "settings.tokensRevokedCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已吊销 "), Node.Arg("count"), Node.Text(" 个访问令牌")), "other" to listOf(Node.Text("已吊销 "), Node.Arg("count"), Node.Text(" 个访问令牌"))))),
+    "settings.revokeAllTokens" to listOf(Node.Text("同时吊销我的所有访问令牌")),
+    "settings.revokeAllTokensHint" to listOf(Node.Text("使用这些令牌的脚本和 orbit CLI 将立即失效。不勾选则会继续有效。")),
+    "settings.signInMethods" to listOf(Node.Text("登录方式")),
+    "settings.passwordLabel" to listOf(Node.Text("密码")),
+    "settings.passwordSetDetail" to listOf(Node.Text("你可以使用邮箱和密码登录。")),
+    "settings.passwordNotSetDetail" to listOf(Node.Text("未设置密码：你当前通过 Google 登录。管理员可以为你设置密码。")),
+    "settings.statusSet" to listOf(Node.Text("已设置")),
+    "settings.statusNotSet" to listOf(Node.Text("未设置")),
+    "settings.changeAction" to listOf(Node.Text("更改")),
+    "settings.googleConnectedAs" to listOf(Node.Text("已关联 "), Node.Tag(0, listOf(Node.Arg("email")))),
+    "settings.notConnected" to listOf(Node.Text("未关联")),
+    "settings.connectGoogle" to listOf(Node.Text("关联 Google")),
+    "settings.disconnect" to listOf(Node.Text("解除关联")),
+    "settings.googleConnected" to listOf(Node.Text("已关联 Google")),
+    "settings.googleDisconnected" to listOf(Node.Text("已解除 Google 关联")),
+    "settings.googleConnectFailed" to listOf(Node.Text("无法关联 Google")),
+    "settings.disconnectGoogleTitle" to listOf(Node.Text("解除 Google 关联？")),
+    "settings.disconnectGoogleDetail" to listOf(Node.Text("之后你将无法使用 "), Node.Arg("email"), Node.Text(" 登录，但随时可以重新关联。")),
+    "settings.googleOnlyWayIn" to listOf(Node.Text("Google 是你唯一的登录方式。解除关联前请先让管理员为你设置密码。")),
+    "settings.googleOff" to listOf(Node.Text("此服务器已关闭 Google 登录。")),
     "settings.addMachine" to listOf(Node.Text("添加机器")),
     "settings.connectProvider" to listOf(Node.Text("连接提供商")),
     "settings.newWorkspace" to listOf(Node.Text("新建工作区")),

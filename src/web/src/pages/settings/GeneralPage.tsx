@@ -3,10 +3,11 @@ import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../.
 import { NumberInput } from '../../components/ui/NumberInput';
 import { Select } from '../../components/ui/Select';
 import { Switch } from '../../components/ui/Switch';
+import { renderSegments, useLocale } from '../../lib/locale';
 import { agentLanguageOf, translationLanguageOf } from '../../lib/translation';
 import { DEFAULT_PERMISSION_MODE, MODE_OPTIONS } from '../../lib/workspaceDefaults';
 import { usePreferences } from './preferences';
-import { PERSONAL_SETTINGS as S, translationEnabledDescription } from './settingsIndex';
+import { PERSONAL_SETTINGS as S } from './settingsIndex';
 
 /*
  * Each row's hint is the one line the board (docs/mocks/settings-redesign, board-2) shortens it to, kept
@@ -47,8 +48,8 @@ const TRANSLATION_LANGUAGE_OPTIONS = TRANSLATION_LANGUAGES.map((value) => ({
  * the moment it changes.
  */
 export function GeneralSettingsPage() {
+  const { t, segments } = useLocale();
   const { me, prefs, save } = usePreferences();
-  const h = GENERAL_HINTS;
   // A server without a DeepSeek key cannot translate: Translation is drawn disabled with frame 2's
   // notice, whatever the preference says.
   const translationUnavailable = me !== undefined && me.translationAvailable !== true;
@@ -56,18 +57,18 @@ export function GeneralSettingsPage() {
   const optimizerUnavailable = me !== undefined && me.promptOptimizerAvailable !== true;
   return (
     <div className="settings-page">
-      <SettingsHeader title="General" description="How new sessions start, account-wide." />
+      <SettingsHeader title={t('settings.pageGeneral')} description={t('settings.subtitleGeneral')} />
 
-      <SettingsSection title="New sessions">
+      <SettingsSection title={t('settings.sectionNewSessions')}>
         <SettingsCard>
           <SettingsRow
             anchor={S.defaultPermissionMode.anchor}
-            title={S.defaultPermissionMode.title}
-            description={h.defaultPermissionMode.short}
-            tooltip={h.defaultPermissionMode.full}
+            title={t('settings.defaultPermissionMode')}
+            description={t('settings.defaultPermissionModeShort')}
+            tooltip={t('settings.defaultPermissionModeFull')}
             control={
               <Select
-                aria-label="Default permission mode"
+                aria-label={t('settings.defaultPermissionMode')}
                 style={{ width: 200 }}
                 value={prefs.defaultPermissionMode ?? DEFAULT_PERMISSION_MODE}
                 options={MODE_OPTIONS}
@@ -80,12 +81,12 @@ export function GeneralSettingsPage() {
               session already running keeps what it started with. */}
           <SettingsRow
             anchor={S.promptSuggestions.anchor}
-            title={S.promptSuggestions.title}
-            description={h.promptSuggestions.short}
-            tooltip={h.promptSuggestions.full}
+            title={t('settings.suggestedReplies')}
+            description={t('settings.suggestedRepliesShort')}
+            tooltip={t('settings.suggestedRepliesFull')}
             control={
               <Switch
-                aria-label="Suggested replies"
+                aria-label={t('settings.suggestedReplies')}
                 checked={prefs.promptSuggestions ?? true}
                 onCheckedChange={(v) => save.mutate({ promptSuggestions: v })}
                 loading={save.isPending}
@@ -96,11 +97,11 @@ export function GeneralSettingsPage() {
               DeepSeek key it is drawn disabled with frame 1b's notice, whatever the preference says. */}
           <SettingsRow
             anchor={S.promptOptimizer.anchor}
-            title={S.promptOptimizer.title}
-            description={S.promptOptimizer.description}
+            title={t('settings.promptOptimizer')}
+            description={t('settings.promptOptimizerDescription')}
             control={
               <Switch
-                aria-label="Prompt optimizer"
+                aria-label={t('settings.promptOptimizer')}
                 checked={!optimizerUnavailable && prefs.promptOptimizer !== false}
                 disabled={optimizerUnavailable}
                 onCheckedChange={(v) => save.mutate({ promptOptimizer: v })}
@@ -110,19 +111,19 @@ export function GeneralSettingsPage() {
           />
           {optimizerUnavailable && (
             <div className="settings-translation-notice" role="note">
-              This server has no DeepSeek key (<code>DEEPSEEK_API_KEY</code>), so it cannot optimize prompts.
+              {renderSegments(segments('settings.promptOptimizerUnavailable'), { 0: (c) => <code>{c}</code> })}
             </div>
           )}
           {/* Absent means on, like the switch above. Read by every client's session list, so turning
               it off holds on the phone and the Mac too — it is one account-wide answer. */}
           <SettingsRow
             anchor={S.recaps.anchor}
-            title={S.recaps.title}
-            description={h.recaps.short}
-            tooltip={h.recaps.full}
+            title={t('settings.sessionRecaps')}
+            description={t('settings.sessionRecapsShort')}
+            tooltip={t('settings.sessionRecapsFull')}
             control={
               <Switch
-                aria-label="Session recaps"
+                aria-label={t('settings.sessionRecaps')}
                 checked={prefs.recaps ?? true}
                 onCheckedChange={(v) => save.mutate({ recaps: v })}
                 loading={save.isPending}
@@ -135,15 +136,17 @@ export function GeneralSettingsPage() {
       {/* Settings › Translation (docs/mocks/session-translation, frames 1 and 2): one account-wide switch,
           absent = off, the language the owner writes and reads in, and the language agents work in (absent =
           English). Both pickers offer the one shared list. */}
-      <SettingsSection title="Translation">
+      <SettingsSection title={t('settings.sectionTranslation')}>
         <SettingsCard>
           <SettingsRow
             anchor={S.translationEnabled.anchor}
-            title={S.translationEnabled.title}
-            description={translationEnabledDescription(TRANSLATION_LANGUAGE_NAMES[agentLanguageOf(me)])}
+            title={t('settings.translateConversations')}
+            description={t('settings.translateConversationsDescription', {
+              language: TRANSLATION_LANGUAGE_NAMES[agentLanguageOf(me)],
+            })}
             control={
               <Switch
-                aria-label="Translate conversations"
+                aria-label={t('settings.translateConversations')}
                 checked={!translationUnavailable && prefs.translationEnabled === true}
                 disabled={translationUnavailable}
                 onCheckedChange={(v) => save.mutate({ translationEnabled: v })}
@@ -153,17 +156,16 @@ export function GeneralSettingsPage() {
           />
           {translationUnavailable && (
             <div className="settings-translation-notice" role="note">
-              This server has no DeepSeek key, so it can't translate. Whoever runs it sets <code>DEEPSEEK_API_KEY</code> and
-              restarts it.
+              {renderSegments(segments('settings.translationUnavailable'), { 0: (c) => <code>{c}</code> })}
             </div>
           )}
           <SettingsRow
             anchor={S.translationLanguage.anchor}
-            title={S.translationLanguage.title}
-            description={S.translationLanguage.description}
+            title={t('settings.yourLanguage')}
+            description={t('settings.yourLanguageDescription')}
             control={
               <Select<TranslationLanguage>
-                aria-label="Your language"
+                aria-label={t('settings.yourLanguage')}
                 style={{ width: 200 }}
                 value={translationLanguageOf(me)}
                 options={TRANSLATION_LANGUAGE_OPTIONS}
@@ -175,11 +177,11 @@ export function GeneralSettingsPage() {
           />
           <SettingsRow
             anchor={S.agentLanguage.anchor}
-            title={S.agentLanguage.title}
-            description={S.agentLanguage.description}
+            title={t('settings.agentsWorkIn')}
+            description={t('settings.agentsWorkInDescription')}
             control={
               <Select<TranslationLanguage>
-                aria-label="Agents work in"
+                aria-label={t('settings.agentsWorkIn')}
                 style={{ width: 200 }}
                 value={agentLanguageOf(me)}
                 options={TRANSLATION_LANGUAGE_OPTIONS}
@@ -194,10 +196,10 @@ export function GeneralSettingsPage() {
           {!translationUnavailable && prefs.translationEnabled === true && (
             <SettingsRow
               anchor={S.translationBilingual.anchor}
-              title={S.translationBilingual.title}
+              title={t('settings.showBothLanguages')}
               control={
                 <Switch
-                  aria-label="Show both languages"
+                  aria-label={t('settings.showBothLanguages')}
                   checked={prefs.translationBilingual === true}
                   onCheckedChange={(v) => save.mutate({ translationBilingual: v })}
                   loading={save.isPending}
@@ -207,24 +209,23 @@ export function GeneralSettingsPage() {
           )}
         </SettingsCard>
         <p className="settings-translation-footnote">
-          With both languages on, each translated message also shows the words the agent read or wrote, in the language agents work in. Translated by the server's DeepSeek model. Applies to every session from its next message; what's already in a
-          conversation stays as it was.
+          {t('settings.translationBilingualFootnote')} {t('settings.translationFootnote')}
         </p>
       </SettingsSection>
 
       {/* One switch for the whole account, not one per workspace: the server reads it live on
           every claim, spawn and call, so turning it off takes the tools away everywhere at once.
           Absent means on — only turning it off is ever written. */}
-      <SettingsSection title="Orchestration">
+      <SettingsSection title={t('settings.sectionOrchestration')}>
         <SettingsCard>
           <SettingsRow
             anchor={S.enableOrchestration.anchor}
-            title={S.enableOrchestration.title}
-            description={h.enableOrchestration.short}
-            tooltip={h.enableOrchestration.full}
+            title={t('settings.letSessionsOrchestrate')}
+            description={t('settings.letSessionsOrchestrateShort')}
+            tooltip={t('settings.letSessionsOrchestrateFull')}
             control={
               <Switch
-                aria-label="Let sessions orchestrate"
+                aria-label={t('settings.letSessionsOrchestrate')}
                 checked={prefs.enableOrchestration ?? true}
                 onCheckedChange={(v) => save.mutate({ enableOrchestration: v })}
                 loading={save.isPending}
@@ -234,12 +235,12 @@ export function GeneralSettingsPage() {
           {/* docs/mocks/card-free-task-creates: absent reads as the server's default, 8; 0 cards every create. */}
           <SettingsRow
             anchor={S.cardFreeTaskCreates.anchor}
-            title={S.cardFreeTaskCreates.title}
-            description={h.cardFreeTaskCreates.short}
-            tooltip={h.cardFreeTaskCreates.full}
+            title={t('settings.cardFreeTaskCreates')}
+            description={t('settings.cardFreeTaskCreatesShort')}
+            tooltip={t('settings.cardFreeTaskCreatesFull')}
             control={
               <NumberInput
-                aria-label="Tasks a session files without asking"
+                aria-label={t('settings.cardFreeTaskCreates')}
                 style={{ width: 96 }}
                 value={prefs.cardFreeTaskCreates ?? 8}
                 min={0}
@@ -254,15 +255,15 @@ export function GeneralSettingsPage() {
       </SettingsSection>
 
       {/* docs/runner-beta-updates-design.md: absent means off; only `true` turns betas on. */}
-      <SettingsSection title="Updates">
+      <SettingsSection title={t('settings.updates')}>
         <SettingsCard>
           <SettingsRow
             anchor={S.acceptBetaUpdates.anchor}
-            title={S.acceptBetaUpdates.title}
-            description={S.acceptBetaUpdates.description}
+            title={t('settings.betaUpdates')}
+            description={t('settings.betaUpdatesDescription')}
             control={
               <Switch
-                aria-label="Beta updates"
+                aria-label={t('settings.betaUpdates')}
                 checked={prefs.acceptBetaUpdates === true}
                 onCheckedChange={(v) => save.mutate({ acceptBetaUpdates: v })}
                 loading={save.isPending}

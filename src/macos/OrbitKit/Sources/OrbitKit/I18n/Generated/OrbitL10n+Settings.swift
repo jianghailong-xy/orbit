@@ -36,6 +36,87 @@ extension OrbitL10n {
         public static let notificationsOffTitle = "settings.notificationsOffTitle"
         public static let notificationsOffDetail = "settings.notificationsOffDetail"
         public static let turnOn = "settings.turnOn"
+        public static let sectionNewSessions = "settings.sectionNewSessions"
+        public static let sectionTranslation = "settings.sectionTranslation"
+        public static let sectionOrchestration = "settings.sectionOrchestration"
+        public static let promptOptimizerUnavailable = "settings.promptOptimizerUnavailable"
+        public static let translationUnavailable = "settings.translationUnavailable"
+        public static let translationBilingualFootnote = "settings.translationBilingualFootnote"
+        public static let translationFootnote = "settings.translationFootnote"
+        public static let notificationsThisBrowser = "settings.notificationsThisBrowser"
+        public static let notificationsAllDevices = "settings.notificationsAllDevices"
+        public static let notificationsSentAllDevices = "settings.notificationsSentAllDevices"
+        public static let notificationsThisDevice = "settings.notificationsThisDevice"
+        public static let notificationsAllow = "settings.notificationsAllow"
+        public static let notificationsIosFooter = "settings.notificationsIosFooter"
+        public static let notificationsAlwaysHeader = "settings.notificationsAlwaysHeader"
+        public static let notificationsAlways = "settings.notificationsAlways"
+        public static let notificationsAlwaysFooter = "settings.notificationsAlwaysFooter"
+        public static let notificationsAlwaysToolApprovals = "settings.notificationsAlwaysToolApprovals"
+        public static let notificationsAlwaysProjectsWaiting = "settings.notificationsAlwaysProjectsWaiting"
+        public static let notificationsAlwaysEngineSignOuts = "settings.notificationsAlwaysEngineSignOuts"
+        public static let notificationsAlwaysWatchMatches = "settings.notificationsAlwaysWatchMatches"
+        public static let browserPushPrompt = "settings.browserPushPrompt"
+        public static let browserPushBlocked = "settings.browserPushBlocked"
+        public static let browserPushUnsupported = "settings.browserPushUnsupported"
+        public static let browserPushEnableFailed = "settings.browserPushEnableFailed"
+        public static let browserPushDisableFailed = "settings.browserPushDisableFailed"
+        public static let sectionBasicInfo = "settings.sectionBasicInfo"
+        public static let namePlaceholder = "settings.namePlaceholder"
+        public static let nameCaption = "settings.nameCaption"
+        public static let nameSaved = "settings.nameSaved"
+        public static let nameNotSaved = "settings.nameNotSaved"
+        public static let nameNotSavedReason = "settings.nameNotSavedReason"
+        public static let choosePhoto = "settings.choosePhoto"
+        public static let removePhoto = "settings.removePhoto"
+        public static let photoLibrary = "settings.photoLibrary"
+        public static let takePhoto = "settings.takePhoto"
+        public static let chooseFile = "settings.chooseFile"
+        public static let saveProfile = "settings.saveProfile"
+        public static let photoNotSaved = "settings.photoNotSaved"
+        public static let photoNotSavedReason = "settings.photoNotSavedReason"
+        public static let photoNotRemoved = "settings.photoNotRemoved"
+        public static let photoUnreadable = "settings.photoUnreadable"
+        public static let photoUnreadableMac = "settings.photoUnreadableMac"
+        public static let photoCameraUnreadable = "settings.photoCameraUnreadable"
+        public static let photoCameraUnavailable = "settings.photoCameraUnavailable"
+        public static let photoCropPreview = "settings.photoCropPreview"
+        public static let zoomIn = "settings.zoomIn"
+        public static let zoomOut = "settings.zoomOut"
+        public static let refreshRequired = "settings.refreshRequired"
+        public static let refresh = "settings.refresh"
+        public static let changePassword = "settings.changePassword"
+        public static let currentPassword = "settings.currentPassword"
+        public static let newPassword = "settings.newPassword"
+        public static let confirmNewPassword = "settings.confirmNewPassword"
+        public static let passwordRule = "settings.passwordRule"
+        public static let passwordsDoNotMatch = "settings.passwordsDoNotMatch"
+        public static let enterCurrentPassword = "settings.enterCurrentPassword"
+        public static let enterNewPassword = "settings.enterNewPassword"
+        public static let confirmNewPasswordRequired = "settings.confirmNewPasswordRequired"
+        public static let passwordChanged = "settings.passwordChanged"
+        public static let passwordChangeFailed = "settings.passwordChangeFailed"
+        public static let tokensRevokedCount = "settings.tokensRevokedCount"
+        public static let revokeAllTokens = "settings.revokeAllTokens"
+        public static let revokeAllTokensHint = "settings.revokeAllTokensHint"
+        public static let signInMethods = "settings.signInMethods"
+        public static let passwordLabel = "settings.passwordLabel"
+        public static let passwordSetDetail = "settings.passwordSetDetail"
+        public static let passwordNotSetDetail = "settings.passwordNotSetDetail"
+        public static let statusSet = "settings.statusSet"
+        public static let statusNotSet = "settings.statusNotSet"
+        public static let changeAction = "settings.changeAction"
+        public static let googleConnectedAs = "settings.googleConnectedAs"
+        public static let notConnected = "settings.notConnected"
+        public static let connectGoogle = "settings.connectGoogle"
+        public static let disconnect = "settings.disconnect"
+        public static let googleConnected = "settings.googleConnected"
+        public static let googleDisconnected = "settings.googleDisconnected"
+        public static let googleConnectFailed = "settings.googleConnectFailed"
+        public static let disconnectGoogleTitle = "settings.disconnectGoogleTitle"
+        public static let disconnectGoogleDetail = "settings.disconnectGoogleDetail"
+        public static let googleOnlyWayIn = "settings.googleOnlyWayIn"
+        public static let googleOff = "settings.googleOff"
         public static let addMachine = "settings.addMachine"
         public static let connectProvider = "settings.connectProvider"
         public static let newWorkspace = "settings.newWorkspace"
@@ -199,6 +280,87 @@ extension OrbitL10n {
         "settings.notificationsOffTitle": [.text("Notifications are off")],
         "settings.notificationsOffDetail": [.text("Hear when a session finishes or an agent asks for you.")],
         "settings.turnOn": [.text("Turn on")],
+        "settings.sectionNewSessions": [.text("New sessions")],
+        "settings.sectionTranslation": [.text("Translation")],
+        "settings.sectionOrchestration": [.text("Orchestration")],
+        "settings.promptOptimizerUnavailable": [.text("This server has no DeepSeek key ("), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text("), so it cannot optimize prompts.")],
+        "settings.translationUnavailable": [.text("This server has no DeepSeek key, so it can't translate. Whoever runs it sets "), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text(" and restarts it.")],
+        "settings.translationBilingualFootnote": [.text("With both languages on, each translated message also shows the words the agent read or wrote, in the language agents work in.")],
+        "settings.translationFootnote": [.text("Translated by the server's DeepSeek model. Applies to every session from its next message; what's already in a conversation stays as it was.")],
+        "settings.notificationsThisBrowser": [.text("This browser")],
+        "settings.notificationsAllDevices": [.text("All your devices")],
+        "settings.notificationsSentAllDevices": [.text("Sent to all your devices")],
+        "settings.notificationsThisDevice": [.text("This "), .arg("device")],
+        "settings.notificationsAllow": [.text("Allow notifications")],
+        "settings.notificationsIosFooter": [.text("Set in iOS Settings — tap to open.")],
+        "settings.notificationsAlwaysHeader": [.text("Always sent")],
+        "settings.notificationsAlways": [.text("Always")],
+        "settings.notificationsAlwaysFooter": [.text("Each one waits on you, or is a watch you set up.")],
+        "settings.notificationsAlwaysToolApprovals": [.text("Tool approvals")],
+        "settings.notificationsAlwaysProjectsWaiting": [.text("Projects waiting on you")],
+        "settings.notificationsAlwaysEngineSignOuts": [.text("Engine sign-outs")],
+        "settings.notificationsAlwaysWatchMatches": [.text("Watch matches")],
+        "settings.browserPushPrompt": [.text("Allow notifications in the browser's prompt…")],
+        "settings.browserPushBlocked": [.text("Blocked for this site. Allow notifications in your browser's site settings, then turn this on.")],
+        "settings.browserPushUnsupported": [.text("This browser can't show Orbit notifications. On iPhone, add Orbit to the Home Screen first, or use the Orbit app.")],
+        "settings.browserPushEnableFailed": [.text("Couldn't turn on notifications here. Try again.")],
+        "settings.browserPushDisableFailed": [.text("Couldn't turn off notifications here. Try again.")],
+        "settings.sectionBasicInfo": [.text("Basic information")],
+        "settings.namePlaceholder": [.text("Your name")],
+        "settings.nameCaption": [.text("People in your shared pools see you by this name.")],
+        "settings.nameSaved": [.text("Name saved")],
+        "settings.nameNotSaved": [.text("Couldn't save your name")],
+        "settings.nameNotSavedReason": [.text("Couldn't save your name — "), .arg("reason"), .text(".")],
+        "settings.choosePhoto": [.text("Choose photo")],
+        "settings.removePhoto": [.text("Remove photo")],
+        "settings.photoLibrary": [.text("Photo library")],
+        "settings.takePhoto": [.text("Take photo")],
+        "settings.chooseFile": [.text("Choose file")],
+        "settings.saveProfile": [.text("Save profile")],
+        "settings.photoNotSaved": [.text("Couldn't save your photo")],
+        "settings.photoNotSavedReason": [.text("Couldn't save your photo — "), .arg("reason"), .text(".")],
+        "settings.photoNotRemoved": [.text("Couldn't remove your photo")],
+        "settings.photoUnreadable": [.text("that file isn't an image Orbit can read")],
+        "settings.photoUnreadableMac": [.text("that file isn't an image this Mac can read")],
+        "settings.photoCameraUnreadable": [.text("the camera photo couldn't be read")],
+        "settings.photoCameraUnavailable": [.text("the camera couldn't be opened")],
+        "settings.photoCropPreview": [.text("Photo crop preview")],
+        "settings.zoomIn": [.text("Zoom in")],
+        "settings.zoomOut": [.text("Zoom out")],
+        "settings.refreshRequired": [.text("Refresh required before making changes.")],
+        "settings.refresh": [.text("Refresh")],
+        "settings.changePassword": [.text("Change password")],
+        "settings.currentPassword": [.text("Current password")],
+        "settings.newPassword": [.text("New password")],
+        "settings.confirmNewPassword": [.text("Confirm new password")],
+        "settings.passwordRule": [.text("At least 6 characters")],
+        "settings.passwordsDoNotMatch": [.text("Passwords do not match")],
+        "settings.enterCurrentPassword": [.text("Enter your current password")],
+        "settings.enterNewPassword": [.text("Enter a new password")],
+        "settings.confirmNewPasswordRequired": [.text("Confirm your new password")],
+        "settings.passwordChanged": [.text("Password changed")],
+        "settings.passwordChangeFailed": [.text("Couldn't change the password")],
+        "settings.tokensRevokedCount": [.plural("count", ["one": [.arg("count"), .text(" access token revoked")], "other": [.arg("count"), .text(" access tokens revoked")]])],
+        "settings.revokeAllTokens": [.text("Also revoke all my access tokens")],
+        "settings.revokeAllTokensHint": [.text("Scripts and the orbit CLI using them stop working at once. Unticked, they keep working.")],
+        "settings.signInMethods": [.text("Sign-in methods")],
+        "settings.passwordLabel": [.text("Password")],
+        "settings.passwordSetDetail": [.text("You can sign in with your email and password.")],
+        "settings.passwordNotSetDetail": [.text("No password is set: you sign in with Google. An administrator can set one for you.")],
+        "settings.statusSet": [.text("Set")],
+        "settings.statusNotSet": [.text("Not set")],
+        "settings.changeAction": [.text("Change")],
+        "settings.googleConnectedAs": [.text("Connected as "), .tag(0, [.arg("email")])],
+        "settings.notConnected": [.text("Not connected")],
+        "settings.connectGoogle": [.text("Connect Google")],
+        "settings.disconnect": [.text("Disconnect")],
+        "settings.googleConnected": [.text("Google connected")],
+        "settings.googleDisconnected": [.text("Google disconnected")],
+        "settings.googleConnectFailed": [.text("Couldn't connect Google")],
+        "settings.disconnectGoogleTitle": [.text("Disconnect Google?")],
+        "settings.disconnectGoogleDetail": [.text("You won't be able to sign in with "), .arg("email"), .text(" any more. You can connect it again later.")],
+        "settings.googleOnlyWayIn": [.text("Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.")],
+        "settings.googleOff": [.text("Google sign-in is turned off on this server.")],
         "settings.addMachine": [.text("Add a machine")],
         "settings.connectProvider": [.text("Connect a provider")],
         "settings.newWorkspace": [.text("New workspace")],
@@ -362,6 +524,87 @@ extension OrbitL10n {
         "settings.notificationsOffTitle": [.text("通知已关闭")],
         "settings.notificationsOffDetail": [.text("会话完成或代理需要您时接收提醒。")],
         "settings.turnOn": [.text("开启")],
+        "settings.sectionNewSessions": [.text("新建会话")],
+        "settings.sectionTranslation": [.text("翻译")],
+        "settings.sectionOrchestration": [.text("编排")],
+        "settings.promptOptimizerUnavailable": [.text("此服务器未配置 DeepSeek 密钥（"), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text("），因此无法优化提示词。")],
+        "settings.translationUnavailable": [.text("此服务器未配置 DeepSeek 密钥，因此无法翻译。服务器管理员需要设置 "), .tag(0, [.text("DEEPSEEK_API_KEY")]), .text(" 并重启服务。")],
+        "settings.translationBilingualFootnote": [.text("开启双语显示后，每条翻译后的消息也会以代理工作语言显示代理实际读取或写入的内容。")],
+        "settings.translationFootnote": [.text("由服务器的 DeepSeek 模型翻译。从下一条消息起应用于所有会话；对话中已有内容保持不变。")],
+        "settings.notificationsThisBrowser": [.text("此浏览器")],
+        "settings.notificationsAllDevices": [.text("所有设备")],
+        "settings.notificationsSentAllDevices": [.text("发送至你的所有设备")],
+        "settings.notificationsThisDevice": [.text("此"), .arg("device")],
+        "settings.notificationsAllow": [.text("允许通知")],
+        "settings.notificationsIosFooter": [.text("在 iOS 设置中配置 — 点击打开。")],
+        "settings.notificationsAlwaysHeader": [.text("始终发送")],
+        "settings.notificationsAlways": [.text("始终")],
+        "settings.notificationsAlwaysFooter": [.text("每项都在等待你处理，或是你设置的监控项。")],
+        "settings.notificationsAlwaysToolApprovals": [.text("工具审批")],
+        "settings.notificationsAlwaysProjectsWaiting": [.text("待你处理的项目")],
+        "settings.notificationsAlwaysEngineSignOuts": [.text("引擎登录失效")],
+        "settings.notificationsAlwaysWatchMatches": [.text("监控命中")],
+        "settings.browserPushPrompt": [.text("请在浏览器弹窗中允许通知…")],
+        "settings.browserPushBlocked": [.text("此网站的通知已被拦截。请在浏览器的网站设置中允许通知，然后再开启。")],
+        "settings.browserPushUnsupported": [.text("此浏览器无法显示 Orbit 通知。在 iPhone 上请先将 Orbit 添加到主屏幕，或使用 Orbit 应用。")],
+        "settings.browserPushEnableFailed": [.text("无法在此开启通知，请重试。")],
+        "settings.browserPushDisableFailed": [.text("无法在此关闭通知，请重试。")],
+        "settings.sectionBasicInfo": [.text("基本信息")],
+        "settings.namePlaceholder": [.text("你的姓名")],
+        "settings.nameCaption": [.text("共享池中的成员将看到你使用此名称。")],
+        "settings.nameSaved": [.text("名称已保存")],
+        "settings.nameNotSaved": [.text("无法保存名称")],
+        "settings.nameNotSavedReason": [.text("无法保存名称 — "), .arg("reason"), .text("。")],
+        "settings.choosePhoto": [.text("选择照片")],
+        "settings.removePhoto": [.text("移除照片")],
+        "settings.photoLibrary": [.text("照片图库")],
+        "settings.takePhoto": [.text("拍照")],
+        "settings.chooseFile": [.text("选择文件")],
+        "settings.saveProfile": [.text("保存个人资料")],
+        "settings.photoNotSaved": [.text("无法保存照片")],
+        "settings.photoNotSavedReason": [.text("无法保存照片 — "), .arg("reason"), .text("。")],
+        "settings.photoNotRemoved": [.text("无法移除照片")],
+        "settings.photoUnreadable": [.text("该文件不是 Orbit 可读取的图片")],
+        "settings.photoUnreadableMac": [.text("该文件不是此 Mac 可读取的图片")],
+        "settings.photoCameraUnreadable": [.text("无法读取拍摄的照片")],
+        "settings.photoCameraUnavailable": [.text("无法打开相机")],
+        "settings.photoCropPreview": [.text("照片裁剪预览")],
+        "settings.zoomIn": [.text("放大")],
+        "settings.zoomOut": [.text("缩小")],
+        "settings.refreshRequired": [.text("修改前需要先刷新。")],
+        "settings.refresh": [.text("刷新")],
+        "settings.changePassword": [.text("修改密码")],
+        "settings.currentPassword": [.text("当前密码")],
+        "settings.newPassword": [.text("新密码")],
+        "settings.confirmNewPassword": [.text("确认新密码")],
+        "settings.passwordRule": [.text("至少 6 个字符")],
+        "settings.passwordsDoNotMatch": [.text("两次输入的密码不一致")],
+        "settings.enterCurrentPassword": [.text("请输入当前密码")],
+        "settings.enterNewPassword": [.text("请输入新密码")],
+        "settings.confirmNewPasswordRequired": [.text("请确认新密码")],
+        "settings.passwordChanged": [.text("密码已修改")],
+        "settings.passwordChangeFailed": [.text("无法修改密码")],
+        "settings.tokensRevokedCount": [.plural("count", ["one": [.text("已吊销 "), .arg("count"), .text(" 个访问令牌")], "other": [.text("已吊销 "), .arg("count"), .text(" 个访问令牌")]])],
+        "settings.revokeAllTokens": [.text("同时吊销我的所有访问令牌")],
+        "settings.revokeAllTokensHint": [.text("使用这些令牌的脚本和 orbit CLI 将立即失效。不勾选则会继续有效。")],
+        "settings.signInMethods": [.text("登录方式")],
+        "settings.passwordLabel": [.text("密码")],
+        "settings.passwordSetDetail": [.text("你可以使用邮箱和密码登录。")],
+        "settings.passwordNotSetDetail": [.text("未设置密码：你当前通过 Google 登录。管理员可以为你设置密码。")],
+        "settings.statusSet": [.text("已设置")],
+        "settings.statusNotSet": [.text("未设置")],
+        "settings.changeAction": [.text("更改")],
+        "settings.googleConnectedAs": [.text("已关联 "), .tag(0, [.arg("email")])],
+        "settings.notConnected": [.text("未关联")],
+        "settings.connectGoogle": [.text("关联 Google")],
+        "settings.disconnect": [.text("解除关联")],
+        "settings.googleConnected": [.text("已关联 Google")],
+        "settings.googleDisconnected": [.text("已解除 Google 关联")],
+        "settings.googleConnectFailed": [.text("无法关联 Google")],
+        "settings.disconnectGoogleTitle": [.text("解除 Google 关联？")],
+        "settings.disconnectGoogleDetail": [.text("之后你将无法使用 "), .arg("email"), .text(" 登录，但随时可以重新关联。")],
+        "settings.googleOnlyWayIn": [.text("Google 是你唯一的登录方式。解除关联前请先让管理员为你设置密码。")],
+        "settings.googleOff": [.text("此服务器已关闭 Google 登录。")],
         "settings.addMachine": [.text("添加机器")],
         "settings.connectProvider": [.text("连接提供商")],
         "settings.newWorkspace": [.text("新建工作区")],

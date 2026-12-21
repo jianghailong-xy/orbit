@@ -747,6 +747,7 @@ private func turnOnAlerts(_ model: AppModel, now: Bool?) async -> Bool? {
 /// why where the caption was — and what had already landed stays landed.
 private struct ProfileEditSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft: String
@@ -772,29 +773,29 @@ private struct ProfileEditSheet: View {
             VStack(spacing: 0) {
                 Menu {
                     Button { showingLibrary = true } label: {
-                        Label(SettingsCopy.photoLibrary, systemImage: "photo.on.rectangle")
+                        Label(l10n.t(OrbitL10n.Settings.photoLibrary), systemImage: "photo.on.rectangle")
                     }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button { photoFlow = .camera } label: {
-                            Label(SettingsCopy.takePhoto, systemImage: "camera")
+                            Label(l10n.t(OrbitL10n.Settings.takePhoto), systemImage: "camera")
                         }
                     }
                     Button { choosingFile = true } label: {
-                        Label(SettingsCopy.chooseFile, systemImage: "folder")
+                        Label(l10n.t(OrbitL10n.Settings.chooseFile), systemImage: "folder")
                     }
                     if showsPhoto {
                         Button(role: .destructive) {
                             photo = .removed
                             chosenImage = nil
                         } label: {
-                            Label(SettingsCopy.removePhoto, systemImage: "trash")
+                            Label(l10n.t(OrbitL10n.Settings.removePhoto), systemImage: "trash")
                         }
                     }
                 } label: {
                     avatar.overlay(alignment: .bottomTrailing) { CameraBadge() }
                 }
                 .disabled(saving)
-                .accessibilityLabel(SettingsCopy.choosePhoto)
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.choosePhoto))
                 .padding(.top, 28)
                 .photosPicker(isPresented: $showingLibrary, selection: $libraryPick, matching: .images)
                 .onChange(of: libraryPick) { _, item in
@@ -811,29 +812,29 @@ private struct ProfileEditSheet: View {
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
-                        failure = SettingsCopy.photoNotSaved("that file isn't an image Orbit can read")
+                        failure = SettingsCopy.photoNotSaved(l10n.t(OrbitL10n.Settings.photoUnreadable), l10n: l10n)
                         return
                     }
                     photoFlow = .crop(image)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(SettingsCopy.nameLabel)
+                    Text(l10n.t(OrbitL10n.Settings.name))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 16)
-                    TextField(SettingsCopy.namePlaceholder, text: $draft)
+                    TextField(l10n.t(OrbitL10n.Settings.namePlaceholder), text: $draft)
                         .font(.orbitControl)
                         .textContentType(.name)
                         .textInputAutocapitalization(.words)
                         .submitLabel(.done)
                         .onSubmit(save)
                         .disabled(saving)
-                        .accessibilityLabel(SettingsCopy.nameLabel)
+                        .accessibilityLabel(l10n.t(OrbitL10n.Settings.name))
                         .padding(.horizontal, 16)
                         .frame(minHeight: 50)
                         .overlay(Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 1))
-                    Text(failure ?? SettingsCopy.nameCaption)
+                    Text(failure ?? l10n.t(OrbitL10n.Settings.nameCaption))
                         .font(.orbitLabel)
                         .foregroundStyle(failure == nil ? Color.secondary : Color.red)
                         .padding(.horizontal, 16)
@@ -843,7 +844,7 @@ private struct ProfileEditSheet: View {
                 .padding(.top, 24)
 
                 Button(action: save) {
-                    Text(SettingsCopy.saveProfile)
+                    Text(l10n.t(OrbitL10n.Settings.saveProfile))
                         .fontWeight(.semibold)
                         .opacity(saving ? 0 : 1)
                         .overlay { if saving { ProgressView().tint(.white) } }
@@ -855,7 +856,7 @@ private struct ProfileEditSheet: View {
                 .disabled(!ProfileEdit.canSave(draft, saved: model.user?.name, photo: photo))
                 .padding(.top, 28)
 
-                Button(SharePanelCopy.cancel) { dismiss() }
+                Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }
                     .padding(.vertical, 12)
                     .padding(.top, 4)
             }
@@ -1093,6 +1094,7 @@ private struct AvatarCropView: View {
 /// already has, so seeding them never writes.
 private struct SessionSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
@@ -1124,7 +1126,7 @@ private struct SessionSettingsPage: View {
             }
         }
         .settingsAnchorScroll()
-        .navigationTitle(SettingsPage.general.title)
+        .navigationTitle(SettingsPage.general.title(l10n: l10n))
         .onAppear(perform: seed)
     }
 
@@ -1135,7 +1137,7 @@ private struct SessionSettingsPage: View {
                 control(row).settingRow(Self.key(row))
                 SettingChangedLineView(key: Self.key(row))
             } footer: {
-                Text(SessionSettings.footer(row))
+                Text(SessionSettings.footer(row, l10n: l10n))
             }
         case .translation:
             translationSection
@@ -1210,7 +1212,7 @@ private struct SessionSettingsPage: View {
     /// A row's own control: the mode is a menu on the row, as the list's Appearance is; the other three
     /// are the account's switches.
     @ViewBuilder private func control(_ row: SessionSettings.Row) -> some View {
-        let title = SessionSettings.title(row)
+        let title = SessionSettings.title(row, l10n: l10n)
         switch row {
         case .defaultPermission:
             Picker(title, selection: $permMode) {
@@ -1231,41 +1233,42 @@ private struct SessionSettingsPage: View {
         let unavailable = SessionTranslation.unavailable(model.user)
         let prefs = model.user?.preferences
         Section {
-            Toggle(TranslationCopy.translateConversations, isOn: $translation)
+            Toggle(l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)
                 .accessibilityIdentifier(TranslationCopy.toggleIdentifier)
                 .settingRow("translationEnabled")
             SettingChangedLineView(key: "translationEnabled")
             if unavailable {
-                Text(TranslationCopy.unavailable)
+                Text(l10n.t(OrbitL10n.Settings.translationUnavailable))
                     .font(.orbitLabel)
                     .foregroundStyle(.orange)
             }
             NavigationLink {
                 TranslationLanguagePicker(side: .owner)
             } label: {
-                LabeledContent(TranslationCopy.yourLanguage, value: SessionTranslation.language(prefs).name)
+                LabeledContent(l10n.t(OrbitL10n.Settings.yourLanguage), value: SessionTranslation.language(prefs).name)
             }
             .settingRow("translationLanguage")
             SettingChangedLineView(key: "translationLanguage")
             NavigationLink {
                 TranslationLanguagePicker(side: .agent)
             } label: {
-                LabeledContent(TranslationCopy.agentsWorkIn, value: SessionTranslation.agentLanguage(prefs).name)
+                LabeledContent(l10n.t(OrbitL10n.Settings.agentsWorkIn), value: SessionTranslation.agentLanguage(prefs).name)
             }
             .settingRow("translationAgentLanguage")
             SettingChangedLineView(key: "translationAgentLanguage")
             // Only while translation is on (mark A).
             if translation {
-                Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)
+                Toggle(l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)
                     .accessibilityIdentifier(TranslationCopy.bilingualIdentifier)
                     .settingRow("translationBilingual")
                 SettingChangedLineView(key: "translationBilingual")
             }
         } header: {
-            SettingsHeader(TranslationCopy.title)
+            SettingsHeader(l10n.t(OrbitL10n.Settings.sectionTranslation))
         } footer: {
-            Text(TranslationCopy.translateConversationsHint(SessionTranslation.agentLanguage(prefs)) + " " + TranslationCopy.bilingualFootnote
-                 + " " + TranslationCopy.footnote)
+            Text(l10n.t(OrbitL10n.Settings.translateConversationsDescription, ["language": .text(SessionTranslation.agentLanguage(prefs).name)])
+                 + " " + l10n.t(OrbitL10n.Settings.translationBilingualFootnote)
+                 + " " + l10n.t(OrbitL10n.Settings.translationFootnote))
         }
         .disabled(unavailable)
     }
@@ -1275,17 +1278,17 @@ private struct SessionSettingsPage: View {
     @ViewBuilder private var promptOptimizerSection: some View {
         let unavailable = PromptOptimizer.unavailable(model.user)
         Section {
-            Toggle(PromptOptimizerCopy.title, isOn: $promptOptimizer)
+            Toggle(l10n.t(OrbitL10n.Settings.promptOptimizer), isOn: $promptOptimizer)
             .accessibilityIdentifier(PromptOptimizerCopy.toggleIdentifier)
             .settingRow("promptOptimizer")
             SettingChangedLineView(key: "promptOptimizer")
             if unavailable {
-                Text(PromptOptimizerCopy.unavailable)
+                Text(l10n.t(OrbitL10n.Settings.promptOptimizerUnavailable))
                     .font(.orbitLabel)
                     .foregroundStyle(.orange)
             }
         } footer: {
-            Text(PromptOptimizerCopy.hint)
+            Text(l10n.t(OrbitL10n.Settings.promptOptimizerDescription))
         }
         .disabled(unavailable)
     }
@@ -1294,14 +1297,14 @@ private struct SessionSettingsPage: View {
     /// shared row's description as its footer. It covers the account's runners, Orbit Cloud included, and the Mac app.
     @ViewBuilder private var updatesSection: some View {
         Section {
-            Toggle(SettingsCopy.betaUpdates, isOn: $betaUpdates)
+            Toggle(l10n.t(OrbitL10n.Settings.betaUpdates), isOn: $betaUpdates)
                 .accessibilityIdentifier("settings-beta-updates")
                 .settingRow("acceptBetaUpdates")
             SettingChangedLineView(key: "acceptBetaUpdates")
         } header: {
-            SettingsHeader(SettingsCopy.updates)
+            SettingsHeader(l10n.t(OrbitL10n.Settings.updates))
         } footer: {
-            Text(SettingsCopy.betaUpdatesHint)
+            Text(l10n.t(OrbitL10n.Settings.betaUpdatesDescription))
         }
     }
 
@@ -1328,6 +1331,7 @@ private struct TranslationLanguagePicker: View {
     enum Side { case owner, agent }
     let side: Side
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let prefs = model.user?.preferences
@@ -1353,10 +1357,10 @@ private struct TranslationLanguagePicker: View {
                     }
                 }
             } footer: {
-                Text(side == .owner ? TranslationCopy.yourLanguageHint : TranslationCopy.agentsWorkInHint)
+                Text(side == .owner ? l10n.t(OrbitL10n.Settings.yourLanguageDescription) : l10n.t(OrbitL10n.Settings.agentsWorkInDescription))
             }
         }
-        .navigationTitle(side == .owner ? TranslationCopy.yourLanguage : TranslationCopy.agentsWorkIn)
+        .navigationTitle(side == .owner ? l10n.t(OrbitL10n.Settings.yourLanguage) : l10n.t(OrbitL10n.Settings.agentsWorkIn))
     }
 }
 
@@ -1366,6 +1370,7 @@ private struct TranslationLanguagePicker: View {
 /// alerts neither of them governs.
 private struct NotificationSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var alertsAllowed: Bool?
@@ -1380,9 +1385,9 @@ private struct NotificationSettingsPage: View {
                     Task { alertsAllowed = await turnOnAlerts(model, now: alertsAllowed) }
                 } label: {
                     HStack {
-                        Text(SettingsCopy.allowNotifications).foregroundStyle(Color.primary)
+                        Text(l10n.t(OrbitL10n.Settings.notificationsAllow)).foregroundStyle(Color.primary)
                         Spacer()
-                        if let value = SettingsHome.notificationsValue(allowed: alertsAllowed) {
+                        if let value = SettingsHome.notificationsValue(allowed: alertsAllowed, l10n: l10n) {
                             Text(value).foregroundStyle(Color.secondary)
                         }
                         Image(systemName: "arrow.up.forward")
@@ -1391,39 +1396,39 @@ private struct NotificationSettingsPage: View {
                     }
                 }
             } header: {
-                SettingsHeader(SettingsCopy.deviceHeader(UIDevice.current.localizedModel))
+                SettingsHeader(SettingsCopy.deviceHeader(UIDevice.current.localizedModel, l10n: l10n))
             } footer: {
-                Text(SettingsCopy.deviceFooter)
+                Text(l10n.t(OrbitL10n.Settings.notificationsIosFooter))
             }
 
             Section {
-                Toggle(SettingsCopy.sessionFinished, isOn: $sessionFinished).settingRow("notifySessionFinished")
+                Toggle(l10n.t(OrbitL10n.Settings.notifySessionFinished), isOn: $sessionFinished).settingRow("notifySessionFinished")
                 SettingChangedLineView(key: "notifySessionFinished")
             } header: {
-                SettingsHeader(SettingsCopy.accountHeader)
+                SettingsHeader(l10n.t(OrbitL10n.Settings.notificationsSentAllDevices))
             } footer: {
-                Text(SettingsCopy.sessionFinishedHint)
+                Text(l10n.t(OrbitL10n.Settings.notifySessionFinishedDescription))
             }
 
             Section {
-                Toggle(SettingsCopy.agentMessage, isOn: $agentMessage).settingRow("notifyAgentMessage")
+                Toggle(l10n.t(OrbitL10n.Settings.notifyAgentMessage), isOn: $agentMessage).settingRow("notifyAgentMessage")
                 SettingChangedLineView(key: "notifyAgentMessage")
             } footer: {
-                Text(SettingsCopy.agentMessageHint)
+                Text(l10n.t(OrbitL10n.Settings.notifyAgentMessageDescription))
             }
 
             Section {
-                ForEach(SettingsCopy.alwaysSent, id: \.self) { kind in
-                    LabeledContent(kind, value: SettingsCopy.always)
+                ForEach(SettingsCopy.alwaysSent(l10n: l10n), id: \.self) { kind in
+                    LabeledContent(kind, value: l10n.t(OrbitL10n.Settings.notificationsAlways))
                 }
             } header: {
-                SettingsHeader(SettingsCopy.alwaysHeader)
+                SettingsHeader(l10n.t(OrbitL10n.Settings.notificationsAlwaysHeader))
             } footer: {
-                Text(SettingsCopy.alwaysFooter)
+                Text(l10n.t(OrbitL10n.Settings.notificationsAlwaysFooter))
             }
         }
         .settingsAnchorScroll()
-        .navigationTitle(SettingsPage.notifications.title)
+        .navigationTitle(SettingsPage.notifications.title(l10n: l10n))
         .onAppear {
             guard !seeded else { return }
             seeded = true
@@ -1459,6 +1464,7 @@ private struct NotificationSettingsPage: View {
 /// independent of Session Translation.
 private struct AppearanceSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var theme = "system"
     @State private var uiLanguage = "system"
     @State private var seeded = false
@@ -1466,31 +1472,31 @@ private struct AppearanceSettingsPage: View {
     var body: some View {
         Form {
             Section {
-                Picker(SettingsCopy.theme, selection: $theme) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
+                Picker(l10n.t(OrbitL10n.Settings.theme), selection: $theme) {
+                    Text(l10n.t(OrbitL10n.Settings.system)).tag("system")
+                    Text(l10n.t(OrbitL10n.Settings.light)).tag("light")
+                    Text(l10n.t(OrbitL10n.Settings.dark)).tag("dark")
                 }
                 .settingRow("theme")
                 SettingChangedLineView(key: "theme")
             } footer: {
-                Text(SettingsCopy.themeDescription)
+                Text(l10n.t(OrbitL10n.Settings.themeDescription))
             }
 
             Section {
-                Picker(SettingsCopy.language, selection: $uiLanguage) {
+                Picker(l10n.t(OrbitL10n.Settings.language), selection: $uiLanguage) {
                     ForEach(UiLanguagePreference.allCases) { option in
-                        Text(option.displayName).tag(option.rawValue)
+                        Text(option == .system ? l10n.t(OrbitL10n.Settings.system) : option.displayName).tag(option.rawValue)
                     }
                 }
                 .settingRow("uiLanguage")
                 SettingChangedLineView(key: "uiLanguage")
             } footer: {
-                Text(SettingsCopy.languageDescription)
+                Text(l10n.t(OrbitL10n.Settings.languageDescription))
             }
         }
         .settingsAnchorScroll()
-        .navigationTitle(SettingsPage.appearance.title)
+        .navigationTitle(SettingsPage.appearance.title(l10n: l10n))
         .onAppear {
             guard !seeded else { return }
             seeded = true
@@ -1518,23 +1524,25 @@ private struct AppearanceSettingsPage: View {
 /// and Change password, which the web opens as a dialog and a phone as a page.
 private struct ProfileSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Email", value: model.user?.email ?? "")
+                LabeledContent(l10n.t(OrbitL10n.Settings.email), value: model.user?.email ?? "")
             }
             Section {
-                NavigationLink(SettingsPage.changePassword.title, value: NavNode.settingsPage(.changePassword))
+                NavigationLink(SettingsPage.changePassword.title(l10n: l10n), value: NavNode.settingsPage(.changePassword))
             }
         }
-        .navigationTitle(SettingsPage.profile.title)
+        .navigationTitle(SettingsPage.profile.title(l10n: l10n))
     }
 }
 
 /// The web Profile page's Change password dialog: the current password, and the new one twice.
 private struct ChangePasswordPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var current = ""
     @State private var fresh = ""
@@ -1545,22 +1553,22 @@ private struct ChangePasswordPage: View {
     var body: some View {
         Form {
             Section {
-                SecureField(SettingsCopy.currentPassword, text: $current)
+                SecureField(l10n.t(OrbitL10n.Settings.currentPassword), text: $current)
                     .textContentType(.password)
-                SecureField(SettingsCopy.newPassword, text: $fresh)
+                SecureField(l10n.t(OrbitL10n.Settings.newPassword), text: $fresh)
                     .textContentType(.newPassword)
-                SecureField(SettingsCopy.confirmPassword, text: $confirm)
+                SecureField(l10n.t(OrbitL10n.Settings.confirmNewPassword), text: $confirm)
                     .textContentType(.newPassword)
             } footer: {
                 Text(footer)
             }
 
             Section {
-                Button(SettingsCopy.changePassword) { Task { await submit() } }
+                Button(l10n.t(OrbitL10n.Settings.changePassword)) { Task { await submit() } }
                     .disabled(!canSubmit || busy)
             }
         }
-        .navigationTitle(SettingsPage.changePassword.title)
+        .navigationTitle(SettingsPage.changePassword.title(l10n: l10n))
         .onChange(of: fresh) { _, _ in outcome = nil }
     }
 
@@ -1568,8 +1576,8 @@ private struct ChangePasswordPage: View {
 
     private var footer: String {
         if let outcome { return outcome }
-        if !confirm.isEmpty && confirm != fresh { return SettingsCopy.passwordsDoNotMatch }
-        return SettingsCopy.passwordRule
+        if !confirm.isEmpty && confirm != fresh { return l10n.t(OrbitL10n.Settings.passwordsDoNotMatch) }
+        return l10n.t(OrbitL10n.Settings.passwordRule)
     }
 
     private func submit() async {
@@ -1582,7 +1590,7 @@ private struct ChangePasswordPage: View {
         current = ""
         fresh = ""
         confirm = ""
-        outcome = SettingsCopy.passwordChanged
+        outcome = l10n.t(OrbitL10n.Settings.passwordChanged)
     }
 }
 

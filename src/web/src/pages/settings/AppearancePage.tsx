@@ -11,15 +11,15 @@ export function AppearanceSettingsPage() {
   const { preference, setPreference, t } = useLocale();
   return (
     <div className="settings-page">
-      <SettingsHeader title="Appearance" />
+      <SettingsHeader title={t('settings.appearance')} />
       <SettingsCard>
         <SettingsRow
           anchor={S.theme.anchor}
-          title={S.theme.titleKey ? t(S.theme.titleKey) : S.theme.title}
-          description={S.theme.descriptionKey ? t(S.theme.descriptionKey) : S.theme.description}
+          title={t('settings.theme')}
+          description={t('settings.themeDescription')}
           control={
             <Segmented<ThemeMode>
-              aria-label="Theme"
+              aria-label={t('settings.theme')}
               value={mode}
               onValueChange={setMode}
               options={[
@@ -32,11 +32,11 @@ export function AppearanceSettingsPage() {
         />
         <SettingsRow
           anchor={S.uiLanguage.anchor}
-          title={S.uiLanguage.titleKey ? t(S.uiLanguage.titleKey) : S.uiLanguage.title}
-          description={S.uiLanguage.descriptionKey ? t(S.uiLanguage.descriptionKey) : S.uiLanguage.description}
+          title={t('settings.language')}
+          description={t('settings.languageDescription')}
           control={
             <Segmented<UiLanguagePreference>
-              aria-label="Language"
+              aria-label={t('settings.language')}
               value={preference}
               onValueChange={setPreference}
               options={[

@@ -81,10 +81,16 @@ final class SettingsCopyParityTests: XCTestCase {
     /// looked up on its own page or in the nav. Session orchestration is iOS's own: the web's General
     /// page calls its section just "Orchestration", so iOS's value is pinned here instead.
     func testTheRowsCarryTheWebPagesNames() throws {
-        assertSays(try web(Self.notifications), "<SettingsHeader title=\"\(SettingsHome.title(.notifications))\"",
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        assertSays(try web(Self.notifications), "<SettingsHeader title={t('settings.pageNotifications')} />",
                    in: Self.notifications)
-        assertSays(try web(Self.appearance), "<SettingsHeader title=\"\(SettingsHome.title(.appearance))\"",
+        assertSays(try web(Self.appearance), "<SettingsHeader title={t('settings.appearance')} />",
                    in: Self.appearance)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.pageNotifications), SettingsHome.title(.notifications))
+        XCTAssertEqual(en.t(OrbitL10n.Settings.appearance), SettingsHome.title(.appearance))
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.pageNotifications).isEmpty)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.appearance).isEmpty)
         XCTAssertEqual(SessionSettings.title(.orchestration), "Session orchestration")
         // The nav draws the Personal rows from PERSONAL_PAGES, which names them. A filter may sit in
         // front of the map (Storage shows only with Drive), so pin the source and the map, not the filter.
@@ -102,38 +108,53 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(index, "PROFILE_PAGE = { path: '/settings/profile', label: '\(SettingsHome.title(.profile))', labelKey: 'settings.groupProfile' }",
                    in: Self.settingsIndex)
         // Profile's Change password opens a dialog whose title is the page's name.
-        assertSays(try web(Self.passwordDialog), "export const CHANGE_PASSWORD = '\(SettingsPage.changePassword.title)';",
+        assertSays(try web(Self.passwordDialog), "export const CHANGE_PASSWORD = englishTranslator.t('settings.changePassword');",
                    in: Self.passwordDialog)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.changePassword), SettingsPage.changePassword.title)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.changePassword).isEmpty)
     }
 
     /// The account's two alert switches, with the web Notifications page's titles and its
     /// descriptions as their footers.
     func testTheAlertSwitchesSayWhatTheWebPageSays() throws {
-        // The page draws both rows from settingsIndex.ts, which says their words.
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.notifications)
-        for anchor in ["notifySessionFinished", "notifyAgentMessage"] {
-            assertSays(page, "title={S.\(anchor).title} description={S.\(anchor).description}", in: Self.notifications)
+        for (anchor, titleKey, descKey, swiftTitle, swiftDesc) in [
+            ("notifySessionFinished", "settings.notifySessionFinished", "settings.notifySessionFinishedDescription",
+             SettingsCopy.sessionFinished, SettingsCopy.sessionFinishedHint),
+            ("notifyAgentMessage", "settings.notifyAgentMessage", "settings.notifyAgentMessageDescription",
+             SettingsCopy.agentMessage, SettingsCopy.agentMessageHint),
+        ] {
+            assertSays(page, "anchor={S.\(anchor).anchor} title={t('\(titleKey)')} description={t('\(descKey)')}",
+                       in: Self.notifications)
+            XCTAssertEqual(en.t(titleKey), swiftTitle)
+            XCTAssertEqual(en.t(descKey), swiftDesc)
+            XCTAssertFalse(zh.t(titleKey).isEmpty)
+            XCTAssertFalse(zh.t(descKey).isEmpty)
         }
-        let index = try web(Self.settingsRows)
-        assertSays(index, "'notifySessionFinished', '/settings/notifications', '\(SettingsCopy.sessionFinished)', '\(SettingsCopy.sessionFinishedHint)',",
-                   in: Self.settingsRows)
-        assertSays(index, "'notifyAgentMessage', '/settings/notifications', '\(SettingsCopy.agentMessage)', '\(SettingsCopy.agentMessageHint)',",
-                   in: Self.settingsRows)
     }
 
     /// Default permission: the web General page's mode, whose full hint (the row's tooltip there; the
     /// row shows a shortened one) is its row's footer on the Sessions page.
     func testDefaultPermissionSaysWhatTheWebPageSays() throws {
-        assertSays(try web(Self.general), "full: '\(SettingsCopy.defaultPermissionHint)',", in: Self.general)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        assertSays(try web(Self.general), "tooltip={t('settings.defaultPermissionModeFull')}", in: Self.general)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.defaultPermissionModeFull), SettingsCopy.defaultPermissionHint)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.defaultPermissionModeFull).isEmpty)
     }
 
     /// Session orchestration: the web General page's Orchestration switch, with its title and full hint.
     func testOrchestrationSaysWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.general)
-        // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
-        assertSays(page, "title={S.enableOrchestration.title}", in: Self.general)
-        assertSays(try web(Self.settingsRows), "'enableOrchestration', '/settings/general', '\(SettingsCopy.letSessionsOrchestrate)',", in: Self.settingsRows)
-        assertSays(page, "full: '\(SettingsCopy.letSessionsOrchestrateHint)',", in: Self.general)
+        assertSays(page, "title={t('settings.letSessionsOrchestrate')}", in: Self.general)
+        assertSays(page, "tooltip={t('settings.letSessionsOrchestrateFull')}", in: Self.general)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.letSessionsOrchestrate), SettingsCopy.letSessionsOrchestrate)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.letSessionsOrchestrateFull), SettingsCopy.letSessionsOrchestrateHint)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.letSessionsOrchestrate).isEmpty)
     }
 
     /// Route by tier: the web Model routing page's switch, with its title and full hint.
@@ -150,46 +171,61 @@ final class SettingsCopyParityTests: XCTestCase {
     /// Session recaps (0418): the web General page's switch, with its title and full hint — the same
     /// three words on the web page, the phone and (via `SettingsCopyParityTest`) the Android list.
     func testSessionRecapsSaysWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.general)
-        // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
-        assertSays(page, "title={S.recaps.title}", in: Self.general)
-        assertSays(try web(Self.settingsRows), "'recaps', '/settings/general', '\(SettingsCopy.sessionRecaps)',", in: Self.settingsRows)
-        assertSays(page, "full: '\(SettingsCopy.sessionRecapsHint)',", in: Self.general)
+        assertSays(page, "title={t('settings.sessionRecaps')}", in: Self.general)
+        assertSays(page, "tooltip={t('settings.sessionRecapsFull')}", in: Self.general)
         assertSays(page, "checked={prefs.recaps ?? true}", in: Self.general)
         assertSays(page, "save.mutate({ recaps: v })", in: Self.general)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sessionRecaps), SettingsCopy.sessionRecaps)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sessionRecapsFull), SettingsCopy.sessionRecapsHint)
         XCTAssertEqual(SessionSettings.title(.recaps), SettingsCopy.sessionRecaps)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.sessionRecaps).isEmpty)
     }
 
     /// The edit-profile card's field is called what the web Profile page calls the same value.
     func testTheNameFieldSaysWhatTheProfilePageSays() throws {
-        // The row's title is settingsIndex.ts's; its caption stays NAME_CAPTION on the Profile page.
-        assertSays(try web(Self.profile), "title={S.name.title} description={NAME_CAPTION}", in: Self.profile)
-        assertSays(try web(Self.settingsRows), "name: setting('name', '/settings/profile', '\(SettingsCopy.nameLabel)', undefined, { titleKey: 'settings.name' }),",
-                   in: Self.settingsRows)
+        let en = OrbitL10n(.en)
+        assertSays(try web(Self.profile), "title={t('settings.name')} description={t('settings.nameCaption')}", in: Self.profile)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.name), SettingsCopy.nameLabel)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.nameCaption), SettingsCopy.nameCaption)
     }
 
     /// The photo's two actions and the line under the name read the same on the web Profile page.
     func testThePhotoAndTheCaptionSayWhatTheProfilePageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.profile)
-        assertSays(page, "export const CHOOSE_PHOTO = '\(SettingsCopy.choosePhoto)';", in: Self.profile)
-        assertSays(page, "export const REMOVE_PHOTO = '\(SettingsCopy.removePhoto)';", in: Self.profile)
-        assertSays(page, "export const NAME_CAPTION = '\(SettingsCopy.nameCaption)';", in: Self.profile)
+        for (key, swiftValue) in [
+            ("settings.choosePhoto", SettingsCopy.choosePhoto),
+            ("settings.removePhoto", SettingsCopy.removePhoto),
+            ("settings.nameCaption", SettingsCopy.nameCaption),
+        ] {
+            assertSays(page, "t('\(key)')", in: Self.profile)
+            XCTAssertEqual(en.t(key), swiftValue)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
     }
 
     /// Change password: the web's dialog, opened from Profile → Sign-in methods → Password.
     func testThePasswordFormSaysWhatTheProfilePageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let dialog = try web(Self.passwordDialog)
-        for label in [SettingsCopy.currentPassword, SettingsCopy.newPassword, SettingsCopy.confirmPassword] {
-            assertSays(dialog, "label=\"\(label)\"", in: Self.passwordDialog)
+        for (key, swiftValue) in [
+            ("settings.currentPassword", SettingsCopy.currentPassword),
+            ("settings.newPassword", SettingsCopy.newPassword),
+            ("settings.confirmNewPassword", SettingsCopy.confirmPassword),
+            ("settings.passwordRule", SettingsCopy.passwordRule),
+            ("settings.passwordsDoNotMatch", SettingsCopy.passwordsDoNotMatch),
+            ("settings.passwordChanged", SettingsCopy.passwordChanged),
+            ("settings.changePassword", SettingsCopy.changePassword),
+        ] {
+            assertSays(dialog, "t('\(key)')", in: Self.passwordDialog)
+            XCTAssertEqual(en.t(key), swiftValue)
+            XCTAssertFalse(zh.t(key).isEmpty)
         }
-        // The rule is the dialog's own constant, drawn as the field's hint while it has no error.
-        assertSays(dialog, "export const NEW_PASSWORD_RULE = '\(SettingsCopy.passwordRule)';", in: Self.passwordDialog)
-        assertSays(dialog, "extra={form.errors.newPassword?.length ? undefined : NEW_PASSWORD_RULE}",
-                   in: Self.passwordDialog)
-        assertSays(dialog, "? null : '\(SettingsCopy.passwordsDoNotMatch)'", in: Self.passwordDialog)
-        assertSays(dialog, "message.success('\(SettingsCopy.passwordChanged)')", in: Self.passwordDialog)
-        assertSays(dialog, "export const CHANGE_PASSWORD = '\(SettingsCopy.changePassword)';", in: Self.passwordDialog)
-        assertSays(dialog, "> {CHANGE_PASSWORD} </Button>", in: Self.passwordDialog)
     }
 
     /// Shared links: the web page's tabs, lines and words.

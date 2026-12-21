@@ -275,6 +275,7 @@ extension View {
 /// saved when it moves. The web's "This browser" card is the browser's own (web push); the Mac has none to show.
 struct SettingsMacNotificationsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var sessionFinished = true
     @State private var agentMessage = true
     @State private var seeded = false
@@ -282,13 +283,15 @@ struct SettingsMacNotificationsPage: View {
     var body: some View {
         SettingsMacPageBody {
             SettingsMacCard {
-                SettingsMacRow(title: SettingsCopy.sessionFinished, description: SettingsCopy.sessionFinishedHint,
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.notifySessionFinished),
+                               description: l10n.t(OrbitL10n.Settings.notifySessionFinishedDescription),
                                first: true) {
-                    SettingsMacSwitch(label: SettingsCopy.sessionFinished, isOn: $sessionFinished)
+                    SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.notifySessionFinished), isOn: $sessionFinished)
                 }
                 .settingRow("notifySessionFinished")
-                SettingsMacRow(title: SettingsCopy.agentMessage, description: SettingsCopy.agentMessageHint) {
-                    SettingsMacSwitch(label: SettingsCopy.agentMessage, isOn: $agentMessage)
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.notifyAgentMessage),
+                               description: l10n.t(OrbitL10n.Settings.notifyAgentMessageDescription)) {
+                    SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.notifyAgentMessage), isOn: $agentMessage)
                 }
                 .settingRow("notifyAgentMessage")
             }
@@ -322,6 +325,7 @@ struct SettingsMacNotificationsPage: View {
 /// Settings → Appearance (web `AppearancePage.tsx`): theme and UI language, account-synced and written the moment they are picked.
 struct SettingsMacAppearancePage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     static let themeDescription = SettingsCopy.themeDescription
 
@@ -330,22 +334,24 @@ struct SettingsMacAppearancePage: View {
         let uiLanguage = model.uiLanguage
         SettingsMacPageBody {
             SettingsMacCard {
-                SettingsMacRow(title: SettingsCopy.theme, description: Self.themeDescription, first: true) {
-                    MacSegmented(options: [.init(value: "system", label: "System"),
-                                           .init(value: "light", label: "Light"),
-                                           .init(value: "dark", label: "Dark")],
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.theme), description: l10n.t(OrbitL10n.Settings.themeDescription), first: true) {
+                    MacSegmented(options: [.init(value: "system", label: l10n.t(OrbitL10n.Settings.system)),
+                                           .init(value: "light", label: l10n.t(OrbitL10n.Settings.light)),
+                                           .init(value: "dark", label: l10n.t(OrbitL10n.Settings.dark))],
                                  selection: theme) { picked in
                         model.saveTheme(picked)
                     }
-                    .accessibilityLabel(SettingsCopy.theme)
+                    .accessibilityLabel(l10n.t(OrbitL10n.Settings.theme))
                 }
                 .settingRow("theme")
-                SettingsMacRow(title: SettingsCopy.language, description: SettingsCopy.languageDescription) {
-                    MacSegmented(options: UiLanguagePreference.allCases.map { .init(value: $0.rawValue, label: $0.displayName) },
+                SettingsMacRow(title: l10n.t(OrbitL10n.Settings.language), description: l10n.t(OrbitL10n.Settings.languageDescription)) {
+                    MacSegmented(options: UiLanguagePreference.allCases.map {
+                                     .init(value: $0.rawValue, label: $0 == .system ? l10n.t(OrbitL10n.Settings.system) : $0.displayName)
+                                 },
                                  selection: uiLanguage) { picked in
                         model.saveUiLanguage(picked)
                     }
-                    .accessibilityLabel(SettingsCopy.language)
+                    .accessibilityLabel(l10n.t(OrbitL10n.Settings.language))
                 }
                 .settingRow("uiLanguage")
             }
