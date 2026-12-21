@@ -212,7 +212,12 @@ export async function readOwnerCards(
         const delivery = deliveries.find((row) => row.projectId === projectId);
         if (!delivery) continue;
         const reading = await readDerivedProjectDoneReading(tx, ownerId, projectId);
-        const hasUnlanded = reading.derived.criteria.some((criterion) => criterion.landingReason !== null);
+        const hasUnlanded = reading.derived.criteria.some(
+          (criterion) =>
+            criterion.landing !== 'LANDED'
+            && criterion.landingReason !== 'CODELESS'
+            && criterion.landingReason !== 'NOTHING_TO_LAND',
+        );
         cards.push({
           key: `record-as-done:${projectId}:${delivery.id}`,
           kind: 'RECORD_AS_DONE',

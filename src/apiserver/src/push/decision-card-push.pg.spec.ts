@@ -357,6 +357,19 @@ test('a decision card that becomes the owner’s pushes them once, where the car
         coordinatorSessionId: coordinator,
       },
     });
+    await db.projectCodebase.create({
+      data: {
+        ownerId,
+        projectId,
+        canonicalRepoUrl: `https://github.com/example/unlanded-${projectId}`,
+        upstreamRef: 'refs/heads/main',
+        integrationRef: 'refs/heads/orbit/project-line',
+        refAuthority: 'REMOTE',
+        remoteName: 'origin',
+        integrationRefSource: 'DEFAULT_RULE',
+        integrationStartedAt: new Date(),
+      },
+    });
     const criterion = await db.projectAcceptanceCriterionDefinition.create({
       data: {
         projectId,
@@ -387,6 +400,24 @@ test('a decision card that becomes the owner’s pushes them once, where the car
         criterionRevision: 1,
         deliveredSha: 'a'.repeat(40),
         deliveredBaseSha: 'b'.repeat(40),
+        deliveredBranch: 'orbit/work-branch',
+      },
+    });
+    const workSessionId = await conversation('implement work', { taskId, startsTaskWork: true, status: RunStatus.SUCCEEDED });
+    await db.sessionMergeReceipt.create({
+      data: {
+        ownerId,
+        sessionId: workSessionId,
+        taskId,
+        projectId,
+        result: 'MERGED',
+        sourceBranch: 'orbit/work-branch',
+        sourceSha: 'a'.repeat(40),
+        targetBranch: 'orbit/project-line',
+        targetShaBefore: 'b'.repeat(40),
+        targetShaAfter: 'c'.repeat(40),
+        recordedBy: 'RUNNER',
+        idempotencyKey: `unlanded:${taskId}`,
       },
     });
     const clientTurnId = `looks-finished:${randomUUID()}`;
