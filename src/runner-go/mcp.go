@@ -220,6 +220,7 @@ func (s *mcpServer) sessionShape() SessionShape {
 		Tools:              toolNameSet(s.listedToolDescriptors()),
 		Role:               role,
 		InsideRecordedWork: s.taskID != "",
+		Standalone:         strings.TrimSpace(s.sessionID) == "",
 		Watches:            !s.watchesOff,
 		Browser:            s.browserOn,
 		Orchestration:      s.orchestrationEnabled(),
