@@ -15,7 +15,7 @@
     "hard": {
       "requests.cpu": "__QUOTA_CPU__",
       "requests.memory": "__QUOTA_MEMORY__",
-      "limits.memory": "__QUOTA_MEMORY__",
+      "limits.memory": "__QUOTA_MEMORY_LIMIT__",
       "requests.ephemeral-storage": "__QUOTA_EPHEMERAL_STORAGE__",
       "limits.ephemeral-storage": "__QUOTA_EPHEMERAL_STORAGE__",
       "requests.storage": "__QUOTA_STORAGE__",

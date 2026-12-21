@@ -25,22 +25,22 @@ const row = {
 const resourcesOf = (pod: { spec: Record<string, unknown> }) =>
   (pod.spec.containers as Array<{ resources: { requests: Record<string, string>; limits: Record<string, string> } }>)[0].resources;
 
-test('Pod requests and limits follow the profile: CPU request = requestFactor x reserved, memory request = limit, CPU limit = limitFactor x reserved', () => {
+test('Pod requests and limits follow the profile: CPU and memory requests scale by request factors, limits equal reserved memory and limitFactor x reserved CPU', () => {
   const profile = testManagedRunnerProfile({ sandbox: true });
-  const withFactors = (sizes?: { cpuRequestFactor?: number; cpuLimitFactor?: number }) => {
+  const withFactors = (sizes?: { cpuRequestFactor?: number; cpuLimitFactor?: number; memoryRequestFactor?: number }) => {
     const { sizes: _s, ...rest } = profile.sandbox!;
     return { ...rest, ...(sizes === undefined ? {} : { sizes }) };
   };
-  for (const [sandbox, requestCpu, limitCpu] of [
-    [withFactors(), '750m', '3'],
-    [withFactors({ cpuRequestFactor: 1 }), '1500m', '3'],
-    [withFactors({ cpuRequestFactor: 0.25, cpuLimitFactor: 3 }), '375m', '4500m'],
-    [withFactors({ cpuLimitFactor: 1 }), '750m', '1500m'],
+  for (const [sandbox, requestCpu, limitCpu, requestMemory] of [
+    [withFactors(), '750m', '3', '1536Mi'],
+    [withFactors({ cpuRequestFactor: 1, memoryRequestFactor: 1 }), '1500m', '3', '3Gi'],
+    [withFactors({ cpuRequestFactor: 0.25, cpuLimitFactor: 3, memoryRequestFactor: 0.25 }), '375m', '4500m', '768Mi'],
+    [withFactors({ cpuLimitFactor: 1 }), '750m', '1500m', '1536Mi'],
   ] as const) {
     for (const pod of [buildSandboxRunPod(row, sandbox), buildSandboxUnpackPod(row, sandbox)]) {
       const { requests, limits } = resourcesOf(pod);
-      assert.deepEqual(requests, { cpu: requestCpu, memory: '3Gi', 'ephemeral-storage': '512Mi' });
-      assert.equal(limits.memory, requests.memory);
+      assert.deepEqual(requests, { cpu: requestCpu, memory: requestMemory, 'ephemeral-storage': '512Mi' });
+      assert.equal(limits.memory, '3Gi');
       assert.equal(limits['ephemeral-storage'], requests['ephemeral-storage']);
       assert.equal(limits.cpu, limitCpu);
     }
@@ -55,6 +55,7 @@ test('absent sizes are today\'s figures: 1 core, 4 GiB of memory and 8 GiB of di
     ephemeralMiB: 1024,
     cpuRequestFactor: 0.5,
     cpuLimitFactor: 2,
+    memoryRequestFactor: 0.5,
   });
 });
 
@@ -95,9 +96,11 @@ test('the profile holds no CPU, memory or disk ceiling: one that names any is to
     parseSandboxSizes(sizes, problems);
     return problems;
   };
-  assert.deepEqual(problemsOf({ cpuMillis: { default: 2000 }, memoryGiBPerCore: 4, diskGiBPerCore: 10, ephemeralMiB: 1024, cpuRequestFactor: 0.5, cpuLimitFactor: 2 }), []);
+  assert.deepEqual(problemsOf({ cpuMillis: { default: 2000 }, memoryGiBPerCore: 4, diskGiBPerCore: 10, ephemeralMiB: 1024, cpuRequestFactor: 0.5, cpuLimitFactor: 2, memoryRequestFactor: 0.5 }), []);
   assert.deepEqual(problemsOf({ cpuRequestFactor: 0 }), ['sandbox.sizes.cpuRequestFactor must be a number greater than 0 and at most 1']);
   assert.deepEqual(problemsOf({ cpuRequestFactor: 1.5 }), ['sandbox.sizes.cpuRequestFactor must be a number greater than 0 and at most 1']);
+  assert.deepEqual(problemsOf({ memoryRequestFactor: 0 }), ['sandbox.sizes.memoryRequestFactor must be a number greater than 0 and at most 1']);
+  assert.deepEqual(problemsOf({ memoryRequestFactor: 1.5 }), ['sandbox.sizes.memoryRequestFactor must be a number greater than 0 and at most 1']);
   // No default CPU is too large for the profile: nothing in it or in the code is a ceiling to hold it to.
   assert.deepEqual(problemsOf({ cpuMillis: { default: 512_000 }, memoryGiBPerCore: 64, diskGiBPerCore: 100 }), []);
   assert.deepEqual(problemsOf({ cpuMillis: { default: 1000, ceiling: 2000 } }), [
@@ -114,7 +117,7 @@ test('the profile holds no CPU, memory or disk ceiling: one that names any is to
 test('the example profile and the code name no CPU, memory or disk ceiling', () => {
   const repo = path.resolve(__dirname, '..', '..', '..', '..');
   const example = JSON.parse(readFileSync(path.join(repo, 'deploy/managed-runner/manager-profile-sandbox.example.json'), 'utf8')) as { sizes: Record<string, unknown> };
-  assert.deepEqual(example.sizes, { cpuMillis: { default: 1000 }, memoryGiBPerCore: 4, diskGiBPerCore: 8, ephemeralMiB: 1024, cpuRequestFactor: 0.5, cpuLimitFactor: 2 });
+  assert.deepEqual(example.sizes, { cpuMillis: { default: 1000 }, memoryGiBPerCore: 4, diskGiBPerCore: 8, ephemeralMiB: 1024, cpuRequestFactor: 0.5, cpuLimitFactor: 2, memoryRequestFactor: 0.5 });
   const problems: string[] = [];
   parseSandboxSizes(example.sizes, problems);
   assert.deepEqual(problems, []);
