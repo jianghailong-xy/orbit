@@ -107,7 +107,7 @@ final class TranslationCopyParityTests: XCTestCase {
         assertContains(web, TranslationCopy.footnote, in: Self.settings)
         // Show both languages (02-bilingual.png): its row has a title only, and the footer's sentence.
         assertContains(web, "title={S.translationBilingual.title}", in: Self.settings)
-        assertContains(index, "'translationBilingual', '/settings/general', \(literal(TranslationCopy.showBothLanguages)))",
+        assertContains(index, "'translationBilingual', '/settings/general', \(literal(TranslationCopy.showBothLanguages)), undefined, { titleKey: 'settings.showBothLanguages', })",
                        in: Self.settingsIndex)
         assertContains(web, #"aria-label="\#(TranslationCopy.showBothLanguages)""#, in: Self.settings)
         assertContains(web, TranslationCopy.bilingualFootnote, in: Self.settings)

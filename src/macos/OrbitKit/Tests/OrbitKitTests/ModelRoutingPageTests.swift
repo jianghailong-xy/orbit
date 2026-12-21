@@ -331,7 +331,8 @@ final class ModelRoutingPageTests: XCTestCase {
         let index = try web("src/web/src/pages/settings/settingsIndex.ts")
         assertSays(index, "label: '\(SettingsPage.modelRouting.title)'", in: "settingsIndex.ts")
         let menu = try web("src/web/src/components/TasksSidePanel.tsx")
-        assertSays(menu, "=== false ? '\(ModelRouting.off)' : OPTIMIZE_LABELS[me.data?.preferences?.optimizeFor ?? 'balance']",
+        assertSays(menu, "modelRouting === false ? t('common.off') : t( me.data?.preferences?.optimizeFor === 'cost' ? 'settings.optimizeCost' : me.data?.preferences?.optimizeFor === 'intelligence' ? 'settings.optimizeIntelligence' : 'settings.optimizeBalance', )",
                    in: "TasksSidePanel.tsx")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Common.off), ModelRouting.off)
     }
 }

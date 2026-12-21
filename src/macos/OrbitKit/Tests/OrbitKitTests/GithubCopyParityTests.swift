@@ -101,8 +101,10 @@ final class GithubCopyParityTests: XCTestCase {
 
     func testSettingsNamesTheGroupAndRowAsTheWebsNav() throws {
         let nav = try source("src/web/src/components/settings/SettingsLayout.tsx")
-        assertSays(nav, "<NavGroup title=\"\(GithubCopy.INTEGRATIONS)\">", "INTEGRATIONS")
+        assertSays(nav, "<NavGroup title={t('settings.groupIntegrations')}>", "INTEGRATIONS")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.groupIntegrations), GithubCopy.INTEGRATIONS)
         let index = try source("src/web/src/pages/settings/settingsIndex.ts")
-        assertSays(index, "{ path: '/settings/integrations/github', label: '\(GithubCopy.TITLE)' }", "TITLE")
+        assertSays(index, "{ path: '/settings/integrations/github', label: '\(GithubCopy.TITLE)', labelKey: 'settings.pageGithub' }", "TITLE")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.pageGithub), GithubCopy.TITLE)
     }
 }

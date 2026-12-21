@@ -37,7 +37,7 @@ export type SettingsHit = {
 };
 
 export type SettingsHitGroup = {
-  title: 'Profile' | 'Personal' | 'Resources' | 'Integrations' | 'Machines' | 'Providers' | 'Workspaces' | 'Wikis';
+  title: string;
   hits: SettingsHit[];
 };
 
@@ -81,13 +81,13 @@ const englishT = createTranslator('en', englishMessages).t;
 export function searchSettings(query: string, sources: SettingsSearchSources, t = englishT): SettingsHitGroup[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const labelOf = (page: { label: string }) => page.label === 'Appearance' ? t('settings.appearance') : page.label;
-  const pageMatches = (page: { label: string }) => has(page.label, q) || has(labelOf(page), q);
+  const labelOf = (page: { label: string; labelKey: Parameters<typeof englishT>[0] }) => t(page.labelKey as 'settings.appearance');
+  const pageMatches = (page: { label: string; labelKey: Parameters<typeof englishT>[0] }) => has(page.label, q) || has(labelOf(page), q);
   const pageLabel = new Map<string, string>([
-    [PROFILE_PAGE.path, PROFILE_PAGE.label],
+    [PROFILE_PAGE.path, labelOf(PROFILE_PAGE)],
     ...PERSONAL_PAGES.map((page) => [page.path, labelOf(page)] as const),
     ...RESOURCE_PAGES.map((page) => [page.path, labelOf(page)] as const),
-    [MODEL_ROUTING_PAGE.path, MODEL_ROUTING_PAGE.label],
+    [MODEL_ROUTING_PAGE.path, labelOf(MODEL_ROUTING_PAGE)],
   ]);
   const resourcePaths = new Set<string>(RESOURCE_PAGES.map((page) => page.path));
   // A row on Model routing is found under Providers, where that page is.
@@ -95,8 +95,8 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
 
   const resourceOff = (path: string) =>
     (path === '/settings/storage' && !sources.drive) || (path === '/settings/sandboxes' && !sources.sandboxes);
-  const profile: SettingsHit[] = has(PROFILE_PAGE.label, q)
-    ? [{ key: PROFILE_PAGE.path, label: PROFILE_PAGE.label, to: PROFILE_PAGE.path }]
+  const profile: SettingsHit[] = pageMatches(PROFILE_PAGE)
+    ? [{ key: PROFILE_PAGE.path, label: labelOf(PROFILE_PAGE), to: PROFILE_PAGE.path }]
     : [];
   const personal: SettingsHit[] = PERSONAL_PAGES.filter((page) => pageMatches(page)).map((page) => ({
     key: page.path,
@@ -165,7 +165,7 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
     providers.push({
       key: `vendor:${vendor}`,
       label: vendorName(vendor),
-      detail: count === 1 ? '1 key' : `${count} keys`,
+      detail: t('settings.keysCount', { count }),
       to: `/settings/providers/${vendor}`,
     });
   }
@@ -175,22 +175,24 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
     providers.push({
       key: `key:${key.id}`,
       label: key.label,
-      detail: `${vendorName(vendor)} key`,
+      detail: t('settings.vendorKey', { vendor: vendorName(vendor) }),
       to: `/settings/providers/${vendor}`,
       anchor: `key:${key.id}`,
     });
   }
-  if (has('Account pools', q))
+  const poolsLabel = t('settings.pageAccountPools');
+  if (has('Account pools', q) || has(poolsLabel, q))
     providers.push({
       key: 'pools',
-      label: 'Account pools',
+      label: poolsLabel,
       to: '/settings/providers/pools',
     });
   // The page holds what Model tiers and the Routing report were, so their names find it too.
-  if (['Model routing', 'Model tiers', 'Routing report'].some((name) => has(name, q)))
+  const routingLabel = labelOf(MODEL_ROUTING_PAGE);
+  if (['Model routing', 'Model tiers', 'Routing report', routingLabel].some((name) => has(name, q)))
     providers.push({
       key: 'routing',
-      label: MODEL_ROUTING_PAGE.label,
+      label: routingLabel,
       to: MODEL_ROUTING_PAGE.path,
     });
   providers.push(...routingRows);
@@ -221,14 +223,14 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
   }
 
   const groups: SettingsHitGroup[] = [
-    { title: 'Profile', hits: profile },
-    { title: 'Personal', hits: personal },
-    { title: 'Resources', hits: resources },
-    { title: 'Integrations', hits: integrations },
-    { title: 'Machines', hits: machines },
-    { title: 'Providers', hits: providers },
-    { title: 'Workspaces', hits: workspaces },
-    { title: 'Wikis', hits: wikis },
+    { title: t('settings.groupProfile'), hits: profile },
+    { title: t('settings.groupPersonal'), hits: personal },
+    { title: t('settings.groupResources'), hits: resources },
+    { title: t('settings.groupIntegrations'), hits: integrations },
+    { title: t('settings.groupMachines'), hits: machines },
+    { title: t('settings.groupProviders'), hits: providers },
+    { title: t('settings.groupWorkspaces'), hits: workspaces },
+    { title: t('settings.groupWikis'), hits: wikis },
   ];
   return groups.filter((group) => group.hits.length > 0);
 }

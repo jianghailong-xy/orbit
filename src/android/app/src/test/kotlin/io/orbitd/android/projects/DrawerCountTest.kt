@@ -263,16 +263,16 @@ class DrawerCountTest {
         val shell = File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/CompactShell.swift").readText()
         assertTrue(shell.contains("let open = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []\n" +
             "        if !open.isEmpty {\n" +
-            "            drawerGroupLabel(AppSection.projects.title, count: open.count)"))
+            "            drawerGroupLabel(AppSection.projects.title(l10n: l10n), count: open.count)"))
         assertTrue(shell.contains("case .running:\n" +
             "                        if live {\n" +
             "                            SpinnerGlyph(color: .secondary)\n" +
-            "                                .accessibilityLabel(\"Running\")"))
+            "                                .accessibilityLabel(l10n.t(OrbitL10n.Common.running))"))
         assertFalse("the Projects row carries no count, as the web's has none",
             shell.substringAfter("private var projectsRow: some View {").substringBefore(".drawerRow()").contains("waiting"))
         assertTrue(shell.contains("NavigationDrawer(close: closeDrawer, live: progress > 0)"))
         val section = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/AppSection.swift").readText()
-        assertTrue(section.contains("case .projects: return \"Projects\""))
+        assertTrue(section.contains("case .projects:  return l10n.t(OrbitL10n.Common.navProjects)"))
         assertEquals("Projects", DrawerCopy.projects)
         assertEquals("Running", DrawerCopy.running)
     }

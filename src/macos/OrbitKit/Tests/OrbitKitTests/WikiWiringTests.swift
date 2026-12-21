@@ -173,7 +173,7 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(wiki.contains(".accessibilityLabel(WikiCopy.waitingOnYou(waiting))"))
         XCTAssertEqual(WikiCopy.waitingOnYou(3), "3 waiting on you")
         XCTAssertTrue(wiki.contains("Image(systemName: AppSection.wiki.systemImage)"))
-        XCTAssertTrue(wiki.contains("Text(AppSection.wiki.title)"))
+        XCTAssertTrue(wiki.contains("Text(AppSection.wiki.title(l10n: l10n))"))
         // A press is the Projects row's own: the section's destination (its root, unless it is the
         // one showing), and the drawer closes.
         XCTAssertTrue(projects.contains("open(.section(.projects))"))

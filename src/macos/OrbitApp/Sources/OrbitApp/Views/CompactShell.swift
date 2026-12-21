@@ -766,6 +766,7 @@ private enum DrawerMetrics {
 /// highlighted. The iPad's sidebar is this same view (`inSidebarColumn`), so the two never drift apart.
 struct NavigationDrawer: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let close: () -> Void
     /// True once any part of the drawer is on screen (open, or peeking mid-drag). While false the rows
     /// still render their static content — only the animated live cues are held back, so opening never
@@ -840,13 +841,13 @@ struct NavigationDrawer: View {
                 Button(SharedWithMe.leaveConfirm, role: .destructive) {
                     Task { leaveFailure = await model.leaveSharedSession(session) }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: { session in
                 Text(SharedWithMe.leaveMessage(session))
             }
             .alert("Couldn\u{2019}t leave", isPresented: Binding(
                 get: { leaveFailure != nil }, set: { if !$0 { leaveFailure = nil } })) {
-                Button("OK", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
             } message: {
                 Text(leaveFailure ?? "")
             }
@@ -936,7 +937,7 @@ struct NavigationDrawer: View {
         } label: {
             label()
         }
-        .accessibilityLabel("Search sessions")
+        .accessibilityLabel(l10n.t(OrbitL10n.Common.searchSessions))
         .keyboardShortcut("k", modifiers: .command)
     }
 
@@ -977,7 +978,7 @@ struct NavigationDrawer: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "square.and.pencil")
-                    Text("New session")
+                    Text(l10n.t(OrbitL10n.Common.newSession))
                 }
                 .font(.orbitControl.weight(.semibold))
                 .foregroundStyle(.white)
@@ -1003,7 +1004,7 @@ struct NavigationDrawer: View {
                 DrawerCircleGlyph(systemName: AppSection.settings.systemImage, raised: true)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(AppSection.settings.title)
+            .accessibilityLabel(AppSection.settings.title(l10n: l10n))
         }
         .padding(.horizontal, DrawerMetrics.hInset)
         .padding(.bottom, 8)
@@ -1014,7 +1015,7 @@ struct NavigationDrawer: View {
     @ViewBuilder
     private var newSessionBlockedNote: some View {
         if model.newSessionTarget == nil, model.agents?.listPresentation == .failed {
-            Text("New sessions need a connection to Orbit.")
+            Text(l10n.t(OrbitL10n.Common.newSessionsNeedConnection))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, DrawerMetrics.hInset + 6)
@@ -1047,7 +1048,7 @@ struct NavigationDrawer: View {
                     Image(systemName: section.systemImage)
                         .frame(width: 24)
                         .foregroundStyle(selected ? Color.accentColor : .primary)
-                    Text(section.title)
+                    Text(section.title(l10n: l10n))
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1072,7 +1073,7 @@ struct NavigationDrawer: View {
                     Image(systemName: AppSection.projects.systemImage)
                         .frame(width: 24)
                         .foregroundStyle(selected ? Color.accentColor : .primary)
-                    Text(AppSection.projects.title)
+                    Text(AppSection.projects.title(l10n: l10n))
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1102,7 +1103,7 @@ struct NavigationDrawer: View {
                     Image(systemName: AppSection.wiki.systemImage)
                         .frame(width: 24)
                         .foregroundStyle(selected ? Color.accentColor : .primary)
-                    Text(AppSection.wiki.title)
+                    Text(AppSection.wiki.title(l10n: l10n))
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1141,10 +1142,10 @@ struct NavigationDrawer: View {
                                     .frame(width: 10, height: 10)
                                     .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
                                     .offset(x: 3, y: 3)
-                                    .accessibilityLabel("A scheduled run is running")
+                                    .accessibilityLabel(l10n.t(OrbitL10n.Common.scheduledRunRunning))
                             }
                         }
-                    Text(AppSection.scheduled.title)
+                    Text(AppSection.scheduled.title(l10n: l10n))
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1154,7 +1155,7 @@ struct NavigationDrawer: View {
                             .foregroundStyle(.white)
                             .frame(minWidth: 18, minHeight: 18)
                             .background(Color.red, in: Circle())
-                            .accessibilityLabel("\(needs) need you")
+                            .accessibilityLabel(l10n.t(OrbitL10n.Common.needsYouCount, ["count": .number(needs)]))
                     }
                 }
             }
@@ -1173,7 +1174,7 @@ struct NavigationDrawer: View {
             // New workspace on any machine (docs/mocks/new-workspace-form/02-apple-entry, owner A): the + at the
             // group's trailing edge, a menu of machines or the one machine's page.
             HStack(spacing: 8) {
-                Text(AppSection.agents.title)
+                Text(AppSection.agents.title(l10n: l10n))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -1203,7 +1204,7 @@ struct NavigationDrawer: View {
     private var projectRows: some View {
         let open = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
         if !open.isEmpty {
-            drawerGroupLabel(AppSection.projects.title, count: open.count)
+            drawerGroupLabel(AppSection.projects.title(l10n: l10n), count: open.count)
             ForEach(open) { project in
                 projectRow(project)
             }
@@ -1230,7 +1231,7 @@ struct NavigationDrawer: View {
                     case .running:
                         if live {
                             SpinnerGlyph(color: .secondary)
-                                .accessibilityLabel("Running")
+                                .accessibilityLabel(l10n.t(OrbitL10n.Common.running))
                         }
                     case .idle:
                         EmptyView()

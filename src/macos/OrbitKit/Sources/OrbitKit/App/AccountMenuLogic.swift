@@ -13,16 +13,16 @@ public enum AccountMenuLogic {
         public let subtitle: String
     }
 
-    public static let profileFallbackTitle = "Profile"
-    public static let viewProfileSubtitle = "View profile"
+    public static let profileFallbackTitle = OrbitL10n(.en).t(OrbitL10n.Settings.groupProfile)
+    public static let viewProfileSubtitle = OrbitL10n(.en).t(OrbitL10n.Common.viewProfile)
 
     /// What the account menu's leading profile row draws: the account's name and email when both are
     /// present and distinct, otherwise email (or "Profile") over "View profile".
-    public static func profile(user: User?) -> ProfileRow {
+    public static func profile(user: User?, l10n: OrbitL10n = OrbitL10n(.en)) -> ProfileRow {
         let name = user?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let email = user?.email.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let title = !name.isEmpty ? name : (!email.isEmpty ? email : profileFallbackTitle)
-        let subtitle = (!name.isEmpty && !email.isEmpty && name != email) ? email : viewProfileSubtitle
+        let title = !name.isEmpty ? name : (!email.isEmpty ? email : l10n.t(OrbitL10n.Settings.groupProfile))
+        let subtitle = (!name.isEmpty && !email.isEmpty && name != email) ? email : l10n.t(OrbitL10n.Common.viewProfile)
         return ProfileRow(title: title, subtitle: subtitle)
     }
 
@@ -35,13 +35,15 @@ public enum AccountMenuLogic {
 
         public var id: String { rawValue }
 
-        public var label: String {
+        public func label(l10n: OrbitL10n) -> String {
             switch self {
-            case .system: return "System"
-            case .light: return "Light"
-            case .dark: return "Dark"
+            case .system: return l10n.t(OrbitL10n.Settings.system)
+            case .light: return l10n.t(OrbitL10n.Settings.light)
+            case .dark: return l10n.t(OrbitL10n.Settings.dark)
             }
         }
+
+        public var label: String { label(l10n: OrbitL10n(.en)) }
 
         public var systemImage: String {
             switch self {
@@ -125,12 +127,17 @@ public enum AccountMenuLogic {
         }
     }
 
-    public static let machinesTitle = "Machines"
-    public static let machinesNone = "None"
-    public static let machinesAllOnline = "All online"
-    public static let addMachineTitle = "Add a machine"
-    public static let appearanceTitle = "Appearance"
-    public static let helpCenterTitle = "Help center"
+    public static let machinesTitle = OrbitL10n(.en).t(OrbitL10n.Settings.groupMachines)
+    public static let machinesNone = OrbitL10n(.en).t(OrbitL10n.Common.none)
+    public static let machinesAllOnline = OrbitL10n(.en).t(OrbitL10n.Common.allOnline)
+    public static let addMachineTitle = OrbitL10n(.en).t(OrbitL10n.Settings.addMachine)
+    public static let appearanceTitle = OrbitL10n(.en).t(OrbitL10n.Settings.appearance)
+    public static let helpCenterTitle = OrbitL10n(.en).t(OrbitL10n.Common.navHelpCenter)
+
+    public static func machinesTitle(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.groupMachines) }
+    public static func addMachineTitle(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.addMachine) }
+    public static func appearanceTitle(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.appearance) }
+    public static func helpCenterTitle(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.navHelpCenter) }
 
     /// Build the Machines row summary and submenu rows from the live runner snapshot, optional
     /// managed-runner status, and optional macOS local-Mac state. Orbit Cloud is pinned first,
@@ -141,7 +148,8 @@ public enum AccountMenuLogic {
         managedRunnerID: String?,
         managedStatus: ManagedRunnerStatus?,
         localMac: LocalMacSidebarState? = nil,
-        now: Date = Date()
+        now: Date = Date(),
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> MachinesMenu {
         let ordered = RunnerPageFormat.managedFirst(runners, managedRunnerID: managedRunnerID)
         let localKey = localMac?.runnerID.map(PublicID.storageKey)
@@ -163,11 +171,11 @@ public enum AccountMenuLogic {
         let onlineCount = serverRows.filter(\.ready).count
         let summary: String
         if serverRows.isEmpty {
-            summary = machinesNone
+            summary = l10n.t(OrbitL10n.Common.none)
         } else if onlineCount == serverRows.count {
-            summary = machinesAllOnline
+            summary = l10n.t(OrbitL10n.Common.allOnline)
         } else {
-            summary = "\(onlineCount) of \(serverRows.count) online"
+            summary = l10n.t(OrbitL10n.Common.onlineOfTotal, ["online": .number(onlineCount), "total": .number(serverRows.count)])
         }
 
         guard let localMac else {

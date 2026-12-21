@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import OrbitKit
 
 /// SwiftUI doesn't exist on Linux, so nothing here compiles the app shells. These hold a machine's first
 /// workspace to the source: which entries lead to the machine's new session page, that its card alone makes
@@ -108,7 +109,8 @@ final class MachineSetupWiringTests: XCTestCase {
         let bar = try slice(shell, from: "private var actionBar: some View {", to: "private func pill(")
         XCTAssertTrue(bar.contains("let canCompose = model.newSessionTarget != nil"))
         XCTAssertFalse(bar.contains("Add a workspace to start a session"), "the sentence with no way to do it")
-        XCTAssertTrue(bar.contains("New sessions need a connection to Orbit."), "a list that can't be read still says so")
+        XCTAssertTrue(bar.contains("OrbitL10n.Common.newSessionsNeedConnection"), "a list that can't be read still says so")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Common.newSessionsNeedConnection), "New sessions need a connection to Orbit.")
 
         let menu = try app("OrbitApp.swift")
         let item = try slice(menu, from: "CommandGroup(replacing: .newItem) {", to: "}\n            CommandGroup(after: .newItem)")
@@ -238,7 +240,7 @@ final class MachineSetupWiringTests: XCTestCase {
     /// page's Workspaces: all three open the machine's page as New workspace.
     func testNewWorkspaceIsTheGroupsPlusAndTheMachinePagesRow() throws {
         let drawer = try slice(try app("Views/CompactShell.swift"), from: "private var workspacesHeader: some View {", to: "\n    }\n")
-        try assertInOrder(drawer, ["Text(AppSection.agents.title)",
+        try assertInOrder(drawer, ["Text(AppSection.agents.title(l10n: l10n))",
                                    "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in",
                                    "model.openNewWorkspace(runnerID)", "close()"], "the drawer's +")
         let sidebar = try slice(try app("Views/MainView.swift"), from: "SidebarGroup(title: AppSection.agents.title", to: "if !projects.isEmpty {")

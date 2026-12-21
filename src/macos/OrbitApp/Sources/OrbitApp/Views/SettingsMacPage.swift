@@ -11,25 +11,27 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
     case apiKeys, pools, routing
     var id: String { rawValue }
 
-    var title: String {
+    func title(l10n: OrbitL10n) -> String {
         switch self {
-        case .general: return "General"
-        case .notifications: return "Notifications"
-        case .appearance: return "Appearance"
-        case .storage: return SettingsHome.title(.storage)
-        case .sandboxes: return SettingsHome.title(.sandboxes)
-        case .sharedLinks: return "Shared links"
-        case .secrets: return "Secrets"
-        case .apiKeys: return "API keys"
-        case .pools: return "Account pools"
-        case .routing: return ModelRouting.title
-        case .profile: return "Profile"
-        case .accessTokens: return "Access tokens"
-        case .github: return "GitHub"
-        case .machines: return "Machines & models"
-        case .thisMac: return "This Mac"
+        case .general: return l10n.t(OrbitL10n.Settings.pageGeneral)
+        case .notifications: return l10n.t(OrbitL10n.Settings.pageNotifications)
+        case .appearance: return l10n.t(OrbitL10n.Settings.appearance)
+        case .storage: return SettingsHome.title(.storage, l10n: l10n)
+        case .sandboxes: return SettingsHome.title(.sandboxes, l10n: l10n)
+        case .sharedLinks: return l10n.t(OrbitL10n.Settings.pageSharedLinks)
+        case .secrets: return l10n.t(OrbitL10n.Settings.pageSecrets)
+        case .apiKeys: return l10n.t(OrbitL10n.Settings.pageApiKeys)
+        case .pools: return l10n.t(OrbitL10n.Settings.pageAccountPools)
+        case .routing: return l10n.t(OrbitL10n.Settings.pageModelRouting)
+        case .profile: return l10n.t(OrbitL10n.Settings.groupProfile)
+        case .accessTokens: return l10n.t(OrbitL10n.Settings.pageAccessTokens)
+        case .github: return l10n.t(OrbitL10n.Settings.pageGithub)
+        case .machines: return l10n.t(OrbitL10n.Settings.pageMachinesAndModels)
+        case .thisMac: return l10n.t(OrbitL10n.Settings.pageThisMac)
         }
     }
+
+    var title: String { title(l10n: OrbitL10n(.en)) }
 
     var symbol: String {
         switch self {
@@ -52,25 +54,27 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
     }
 
     /// The line under the page's title, as the web's pages have one.
-    var subtitle: String {
+    func subtitle(l10n: OrbitL10n) -> String {
         switch self {
-        case .general: return "How new sessions start, account-wide."
+        case .general: return l10n.t(OrbitL10n.Settings.subtitleGeneral)
         // The web's Notifications and Appearance pages have a title and no line under it.
         case .notifications, .appearance, .storage: return ""
         case .sandboxes: return AccountSandboxes.pageDescription
         case .sharedLinks: return SharedLinksList.subtitle
-        case .secrets: return "Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on."
-        case .apiKeys: return "Keys on your account, usable from every machine and billed per token."
+        case .secrets: return l10n.t(OrbitL10n.Settings.subtitleSecrets)
+        case .apiKeys: return l10n.t(OrbitL10n.Settings.subtitleApiKeys)
         case .pools: return ProvidersOverview.accountPoolsDetail
         case .routing: return ModelRouting.description
         // The web's Profile page has a title and no line under it.
         case .profile: return ""
-        case .accessTokens: return "Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password."
-        case .github: return "Clone your repositories into workspaces, and land work back to them."
-        case .machines: return "Where your agents run, and whose model quota they spend."
-        case .thisMac: return "Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs."
+        case .accessTokens: return l10n.t(OrbitL10n.Settings.subtitleAccessTokens)
+        case .github: return l10n.t(OrbitL10n.Settings.subtitleGithub)
+        case .machines: return l10n.t(OrbitL10n.Settings.subtitleMachines)
+        case .thisMac: return l10n.t(OrbitL10n.Settings.subtitleThisMac)
         }
     }
+
+    var subtitle: String { subtitle(l10n: OrbitL10n(.en)) }
 }
 
 /// The one-line row descriptions the web's Settings pages draw (`PERSONAL_SETTINGS` in shared/src/settingsIndex.ts),

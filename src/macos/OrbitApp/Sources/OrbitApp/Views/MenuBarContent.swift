@@ -7,6 +7,7 @@ import OrbitKit
 /// the main window (`⌥Space`) rather than as a truncated list here.
 struct MenuBarContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     var runnerSnapshotOverride: MenuBarRunnerSnapshot? = nil
@@ -24,7 +25,7 @@ struct MenuBarContent: View {
 
             // Native menu-item-style Quit row: full-width subtle hover pill with trailing ⌘Q hint.
             Button { NSApp.terminate(nil) } label: {
-                MenuActionLabel(title: "Quit Orbitd", shortcut: "⌘Q")
+                MenuActionLabel(title: l10n.t(OrbitL10n.Common.quitOrbitd), shortcut: "⌘Q")
             }
             .buttonStyle(MenuRowButtonStyle())
         }
@@ -41,13 +42,13 @@ struct MenuBarContent: View {
             brandHeader(host: nil)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Sign in to monitor your agents and control this Mac's runner.")
+                Text(l10n.t(OrbitL10n.Common.menuBarSignedOutHint))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button { summonOrbit() } label: {
-                    Text("Open Orbitd")
+                    Text(l10n.t(OrbitL10n.Common.openOrbitd))
                         .font(.orbitLabel.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -94,18 +95,18 @@ struct MenuBarContent: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Button { summonOrbit() } label: {
-                    MenuActionLabel(title: "Open Orbitd", shortcut: "⌥Space")
+                    MenuActionLabel(title: l10n.t(OrbitL10n.Common.openOrbitd), shortcut: "⌥Space")
                 }
                 .buttonStyle(MenuRowButtonStyle())
 
                 Button { openNewSession() } label: {
-                    MenuActionLabel(title: "New Session…", shortcut: "⌘N")
+                    MenuActionLabel(title: l10n.t(OrbitL10n.Macos.newSession) + "…", shortcut: "⌘N")
                 }
                 .buttonStyle(MenuRowButtonStyle())
                 .disabled(model.newSessionTarget == nil)
 
                 Button { openSearch() } label: {
-                    MenuActionLabel(title: "Search Sessions…", shortcut: "⌘K")
+                    MenuActionLabel(title: l10n.t(OrbitL10n.Macos.searchSessions), shortcut: "⌘K")
                 }
                 .buttonStyle(MenuRowButtonStyle())
             }
@@ -145,7 +146,7 @@ struct MenuBarContent: View {
                         Circle()
                             .fill(OrbitTokens.Palette.warningSolid)
                             .frame(width: 7, height: 7)
-                        Text("Need you")
+                        Text(l10n.t(OrbitL10n.Common.menuBarNeedYou))
                             .font(.orbitBadge.weight(.semibold))
                             .foregroundStyle(MenuBarPalette.warningFg)
                         Spacer(minLength: 4)
@@ -156,7 +157,7 @@ struct MenuBarContent: View {
                         Image(systemName: "checkmark")
                             .font(.orbitMicroBadge.weight(.bold))
                             .foregroundStyle(MenuBarPalette.successFg)
-                        Text("All clear")
+                        Text(l10n.t(OrbitL10n.Common.menuBarAllClear))
                             .font(.orbitBadge.weight(.semibold))
                             .foregroundStyle(MenuBarPalette.successFg)
                         Spacer(minLength: 0)
@@ -168,7 +169,7 @@ struct MenuBarContent: View {
                         .font(.orbitCountFigure)
                         .monospacedDigit()
                         .foregroundStyle(waiting ? AnyShapeStyle(MenuBarPalette.warningFg) : AnyShapeStyle(.primary))
-                    Text(waiting ? "Jump to oldest" : "waiting on you")
+                    Text(waiting ? l10n.t(OrbitL10n.Common.menuBarJumpToOldest) : l10n.t(OrbitL10n.Common.menuBarWaitingOnYou))
                         .font(.orbitSectionLabel)
                         .foregroundStyle(waiting ? AnyShapeStyle(MenuBarPalette.warningFg.opacity(0.84)) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
@@ -185,7 +186,7 @@ struct MenuBarContent: View {
                 border: waiting ? MenuBarPalette.warningBorder : MenuBarPalette.successBorder
             )
         )
-        .accessibilityLabel(waiting ? "\(needsYou) need you, jump to oldest" : "All clear, 0 waiting on you")
+        .accessibilityLabel(waiting ? l10n.t(OrbitL10n.Common.menuBarNeedYouA11y, ["count": .number(needsYou)]) : l10n.t(OrbitL10n.Common.menuBarAllClearA11y))
     }
 
     private func runningTile(running: Int, queued: Int) -> some View {
@@ -200,7 +201,7 @@ struct MenuBarContent: View {
                             .fill(MenuBarPalette.idleDot)
                             .frame(width: 7, height: 7)
                     }
-                    Text("Running")
+                    Text(l10n.t(OrbitL10n.Common.running))
                         .font(.orbitBadge.weight(.semibold))
                         .foregroundStyle(active ? AnyShapeStyle(MenuBarPalette.brandFg) : AnyShapeStyle(.secondary))
                     Spacer(minLength: 0)
@@ -212,12 +213,12 @@ struct MenuBarContent: View {
                         .monospacedDigit()
                         .foregroundStyle(.primary)
                     if queued > 0 {
-                        Text("· \(queued) queued")
+                        Text(l10n.t(OrbitL10n.Common.menuBarQueuedCount, ["count": .number(queued)]))
                             .font(.orbitSectionLabel)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else if !active {
-                        Text("idle")
+                        Text(l10n.t(OrbitL10n.Common.menuBarIdle))
                             .font(.orbitSectionLabel)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -235,7 +236,7 @@ struct MenuBarContent: View {
                 border: active ? MenuBarPalette.brandBorder : MenuBarPalette.cardBorder
             )
         )
-        .accessibilityLabel("\(running) running, \(queued) queued")
+        .accessibilityLabel(l10n.t(OrbitL10n.Common.menuBarRunningA11y, ["running": .number(running), "queued": .number(queued)]))
     }
 
     private var insetDivider: some View {
@@ -480,6 +481,7 @@ private struct RunnerTraySection: View {
 }
 
 private struct RunnerTrayCard: View {
+    @Environment(\.l10n) private var l10n
     let snapshot: MenuBarRunnerSnapshot
     let busy: Bool
     let onStart: () -> Void
@@ -503,7 +505,7 @@ private struct RunnerTrayCard: View {
                 Spacer(minLength: 4)
                 Button(action: onManage) {
                     HStack(spacing: 2) {
-                        Text("Manage")
+                        Text(l10n.t(OrbitL10n.Common.menuBarManage))
                         Image(systemName: "chevron.right")
                             .font(.orbitMicro.weight(.semibold))
                     }
@@ -518,7 +520,7 @@ private struct RunnerTrayCard: View {
             if snapshot.hasLocalRunner && snapshot.running {
                 HStack(spacing: 6) {
                     Button(action: onRestart) {
-                        Label("Restart", systemImage: "arrow.clockwise")
+                        Label(l10n.t(OrbitL10n.Common.menuBarRestart), systemImage: "arrow.clockwise")
                             .font(.orbitFine.weight(.medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 5)
@@ -527,7 +529,7 @@ private struct RunnerTrayCard: View {
                     .disabled(busy)
 
                     Button(action: onStop) {
-                        Label("Stop", systemImage: "stop.fill")
+                        Label(l10n.t(OrbitL10n.Common.menuBarStop), systemImage: "stop.fill")
                             .font(.orbitFine.weight(.medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 5)
@@ -589,16 +591,16 @@ private struct RunnerTrayCard: View {
 
     private var primaryActionLabel: String {
         if snapshot.installing {
-            return snapshot.hasLocalRunner ? "Starting…" : "Connecting…"
+            return snapshot.hasLocalRunner ? l10n.t(OrbitL10n.Common.menuBarStarting) : l10n.t(OrbitL10n.Common.menuBarConnecting)
         }
-        return snapshot.hasLocalRunner ? "Start" : "Connect this Mac"
+        return snapshot.hasLocalRunner ? l10n.t(OrbitL10n.Common.menuBarStart) : l10n.t(OrbitL10n.Common.menuBarConnectThisMac)
     }
 
     private var statusWord: String {
-        if snapshot.installing { return snapshot.hasLocalRunner ? "Starting…" : "Connecting…" }
-        if snapshot.running { return "Connected" }
-        if !snapshot.hasLocalRunner { return "Off" }
-        return snapshot.serviceInstalled ? "Stopped" : "Not installed"
+        if snapshot.installing { return snapshot.hasLocalRunner ? l10n.t(OrbitL10n.Common.menuBarStarting) : l10n.t(OrbitL10n.Common.menuBarConnecting) }
+        if snapshot.running { return l10n.t(OrbitL10n.Common.menuBarConnected) }
+        if !snapshot.hasLocalRunner { return l10n.t(OrbitL10n.Common.off) }
+        return snapshot.serviceInstalled ? l10n.t(OrbitL10n.Common.menuBarStopped) : l10n.t(OrbitL10n.Common.menuBarNotInstalled)
     }
 
     private var statusStyle: AnyShapeStyle {

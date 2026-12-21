@@ -92,14 +92,14 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(nav, "{PERSONAL_PAGES", in: Self.settingsNav)
         assertSays(nav, ".map((page) => (", in: Self.settingsNav)
         let index = try web(Self.settingsIndex)
-        assertSays(index, "{ path: '/settings/shared-links', label: '\(SettingsHome.title(.sharedLinks))' },",
+        assertSays(index, "{ path: '/settings/shared-links', label: '\(SettingsHome.title(.sharedLinks))', labelKey: 'settings.pageSharedLinks' },",
                    in: Self.settingsIndex)
-        assertSays(index, "{ path: '/settings/access-tokens', label: '\(SettingsHome.title(.accessTokens))' },",
+        assertSays(index, "{ path: '/settings/access-tokens', label: '\(SettingsHome.title(.accessTokens))', labelKey: 'settings.pageAccessTokens' },",
                    in: Self.settingsIndex)
-        for row in [SettingsHome.Row.general, .storage, .sandboxes] {
-            assertSays(index, "label: '\(SettingsHome.title(row))' },", in: Self.settingsIndex)
+        for (row, key) in [(SettingsHome.Row.general, "settings.pageGeneral"), (.storage, "settings.pageStorage"), (.sandboxes, "settings.pageSandboxes")] {
+            assertSays(index, "label: '\(SettingsHome.title(row))', labelKey: '\(key)' },", in: Self.settingsIndex)
         }
-        assertSays(index, "PROFILE_PAGE = { path: '/settings/profile', label: '\(SettingsHome.title(.profile))' }",
+        assertSays(index, "PROFILE_PAGE = { path: '/settings/profile', label: '\(SettingsHome.title(.profile))', labelKey: 'settings.groupProfile' }",
                    in: Self.settingsIndex)
         // Profile's Change password opens a dialog whose title is the page's name.
         assertSays(try web(Self.passwordDialog), "export const CHANGE_PASSWORD = '\(SettingsPage.changePassword.title)';",
@@ -164,7 +164,7 @@ final class SettingsCopyParityTests: XCTestCase {
     func testTheNameFieldSaysWhatTheProfilePageSays() throws {
         // The row's title is settingsIndex.ts's; its caption stays NAME_CAPTION on the Profile page.
         assertSays(try web(Self.profile), "title={S.name.title} description={NAME_CAPTION}", in: Self.profile)
-        assertSays(try web(Self.settingsRows), "name: setting('name', '/settings/profile', '\(SettingsCopy.nameLabel)'),",
+        assertSays(try web(Self.settingsRows), "name: setting('name', '/settings/profile', '\(SettingsCopy.nameLabel)', undefined, { titleKey: 'settings.name' }),",
                    in: Self.settingsRows)
     }
 
@@ -292,10 +292,12 @@ final class SettingsCopyParityTests: XCTestCase {
     /// line went with the page.
     func testMachinesAndModelssSectionsSayWhatTheWebPageSays() throws {
         XCTAssertEqual(MachinesAndModels.subtitle, "Where your agents run, and whose model quota they spend.")
-        assertSays(try web(Self.settingsNav), "<NavGroup title=\"\(MachinesAndModels.machines)\"", in: Self.settingsNav)
+        assertSays(try web(Self.settingsNav), "<NavGroup title={t('settings.groupMachines')}", in: Self.settingsNav)
         // iOS Settings' Machines group and Providers row are the web nav's two groups, by name.
+        XCTAssertEqual(SettingsHome.header(.machines), OrbitL10n(.en).t(OrbitL10n.Settings.groupMachines))
         XCTAssertEqual(SettingsHome.header(.machines), MachinesAndModels.machines)
-        assertSays(try web(Self.settingsNav), "<NavGroup title=\"\(SettingsHome.title(.providers))\"", in: Self.settingsNav)
+        assertSays(try web(Self.settingsNav), "<NavGroup title={t('settings.groupProviders')}", in: Self.settingsNav)
+        XCTAssertEqual(SettingsHome.title(.providers), OrbitL10n(.en).t(OrbitL10n.Settings.groupProviders))
         XCTAssertEqual(MachinesAndModels.machinesDetail,
                        "Subscriptions signed in here are spent only by sessions on that machine.")
         XCTAssertEqual(ProvidersOverview.apiKeys, "API keys")

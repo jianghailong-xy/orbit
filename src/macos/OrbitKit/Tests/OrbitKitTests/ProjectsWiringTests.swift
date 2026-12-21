@@ -321,18 +321,21 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(dot.contains("MacPulsingDotView("))
         let menu = try slice(sidebar, from: "private func workspaceMenu(", to: "private func openWorkspace(")
         XCTAssertTrue(menu.contains("WorkspaceRowMenuItem.items(for: agent"))
-        for label in ["Wake Machine", "New Session", "Add Machine…", "Settings…"] {
+        for key in ["OrbitL10n.Common.wakeMachine", "OrbitL10n.Common.newSession"] {
+            XCTAssertTrue(menu.contains(key), "workspaceMenu missing \(key)")
+        }
+        for label in ["Add Machine…", "Settings…"] {
             XCTAssertTrue(menu.contains("Button(\"\(label)\")"))
         }
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
-        try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user)", "model.openSettings(page: .profile)",
-                                   "AccountMenuLogic.appearanceTitle", "AccountMenuLogic.ThemeChoice.allCases",
-                                   "AccountMenuLogic.machinesTitle", "AccountMenuLogic.addMachineTitle",
-                                   "ModelRouting.title", "model.openSettings(page: .routing)",
-                                   "AccountMenuLogic.helpCenterTitle", "model.helpCenterWebURL",
-                                   "OrbitMenuAction(AppSection.settings.title", "model.openSettings(page: .general)",
-                                   "SettingsCopy.signOut", "role: .destructive"],
+        try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user, l10n: l10n)", "model.openSettings(page: .profile)",
+                                   "AccountMenuLogic.appearanceTitle(l10n: l10n)", "AccountMenuLogic.ThemeChoice.allCases",
+                                   "AccountMenuLogic.machinesTitle(l10n: l10n)", "AccountMenuLogic.addMachineTitle(l10n: l10n)",
+                                   "OrbitL10n.Settings.pageModelRouting", "model.openSettings(page: .routing)",
+                                   "AccountMenuLogic.helpCenterTitle(l10n: l10n)", "model.helpCenterWebURL",
+                                   "OrbitMenuAction(AppSection.settings.title(l10n: l10n)", "model.openSettings(page: .general)",
+                                   "OrbitL10n.Auth.signOut", "role: .destructive"],
                           "the web-aligned account menu")
         XCTAssertFalse(footer.contains("Button { model.selectedSection = .settings }"),
                        "no gear beside the account (owner ruling 3): Settings is in the menu, and ⌘,")

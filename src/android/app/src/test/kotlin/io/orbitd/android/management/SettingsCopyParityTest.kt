@@ -1,5 +1,9 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.taskprojects.SharePanelCopy
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -34,15 +38,32 @@ class SettingsCopyParityTest {
     }
 
     @Test fun signOutSaysWhatIosSays() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val source = swift("SettingsHome.swift")
-        assertTrue("\"$SETTINGS_SIGN_OUT_TITLE\" is not in SettingsHome.swift", source.contains("\"$SETTINGS_SIGN_OUT_TITLE\""))
+        assertTrue("SettingsHome.swift uses OrbitL10n.Settings.signOutTitle", source.contains("OrbitL10n.Settings.signOutTitle"))
+        assertEquals(en.t(Settings.signOutTitle), SETTINGS_SIGN_OUT_TITLE)
+        assertTrue(zh.t(Settings.signOutTitle).isNotBlank())
     }
 
     @Test fun deleteAccountSaysWhatIosSays() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val source = swift("SettingsHome.swift")
-        val words = constants(DeleteAccountCopy)
-        assertEquals(6, words.size)
-        assertEquals("DeleteAccountCopy strings not in SettingsHome.swift", emptyMap<String, String>(), missing(words, source))
+        val pairs = listOf(
+            "OrbitL10n.Settings.deleteAccount" to Settings.deleteAccount to DeleteAccountCopy.ROW,
+            "OrbitL10n.Settings.deleteAccountTitle" to Settings.deleteAccountTitle to DeleteAccountCopy.TITLE,
+            "OrbitL10n.Settings.deleteAccountMessage" to Settings.deleteAccountMessage to DeleteAccountCopy.MESSAGE,
+            "OrbitL10n.Settings.deleteAccount" to Settings.deleteAccount to DeleteAccountCopy.CONFIRM,
+            "OrbitL10n.Settings.deletingAccount" to Settings.deletingAccount to DeleteAccountCopy.DELETING,
+            "OrbitL10n.Settings.deleteAccountFailed" to Settings.deleteAccountFailed to DeleteAccountCopy.FAILED,
+        )
+        pairs.forEach { (keys, value) ->
+            val (swiftKey, androidKey) = keys
+            assertTrue("$swiftKey is not in SettingsHome.swift", source.contains(swiftKey))
+            assertEquals(en.t(androidKey), value)
+            assertTrue(zh.t(androidKey).isNotBlank())
+        }
     }
 
     /** Route by tier and Optimize For are on the web's Model routing page (ModelRoutingPage.tsx), their titles and one-line words
@@ -63,18 +84,29 @@ class SettingsCopyParityTest {
     /** The list's groups and rows, and the General page — each setting's name and the hint that is its footer — say what iOS's do
      * (SettingsHome, SessionSettings), and iOS is held to the web's own Settings nav and page by `SettingsCopyParityTests` (OrbitKit). */
     @Test fun theListAndTheGeneralPageSayWhatIosSays() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val source = swift("SettingsHome.swift")
         val compact = source.replace(Regex(" +"), " ")
-        assertTrue("iOS heads Personal", compact.contains("case .personal: return \"$SETTINGS_PERSONAL\""))
-        assertTrue("iOS heads Resources", compact.contains("case .resources: return \"$SETTINGS_RESOURCES\""))
-        assertTrue("iOS heads Machines, not Providers", compact.contains("case .machines: return MachinesAndModels.machines") && compact.contains("case .providers: return nil"))
-        assertTrue("iOS heads Workspaces", compact.contains("case .workspaces: return \"$SETTINGS_WORKSPACES\""))
+        assertTrue("iOS heads Personal", compact.contains("case .personal: return l10n.t(OrbitL10n.Settings.groupPersonal)"))
+        assertTrue("iOS heads Resources", compact.contains("case .resources: return l10n.t(OrbitL10n.Settings.groupResources)"))
+        assertTrue("iOS heads Machines, not Providers", compact.contains("case .machines: return l10n.t(OrbitL10n.Settings.groupMachines)") && compact.contains("case .providers: return nil"))
+        assertTrue("iOS heads Workspaces", compact.contains("case .workspaces: return l10n.t(OrbitL10n.Settings.groupWorkspaces)"))
         assertTrue("iOS lists the machines themselves in the Machines group", compact.contains("case .machines: return []"))
         assertTrue("iOS lists the workspaces themselves in the Workspaces group", compact.contains("case .workspaces: return []"))
         assertTrue("iOS's Personal rows", compact.contains("case .personal: return [.general, .notifications, .appearance, .profile, .sharedLinks, .accessTokens]"))
         assertTrue("iOS's Resources rows", compact.contains("case .resources: return [.storage, .sandboxes]"))
-        listOf(GENERAL, SETTINGS_PROFILE, SETTINGS_PROVIDERS, SETTINGS_WORKSPACES, SETTINGS_OPEN_WORKSPACE, "1 needs you", DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT,
-            SUGGESTED_REPLIES, SUGGESTED_REPLIES_HINT).forEach {
+        assertEquals(en.t(Settings.groupPersonal), SETTINGS_PERSONAL)
+        assertEquals(en.t(Settings.groupResources), SETTINGS_RESOURCES)
+        assertEquals(en.t(Settings.groupWorkspaces), SETTINGS_WORKSPACES)
+        assertEquals(en.t(Settings.pageGeneral), GENERAL)
+        assertEquals(en.t(Settings.groupProfile), SETTINGS_PROFILE)
+        assertEquals(en.t(Settings.groupProviders), SETTINGS_PROVIDERS)
+        assertEquals(en.t(Settings.openWorkspace), SETTINGS_OPEN_WORKSPACE)
+        assertEquals("1 needs you", settingsNeedsYouValue(1, en))
+        assertTrue(settingsNeedsYouValue(1, zh)!!.isNotBlank())
+        assertTrue("iOS uses Common.needsYouCount", source.contains("OrbitL10n.Common.needsYouCount"))
+        listOf(DEFAULT_PERMISSION_HINT, SESSION_ORCHESTRATION_HINT, SUGGESTED_REPLIES, SUGGESTED_REPLIES_HINT).forEach {
             assertTrue("\"$it\" is not in SettingsHome.swift", source.contains("\"$it\""))
         }
     }

@@ -240,7 +240,7 @@ final class SettingsStackWiringTests: XCTestCase {
                                   from: "struct SettingsHomeView: View {", to: "private struct SettingsRowLabel: View {"))
         XCTAssertTrue(list.contains("ForEach(SettingsHome.Group.allCases, id: \\.self)"))
         XCTAssertTrue(list.contains("SettingsHome.rows(group)"))
-        XCTAssertTrue(list.contains("if let header = SettingsHome.header(group) { SettingsHeader(header) }"),
+        XCTAssertTrue(list.contains("if let header = SettingsHome.header(group, l10n: l10n) { SettingsHeader(header) }"),
                       "a group without a header draws none")
         XCTAssertFalse(list.contains("versionLine"), "the web's Settings has no build line")
         let rows = try slice(list, from: "@ViewBuilder private func row(_ row: SettingsHome.Row) -> some View {",
@@ -262,8 +262,8 @@ final class SettingsStackWiringTests: XCTestCase {
                                    to: "private struct SettingsWorkspacePage: View {")
         for piece in ["SettingsHome.workspacesByRecentUse(",
                       "SettingsLink(NavNode.workspaceSettings(workspaceID: workspace.id))",
-                      "Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: \"plus\")",
-                      "SettingsHome.header(.workspaces)"] {
+                      "Label(l10n.t(OrbitL10n.Settings.newWorkspace), systemImage: \"plus\")",
+                      "SettingsHome.header(.workspaces, l10n: l10n)"] {
             XCTAssertTrue(workspaces.contains(piece), "the Workspaces group draws \(piece)")
         }
         let compact = code(try appSource("Views/CompactShell.swift"))
@@ -288,7 +288,7 @@ final class SettingsStackWiringTests: XCTestCase {
         // The Machines header counts a machine's own lines; a pool's are Providers'.
         XCTAssertTrue(list.contains("let needsYou = lists.attention.filter(\\.isMachine).count"))
         XCTAssertTrue(list.contains("SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners)"))
-        XCTAssertTrue(list.contains("SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count)"))
+        XCTAssertTrue(list.contains("SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count, l10n: l10n)"))
         for read in [".task { await model.runners?.load() }", ".task { await model.agents?.reloadPools() }",
                      ".task { await model.agents?.loadOwnKeys() }",
                      ".task { await model.sharedPools?.load() }", "await model.sharedPools?.loadAccess(id)"] {
@@ -304,10 +304,10 @@ final class SettingsStackWiringTests: XCTestCase {
         // for an alert and a tablet for the anchored panel, and every confirmation in the app goes
         // through it rather than naming one of the two itself.
         XCTAssertTrue(list.contains("Button(role: .destructive) { confirmingSignOut = true }"))
-        XCTAssertTrue(list.contains("Button(SettingsCopy.signOut, role: .destructive) { model.logout() }"))
-        XCTAssertTrue(list.contains(".orbitConfirmation(SettingsCopy.signOutTitle, isPresented: $confirmingSignOut)"),
+        XCTAssertTrue(list.contains("Button(l10n.t(OrbitL10n.Auth.signOut), role: .destructive) { model.logout() }"))
+        XCTAssertTrue(list.contains(".orbitConfirmation(l10n.t(OrbitL10n.Settings.signOutTitle), isPresented: $confirmingSignOut)"),
                       "the question goes through the width-aware confirmation")
-        XCTAssertTrue(list.contains("Button(SharePanelCopy.cancel, role: .cancel)"),
+        XCTAssertTrue(list.contains("Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel)"),
                       "with Cancel beside the destructive press")
     }
 
@@ -454,7 +454,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(header.contains("AccountAvatar(name: displayName, diameter: 72,"),
                       "the header draws the account's photo when it has one")
         XCTAssertTrue(header.contains(".overlay(alignment: .bottomTrailing) { EditBadge() }"))
-        XCTAssertTrue(header.contains(".accessibilityLabel(SettingsCopy.editProfile)"))
+        XCTAssertTrue(header.contains(".accessibilityLabel(l10n.t(OrbitL10n.Settings.pageEditProfile))"))
         XCTAssertTrue(code(sheet).contains(".sheet(isPresented: $editingProfile) {"))
 
         let card = code(try slice(sheet, from: "private struct ProfileEditSheet: View {",

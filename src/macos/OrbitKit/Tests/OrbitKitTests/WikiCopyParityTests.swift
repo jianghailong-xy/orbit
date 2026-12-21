@@ -337,10 +337,11 @@ final class WikiCopyParityTests: XCTestCase {
     /// head's Activity badge counts the current space (`wikiWaitingIn`).
     func testTheDrawerRowCountsWhatTheWebSidebarCounts() throws {
         let web = try source(Self.sidebar)
-        assertOrder(web, ["key: 'projects'", "{ key: 'wiki', icon: <SidebarNavIcon name=\"wiki\" />, label: 'Wiki' }"],
+        assertOrder(web, ["key: 'projects'", "{ key: 'wiki', icon: <SidebarNavIcon name=\"wiki\" />, labelKey: 'common.navWiki' }"],
                     "the sidebar's top rows")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Common.navWiki), "Wiki")
         assertSays(web, "const wikiWaitingCount = wikiWaiting(wikiSpaces.data ?? []);", in: Self.sidebar)
-        assertSays(web, "t.key === 'wiki' && wikiWaitingCount > 0", in: Self.sidebar)
+        assertSays(web, "item.key === 'wiki' && wikiWaitingCount > 0", in: Self.sidebar)
         assertSays(web, "aria-label={wikiWaitingOnYou(wikiWaitingCount)}", in: Self.sidebar)
         let rules = try source(Self.spaceLib)
         assertSays(rules, "return (space.pendingOps ?? 0) + (space.planWaiting ?? 0) + (space.chatWaiting ?? 0);", in: Self.spaceLib)

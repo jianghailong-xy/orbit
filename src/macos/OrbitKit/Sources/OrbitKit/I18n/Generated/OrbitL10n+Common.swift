@@ -15,7 +15,29 @@ extension OrbitL10n {
         public static let search = "common.search"
         public static let delete = "common.delete"
         public static let confirm = "common.confirm"
+        public static let ok = "common.ok"
+        public static let undo = "common.undo"
+        public static let dismiss = "common.dismiss"
+        public static let copyError = "common.copyError"
+        public static let resolveInSession = "common.resolveInSession"
+        public static let showsWholeMessage = "common.showsWholeMessage"
+        public static let opensSession = "common.opensSession"
+        public static let showLess = "common.showLess"
+        public static let moreCount = "common.moreCount"
+        public static let couldNotCompleteAction = "common.couldNotCompleteAction"
         public static let noResults = "common.noResults"
+        public static let none = "common.none"
+        public static let on = "common.on"
+        public static let off = "common.off"
+        public static let online = "common.online"
+        public static let offline = "common.offline"
+        public static let needsYou = "common.needsYou"
+        public static let running = "common.running"
+        public static let preview = "common.preview"
+        public static let actions = "common.actions"
+        public static let itemActions = "common.itemActions"
+        public static let dragToReorder = "common.dragToReorder"
+        public static let reorderItem = "common.reorderItem"
         public static let selectedCount = "common.selectedCount"
         public static let secondAgo = "common.secondAgo"
         public static let secondFromNow = "common.secondFromNow"
@@ -31,6 +53,89 @@ extension OrbitL10n {
         public static let monthFromNow = "common.monthFromNow"
         public static let yearAgo = "common.yearAgo"
         public static let yearFromNow = "common.yearFromNow"
+        public static let navProjects = "common.navProjects"
+        public static let navTasks = "common.navTasks"
+        public static let navScheduled = "common.navScheduled"
+        public static let navWiki = "common.navWiki"
+        public static let navDrive = "common.navDrive"
+        public static let navSkills = "common.navSkills"
+        public static let navWorkspaces = "common.navWorkspaces"
+        public static let navAdmin = "common.navAdmin"
+        public static let navHelpCenter = "common.navHelpCenter"
+        public static let navDownloadApps = "common.navDownloadApps"
+        public static let newSession = "common.newSession"
+        public static let searchSessions = "common.searchSessions"
+        public static let openMenu = "common.openMenu"
+        public static let openNavigation = "common.openNavigation"
+        public static let closeNavigation = "common.closeNavigation"
+        public static let workspaceActions = "common.workspaceActions"
+        public static let account = "common.account"
+        public static let workspace = "common.workspace"
+        public static let project = "common.project"
+        public static let disabled = "common.disabled"
+        public static let unavailable = "common.unavailable"
+        public static let folderUnavailable = "common.folderUnavailable"
+        public static let noWorkspaces = "common.noWorkspaces"
+        public static let couldNotLoadWorkspaces = "common.couldNotLoadWorkspaces"
+        public static let couldNotLoadProjects = "common.couldNotLoadProjects"
+        public static let newSessionsNeedConnection = "common.newSessionsNeedConnection"
+        public static let runningCount = "common.runningCount"
+        public static let resizeNavigation = "common.resizeNavigation"
+        public static let expandSidebar = "common.expandSidebar"
+        public static let collapseSidebar = "common.collapseSidebar"
+        public static let openItemShortcut = "common.openItemShortcut"
+        public static let refreshDirectory = "common.refreshDirectory"
+        public static let logOut = "common.logOut"
+        public static let viewProfile = "common.viewProfile"
+        public static let accountMenu = "common.accountMenu"
+        public static let openWorkspaceShortcut = "common.openWorkspaceShortcut"
+        public static let workInFlight = "common.workInFlight"
+        public static let waitingOnYou = "common.waitingOnYou"
+        public static let waitingForYou = "common.waitingForYou"
+        public static let sessionsNeedReply = "common.sessionsNeedReply"
+        public static let runnerOffline = "common.runnerOffline"
+        public static let runnerIsOffline = "common.runnerIsOffline"
+        public static let sessionRunning = "common.sessionRunning"
+        public static let workspaceHasRunningSession = "common.workspaceHasRunningSession"
+        public static let scheduledRunRunning = "common.scheduledRunRunning"
+        public static let allOnline = "common.allOnline"
+        public static let onlineOfTotal = "common.onlineOfTotal"
+        public static let activeCount = "common.activeCount"
+        public static let machinesCount = "common.machinesCount"
+        public static let needsYouCount = "common.needsYouCount"
+        public static let wakeMachine = "common.wakeMachine"
+        public static let wakeMachineAction = "common.wakeMachineAction"
+        public static let addMachineEllipsis = "common.addMachineEllipsis"
+        public static let addMachineAction = "common.addMachineAction"
+        public static let quitOrbitd = "common.quitOrbitd"
+        public static let openOrbitd = "common.openOrbitd"
+        public static let menuBarSignedOutHint = "common.menuBarSignedOutHint"
+        public static let menuBarNeedYou = "common.menuBarNeedYou"
+        public static let menuBarAllClear = "common.menuBarAllClear"
+        public static let menuBarJumpToOldest = "common.menuBarJumpToOldest"
+        public static let menuBarWaitingOnYou = "common.menuBarWaitingOnYou"
+        public static let menuBarNeedYouA11y = "common.menuBarNeedYouA11y"
+        public static let menuBarAllClearA11y = "common.menuBarAllClearA11y"
+        public static let menuBarQueuedCount = "common.menuBarQueuedCount"
+        public static let menuBarIdle = "common.menuBarIdle"
+        public static let menuBarRunningA11y = "common.menuBarRunningA11y"
+        public static let menuBarManage = "common.menuBarManage"
+        public static let menuBarRestart = "common.menuBarRestart"
+        public static let menuBarStop = "common.menuBarStop"
+        public static let menuBarStarting = "common.menuBarStarting"
+        public static let menuBarConnecting = "common.menuBarConnecting"
+        public static let menuBarStart = "common.menuBarStart"
+        public static let menuBarConnectThisMac = "common.menuBarConnectThisMac"
+        public static let menuBarConnected = "common.menuBarConnected"
+        public static let menuBarStopped = "common.menuBarStopped"
+        public static let menuBarNotInstalled = "common.menuBarNotInstalled"
+        public static let pageNotFound = "common.pageNotFound"
+        public static let pageNotFoundDetail = "common.pageNotFoundDetail"
+        public static let goHome = "common.goHome"
+        public static let impersonationRegion = "common.impersonationRegion"
+        public static let impersonationPrefix = "common.impersonationPrefix"
+        public static let impersonationReadOnlyLeft = "common.impersonationReadOnlyLeft"
+        public static let impersonationExit = "common.impersonationExit"
         public static let addToOrbit = "common.addToOrbit"
         public static let shareAddToSession = "common.shareAddToSession"
         public static let shareWorkspace = "common.shareWorkspace"
@@ -90,7 +195,29 @@ extension OrbitL10n {
         "common.search": [.text("Search")],
         "common.delete": [.text("Delete")],
         "common.confirm": [.text("Confirm")],
+        "common.ok": [.text("OK")],
+        "common.undo": [.text("Undo")],
+        "common.dismiss": [.text("Dismiss")],
+        "common.copyError": [.text("Copy error")],
+        "common.resolveInSession": [.text("Resolve in session")],
+        "common.showsWholeMessage": [.text("Shows the whole message")],
+        "common.opensSession": [.text("Opens the session")],
+        "common.showLess": [.text("Show less")],
+        "common.moreCount": [.text("+"), .arg("count"), .text(" more")],
+        "common.couldNotCompleteAction": [.text("Could not complete this action. Please try again.")],
         "common.noResults": [.text("No results")],
+        "common.none": [.text("None")],
+        "common.on": [.text("On")],
+        "common.off": [.text("Off")],
+        "common.online": [.text("Online")],
+        "common.offline": [.text("Offline")],
+        "common.needsYou": [.text("Needs you")],
+        "common.running": [.text("Running")],
+        "common.preview": [.text("Preview")],
+        "common.actions": [.text("Actions")],
+        "common.itemActions": [.arg("name"), .text(" actions")],
+        "common.dragToReorder": [.text("Drag to reorder")],
+        "common.reorderItem": [.text("Reorder "), .arg("name")],
         "common.selectedCount": [.plural("count", ["=0": [.text("None selected")], "one": [.arg("count"), .text(" selected")], "other": [.arg("count"), .text(" selected")]])],
         "common.secondAgo": [.plural("count", ["one": [.arg("count"), .text(" second ago")], "other": [.arg("count"), .text(" seconds ago")]])],
         "common.secondFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" second")], "other": [.text("in "), .arg("count"), .text(" seconds")]])],
@@ -106,6 +233,89 @@ extension OrbitL10n {
         "common.monthFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" month")], "other": [.text("in "), .arg("count"), .text(" months")]])],
         "common.yearAgo": [.plural("count", ["one": [.arg("count"), .text(" year ago")], "other": [.arg("count"), .text(" years ago")]])],
         "common.yearFromNow": [.plural("count", ["one": [.text("in "), .arg("count"), .text(" year")], "other": [.text("in "), .arg("count"), .text(" years")]])],
+        "common.navProjects": [.text("Projects")],
+        "common.navTasks": [.text("Tasks")],
+        "common.navScheduled": [.text("Scheduled")],
+        "common.navWiki": [.text("Wiki")],
+        "common.navDrive": [.text("Drive")],
+        "common.navSkills": [.text("Skills")],
+        "common.navWorkspaces": [.text("Workspaces")],
+        "common.navAdmin": [.text("Admin")],
+        "common.navHelpCenter": [.text("Help center")],
+        "common.navDownloadApps": [.text("Download apps")],
+        "common.newSession": [.text("New session")],
+        "common.searchSessions": [.text("Search sessions")],
+        "common.openMenu": [.text("Open menu")],
+        "common.openNavigation": [.text("Open navigation")],
+        "common.closeNavigation": [.text("Close navigation")],
+        "common.workspaceActions": [.text("Workspace actions")],
+        "common.account": [.text("Account")],
+        "common.workspace": [.text("Workspace")],
+        "common.project": [.text("Project")],
+        "common.disabled": [.text("Disabled")],
+        "common.unavailable": [.text("Unavailable")],
+        "common.folderUnavailable": [.text("Folder unavailable")],
+        "common.noWorkspaces": [.text("No workspaces")],
+        "common.couldNotLoadWorkspaces": [.text("Couldn't load workspaces")],
+        "common.couldNotLoadProjects": [.text("Couldn't load projects")],
+        "common.newSessionsNeedConnection": [.text("New sessions need a connection to Orbit.")],
+        "common.runningCount": [.arg("count"), .text(" running")],
+        "common.resizeNavigation": [.text("Resize navigation")],
+        "common.expandSidebar": [.text("Expand sidebar")],
+        "common.collapseSidebar": [.text("Collapse sidebar")],
+        "common.openItemShortcut": [.text("Open "), .arg("label"), .text(" with "), .arg("shortcut")],
+        "common.refreshDirectory": [.text("Refresh directory")],
+        "common.logOut": [.text("Log out")],
+        "common.viewProfile": [.text("View profile")],
+        "common.accountMenu": [.text("Account menu, "), .arg("name")],
+        "common.openWorkspaceShortcut": [.text("Open workspace with "), .arg("shortcut")],
+        "common.workInFlight": [.text("Work in flight")],
+        "common.waitingOnYou": [.arg("count"), .text(" waiting on you")],
+        "common.waitingForYou": [.arg("count"), .text(" waiting for you")],
+        "common.sessionsNeedReply": [.plural("count", ["one": [.arg("count"), .text(" session needs your reply")], "other": [.arg("count"), .text(" sessions need your reply")]])],
+        "common.runnerOffline": [.text("Runner offline")],
+        "common.runnerIsOffline": [.arg("name"), .text(" is offline")],
+        "common.sessionRunning": [.text("Session running")],
+        "common.workspaceHasRunningSession": [.text("Workspace has a running session")],
+        "common.scheduledRunRunning": [.text("A scheduled run is running")],
+        "common.allOnline": [.text("All online")],
+        "common.onlineOfTotal": [.arg("online"), .text(" of "), .arg("total"), .text(" online")],
+        "common.activeCount": [.arg("count"), .text(" active")],
+        "common.machinesCount": [.plural("count", ["one": [.arg("count"), .text(" machine")], "other": [.arg("count"), .text(" machines")]])],
+        "common.needsYouCount": [.plural("count", ["one": [.arg("count"), .text(" needs you")], "other": [.arg("count"), .text(" need you")]])],
+        "common.wakeMachine": [.text("Wake Machine")],
+        "common.wakeMachineAction": [.text("Wake machine")],
+        "common.addMachineEllipsis": [.text("Add Machine…")],
+        "common.addMachineAction": [.text("Add machine…")],
+        "common.quitOrbitd": [.text("Quit Orbitd")],
+        "common.openOrbitd": [.text("Open Orbitd")],
+        "common.menuBarSignedOutHint": [.text("Sign in to monitor your agents and control this Mac's runner.")],
+        "common.menuBarNeedYou": [.text("Need you")],
+        "common.menuBarAllClear": [.text("All clear")],
+        "common.menuBarJumpToOldest": [.text("Jump to oldest")],
+        "common.menuBarWaitingOnYou": [.text("waiting on you")],
+        "common.menuBarNeedYouA11y": [.arg("count"), .text(" need you, jump to oldest")],
+        "common.menuBarAllClearA11y": [.text("All clear, 0 waiting on you")],
+        "common.menuBarQueuedCount": [.text("· "), .arg("count"), .text(" queued")],
+        "common.menuBarIdle": [.text("idle")],
+        "common.menuBarRunningA11y": [.arg("running"), .text(" running, "), .arg("queued"), .text(" queued")],
+        "common.menuBarManage": [.text("Manage")],
+        "common.menuBarRestart": [.text("Restart")],
+        "common.menuBarStop": [.text("Stop")],
+        "common.menuBarStarting": [.text("Starting…")],
+        "common.menuBarConnecting": [.text("Connecting…")],
+        "common.menuBarStart": [.text("Start")],
+        "common.menuBarConnectThisMac": [.text("Connect this Mac")],
+        "common.menuBarConnected": [.text("Connected")],
+        "common.menuBarStopped": [.text("Stopped")],
+        "common.menuBarNotInstalled": [.text("Not installed")],
+        "common.pageNotFound": [.text("Page not found")],
+        "common.pageNotFoundDetail": [.text("This page doesn't exist or has moved.")],
+        "common.goHome": [.text("Go home")],
+        "common.impersonationRegion": [.text("Viewing Orbit as another user")],
+        "common.impersonationPrefix": [.text("Viewing as ")],
+        "common.impersonationReadOnlyLeft": [.text(" · read-only · "), .arg("time"), .text(" left")],
+        "common.impersonationExit": [.text("Exit")],
         "common.addToOrbit": [.text("Add to Orbit")],
         "common.shareAddToSession": [.text("Add to session")],
         "common.shareWorkspace": [.text("Workspace")],
@@ -165,7 +375,29 @@ extension OrbitL10n {
         "common.search": [.text("搜索")],
         "common.delete": [.text("删除")],
         "common.confirm": [.text("确认")],
+        "common.ok": [.text("确定")],
+        "common.undo": [.text("撤销")],
+        "common.dismiss": [.text("关闭")],
+        "common.copyError": [.text("复制错误")],
+        "common.resolveInSession": [.text("在会话中处理")],
+        "common.showsWholeMessage": [.text("显示完整消息")],
+        "common.opensSession": [.text("打开会话")],
+        "common.showLess": [.text("收起")],
+        "common.moreCount": [.text("还有 "), .arg("count"), .text(" 条")],
+        "common.couldNotCompleteAction": [.text("无法完成此操作，请重试。")],
         "common.noResults": [.text("无结果")],
+        "common.none": [.text("无")],
+        "common.on": [.text("开启")],
+        "common.off": [.text("关闭")],
+        "common.online": [.text("在线")],
+        "common.offline": [.text("离线")],
+        "common.needsYou": [.text("待你处理")],
+        "common.running": [.text("运行中")],
+        "common.preview": [.text("预览")],
+        "common.actions": [.text("操作")],
+        "common.itemActions": [.arg("name"), .text(" 操作")],
+        "common.dragToReorder": [.text("拖动以重新排序")],
+        "common.reorderItem": [.text("调整 "), .arg("name"), .text(" 排序")],
         "common.selectedCount": [.plural("count", ["=0": [.text("未选择")], "one": [.text("已选择 "), .arg("count"), .text(" 项")], "other": [.text("已选择 "), .arg("count"), .text(" 项")]])],
         "common.secondAgo": [.plural("count", ["one": [.arg("count"), .text(" 秒前")], "other": [.arg("count"), .text(" 秒前")]])],
         "common.secondFromNow": [.plural("count", ["one": [.arg("count"), .text(" 秒后")], "other": [.arg("count"), .text(" 秒后")]])],
@@ -181,6 +413,89 @@ extension OrbitL10n {
         "common.monthFromNow": [.plural("count", ["one": [.arg("count"), .text(" 个月后")], "other": [.arg("count"), .text(" 个月后")]])],
         "common.yearAgo": [.plural("count", ["one": [.arg("count"), .text(" 年前")], "other": [.arg("count"), .text(" 年前")]])],
         "common.yearFromNow": [.plural("count", ["one": [.arg("count"), .text(" 年后")], "other": [.arg("count"), .text(" 年后")]])],
+        "common.navProjects": [.text("项目")],
+        "common.navTasks": [.text("任务")],
+        "common.navScheduled": [.text("定时任务")],
+        "common.navWiki": [.text("知识库")],
+        "common.navDrive": [.text("网盘")],
+        "common.navSkills": [.text("技能")],
+        "common.navWorkspaces": [.text("工作区")],
+        "common.navAdmin": [.text("管理")],
+        "common.navHelpCenter": [.text("帮助中心")],
+        "common.navDownloadApps": [.text("下载客户端")],
+        "common.newSession": [.text("新建会话")],
+        "common.searchSessions": [.text("搜索会话")],
+        "common.openMenu": [.text("打开菜单")],
+        "common.openNavigation": [.text("打开导航")],
+        "common.closeNavigation": [.text("关闭导航")],
+        "common.workspaceActions": [.text("工作区操作")],
+        "common.account": [.text("账号")],
+        "common.workspace": [.text("工作区")],
+        "common.project": [.text("项目")],
+        "common.disabled": [.text("已停用")],
+        "common.unavailable": [.text("不可用")],
+        "common.folderUnavailable": [.text("文件夹不可用")],
+        "common.noWorkspaces": [.text("暂无工作区")],
+        "common.couldNotLoadWorkspaces": [.text("无法加载工作区")],
+        "common.couldNotLoadProjects": [.text("无法加载项目")],
+        "common.newSessionsNeedConnection": [.text("新建会话需要连接到 Orbit。")],
+        "common.runningCount": [.arg("count"), .text(" 个运行中")],
+        "common.resizeNavigation": [.text("调整导航宽度")],
+        "common.expandSidebar": [.text("展开侧边栏")],
+        "common.collapseSidebar": [.text("收起侧边栏")],
+        "common.openItemShortcut": [.text("使用 "), .arg("shortcut"), .text(" 打开"), .arg("label")],
+        "common.refreshDirectory": [.text("刷新目录")],
+        "common.logOut": [.text("退出登录")],
+        "common.viewProfile": [.text("查看个人资料")],
+        "common.accountMenu": [.text("账号菜单，"), .arg("name")],
+        "common.openWorkspaceShortcut": [.text("使用 "), .arg("shortcut"), .text(" 打开工作区")],
+        "common.workInFlight": [.text("进行中")],
+        "common.waitingOnYou": [.arg("count"), .text(" 项待你处理")],
+        "common.waitingForYou": [.arg("count"), .text(" 项等待你处理")],
+        "common.sessionsNeedReply": [.plural("count", ["one": [.arg("count"), .text(" 个会话需要你回复")], "other": [.arg("count"), .text(" 个会话需要你回复")]])],
+        "common.runnerOffline": [.text("运行器离线")],
+        "common.runnerIsOffline": [.arg("name"), .text(" 已离线")],
+        "common.sessionRunning": [.text("会话运行中")],
+        "common.workspaceHasRunningSession": [.text("工作区有运行中的会话")],
+        "common.scheduledRunRunning": [.text("有定时任务正在运行")],
+        "common.allOnline": [.text("全部在线")],
+        "common.onlineOfTotal": [.arg("online"), .text(" / "), .arg("total"), .text(" 在线")],
+        "common.activeCount": [.arg("count"), .text(" 个活跃")],
+        "common.machinesCount": [.plural("count", ["one": [.arg("count"), .text(" 台机器")], "other": [.arg("count"), .text(" 台机器")]])],
+        "common.needsYouCount": [.plural("count", ["one": [.arg("count"), .text(" 项待你处理")], "other": [.arg("count"), .text(" 项待你处理")]])],
+        "common.wakeMachine": [.text("唤醒机器")],
+        "common.wakeMachineAction": [.text("唤醒机器")],
+        "common.addMachineEllipsis": [.text("添加机器…")],
+        "common.addMachineAction": [.text("添加机器…")],
+        "common.quitOrbitd": [.text("退出 Orbitd")],
+        "common.openOrbitd": [.text("打开 Orbitd")],
+        "common.menuBarSignedOutHint": [.text("登录以监控你的 Agent 并控制此 Mac 上的运行器。")],
+        "common.menuBarNeedYou": [.text("待你处理")],
+        "common.menuBarAllClear": [.text("全部就绪")],
+        "common.menuBarJumpToOldest": [.text("跳转最早一项")],
+        "common.menuBarWaitingOnYou": [.text("待你处理")],
+        "common.menuBarNeedYouA11y": [.arg("count"), .text(" 项待你处理，跳转到最早一项")],
+        "common.menuBarAllClearA11y": [.text("全部就绪，0 项待你处理")],
+        "common.menuBarQueuedCount": [.text("· "), .arg("count"), .text(" 个排队中")],
+        "common.menuBarIdle": [.text("空闲")],
+        "common.menuBarRunningA11y": [.arg("running"), .text(" 个运行中，"), .arg("queued"), .text(" 个排队中")],
+        "common.menuBarManage": [.text("管理")],
+        "common.menuBarRestart": [.text("重启")],
+        "common.menuBarStop": [.text("停止")],
+        "common.menuBarStarting": [.text("正在启动…")],
+        "common.menuBarConnecting": [.text("正在连接…")],
+        "common.menuBarStart": [.text("启动")],
+        "common.menuBarConnectThisMac": [.text("连接此 Mac")],
+        "common.menuBarConnected": [.text("已连接")],
+        "common.menuBarStopped": [.text("已停止")],
+        "common.menuBarNotInstalled": [.text("未安装")],
+        "common.pageNotFound": [.text("页面未找到")],
+        "common.pageNotFoundDetail": [.text("此页面不存在或已移动。")],
+        "common.goHome": [.text("返回首页")],
+        "common.impersonationRegion": [.text("正在以其他用户身份查看 Orbit")],
+        "common.impersonationPrefix": [.text("正在查看 ")],
+        "common.impersonationReadOnlyLeft": [.text(" · 只读 · 剩余 "), .arg("time")],
+        "common.impersonationExit": [.text("退出")],
         "common.addToOrbit": [.text("添加到 Orbit")],
         "common.shareAddToSession": [.text("添加到会话")],
         "common.shareWorkspace": [.text("工作区")],

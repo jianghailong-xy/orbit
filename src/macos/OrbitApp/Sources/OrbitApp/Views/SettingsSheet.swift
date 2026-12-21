@@ -73,6 +73,7 @@ private extension EnvironmentValues {
 /// which says compact for any sheet on an iPad whatever its size.
 struct SettingsSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
     @State private var width: CGFloat = 0
 
@@ -165,7 +166,7 @@ struct SettingsSheet: View {
         ToolbarItem(placement: .topBarTrailing) {
             // Use the sheet's dismiss action at every depth, rather than popping a page.
             Button { dismiss() } label: { Image(systemName: "xmark") }
-                .accessibilityLabel("Close")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
         }
     }
 }
@@ -200,6 +201,7 @@ private struct SettingsPageView: View {
 /// Settings' root: the account, then `SettingsHome`'s groups, then Sign out.
 struct SettingsHomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.scenePhase) private var scenePhase
     /// Set in the two-column sheet, where the list stands beside the page it has selected.
     @Environment(\.settingsSelection) private var selection
@@ -239,7 +241,7 @@ struct SettingsHomeView: View {
                                 self.row(row)
                             }
                         } header: {
-                            if let header = SettingsHome.header(group) { SettingsHeader(header) }
+                            if let header = SettingsHome.header(group, l10n: l10n) { SettingsHeader(header) }
                         }
                     }
                 }
@@ -247,32 +249,32 @@ struct SettingsHomeView: View {
             signOutSection
             deleteAccountSection
         }
-        .navigationTitle("Settings")
+        .navigationTitle(l10n.t(OrbitL10n.Settings.title))
         // Beside the page the list has no header to stand in for its title, so it says it large.
         .navigationBarTitleDisplayMode(selection == nil ? .inline : .large)
         .toolbar {
             if selection == nil {
                 ToolbarItem(placement: .principal) {
-                    Text("Settings").font(.headline).opacity(headerScrolledAway ? 1 : 0)
+                    Text(l10n.t(OrbitL10n.Settings.title)).font(.headline).opacity(headerScrolledAway ? 1 : 0)
                 }
             }
         }
         // Signing out asks first, in the shape the width calls for (see `ConfirmationStyle`): an alert
         // on a phone, the anchored panel on a tablet.
-        .orbitConfirmation(SettingsCopy.signOutTitle, isPresented: $confirmingSignOut) {
-            Button(SettingsCopy.signOut, role: .destructive) { model.logout() }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+        .orbitConfirmation(l10n.t(OrbitL10n.Settings.signOutTitle), isPresented: $confirmingSignOut) {
+            Button(l10n.t(OrbitL10n.Auth.signOut), role: .destructive) { model.logout() }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         }
         // Deleting the account (App Store Review Guideline 5.1.1(v)) says what it does before it is done.
-        .orbitConfirmation(SettingsCopy.deleteAccountTitle, isPresented: $confirmingDelete) {
-            Button(SettingsCopy.deleteAccountConfirm, role: .destructive) { deleteAccount() }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+        .orbitConfirmation(l10n.t(OrbitL10n.Settings.deleteAccountTitle), isPresented: $confirmingDelete) {
+            Button(l10n.t(OrbitL10n.Settings.deleteAccount), role: .destructive) { deleteAccount() }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text(SettingsCopy.deleteAccountMessage)
+            Text(l10n.t(OrbitL10n.Settings.deleteAccountMessage))
         }
-        .alert(SettingsCopy.deleteAccountFailed, isPresented: Binding(
+        .alert(l10n.t(OrbitL10n.Settings.deleteAccountFailed), isPresented: Binding(
             get: { deleteFailure != nil }, set: { if !$0 { deleteFailure = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
         } message: {
             Text(deleteFailure ?? "")
         }
@@ -326,7 +328,7 @@ struct SettingsHomeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(SettingsCopy.editProfile)
+            .accessibilityLabel(l10n.t(OrbitL10n.Settings.pageEditProfile))
             .accessibilityValue(displayName)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: Bool.self) { proxy in
@@ -350,7 +352,7 @@ struct SettingsHomeView: View {
                             .font(.headline)
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
-                        Text(SettingsCopy.editProfile)
+                        Text(l10n.t(OrbitL10n.Settings.pageEditProfile))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
@@ -359,7 +361,7 @@ struct SettingsHomeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(SettingsCopy.editProfile)
+            .accessibilityLabel(l10n.t(OrbitL10n.Settings.pageEditProfile))
             .accessibilityValue(displayName)
         }
     }
@@ -369,13 +371,13 @@ struct SettingsHomeView: View {
         Section {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(SettingsCopy.notificationsOffTitle).font(.headline)
-                    Text(SettingsCopy.notificationsOffDetail)
+                    Text(l10n.t(OrbitL10n.Settings.notificationsOffTitle)).font(.headline)
+                    Text(l10n.t(OrbitL10n.Settings.notificationsOffDetail))
                         .font(.orbitListSubtitle)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                Button(SettingsCopy.turnOn) {
+                Button(l10n.t(OrbitL10n.Settings.turnOn)) {
                     Task { alertsAllowed = await turnOnAlerts(model, now: alertsAllowed) }
                 }
                 .buttonStyle(.borderedProminent)
@@ -420,7 +422,7 @@ struct SettingsHomeView: View {
     private var providersValue: (text: String, needsYou: Bool)? {
         let lists = MachinesAndModelsLists(model)
         guard lists.settled,
-              let text = SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count) else { return nil }
+              let text = SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count, l10n: l10n) else { return nil }
         return (text, true)
     }
 
@@ -433,11 +435,11 @@ struct SettingsHomeView: View {
     private func value(of row: SettingsHome.Row) -> String? {
         switch row {
         case .notifications:
-            return SettingsHome.notificationsValue(allowed: alertsAllowed)
+            return SettingsHome.notificationsValue(allowed: alertsAllowed, l10n: l10n)
         case .sharedLinks:
-            return model.sharedLinks?.activeCount.map(SettingsHome.sharedLinksValue)
+            return model.sharedLinks?.activeCount.map { SettingsHome.sharedLinksValue($0, l10n: l10n) }
         case .accessTokens:
-            return model.accessTokens?.activeCount.map(SettingsHome.accessTokensValue)
+            return model.accessTokens?.activeCount.map { SettingsHome.accessTokensValue($0, l10n: l10n) }
         case .github:
             return SettingsHome.githubValue(model.github)
         case .storage:
@@ -452,7 +454,7 @@ struct SettingsHomeView: View {
         Section {
             Button(role: .destructive) { confirmingDelete = true } label: {
                 Label {
-                    Text(deletingAccount ? SettingsCopy.deletingAccount : SettingsCopy.deleteAccount)
+                    Text(deletingAccount ? l10n.t(OrbitL10n.Settings.deletingAccount) : l10n.t(OrbitL10n.Settings.deleteAccount))
                 } icon: {
                     if deletingAccount {
                         ProgressView()
@@ -480,7 +482,7 @@ struct SettingsHomeView: View {
             // form row's icon would otherwise take the accent.
             Button(role: .destructive) { confirmingSignOut = true } label: {
                 Label {
-                    Text(SettingsCopy.signOut)
+                    Text(l10n.t(OrbitL10n.Auth.signOut))
                 } icon: {
                     Image(systemName: "rectangle.portrait.and.arrow.right").foregroundStyle(Color.red)
                 }
@@ -572,6 +574,7 @@ private struct SettingsMachinesSection: View {
 /// the iPad two-column sheet), followed by New workspace when at least one machine exists.
 private struct SettingsWorkspacesSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let runners = model.runners?.runners ?? []
@@ -581,7 +584,7 @@ private struct SettingsWorkspacesSection: View {
         if !workspaces.isEmpty || !newWorkspaceMachines.isEmpty {
             Section {
                 ForEach(workspaces) { workspace in
-                    let machine = SettingsHome.workspaceMachineLabel(workspace, runners: runners, managedRunnerID: managedID)
+                    let machine = SettingsHome.workspaceMachineLabel(workspace, runners: runners, managedRunnerID: managedID, l10n: l10n)
                     SettingsLink(NavNode.workspaceSettings(workspaceID: workspace.id)) {
                         LabeledContent {
                             if let machine { Text(machine) }
@@ -599,11 +602,11 @@ private struct SettingsWorkspacesSection: View {
                 }
                 if let initial = newWorkspaceMachines.first {
                     Button { model.openNewWorkspace(initial.id) } label: {
-                        Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: "plus")
+                        Label(l10n.t(OrbitL10n.Settings.newWorkspace), systemImage: "plus")
                     }
                 }
             } header: {
-                if let header = SettingsHome.header(.workspaces) { SettingsHeader(header) }
+                if let header = SettingsHome.header(.workspaces, l10n: l10n) { SettingsHeader(header) }
             }
         }
     }
@@ -690,13 +693,14 @@ private struct SettingsLink<Content: View>: View {
 /// A row's glyph and name, both in the label colour: a form row's icon would otherwise take the
 /// accent, and inside a button's label even `.primary` resolves to it.
 private struct SettingsRowLabel: View {
+    @Environment(\.l10n) private var l10n
     let row: SettingsHome.Row
 
     init(_ row: SettingsHome.Row) { self.row = row }
 
     var body: some View {
         Label {
-            Text(SettingsHome.title(row)).foregroundStyle(Color.primary)
+            Text(SettingsHome.title(row, l10n: l10n)).foregroundStyle(Color.primary)
         } icon: {
             Image(systemName: SettingsHome.systemImage(row)).foregroundStyle(Color.primary)
         }

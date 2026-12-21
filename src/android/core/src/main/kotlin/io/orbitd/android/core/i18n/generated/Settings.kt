@@ -5,7 +5,49 @@ import io.orbitd.android.core.i18n.Node
 
 object Settings {
     const val title = "settings.title"
+    const val backToOrbit = "settings.backToOrbit"
+    const val searchSettings = "settings.searchSettings"
+    const val nothingMatches = "settings.nothingMatches"
+    const val searchResultsGroup = "settings.searchResultsGroup"
+    const val groupProfile = "settings.groupProfile"
+    const val groupPersonal = "settings.groupPersonal"
+    const val groupResources = "settings.groupResources"
+    const val groupIntegrations = "settings.groupIntegrations"
+    const val groupMachines = "settings.groupMachines"
+    const val groupProviders = "settings.groupProviders"
+    const val groupWorkspaces = "settings.groupWorkspaces"
+    const val groupWikis = "settings.groupWikis"
+    const val pageGeneral = "settings.pageGeneral"
+    const val pageNotifications = "settings.pageNotifications"
     const val appearance = "settings.appearance"
+    const val pageSharedLinks = "settings.pageSharedLinks"
+    const val pageAccessTokens = "settings.pageAccessTokens"
+    const val pageSecrets = "settings.pageSecrets"
+    const val pageStorage = "settings.pageStorage"
+    const val pageSandboxes = "settings.pageSandboxes"
+    const val pageFeishu = "settings.pageFeishu"
+    const val pageGithub = "settings.pageGithub"
+    const val pageApiKeys = "settings.pageApiKeys"
+    const val pageAccountPools = "settings.pageAccountPools"
+    const val pageModelRouting = "settings.pageModelRouting"
+    const val pageMachinesAndModels = "settings.pageMachinesAndModels"
+    const val pageThisMac = "settings.pageThisMac"
+    const val pageAbout = "settings.pageAbout"
+    const val pageWorkspaceSettings = "settings.pageWorkspaceSettings"
+    const val workspaceNamedSettings = "settings.workspaceNamedSettings"
+    const val pageEditProfile = "settings.pageEditProfile"
+    const val notificationsOffTitle = "settings.notificationsOffTitle"
+    const val notificationsOffDetail = "settings.notificationsOffDetail"
+    const val turnOn = "settings.turnOn"
+    const val addMachine = "settings.addMachine"
+    const val connectProvider = "settings.connectProvider"
+    const val newWorkspace = "settings.newWorkspace"
+    const val openWorkspace = "settings.openWorkspace"
+    const val dangerZone = "settings.dangerZone"
+    const val couldNotReorderMachines = "settings.couldNotReorderMachines"
+    const val keysCount = "settings.keysCount"
+    const val vendorKey = "settings.vendorKey"
+    const val noWikiByName = "settings.noWikiByName"
     const val theme = "settings.theme"
     const val themeDescription = "settings.themeDescription"
     const val language = "settings.language"
@@ -13,6 +55,72 @@ object Settings {
     const val system = "settings.system"
     const val light = "settings.light"
     const val dark = "settings.dark"
+    const val defaultPermissionMode = "settings.defaultPermissionMode"
+    const val defaultPermission = "settings.defaultPermission"
+    const val defaultPermissionModeShort = "settings.defaultPermissionModeShort"
+    const val defaultPermissionModeFull = "settings.defaultPermissionModeFull"
+    const val routeByTier = "settings.routeByTier"
+    const val routeByTierShort = "settings.routeByTierShort"
+    const val routeByTierFull = "settings.routeByTierFull"
+    const val optimizeFor = "settings.optimizeFor"
+    const val optimizeForDescription = "settings.optimizeForDescription"
+    const val optimizeCost = "settings.optimizeCost"
+    const val optimizeBalance = "settings.optimizeBalance"
+    const val optimizeIntelligence = "settings.optimizeIntelligence"
+    const val runPinnedElsewhere = "settings.runPinnedElsewhere"
+    const val runPinnedElsewhereDescription = "settings.runPinnedElsewhereDescription"
+    const val suggestedReplies = "settings.suggestedReplies"
+    const val suggestedRepliesShort = "settings.suggestedRepliesShort"
+    const val suggestedRepliesFull = "settings.suggestedRepliesFull"
+    const val promptOptimizer = "settings.promptOptimizer"
+    const val promptOptimizerDescription = "settings.promptOptimizerDescription"
+    const val updates = "settings.updates"
+    const val betaUpdates = "settings.betaUpdates"
+    const val betaUpdatesDescription = "settings.betaUpdatesDescription"
+    const val sessionRecaps = "settings.sessionRecaps"
+    const val sessionRecapsShort = "settings.sessionRecapsShort"
+    const val sessionRecapsFull = "settings.sessionRecapsFull"
+    const val letSessionsOrchestrate = "settings.letSessionsOrchestrate"
+    const val sessionOrchestration = "settings.sessionOrchestration"
+    const val letSessionsOrchestrateShort = "settings.letSessionsOrchestrateShort"
+    const val letSessionsOrchestrateFull = "settings.letSessionsOrchestrateFull"
+    const val cardFreeTaskCreates = "settings.cardFreeTaskCreates"
+    const val cardFreeTaskCreatesShort = "settings.cardFreeTaskCreatesShort"
+    const val cardFreeTaskCreatesFull = "settings.cardFreeTaskCreatesFull"
+    const val translateConversations = "settings.translateConversations"
+    const val translateConversationsDescription = "settings.translateConversationsDescription"
+    const val yourLanguage = "settings.yourLanguage"
+    const val yourLanguageDescription = "settings.yourLanguageDescription"
+    const val showBothLanguages = "settings.showBothLanguages"
+    const val agentsWorkIn = "settings.agentsWorkIn"
+    const val agentsWorkInDescription = "settings.agentsWorkInDescription"
+    const val notifySessionFinished = "settings.notifySessionFinished"
+    const val notifySessionFinishedDescription = "settings.notifySessionFinishedDescription"
+    const val browserNotifications = "settings.browserNotifications"
+    const val browserNotificationsDescription = "settings.browserNotificationsDescription"
+    const val notifyAgentMessage = "settings.notifyAgentMessage"
+    const val notifyAgentMessageDescription = "settings.notifyAgentMessageDescription"
+    const val photo = "settings.photo"
+    const val name = "settings.name"
+    const val email = "settings.email"
+    const val sandboxes = "settings.sandboxes"
+    const val sandboxesDescription = "settings.sandboxesDescription"
+    const val storedFiles = "settings.storedFiles"
+    const val storedFilesDescription = "settings.storedFilesDescription"
+    const val subtitleGeneral = "settings.subtitleGeneral"
+    const val subtitleSecrets = "settings.subtitleSecrets"
+    const val subtitleApiKeys = "settings.subtitleApiKeys"
+    const val subtitleAccessTokens = "settings.subtitleAccessTokens"
+    const val subtitleGithub = "settings.subtitleGithub"
+    const val subtitleMachines = "settings.subtitleMachines"
+    const val subtitleThisMac = "settings.subtitleThisMac"
+    const val signOutTitle = "settings.signOutTitle"
+    const val deleteAccount = "settings.deleteAccount"
+    const val deleteAccountTitle = "settings.deleteAccountTitle"
+    const val deleteAccountMessage = "settings.deleteAccountMessage"
+    const val deletingAccount = "settings.deletingAccount"
+    const val deleteAccountFailed = "settings.deleteAccountFailed"
+    const val couldNotReachServer = "settings.couldNotReachServer"
     const val buildInformation = "settings.buildInformation"
     const val buildAppSection = "settings.buildAppSection"
     const val buildDeviceSection = "settings.buildDeviceSection"
@@ -60,7 +168,49 @@ object Settings {
 
 internal val settingsEn: Map<String, List<Node>> = mapOf(
     "settings.title" to listOf(Node.Text("Settings")),
+    "settings.backToOrbit" to listOf(Node.Text("Back to Orbit")),
+    "settings.searchSettings" to listOf(Node.Text("Search settings")),
+    "settings.nothingMatches" to listOf(Node.Text("Nothing in Settings matches.")),
+    "settings.searchResultsGroup" to listOf(Node.Arg("group"), Node.Text(" results")),
+    "settings.groupProfile" to listOf(Node.Text("Profile")),
+    "settings.groupPersonal" to listOf(Node.Text("Personal")),
+    "settings.groupResources" to listOf(Node.Text("Resources")),
+    "settings.groupIntegrations" to listOf(Node.Text("Integrations")),
+    "settings.groupMachines" to listOf(Node.Text("Machines")),
+    "settings.groupProviders" to listOf(Node.Text("Providers")),
+    "settings.groupWorkspaces" to listOf(Node.Text("Workspaces")),
+    "settings.groupWikis" to listOf(Node.Text("Wikis")),
+    "settings.pageGeneral" to listOf(Node.Text("General")),
+    "settings.pageNotifications" to listOf(Node.Text("Notifications")),
     "settings.appearance" to listOf(Node.Text("Appearance")),
+    "settings.pageSharedLinks" to listOf(Node.Text("Shared links")),
+    "settings.pageAccessTokens" to listOf(Node.Text("Access tokens")),
+    "settings.pageSecrets" to listOf(Node.Text("Secrets")),
+    "settings.pageStorage" to listOf(Node.Text("Storage")),
+    "settings.pageSandboxes" to listOf(Node.Text("Sandboxes")),
+    "settings.pageFeishu" to listOf(Node.Text("Feishu")),
+    "settings.pageGithub" to listOf(Node.Text("GitHub")),
+    "settings.pageApiKeys" to listOf(Node.Text("API keys")),
+    "settings.pageAccountPools" to listOf(Node.Text("Account pools")),
+    "settings.pageModelRouting" to listOf(Node.Text("Model routing")),
+    "settings.pageMachinesAndModels" to listOf(Node.Text("Machines & models")),
+    "settings.pageThisMac" to listOf(Node.Text("This Mac")),
+    "settings.pageAbout" to listOf(Node.Text("About")),
+    "settings.pageWorkspaceSettings" to listOf(Node.Text("Workspace settings")),
+    "settings.workspaceNamedSettings" to listOf(Node.Arg("name"), Node.Text(" settings")),
+    "settings.pageEditProfile" to listOf(Node.Text("Edit profile")),
+    "settings.notificationsOffTitle" to listOf(Node.Text("Notifications are off")),
+    "settings.notificationsOffDetail" to listOf(Node.Text("Hear when a session finishes or an agent asks for you.")),
+    "settings.turnOn" to listOf(Node.Text("Turn on")),
+    "settings.addMachine" to listOf(Node.Text("Add a machine")),
+    "settings.connectProvider" to listOf(Node.Text("Connect a provider")),
+    "settings.newWorkspace" to listOf(Node.Text("New workspace")),
+    "settings.openWorkspace" to listOf(Node.Text("Open workspace")),
+    "settings.dangerZone" to listOf(Node.Text("Danger Zone")),
+    "settings.couldNotReorderMachines" to listOf(Node.Text("Couldn't reorder the machines")),
+    "settings.keysCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" key")), "other" to listOf(Node.Arg("count"), Node.Text(" keys"))))),
+    "settings.vendorKey" to listOf(Node.Arg("vendor"), Node.Text(" key")),
+    "settings.noWikiByName" to listOf(Node.Text("No wiki space by that name.")),
     "settings.theme" to listOf(Node.Text("Theme")),
     "settings.themeDescription" to listOf(Node.Text("Synced to your account across devices.")),
     "settings.language" to listOf(Node.Text("Language")),
@@ -68,6 +218,72 @@ internal val settingsEn: Map<String, List<Node>> = mapOf(
     "settings.system" to listOf(Node.Text("System")),
     "settings.light" to listOf(Node.Text("Light")),
     "settings.dark" to listOf(Node.Text("Dark")),
+    "settings.defaultPermissionMode" to listOf(Node.Text("Default permission mode")),
+    "settings.defaultPermission" to listOf(Node.Text("Default permission")),
+    "settings.defaultPermissionModeShort" to listOf(Node.Text("The mode a new session starts in, unless the composer picks another.")),
+    "settings.defaultPermissionModeFull" to listOf(Node.Text("The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in.")),
+    "settings.routeByTier" to listOf(Node.Text("Route by tier")),
+    "settings.routeByTierShort" to listOf(Node.Text("Task runs and SubAgents run on a model of the tier their work needs.")),
+    "settings.routeByTierFull" to listOf(Node.Text("Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's.")),
+    "settings.optimizeFor" to listOf(Node.Text("Optimize For")),
+    "settings.optimizeForDescription" to listOf(Node.Text("What to favour when a model is picked at a tier.")),
+    "settings.optimizeCost" to listOf(Node.Text("Cost")),
+    "settings.optimizeBalance" to listOf(Node.Text("Balance")),
+    "settings.optimizeIntelligence" to listOf(Node.Text("Intelligence")),
+    "settings.runPinnedElsewhere" to listOf(Node.Text("Run pinned tasks elsewhere")),
+    "settings.runPinnedElsewhereDescription" to listOf(Node.Text("When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way.")),
+    "settings.suggestedReplies" to listOf(Node.Text("Suggested replies")),
+    "settings.suggestedRepliesShort" to listOf(Node.Text("When a Claude turn ends, the empty message box offers what you'd probably type next.")),
+    "settings.suggestedRepliesFull" to listOf(Node.Text("When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account.")),
+    "settings.promptOptimizer" to listOf(Node.Text("Prompt optimizer")),
+    "settings.promptOptimizerDescription" to listOf(Node.Text("Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft.")),
+    "settings.updates" to listOf(Node.Text("Updates")),
+    "settings.betaUpdates" to listOf(Node.Text("Beta updates")),
+    "settings.betaUpdatesDescription" to listOf(Node.Text("Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out.")),
+    "settings.sessionRecaps" to listOf(Node.Text("Session recaps")),
+    "settings.sessionRecapsShort" to listOf(Node.Text("Session lists show a one-line summary of each conversation instead of its raw last reply.")),
+    "settings.sessionRecapsFull" to listOf(Node.Text("Session lists show the one-line summary the server writes for each conversation, in place of its raw last reply, and the conversation ends with it. Off: the raw last reply, and no summary in the conversation.")),
+    "settings.letSessionsOrchestrate" to listOf(Node.Text("Let sessions orchestrate")),
+    "settings.sessionOrchestration" to listOf(Node.Text("Session orchestration")),
+    "settings.letSessionsOrchestrateShort" to listOf(Node.Text("Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools.")),
+    "settings.letSessionsOrchestrateFull" to listOf(Node.Text("Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused.")),
+    "settings.cardFreeTaskCreates" to listOf(Node.Text("Tasks a session files without asking")),
+    "settings.cardFreeTaskCreatesShort" to listOf(Node.Text("After this many, each task a session creates waits for your OK on a card. 0 asks for every one.")),
+    "settings.cardFreeTaskCreatesFull" to listOf(Node.Text("A session's first tasks are created without a confirmation card; the one after, and every one after that, waits for you. Every task the session created counts, including ones you approved. A session in a narrower mode than your default always asks. 8 unless you set another number, up to 50.")),
+    "settings.translateConversations" to listOf(Node.Text("Translate conversations")),
+    "settings.translateConversationsDescription" to listOf(Node.Text("Agents read and write in "), Node.Arg("language"), Node.Text("; you write and read in your language. Your messages are translated before the agent gets them, its replies before you see them. Tool calls, output and code stay as they are.")),
+    "settings.yourLanguage" to listOf(Node.Text("Your language")),
+    "settings.yourLanguageDescription" to listOf(Node.Text("What you write in, and what replies are shown in.")),
+    "settings.showBothLanguages" to listOf(Node.Text("Show both languages")),
+    "settings.agentsWorkIn" to listOf(Node.Text("Agents work in")),
+    "settings.agentsWorkInDescription" to listOf(Node.Text("What the agent receives and answers in.")),
+    "settings.notifySessionFinished" to listOf(Node.Text("When a session finishes")),
+    "settings.notifySessionFinishedDescription" to listOf(Node.Text("Alert your devices when a session you started finishes on its own or fails for good. Task, coordinator and agent-started sessions stay quiet; Project done still rings.")),
+    "settings.browserNotifications" to listOf(Node.Text("Notifications in this browser")),
+    "settings.browserNotificationsDescription" to listOf(Node.Text("Show Orbit alerts on this computer, even with no Orbit tab open.")),
+    "settings.notifyAgentMessage" to listOf(Node.Text("When an agent asks for you")),
+    "settings.notifyAgentMessageDescription" to listOf(Node.Text("Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute.")),
+    "settings.photo" to listOf(Node.Text("Photo")),
+    "settings.name" to listOf(Node.Text("Name")),
+    "settings.email" to listOf(Node.Text("Email")),
+    "settings.sandboxes" to listOf(Node.Text("Sandboxes")),
+    "settings.sandboxesDescription" to listOf(Node.Text("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.")),
+    "settings.storedFiles" to listOf(Node.Text("Storage used")),
+    "settings.storedFilesDescription" to listOf(Node.Text("All the files this account keeps, the Drive and everything else, each counted once however many sessions use it.")),
+    "settings.subtitleGeneral" to listOf(Node.Text("How new sessions start, account-wide.")),
+    "settings.subtitleSecrets" to listOf(Node.Text("Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on.")),
+    "settings.subtitleApiKeys" to listOf(Node.Text("Keys on your account, usable from every machine and billed per token.")),
+    "settings.subtitleAccessTokens" to listOf(Node.Text("Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password.")),
+    "settings.subtitleGithub" to listOf(Node.Text("Clone your repositories into workspaces, and land work back to them.")),
+    "settings.subtitleMachines" to listOf(Node.Text("Where your agents run, and whose model quota they spend.")),
+    "settings.subtitleThisMac" to listOf(Node.Text("Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs.")),
+    "settings.signOutTitle" to listOf(Node.Text("Sign out?")),
+    "settings.deleteAccount" to listOf(Node.Text("Delete Account")),
+    "settings.deleteAccountTitle" to listOf(Node.Text("Delete your account?")),
+    "settings.deleteAccountMessage" to listOf(Node.Text("You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. Your sessions, tasks, projects and files are erased within 30 days. This can't be undone.")),
+    "settings.deletingAccount" to listOf(Node.Text("Deleting account…")),
+    "settings.deleteAccountFailed" to listOf(Node.Text("Couldn't delete your account")),
+    "settings.couldNotReachServer" to listOf(Node.Text("Could not reach the server")),
     "settings.buildInformation" to listOf(Node.Text("Build information")),
     "settings.buildAppSection" to listOf(Node.Text("App")),
     "settings.buildDeviceSection" to listOf(Node.Text("System")),
@@ -115,7 +331,49 @@ internal val settingsEn: Map<String, List<Node>> = mapOf(
 
 internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.title" to listOf(Node.Text("设置")),
+    "settings.backToOrbit" to listOf(Node.Text("返回 Orbit")),
+    "settings.searchSettings" to listOf(Node.Text("搜索设置")),
+    "settings.nothingMatches" to listOf(Node.Text("设置中没有匹配项。")),
+    "settings.searchResultsGroup" to listOf(Node.Arg("group"), Node.Text("搜索结果")),
+    "settings.groupProfile" to listOf(Node.Text("个人资料")),
+    "settings.groupPersonal" to listOf(Node.Text("个人")),
+    "settings.groupResources" to listOf(Node.Text("资源")),
+    "settings.groupIntegrations" to listOf(Node.Text("集成")),
+    "settings.groupMachines" to listOf(Node.Text("机器")),
+    "settings.groupProviders" to listOf(Node.Text("模型提供商")),
+    "settings.groupWorkspaces" to listOf(Node.Text("工作区")),
+    "settings.groupWikis" to listOf(Node.Text("知识库")),
+    "settings.pageGeneral" to listOf(Node.Text("通用")),
+    "settings.pageNotifications" to listOf(Node.Text("通知")),
     "settings.appearance" to listOf(Node.Text("外观")),
+    "settings.pageSharedLinks" to listOf(Node.Text("分享链接")),
+    "settings.pageAccessTokens" to listOf(Node.Text("访问令牌")),
+    "settings.pageSecrets" to listOf(Node.Text("密钥")),
+    "settings.pageStorage" to listOf(Node.Text("存储空间")),
+    "settings.pageSandboxes" to listOf(Node.Text("沙箱")),
+    "settings.pageFeishu" to listOf(Node.Text("飞书")),
+    "settings.pageGithub" to listOf(Node.Text("GitHub")),
+    "settings.pageApiKeys" to listOf(Node.Text("API 密钥")),
+    "settings.pageAccountPools" to listOf(Node.Text("账号池")),
+    "settings.pageModelRouting" to listOf(Node.Text("模型路由")),
+    "settings.pageMachinesAndModels" to listOf(Node.Text("机器与模型")),
+    "settings.pageThisMac" to listOf(Node.Text("此 Mac")),
+    "settings.pageAbout" to listOf(Node.Text("关于")),
+    "settings.pageWorkspaceSettings" to listOf(Node.Text("工作区设置")),
+    "settings.workspaceNamedSettings" to listOf(Node.Arg("name"), Node.Text(" 设置")),
+    "settings.pageEditProfile" to listOf(Node.Text("编辑个人资料")),
+    "settings.notificationsOffTitle" to listOf(Node.Text("通知已关闭")),
+    "settings.notificationsOffDetail" to listOf(Node.Text("会话完成或代理需要您时接收提醒。")),
+    "settings.turnOn" to listOf(Node.Text("开启")),
+    "settings.addMachine" to listOf(Node.Text("添加机器")),
+    "settings.connectProvider" to listOf(Node.Text("连接提供商")),
+    "settings.newWorkspace" to listOf(Node.Text("新建工作区")),
+    "settings.openWorkspace" to listOf(Node.Text("打开工作区")),
+    "settings.dangerZone" to listOf(Node.Text("危险操作区")),
+    "settings.couldNotReorderMachines" to listOf(Node.Text("无法重新排序机器")),
+    "settings.keysCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个密钥")), "other" to listOf(Node.Arg("count"), Node.Text(" 个密钥"))))),
+    "settings.vendorKey" to listOf(Node.Arg("vendor"), Node.Text(" 密钥")),
+    "settings.noWikiByName" to listOf(Node.Text("未找到该名称的知识库空间。")),
     "settings.theme" to listOf(Node.Text("主题")),
     "settings.themeDescription" to listOf(Node.Text("同步至你账号下的所有设备。")),
     "settings.language" to listOf(Node.Text("语言")),
@@ -123,6 +381,72 @@ internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.system" to listOf(Node.Text("跟随系统")),
     "settings.light" to listOf(Node.Text("浅色")),
     "settings.dark" to listOf(Node.Text("深色")),
+    "settings.defaultPermissionMode" to listOf(Node.Text("默认权限模式")),
+    "settings.defaultPermission" to listOf(Node.Text("默认权限")),
+    "settings.defaultPermissionModeShort" to listOf(Node.Text("新建会话默认使用的模式，除非在输入框中另行选择。")),
+    "settings.defaultPermissionModeFull" to listOf(Node.Text("新建会话默认使用的模式，除非在输入框中另行选择。此为账号级设置：权限模式属于运行本身，而非所在工作区。")),
+    "settings.routeByTier" to listOf(Node.Text("按级别路由")),
+    "settings.routeByTierShort" to listOf(Node.Text("任务运行和子 Agent 会自动选用匹配其工作难度的模型级别。")),
+    "settings.routeByTierFull" to listOf(Node.Text("协调者会为每个任务建议级别，子 Agent 的规模决定其级别。任务运行和子 Agent 会从你的提供商中选用该级别的模型。关闭时，任务沿用其 Agent 的模型，子 Agent 沿用父会话的模型。")),
+    "settings.optimizeFor" to listOf(Node.Text("优化目标")),
+    "settings.optimizeForDescription" to listOf(Node.Text("在某级别选择模型时的优先倾向。")),
+    "settings.optimizeCost" to listOf(Node.Text("成本优先")),
+    "settings.optimizeBalance" to listOf(Node.Text("均衡")),
+    "settings.optimizeIntelligence" to listOf(Node.Text("智能优先")),
+    "settings.runPinnedElsewhere" to listOf(Node.Text("允许固定任务改在其他账号运行")),
+    "settings.runPinnedElsewhereDescription" to listOf(Node.Text("当任务固定的账号无法运行时，允许改用其他账号运行。你已屏蔽的提供商始终不会参与。")),
+    "settings.suggestedReplies" to listOf(Node.Text("建议回复")),
+    "settings.suggestedRepliesShort" to listOf(Node.Text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。")),
+    "settings.suggestedRepliesFull" to listOf(Node.Text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。每次建议会消耗该会话 Claude 账号的一次额外请求。")),
+    "settings.promptOptimizer" to listOf(Node.Text("提示词优化器")),
+    "settings.promptOptimizerDescription" to listOf(Node.Text("在输入框中显示「优化」按钮。DeepSeek 会结合当前会话上下文改写你的草稿，由你确认后再替换。")),
+    "settings.updates" to listOf(Node.Text("更新")),
+    "settings.betaUpdates" to listOf(Node.Text("测试版更新")),
+    "settings.betaUpdatesDescription" to listOf(Node.Text("你的运行器（含 Orbit Cloud）及 Mac 应用会在测试版发布后自动安装。关闭时，各自停留在当前版本，直到正式版发布。")),
+    "settings.sessionRecaps" to listOf(Node.Text("会话摘要")),
+    "settings.sessionRecapsShort" to listOf(Node.Text("会话列表显示每段对话的一行摘要，替代原始的最后一条回复。")),
+    "settings.sessionRecapsFull" to listOf(Node.Text("会话列表显示服务器为每段对话生成的一行摘要，替代原始的最后一条回复，并在对话末尾展示该摘要。关闭时显示原始最后一条回复，且对话中不显示摘要。")),
+    "settings.letSessionsOrchestrate" to listOf(Node.Text("允许会话编排")),
+    "settings.sessionOrchestration" to listOf(Node.Text("会话编排")),
+    "settings.letSessionsOrchestrateShort" to listOf(Node.Text("允许会话通过 orbit MCP 工具启动和管理其他会话，以及管理 Agent 和运行器。")),
+    "settings.letSessionsOrchestrateFull" to listOf(Node.Text("允许所有工作区中的会话通过 orbit MCP 工具和 CLI 启动和管理其他会话，并管理你的 Agent 和运行器：创建、修改和删除 Agent，在运行器上安装引擎以及删除运行器。关闭后，这些工具将被隐藏并拒绝调用。")),
+    "settings.cardFreeTaskCreates" to listOf(Node.Text("会话免确认创建任务数")),
+    "settings.cardFreeTaskCreatesShort" to listOf(Node.Text("超过此数量后，会话每创建一个任务都会弹出确认卡片等待你批准。设为 0 则每次都需确认。")),
+    "settings.cardFreeTaskCreatesFull" to listOf(Node.Text("会话创建的前若干个任务无需确认卡片；超出后的每一个创建都会等待你确认。该会话创建的每个任务（含已批准的）均计入额度。权限模式比默认更严格的会话始终需要确认。未设置时默认为 8，上限 50。")),
+    "settings.translateConversations" to listOf(Node.Text("翻译对话")),
+    "settings.translateConversationsDescription" to listOf(Node.Text("Agent 使用"), Node.Arg("language"), Node.Text("阅读和回复；你使用自己的语言读写。你的消息在发送给 Agent 前翻译，Agent 的回复在展示给你前翻译。工具调用、输出和代码保持原样。")),
+    "settings.yourLanguage" to listOf(Node.Text("你的语言")),
+    "settings.yourLanguageDescription" to listOf(Node.Text("你输入的语言，以及回复显示的语言。")),
+    "settings.showBothLanguages" to listOf(Node.Text("双语对照显示")),
+    "settings.agentsWorkIn" to listOf(Node.Text("Agent 工作语言")),
+    "settings.agentsWorkInDescription" to listOf(Node.Text("Agent 接收和回复所使用的语言。")),
+    "settings.notifySessionFinished" to listOf(Node.Text("会话结束时")),
+    "settings.notifySessionFinishedDescription" to listOf(Node.Text("当你发起的会话自行完成或彻底失败时向你的设备发送提醒。任务、协调者和 Agent 发起的会话保持静默；项目完成仍会提醒。")),
+    "settings.browserNotifications" to listOf(Node.Text("此浏览器通知")),
+    "settings.browserNotificationsDescription" to listOf(Node.Text("即使未打开 Orbit 标签页，也在这台电脑上显示 Orbit 提醒。")),
+    "settings.notifyAgentMessage" to listOf(Node.Text("Agent 请求你协助时")),
+    "settings.notifyAgentMessageDescription" to listOf(Node.Text("允许运行中的 Agent 主动向你的设备发送提醒——询问只有你能回答的问题，或汇报你等待的结果。每个会话每分钟最多一次。")),
+    "settings.photo" to listOf(Node.Text("头像")),
+    "settings.name" to listOf(Node.Text("名称")),
+    "settings.email" to listOf(Node.Text("邮箱")),
+    "settings.sandboxes" to listOf(Node.Text("沙箱")),
+    "settings.sandboxesDescription" to listOf(Node.Text("Agent 可以为此账号创建 Orbit Cloud 沙箱并唤醒已停止的 Linux 沙箱。关闭此开关会停止所有运行中的沙箱。Linux 磁盘会保留 30 天，Android 设备和 Windows 沙箱（含其中的文件和已安装程序）会被销毁。")),
+    "settings.storedFiles" to listOf(Node.Text("已用存储空间")),
+    "settings.storedFilesDescription" to listOf(Node.Text("此账号保存的全部文件（网盘及其他内容），无论被多少会话引用，每个文件仅计入一次。")),
+    "settings.subtitleGeneral" to listOf(Node.Text("全局控制新会话的启动方式。")),
+    "settings.subtitleSecrets" to listOf(Node.Text("提供给 Agent 的密钥。Orbit 永不再次显示明文，包括对你本人。只有在你批准请求后，Agent 才能在其运行机器上获取密钥。")),
+    "settings.subtitleApiKeys" to listOf(Node.Text("你账号下的 API 密钥，可在任意机器上使用并按 Token 计费。")),
+    "settings.subtitleAccessTokens" to listOf(Node.Text("让你的脚本和 orbit CLI 以你的身份调用 Orbit API，并仅授予指定权限。请像保管密码一样保管令牌。")),
+    "settings.subtitleGithub" to listOf(Node.Text("将你的代码仓库克隆到工作区，并将成果合并回 GitHub。")),
+    "settings.subtitleMachines" to listOf(Node.Text("决定你的 Agent 在何处运行，以及消耗哪个账号的模型额度。")),
+    "settings.subtitleThisMac" to listOf(Node.Text("管理此 Mac 上的后台 Orbit 运行器、登录自启动、网络代理和本地日志。")),
+    "settings.signOutTitle" to listOf(Node.Text("退出登录？")),
+    "settings.deleteAccount" to listOf(Node.Text("删除账号")),
+    "settings.deleteAccountTitle" to listOf(Node.Text("删除你的账号？")),
+    "settings.deleteAccountMessage" to listOf(Node.Text("你将在所有设备上退出登录，你的登录方式、密钥和设备会被立即移除。你的会话、任务、项目和文件将在 30 天内彻底清除。此操作无法撤销。")),
+    "settings.deletingAccount" to listOf(Node.Text("正在删除账号…")),
+    "settings.deleteAccountFailed" to listOf(Node.Text("无法删除你的账号")),
+    "settings.couldNotReachServer" to listOf(Node.Text("无法连接到服务器")),
     "settings.buildInformation" to listOf(Node.Text("构建信息")),
     "settings.buildAppSection" to listOf(Node.Text("应用")),
     "settings.buildDeviceSection" to listOf(Node.Text("系统")),

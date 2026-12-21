@@ -65,7 +65,7 @@ final class AccessTokensWiringTests: XCTestCase {
         let pages = code(try slice(sheet, from: "private struct SettingsPageView: View {", to: "// MARK: - The list"))
         XCTAssertTrue(pages.contains("case .accessTokens:   AccessTokensSettingsPage()"))
         let list = code(try slice(sheet, from: "struct SettingsHomeView: View {", to: "private struct SettingsRowLabel: View {"))
-        XCTAssertTrue(list.contains("return model.accessTokens?.activeCount.map(SettingsHome.accessTokensValue)"))
+        XCTAssertTrue(list.contains("return model.accessTokens?.activeCount.map { SettingsHome.accessTokensValue($0, l10n: l10n) }"))
         XCTAssertTrue(list.contains(".task { await model.accessTokens?.load() }"),
                       "the row's count is read when Settings opens, as Shared links' is")
     }

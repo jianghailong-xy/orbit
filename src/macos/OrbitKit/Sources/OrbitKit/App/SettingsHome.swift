@@ -11,22 +11,24 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
     case modelRouting
 
     /// The page's navigation title — the same words as the row that opens it.
-    public var title: String {
+    public func title(l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch self {
-        case .general:        return SettingsHome.title(.general)
-        case .notifications:  return SettingsHome.title(.notifications)
-        case .appearance:     return SettingsHome.title(.appearance)
-        case .storage:        return SettingsHome.title(.storage)
-        case .sandboxes:      return SettingsHome.title(.sandboxes)
-        case .profile:        return SettingsHome.title(.profile)
-        case .sharedLinks:    return SettingsHome.title(.sharedLinks)
-        case .accessTokens:   return SettingsHome.title(.accessTokens)
-        case .github:         return SettingsHome.title(.github)
-        case .providers:      return SettingsHome.title(.providers)
+        case .general:        return SettingsHome.title(.general, l10n: l10n)
+        case .notifications:  return SettingsHome.title(.notifications, l10n: l10n)
+        case .appearance:     return SettingsHome.title(.appearance, l10n: l10n)
+        case .storage:        return SettingsHome.title(.storage, l10n: l10n)
+        case .sandboxes:      return SettingsHome.title(.sandboxes, l10n: l10n)
+        case .profile:        return SettingsHome.title(.profile, l10n: l10n)
+        case .sharedLinks:    return SettingsHome.title(.sharedLinks, l10n: l10n)
+        case .accessTokens:   return SettingsHome.title(.accessTokens, l10n: l10n)
+        case .github:         return SettingsHome.title(.github, l10n: l10n)
+        case .providers:      return SettingsHome.title(.providers, l10n: l10n)
         case .changePassword: return SettingsCopy.changePassword
-        case .modelRouting:   return ModelRouting.title
+        case .modelRouting:   return l10n.t(OrbitL10n.Settings.pageModelRouting)
         }
     }
+
+    public var title: String { title() }
 }
 
 /// Settings' own list on iOS, top to bottom: which groups it has, which rows each holds, and what a
@@ -81,14 +83,15 @@ public enum SettingsHome {
 
     /// A group's header. Providers has none: it holds the one row that says that name, and a header over
     /// it would say it twice.
-    public static func header(_ group: Group) -> String? {
+    public static func header(_ group: Group) -> String? { header(group, l10n: OrbitL10n(.en)) }
+    public static func header(_ group: Group, l10n: OrbitL10n) -> String? {
         switch group {
-        case .personal:     return "Personal"
-        case .resources:    return "Resources"
-        case .integrations: return GithubCopy.INTEGRATIONS
-        case .machines:     return MachinesAndModels.machines
+        case .personal:     return l10n.t(OrbitL10n.Settings.groupPersonal)
+        case .resources:    return l10n.t(OrbitL10n.Settings.groupResources)
+        case .integrations: return l10n.t(OrbitL10n.Settings.groupIntegrations)
+        case .machines:     return l10n.t(OrbitL10n.Settings.groupMachines)
         case .providers:    return nil
-        case .workspaces:   return "Workspaces"
+        case .workspaces:   return l10n.t(OrbitL10n.Settings.groupWorkspaces)
         }
     }
 
@@ -106,18 +109,19 @@ public enum SettingsHome {
     }
 
     /// The web nav's labels.
-    public static func title(_ row: Row) -> String {
+    public static func title(_ row: Row) -> String { title(row, l10n: OrbitL10n(.en)) }
+    public static func title(_ row: Row, l10n: OrbitL10n) -> String {
         switch row {
-        case .general:       return "General"
-        case .notifications: return "Notifications"
-        case .appearance:    return "Appearance"
-        case .storage:       return "Storage"
-        case .sandboxes:     return "Sandboxes"
-        case .profile:       return "Profile"
-        case .sharedLinks:   return "Shared links"
-        case .accessTokens:  return AccessTokensList.title
-        case .github:        return GithubCopy.TITLE
-        case .providers:     return "Providers"
+        case .general:       return l10n.t(OrbitL10n.Settings.pageGeneral)
+        case .notifications: return l10n.t(OrbitL10n.Settings.pageNotifications)
+        case .appearance:    return l10n.t(OrbitL10n.Settings.appearance)
+        case .storage:       return l10n.t(OrbitL10n.Settings.pageStorage)
+        case .sandboxes:     return l10n.t(OrbitL10n.Settings.pageSandboxes)
+        case .profile:       return l10n.t(OrbitL10n.Settings.groupProfile)
+        case .sharedLinks:   return l10n.t(OrbitL10n.Settings.pageSharedLinks)
+        case .accessTokens:  return l10n.t(OrbitL10n.Settings.pageAccessTokens)
+        case .github:        return l10n.t(OrbitL10n.Settings.pageGithub)
+        case .providers:     return l10n.t(OrbitL10n.Settings.groupProviders)
         }
     }
 
@@ -158,21 +162,21 @@ public enum SettingsHome {
     /// "1 needs you" — how many lines the Machines & models page's Needs you holds; with none, how many of
     /// the account's machines can take work right now. Settings' Machines header says it of the machines'
     /// lines alone, the Mac's Machines & models row of them all.
-    public static func machinesAndModelsValue(needsYou: Int, runners: [Runner]) -> String {
-        needsYouValue(needsYou) ?? runnersValue(runners)
+    public static func machinesAndModelsValue(needsYou: Int, runners: [Runner], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        needsYouValue(needsYou, l10n: l10n) ?? runnersValue(runners, l10n: l10n)
     }
 
     /// "1 needs you", "3 need you" — nil with none.
-    public static func needsYouValue(_ count: Int) -> String? {
+    public static func needsYouValue(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard count > 0 else { return nil }
-        return count == 1 ? "1 needs you" : "\(count) need you"
+        return l10n.t(OrbitL10n.Common.needsYouCount, ["count": .number(count)])
     }
 
     /// "3 of 4 online" — how many of the account's machines can take work right now.
-    public static func runnersValue(_ runners: [Runner]) -> String {
-        guard !runners.isEmpty else { return "None" }
+    public static func runnersValue(_ runners: [Runner], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard !runners.isEmpty else { return l10n.t(OrbitL10n.Common.none) }
         let online = runners.filter { $0.online == true }.count
-        return "\(online) of \(runners.count) online"
+        return l10n.t(OrbitL10n.Common.onlineOfTotal, ["online": .number(online), "total": .number(runners.count)])
     }
 
     /// "@ada" — the GitHub account connected, once the connection has been read; nil before, and when none is.
@@ -182,25 +186,27 @@ public enum SettingsHome {
     }
 
     /// "25 active" — the links that open for anyone who has them.
-    public static func sharedLinksValue(active: Int) -> String {
-        active > 0 ? "\(active) active" : "None"
+    public static func sharedLinksValue(active: Int) -> String { sharedLinksValue(active: active, l10n: OrbitL10n(.en)) }
+    public static func sharedLinksValue(active: Int, l10n: OrbitL10n) -> String {
+        active > 0 ? l10n.t(OrbitL10n.Common.activeCount, ["count": .number(active)]) : l10n.t(OrbitL10n.Common.none)
     }
 
     /// "3 active" — the tokens that still work.
-    public static func accessTokensValue(active: Int) -> String {
-        active > 0 ? "\(active) active" : "None"
+    public static func accessTokensValue(active: Int) -> String { accessTokensValue(active: active, l10n: OrbitL10n(.en)) }
+    public static func accessTokensValue(active: Int, l10n: OrbitL10n) -> String {
+        active > 0 ? l10n.t(OrbitL10n.Common.activeCount, ["count": .number(active)]) : l10n.t(OrbitL10n.Common.none)
     }
 
     /// Whether this device lets Orbit alert at all. Nil while that hasn't been asked yet.
-    public static func notificationsValue(allowed: Bool?) -> String? {
-        allowed.map { $0 ? "On" : "Off" }
+    public static func notificationsValue(allowed: Bool?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        allowed.map { $0 ? l10n.t(OrbitL10n.Common.on) : l10n.t(OrbitL10n.Common.off) }
     }
 
     // MARK: - Workspaces group (docs/mocks/mobile-workspace-settings)
 
     /// Link shown at the top of a workspace's Settings page when opened from Settings (closes
     /// Settings and jumps to that workspace's sessions).
-    public static let openWorkspace = "Open workspace"
+    public static var openWorkspace: String { OrbitL10n(.en).t(OrbitL10n.Settings.openWorkspace) }
 
     /// Most recently used first; never-used (or no `lastActiveAt`) last, keeping the list's own order.
     /// Matches the web's `byRecentUse` (`SettingsLayout.tsx`) and macOS (`SettingsMacSidebar`).
@@ -213,9 +219,10 @@ public enum SettingsHome {
 
     /// Trailing muted label on a Workspaces row in Settings: `"N machines"` when multiple machines are
     /// attached, else the primary machine's display name (Orbit Cloud for managed).
-    public static func workspaceMachineLabel(_ workspace: Agent, runners: [Runner], managedRunnerID: String?) -> String? {
+    public static func workspaceMachineLabel(_ workspace: Agent, runners: [Runner], managedRunnerID: String?,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if let machines = workspace.machines, machines.count > 1 {
-            return "\(machines.count) machines"
+            return l10n.t(OrbitL10n.Common.machinesCount, ["count": .number(machines.count)])
         }
         let targetID = workspace.recommendedRunnerID ?? workspace.runnerId
         guard let targetID, let runner = runners.first(where: { $0.id == targetID }) else { return nil }
@@ -506,25 +513,23 @@ public enum SettingsCopy {
 
     // MARK: Sign out
 
-    public static let signOut = "Sign out"
+    public static var signOut: String { OrbitL10n(.en).t(OrbitL10n.Auth.signOut) }
     /// The question the confirmation asks. It names nothing: the server (`orbitd.io`) is the app's
     /// business rather than the person's — ChatGPT's own log out names the account, and this screen
     /// already shows that one row up, so the question would only repeat it.
-    public static let signOutTitle = "Sign out?"
+    public static var signOutTitle: String { OrbitL10n(.en).t(OrbitL10n.Settings.signOutTitle) }
 
     // MARK: Danger Zone (shared heading for destructive settings sections across the system)
 
-    public static let dangerZone = "Danger Zone"
+    public static var dangerZone: String { OrbitL10n(.en).t(OrbitL10n.Settings.dangerZone) }
 
     // MARK: Delete account (App Store Review Guideline 5.1.1(v))
 
-    public static let deleteAccount = "Delete Account"
-    public static let deleteAccountTitle = "Delete your account?"
+    public static var deleteAccount: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccount) }
+    public static var deleteAccountTitle: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccountTitle) }
     /// What deleting does, said before it is done: at once, everywhere, and for good.
-    public static let deleteAccountMessage =
-        "You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. "
-        + "Your sessions, tasks, projects and files are erased within 30 days. This can't be undone."
-    public static let deleteAccountConfirm = "Delete Account"
-    public static let deletingAccount = "Deleting account…"
-    public static let deleteAccountFailed = "Couldn't delete your account"
+    public static var deleteAccountMessage: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccountMessage) }
+    public static var deleteAccountConfirm: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccount) }
+    public static var deletingAccount: String { OrbitL10n(.en).t(OrbitL10n.Settings.deletingAccount) }
+    public static var deleteAccountFailed: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccountFailed) }
 }

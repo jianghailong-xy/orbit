@@ -65,7 +65,7 @@ import type {
   SlashCommandInfo,
   ManagedRunnerRow,
 } from '@orbit/shared';
-import { managedSetupState, SCHEDULE_COPY } from '@orbit/shared';
+import { managedSetupState } from '@orbit/shared';
 import { api, clearToken, logoutSession } from '../api';
 import { DISK_LOW_TITLE, QUEUED_LABEL } from '../lib/runnerSlots';
 import { waitingMarkHint } from '../lib/queuedCapacity';
@@ -93,9 +93,9 @@ import { workspaceListPath } from '../lib/workspaceListFolder';
 import { Badge } from './ui/Badge';
 import { workspaceIsOpenable, orderWorkspaces, reorderedWorkspaceIds, workspaceRunnerId } from '../lib/workspaceOrder';
 import { machineDraftPath, machineName, machinesToSetUp } from '../lib/machineSetup';
-import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { MachineOsIcon } from '../lib/machineOs';
 import { setupTitle } from '../lib/machineSetupCopy';
+import { useLocale } from '../lib/locale';
 import { useThemeMode, type ThemeMode } from '../lib/theme';
 import { useToast } from '../lib/toast';
 import { hoveredWorkspaceDrop, registerWorkspaceDropHandler, subscribeWorkspaceDropHover, type DraggedSession } from '../lib/sessionDrag';
@@ -115,7 +115,6 @@ import { compatibleUuid } from '../lib/uuid';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
-import { OPTIMIZE_LABELS } from '../lib/settingsChange';
 import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
 
 const IS_MAC_PLATFORM =
@@ -167,44 +166,33 @@ export function handleProjectsShortcut(
 interface TopNavItem {
   key: string;
   icon: ReactNode;
-  label: string;
+  labelKey: 'common.navProjects' | 'common.navTasks' | 'common.navScheduled' | 'common.navWiki' | 'common.navDrive';
   shortcut?: string;
 }
-
-// Fixed product destinations, the same for every account: Admin is a row of the account menu at the
-// panel's foot, not among these. Individual Workspace rows are primary destinations
-// in their own right, so there is no proxy Workspaces parent here.
-/** The running dot on Scheduled, read aloud. */
-const SCHEDULED_RUNNING_LABEL = 'A scheduled run is running';
 
 const TOP: TopNavItem[] = [
   {
     key: 'projects',
     icon: <SidebarNavIcon name="projects" />,
-    label: 'Projects',
+    labelKey: 'common.navProjects',
     shortcut: projectsShortcutLabel(),
   },
   // Tasks under Projects, in the iPhone drawer's order (Projects · Tasks · Wiki). It is the way into
   // the task lists too: they are picked from the Tasks page's title, as they are on the phone.
-  { key: 'tasks', icon: <SidebarNavIcon name="tasks" />, label: 'Tasks' },
+  { key: 'tasks', icon: <SidebarNavIcon name="tasks" />, labelKey: 'common.navTasks' },
   // Scheduled tasks live here and only here: no workspace's session list carries them (owner ruling). Its count is
   // the failing and the held schedules, the page's Needs you.
-  { key: 'scheduled', icon: <SidebarNavIcon name="scheduled" />, label: SCHEDULE_COPY.nav.scheduled },
+  { key: 'scheduled', icon: <SidebarNavIcon name="scheduled" />, labelKey: 'common.navScheduled' },
   // The Wiki sits under Projects because it is the other thing a codebase has: Projects is the work
   // in it, and the Wiki is what the work learned. Its amber count is the proposals waiting for the
   // owner, which is the same `needs-you` pill a workspace row shows — and the same rule applies with
   // it: a row carrying an amber number shows no shortcut. Each wiki has its own row in the group under
   // the Workspaces; this one stands for them all, as Projects does: the whole count, the one way in on
   // the collapsed rail, and the way to a first wiki for an account with none to list.
-  { key: 'wiki', icon: <SidebarNavIcon name="wiki" />, label: 'Wiki' },
+  { key: 'wiki', icon: <SidebarNavIcon name="wiki" />, labelKey: 'common.navWiki' },
   // Drive, the account's drive, directly under the Wiki (docs/mocks/drive/02-web, frame 1). No count and no
   // shortcut: nothing in Files waits on the owner. Its Trash and earlier versions are reached from inside it.
-  { key: 'drive', icon: <SidebarNavIcon name="files" />, label: 'Drive' },
-  // No Following here: its watches are the waits agents keep for their own sessions, already shown
-  // in each session's header and Watching strip.
-  // No Machines & models either (docs/mocks/machines-and-models, 02): where agents run and whose quota
-  // they spend is set up once and fixed when something says so — every card that needs it fixed links
-  // there — so it is reached as the phone reaches it, from Settings.
+  { key: 'drive', icon: <SidebarNavIcon name="files" />, labelKey: 'common.navDrive' },
 ];
 
 // Whether the user collapsed the panel to its icon rail; persisted like the width.
@@ -408,6 +396,7 @@ async function logout() {
 // `onNavigate` is told of every click, so the narrow layout's drawer closes even when the click
 // changed nothing, or only the query (a project's page is a `?project=` on the console).
 export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; onNavigate?: () => void }) {
+  const { t } = useLocale();
   const loc = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -915,12 +904,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           </svg>
         </span>
         <span className="tp-brand-name">Orbit</span>
-        <Tooltip side="bottom" content={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+        <Tooltip side="bottom" content={collapsed ? t('common.expandSidebar') : t('common.collapseSidebar')}>
           <button
             type="button"
             className="tp-collapse-btn"
             onClick={toggleCollapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? t('common.expandSidebar') : t('common.collapseSidebar')}
           >
             {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
           </button>
@@ -931,27 +920,29 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           wikis, projects) have no icon form, so they fold away — expand to bring them back. The
           workspaces themselves stay as monogram avatars below. Shown only when collapsed, on desktop. */}
       <div className="tp-rail">
-        {topItems.map((t) => (
-          <Tooltip key={t.key} content={`${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`} side="right">
+        {topItems.map((item) => {
+          const itemLabel = t(item.labelKey);
+          return (
+          <Tooltip key={item.key} content={`${itemLabel}${item.shortcut ? `  ${item.shortcut}` : ''}`} side="right">
             <div
-              className={`tp-rail-item ${sel === t.key ? 'active' : ''}`}
-              onClick={() => openTopNav(t.key)}
-              onKeyDown={(event) => handleNavActivation(event, () => openTopNav(t.key))}
+              className={`tp-rail-item ${sel === item.key ? 'active' : ''}`}
+              onClick={() => openTopNav(item.key)}
+              onKeyDown={(event) => handleNavActivation(event, () => openTopNav(item.key))}
               role="link"
               tabIndex={0}
-              aria-current={sel === t.key ? 'page' : undefined}
-              aria-label={(t.key === 'scheduled' && scheduledNeeds > 0) || (t.key === 'wiki' && wikiWaitingCount > 0) ? undefined : `${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`}
+              aria-current={sel === item.key ? 'page' : undefined}
+              aria-label={(item.key === 'scheduled' && scheduledNeeds > 0) || (item.key === 'wiki' && wikiWaitingCount > 0) ? undefined : `${itemLabel}${item.shortcut ? `  ${item.shortcut}` : ''}`}
             >
-              <span className="tp-ico">{t.icon}</span>
-              {t.key === 'scheduled' && scheduledRunning && (
-                <span className="tp-rail-scheduled-running" role="img" aria-label={SCHEDULED_RUNNING_LABEL} />
+              <span className="tp-ico">{item.icon}</span>
+              {item.key === 'scheduled' && scheduledRunning && (
+                <span className="tp-rail-scheduled-running" role="img" aria-label={t('common.scheduledRunRunning')} />
               )}
-              {t.key === 'scheduled' && scheduledNeeds > 0 && (
+              {item.key === 'scheduled' && scheduledNeeds > 0 && (
                 <span className="tp-rail-badge needs-you" data-scheduled-count="">
                   {scheduledNeeds}
                 </span>
               )}
-              {t.key === 'wiki' && wikiWaitingCount > 0 && (
+              {item.key === 'wiki' && wikiWaitingCount > 0 && (
                 <Tooltip content={wikiWaitingOnYou(wikiWaitingCount)} delay={TEXT_TOOLTIP_DELAY_MS}>
                   <span
                     className="tp-rail-badge needs-you"
@@ -963,7 +954,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               )}
             </div>
           </Tooltip>
-        ))}
+          );
+        })}
         {/* The user's workspaces, kept reachable when collapsed: a monogram avatar each
             (workspaces have identity + exceptional/activity state + ⌘1‒9, so unlike the
             text-titled projects they read fine as icons). Same order, same shortcuts. */}
@@ -1004,39 +996,41 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
 
       <div className="tp-scroll">
         <div className="tp-section">
-          {topItems.map((t) => (
+          {topItems.map((item) => {
+            const itemLabel = t(item.labelKey);
+            return (
             <div
-              key={t.key}
-              className={`tp-item ${sel === t.key ? 'active' : ''}`}
-              onClick={() => openTopNav(t.key)}
-              onKeyDown={(event) => handleNavActivation(event, () => openTopNav(t.key))}
+              key={item.key}
+              className={`tp-item ${sel === item.key ? 'active' : ''}`}
+              onClick={() => openTopNav(item.key)}
+              onKeyDown={(event) => handleNavActivation(event, () => openTopNav(item.key))}
               role="link"
               tabIndex={0}
-              aria-current={sel === t.key ? 'page' : undefined}
+              aria-current={sel === item.key ? 'page' : undefined}
             >
-              {t.key === 'scheduled' ? (
+              {item.key === 'scheduled' ? (
                 <span className="tp-ico tp-workspace-icon">
-                  {t.icon}
+                  {item.icon}
                   {scheduledRunning && (
-                    <Tooltip content="Running" delay={TEXT_TOOLTIP_DELAY_MS}>
+                    <Tooltip content={t('common.running')} delay={TEXT_TOOLTIP_DELAY_MS}>
                       <span
                         className="tp-workspace-icon-running"
                         role="img"
-                        aria-label={SCHEDULED_RUNNING_LABEL}
+                        aria-label={t('common.scheduledRunRunning')}
                         data-scheduled-running=""
                       />
                     </Tooltip>
                   )}
                 </span>
               ) : (
-                <span className="tp-ico">{t.icon}</span>
+                <span className="tp-ico">{item.icon}</span>
               )}
-              <span className="tp-label">{t.label}</span>
-              {t.key === 'scheduled' && scheduledNeeds > 0 ? (
+              <span className="tp-label">{itemLabel}</span>
+              {item.key === 'scheduled' && scheduledNeeds > 0 ? (
                 <span className="tp-count needs-you" data-scheduled-count="">
                   {scheduledNeeds}
                 </span>
-              ) : t.key === 'wiki' && wikiWaitingCount > 0 ? (
+              ) : item.key === 'wiki' && wikiWaitingCount > 0 ? (
                 <Tooltip content={wikiWaitingOnYou(wikiWaitingCount)} delay={TEXT_TOOLTIP_DELAY_MS}>
                   <span
                     className="tp-count needs-you"
@@ -1046,18 +1040,19 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   </span>
                 </Tooltip>
               ) : (
-                t.shortcut && (
-                  <Tooltip content={`Open ${t.label} with ${t.shortcut}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+                item.shortcut && (
+                  <Tooltip content={t('common.openItemShortcut', { label: itemLabel, shortcut: item.shortcut })} delay={TEXT_TOOLTIP_DELAY_MS}>
                     <kbd
                       className="tp-count tp-nav-shortcut"
                     >
-                      {t.shortcut}
+                      {item.shortcut}
                     </kbd>
                   </Tooltip>
                 )
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="tp-divider" />
@@ -1170,7 +1165,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           {openProjects.length > 0 && (
             <div className="tp-group tp-group-projects">
               <div className="tp-group-head" onClick={() => setProjectsOpen((o) => !o)}>
-                <span className="tp-group-name">Projects</span>
+                <span className="tp-group-name">{t('common.navProjects')}</span>
                 <span className="tp-count">{openProjects.length}</span>
                 <CaretDownOutlined className={`tp-caret ${projectsOpen ? '' : 'collapsed'}`} />
               </div>
@@ -1218,10 +1213,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   />
                   <span className="tp-account-identity">
                     <span className="tp-account-name">
-                      {me.data?.name || me.data?.email || 'Profile'}
+                      {me.data?.name || me.data?.email || t('settings.groupProfile')}
                     </span>
                     <span className="tp-account-detail">
-                      {me.data?.name && me.data.name !== me.data.email ? me.data.email : 'View profile'}
+                      {me.data?.name && me.data.name !== me.data.email ? me.data.email : t('common.viewProfile')}
                     </span>
                   </span>
                 </span>
@@ -1234,18 +1229,18 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               icon: <BgColorsOutlined />,
               label: (
                 <span className="tp-account-appearance-label">
-                  <span>Appearance</span>
+                  <span>{t('settings.appearance')}</span>
                   <span className="tp-account-current-theme">
-                    {mode === 'system' ? 'System' : mode === 'light' ? 'Light' : 'Dark'}
+                    {mode === 'system' ? t('settings.system') : mode === 'light' ? t('settings.light') : t('settings.dark')}
                   </span>
                 </span>
               ),
               children: (
                 // Each with its mark before it, as the Machines level draws its rows (docs/mocks/machine-menu-icons/03-appearance-icons, A).
                 [
-                  { key: 'system', label: 'System', mark: <DesktopOutlined aria-hidden /> },
-                  { key: 'light', label: 'Light', mark: <SunOutlined aria-hidden /> },
-                  { key: 'dark', label: 'Dark', mark: <MoonOutlined aria-hidden /> },
+                  { key: 'system', label: t('settings.system'), mark: <DesktopOutlined aria-hidden /> },
+                  { key: 'light', label: t('settings.light'), mark: <SunOutlined aria-hidden /> },
+                  { key: 'dark', label: t('settings.dark'), mark: <MoonOutlined aria-hidden /> },
                 ] as { key: ThemeMode; label: string; mark: ReactNode }[]
               ).map((it) => ({
                 key: `theme-${it.key}`,
@@ -1276,11 +1271,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   icon: <DesktopOutlined />,
                   label: (
                     <span className="tp-account-appearance-label">
-                      <span>Machines</span>
+                      <span>{t('settings.groupMachines')}</span>
                       <span className="tp-account-current-theme">
                         {onlineMachines === machineList.length
-                          ? 'All online'
-                          : `${onlineMachines} of ${machineList.length} online`}
+                          ? t('common.allOnline')
+                          : t('common.onlineOfTotal', { online: onlineMachines, total: machineList.length })}
                       </span>
                     </span>
                   ),
@@ -1315,7 +1310,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                               </span>
                             )}
                             {!ready && (
-                              <span className="tp-account-current-theme">{managedRow?.label ?? 'Offline'}</span>
+                              <span className="tp-account-current-theme">{managedRow?.label ?? t('common.offline')}</span>
                             )}
                           </span>
                         ),
@@ -1327,11 +1322,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                       key: 'machines-add',
                       // Its + leads, in the machines' icon column, so the words start where their names do; the end column
                       // is the machines' state alone (docs/mocks/machine-menu-icons/02-add-machine-align, A).
-                      textValue: 'Add a machine',
+                      textValue: t('settings.addMachine'),
                       label: (
                         <span className="tp-account-machine-os">
                           <PlusOutlined aria-hidden />
-                          Add a machine
+                          {t('settings.addMachine')}
                         </span>
                       ),
                       onSelect: () => navigate('/settings/machines/new'),
@@ -1344,8 +1339,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   icon: <DesktopOutlined />,
                   label: (
                     <span className="tp-account-appearance-label">
-                      <span>Machines</span>
-                      <span className="tp-account-current-theme">None</span>
+                      <span>{t('settings.groupMachines')}</span>
+                      <span className="tp-account-current-theme">{t('common.none')}</span>
                     </span>
                   ),
                   onSelect: () => navigate('/settings/machines/new'),
@@ -1355,14 +1350,20 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             {
               key: 'model-routing',
               icon: <OrderedListOutlined />,
-              textValue: MODEL_ROUTING_PAGE.label,
+              textValue: t(MODEL_ROUTING_PAGE.labelKey),
               label: (
                 <span className="tp-account-appearance-label">
-                  <span>{MODEL_ROUTING_PAGE.label}</span>
+                  <span>{t(MODEL_ROUTING_PAGE.labelKey)}</span>
                   <span className="tp-account-current-theme">
                     {me.data?.preferences?.modelRouting === false
-                      ? 'Off'
-                      : OPTIMIZE_LABELS[me.data?.preferences?.optimizeFor ?? 'balance']}
+                      ? t('common.off')
+                      : t(
+                          me.data?.preferences?.optimizeFor === 'cost'
+                            ? 'settings.optimizeCost'
+                            : me.data?.preferences?.optimizeFor === 'intelligence'
+                              ? 'settings.optimizeIntelligence'
+                              : 'settings.optimizeBalance',
+                        )}
                   </span>
                 </span>
               ),
@@ -1372,20 +1373,20 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             {
               key: 'download-apps',
               icon: <DownloadOutlined />,
-              label: 'Download apps',
+              label: t('common.navDownloadApps'),
               onSelect: () => navigate('/download'),
             },
             // The full help center (board help-center 01 ⓪②), where a reader who looks in the account menu finds it.
             {
               key: 'help',
               icon: <QuestionCircleOutlined />,
-              label: 'Help center',
+              label: t('common.navHelpCenter'),
               onSelect: () => navigate(HELP_PATH),
             },
             {
               key: 'settings',
               icon: <SettingOutlined />,
-              label: 'Settings',
+              label: t('settings.title'),
               onSelect: () => navigate('/settings'),
             },
             // User management, for admins only. It opens a settings page as the row above does, so
@@ -1396,7 +1397,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   {
                     key: 'admin',
                     icon: <TeamOutlined />,
-                    label: 'Admin',
+                    label: t('common.navAdmin'),
                     onSelect: () => navigate('/admin'),
                   },
                 ]
@@ -1405,7 +1406,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             {
               key: 'logout',
               icon: <LogoutOutlined />,
-              label: 'Log out',
+              label: t('common.logOut'),
               danger: true,
               onSelect: () => void logout(),
             },
@@ -1414,7 +1415,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             <button
               type="button"
               className={`tp-user-trigger ${accountMenuOpen ? 'open' : ''}`}
-              aria-label={`Account menu, ${me.data?.name || me.data?.email || 'Profile'}`}
+              aria-label={t('common.accountMenu', { name: me.data?.name || me.data?.email || t('settings.groupProfile') })}
             >
               <Avatar
                 size={32}
@@ -1430,7 +1431,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
         />
       </div>
 
-      <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />
+      <PanelResizer className="tp-resizer" aria-label={t('common.resizeNavigation')} {...handleProps} />
       {workspaceDropConfirmation}
     </aside>
   );
@@ -1453,14 +1454,15 @@ export function ProjectRow({
   active: boolean;
   onOpen: (project: SidebarProject) => void;
 }) {
+  const { t } = useLocale();
   const working = projectIsWorking(project);
   const needsYou = projectNeedsYouCount(project);
-  const waiting = `${needsYou} waiting on you`;
+  const waiting = t('common.waitingOnYou', { count: needsYou });
   return (
     <div className={`tp-item tp-project ${active ? 'active' : ''}`} onClick={() => onOpen(project)}>
       <span className="tp-ico tp-project-mark">
-        <Tooltip content={working ? 'Work in flight' : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className={`tp-list-dot ${working ? 'running' : ''}`} aria-label={working ? 'Work in flight' : undefined} />
+        <Tooltip content={working ? t('common.workInFlight') : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className={`tp-list-dot ${working ? 'running' : ''}`} aria-label={working ? t('common.workInFlight') : undefined} />
         </Tooltip>
       </span>
       <span className="tp-label">{project.title}</span>
@@ -1504,9 +1506,10 @@ export function WorkspaceStateMark({
   runnerLabel?: string;
   compact?: boolean;
 }) {
+  const { t } = useLocale();
   let badge: ReactNode = null;
   if (needsYou > 0) {
-    const title = `${needsYou} ${needsYou === 1 ? 'session needs' : 'sessions need'} your reply`;
+    const title = t('common.sessionsNeedReply', { count: needsYou });
     badge = (
       <Tooltip content={title} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span
@@ -1525,7 +1528,7 @@ export function WorkspaceStateMark({
   }
   if (offline) {
     if (badge) return badge;
-    const title = runnerLabel ? `${runnerLabel} is offline` : 'Runner offline';
+    const title = runnerLabel ? t('common.runnerIsOffline', { name: runnerLabel }) : t('common.runnerOffline');
     return (
       <Tooltip content={title}>
         <span
@@ -1550,11 +1553,11 @@ export function WorkspaceStateMark({
   if (running) {
     return (
       <>
-        <Tooltip content="Running">
+        <Tooltip content={t('common.running')}>
           <LoadingOutlined
             className="tp-rail-running"
             spin
-            aria-label="Session running"
+            aria-label={t('common.sessionRunning')}
             style={{ color: 'var(--brand)', fontSize: 16 }}
           />
         </Tooltip>
@@ -1665,9 +1668,10 @@ export function WorkspaceRow({
       </Tooltip>}
     </span>
   );
+  const { t } = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);
   const shortcut = shortcutLabel && (
-    <Tooltip content={`Open workspace with ${shortcutLabel}`} delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={t('common.openWorkspaceShortcut', { shortcut: shortcutLabel })} delay={TEXT_TOOLTIP_DELAY_MS}>
       <kbd
         className="tp-count tp-workspace-shortcut"
       >
@@ -1675,7 +1679,7 @@ export function WorkspaceRow({
       </kbd>
     </Tooltip>
   );
-  const offlineTitle = runnerLabel ? `${runnerLabel} is offline` : 'Runner offline';
+  const offlineTitle = runnerLabel ? t('common.runnerIsOffline', { name: runnerLabel }) : t('common.runnerOffline');
   // Disconnection remains higher priority than background activity. A needs-you count does not
   // hide it: the count sits at the row's other end, and the server leaves the sessions waiting on
   // you out of `running`, so a dot beside it is other work still moving. The desktop
@@ -1740,11 +1744,11 @@ export function WorkspaceRow({
           </Tooltip>
         )}
         {showRunningDot && (
-          <Tooltip content="Running" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <Tooltip content={t('common.running')} delay={TEXT_TOOLTIP_DELAY_MS}>
             <span
               className="tp-workspace-icon-running"
               role="img"
-              aria-label="Workspace has a running session"
+              aria-label={t('common.workspaceHasRunningSession')}
             />
           </Tooltip>
         )}
@@ -1765,9 +1769,9 @@ export function WorkspaceRow({
           items={menu}
           open={menuOpen}
           onOpenChange={setMenuOpen}
-          tooltip="Actions"
+          tooltip={t('common.actions')}
           trigger={
-            <button type="button" className="tp-workspace-more" aria-label={`${workspace.name} actions`}>
+            <button type="button" className="tp-workspace-more" aria-label={t('common.itemActions', { name: workspace.name })}>
               <MoreOutlined />
             </button>
           }
@@ -1790,6 +1794,7 @@ function SortableWorkspaceRow({
   disabled: boolean;
   children: ReactNode;
 }) {
+  const { t } = useLocale();
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: workspace.id, disabled });
   const node = useRef<HTMLDivElement | null>(null);
@@ -1830,12 +1835,12 @@ function SortableWorkspaceRow({
       onPointerDown={onPointerDown}
     >
       {children}
-      <Tooltip content="Drag to reorder" disabled={isDragging}>
+      <Tooltip content={t('common.dragToReorder')} disabled={isDragging}>
         <button
           ref={setActivatorNodeRef}
           type="button"
           className="tp-workspace-handle"
-          aria-label={`Reorder ${workspace.name}`}
+          aria-label={t('common.reorderItem', { name: workspace.name })}
           disabled={disabled}
           {...attributes}
           onKeyDown={(event) => listeners?.onKeyDown?.(event)}
@@ -1858,13 +1863,14 @@ export function WorkspacesHead({
   onToggle: () => void;
   onNewWorkspace?: () => void;
 }) {
+  const { t } = useLocale();
   const addButton =
     onNewWorkspace ? (
-      <Tooltip content={NEW_WORKSPACE} side="bottom" align="end">
+      <Tooltip content={t('settings.newWorkspace')} side="bottom" align="end">
         <button
           type="button"
           className="tp-group-add"
-          aria-label={NEW_WORKSPACE}
+          aria-label={t('settings.newWorkspace')}
           onClick={(event) => {
             event.stopPropagation();
             onNewWorkspace();
@@ -1876,7 +1882,7 @@ export function WorkspacesHead({
     ) : null;
   return (
     <div className="tp-group-head" onClick={onToggle}>
-      <span className="tp-group-name">Workspaces</span>
+      <span className="tp-group-name">{t('common.navWorkspaces')}</span>
       {/* None yet: the head stands over machines to set up, which count nothing. */}
       {count > 0 && <span className="tp-count">{count}</span>}
       <CaretDownOutlined className={`tp-caret ${open ? '' : 'collapsed'}`} />

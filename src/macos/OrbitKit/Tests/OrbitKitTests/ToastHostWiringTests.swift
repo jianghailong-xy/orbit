@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import OrbitKit
 
 /// SwiftUI doesn't exist on Linux, so nothing here compiles the app shell — CI's `client.yml` does.
 /// These hold the app to the toast system's rules where `ToastFeedTests` can't reach: every toast goes
@@ -127,7 +128,8 @@ final class ToastHostWiringTests: XCTestCase {
         let handoff = try slice(registry, from: "func resolveInSession(", to: "\n    }")
         XCTAssertTrue(handoff.contains("model(for: sessionID).worktree.resolveInSession(branch: branch, target: target)"), handoff)
         let host = code(try source("Views/ToastHost.swift"))
-        XCTAssertTrue(host.contains(#"Button("Resolve in session") { model.resolveToastConflict(toast.id) }"#))
+        XCTAssertTrue(host.contains("Button(l10n.t(OrbitL10n.Common.resolveInSession)) { model.resolveToastConflict(toast.id) }"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Common.resolveInSession), "Resolve in session")
     }
 
     /// Touch-down cancels the dwell immediately; lift/cancel/unmount restarts it without replacing

@@ -2,7 +2,49 @@
 extension OrbitL10n {
     public enum Settings {
         public static let title = "settings.title"
+        public static let backToOrbit = "settings.backToOrbit"
+        public static let searchSettings = "settings.searchSettings"
+        public static let nothingMatches = "settings.nothingMatches"
+        public static let searchResultsGroup = "settings.searchResultsGroup"
+        public static let groupProfile = "settings.groupProfile"
+        public static let groupPersonal = "settings.groupPersonal"
+        public static let groupResources = "settings.groupResources"
+        public static let groupIntegrations = "settings.groupIntegrations"
+        public static let groupMachines = "settings.groupMachines"
+        public static let groupProviders = "settings.groupProviders"
+        public static let groupWorkspaces = "settings.groupWorkspaces"
+        public static let groupWikis = "settings.groupWikis"
+        public static let pageGeneral = "settings.pageGeneral"
+        public static let pageNotifications = "settings.pageNotifications"
         public static let appearance = "settings.appearance"
+        public static let pageSharedLinks = "settings.pageSharedLinks"
+        public static let pageAccessTokens = "settings.pageAccessTokens"
+        public static let pageSecrets = "settings.pageSecrets"
+        public static let pageStorage = "settings.pageStorage"
+        public static let pageSandboxes = "settings.pageSandboxes"
+        public static let pageFeishu = "settings.pageFeishu"
+        public static let pageGithub = "settings.pageGithub"
+        public static let pageApiKeys = "settings.pageApiKeys"
+        public static let pageAccountPools = "settings.pageAccountPools"
+        public static let pageModelRouting = "settings.pageModelRouting"
+        public static let pageMachinesAndModels = "settings.pageMachinesAndModels"
+        public static let pageThisMac = "settings.pageThisMac"
+        public static let pageAbout = "settings.pageAbout"
+        public static let pageWorkspaceSettings = "settings.pageWorkspaceSettings"
+        public static let workspaceNamedSettings = "settings.workspaceNamedSettings"
+        public static let pageEditProfile = "settings.pageEditProfile"
+        public static let notificationsOffTitle = "settings.notificationsOffTitle"
+        public static let notificationsOffDetail = "settings.notificationsOffDetail"
+        public static let turnOn = "settings.turnOn"
+        public static let addMachine = "settings.addMachine"
+        public static let connectProvider = "settings.connectProvider"
+        public static let newWorkspace = "settings.newWorkspace"
+        public static let openWorkspace = "settings.openWorkspace"
+        public static let dangerZone = "settings.dangerZone"
+        public static let couldNotReorderMachines = "settings.couldNotReorderMachines"
+        public static let keysCount = "settings.keysCount"
+        public static let vendorKey = "settings.vendorKey"
+        public static let noWikiByName = "settings.noWikiByName"
         public static let theme = "settings.theme"
         public static let themeDescription = "settings.themeDescription"
         public static let language = "settings.language"
@@ -10,6 +52,72 @@ extension OrbitL10n {
         public static let system = "settings.system"
         public static let light = "settings.light"
         public static let dark = "settings.dark"
+        public static let defaultPermissionMode = "settings.defaultPermissionMode"
+        public static let defaultPermission = "settings.defaultPermission"
+        public static let defaultPermissionModeShort = "settings.defaultPermissionModeShort"
+        public static let defaultPermissionModeFull = "settings.defaultPermissionModeFull"
+        public static let routeByTier = "settings.routeByTier"
+        public static let routeByTierShort = "settings.routeByTierShort"
+        public static let routeByTierFull = "settings.routeByTierFull"
+        public static let optimizeFor = "settings.optimizeFor"
+        public static let optimizeForDescription = "settings.optimizeForDescription"
+        public static let optimizeCost = "settings.optimizeCost"
+        public static let optimizeBalance = "settings.optimizeBalance"
+        public static let optimizeIntelligence = "settings.optimizeIntelligence"
+        public static let runPinnedElsewhere = "settings.runPinnedElsewhere"
+        public static let runPinnedElsewhereDescription = "settings.runPinnedElsewhereDescription"
+        public static let suggestedReplies = "settings.suggestedReplies"
+        public static let suggestedRepliesShort = "settings.suggestedRepliesShort"
+        public static let suggestedRepliesFull = "settings.suggestedRepliesFull"
+        public static let promptOptimizer = "settings.promptOptimizer"
+        public static let promptOptimizerDescription = "settings.promptOptimizerDescription"
+        public static let updates = "settings.updates"
+        public static let betaUpdates = "settings.betaUpdates"
+        public static let betaUpdatesDescription = "settings.betaUpdatesDescription"
+        public static let sessionRecaps = "settings.sessionRecaps"
+        public static let sessionRecapsShort = "settings.sessionRecapsShort"
+        public static let sessionRecapsFull = "settings.sessionRecapsFull"
+        public static let letSessionsOrchestrate = "settings.letSessionsOrchestrate"
+        public static let sessionOrchestration = "settings.sessionOrchestration"
+        public static let letSessionsOrchestrateShort = "settings.letSessionsOrchestrateShort"
+        public static let letSessionsOrchestrateFull = "settings.letSessionsOrchestrateFull"
+        public static let cardFreeTaskCreates = "settings.cardFreeTaskCreates"
+        public static let cardFreeTaskCreatesShort = "settings.cardFreeTaskCreatesShort"
+        public static let cardFreeTaskCreatesFull = "settings.cardFreeTaskCreatesFull"
+        public static let translateConversations = "settings.translateConversations"
+        public static let translateConversationsDescription = "settings.translateConversationsDescription"
+        public static let yourLanguage = "settings.yourLanguage"
+        public static let yourLanguageDescription = "settings.yourLanguageDescription"
+        public static let showBothLanguages = "settings.showBothLanguages"
+        public static let agentsWorkIn = "settings.agentsWorkIn"
+        public static let agentsWorkInDescription = "settings.agentsWorkInDescription"
+        public static let notifySessionFinished = "settings.notifySessionFinished"
+        public static let notifySessionFinishedDescription = "settings.notifySessionFinishedDescription"
+        public static let browserNotifications = "settings.browserNotifications"
+        public static let browserNotificationsDescription = "settings.browserNotificationsDescription"
+        public static let notifyAgentMessage = "settings.notifyAgentMessage"
+        public static let notifyAgentMessageDescription = "settings.notifyAgentMessageDescription"
+        public static let photo = "settings.photo"
+        public static let name = "settings.name"
+        public static let email = "settings.email"
+        public static let sandboxes = "settings.sandboxes"
+        public static let sandboxesDescription = "settings.sandboxesDescription"
+        public static let storedFiles = "settings.storedFiles"
+        public static let storedFilesDescription = "settings.storedFilesDescription"
+        public static let subtitleGeneral = "settings.subtitleGeneral"
+        public static let subtitleSecrets = "settings.subtitleSecrets"
+        public static let subtitleApiKeys = "settings.subtitleApiKeys"
+        public static let subtitleAccessTokens = "settings.subtitleAccessTokens"
+        public static let subtitleGithub = "settings.subtitleGithub"
+        public static let subtitleMachines = "settings.subtitleMachines"
+        public static let subtitleThisMac = "settings.subtitleThisMac"
+        public static let signOutTitle = "settings.signOutTitle"
+        public static let deleteAccount = "settings.deleteAccount"
+        public static let deleteAccountTitle = "settings.deleteAccountTitle"
+        public static let deleteAccountMessage = "settings.deleteAccountMessage"
+        public static let deletingAccount = "settings.deletingAccount"
+        public static let deleteAccountFailed = "settings.deleteAccountFailed"
+        public static let couldNotReachServer = "settings.couldNotReachServer"
         public static let buildInformation = "settings.buildInformation"
         public static let buildAppSection = "settings.buildAppSection"
         public static let buildDeviceSection = "settings.buildDeviceSection"
@@ -57,7 +165,49 @@ extension OrbitL10n {
 
     static let settingsEn: [String: [Node]] = [
         "settings.title": [.text("Settings")],
+        "settings.backToOrbit": [.text("Back to Orbit")],
+        "settings.searchSettings": [.text("Search settings")],
+        "settings.nothingMatches": [.text("Nothing in Settings matches.")],
+        "settings.searchResultsGroup": [.arg("group"), .text(" results")],
+        "settings.groupProfile": [.text("Profile")],
+        "settings.groupPersonal": [.text("Personal")],
+        "settings.groupResources": [.text("Resources")],
+        "settings.groupIntegrations": [.text("Integrations")],
+        "settings.groupMachines": [.text("Machines")],
+        "settings.groupProviders": [.text("Providers")],
+        "settings.groupWorkspaces": [.text("Workspaces")],
+        "settings.groupWikis": [.text("Wikis")],
+        "settings.pageGeneral": [.text("General")],
+        "settings.pageNotifications": [.text("Notifications")],
         "settings.appearance": [.text("Appearance")],
+        "settings.pageSharedLinks": [.text("Shared links")],
+        "settings.pageAccessTokens": [.text("Access tokens")],
+        "settings.pageSecrets": [.text("Secrets")],
+        "settings.pageStorage": [.text("Storage")],
+        "settings.pageSandboxes": [.text("Sandboxes")],
+        "settings.pageFeishu": [.text("Feishu")],
+        "settings.pageGithub": [.text("GitHub")],
+        "settings.pageApiKeys": [.text("API keys")],
+        "settings.pageAccountPools": [.text("Account pools")],
+        "settings.pageModelRouting": [.text("Model routing")],
+        "settings.pageMachinesAndModels": [.text("Machines & models")],
+        "settings.pageThisMac": [.text("This Mac")],
+        "settings.pageAbout": [.text("About")],
+        "settings.pageWorkspaceSettings": [.text("Workspace settings")],
+        "settings.workspaceNamedSettings": [.arg("name"), .text(" settings")],
+        "settings.pageEditProfile": [.text("Edit profile")],
+        "settings.notificationsOffTitle": [.text("Notifications are off")],
+        "settings.notificationsOffDetail": [.text("Hear when a session finishes or an agent asks for you.")],
+        "settings.turnOn": [.text("Turn on")],
+        "settings.addMachine": [.text("Add a machine")],
+        "settings.connectProvider": [.text("Connect a provider")],
+        "settings.newWorkspace": [.text("New workspace")],
+        "settings.openWorkspace": [.text("Open workspace")],
+        "settings.dangerZone": [.text("Danger Zone")],
+        "settings.couldNotReorderMachines": [.text("Couldn't reorder the machines")],
+        "settings.keysCount": [.plural("count", ["one": [.arg("count"), .text(" key")], "other": [.arg("count"), .text(" keys")]])],
+        "settings.vendorKey": [.arg("vendor"), .text(" key")],
+        "settings.noWikiByName": [.text("No wiki space by that name.")],
         "settings.theme": [.text("Theme")],
         "settings.themeDescription": [.text("Synced to your account across devices.")],
         "settings.language": [.text("Language")],
@@ -65,6 +215,72 @@ extension OrbitL10n {
         "settings.system": [.text("System")],
         "settings.light": [.text("Light")],
         "settings.dark": [.text("Dark")],
+        "settings.defaultPermissionMode": [.text("Default permission mode")],
+        "settings.defaultPermission": [.text("Default permission")],
+        "settings.defaultPermissionModeShort": [.text("The mode a new session starts in, unless the composer picks another.")],
+        "settings.defaultPermissionModeFull": [.text("The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in.")],
+        "settings.routeByTier": [.text("Route by tier")],
+        "settings.routeByTierShort": [.text("Task runs and SubAgents run on a model of the tier their work needs.")],
+        "settings.routeByTierFull": [.text("Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's.")],
+        "settings.optimizeFor": [.text("Optimize For")],
+        "settings.optimizeForDescription": [.text("What to favour when a model is picked at a tier.")],
+        "settings.optimizeCost": [.text("Cost")],
+        "settings.optimizeBalance": [.text("Balance")],
+        "settings.optimizeIntelligence": [.text("Intelligence")],
+        "settings.runPinnedElsewhere": [.text("Run pinned tasks elsewhere")],
+        "settings.runPinnedElsewhereDescription": [.text("When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way.")],
+        "settings.suggestedReplies": [.text("Suggested replies")],
+        "settings.suggestedRepliesShort": [.text("When a Claude turn ends, the empty message box offers what you'd probably type next.")],
+        "settings.suggestedRepliesFull": [.text("When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account.")],
+        "settings.promptOptimizer": [.text("Prompt optimizer")],
+        "settings.promptOptimizerDescription": [.text("Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft.")],
+        "settings.updates": [.text("Updates")],
+        "settings.betaUpdates": [.text("Beta updates")],
+        "settings.betaUpdatesDescription": [.text("Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out.")],
+        "settings.sessionRecaps": [.text("Session recaps")],
+        "settings.sessionRecapsShort": [.text("Session lists show a one-line summary of each conversation instead of its raw last reply.")],
+        "settings.sessionRecapsFull": [.text("Session lists show the one-line summary the server writes for each conversation, in place of its raw last reply, and the conversation ends with it. Off: the raw last reply, and no summary in the conversation.")],
+        "settings.letSessionsOrchestrate": [.text("Let sessions orchestrate")],
+        "settings.sessionOrchestration": [.text("Session orchestration")],
+        "settings.letSessionsOrchestrateShort": [.text("Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools.")],
+        "settings.letSessionsOrchestrateFull": [.text("Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused.")],
+        "settings.cardFreeTaskCreates": [.text("Tasks a session files without asking")],
+        "settings.cardFreeTaskCreatesShort": [.text("After this many, each task a session creates waits for your OK on a card. 0 asks for every one.")],
+        "settings.cardFreeTaskCreatesFull": [.text("A session's first tasks are created without a confirmation card; the one after, and every one after that, waits for you. Every task the session created counts, including ones you approved. A session in a narrower mode than your default always asks. 8 unless you set another number, up to 50.")],
+        "settings.translateConversations": [.text("Translate conversations")],
+        "settings.translateConversationsDescription": [.text("Agents read and write in "), .arg("language"), .text("; you write and read in your language. Your messages are translated before the agent gets them, its replies before you see them. Tool calls, output and code stay as they are.")],
+        "settings.yourLanguage": [.text("Your language")],
+        "settings.yourLanguageDescription": [.text("What you write in, and what replies are shown in.")],
+        "settings.showBothLanguages": [.text("Show both languages")],
+        "settings.agentsWorkIn": [.text("Agents work in")],
+        "settings.agentsWorkInDescription": [.text("What the agent receives and answers in.")],
+        "settings.notifySessionFinished": [.text("When a session finishes")],
+        "settings.notifySessionFinishedDescription": [.text("Alert your devices when a session you started finishes on its own or fails for good. Task, coordinator and agent-started sessions stay quiet; Project done still rings.")],
+        "settings.browserNotifications": [.text("Notifications in this browser")],
+        "settings.browserNotificationsDescription": [.text("Show Orbit alerts on this computer, even with no Orbit tab open.")],
+        "settings.notifyAgentMessage": [.text("When an agent asks for you")],
+        "settings.notifyAgentMessageDescription": [.text("Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute.")],
+        "settings.photo": [.text("Photo")],
+        "settings.name": [.text("Name")],
+        "settings.email": [.text("Email")],
+        "settings.sandboxes": [.text("Sandboxes")],
+        "settings.sandboxesDescription": [.text("Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.")],
+        "settings.storedFiles": [.text("Storage used")],
+        "settings.storedFilesDescription": [.text("All the files this account keeps, the Drive and everything else, each counted once however many sessions use it.")],
+        "settings.subtitleGeneral": [.text("How new sessions start, account-wide.")],
+        "settings.subtitleSecrets": [.text("Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on.")],
+        "settings.subtitleApiKeys": [.text("Keys on your account, usable from every machine and billed per token.")],
+        "settings.subtitleAccessTokens": [.text("Let your scripts and the orbit CLI use the Orbit API as you, with only the access you give each token. Treat a token like a password.")],
+        "settings.subtitleGithub": [.text("Clone your repositories into workspaces, and land work back to them.")],
+        "settings.subtitleMachines": [.text("Where your agents run, and whose model quota they spend.")],
+        "settings.subtitleThisMac": [.text("Manage the background Orbit runner on this Mac, what starts at login, its network proxy, and local logs.")],
+        "settings.signOutTitle": [.text("Sign out?")],
+        "settings.deleteAccount": [.text("Delete Account")],
+        "settings.deleteAccountTitle": [.text("Delete your account?")],
+        "settings.deleteAccountMessage": [.text("You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. Your sessions, tasks, projects and files are erased within 30 days. This can't be undone.")],
+        "settings.deletingAccount": [.text("Deleting account…")],
+        "settings.deleteAccountFailed": [.text("Couldn't delete your account")],
+        "settings.couldNotReachServer": [.text("Could not reach the server")],
         "settings.buildInformation": [.text("Build information")],
         "settings.buildAppSection": [.text("App")],
         "settings.buildDeviceSection": [.text("System")],
@@ -112,7 +328,49 @@ extension OrbitL10n {
 
     static let settingsZhHans: [String: [Node]] = [
         "settings.title": [.text("设置")],
+        "settings.backToOrbit": [.text("返回 Orbit")],
+        "settings.searchSettings": [.text("搜索设置")],
+        "settings.nothingMatches": [.text("设置中没有匹配项。")],
+        "settings.searchResultsGroup": [.arg("group"), .text("搜索结果")],
+        "settings.groupProfile": [.text("个人资料")],
+        "settings.groupPersonal": [.text("个人")],
+        "settings.groupResources": [.text("资源")],
+        "settings.groupIntegrations": [.text("集成")],
+        "settings.groupMachines": [.text("机器")],
+        "settings.groupProviders": [.text("模型提供商")],
+        "settings.groupWorkspaces": [.text("工作区")],
+        "settings.groupWikis": [.text("知识库")],
+        "settings.pageGeneral": [.text("通用")],
+        "settings.pageNotifications": [.text("通知")],
         "settings.appearance": [.text("外观")],
+        "settings.pageSharedLinks": [.text("分享链接")],
+        "settings.pageAccessTokens": [.text("访问令牌")],
+        "settings.pageSecrets": [.text("密钥")],
+        "settings.pageStorage": [.text("存储空间")],
+        "settings.pageSandboxes": [.text("沙箱")],
+        "settings.pageFeishu": [.text("飞书")],
+        "settings.pageGithub": [.text("GitHub")],
+        "settings.pageApiKeys": [.text("API 密钥")],
+        "settings.pageAccountPools": [.text("账号池")],
+        "settings.pageModelRouting": [.text("模型路由")],
+        "settings.pageMachinesAndModels": [.text("机器与模型")],
+        "settings.pageThisMac": [.text("此 Mac")],
+        "settings.pageAbout": [.text("关于")],
+        "settings.pageWorkspaceSettings": [.text("工作区设置")],
+        "settings.workspaceNamedSettings": [.arg("name"), .text(" 设置")],
+        "settings.pageEditProfile": [.text("编辑个人资料")],
+        "settings.notificationsOffTitle": [.text("通知已关闭")],
+        "settings.notificationsOffDetail": [.text("会话完成或代理需要您时接收提醒。")],
+        "settings.turnOn": [.text("开启")],
+        "settings.addMachine": [.text("添加机器")],
+        "settings.connectProvider": [.text("连接提供商")],
+        "settings.newWorkspace": [.text("新建工作区")],
+        "settings.openWorkspace": [.text("打开工作区")],
+        "settings.dangerZone": [.text("危险操作区")],
+        "settings.couldNotReorderMachines": [.text("无法重新排序机器")],
+        "settings.keysCount": [.plural("count", ["one": [.arg("count"), .text(" 个密钥")], "other": [.arg("count"), .text(" 个密钥")]])],
+        "settings.vendorKey": [.arg("vendor"), .text(" 密钥")],
+        "settings.noWikiByName": [.text("未找到该名称的知识库空间。")],
         "settings.theme": [.text("主题")],
         "settings.themeDescription": [.text("同步至你账号下的所有设备。")],
         "settings.language": [.text("语言")],
@@ -120,6 +378,72 @@ extension OrbitL10n {
         "settings.system": [.text("跟随系统")],
         "settings.light": [.text("浅色")],
         "settings.dark": [.text("深色")],
+        "settings.defaultPermissionMode": [.text("默认权限模式")],
+        "settings.defaultPermission": [.text("默认权限")],
+        "settings.defaultPermissionModeShort": [.text("新建会话默认使用的模式，除非在输入框中另行选择。")],
+        "settings.defaultPermissionModeFull": [.text("新建会话默认使用的模式，除非在输入框中另行选择。此为账号级设置：权限模式属于运行本身，而非所在工作区。")],
+        "settings.routeByTier": [.text("按级别路由")],
+        "settings.routeByTierShort": [.text("任务运行和子 Agent 会自动选用匹配其工作难度的模型级别。")],
+        "settings.routeByTierFull": [.text("协调者会为每个任务建议级别，子 Agent 的规模决定其级别。任务运行和子 Agent 会从你的提供商中选用该级别的模型。关闭时，任务沿用其 Agent 的模型，子 Agent 沿用父会话的模型。")],
+        "settings.optimizeFor": [.text("优化目标")],
+        "settings.optimizeForDescription": [.text("在某级别选择模型时的优先倾向。")],
+        "settings.optimizeCost": [.text("成本优先")],
+        "settings.optimizeBalance": [.text("均衡")],
+        "settings.optimizeIntelligence": [.text("智能优先")],
+        "settings.runPinnedElsewhere": [.text("允许固定任务改在其他账号运行")],
+        "settings.runPinnedElsewhereDescription": [.text("当任务固定的账号无法运行时，允许改用其他账号运行。你已屏蔽的提供商始终不会参与。")],
+        "settings.suggestedReplies": [.text("建议回复")],
+        "settings.suggestedRepliesShort": [.text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。")],
+        "settings.suggestedRepliesFull": [.text("Claude 轮次结束后，空白输入框会提示你接下来可能输入的内容。每次建议会消耗该会话 Claude 账号的一次额外请求。")],
+        "settings.promptOptimizer": [.text("提示词优化器")],
+        "settings.promptOptimizerDescription": [.text("在输入框中显示「优化」按钮。DeepSeek 会结合当前会话上下文改写你的草稿，由你确认后再替换。")],
+        "settings.updates": [.text("更新")],
+        "settings.betaUpdates": [.text("测试版更新")],
+        "settings.betaUpdatesDescription": [.text("你的运行器（含 Orbit Cloud）及 Mac 应用会在测试版发布后自动安装。关闭时，各自停留在当前版本，直到正式版发布。")],
+        "settings.sessionRecaps": [.text("会话摘要")],
+        "settings.sessionRecapsShort": [.text("会话列表显示每段对话的一行摘要，替代原始的最后一条回复。")],
+        "settings.sessionRecapsFull": [.text("会话列表显示服务器为每段对话生成的一行摘要，替代原始的最后一条回复，并在对话末尾展示该摘要。关闭时显示原始最后一条回复，且对话中不显示摘要。")],
+        "settings.letSessionsOrchestrate": [.text("允许会话编排")],
+        "settings.sessionOrchestration": [.text("会话编排")],
+        "settings.letSessionsOrchestrateShort": [.text("允许会话通过 orbit MCP 工具启动和管理其他会话，以及管理 Agent 和运行器。")],
+        "settings.letSessionsOrchestrateFull": [.text("允许所有工作区中的会话通过 orbit MCP 工具和 CLI 启动和管理其他会话，并管理你的 Agent 和运行器：创建、修改和删除 Agent，在运行器上安装引擎以及删除运行器。关闭后，这些工具将被隐藏并拒绝调用。")],
+        "settings.cardFreeTaskCreates": [.text("会话免确认创建任务数")],
+        "settings.cardFreeTaskCreatesShort": [.text("超过此数量后，会话每创建一个任务都会弹出确认卡片等待你批准。设为 0 则每次都需确认。")],
+        "settings.cardFreeTaskCreatesFull": [.text("会话创建的前若干个任务无需确认卡片；超出后的每一个创建都会等待你确认。该会话创建的每个任务（含已批准的）均计入额度。权限模式比默认更严格的会话始终需要确认。未设置时默认为 8，上限 50。")],
+        "settings.translateConversations": [.text("翻译对话")],
+        "settings.translateConversationsDescription": [.text("Agent 使用"), .arg("language"), .text("阅读和回复；你使用自己的语言读写。你的消息在发送给 Agent 前翻译，Agent 的回复在展示给你前翻译。工具调用、输出和代码保持原样。")],
+        "settings.yourLanguage": [.text("你的语言")],
+        "settings.yourLanguageDescription": [.text("你输入的语言，以及回复显示的语言。")],
+        "settings.showBothLanguages": [.text("双语对照显示")],
+        "settings.agentsWorkIn": [.text("Agent 工作语言")],
+        "settings.agentsWorkInDescription": [.text("Agent 接收和回复所使用的语言。")],
+        "settings.notifySessionFinished": [.text("会话结束时")],
+        "settings.notifySessionFinishedDescription": [.text("当你发起的会话自行完成或彻底失败时向你的设备发送提醒。任务、协调者和 Agent 发起的会话保持静默；项目完成仍会提醒。")],
+        "settings.browserNotifications": [.text("此浏览器通知")],
+        "settings.browserNotificationsDescription": [.text("即使未打开 Orbit 标签页，也在这台电脑上显示 Orbit 提醒。")],
+        "settings.notifyAgentMessage": [.text("Agent 请求你协助时")],
+        "settings.notifyAgentMessageDescription": [.text("允许运行中的 Agent 主动向你的设备发送提醒——询问只有你能回答的问题，或汇报你等待的结果。每个会话每分钟最多一次。")],
+        "settings.photo": [.text("头像")],
+        "settings.name": [.text("名称")],
+        "settings.email": [.text("邮箱")],
+        "settings.sandboxes": [.text("沙箱")],
+        "settings.sandboxesDescription": [.text("Agent 可以为此账号创建 Orbit Cloud 沙箱并唤醒已停止的 Linux 沙箱。关闭此开关会停止所有运行中的沙箱。Linux 磁盘会保留 30 天，Android 设备和 Windows 沙箱（含其中的文件和已安装程序）会被销毁。")],
+        "settings.storedFiles": [.text("已用存储空间")],
+        "settings.storedFilesDescription": [.text("此账号保存的全部文件（网盘及其他内容），无论被多少会话引用，每个文件仅计入一次。")],
+        "settings.subtitleGeneral": [.text("全局控制新会话的启动方式。")],
+        "settings.subtitleSecrets": [.text("提供给 Agent 的密钥。Orbit 永不再次显示明文，包括对你本人。只有在你批准请求后，Agent 才能在其运行机器上获取密钥。")],
+        "settings.subtitleApiKeys": [.text("你账号下的 API 密钥，可在任意机器上使用并按 Token 计费。")],
+        "settings.subtitleAccessTokens": [.text("让你的脚本和 orbit CLI 以你的身份调用 Orbit API，并仅授予指定权限。请像保管密码一样保管令牌。")],
+        "settings.subtitleGithub": [.text("将你的代码仓库克隆到工作区，并将成果合并回 GitHub。")],
+        "settings.subtitleMachines": [.text("决定你的 Agent 在何处运行，以及消耗哪个账号的模型额度。")],
+        "settings.subtitleThisMac": [.text("管理此 Mac 上的后台 Orbit 运行器、登录自启动、网络代理和本地日志。")],
+        "settings.signOutTitle": [.text("退出登录？")],
+        "settings.deleteAccount": [.text("删除账号")],
+        "settings.deleteAccountTitle": [.text("删除你的账号？")],
+        "settings.deleteAccountMessage": [.text("你将在所有设备上退出登录，你的登录方式、密钥和设备会被立即移除。你的会话、任务、项目和文件将在 30 天内彻底清除。此操作无法撤销。")],
+        "settings.deletingAccount": [.text("正在删除账号…")],
+        "settings.deleteAccountFailed": [.text("无法删除你的账号")],
+        "settings.couldNotReachServer": [.text("无法连接到服务器")],
         "settings.buildInformation": [.text("构建信息")],
         "settings.buildAppSection": [.text("应用")],
         "settings.buildDeviceSection": [.text("系统")],
