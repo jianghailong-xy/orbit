@@ -6,8 +6,15 @@
 # - bubblewrap: Codex's sandbox needs a system bwrap (finding 6);
 # - iproute2: the guest link's address comes from the kernel command line (ip=);
 # - fuse3: the Drive client runs in the guest (finding 7, the contract §8).
+# - orbit-vm-init: the guest's PID 1, built from src/vm-init with the runner image's own Go.
 # apt is pinned to the snapshot date of pins.env.
 ARG RUNNER_IMAGE
+FROM ${RUNNER_IMAGE} AS vm-init
+USER root
+COPY --from=vm-init-source . /src
+RUN cd /src && CGO_ENABLED=0 GOFLAGS=-buildvcs=false GOPROXY=off \
+      go build -trimpath -ldflags='-s -w' -o /orbit-vm-init .
+
 FROM ${RUNNER_IMAGE}
 ARG DEBIAN_SNAPSHOT
 USER root
@@ -20,3 +27,4 @@ RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
  && apt-get -qq update \
  && apt-get -qq install -y --no-install-recommends xfsprogs bubblewrap iproute2 fuse3 \
  && rm -rf /var/lib/apt/lists/*
+COPY --from=vm-init --chmod=0755 /orbit-vm-init /usr/sbin/orbit-vm-init

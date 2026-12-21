@@ -479,6 +479,24 @@ jobs:
             env HOME="$HOME" PATH="$PATH" ORBIT_MOUNT_REQUIRE_LAUNCH=1 ORBIT_MEASURE_INSTALLED_TREE=1 \
             go test -race ./...
 
+  # The VM runner's guest init (src/vm-init), standard library only. What needs a VM is tested on a KVM host:
+  # deploy/managed-runner/vm-image/test/test-init.py.
+  go-vm-init:
+    name: Go VM runner guest init
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: src/vm-init
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+
   go-win-init:
     name: Go Windows sandbox supervisor
     runs-on: ubuntu-latest

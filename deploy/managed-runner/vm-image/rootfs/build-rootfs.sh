@@ -17,6 +17,7 @@ TAG=orbit-vm-rootfs:local
 mkdir -p "$OUT"
 
 docker build -q -f "$HERE/rootfs.Dockerfile" \
+  --build-context vm-init-source="$HERE/../../../../src/vm-init" \
   --build-arg RUNNER_IMAGE="$RUNNER_IMAGE" --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
   -t "$TAG" "$HERE"
 # The container runtime gives a runner its image's Env; in the guest, init reads it from this file.
@@ -32,7 +33,7 @@ rm -f "$OUT/tree/etc/resolv.conf" && ln -s /run/resolv.conf "$OUT/tree/etc/resol
 printf '127.0.0.1\tlocalhost orbit-vm\n::1\tlocalhost\n' > "$OUT/tree/etc/hosts"
 echo orbit-vm > "$OUT/tree/etc/hostname"
 install -d -m 0755 "$OUT/tree/etc/orbit-vm" && install -m 0644 "$OUT/runner.env" "$OUT/tree/etc/orbit-vm/runner.env"
-for need in usr/local/bin/orbit usr/bin/tini usr/sbin/mkfs.xfs sbin/xfs_growfs usr/bin/bwrap usr/bin/ip usr/bin/fusermount3; do
+for need in usr/sbin/orbit-vm-init usr/local/bin/orbit usr/bin/tini usr/bin/setpriv usr/sbin/mkfs.xfs sbin/xfs_growfs usr/bin/bwrap usr/bin/ip usr/bin/fusermount3; do
   [ -e "$OUT/tree/$need" ] || { echo "missing in the root: /$need" >&2; exit 1; }
 done
 
