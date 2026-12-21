@@ -568,10 +568,12 @@ private struct RunnerEngineContent: View {
                     // Paused is the row's state; Resume and a new duration are its swipe's and menu's.
                     AccountPauseLine(pausedUntil: line.pausedUntil)
                 }
-                if !regionBlocked, let note = RunnerPageFormat.signedOutNote(line, alone: alone, engine: engine) {
+                if !regionBlocked, let note = RunnerPageFormat.signedOutNote(line, alone: alone, engine: engine)
+                    ?? RunnerPageFormat.keychainUnreadableNote(line) {
                     Text(note)
                         .font(.orbitLabel)
                         .foregroundStyle(Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 // A Default that runs on the machine's Gemini key is not signed in to Google. Alone it
                 // offers that sign-in, as it always has — on a runner too old to add accounts it is the
@@ -694,10 +696,11 @@ private struct RunnerEngineContent: View {
         } label: {
             Label("Rename…", systemImage: "pencil")
         }
-        if (line.auth == "yes" || line.auth == "unknown") && !line.envKey
+        if (line.auth == "yes" || (line.auth == "unknown" && !line.keychainUnreadable)) && !line.envKey
             && RunnerPageFormat.canSignIn(runner, engine: engine) {
             // The row's own sign-in, where the check couldn't answer and the row shows no button: an
-            // escape hatch, not the fix. On a signed-in account it is the old Sign In Again.
+            // escape hatch, not the fix. On a signed-in account it is the old Sign In Again. Not where the
+            // Mac's Keychain is locked: a new sign-in would go into the same Keychain.
             Button { signingIn = line.id } label: {
                 Label(line.auth == "yes" ? "Sign In Again" : "Sign In", systemImage: "arrow.clockwise")
             }

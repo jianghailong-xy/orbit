@@ -139,6 +139,27 @@ class WatchStripCopyParityTest {
         }
     }
 
+    /** A session target whose standing carries its row's facts is worded as that row words it: a parked session a wake
+     * will resume says Will resume, never "Waiting for your reply" (board docs/mocks/session-display-three-states). */
+    @Test fun aSessionTargetWithFactsIsWordedAsItsRow() {
+        val cases = fixture["sessionFacts"]!!.jsonArray
+        assertTrue(cases.isNotEmpty())
+        val tones = mapOf("amber" to WatchSessionGlyph.Tone.WARNING, "red" to WatchSessionGlyph.Tone.ERROR,
+            "grey" to WatchSessionGlyph.Tone.NEUTRAL, "green" to WatchSessionGlyph.Tone.SUCCESS, "brand" to WatchSessionGlyph.Tone.BRAND)
+        for (element in cases) {
+            val c = element.jsonObject
+            val status = c.text("status")
+            val standing = buildJsonObject {
+                c["facts"]!!.jsonObject.forEach { (key, value) -> put(key, value) }
+                put("status", status); put("running", status == "RUNNING"); put("queued", status == "QUEUED")
+            }
+            val target = WatchFixture.watch(targets = listOf(WatchFixture.target("S0", kind = "SESSION", status = standing))).targets[0]
+            val glyph = WatchProjection.stripGlyph(target)
+            assertEquals(c.text("case"), c.text("word"), glyph?.label)
+            assertEquals(c.text("case"), tones[c.text("tone")], glyph?.tone)
+        }
+    }
+
     /** A landing target says how its landing stands, never "Waiting for your reply": its run state is AWAITING_INPUT
      * for as long as it is open (board docs/mocks/watch-target-landing-word). */
     @Test fun aLandingTargetsWordIsItsLandings() {

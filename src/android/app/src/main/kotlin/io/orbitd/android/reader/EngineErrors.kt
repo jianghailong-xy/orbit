@@ -41,6 +41,8 @@ internal object EngineErrors {
         "invalid model selection (",
         // Antigravity's own sentence for a request to Google that failed (networkIssueErrorPrefix).
         "there was a network issue connecting to the server",
+        // Antigravity unable to reach Google to verify its saved Google sign-in (googleSignInUnreachableErrorPrefix).
+        "antigravity could not check its google sign-in: ",
         // Antigravity exiting abnormally mid-turn or during ACP startup handshake (antigravityExitedErrorPrefixes).
         "antigravity exited ",
         "antigravity signal: ",
@@ -48,6 +50,8 @@ internal object EngineErrors {
         "failed to start antigravity: authenticate agy acp: ",
         "failed to start antigravity: session/new: ",
         "failed to start antigravity: session/resume: ",
+        "failed to start antigravity: session/set_mode(",
+        "failed to start antigravity: session/set_model: ",
         "failed to start antigravity: agy acp returned no sessionid",
         "failed to start antigravity: prepare the private gemini directory: ",
         "failed to start antigravity: remove legacy approval hook: ",
@@ -67,10 +71,15 @@ internal object EngineErrors {
     /** Antigravity's other sentence for a request to Google that failed (web `NETWORK_ISSUE_ERROR_PREFIX`): retried, and the
      * card names the runner reaching Google — without the dropped connection's promise that nothing ran, which it doesn't make. */
     internal const val networkIssueErrorPrefix = "there was a network issue connecting to the server"
+    internal const val googleSignInUnreachableErrorPrefix = "antigravity could not check its google sign-in: "
 
     /** Is this Antigravity saying it could not reach Google's server? */
-    fun isNetworkIssueErrorText(text: String?): Boolean =
-        text != null && text.trimStart().lowercase().startsWith(networkIssueErrorPrefix)
+    fun isNetworkIssueErrorText(text: String?): Boolean {
+        if (text == null) return false
+        val opening = text.trimStart().lowercase()
+        return opening.startsWith(networkIssueErrorPrefix) ||
+            opening.startsWith(googleSignInUnreachableErrorPrefix)
+    }
 
     /** Antigravity (`agy`) exiting abnormally mid-turn or during ACP startup handshake (web `ANTIGRAVITY_EXITED_ERROR_PREFIXES`). */
     internal val antigravityExitedErrorPrefixes = listOf(
@@ -80,6 +89,8 @@ internal object EngineErrors {
         "failed to start antigravity: authenticate agy acp: ",
         "failed to start antigravity: session/new: ",
         "failed to start antigravity: session/resume: ",
+        "failed to start antigravity: session/set_mode(",
+        "failed to start antigravity: session/set_model: ",
         "failed to start antigravity: agy acp returned no sessionid",
         "failed to start antigravity: prepare the private gemini directory: ",
         "failed to start antigravity: remove legacy approval hook: ",

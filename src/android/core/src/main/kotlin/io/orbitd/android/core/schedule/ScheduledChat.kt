@@ -45,7 +45,7 @@ data class ScheduledChatRow(val sessionId: String, val title: String, val open: 
 
 /** The words of the Scheduled chat, as the web says them (web lib/scheduledChat.ts, components/ScheduleChatExtras.tsx). */
 object ScheduledChatCopy {
-    const val BUTTON = "Chat"
+    const val BUTTON = "Agent"
     const val TITLE = "Scheduled chat"
     const val RUNS_IN = "Runs in"
     const val OPEN_SESSION = "Open as a session"

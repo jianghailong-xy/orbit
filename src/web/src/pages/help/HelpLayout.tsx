@@ -22,9 +22,9 @@ const FALLBACK_CATEGORIES: HelpCategory[] = HELP_CATEGORIES.filter((c) => c.slug
 
 /**
  * The help center (/help…), styled in the same public frame as HomePage, DownloadPage and PrivacyPage:
- * the 60px top navigation bar (sticky frosted on scroll) and split footer on the 1228px grid, with the
- * documentation topic sidebar and page content aligned inside that grid. It sits outside the sign-in
- * gate so any article reads signed out; signed in, the help drawer docks as a 380px column on the right.
+ * the 60px top navigation bar (sticky frosted on scroll) on the 1228px grid, with the documentation
+ * topic sidebar and page content aligned inside that grid. It sits outside the sign-in gate so any
+ * article reads signed out; signed in, the help drawer docks as a 380px column on the right.
  */
 export function HelpLayout() {
   const queryClient = useQueryClient();
@@ -114,20 +114,6 @@ export function HelpLayout() {
           <main className="help-content">
             <Outlet />
           </main>
-        </div>
-
-        <div className="help-wrap">
-          <footer className="help-footer">
-            <span>Orbit</span>
-            <nav aria-label="More">
-              <Link to="/download">Download</Link>
-              <Link to="/help" aria-current="page">
-                Docs
-              </Link>
-              {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
-              {showHostedLinks && <Link to="/privacy">Privacy</Link>}
-            </nav>
-          </footer>
         </div>
       </div>
       <HelpDrawer />

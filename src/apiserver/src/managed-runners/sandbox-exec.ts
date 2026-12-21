@@ -21,6 +21,7 @@ import { Subject } from 'rxjs';
 import { AuthModule } from '../auth/auth.module';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { PAT_PREFIX } from '../auth/pat.service';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { sha256 } from '../common/crypto.util';
 import { untilStopping } from '../common/graceful-stop';
 import { answerUpgrade, routeUpgrades } from '../common/upgrade-routes';
@@ -1367,10 +1368,15 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
   async settle(): Promise<void> {
     const deps = this.deps;
     if (!deps || this.settling || this.stopping) return;
+    await timeLoopTick('sandbox_exec_settle', (tick) => this.settleUnheld(deps, tick));
+  }
+
+  private async settleUnheld(deps: SandboxExecDeps, tick: LoopTick): Promise<void> {
     this.settling = true;
     try {
       const now = deps.now();
       const rows = await unheldExecs(this.prisma, deps.runtime.lifecycle.deploymentId, now);
+      tick.handled(rows.length);
       const bySandbox = new Map<string, typeof rows>();
       for (const row of rows) bySandbox.set(row.sandboxId, [...(bySandbox.get(row.sandboxId) ?? []), row]);
       for (const [sandboxId, held] of bySandbox) {
@@ -1395,6 +1401,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
         }
       }
     } catch (error) {
+      tick.failed();
       this.log.warn(`the sandbox exec settle pass failed: ${(error as Error).message}`);
     } finally {
       this.settling = false;

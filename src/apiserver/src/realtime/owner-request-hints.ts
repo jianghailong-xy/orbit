@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ControlEvent, ControlEventType } from '@orbit/shared';
 import { Observable } from 'rxjs';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /** How often the owner's request rows are read for a stream that declared `hints=owner_requests`. */
@@ -107,6 +108,10 @@ export class OwnerRequestHints {
   private async tick(): Promise<void> {
     const ids = [...this.owners.keys()];
     if (ids.length === 0) return;
+    await timeLoopTick('owner_request_hints', (tick) => this.tellMoved(ids, tick));
+  }
+
+  private async tellMoved(ids: string[], tick: LoopTick): Promise<void> {
     try {
       const rows = await this.prisma.$queryRaw<Array<{ owner_id: string; version: string }>>(ownerRequestVersionSql(ids));
       const versions = new Map(rows.map((row) => [row.owner_id, row.version]));
@@ -124,9 +129,11 @@ export class OwnerRequestHints {
             ts: new Date().toISOString(),
             data: { version },
           });
+          tick.handled(1);
         }
       }
     } catch (error) {
+      tick.failed();
       this.log.warn(`owner_requests tick failed: ${(error as Error).message}`);
     }
   }

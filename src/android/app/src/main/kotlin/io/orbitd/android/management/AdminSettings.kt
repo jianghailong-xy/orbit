@@ -105,7 +105,7 @@ fun AdminSettings(api: ManagementApi, revision: Long, userId: String?, open: (Or
                     }
                 }
             }
-            FormSection { TextButton(onClick = { confirmingDelete = true }, enabled = record.ready) { Text("Delete user", color = Ink.red) } }
+            FormSection(DANGER_ZONE, headerColor = Ink.red) { TextButton(onClick = { confirmingDelete = true }, enabled = record.ready) { Text("Delete user", color = Ink.red) } }
             if (confirmingDelete) AlertDialog(onDismissRequest = { confirmingDelete = false }, title = { Text("Delete ${user.text("email")}?") },
                 text = { Text("This permanently removes the account if the server permits it.") },
                 confirmButton = { TextButton(onClick = {

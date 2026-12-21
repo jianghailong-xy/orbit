@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { sessionHeldSql } from '../common/session-release';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
+import { runnerPersonWaitingSql } from '../common/session-tree-sql';
 import { toolCallReturnedSql } from '../common/run-event-tool-calls';
 
 /**
@@ -137,4 +138,20 @@ export function runnerLinkHintsSql(runnerId: string): Prisma.Sql {
         ) decided
       ) AS "approvals"
   `;
+}
+
+/**
+ * The heartbeat answer's `personWaiting` for a beat that has no beat statement to read it off (an HTTPS beat, a full
+ * reconcile): runnerPersonWaitingSql in a statement of its own. Advice, not a decision: a reading that fails says
+ * nobody waits, and the runner hands its free slots out as it did before the word existed, rather than the beat fail.
+ */
+export async function readRunnerPersonWaiting(prisma: Pick<PrismaService, '$queryRaw'>, runnerId: string): Promise<boolean> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ personWaiting: boolean }>>(
+      Prisma.sql`SELECT ${runnerPersonWaitingSql(Prisma.sql`${runnerId}::uuid`)} AS "personWaiting"`,
+    );
+    return rows[0]?.personWaiting === true;
+  } catch {
+    return false;
+  }
 }

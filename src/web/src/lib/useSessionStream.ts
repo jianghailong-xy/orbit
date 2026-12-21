@@ -689,7 +689,7 @@ export function useSessionStream({
     // row. The snapshot is authoritative for rows known when its request began; reconcile below
     // preserves a local POST that committed while that older request was in flight.
     let queuedRefreshGeneration = 0;
-    const refreshQueued = (): void => {
+    const refreshQueued = (opts?: { authoritative?: boolean }): void => {
       const generation = ++queuedRefreshGeneration;
       const knownBefore = new Set(queuedRef.current.map((turn) => turn.turnId));
       const knownAcceptedBefore = new Set(
@@ -715,6 +715,7 @@ export function useSessionStream({
               attachments: (row.attachments ?? []).map((attachment) => ({
                 id: attachment.id,
                 mime: attachment.mimeType || 'application/octet-stream',
+                ...(attachment.name ? { name: attachment.name } : {}),
               })),
               // Every card the snapshot carried, so the placeholder this row paints is the card the
               // runner's echo will replace it with.
@@ -726,13 +727,18 @@ export function useSessionStream({
               (turn) => !acceptedUserTurnLanded(turn, selectedId, accRef.current),
             );
           setAcceptedUserTurns((current) =>
-            reconcileAcceptedUserTurnSnapshot(
-              accepted,
-              current,
-              selectedId,
-              knownAcceptedBefore,
-              rows.some((row) => row.opening && turnPlacementOf(row) !== 'accepted'),
-            ),
+            opts?.authoritative
+              ? [
+                  ...current.filter((turn) => turn.sessionId !== selectedId || !!turn.pending),
+                  ...accepted,
+                ].slice(-32)
+              : reconcileAcceptedUserTurnSnapshot(
+                  accepted,
+                  current,
+                  selectedId,
+                  knownAcceptedBefore,
+                  rows.some((row) => row.opening && turnPlacementOf(row) !== 'accepted'),
+                ),
           );
           const serverQueued = rows.flatMap((row) => {
             const queued = queuedTurnFromActiveSnapshot(row);
@@ -993,9 +999,16 @@ export function useSessionStream({
           // A snapshot started before this terminal signal must not resurrect an accepted/queued
           // fallback after the terminal cleanup below.
           queuedRefreshGeneration += 1;
-          setAcceptedUserTurns((current) =>
-            clearAcceptedUserTurnsForSession(current, selectedId),
-          );
+          if (ev.payload?.status === 'FAILED') {
+            // A run that died before echoing its user message still lists that turn in view=active
+            // so the reader keeps seeing what they sent above RunNeverStartedCard. Refresh from
+            // the post-final server state instead of wiping locally.
+            refreshQueued({ authoritative: true });
+          } else {
+            setAcceptedUserTurns((current) =>
+              clearAcceptedUserTurnsForSession(current, selectedId),
+            );
+          }
           return;
         }
         // Streaming increment: append to the in-progress assistant bubble. Don't
@@ -1214,6 +1227,9 @@ export function useSessionStream({
       if (closed || !paused) return;
       paused = false;
       fails = 0;
+      // Refresh active turns on revive so any un-echoed failed turn from the previous run retires
+      // immediately even when another client or auto-retry revived the session.
+      refreshQueued();
       // A window opened at a record stays off the stream until it reaches the tail (joinLiveRef).
       if (newerCursorRef.current !== null) return;
       connect();

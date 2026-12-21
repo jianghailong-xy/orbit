@@ -30,6 +30,8 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 /**
  * Which machine a workspace's new session reads its engines, models and accounts from, and where it runs (docs/workspace-machines-design.md
@@ -84,25 +86,75 @@ internal object ComposerMachine {
         if (machine.manual) Copy.MANUAL_ONLY else reason,
     ).joinToString(" · ")
 
+    /** The automatic pick's slot counts when every one is taken and the session would wait for one (`full` on the preview). */
+    data class SlotUse(val busy: Int, val waiting: Int, val total: Int)
+
     /** `POST /workspaces/:id/resolve-machine`'s answer (or its 400/409 refusal's body): the Auto pick and each machine's reason. */
-    data class Preview(val machineId: String?, val reasons: Map<String, String>, val refusal: String? = null) {
+    data class Preview(
+        val machineId: String?,
+        val reasons: Map<String, String>,
+        val refusal: String? = null,
+        val full: SlotUse? = null,
+    ) {
         companion object {
-            fun of(body: JsonObject, refusal: String? = null) = Preview(
-                machineId = if (refusal != null) null else body.text("machineId"),
-                reasons = body.objects("machines").mapNotNull { row ->
-                    row.text("machineId")?.let { id -> row.text("reason")?.let { id to it } }
-                }.toMap(),
-                refusal = refusal,
-            )
+            fun of(body: JsonObject, refusal: String? = null): Preview {
+                val full = (if (refusal == null) body["full"] as? JsonObject else null)?.let { f ->
+                    val total = (f["total"] as? JsonPrimitive)?.intOrNull ?: return@let null
+                    SlotUse(
+                        busy = (f["busy"] as? JsonPrimitive)?.intOrNull ?: total,
+                        waiting = (f["waiting"] as? JsonPrimitive)?.intOrNull ?: 0,
+                        total = total,
+                    )
+                }
+                return Preview(
+                    machineId = if (refusal != null) null else body.text("machineId"),
+                    reasons = body.objects("machines").mapNotNull { row ->
+                        row.text("machineId")?.let { id -> row.text("reason")?.let { id to it } }
+                    }.toMap(),
+                    refusal = refusal,
+                    full = full,
+                )
+            }
+        }
+    }
+
+    /** Full only describes the automatic pick: a pinned session waits on the machine its owner chose. */
+    fun activeFull(recommended: WorkspaceMachine?, picked: WorkspaceMachine?, preview: Preview?): SlotUse? =
+        if (picked == null && recommended != null && preview?.refusal == null) preview?.full else null
+
+    fun pillLabel(recommended: WorkspaceMachine?, picked: WorkspaceMachine?): String = when {
+        picked != null -> name(picked)
+        recommended != null -> Copy.pickForMe(name(recommended))
+        else -> Copy.NO_MACHINE_READY
+    }
+
+    fun autoDetail(recommended: WorkspaceMachine?, picked: WorkspaceMachine?, preview: Preview?): String? {
+        preview?.refusal?.let { return it }
+        recommended ?: return null
+        val full = activeFull(recommended, picked, preview)
+        return if (full != null) Copy.autoNowFull(name(recommended), full.total) else Copy.autoNow(name(recommended))
+    }
+
+    fun machineReason(
+        machine: WorkspaceMachine,
+        recommended: WorkspaceMachine?,
+        picked: WorkspaceMachine?,
+        preview: Preview?,
+    ): String? {
+        val full = activeFull(recommended, picked, preview)
+        return if (full != null && ObjectId.same(machine.id, recommended?.id)) {
+            Copy.allSlotsBusy(full.total, full.waiting)
+        } else {
+            preview?.reasons?.get(machine.id)
         }
     }
 }
 
 /**
- * The composer's machine pill, under the place pill (board `auto` / `override` frames): the machine it will run on — the recommended
- * one, or the machine picked, with a pin glyph — shown only when the workspace has two or more machines. With none ready it warns
- * "No machine ready". Its menu opens with Pick for me and the recommendation, then every attached machine — Manual-only ones
- * included — with its live availability.
+ * The composer's machine line, quietly seated under the place pill without a competing border: "Pick for me · <machine>" when
+ * automatic (with inline amber "· Full" if all slots are busy), or "<machine>" with a leading pin glyph when pinned — shown only
+ * when the workspace has two or more machines. With none ready it warns "No machine ready". Its menu opens with Pick for me and
+ * the recommendation, then every attached machine — Manual-only ones included — with its live availability.
  */
 @Composable
 internal fun MachinePill(
@@ -117,41 +169,47 @@ internal fun MachinePill(
     if (machines.size < 2) return
     var open by remember { mutableStateOf(false) }
     val refused = picked == null && recommended == null
-    val label = picked?.let(ComposerMachine::name) ?: recommended?.let(ComposerMachine::name) ?: Copy.NO_MACHINE_READY
+    val full = ComposerMachine.activeFull(recommended, picked, preview)
+    val label = ComposerMachine.pillLabel(recommended, picked)
     val spoken = when {
-        picked != null -> Copy.runsPinned(label)
-        recommended != null -> Copy.runsAutomatically(label)
+        picked != null -> Copy.runsPinned(ComposerMachine.name(picked))
+        recommended != null -> Copy.runsAutomatically(ComposerMachine.name(recommended), full != null)
         else -> Copy.NO_MACHINE_READY_ARIA
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val amber = Ink.amber
+    val lineInk = if (refused) amber else muted
+    val leadIcon = when {
+        refused -> R.drawable.ic_warning
+        picked != null -> R.drawable.ic_pin_filled
+        else -> R.drawable.ic_runner
+    }
     Box {
         Row(
-            Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            Modifier.clip(RoundedCornerShape(8.dp))
                 .clickable(enabled = enabled, role = Role.Button) { open = true }
                 .semantics(mergeDescendants = true) { contentDescription = spoken }
                 .testTag("new-session-machine")
-                .heightIn(min = 32.dp).padding(horizontal = 12.dp),
+                .heightIn(min = 28.dp).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(if (refused) R.drawable.ic_warning else R.drawable.ic_runner), null, Modifier.size(15.dp),
-                tint = if (refused) amber else muted)
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (refused) amber else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.widthIn(max = 200.dp))
-            if (picked != null) {
-                Spacer(Modifier.width(5.dp))
-                Icon(painterResource(R.drawable.ic_pin_filled), null, Modifier.size(12.dp), tint = muted)
+            Icon(painterResource(leadIcon), null, Modifier.size(13.dp), tint = lineInk)
+            Spacer(Modifier.width(5.dp))
+            Text(label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = lineInk, modifier = Modifier.widthIn(max = 240.dp))
+            if (full != null) {
+                Spacer(Modifier.width(4.dp))
+                Text("· ${Copy.FULL}", style = MaterialTheme.typography.bodySmall, color = amber)
             }
-            Spacer(Modifier.width(6.dp))
-            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
+            Spacer(Modifier.width(5.dp))
+            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(12.dp), tint = lineInk)
         }
         OrbitDropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.testTag("new-session-machine-menu").widthIn(min = 260.dp)) {
-            MachineOption(Copy.PICK_FOR_ME, preview?.refusal ?: recommended?.let { Copy.autoNow(ComposerMachine.name(it)) },
+            MachineOption(Copy.PICK_FOR_ME, ComposerMachine.autoDetail(recommended, picked, preview),
                 on = picked == null) { open = false; onPick(null) }
             machines.forEach { machine ->
-                MachineOption(ComposerMachine.name(machine), ComposerMachine.detailLine(machine, managed, preview?.reasons?.get(machine.id)),
+                MachineOption(ComposerMachine.name(machine),
+                    ComposerMachine.detailLine(machine, managed, ComposerMachine.machineReason(machine, recommended, picked, preview)),
                     on = picked?.id == machine.id) { open = false; onPick(machine) }
             }
         }

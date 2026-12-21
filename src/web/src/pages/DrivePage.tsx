@@ -27,7 +27,7 @@ import { setTitleDragImage } from '../components/SessionListRow';
 import { DriveWriterName } from '../components/drive/DriveWriterName';
 import { DriveMoveDialog } from '../components/drive/DriveMoveDialog';
 import { DriveShareDialog } from '../components/drive/DriveShareDialog';
-import { DriveAgentsButton } from '../components/drive/DriveAgentsButton';
+import { PageChatButton } from '../components/PageChatButton';
 import { DrivePendingActions, pendingStatus } from '../components/drive/DrivePendingActions';
 import { DriveStoragePill } from '../components/drive/DriveStorage';
 import { DriveTrash } from '../components/drive/DriveTrash';
@@ -890,10 +890,16 @@ function DriveBrowser() {
             <Button icon={<FolderAddOutlined />} onClick={() => void newFolder(folder?.id ?? null)}>
               New folder
             </Button>
-            <Button icon={<UploadOutlined />} onClick={() => picker.current?.click()}>
+            <Button variant="primary" icon={<UploadOutlined />} onClick={() => picker.current?.click()}>
               Upload
             </Button>
-            <DriveAgentsButton agents={agents} />
+            <PageChatButton
+              open={agents.open}
+              onToggle={agents.toggle}
+              working={agents.working}
+              needsYouCount={agents.count}
+              data-drive-chat=""
+            />
             <input
               ref={picker}
               type="file"

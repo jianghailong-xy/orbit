@@ -4050,9 +4050,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
       // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
       '2317_retired_checkout_schema_drop',
-      // 2318 adds the nullable `schedule_run.covers_slot_at` column (no default, backfill, constraint, trigger or
-      // index). It names no `task` object, preserved relation, trigger, function or the DONE fence.
+      // 2318 adds a nullable schedule_run column, with no rewrite or preserved ledger change.
       '2318_schedule_run_covers_slot',
+      // Catalog-only source refusal constraint and machine remote probe column.
+      '2319_source_remote_missing_and_machine_remotes',
+      // Catalog-only widening of the session source refusal constraint.
+      '2320_source_work_dir_not_git',
       // 2319 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
       '2319_help_ask_origin',
       // 2320 creates help_ask_probe, the guide's machine checks: a new table and its indexes. No task or judgment data

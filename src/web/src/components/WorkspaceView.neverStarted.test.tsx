@@ -541,4 +541,66 @@ describe('a session whose run never started', { timeout: 60_000 }, () => {
 
     expect(card()).toBeNull();
   });
+
+  it('shows the user’s un-echoed message above RunNeverStartedCard when the engine died before starting', async () => {
+    const prompt = 'Optimize file format rendering for PDF and Markdown';
+    vi.mocked(listQueuedTurns).mockImplementation(async () => [{
+      turnId: '0195c0de-0000-7000-8000-0000000000c1',
+      kind: 'message',
+      placement: 'accepted',
+      opening: true,
+      content: prompt,
+      createdAt: '2026-12-20T13:49:00.000Z',
+      attachments: [],
+    }] as never);
+    await mount({
+      ...BASE,
+      title: 'Optimize file format rendering',
+      provider: 'antigravity',
+      engine: 'antigravity',
+      status: 'FAILED',
+      numTurns: 0,
+      engineStartedAt: null,
+      error: 'antigravity runtime not initialized',
+      prompt,
+    });
+
+    await act(async () => {
+      await vi.waitFor(() => expect(mounted().textContent).toContain(prompt), { timeout: 20_000, interval: 20 });
+    });
+    const html = mounted().innerHTML;
+    expect(html.indexOf(prompt)).toBeGreaterThan(-1);
+    expect(html.indexOf('data-run-never-started')).toBeGreaterThan(html.indexOf(prompt));
+    expect(card()?.getAttribute('data-run-never-started')).toBe('ENGINE_DIED');
+    expect(mounted().querySelectorAll('[data-run-never-started]')).toHaveLength(1);
+    expect(mounted().querySelector('.chat-user-cancel')).toBeNull();
+  });
+
+  it('does not offer Cancel on an un-echoed failed follow-up turn above RunNeverStartedCard', async () => {
+    const followUp = 'Try rendering the CSV table again';
+    vi.mocked(listQueuedTurns).mockImplementation(async () => [{
+      turnId: '0195c0de-0000-7000-8000-0000000000c2',
+      kind: 'message',
+      placement: 'accepted',
+      content: followUp,
+      createdAt: '2026-12-20T13:50:00.000Z',
+      attachments: [],
+    }] as never);
+    await mount({
+      ...BASE,
+      title: 'Optimize file format rendering',
+      provider: 'antigravity',
+      engine: 'antigravity',
+      status: 'FAILED',
+      numTurns: 0,
+      engineStartedAt: null,
+      error: 'antigravity runtime not initialized',
+    });
+
+    await act(async () => {
+      await vi.waitFor(() => expect(mounted().textContent).toContain(followUp), { timeout: 20_000, interval: 20 });
+    });
+    expect(mounted().querySelector('.chat-user-cancel')).toBeNull();
+    expect(card()?.getAttribute('data-run-never-started')).toBe('ENGINE_DIED');
+  });
 });

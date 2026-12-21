@@ -430,6 +430,29 @@ final class RunnerPageFormatTests: XCTestCase {
                                                        engine: "claude"))
     }
 
+    /// A Claude account whose Mac would not open its login Keychain: the reason and the fix under its own
+    /// row (board claude-keychain-unreadable ②), and the generic note only for an account it doesn't explain.
+    func testAKeychainTheRunnerCouldNotOpenIsSaidOnItsOwnRow() {
+        let keychain = "The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes."
+        let alone = RunnerEngineHealth(engine: "claude", installed: true, auth: "unknown",
+                                       accounts: [RunnerEngineAccount(id: "default", auth: "unknown", keychainUnreadable: true)])
+        let lines = RunnerPageFormat.accountLines(alone)
+        XCTAssertEqual(lines.map { RunnerPageFormat.keychainUnreadableNote($0) }, [keychain])
+        XCTAssertNil(RunnerPageFormat.signedOutNote(lines[0], alone: true, engine: "claude"), "unknown is not a sign-out")
+        XCTAssertNil(RunnerPageFormat.couldntCheckNote(alone, engine: "claude"), "the row already says why")
+
+        let mixed = RunnerEngineHealth(engine: "claude", installed: true, auth: "unknown",
+                                       accounts: [RunnerEngineAccount(id: "default", auth: "unknown", keychainUnreadable: true),
+                                                  RunnerEngineAccount(id: "a1", name: "Work", auth: "unknown")])
+        XCTAssertEqual(RunnerPageFormat.accountLines(mixed).map { RunnerPageFormat.keychainUnreadableNote($0) }, [keychain, nil])
+        XCTAssertNotNil(RunnerPageFormat.couldntCheckNote(mixed, engine: "claude"), "Work's check still got no answer")
+
+        // Only beside unknown: an account that answers is read as it answers.
+        let signedIn = RunnerEngineHealth(engine: "claude", installed: true, auth: "yes",
+                                          accounts: [RunnerEngineAccount(id: "default", auth: "yes", keychainUnreadable: true)])
+        XCTAssertNil(RunnerPageFormat.keychainUnreadableNote(RunnerPageFormat.accountLines(signedIn)[0]))
+    }
+
     func testTheRowShowsDefaultsQuotaAndEachAccountHasItsOwn() throws {
         let wikova = try wikova()
         // One window on the row — the one closest to its limit — and every window on the engine page.

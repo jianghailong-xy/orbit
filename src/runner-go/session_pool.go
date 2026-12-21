@@ -276,6 +276,15 @@ type sessionPool struct {
 	// capacityFreed makes the claim gate due (linkGates.markClaim). Called under p.mu: it must not block. Nil where
 	// no link stands behind the pool.
 	capacityFreed func()
+	// holdForPerson: the control plane's last heartbeat answer said a person is waiting on a session queued for this
+	// runner (HeartbeatResponse.PersonWaiting), and no claim has been answered since. While it holds, one free slot is
+	// kept from the SubAgent queue (canAdmitSubagentLocked) and a claim is asked for instead, which the control plane
+	// answers person first. It ends with the next claim's answer, whatever it is (claimAnswered): an empty one, or one
+	// whose session has taken its slot. So a word that is stale — the session already claimed, or one no claim can take
+	// — costs the SubAgents one claim, never more. personHoldGeneration tells a later word from the one a claim was
+	// asked under, so a claim answered after a new word does not end it.
+	holdForPerson        bool
+	personHoldGeneration uint64
 	// returnFullSlot gives back to the control plane the claim of a session this runner has no slot for
 	// (POST /runner/sessions/:id/return-slot, reason runner_full), answering the session's status after it and whether
 	// the slot was given back. Set by runLoop; nil in a pool no control plane stands behind.
@@ -938,6 +947,7 @@ func appendWorktreeReceipt(message, note string) string {
 func (p *sessionPool) signalLocked(s *liveSession) {
 	p.drainSubagentQueueLocked()
 	p.noteCapacityLocked()
+	p.offerHeldSlotLocked()
 	if s != nil {
 		p.noteColdLocked(s)
 		close(s.wake)
@@ -1064,7 +1074,8 @@ func (p *sessionPool) parentHasExemptForegroundSubagentLocked(sessionID string) 
 
 // canAdmitSubagentLocked reports whether queued SubAgent sa can start now: immediately if it is a
 // foreground call whose active parent has not lent its turn slot to another foreground SubAgent yet,
-// otherwise whenever total occupied slots are below max.
+// otherwise whenever total occupied slots are below max — less the one slot kept for a claim while a person
+// waits (holdForPerson).
 func (p *sessionPool) canAdmitSubagentLocked(sa *subagentSlot) bool {
 	if sa.foreground && sa.sessionID != "" {
 		if s := p.sessions[sa.sessionID]; s != nil && s.active && !p.parentHasExemptForegroundSubagentLocked(sa.sessionID) {
@@ -1072,7 +1083,58 @@ func (p *sessionPool) canAdmitSubagentLocked(sa *subagentSlot) bool {
 		}
 	}
 	occupied, _ := p.admissionOccupancyLocked()
+	if p.holdForPerson {
+		return occupied+1 < p.max
+	}
 	return occupied < p.max
+}
+
+// setPersonWaiting records the heartbeat answer's personWaiting (holdForPerson). A new word starts a new hold, which
+// only a claim asked after it can end; a slot already free is offered to a claim at once. Its end lets the SubAgent
+// queue take what is free.
+func (p *sessionPool) setPersonWaiting(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !on {
+		if p.holdForPerson {
+			p.holdForPerson = false
+			p.signalLocked(nil)
+		}
+		return
+	}
+	p.personHoldGeneration++
+	p.holdForPerson = true
+	p.offerHeldSlotLocked()
+}
+
+// personHold is the hold a claim about to be asked is asked under (claimAnswered).
+func (p *sessionPool) personHold() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.personHoldGeneration
+}
+
+// claimAnswered ends the hold a claim was asked under (personHold), once its answer is settled: an empty claim, or a
+// claimed session registered with its slot. A later word (a new generation) stands.
+func (p *sessionPool) claimAnswered(generation uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.holdForPerson || generation != p.personHoldGeneration {
+		return
+	}
+	p.holdForPerson = false
+	p.signalLocked(nil)
+}
+
+// offerHeldSlotLocked asks for a claim while the slot kept for a person is free, so the claim, not the next SubAgent,
+// decides who takes it.
+func (p *sessionPool) offerHeldSlotLocked() {
+	if !p.holdForPerson || p.capacityFreed == nil {
+		return
+	}
+	if occupied, _ := p.admissionOccupancyLocked(); occupied < p.max {
+		p.capacityFreed()
+	}
 }
 
 // drainSubagentQueueLocked grants slots in FIFO order to every queued SubAgent that can now start.

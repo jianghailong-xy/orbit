@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import io.orbitd.android.chat.ChatMetrics
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.directory.DirectoryData
 import androidx.compose.runtime.LaunchedEffect
@@ -34,8 +32,7 @@ fun DriveDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitR
     LaunchedEffect(store) { store.uploads.start(); if (store.uploads.busy) DriveUploads.start(app) }
     LaunchedEffect(route) { if (route.recordId == DRIVE_UPLOADS_RECORD) store.showUploads = true }
     val openSession = { id: String -> open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK)) }
-    // The Drive chat (board drive-chat 02 frames 9–12): its round button on a folder — over Upload (owner Q1 A) — and on a file; Trash
-    // and Storage host none.
+    // Drive's chat sheet is opened from the top-bar DriveChatButton on folder and file pages; Trash and Storage host none.
     Box(Modifier.fillMaxSize()) {
         when (route.destination) {
             Destination.DRIVE_FILE -> DriveFilePage(store, route, open, openSession, back)
@@ -45,8 +42,8 @@ fun DriveDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitR
         }
         when (route.destination) {
             Destination.DRIVE_TRASH, Destination.DRIVE_STORAGE -> {}
-            Destination.DRIVE_FILE -> if (!store.videoOpen) DriveChatLayer(store, api, data, open, fabBottom = ChatMetrics.fabEdge)
-            else -> if (!store.selecting) DriveChatLayer(store, api, data, open, fabBottom = DriveMetrics.uploadBottom + 56.dp + ChatMetrics.fabEdge)
+            Destination.DRIVE_FILE -> if (!store.videoOpen) DriveChatLayer(store, api, data, open)
+            else -> if (!store.selecting) DriveChatLayer(store, api, data, open)
         }
     }
 }

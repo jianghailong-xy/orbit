@@ -609,7 +609,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(open.contains("app.openProjectFromConversation(address.projectID, overConsole: rowNavigation == .push)"),
                       "a phone pushes the project's page over the sessions page, so back returns to it")
 
-        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         for part in ["SessionRow(session: session, navigation: rowNavigation,",
                      "let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil",
                      "let scope: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open",
@@ -1122,7 +1122,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(move.contains("if onSessions == nil, let membership = session.projectMembership, membership.role != .coordinator { return nil }"),
                       "a member whose project has no row here moves on its own")
 
-        let memberRow = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let memberRow = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         XCTAssertFalse(memberRow.contains("projectMark") || memberRow.contains("onSessions"),
                        "the project's own page draws its members unmarked")
     }
@@ -1223,7 +1223,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the pushed page keeps its own way; a column's selection switches only the conversation")
         let go = try slice(page, from: "private func go(_ action: @escaping () -> Void) {", to: "\n    }")
         XCTAssertTrue(go.contains("if let leaveSheet { leaveSheet(action) } else { action() }"))
-        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session)", to: "\n    }")
+        let row = try slice(page, from: "@ViewBuilder private func sessionRow(_ session: Session,", to: "\n    }")
         XCTAssertTrue(row.contains("let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil"),
                       "the coordinator's and members' rows press through the shared shell")
         XCTAssertTrue(row.contains("SessionRow(session: session, navigation: rowNavigation,"))

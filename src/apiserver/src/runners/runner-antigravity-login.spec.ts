@@ -250,7 +250,7 @@ test('the pasted code is handed over by one heartbeat and is never stored, read 
     assert.deepEqual(await h.beat(), { action: 'code', engine: 'antigravity', code: `${CODE}-again`, attempt });
 
     await h.report({ status: 'done', attempt });
-    assert.deepEqual(await h.state(), { status: 'done', engine: 'antigravity', userCode: null, url: null, message: null, account: null, at: attempt });
+    assert.deepEqual(await h.state(), { status: 'done', engine: 'antigravity', userCode: null, url: null, message: null, account: null, at: attemptOf(h.row) });
   });
   assert.equal(logs.includes(CODE), false, 'no log line carries the code');
   assert.equal(

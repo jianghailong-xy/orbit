@@ -2460,6 +2460,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Whether the control plane takes a claim scoped to named sessions (drainClaimScope).
 			drainScopedClaims.Store(resp.DrainScopedClaims)
 			pool.setCapacityClaims(resp.CapacityClaims)
+			// A person waits on a session queued here: the next free slot goes to a claim, not a queued SubAgent.
+			pool.setPersonWaiting(resp.PersonWaiting)
 			// Whether this runner reports a failed turn and the release separately (session_release.go): this answer's word.
 			t.noteSessionReleaseOffer(resp)
 			// Idle sleep: accept the manager's request while there is still nothing to do here, and stop
@@ -3680,9 +3682,13 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			}
 		}
 		pool.setClaimInFlight(true)
+		// The person hold this claim is asked under: its answer ends that hold, and no later one (claimAnswered).
+		personHold := pool.personHold()
 		job, err := t.claimSession(loopCtx, &claims, scope...)
 		pool.setClaimInFlight(claims.kept())
 		if err != nil {
+			// A claim that failed takes no slot for anyone: the SubAgents are not kept waiting through an outage.
+			pool.claimAnswered(personHold)
 			if loopCtx.Err() != nil {
 				break
 			}
@@ -3743,6 +3749,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// failure starts its wait over.
 		claimFailures = 0
 		if job == nil {
+			// Nobody this runner can take is waiting after all: the slot kept for a person goes back to the SubAgents.
+			pool.claimAnswered(personHold)
 			if len(scope) > 0 {
 				// A drain-scoped claim that found nothing: the queue may hold other sessions for this runner,
 				// which it is not taking, so it waits as a pool with no capacity does rather than ask again at once.
@@ -3815,6 +3823,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			startSession(job, reclaimInitiallyActive(status))
 		}
 		endTakeover()
+		// The claimed session holds its slot now (or never needed one): the hold has done its work.
+		pool.claimAnswered(personHold)
 	}
 
 	// The sweep stops after the checkout it is on, which is waited for below: killed halfway, that would be left half

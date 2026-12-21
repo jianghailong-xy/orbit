@@ -12,6 +12,7 @@ import {
   type WatchLeaf,
   type WatchPredicate,
   type WatchRefusalCode,
+  type WatchSessionTargetStatusView,
   type WatchState,
   type WatchTargetKind,
   type WatchTargetView,
@@ -19,6 +20,7 @@ import {
 } from '@orbit/shared';
 import { api } from '../api';
 import { routeId } from './idCodec';
+import { SESSION_MARKS, SESSION_ROW_ICON_TIPS, sessionDisplayState, sessionMarks, type SessionMarkTone } from './sessionDisplay';
 
 /**
  * What the web draws a Watch from, and the words it draws it with.
@@ -398,8 +400,9 @@ export function stripCounts(targets: readonly Pick<WatchTargetView, 'targetKind'
 }
 
 /**
- * A session target's word, by its run state: the one its own header's glyph says for that state
- * (`SessionStatusGlyph.make(runState:)` natively), held to it by `watch-strip.fixture.json`.
+ * A session target's word from an older server, which sends no phase facts, and for a released session,
+ * by its run state: the one its own header's glyph says for that state (`SessionStatusGlyph.make(runState:)`
+ * natively), held to it by `watch-strip.fixture.json`.
  */
 export const SESSION_TARGET_WORDS: Record<string, string> = {
   QUEUED: 'Queued',
@@ -410,6 +413,35 @@ export const SESSION_TARGET_WORDS: Record<string, string> = {
   FAILED: 'Failed',
   ENDED: 'Ended',
 };
+
+/** A session target's pill colour (index.css `.status-pill`): a mark's own colour, and its state's. */
+const MARK_PILL_TONE: Record<SessionMarkTone, string> = { amber: 'awaiting', red: 'failed', grey: 'todo' };
+const PHASE_PILL_TONE: Record<string, string> = { PENDING: 'queued', RUNNING: 'running', IDLE: 'todo' };
+
+/**
+ * A session target's word and pill colour as its own row words it (board docs/mocks/session-display-three-states):
+ * its first mark (Needs you, Failed, Retrying, On hold…); a parked session a wake will resume as Will resume, never
+ * "Waiting for your reply"; else its state, Queued, Running or Idle. Null from an older server, which sends no facts,
+ * and for a released session with no mark, which keep their run state's word (`SESSION_TARGET_WORDS`). Held to
+ * `watch-strip.fixture.json`'s `sessionFacts`; the native client's `WatchProjection.stripGlyph`.
+ */
+export function sessionTargetStanding(standing: WatchSessionTargetStatusView): { word: string; tone: string } | null {
+  const facts = {
+    phase: standing.phase,
+    released: standing.released,
+    lastTurnOutcome: standing.lastTurnOutcome,
+    waitingOn: standing.waitingOn,
+    holdReason: standing.holdReason,
+    endReason: standing.endReason,
+  };
+  const state = sessionDisplayState(facts);
+  if (!state) return null;
+  const mark = sessionMarks(facts)?.[0];
+  if (mark) return { word: SESSION_MARKS[mark].word, tone: MARK_PILL_TONE[SESSION_MARKS[mark].tone] };
+  if (facts.released === true) return null;
+  if (state.phase === 'IDLE' && facts.waitingOn === 'WAKE') return { word: SESSION_ROW_ICON_TIPS.WILL_RESUME, tone: 'todo' };
+  return { word: state.word, tone: PHASE_PILL_TONE[state.phase] };
+}
 
 /**
  * A landing session target's word, by how its landing settled (`targetLanding.settledAs`), `OPEN`

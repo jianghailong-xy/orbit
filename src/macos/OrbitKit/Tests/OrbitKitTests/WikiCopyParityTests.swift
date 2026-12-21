@@ -259,8 +259,6 @@ final class WikiCopyParityTests: XCTestCase {
         XCTAssertEqual(WikiCopy.newSinceLastLooked(4), "4 new since you last looked")
         assertSays(web, "wikiNewSinceLastLooked = (count: number): string => `${count} new since you last looked`",
                    in: Self.lib)
-        XCTAssertEqual(WikiCopy.inSpace("wikova"), "· in wikova")
-        assertSays(web, "wikiInSpace = (space: string): string => `· in ${space}`", in: Self.lib)
         XCTAssertEqual(WikiCopy.spaceWaiting(2), "· 2 waiting")
         assertSays(web, "wikiSpaceWaiting = (count: number): string => `· ${count} waiting`", in: Self.lib)
         // The native picker's documents, in the documents' own words and plural.
@@ -405,11 +403,10 @@ final class WikiCopyParityTests: XCTestCase {
         assertOrder(body, ["{status}",
                            "<Link className=\"wk-banner\" to={`${wikiSpacePath(space.slug)}/review`} data-waiting={here.pendingOps ?? 0}>",
                            "<WikiPlanBanners space={space} />",
-                           "<WikiPlanBanners key={row.id} space={row} elsewhere={names.get(row.id) ?? row.title} />",
                            "<WikiPlanCard space={space} />", "<WikiRunsCard space={space} />",
                            "title={WIKI_RECENT_DECISIONS}", "title={WIKI_RECENTLY_CHANGED}", "<UsageCard space={detail.data} />"],
                     "Activity's blocks")
-        XCTAssertEqual(WikiLogic.ActivityBand.allCases, [.status, .reviewBanner, .planBanners, .otherPlanBanners, .runs,
+        XCTAssertEqual(WikiLogic.ActivityBand.allCases, [.status, .reviewBanner, .planBanners, .runs,
                                                          .recentDecisions, .recentlyChanged, .agentsUsed])
         XCTAssertEqual(WikiLogic.ActivityBand.allCases.compactMap(\.title),
                        [WikiRunsCopy.runs, WikiCopy.recentDecisions, WikiCopy.recentlyChanged, WikiCopy.agentsUsed])
@@ -420,15 +417,11 @@ final class WikiCopyParityTests: XCTestCase {
         }
         // The Runs card is no desktop card: a phone draws it as the native band is drawn.
         XCTAssertFalse(css.contains(".wk-jobs-card { display: none; }"), "a phone keeps the Runs card")
-        // The first banner: this space's proposals alone, into its own Review; the other spaces' plans that
-        // wait come after the space's own.
+        // The first banner: this space's proposals alone, into its own Review; this space's plan banners follow.
         assertSays(page, "const proposals = wikiProposalsBanner(spaces, space.id);", in: Self.activity)
-        assertSays(page, "const elsewhere = spaces.filter((row) => row.id !== space.id && (row.planWaiting ?? 0) > 0);",
-                   in: Self.activity)
         let card = try source(Self.planCard)
-        assertSays(card, "const banners = waiting.length > 0 || elsewhere ? waiting : "
+        assertSays(card, "const banners = waiting.length > 0 ? waiting : "
                    + "[{ ...wikiPlanBanner(look, plan, context), look, count: 0 }];", in: Self.planCard)
-        assertSays(card, "{elsewhere ? `${banner.text} ${wikiInSpace(elsewhere)}` : banner.text}", in: Self.planCard)
         // One banner for each kind of thing the plan waits for, in the order the looks win.
         let plan = try source(Self.planLib)
         assertSays(plan, "['held', held], ['draftFailed', wikiPlanFailedJob(state) ? 1 : 0], "
