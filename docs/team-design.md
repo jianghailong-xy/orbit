@@ -1,14 +1,20 @@
 # Teams in Orbit: design
 
-Status: draft for the owner's review. Nothing here is built. The open questions in §10 need the owner's answers
-before any board or migration.
+Status: draft, revision 2 (2026-12-21), for the owner's review. Nothing here is built. Revision 2 checks the draft
+against the code as it stands, folds in what the pricing page has promised for the Team plan since (§2.1, §6.1,
+§8.1), and adds the surfaces revision 1 left out (§5.1, §7.1, §8.2). The open questions in §10 need the owner's
+answers before any board or migration.
 
 ## 1. Where Orbit stands today
 
 Orbit is a multi-user server made of single-person accounts. Every row that matters carries an `ownerId` that points
-at one `User`. Isolation rests on that column: about 370 apiserver files filter by it, about 535 sites read
-`req.user.id` as "the owner", and `auth/tenant-isolation-census.spec.ts` fails any route that a second account can
-reach.
+at one `User`. Isolation rests on that column: 142 of the 242 models carry it (60 with a foreign key to `user`),
+596 handler parameters take `@CurrentUser()` and read its `userId` as "the owner", and
+`auth/tenant-isolation-census.spec.ts` fails any route that a second account can reach.
+
+The schema already keeps the two meanings of "user" apart. Rows that belong to a person, not to their work, are
+keyed by `userId`: refresh tokens, identities, device tokens, avatars, pool people, session guests. Teams keep that
+split and build on it: `ownerId` becomes the account, `userId` stays the person.
 
 Some cross-person pieces already exist. Each one is narrow and was built for its own case:
 
@@ -19,6 +25,10 @@ Some cross-person pieces already exist. Each one is narrow and was built for its
 | `SessionGuest` (0560) | one session: a guest reads it and sends turns, with a daily cap | none: invited or not |
 | `ShareLink` | a read-only view of a session | none |
 | `ProjectMember` | agents (workspaces) on a project's team, not people | `ProjectRole` |
+| Impersonation (`auth/impersonation.ts`) | an administrator reads Orbit as another account | read-only, time-limited |
+
+Impersonation matters as a precedent: `JwtAuthGuard` already sets `req.user.userId` to an account other than the
+person holding the token, and keeps the person in the credential. §3.1 does the same thing for a team member.
 
 None of these lets two people own the same project, see the same task board, or decide on the same cards. That is
 what "team" has to add.
@@ -32,6 +42,25 @@ what "team" has to add.
    `request_owner_action`, verdicts, landings) goes to a person who can make it, and the record says who made it.
 4. Every write records which person did it, and every cost records whose work it was.
 5. Nobody's personal space changes. A person who never joins a team sees no difference.
+
+### 2.1 What the pricing page already promises
+
+The home page has listed a Team plan as "Coming soon" since 2026-12-19 (`src/web/src/pages/HomePage.tsx`). It is
+the public statement of scope, so the design has to deliver each line:
+
+| Pricing line | What it requires |
+| --- | --- |
+| $20 per seat per month | a team is billed as one account, by seats (§8.1) |
+| Shared projects, runners, approvals | §3, §5, §6.1 |
+| AI models: shared pools, $0 markup | team pools; Orbit still never meters tokens (§6.2) |
+| Your machines: unlimited, shared fleet | team runners (§6.1) |
+| Cloud Machine: 4 cores, 8 GiB, 512 GiB disk per seat | one managed runner per seat, not one per team (§6.1) |
+| Sandboxes: 200 core-hours per seat, pooled, then $0.04 per core-hour | one monthly allowance for the account (§8.1) |
+| Orbit Drive: 1 TiB per seat, shared pool | one Drive quota for the account (§8.1) |
+| Past the limit: pauses, or team cap | a spend cap on the account, set by an OWNER (§8.1) |
+
+Two of revision 1's questions are answered by this: teams are for the hosted server with many teams (Q1), and a team
+pays as one account (Q5).
 
 ## 3. The core decision: a team is a kind of owner
 
@@ -70,11 +99,17 @@ How a person sees which account they are in (switcher, cues, cards): board `docs
 Each request carries the account it acts in: a header (`X-Orbit-Account`) from the clients, defaulting to the
 personal account. `JwtAuthGuard` checks membership once and sets two values the rest of the code reads:
 
-- `ownerId`: the account. Every existing filter uses this, and the code stops reading `req.user.id` as the owner.
+- `ownerId`: the account. Every existing filter uses this, and the code stops reading `user.userId` as the owner.
 - `actorId`: the person. Every write and every decision records it.
 
-Replacing the ~535 `req.user.id` reads with `req.ownerId` or `req.actorId` is the mechanical bulk of the work. A
-census like the PAT route census can require every route to name which one it reads.
+Both live on `AuthUser`, which all 596 `@CurrentUser()` sites already receive. Replacing each `user.userId` read
+with `user.ownerId` or `user.actorId` is the mechanical bulk of the work. Removing `userId` from the type at the end
+makes the compiler find any site that was missed, and a census like the PAT route census can require every route
+to name which one it reads.
+
+The membership check runs on every request, so it reads a cached set per person that is dropped when a membership
+changes, the way `DisabledAccounts` works today. Removing a member takes effect on their next request and closes
+their open streams (§8.2).
 
 A runner, a session and an agent already belong to one owner, so the runner side needs no header: an agent working
 for a team task acts in the team account because its session's `ownerId` is the team.
@@ -125,6 +160,18 @@ requester, or to the OWNERs when the requester left too, and an open item says s
 The Agent Contract changes in one place: "the owner" becomes "the person this work answers to". Agents never pick
 an addressee themselves. Orbit resolves it, so the tool surface stays the same.
 
+### 5.1 Several people in one session
+
+A personal session has one human voice. A team session can have several, so:
+
+- Every user turn records the member who sent it, and the transcript shows their name when the session has had more
+  than one sender. A turn already tells a person's turn from a session's, and names an outside sender (the
+  `externalSender*` columns, written for Feishu). A member's turn gains the same thing as a `sentById`.
+- A tool permission prompt goes to the member whose turn is running. An ADMIN may answer it too. Another MEMBER sees
+  it and cannot answer it: otherwise one member could approve a command under another member's name.
+- An agent's reply goes to the session, not to a person. Only the member whose turn it answers is notified.
+- A turn sent while another member's turn is running queues behind it, as a second turn from one owner does today.
+
 ## 6. Shared resources
 
 ### 6.1 Runners
@@ -138,6 +185,13 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
 - A member's personal runner is never used for team work unless its person explicitly adds it to the team. Adding it
   says, in the card, that team agents will run with that machine account's files.
 - Managed runners are made for the account that asks, so a team's managed runner is the team's.
+- **Cloud Machines come one per seat** (§2.1). Proposed: each is a team runner, owned by the team account and
+  assigned to one member. That member's sessions start there by default, an ADMIN can reassign it, and when the
+  member leaves the machine and its disk stay with the team. The other choice is to upgrade each member's personal
+  Cloud Machine. That keeps the member's own files on it, so team agents could not run there without the card
+  above, and the team loses the work on it when the member leaves (§10, Q7).
+- A team runner is shared capacity, so the queue takes turns between requesters when it is full. One member's batch
+  of forty tasks must not hold every slot until it ends.
 
 ### 6.2 Providers, pools and engine logins
 
@@ -147,6 +201,11 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   Orbit never moves one into a team. A team that wants subscription seats uses the vendor's team plan as a provider,
   or a shared pool where each member signs in their own account. `ProviderPoolPerson` already works that way for
   ChatGPT logins.
+- A member who signs their own subscription into a team runner has put a personal login on a shared machine. Each
+  engine login on a team runner therefore records who signed it in and is used only for sessions that member
+  requested, unless they mark it as the team's (a vendor team-plan seat, for example). The runner already keeps
+  several accounts per engine in slots and dispatch already chooses among them, so this is one more rule for that
+  choice. Without it, "shared fleet" would quietly mean "shared subscriptions" (§10, Q8).
 - The existing shared pool becomes a team pool: its people are the team's members, and pool ADMIN follows team
   ADMIN. Existing shared pools keep their own people lists until the owner migrates them (§9, phase 4).
 
@@ -165,6 +224,13 @@ would mean per-object access again, which §3 rejected. Private work belongs in 
 `session_move` already moves a session between owners. Moving work between a personal and a team account is an
 explicit move, behind a card, and records who moved it.
 
+### 7.1 Finding your own work in a team
+
+Showing everything to everyone must not mean everyone's sidebar holds everyone's sessions. In a team account each
+list (sessions, tasks, cards, open items) opens on "Mine": what the member requested or is responsible for.
+"Team" is one tap away. Badges and counts follow "Mine". This is a filter on `requestedById` and the responsible
+person, not an access rule.
+
 ## 8. Attribution, cost and audit
 
 - Every write to a team-owned row records `actorId`. Many tables already have `updatedById` or `createdById`, and
@@ -173,6 +239,50 @@ explicit move, behind a card, and records who moved it.
   pool caps today.
 - A team audit log lists membership, role, runner, provider, secret, landing-rule changes and every widening card,
   each with its actor.
+
+### 8.1 Plans, seats and pooled allowances
+
+Orbit has no plan or entitlement model today. Drive quota is two columns on `user`, the sandbox caps are
+per-account constants (2 running, 1000 kept), and the Cloud Machine's size comes from the deployment. Teams should
+not add a second scheme beside that. The plan goes on the account, for personal accounts as well:
+
+```
+Account.plan   FREE | PRO | TEAM      a PERSONAL account is FREE or PRO; a TEAM account is TEAM
+Account.seats  Int                    TEAM only: the seats paid for
+```
+
+- **A seat** is a member with the role MEMBER, ADMIN or OWNER. Proposed: a VIEWER takes no seat, so a manager or a
+  client can follow the work for free, and session guests stay free as today (§10, Q9). An invitation that would
+  exceed the seats is refused until an OWNER adds one.
+- **Allowances are computed, not stored**: sandbox core-hours = 200 × seats, Drive = 1 TiB × seats, Cloud Machines =
+  seats, running sandboxes = 2 × seats. Each is one number for the account. Nothing is tracked per member, so a
+  heavy member can use a light member's share. That is what "pooled" means on the pricing page.
+- **Usage is still recorded per member** (`actorId` on each sandbox run, Drive write and LLM usage row), so an OWNER
+  can see who used what, and can set an optional cap per member, like `ProviderPoolPerson` caps today.
+- **Past the limit** is the same rule as a personal account: new cloud runs wait, files stay readable. The spend
+  cap that turns overage on is the account's, and only an OWNER sets it.
+- **A self-hosted server has no billing.** Its administrator sets a team's seats and quotas, as they set a
+  person's Drive quota today.
+
+`user.driveQuotaBytes` and `driveQuotaUnlimited` move to `account` in phase 2. Their meaning does not change.
+
+### 8.2 What follows the person, not the account
+
+A member is one person in several accounts. These surfaces are per person and have to span accounts:
+
+- **Notifications and badges.** Device tokens are the person's. A push names the account it came from, the app
+  badge adds up the person's accounts, and the switcher shows a count beside each.
+- **Realtime.** The control stream is opened per owner (`realtime/open-list-hints.ts`). A client opens the stream
+  of the account it is showing, and the server checks membership at subscribe and closes the stream when the
+  membership ends.
+- **Settings.** Appearance, notification choices and sign-in belong to the person. Default model, landing rules,
+  providers and secrets belong to the account. `settings_get` and `settings_propose` need the same split, and an
+  account setting can be proposed by a MEMBER but confirmed only by an ADMIN.
+- **GitHub.** The GitHub App installation belongs to the account. A member's own GitHub connection stays theirs and
+  is used only to attribute their landings.
+- **Feishu.** A Feishu app belongs to one account, and its events already carry `openId`, the person who acted. In
+  a team account `openId` has to map to a member before the action is taken, and an `openId` that maps to nobody
+  is refused. Today every `openId` acts as the app's owner.
 
 ## 9. Delivery, in order
 
@@ -187,19 +297,28 @@ Each phase is useful and safe without the next.
    accounts in every client, roles enforced, requester and responsible stored, decision routing from §5. Boards
    first, iOS as the reference.
 4. **Shared resources.** Team runners, providers, secrets and pools. Shared pools migrate into teams.
-5. **Cost, budgets and the audit log.**
+5. **Plans, seats, pooled allowances, per-member caps and the audit log** (§8.1). The Team plan can be sold when
+   this phase is done, not before: phases 3 and 4 can run as the early access the pricing page offers.
 
-Phases 1 and 2 are the risky ones (FK retargeting across ~55 owner relations, and ~535 call sites) and carry no
+`Account.plan` itself belongs to phase 2, because a paid personal plan needs the same column and should not wait
+for teams.
+
+Phases 1 and 2 are the risky ones (FK retargeting across 60 owner relations, and 596 call sites) and carry no
 product change, so they can land and soak behind the current single-account behaviour.
 
 ## 10. Questions for the owner
 
-1. **Who are teams for first?** A self-hosted deployment that is one team (then one default team and no switcher
-   might do), or a hosted server with many teams?
+1. ~~Who are teams for first?~~ Answered by the pricing page (§2.1): a hosted server with many teams. A self-hosted
+   server gets the same model without billing.
 2. **Is everything in a team visible to all members** (§7), or must a member keep some work private inside the team?
 3. **Who may approve a confirmation card** for someone else's work: any ADMIN (as proposed), or only the
    responsible person?
 4. **Are per-project roles needed now**, for example a contractor who sees one project only? Proposed: no. Such a
    person is a session guest or gets their own team.
-5. **Billing:** does a team pay as one account, or does each member's cost stay on the member?
+5. ~~Billing.~~ Answered by the pricing page (§2.1): one account, per seat, with pooled allowances (§8.1).
 6. **Personal runners in team work:** allowed with the explicit card in §6.1, or team runners only?
+7. **Cloud Machines per seat:** team-owned machines assigned to members (proposed, §6.1), or each member's personal
+   Cloud Machine made larger?
+8. **A member's own subscription on a team runner:** used only for that member's sessions unless they share it
+   (proposed, §6.2), or is any login on a team runner the team's?
+9. **Does a VIEWER take a seat?** Proposed: no (§8.1).
