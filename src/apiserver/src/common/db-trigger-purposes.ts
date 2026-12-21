@@ -151,7 +151,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   project_action_intent_bind_full_revision: {
     class: 'guard',
-    purpose: 'Refuses a ratified action intent whose contract digest is not the project\'s current completion contract with `RATIFIED_ACTION_BINDING_STALE` (SQLSTATE 40001), and otherwise fills in that contract\'s revision.',
+    purpose: 'Refuses a ratified action intent whose contract digest is not the project\'s current completion contract with `RATIFIED_ACTION_BINDING_STALE` (SQLSTATE `serialization_failure`), and otherwise fills in that contract\'s revision.',
   },
   project_action_intent_immutable: {
     class: 'guard',
