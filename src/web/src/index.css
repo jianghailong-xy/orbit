@@ -6840,7 +6840,9 @@ button.toast--pill:focus-visible {
   gap: 12px;
   height: 44px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--bg-hover);
+  /* No line between folders: stacked folder rows read as one block. The line that closes an open folder's
+     rows (`.session-folder-preview`) is the one that marks where a folder ends. */
+  border-bottom: 1px solid transparent;
   cursor: pointer;
   --row-bg: var(--bg-raised);
 }
@@ -7052,7 +7054,6 @@ body.dragging-session-global {
   position: sticky;
   top: 0;
   z-index: 2;
-  border-bottom-color: transparent;
 }
 /* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. It paints
    the list's colour, as the sticky section heads do. */
