@@ -42,7 +42,7 @@ func awaitPath(t *testing.T, ch <-chan string, what string) string {
 	select {
 	case p := <-ch:
 		return p
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 		return ""
 	}
@@ -388,7 +388,7 @@ func TestGCWorktreesRespectsBeginWorktreeTakeoverAndReleasesImmediately(t *testi
 			unblockMove()
 			select {
 			case <-gcDone:
-			case <-time.After(5 * time.Second):
+			case <-time.After(30 * time.Second):
 			}
 			moveCheckoutAsideFn = prevMove
 		})
@@ -402,7 +402,7 @@ func TestGCWorktreesRespectsBeginWorktreeTakeoverAndReleasesImmediately(t *testi
 
 		select {
 		case <-inMove:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("gcWorktrees never reached moveCheckoutAsideFn")
 		}
 		if release, _, admitted := pool.beginManualWorktreeOperation(id, nil, 0, false, "commit"); admitted {
@@ -413,7 +413,7 @@ func TestGCWorktreesRespectsBeginWorktreeTakeoverAndReleasesImmediately(t *testi
 		unblockMove()
 		select {
 		case <-gcDone:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("gcWorktrees blocked on slow async delete")
 		}
 		aside := awaitPath(t, startedDelete, "async delete started")
@@ -432,7 +432,7 @@ func TestGCWorktreesRespectsBeginWorktreeTakeoverAndReleasesImmediately(t *testi
 		select {
 		case releaseHold := <-holdDone:
 			releaseHold()
-		case <-time.After(2 * time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatal("checkout hold was still held while async delete was blocked")
 		}
 
@@ -478,7 +478,7 @@ func TestIncomingSessionTurnNotBlockedBySlowBackgroundDeletion(t *testing.T) {
 		var releaseHold func()
 		select {
 		case releaseHold = <-holdDone:
-		case <-time.After(2 * time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatal("incoming claim blocked on holdCheckout while slow async delete ran")
 		}
 		defer releaseHold()

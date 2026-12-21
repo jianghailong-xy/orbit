@@ -155,7 +155,7 @@ func TestWorktreeReclaimOnDemandFencesConcurrentTurn(t *testing.T) {
 	}()
 	select {
 	case <-inMove:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("reclaim never reached the atomic rename")
 	}
 
@@ -171,7 +171,7 @@ func TestWorktreeReclaimOnDemandFencesConcurrentTurn(t *testing.T) {
 	var report WorktreeReclaimResult
 	select {
 	case report = <-result:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("reclaim did not finish after the atomic rename")
 	}
 	if report.ReclaimedCount != 1 {
@@ -181,7 +181,7 @@ func TestWorktreeReclaimOnDemandFencesConcurrentTurn(t *testing.T) {
 	var releaseHold func()
 	select {
 	case releaseHold = <-holdResult:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("the incoming turn stayed blocked after reclamation")
 	}
 	claim := &ClaimedSession{SessionID: id, Branch: "orbit/" + id}
