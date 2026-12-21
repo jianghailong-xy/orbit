@@ -26,6 +26,6 @@ export class AdminSignInController {
   /** Saves the whole setting. A body without `clientSecret` keeps the saved one. */
   @Put('google')
   updateGoogle(@CurrentUser() admin: AuthUser, @Body() dto: UpdateGoogleSignInDto) {
-    return this.signIn.updateGoogle(admin.userId, dto);
+    return this.signIn.updateGoogle(admin.actorId, dto);
   }
 }

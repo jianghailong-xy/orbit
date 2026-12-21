@@ -138,7 +138,7 @@ export class GoogleAuthController {
     @Res({ passthrough: true }) res: Response,
     @Body() dto: GoogleLinkDto,
   ) {
-    const started = await this.flows.startLink({ userId: user.userId, codeChallenge: dto.codeChallenge, visitor: visitorAddress(req) });
+    const started = await this.flows.startLink({ userId: user.actorId, codeChallenge: dto.codeChallenge, visitor: visitorAddress(req) });
     res.setHeader('Set-Cookie', bindingCookie(started.binding));
     return { authorizationUrl: started.authorizationUrl };
   }
@@ -147,13 +147,13 @@ export class GoogleAuthController {
   @UseGuards(JwtAuthGuard)
   @Post('link/confirm')
   confirmLink(@CurrentUser() user: AuthUser, @Body() dto: GoogleExchangeDto) {
-    return this.flows.confirmLink({ userId: user.userId, ticket: dto.ticket, codeVerifier: dto.codeVerifier });
+    return this.flows.confirmLink({ userId: user.actorId, ticket: dto.ticket, codeVerifier: dto.codeVerifier });
   }
 
   /** §5.3: the account signed in unlinks its Google account. Answers its `signInMethods`. */
   @UseGuards(JwtAuthGuard)
   @Delete('link')
   unlink(@CurrentUser() user: AuthUser) {
-    return this.flows.unlink(user.userId);
+    return this.flows.unlink(user.actorId);
   }
 }

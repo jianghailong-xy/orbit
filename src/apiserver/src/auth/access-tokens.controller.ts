@@ -30,7 +30,7 @@ export class AccessTokensController {
 
   @Post()
   issue(@CurrentUser() user: AuthUser, @Body() dto: IssueAccessTokenDto) {
-    return this.pats.issue(user.userId, {
+    return this.pats.issue(user.ownerId, {
       name: dto.name,
       scopes: dto.scopes,
       workspaceIds: dto.workspaceIds,
@@ -43,13 +43,13 @@ export class AccessTokensController {
   /** Every token the caller has issued, newest first, revoked and expired ones included. */
   @Get()
   async list(@CurrentUser() user: AuthUser) {
-    return { tokens: await this.pats.list(user.userId) };
+    return { tokens: await this.pats.list(user.ownerId) };
   }
 
   /** Revoke one of the caller's tokens at once. Idempotent. */
   @Delete(':id')
   revoke(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.pats.revoke(user.userId, id, 'USER');
+    return this.pats.revoke(user.ownerId, id, 'USER');
   }
 }
 
@@ -68,9 +68,9 @@ export class PatSelfController {
   @Get('self')
   @PatSelf()
   async self(@CurrentUser() user: AuthUser) {
-    const token = await this.pats.self(user.userId, tokenIdOf(user));
+    const token = await this.pats.self(user.ownerId, tokenIdOf(user));
     if (!token) throw new UnauthorizedException('invalid token');
-    return { userId: user.userId, email: user.email, token };
+    return { userId: user.ownerId, email: user.email, token };
   }
 
   /**
@@ -80,7 +80,7 @@ export class PatSelfController {
   @Delete('self')
   @PatSelf()
   revokeSelf(@CurrentUser() user: AuthUser) {
-    return this.pats.revoke(user.userId, tokenIdOf(user), 'USER');
+    return this.pats.revoke(user.ownerId, tokenIdOf(user), 'USER');
   }
 }
 
