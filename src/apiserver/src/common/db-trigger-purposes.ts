@@ -440,7 +440,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_dispatch_epoch_bump_edges_update: {
     class: 'derived',
-    purpose: 'Once per statement, advances `task_dispatch_epoch` for each task on either side of a changed dependency edge, so a run request made before the change no longer matches.',
+    purpose: 'Once per statement, advances `task_dispatch_epoch` for the waiting task (`task_id`) of each updated dependency edge, both the one it named before the update and the one it names after, so a run request made before the change no longer matches; the prerequisite\'s epoch is not touched.',
   },
   task_dispatch_epoch_bump_update: {
     class: 'derived',
@@ -452,7 +452,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_done_canonical_writer_fence: {
     class: 'guard',
-    purpose: 'Refuses lowering a task\'s `completion_fence_revision` (`TASK_COMPLETION_FENCE_REVISION_DOWNGRADE`) and, for a fenced task, moving it to DONE without the completion fact its criterion asks for (a verdict, a confirmed current evidence revision, an owner confirmation, all children done, or a passing verifier) with `TASK_DONE_CANONICAL_FACT_REQUIRED`; for an EXECUTABLE task it checks only that an acceptance command and expected exit code are declared, not that the command ran.',
+    purpose: 'Refuses lowering a task\'s `completion_fence_revision` (`TASK_COMPLETION_FENCE_REVISION_DOWNGRADE`) and, for a fenced task, moving it to DONE without the completion fact its completion criterion or completion policy asks for (a verdict, a confirmed current evidence revision, an owner confirmation, all children done, or a passing verifier) with `TASK_DONE_CANONICAL_FACT_REQUIRED`; for an EXECUTABLE task it checks only that an acceptance command and expected exit code are declared, not that the command ran.',
   },
   task_fork_guard: {
     class: 'guard',
@@ -520,7 +520,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_verification_carrier_status_derive: {
     class: 'derived',
-    purpose: 'For a verifier task, forces completion criterion VERIFICATION and policy MANUAL with no acceptance command, and derives its status from its verdict (DONE with one, OPEN again without), refusing to attach a task that already has completion evidence (`VERIFIER_ATTACH_COMPLETION_EVIDENCE_EXISTS`), a verdict on a retired verifier (`RETIRED_VERIFIER_VERDICT_REFUSED`) and a status other than DONE beside a verdict (`VERIFIER_STATUS_DERIVED_FROM_VERDICT`).',
+    purpose: 'For a verifier task, forces completion criterion VERIFICATION and policy MANUAL with no acceptance command, and derives its status from its verdict (DONE with one, OPEN again without), refusing to attach a task that already has completion evidence (`VERIFIER_ATTACH_COMPLETION_EVIDENCE_EXISTS`), a new verdict on a cancelled, retired or superseded verifier (`RETIRED_VERIFIER_VERDICT_REFUSED`) and a status other than DONE beside a verdict (`VERIFIER_STATUS_DERIVED_FROM_VERDICT`).',
   },
   task_verification_finding_fence: {
     class: 'guard',
