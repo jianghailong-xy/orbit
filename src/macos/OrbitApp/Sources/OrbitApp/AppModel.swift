@@ -5065,9 +5065,13 @@ final class AppModel {
 
     /// Keep the right-hand project column (the Mac's and the iPad's) aligned with the newly selected
     /// conversation: a session in no project closes it; a member of another project switches it; a
-    /// member of the same project keeps it.
+    /// member of the same project keeps it. On the Mac, a coordinator selected with no column attached
+    /// attaches its project's (a phone's stack would gain a page under the conversation, so it does not).
     private func syncProjectColumn(for sessionID: String) {
-        guard let current = nav.projectSessionsColumn else { return }
+        let current = nav.projectSessionsColumn
+        #if !os(macOS)
+        guard current != nil else { return }
+        #endif
         let view = selectedAgentID.map { sessionListView(for: $0) } ?? .open
         let next = SessionProjectSheet.columnFollowingSelection(
             current: current,
@@ -5076,7 +5080,7 @@ final class AppModel {
             view: view)
         if let next {
             if next != current { nav.enterProjectSessions(next) }
-        } else {
+        } else if current != nil {
             nav.leaveProjectSessions()
         }
     }

@@ -799,6 +799,8 @@ private struct MarkdownImageView: View {
     /// Where a failed fetch is reported. The app model is what the transcript's own prose links
     /// report through, for the same reason: nothing else would.
     @Environment(AppModel.self) private var app: AppModel?
+    /// The session's known picture sizes (see `TranscriptState.imageSizes`); empty outside a console.
+    @Environment(\.attachmentImageSizes) private var imageSizes
 
     // web `.md-image { max-width: min(100%, 760px); max-height: 70vh }`, rendered at an exact fitted
     // size (below) against a fixed cap — the same approach as the sibling `ChatAttachmentImage` /
@@ -819,10 +821,9 @@ private struct MarkdownImageView: View {
 
     /// Scale the source down to touch the cap (never up — web's `max-*` only shrinks), keeping aspect,
     /// so the rounded border hugs the image with no letterbox margin (see `ChatAttachmentImage`).
+    /// A picture with a stored size is fitted from it loaded or not, so the placeholder is the frame it then takes.
     private func fitted(_ src: CGSize) -> CGSize {
-        guard src.width > 0, src.height > 0 else { return cap }
-        let k = min(cap.width / src.width, cap.height / src.height, 1)
-        return CGSize(width: src.width * k, height: src.height * k)
+        ImageFit.fitted(src, cap: cap, upscale: false)
     }
 
     var body: some View {
@@ -855,7 +856,7 @@ private struct MarkdownImageView: View {
         if let store {
             Group {
                 if let img = store.image(for: id) {
-                    let size = fitted(img.size)
+                    let size = fitted(imageSizes[id]?.cgSize ?? img.size)
                     withPreview(
                         Image(platformImage: img)
                             .resizable().scaledToFit()
@@ -868,6 +869,10 @@ private struct MarkdownImageView: View {
                     ExpiredAttachmentFace(at: expired.expiredAt).frame(width: 120, height: 90)
                 } else if store.isNotImage(id) {
                     unavailable   // the bytes didn't decode as an image
+                } else if let known = imageSizes[id] {
+                    // Waiting for the bytes in the picture's own box, so nothing moves when it lands.
+                    let size = fitted(known.cgSize)
+                    RoundedRectangle(cornerRadius: 8).fill(.quaternary).frame(width: size.width, height: size.height)
                 } else {
                     placeholder
                 }

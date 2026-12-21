@@ -143,7 +143,7 @@ public enum WikiModeCopy {
     }
 
     public static let floorsLead = "Always asks you, in any mode:"                // WIKI_FLOORS_LEAD
-    public static let floorsNote = "principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
+    public static let floorsNote = "principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
 
     public static let maintenance = "Maintenance"                                 // WIKI_MAINTENANCE
     public static let maintenanceName = WikiCopy.historyMaintenance               // WIKI_MAINTENANCE_NAME
