@@ -21,8 +21,13 @@ export function parseMessage(source) {
     pos += match[0].length;
     return match[0];
   }
-  function sequence(end = '') {
+  function sequence(end = '', pluralName) {
     const nodes = [];
+    function appendText(value) {
+      const previous = nodes.at(-1);
+      if (previous?.[0] === 'text') previous[1] += value;
+      else nodes.push(['text', value]);
+    }
     while (pos < source.length && !(end && source.startsWith(end, pos))) {
       if (source[pos] === '{') {
         take(/^\{\s*/);
@@ -39,7 +44,7 @@ export function parseMessage(source) {
           const selector = take(/^(?:=0|one|other)(?=\s*\{)/);
           if (Object.hasOwn(branches, selector)) fail('Duplicate plural selector');
           take(/^\s*\{/);
-          branches[selector] = sequence('}');
+          branches[selector] = sequence('}', name);
           take(/^\}\s*/);
         }
         if (!Object.hasOwn(branches, 'other')) fail('Plural requires other');
@@ -48,12 +53,21 @@ export function parseMessage(source) {
       } else if (source[pos] === '<') {
         const index = Number(take(/^<[0-9]+>/).slice(1, -1));
         const endTag = `</${index}>`;
-        const children = sequence(endTag);
+        const children = sequence(endTag, pluralName);
         if (!source.startsWith(endTag, pos)) fail('Unclosed tag');
         pos += endTag.length;
         nodes.push(['tag', index, children]);
+      } else if (pluralName && source[pos] === '#') {
+        pos++;
+        nodes.push(['arg', pluralName]);
+      } else if (pluralName && source.startsWith("''", pos)) {
+        pos += 2;
+        appendText("'");
+      } else if (pluralName && source.startsWith("'#", pos)) {
+        // ICU apostrophe quoting preserves a literal # inside a plural branch.
+        appendText(take(/^'(?:[^']|'')*'/).slice(1, -1).replaceAll("''", "'"));
       } else {
-        nodes.push(['text', take(/^[^{}<>]+/)]);
+        appendText(take(pluralName ? /^[^{}<>#']+|^'/ : /^[^{}<>]+/));
       }
     }
     return nodes;
@@ -148,7 +162,9 @@ export function createTranslator(locale: UiLanguage, messages: Messages) {
   for (const locale of locales) {
     output.set(`${tsDir}/${locale}.ts`, `import { createTranslator, type Messages } from './keys.js';
 
-export const messages: Messages = ${JSON.stringify(flat(locale), null, 2)};
+export const messages: Messages = {
+${Object.entries(flat(locale)).map(([key, nodes]) => `  ${quote(key)}: ${quote(nodes)},`).join('\n')}
+};
 export const { t, segments } = createTranslator(${quote(locale)}, messages);
 `);
   }

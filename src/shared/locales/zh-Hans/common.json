@@ -14,7 +14,7 @@
   "delete": "删除",
   "confirm": "确认",
   "noResults": "无结果",
-  "selectedCount": "{count, plural, =0 {未选择} one {已选择 {count} 项} other {已选择 {count} 项}}",
+  "selectedCount": "{count, plural, =0 {未选择} one {已选择 # 项} other {已选择 # 项}}",
   "secondAgo": "{count, plural, one {{count} 秒前} other {{count} 秒前}}",
   "secondFromNow": "{count, plural, one {{count} 秒后} other {{count} 秒后}}",
   "minuteAgo": "{count, plural, one {{count} 分钟前} other {{count} 分钟前}}",

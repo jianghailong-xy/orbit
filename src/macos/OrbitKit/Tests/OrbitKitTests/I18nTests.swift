@@ -30,6 +30,9 @@ final class I18nTests: XCTestCase {
         XCTAssertEqual(zh.t(OrbitL10n.Auth.welcome, ["name": "Orbit"]), "欢迎，Orbit")
         XCTAssertEqual((0...2).map { en.t(OrbitL10n.Common.selectedCount, ["count": .number($0)]) }, ["None selected", "1 selected", "2 selected"])
         XCTAssertEqual((0...2).map { zh.t(OrbitL10n.Common.selectedCount, ["count": .number($0)]) }, ["未选择", "已选择 1 项", "已选择 2 项"])
+        // selectedCount uses ICU #; dayAgo retains the explicit {count} form.
+        XCTAssertEqual(en.t(OrbitL10n.Common.selectedCount, ["count": 42]), "42 selected")
+        XCTAssertEqual(zh.t(OrbitL10n.Common.selectedCount, ["count": 42]), "已选择 42 项")
         XCTAssertEqual(en.t(OrbitL10n.Common.dayAgo, ["count": 1]), "1 day ago")
         XCTAssertEqual(en.t(OrbitL10n.Common.dayAgo, ["count": 2]), "2 days ago")
         XCTAssertTrue(en.segments(OrbitL10n.Auth.terms).contains(.tag(0, [.text("Terms of Service")])))

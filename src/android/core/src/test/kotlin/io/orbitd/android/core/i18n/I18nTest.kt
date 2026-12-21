@@ -29,6 +29,9 @@ class I18nTest {
         assertEquals("欢迎，Orbit", zh.t(Auth.welcome, mapOf("name" to "Orbit")))
         assertEquals(listOf("None selected", "1 selected", "2 selected"), (0..2).map { en.t(Common.selectedCount, mapOf("count" to it)) })
         assertEquals(listOf("未选择", "已选择 1 项", "已选择 2 项"), (0..2).map { zh.t(Common.selectedCount, mapOf("count" to it)) })
+        // selectedCount uses ICU #; dayAgo retains the explicit {count} form.
+        assertEquals("42 selected", en.t(Common.selectedCount, mapOf("count" to 42)))
+        assertEquals("已选择 42 项", zh.t(Common.selectedCount, mapOf("count" to 42)))
         assertEquals("1 day ago", en.t(Common.dayAgo, mapOf("count" to 1)))
         assertEquals("2 days ago", en.t(Common.dayAgo, mapOf("count" to 2)))
         assertTrue(en.segments(Auth.terms).contains(Segment.Tag(0, listOf(Segment.Text("Terms of Service")))))

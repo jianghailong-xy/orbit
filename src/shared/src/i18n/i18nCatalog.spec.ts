@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { matchUiLanguage, UI_LANGUAGES } from './locales';
 import { HELP_LANGUAGES } from '../help';
 import { t, segments } from './generated/en';
+import { createTranslatorRuntime } from './format';
 import { t as zh, segments as zhSegments } from './generated/zh-Hans';
 import { formatUiDate, formatUiNumber, formatUiRelativeTime, formatUiTime } from './localeFormat';
 import cases from '../i18n-match.fixture.json';
@@ -45,6 +46,31 @@ describe('i18n catalog', () => {
     }
   });
 
+  it('desugars the ICU hash inside plural branches, including nested tags and plurals', () => {
+    const shorthand = '{count, plural, =0 {No keys} one {# key} other {# keys}}';
+    const explicit = '{count, plural, =0 {No keys} one {{count} key} other {{count} keys}}';
+    expect(parseMessage(shorthand)).toEqual(parseMessage(explicit));
+    expect(messageSignature(parseMessage(shorthand))).toEqual(messageSignature(parseMessage(explicit)));
+
+    const nested = parseMessage("Issue # {count, plural, other {<0>#</0> / {inner, plural, other {#}} / # / '#' / '# literal' / owner's}}");
+    const translator = createTranslatorRuntime('en', { nested });
+    expect(translator.t('nested', { count: 3, inner: 7 })).toBe("Issue # 3 / 7 / 3 / # / # literal / owner's");
+    expect(translator.segments('nested', { count: 3, inner: 7 })).toContainEqual({
+      type: 'tag', index: 0, children: [{ type: 'text', text: '3' }],
+    });
+  });
+
+  it('keeps generated TS tables to one line per key', () => {
+    const catalogs = readCatalogs();
+    for (const locale of ['en', 'zh-Hans']) {
+      const lines = readFileSync(root + `src/shared/src/i18n/generated/${locale}.ts`, 'utf8').split('\n');
+      const entries = Object.entries(catalogs[locale]).flatMap(([namespace, messages]) =>
+        Object.entries(messages as Record<string, unknown>).map(([key, nodes]) =>
+          `  "${namespace}.${key}": ${JSON.stringify(nodes)},`));
+      expect(lines.filter(line => line.startsWith('  '))).toEqual(entries);
+    }
+  });
+
   it('keeps generated TS, Swift and Kotlin files fresh', () => {
     expect(() => execFileSync(process.execPath, ['scripts/gen-i18n.mjs', '--check'], { cwd: root })).not.toThrow();
   });
@@ -58,6 +84,8 @@ describe('i18n catalog', () => {
     expect(zh('auth.welcome', { name: 'Orbit' })).toBe('欢迎，Orbit');
     expect([0, 1, 2].map(count => t('common.selectedCount', { count }))).toEqual(['None selected', '1 selected', '2 selected']);
     expect([0, 1, 2].map(count => zh('common.selectedCount', { count }))).toEqual(['未选择', '已选择 1 项', '已选择 2 项']);
+    expect(t('common.selectedCount', { count: 42 })).toBe('42 selected');
+    expect(zh('common.selectedCount', { count: 42 })).toBe('已选择 42 项');
     expect(t('common.dayAgo', { count: 1 })).toBe('1 day ago');
     expect(t('common.dayAgo', { count: 2 })).toBe('2 days ago');
     expect(segments('auth.terms').filter(s => s.type === 'tag')).toEqual([
