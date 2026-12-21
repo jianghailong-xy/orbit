@@ -2849,5 +2849,7 @@
   "consoleMorePasteUnreadable": "Couldn’t read the pasted image",
   "consoleMoreDriveUploadFailed": "Couldn’t upload {name} to Drive",
   "consoleMoreReplyFailed": "Reply failed",
-  "consoleMoreApprovalFailed": "Approval failed"
+  "consoleMoreApprovalFailed": "Approval failed",
+  "readerLinkRunFailed": "Couldn't start the task — {reason}.",
+  "readerLinkRunRefused": "the server refused it"
 }

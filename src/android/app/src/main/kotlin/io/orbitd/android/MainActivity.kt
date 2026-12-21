@@ -508,7 +508,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             }
                         }
                         DrawerUnreachableRow(data) { app.realtime.refreshDirectory() }
-                        if (data.ready && data.workspaces.isEmpty() && machinesToSetUp.isEmpty()) Text(MachineSetupCopy.NO_WORKSPACES_YET, Modifier.padding(16.dp))
+                        if (data.ready && data.workspaces.isEmpty() && machinesToSetUp.isEmpty()) Text(MachineSetupCopy.noWorkspacesYet(l10n), Modifier.padding(16.dp))
                         workspaces.forEach { workspace ->
                             val runner = data.runners.firstOrNull { ObjectId.same(it.id, workspace.runnerId) }
                             val sessions = data.sessions["open"].orEmpty().filter { ObjectId.same(it.workspace, workspace.id) }
@@ -618,7 +618,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                             PageBar.Title(pageRoute) {
                                                 if (machineName != null) {
                                                     Column {
-                                                        Text(if (pageRoute.addsWorkspace) NewWorkspaceCopy.NEW_WORKSPACE else MachineSetupCopy.SETUP_PAGE_TITLE, maxLines = 1,
+                                                        Text(if (pageRoute.addsWorkspace) NewWorkspaceCopy.newWorkspace(l10n) else MachineSetupCopy.pageTitle(l10n), maxLines = 1,
                                                             style = MaterialTheme.typography.titleMedium)
                                                         Text(machineName, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
@@ -841,6 +841,7 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData, l10n: io.orbitd.a
  * coming, or why it can't, or that there is nothing to land on. With workspaces this page is gone a frame later. */
 @Composable
 private fun WorkspaceHome(data: DirectoryData, management: ManagementApi, startSession: () -> Unit, retry: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     // Before the phone has said what network it has, having none yet means nothing.
     var patient by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(2_000); patient = false }
@@ -865,16 +866,16 @@ private fun WorkspaceHome(data: DirectoryData, management: ManagementApi, startS
                 // A launch that lands here has drawn all it is going to.
                 ReportDirectoryDrawn(data, rememberLazyListState()) { false }
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(MachineSetupCopy.NO_WORKSPACES_YET, style = MaterialTheme.typography.titleMedium)
-                    Text(MachineSetupCopy.NO_WORKSPACES_DETAIL, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = startSession) { Text(MachineSetupCopy.START_A_SESSION) }
+                    Text(MachineSetupCopy.noWorkspacesYet(l10n), style = MaterialTheme.typography.titleMedium)
+                    Text(MachineSetupCopy.noWorkspacesDetail(l10n), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = startSession) { Text(MachineSetupCopy.startASession(l10n)) }
                 }
             }
             !data.ready && (data.error != null || (data.waitingForConnection && !patient)) ->
                 Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(SessionListCopy.WORKSPACES_FAILED, style = MaterialTheme.typography.titleMedium)
-                    Text(data.error ?: SessionListCopy.REQUEST_FAILED, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = retry) { Text(SessionListCopy.RETRY) }
+                    Text(SessionListCopy.WORKSPACES_FAILED(l10n), style = MaterialTheme.typography.titleMedium)
+                    Text(data.error ?: SessionListCopy.REQUEST_FAILED(l10n), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = retry) { Text(SessionListCopy.RETRY(l10n)) }
                 }
             else -> CircularProgressIndicator(Modifier.testTag("workspaces-loading"))
         }

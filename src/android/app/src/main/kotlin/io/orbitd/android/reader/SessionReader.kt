@@ -197,6 +197,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     var recordOpened by rememberSaveable { mutableStateOf(false) }
     val model = remember(handle, route.id, route.recordId) { SessionReaderModel(app.session, handle,
         app.realtime, route.id!!, app.processScope, route.recordId, recordOpened) }
+    SideEffect { model.l10n = l10n }
     DisposableEffect(model) { onDispose { model.close() } }
     // D09 P02: the entry a tap or a link started, marked when its last page and composer are first drawn (LastPageMark).
     val lastPage = remember(handle, route.id, route.recordId) { LastPageMarks.claim(route) }
@@ -841,7 +842,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     var hiddenRecap by remember(route.id) {
         mutableStateOf(route.id?.let { recapPreferences.getString(RecapCard.hiddenPreferenceKey(it), null) })
     }
-    val recapCard = if (recapAside) null else listed?.let { RecapCard.make(it, LocalSessionRecaps.current, hidden = hiddenRecap) }
+    val recapCard = if (recapAside) null else listed?.let { RecapCard.make(it, LocalSessionRecaps.current, hidden = hiddenRecap, l10n = l10n) }
     val hideRecap: () -> Unit = {
         val id = route.id
         val text = listed?.recapText?.trim()?.takeIf { it.isNotEmpty() }
@@ -1132,9 +1133,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         // One capsule there (the owner, 2026-11-15, `docs/mocks/needs-you-capsule/07-console-one-capsule`, B): what waits on the
         // reader in THIS conversation takes it while its card is out of sight — above them, or anywhere once they are off the tail
         // (at the tail the card is the tail); otherwise the question. What waits elsewhere is not said here; the lists say it.
-        val here = NeedsYouLogic.here(belowRows, approvalRows, readerSide)?.let { waiting ->
-            waiting.copy(text = NeedsYouLogic.belowText(waiting.count, (belowRows + approvalRows).all { it.isQuestion }, waiting.side, l10n))
-        }
+        val here = NeedsYouLogic.here(belowRows, approvalRows, readerSide, l10n)
         // A coordinator handing itself over takes the capsule over both, at the tail and off it, while the note is written and the
         // replacement runs (the owner, 2026-11-15, coordinator-context-actions board 04, A; iOS `handingOverCapsule`).
         // A state the capsule reads, like `offTail`: the bar keeps the content it is first handed.
@@ -1395,7 +1394,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                             throw cancel
                                         } catch (e: Exception) {
                                             OrbitToasts.show(
-                                                MachineSetupCopy.CREATED_RENAME_FAILED,
+                                                MachineSetupCopy.createdRenameFailed(l10n),
                                                 detail = io.orbitd.android.directory.directoryError(e, l10n),
                                                 tone = ToastTone.ERROR,
                                             )

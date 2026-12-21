@@ -2852,6 +2852,8 @@ extension OrbitL10n {
         public static let consoleMoreDriveUploadFailed = "sessions.consoleMoreDriveUploadFailed"
         public static let consoleMoreReplyFailed = "sessions.consoleMoreReplyFailed"
         public static let consoleMoreApprovalFailed = "sessions.consoleMoreApprovalFailed"
+        public static let readerLinkRunFailed = "sessions.readerLinkRunFailed"
+        public static let readerLinkRunRefused = "sessions.readerLinkRunRefused"
     }
 
     static let sessionsEn: [String: [Node]] = [
@@ -5706,6 +5708,8 @@ extension OrbitL10n {
         "sessions.consoleMoreDriveUploadFailed": [.text("Couldn’t upload "), .arg("name"), .text(" to Drive")],
         "sessions.consoleMoreReplyFailed": [.text("Reply failed")],
         "sessions.consoleMoreApprovalFailed": [.text("Approval failed")],
+        "sessions.readerLinkRunFailed": [.text("Couldn't start the task — "), .arg("reason"), .text(".")],
+        "sessions.readerLinkRunRefused": [.text("the server refused it")],
     ]
 
     static let sessionsZhHans: [String: [Node]] = [
@@ -8560,5 +8564,7 @@ extension OrbitL10n {
         "sessions.consoleMoreDriveUploadFailed": [.text("无法将 "), .arg("name"), .text(" 上传到网盘")],
         "sessions.consoleMoreReplyFailed": [.text("回复失败")],
         "sessions.consoleMoreApprovalFailed": [.text("批准失败")],
+        "sessions.readerLinkRunFailed": [.text("无法启动任务 — "), .arg("reason"), .text("。")],
+        "sessions.readerLinkRunRefused": [.text("服务器拒绝了该请求")],
     ]
 }

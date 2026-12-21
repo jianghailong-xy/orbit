@@ -28,7 +28,9 @@ import io.orbitd.android.core.cards.InteractionCard
 import io.orbitd.android.core.cards.OwnerAnswerLine
 import io.orbitd.android.core.cards.ScheduledRunCard
 import io.orbitd.android.core.cards.ScheduledRunCards
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.body
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.wiki.RelativeTime
@@ -159,11 +161,12 @@ private fun ReportedKeys(model: ScheduledRunCard, shown: Boolean) {
 @Composable
 private fun ScheduledRunRaw(tag: String, event: RunEvent?) {
     val text = event?.body()?.takeIf { it.isNotBlank() } ?: return
+    val l10n = LocalOrbitL10n.current
     var open by rememberSaveable(tag) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.clickable(role = Role.Button) { open = !open }
-            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+            .semantics { stateDescription = l10n.t(if (open) Sessions.trayExpanded else Sessions.trayCollapsed) }
             .padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("▸", Modifier.rotate(if (open) 90f else 0f).clearAndSetSemantics { }, color = secondary,
                 style = MaterialTheme.typography.labelMedium)

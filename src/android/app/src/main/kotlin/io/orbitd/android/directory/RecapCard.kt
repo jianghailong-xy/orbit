@@ -2,12 +2,16 @@ package io.orbitd.android.directory
 
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatDate
+import io.orbitd.android.core.i18n.formatTime
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.projects.ProjectTime
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * The conversation's last row while it is at rest (the owner, 2026-10-22, docs/mocks/session-recap-display/04-decided): the
@@ -20,11 +24,12 @@ data class RecapCard(val text: String, val whenWritten: String?) {
          * the account's Session recaps switch off — the switch that governs the list row's recap governs this too — or when this
          * device hid that very recap with the card's × ([hidden], the [hideKey] it stored). */
         internal fun make(s: DirectorySession, recaps: Boolean, now: Instant = Instant.now(),
-                          zone: ZoneId = ZoneId.systemDefault(), hidden: String? = null): RecapCard? {
+                          zone: ZoneId = ZoneId.systemDefault(), hidden: String? = null,
+                          l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): RecapCard? {
             if (!recaps || s.lifecycleState == "TRASH" || s.deletedAt != null || !rests(s)) return null
             val text = s.recapText?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             if (hidden == hideKey(s.recapAt, text)) return null
-            return RecapCard(text, whenWritten(s.recapAt, now, zone))
+            return RecapCard(text, whenWritten(s.recapAt, now, zone, l10n))
         }
 
         /** What a recap this device hid is remembered by (the owner, 2026-11-01, docs/mocks/session-recap-display/06-hide): when it
@@ -45,10 +50,16 @@ data class RecapCard(val text: String, val whenWritten: String?) {
 
         /** When the recap was written: "5:38 PM" today, "Wed, Aug 6, 5:38 PM" on another day, because a bare clock time on
          * another day misleads. Null for a recap that arrived with no time, from an older control plane. */
-        internal fun whenWritten(recapAt: String?, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
+        internal fun whenWritten(recapAt: String?, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
+                                 l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
             val at = ProjectTime.parse(recapAt)?.atZone(zone) ?: return null
+            val today = at.toLocalDate() == now.atZone(zone).toLocalDate()
+            if (l10n.language != UiLanguage.EN) {
+                val clock = l10n.formatTime(Date.from(at.toInstant()), TimeZone.getTimeZone(zone))
+                return if (today) clock else "${l10n.formatDate(Date.from(at.toInstant()), TimeZone.getTimeZone(zone))} $clock"
+            }
             val clock = recapClock.format(at)
-            return if (at.toLocalDate() == now.atZone(zone).toLocalDate()) clock else "${recapDay.format(at)}, $clock"
+            return if (today) clock else "${recapDay.format(at)}, $clock"
         }
     }
 }

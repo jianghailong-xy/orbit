@@ -82,7 +82,7 @@ data class SessionLine(val text: String, val tone: Tone) {
                 // only the owner can shorten it.
                 if (held == null && RunnerUpdating.isRunnerUpdating(s.queuedGate)) return SessionLine(RunnerUpdating.runnerUpdatingTitle(s.queuedGate, l10n), Tone.WARNING)
                 // A full runner, run or batch reads in plain words, in the queue's own colour (board session-row-runner-full, web `sessionLine`).
-                if (held == null && QueuedCapacity.isCapacityHeld(s.queuedGate)) return SessionLine(QueuedCapacity.CAPACITY_HELD_LINE, Tone.QUEUED)
+                if (held == null && QueuedCapacity.isCapacityHeld(s.queuedGate)) return SessionLine(l10n.t(Sessions.subagentWaitingForSlot), Tone.QUEUED)
                 // Keep Free holds a new session on a runner short of disk (web `queuedLabel`), in the warning colour: only the owner can
                 // free the space (board workspace-disk-low-mark, S2).
                 if (held == null && QueuedDiskLow.isDiskHeld(s.queuedGate)) return SessionLine(QueuedDiskLow.TITLE, Tone.WARNING)
@@ -125,7 +125,7 @@ data class SessionLine(val text: String, val tone: Tone) {
          * (docs/session-guests-design.md §3) — or null for anybody else's: named as the conversation names them over their words,
          * `From Feishu · <name>` or `From <name>`, never "You". */
         internal fun externalLine(text: String, from: ExternalMessageFrom?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): SessionLine? =
-            from?.let { SessionLine(SessionLineCopy.sent(ExternalSender.label(it), plainPreview(text), l10n), Tone.PREVIEW) }
+            from?.let { SessionLine(SessionLineCopy.sent(ExternalSender.label(it, l10n), plainPreview(text), l10n), Tone.PREVIEW) }
 
         /** Who sent a message the agent hasn't answered (OrbitKit `SessionLine.sender`, web `sentBy`): [SessionLineCopy.you] only for the
          * owner's own words — and for every message from an older server, which names no sender. A message another Orbit session sent
@@ -223,7 +223,7 @@ internal object SessionHeader {
         if (s.confirmationUnderReview != null) return OwnerReview.underReview
         return when (s.displayRunState) {
             RunState.QUEUED -> if (RunnerUpdating.isRunnerUpdating(s.queuedGate)) RunnerUpdating.runnerUpdatingTitle(s.queuedGate, l10n)
-                else if (QueuedCapacity.isCapacityHeld(s.queuedGate)) QueuedCapacity.title(s.queuedGate)
+                else if (QueuedCapacity.isCapacityHeld(s.queuedGate)) QueuedCapacity.title(s.queuedGate, l10n)
                 else if (QueuedDiskLow.isDiskHeld(s.queuedGate)) QueuedDiskLow.TITLE
                 else if (QueuedClone.isCloning(s.queuedGate)) QueuedClone.TITLE
                 else if (QueuedClone.isFailed(s.queuedGate)) QueuedClone.FAILED_TITLE else s.localizedQueueWord(l10n)

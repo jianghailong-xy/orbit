@@ -2855,6 +2855,8 @@ object Sessions {
     const val consoleMoreDriveUploadFailed = "sessions.consoleMoreDriveUploadFailed"
     const val consoleMoreReplyFailed = "sessions.consoleMoreReplyFailed"
     const val consoleMoreApprovalFailed = "sessions.consoleMoreApprovalFailed"
+    const val readerLinkRunFailed = "sessions.readerLinkRunFailed"
+    const val readerLinkRunRefused = "sessions.readerLinkRunRefused"
 }
 
 private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
@@ -5793,9 +5795,11 @@ private fun putSessionsEn28(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleMoreDriveUploadFailed"] = listOf(Node.Text("Couldn’t upload "), Node.Arg("name"), Node.Text(" to Drive"))
     m["sessions.consoleMoreReplyFailed"] = listOf(Node.Text("Reply failed"))
     m["sessions.consoleMoreApprovalFailed"] = listOf(Node.Text("Approval failed"))
+    m["sessions.readerLinkRunFailed"] = listOf(Node.Text("Couldn't start the task — "), Node.Arg("reason"), Node.Text("."))
+    m["sessions.readerLinkRunRefused"] = listOf(Node.Text("the server refused it"))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(2851) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(2853) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -8763,9 +8767,11 @@ private fun putSessionsZhHans28(m: MutableMap<String, List<Node>>) {
     m["sessions.consoleMoreDriveUploadFailed"] = listOf(Node.Text("无法将 "), Node.Arg("name"), Node.Text(" 上传到网盘"))
     m["sessions.consoleMoreReplyFailed"] = listOf(Node.Text("回复失败"))
     m["sessions.consoleMoreApprovalFailed"] = listOf(Node.Text("批准失败"))
+    m["sessions.readerLinkRunFailed"] = listOf(Node.Text("无法启动任务 — "), Node.Arg("reason"), Node.Text("。"))
+    m["sessions.readerLinkRunRefused"] = listOf(Node.Text("服务器拒绝了该请求"))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(2851) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(2853) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

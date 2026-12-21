@@ -2849,5 +2849,7 @@
   "consoleMorePasteUnreadable": "无法读取粘贴的图片",
   "consoleMoreDriveUploadFailed": "无法将 {name} 上传到网盘",
   "consoleMoreReplyFailed": "回复失败",
-  "consoleMoreApprovalFailed": "批准失败"
+  "consoleMoreApprovalFailed": "批准失败",
+  "readerLinkRunFailed": "无法启动任务 — {reason}。",
+  "readerLinkRunRefused": "服务器拒绝了该请求"
 }

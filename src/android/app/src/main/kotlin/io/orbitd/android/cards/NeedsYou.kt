@@ -145,8 +145,9 @@ object NeedsYouLogic {
 
     /** What the conversation's own capsule says (OrbitKit `here`): its cards, then its approvals — which lie below wherever the
      * reader is, so alone they say "below" and carry the raised hand. Only this conversation: what waits elsewhere is the lists'. */
-    fun here(rows: List<BelowRow>, approvals: List<BelowRow>, side: ReaderSide?): WaitingBelow? {
-        val said = below(rows + approvals, if (rows.isEmpty()) ReaderSide.BELOW else side) ?: return null
+    fun here(rows: List<BelowRow>, approvals: List<BelowRow>, side: ReaderSide?,
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): WaitingBelow? {
+        val said = below(rows + approvals, if (rows.isEmpty()) ReaderSide.BELOW else side, l10n) ?: return null
         return if (rows.isEmpty()) said.copy(glyph = NeedsYouGlyph.HAND) else said
     }
 

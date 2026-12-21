@@ -502,7 +502,7 @@ internal fun LandingApprovalRevealCard(
 @Composable
 private fun SentToCoordinatorLine(card: InteractionCard) {
     Box(Modifier.fillMaxWidth().testTag(card.key), contentAlignment = Alignment.Center) {
-        Text(CoordinatorQueue.sentLine(card.source.text("deliveredAt")?.let { OwnerReview.receiptTime(it) }),
+        Text(CoordinatorQueue.sentLine(card.source.text("deliveredAt")?.let { OwnerReview.receiptTime(it) }, LocalOrbitL10n.current),
             Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -616,7 +616,7 @@ fun CardReviewSheet(cards: SessionCardsModel, states: SaveableStateHolder, open:
         record != null -> record.title
         card == null -> l10n.t(Sessions.approvalRequestClosed)
         phase == CardPreviews.Phase.SENDING -> l10n.t(Sessions.approvalSendingTitle)
-        else -> preview?.title ?: ApprovalWords.title(card, l10n)
+        else -> preview?.title ?: card.titleIn(l10n)
     }
     // The start review is a full-screen sheet as wide as the window (docs/design/start-card-system.md, section 8), drawing its own
     // heading — FROM ORBIT and Close — while it asks; its record and the other cards keep this sheet's.

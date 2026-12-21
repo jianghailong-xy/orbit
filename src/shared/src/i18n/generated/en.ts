@@ -5521,6 +5521,8 @@ export const messages: Messages = {
   "sessions.consoleMoreDriveUploadFailed": [["text","Couldn’t upload "],["arg","name"],["text"," to Drive"]],
   "sessions.consoleMoreReplyFailed": [["text","Reply failed"]],
   "sessions.consoleMoreApprovalFailed": [["text","Approval failed"]],
+  "sessions.readerLinkRunFailed": [["text","Couldn't start the task — "],["arg","reason"],["text","."]],
+  "sessions.readerLinkRunRefused": [["text","the server refused it"]],
   "projects.title": [["text","Projects"]],
   "wiki.title": [["text","Wiki"]],
   "drive.title": [["text","Drive"]],

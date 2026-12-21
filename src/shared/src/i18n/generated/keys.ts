@@ -5522,6 +5522,8 @@ export interface MessageParams {
   "sessions.consoleMoreDriveUploadFailed": { name: string };
   "sessions.consoleMoreReplyFailed": undefined;
   "sessions.consoleMoreApprovalFailed": undefined;
+  "sessions.readerLinkRunFailed": { reason: string };
+  "sessions.readerLinkRunRefused": undefined;
   "projects.title": undefined;
   "wiki.title": undefined;
   "drive.title": undefined;

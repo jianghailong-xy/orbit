@@ -14,7 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The session line says main's iOS words (A05-6): every catalog key SessionLine.kt says is one OrbitKit's `SessionLine.swift`,
- * `SessionHeader.swift` or `SessionListL10n.swift` says. The words the line borrows are held to their owners' Swift declarations. A
+ * `SessionHeader.swift`, `SessionListL10n.swift` or `QueuedCapacity.swift` says. The words the line borrows are held to their owners' Swift declarations. A
  * missing counterpart is a failure, never a skip (ProjectCopyParityTest's rule). */
 class SessionLineCopyParityTest {
     private val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
@@ -31,7 +31,7 @@ class SessionLineCopyParityTest {
         val kotlin = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/directory/SessionLine.kt").readText()
         val keys = Regex("\\b(Sessions|Common)\\.(\\w+)").findAll(kotlin.replace(Regex("^import .*$", RegexOption.MULTILINE), "")).map { it.value }.toSet()
         assertTrue("no keys read from SessionLine.kt", keys.size > 25)
-        val said = line + header + swift("SessionListL10n.swift")
+        val said = line + header + swift("SessionListL10n.swift") + swift("QueuedCapacity.swift")
         assertEquals("keys no Swift source of the line says", emptyList<String>(), keys.filter { "OrbitL10n.$it" !in said })
     }
 

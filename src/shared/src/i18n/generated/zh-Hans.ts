@@ -5521,6 +5521,8 @@ export const messages: Messages = {
   "sessions.consoleMoreDriveUploadFailed": [["text","无法将 "],["arg","name"],["text"," 上传到网盘"]],
   "sessions.consoleMoreReplyFailed": [["text","回复失败"]],
   "sessions.consoleMoreApprovalFailed": [["text","批准失败"]],
+  "sessions.readerLinkRunFailed": [["text","无法启动任务 — "],["arg","reason"],["text","。"]],
+  "sessions.readerLinkRunRefused": [["text","服务器拒绝了该请求"]],
   "projects.title": [["text","项目"]],
   "wiki.title": [["text","知识库"]],
   "drive.title": [["text","云盘"]],

@@ -357,13 +357,14 @@ struct OrbitLinkRunPress: View {
     @Binding var failure: String?
 
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if let cards = app?.linkCards, cards.canRun {
             let busy = cards.starting.contains(ref.target.key)
             Button {
                 failure = nil
-                Task { failure = await cards.run(ref) }
+                Task { failure = await cards.run(ref, l10n: l10n) }
             } label: {
                 HStack(spacing: 4) {
                     if busy {

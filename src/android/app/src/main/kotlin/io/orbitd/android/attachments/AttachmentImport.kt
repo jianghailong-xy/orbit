@@ -9,6 +9,10 @@ import io.orbitd.android.composer.ComposerModel
 import io.orbitd.android.composer.StagedAttachment
 import io.orbitd.android.core.guests.GuestConversation
 import io.orbitd.android.core.guests.GuestImages
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.OrbitL10nStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,12 +25,18 @@ object AttachmentLimits {
     const val MAX_FILE = 25 * 1024 * 1024
     const val MAX_IMAGE = 5 * 1024 * 1024
     val inlineTypes = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
-    fun rejection(source: String, mime: String, size: Int): String? = when {
-        size == 0 -> "File is empty"
-        source == "file" && mime in inlineTypes && size > MAX_IMAGE -> "Image exceeds the 5MB limit"
-        size > MAX_FILE -> "File exceeds the 25MB limit"
+    fun rejection(source: String, mime: String, size: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = when {
+        size == 0 -> l10n.t(Sessions.attachmentImportEmpty)
+        source == "file" && mime in inlineTypes && size > MAX_IMAGE -> l10n.t(Sessions.composerAttachImageTooLarge)
+        size > MAX_FILE -> l10n.t(Sessions.composerAttachFileTooLarge)
         else -> null
     }
+}
+
+/** [decodeAttachmentImage]'s own refusal, said in the reader's language. */
+private fun readImage(l10n: OrbitL10n, decode: () -> Bitmap): Bitmap = try { decode() } catch (failure: RuntimeException) {
+    if (failure.message == OrbitL10n(UiLanguage.EN).t(Sessions.attachmentImportUnreadable)) error(l10n.t(Sessions.attachmentImportUnreadable))
+    throw failure
 }
 
 /** Grants left by an interrupted import must not survive signing out of its account. */
@@ -45,6 +55,7 @@ fun importAttachment(context: Context, model: ComposerModel, uri: Uri, source: S
     val id = existing?.id ?: UUID.randomUUID().toString()
     val placeholder = existing ?: StagedAttachment(id, if (source == "photo") "photo.png" else if (source == "paste") "pasted.png" else "File",
         if (source == "photo" || source == "paste") "image/png" else "application/octet-stream", uri = uri.toString(), source = source)
+    val l10n = model.l10n
     model.importAttachment(placeholder, read = {
         withContext(Dispatchers.IO) {
             var name = placeholder.name
@@ -54,19 +65,19 @@ fun importAttachment(context: Context, model: ComposerModel, uri: Uri, source: S
             val mime = if (source == "file") resolver.getType(uri) ?: "application/octet-stream" else "image/png"
             val output = object : ByteArrayOutputStream() {
                 override fun write(b: ByteArray, off: Int, len: Int) {
-                    require(count.toLong() + len <= AttachmentLimits.MAX_FILE) { "File exceeds the 25MB limit" }; super.write(b, off, len)
+                    require(count.toLong() + len <= AttachmentLimits.MAX_FILE) { l10n.t(Sessions.composerAttachFileTooLarge) }; super.write(b, off, len)
                 }
-                override fun write(b: Int) { require(count < AttachmentLimits.MAX_FILE) { "File exceeds the 25MB limit" }; super.write(b) }
+                override fun write(b: Int) { require(count < AttachmentLimits.MAX_FILE) { l10n.t(Sessions.composerAttachFileTooLarge) }; super.write(b) }
             }
-            fun open() = resolver.openInputStream(uri) ?: error("File permission expired. Select the file again.")
+            fun open() = resolver.openInputStream(uri) ?: error(l10n.t(Sessions.attachmentImportPermission))
             if (source == "file") open().use { it.copyTo(output) }
             else {
-                val bitmap = decodeAttachmentImage(::open)
-                try { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Couldn't convert this image." } }
+                val bitmap = readImage(l10n) { decodeAttachmentImage(::open) }
+                try { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { l10n.t(Sessions.attachmentImportConvert) } }
                 finally { bitmap.recycle() }
             }
             val bytes = output.toByteArray()
-            AttachmentLimits.rejection(source, mime, bytes.size)?.let { error(it) }
+            AttachmentLimits.rejection(source, mime, bytes.size, l10n)?.let { error(it) }
             placeholder.copy(name = name, mime = mime, size = bytes.size) to bytes
         }
     }, release = {
@@ -79,10 +90,11 @@ fun importAttachment(context: Context, model: ComposerModel, uri: Uri, source: S
  * file that cannot be read says why under the box. */
 fun importGuestImage(context: Context, scope: CoroutineScope, model: GuestConversation, uri: Uri, source: String) {
     val resolver = context.contentResolver
+    val l10n = OrbitL10nStore.of(context).l10n
     scope.launch {
         try {
             val (name, mime, bytes) = withContext(Dispatchers.IO) {
-                fun open() = resolver.openInputStream(uri) ?: error("File permission expired. Select the file again.")
+                fun open() = resolver.openInputStream(uri) ?: error(l10n.t(Sessions.attachmentImportPermission))
                 val type = resolver.getType(uri).orEmpty()
                 if (type in GuestImages.TYPES) {
                     var name = if (source == "paste") "pasted" else "image"
@@ -102,14 +114,14 @@ fun importGuestImage(context: Context, scope: CoroutineScope, model: GuestConver
                     Triple(name, type, output.toByteArray())
                 } else {
                     val output = ByteArrayOutputStream()
-                    val bitmap = decodeAttachmentImage(::open)
-                    try { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Couldn't convert this image." } }
+                    val bitmap = readImage(l10n) { decodeAttachmentImage(::open) }
+                    try { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { l10n.t(Sessions.attachmentImportConvert) } }
                     finally { bitmap.recycle() }
                     Triple(if (source == "paste") "pasted.png" else "photo.png", "image/png", output.toByteArray())
                 }
             }
             model.attach(name, mime, bytes)
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { model.refuse(failure.message ?: "Couldn't read this image.") }
+        catch (failure: Exception) { model.refuse(failure.message ?: l10n.t(Sessions.attachmentImportUnreadable)) }
     }
 }

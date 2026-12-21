@@ -55,7 +55,7 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
     var failure by remember(request.id) { mutableStateOf<String?>(null) }
     fun decline(why: String) {
         busy = true; failure = null
-        scope.launch { failure = store.act { decline(request.id, why) }; busy = false }
+        scope.launch { failure = store.act(l10n) { decline(request.id, why) }; busy = false }
     }
     if (stale) { SettingsStaleLine(tag, busy) { decline(SettingsChangeCopy.stale) }; return }
     val tone = LocalOrbitColors.current.needsYou
@@ -90,7 +90,7 @@ fun SettingsChangeCard(request: OwnerRequest, store: OwnerRequestStore) {
                     val error = store.attempt { applySettings(request.id) }
                     if (error == null) store.loadAccount()
                     else if (SettingsFromConversation.isStale(error)) stale = true
-                    else failure = OwnerRequestStore.message(error)
+                    else failure = OwnerRequestStore.message(error, l10n)
                     busy = false
                 }
             }, Modifier.testTag("$tag:primary"), enabled = !busy) { Text(l10n.t(Sessions.approvalSaveChanges), fontWeight = FontWeight.Bold) }

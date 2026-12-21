@@ -1,6 +1,8 @@
 package io.orbitd.android.reader
 
 import io.orbitd.android.core.auth.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.protocol.Wire
@@ -34,6 +36,8 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
     private val api = TranscriptApi(auth, handle, id)
     private val mutable = MutableStateFlow(ReadingState())
     val state = mutable.asStateFlow()
+    /** The language this page's read failures are said in; the reader sets it. */
+    @Volatile var l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)
     var following: Boolean = record == null
         private set
     /** The reading position this page restored from disk, if it did (D09 P06's `p06_restored` checks the list against it). */
@@ -275,7 +279,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
                 save()
             } catch (cancel: CancellationException) { throw cancel }
             catch (error: Exception) {
-                if (version == generation) mutable.update { it.copy(loading = false, error = directoryError(error)) }
+                if (version == generation) mutable.update { it.copy(loading = false, error = directoryError(error, l10n)) }
             } finally {
                 onFinish?.invoke()
             }
