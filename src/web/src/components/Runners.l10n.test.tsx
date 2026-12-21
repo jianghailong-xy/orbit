@@ -10,6 +10,7 @@ import { codexResetCard } from '../lib/codexResetCredit';
 import { resetBlock, resetRunner } from '../lib/codexResetCredit.fixtures';
 import { LocaleProvider, UI_LANGUAGE_STORAGE_KEY } from '../lib/locale';
 import { AccountPauseActions, AccountPauseStatus } from './AccountPause';
+import { AccountPausedCard, accountPausedText } from './AccountPausedCard';
 import { ClaudeHistoryOffer } from './ClaudeHistoryOffer';
 import { CodexResetConfirm, CodexResetCreditCard, type CodexResetCreditState } from './CodexResetCredit';
 import { DshRunnerStatus } from './DshRunnerStatus';
@@ -24,6 +25,7 @@ import { EngineKeysFooter } from './EngineKeysFooter';
 import { MachineSettingsPage } from './settings/MachineSettingsPage';
 import { WorkspaceMachinesPanel } from './settings/WorkspaceMachinesPanel';
 import { accountNameOf, defaultAccountName } from '../lib/engineAccounts';
+import { REPO_CLEANUP_QUEUED, repoCleanupConfirm } from '../lib/repoCleanup';
 import type { Runner } from './TasksSidePanel';
 
 /** The runner, engine, usage and machine surfaces in the interface's language. */
@@ -281,5 +283,38 @@ describe('the machine settings in Chinese', () => {
     expect(accountNameOf({ id: 'default' })).toBe('Default');
     expect(accountNameOf({ id: '2' }, zh)).toBe(zh('projects.runnerAccountNumbered', { id: '2' }));
     expect(defaultAccountName([{ id: 'default' }], zh)).toBe(zh('projects.runnerAccountNumbered', { id: '2' }));
+  });
+
+  it('draws the card of a session its paused account holds, and each way out', async () => {
+    const until = '2099-01-01T00:00:00.000Z';
+    await mountZh(
+      <AccountPausedCard account="Work" others={[{ id: 'a2', label: 'Personal' }]} onSwitch={() => {}}
+        resume={{ name: 'Work', until, endpoint: '/runners/r/accounts/claude/a1/pause' }} />,
+      accountPausedText('Work', zh),
+    );
+    for (const words of [zh('sessions.displayAccountPaused'), zh('sessions.composerSwitchTo', { account: 'Personal' }), zh('projects.runnerAccountResume')]) {
+      expect(container.textContent).toContain(words);
+    }
+    expect(englishLeft()).toEqual([]);
+    await mountZh(<AccountPausedCard account={null} others={[]} resume={null} onOpenSettings={() => {}} />, accountPausedText(null, zh));
+    expect(container.textContent).toContain(zh('projects.runnerAccountSettings'));
+    expect(englishLeft()).toEqual([]);
+  });
+
+  it('asks before repairing a stuck checkout, and says it is queued', () => {
+    expect(repoCleanupConfirm('/srv/app', zh)).toEqual({
+      title: zh('projects.machineCleanupTitle'),
+      content: zh('projects.machineCleanupBody', { root: '/srv/app' }),
+      okText: zh('projects.machineCleanupConfirm'),
+    });
+    expect(repoCleanupConfirm('/srv/app')).toEqual({
+      title: 'Clean up this checkout?',
+      content:
+        'Orbit will save everything /srv/app currently holds — uncommitted edits, conflict markers,' +
+        ' untracked files — to a new orbit/rescue-… branch, then return the checkout to its last' +
+        ' commit so merges work again. Nothing is discarded, and the rescue branch is never deleted.',
+      okText: 'Save and clean up',
+    });
+    expect(zh(REPO_CLEANUP_QUEUED)).not.toContain('checkout');
   });
 });

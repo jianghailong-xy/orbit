@@ -4738,7 +4738,7 @@ export function WorkspaceView({
           event: 'commit-result',
           headline: t('sessions.consoleCommitFailed'),
           // The runner's plain sentence when it gave one; git's words otherwise (commitFailureCopy).
-          detail: commitFailureCopy(d.commitError, d.commitResultMessage).why,
+          detail: commitFailureCopy(d.commitError, d.commitResultMessage, t).why,
           tone: 'error',
         });
       }
@@ -9586,13 +9586,13 @@ export function WorkspaceView({
   const repoCleanupMut = useMutation({
     mutationFn: (workspaceId: string) => cleanUpWorkspaceRepo(workspaceId),
     onSuccess: () => {
-      message.success(REPO_CLEANUP_QUEUED);
+      message.success(t(REPO_CLEANUP_QUEUED));
       void qc.invalidateQueries({ queryKey: workspacesQuery().queryKey });
     },
     onError: (e: Error) => message.error(t('sessions.consoleCleanupFailed'), e.message),
   });
   const askCleanUpRepo = (workspaceId: string, root: string) => {
-    const cleanup = repoCleanupConfirm(root);
+    const cleanup = repoCleanupConfirm(root, t);
     void confirm({
       title: cleanup.title,
       description: cleanup.content,
@@ -10618,9 +10618,9 @@ export function WorkspaceView({
   );
   const coordinatorWaitingEntries = useMemo(
     () => coordinatorWaitingMode
-      ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator)
+      ? buildCoordinatorWaitingEntries(openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator, undefined, t)
       : [],
-    [coordinatorWaitingMode, openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator],
+    [coordinatorWaitingMode, openItems.data?.withCoordinator, pendingDecisions.data?.waitingOnCoordinator, t],
   );
   useEffect(() => {
     if (!followHandoff || followHandoff !== selectedId) return;

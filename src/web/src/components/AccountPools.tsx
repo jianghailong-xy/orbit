@@ -25,6 +25,7 @@ import {
 } from '../lib/providerPools';
 import type { ProviderRow } from '../lib/providerAdmin';
 import { compactWindowLabel } from '../lib/sessionProviderChoices';
+import { windowName } from '../lib/modelPickerCopy';
 import {
   allOutOfBudget,
   canAddAccount,
@@ -172,7 +173,7 @@ export function PoolGauge({ pool }: { pool: ProviderPool }) {
               <span className="runner-util-fill" style={{ width: `${quota.percent}%` }} />
             </span>
             <span className={`pool-gauge-pct${quota.nearLimit ? ' near-limit' : ''}`}>
-              {`${compactWindowLabel(quota.label)} ${quota.percent}%`}
+              {`${windowName(compactWindowLabel(quota.label), t)} ${quota.percent}%`}
             </span>
           </>
         ) : (
@@ -539,7 +540,7 @@ function LoginRow({
           windows.map((row) => (
             <div key={row.key} className="pool-login-window">
               <div className="re-quota-head">
-                <b>{row.label}</b>
+                <b>{windowName(row.label, t)}</b>
                 <span>{row.percent}%</span>
               </div>
               <div className={`runner-util ${row.nearLimit ? 'full' : ''}`}>

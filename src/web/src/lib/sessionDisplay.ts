@@ -104,9 +104,6 @@ export const SESSION_MARKS = Object.fromEntries(
   (Object.keys(MARKS) as SessionMark[]).map((mark) => [mark, { word: sessionMarkWord(mark), tone: MARKS[mark].tone }]),
 ) as Record<SessionMark, { word: string; tone: SessionMarkTone }>;
 
-/** The word a session held by its paused account says where a held one says On hold. */
-export const ACCOUNT_PAUSED_WORD = SESSION_MARKS.ACCOUNT_PAUSED.word;
-
 /** The fields beside the six facts that a mark reads: the approvals count, and the background work the server counts
  *  (read by sessionRowIcons). */
 export type SessionMarkSource = SessionStateSource & {

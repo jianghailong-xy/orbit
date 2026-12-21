@@ -20,7 +20,7 @@ import { includeChips, publicLinkUrl, shortDate } from '../lib/shareLinks';
 import { sessionLifecycleLabel, sessionLifecycleStateOf } from '../lib/sessionState';
 import { wikiSpacePath } from '../lib/wiki';
 import { useToast } from '../lib/toast';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
 
 type Tab = 'active' | 'paused' | 'ended';
 
@@ -240,7 +240,7 @@ export function SharedLinksPage() {
                   </div>
                   <div className="shared-link-views">
                     {link.viewCount > 0
-                      ? `${link.viewCount}${link.lastViewedAt ? ` · ${ago(link.lastViewedAt, now)}` : ''}`
+                      ? `${link.viewCount}${link.lastViewedAt ? ` · ${cardAgo(link.lastViewedAt, now, t)}` : ''}`
                       : '—'}
                     <div className="shared-link-since">
                       {t('settings.sharedLinksSince', { date: shortDate(link.createdAt, locale) })}

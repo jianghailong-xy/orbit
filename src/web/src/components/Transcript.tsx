@@ -2751,7 +2751,7 @@ function orbitTurnOf(
   const subagent = parseSubagentFinished(node.note);
   const background = wakeupsOnly(parseBackgroundWake(subagent ? subagent.rest : node.note));
   if (background) {
-    const title = backgroundWakeTitle(background);
+    const title = backgroundWakeTitle(background, t);
     const name = backgroundWakeName(background);
     return { ts, what: name ? `${title}: ${name}` : title, category: 'job', target: null };
   }

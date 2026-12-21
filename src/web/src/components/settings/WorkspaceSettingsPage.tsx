@@ -299,7 +299,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   const repairMut = useMutation({
     mutationFn: () => cleanUpWorkspaceRepo(id),
     onSuccess: () => {
-      message.success(REPO_CLEANUP_QUEUED);
+      message.success(t(REPO_CLEANUP_QUEUED));
       void qc.invalidateQueries({ queryKey: ['workspaces'] });
     },
     onError: (e: Error) => message.error("Couldn't clean up the checkout", e.message),
@@ -558,7 +558,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
             }
             onCleanUp={() => {
               setIsolationDialog(null);
-              const cleanup = repoCleanupConfirm(isolationDialog && 'root' in isolationDialog ? isolationDialog.root : '');
+              const cleanup = repoCleanupConfirm(isolationDialog && 'root' in isolationDialog ? isolationDialog.root : '', t);
               void confirm({
                 title: cleanup.title,
                 description: cleanup.content,

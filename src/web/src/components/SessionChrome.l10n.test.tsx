@@ -18,14 +18,22 @@ import {
 import { messages } from '@orbit/shared/i18n/zh-Hans';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coordinatorDeliverySentence } from '../lib/coordinatorDelivery';
+import { commitFailureCopy } from '../lib/commitFailure';
 import { LocaleProvider, UI_LANGUAGE_STORAGE_KEY } from '../lib/locale';
 import { settingPathLabel, settingPlace, settingPlaceTitle } from '../lib/settingsChange';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { BackgroundWakeCard } from './BackgroundWakeCard';
 import { CoordinatorDeliveryLine, deliverySentence } from './CoordinatorDeliveryLine';
+import {
+  buildCoordinatorWaitingEntries,
+  COORDINATOR_WAITING_COPY,
+  coordinatorWaitingCopy,
+  CoordinatorWaitingStrip,
+} from './CoordinatorWaitingStrip';
 import { DecisionStrip, exceptionPointer, settlementPointer } from './DecisionRail';
 import { ManagedRunnerNotice, nextTryLine } from './ManagedRunnerNotice';
 import { OrbitLinkCard, orbitLinkProgressLine, orbitLinkRuns, orbitLinkStalled } from './OrbitLinkCard';
+import { PageChatButton } from './PageChatButton';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
 import { openSessionFind, SessionFind } from './SessionFind';
 import { SettingsLinkCard } from './SettingsLinkCard';
@@ -198,6 +206,65 @@ describe('the session’s chrome in Chinese', () => {
     const wake = { wakeups: [{ dueAt: ago(5), reason: 'check CI', delaySeconds: null, prompt: '' }], text: 'raw' } as never;
     await mountZh(<BackgroundWakeCard wake={wake} ts={ago(5)} />, '5 分钟前');
     expect(container.textContent).toContain('check CI');
+    const text = container.textContent ?? '';
+    expect(container.querySelector('.bgwake-title')?.textContent).toBe(zh('sessions.consoleHandoffWaitWakeup'));
+    for (const key of ['sessions.transcriptDetails', 'projects.wakeQueuedBy', 'projects.watchWakeReceived'] as const) {
+      expect(text, key).toContain(zh(key));
+      expect(text, key).not.toContain(en(key));
+    }
+  });
+
+  it('says how long a wakeup was asked for and when it came due', async () => {
+    const wake = { jobs: [], wakeups: [{ reason: '', delaySeconds: 3600, dueAt: ago(4), prompt: '' }], text: '' } as unknown as Parameters<typeof BackgroundWakeCard>[0]['wake'];
+    await mountZh(<BackgroundWakeCard wake={wake} />, zh('projects.wakeQueuedBy'));
+    expect(container.querySelector('.bgwake-wakeup-meta')?.textContent).toBe('设定在 1 小时后 · 4 分钟前到点');
+  });
+});
+
+describe('the coordinator recovery strip', () => {
+  const items = [{ itemId: 'i1', kind: 'INTEGRATION_CONFLICT', title: 'Land it', waitingSince: ago(5), taskId: null }] as unknown as Parameters<typeof buildCoordinatorWaitingEntries>[0];
+
+  it('words every state, hint and button from the catalog', () => {
+    const words = coordinatorWaitingCopy(zh);
+    for (const count of [0, 1, 3]) {
+      expect(words.failedTitle(count, false)).not.toBe(COORDINATOR_WAITING_COPY.failedTitle(count, false));
+      expect(words.failedTitle(count, true)).not.toBe(COORDINATOR_WAITING_COPY.failedTitle(count, true));
+      expect(words.failedHint(count)).not.toBe(COORDINATOR_WAITING_COPY.failedHint(count));
+      expect(words.endedTitle(count)).not.toBe(COORDINATOR_WAITING_COPY.endedTitle(count));
+      expect(words.endedHint(count)).not.toBe(COORDINATOR_WAITING_COPY.endedHint(count));
+    }
+    expect(COORDINATOR_WAITING_COPY.failedTitle(1, false)).toBe('1 exception waiting for this coordinator');
+    expect(COORDINATOR_WAITING_COPY.endedTitle(2)).toBe('Project paused — coordinator ended · 2 items waiting');
+  });
+
+  it('draws in Chinese, with the kind and age of what waits', async () => {
+    await mountZh(
+      <CoordinatorWaitingStrip mode="failed" entries={buildCoordinatorWaitingEntries(items, [], NOW, zh)} now={NOW} onResumeCoordinator={() => {}} onStartNewCoordinator={() => {}} />,
+      zh('projects.coordWaitResume'),
+    );
+    expect(container.querySelector('.coord-wait-title')?.textContent).toBe(zh('projects.coordWaitExceptions', { count: 1 }));
+    expect(container.querySelector('.coord-wait-kind')?.textContent).toBe(zh('projects.projectBlockerMergeConflict'));
+    expect(container.querySelector('.coord-wait-age')?.textContent).toBe('5 分钟');
+    expect(container.querySelector('.coord-wait-title')?.nextElementSibling?.textContent).toContain(zh('projects.landingReviewHide'));
+  });
+});
+
+describe('a failed commit', () => {
+  it('is worded in the interface’s language, and keeps the runner’s own sentence', () => {
+    for (const raw of ['fatal: Unable to create index.lock', '']) {
+      expect(commitFailureCopy(raw, null, zh).headline).not.toBe(commitFailureCopy(raw, null).headline);
+      expect(commitFailureCopy(raw, null, zh).why).not.toBe(commitFailureCopy(raw, null).why);
+    }
+    expect(commitFailureCopy('x', 'The runner said this.', zh).why).toBe('The runner said this.');
+  });
+});
+
+describe('the page chat button', () => {
+  it('is drawn in Chinese', async () => {
+    await mountZh(<PageChatButton open={false} onToggle={() => {}} needsYouCount={2} label="Wiki" />, zh('projects.scheduledChatButton'));
+    const button = container.querySelector('[data-page-chat-btn]')!;
+    expect(button.getAttribute('aria-label')).toBe(zh('projects.scheduledChatButtonStatus', { status: 'Wiki' }));
+    expect(button.querySelector('[data-chat-count]')?.getAttribute('aria-label')).toBe(zh('common.needsYouCount', { count: 2 }));
   });
 });
 

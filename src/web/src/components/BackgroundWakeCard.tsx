@@ -1,16 +1,20 @@
 import type { ReactNode } from 'react';
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { ClockCircleOutlined, RightOutlined } from '@ant-design/icons';
 import type { BackgroundWake } from '../lib/backgroundWake';
 import { formatSpan } from '../lib/watches';
 import { useLocale } from '../lib/locale';
+import { spanWords } from '../lib/timeWords';
 import { Pre, relTime } from './Transcript';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** Scheduled wakeup prompts keep the existing text-line fold inside their details. */
 const TAIL_LINES = 8;
 
 /** What happened, at a glance. Also what a folded exchange says (Transcript `orbitTurnOf`). */
-export function backgroundWakeTitle(_wake?: BackgroundWake): string {
-  return 'Scheduled wakeup';
+export function backgroundWakeTitle(_wake?: BackgroundWake, t: TranslateFn = englishT): string {
+  return t('sessions.consoleHandoffWaitWakeup');
 }
 
 /** What the line names after its title: why the wakeup was asked for. */
@@ -67,11 +71,11 @@ export function BackgroundWakeCard({
           <span className="bgwake-mark is-pending">
             <ClockCircleOutlined />
           </span>
-          <span className="bgwake-title">{backgroundWakeTitle(wake)}</span>
+          <span className="bgwake-title">{backgroundWakeTitle(wake, t)}</span>
           {name && <span className="bgwake-name">{name}</span>}
           {ts && <span className="bgwake-time">{relTime(ts, t)}</span>}
           <span className="bgwake-details-label">
-            Details
+            {t('sessions.transcriptDetails')}
             <RightOutlined className="bgwake-caret" />
           </span>
         </summary>
@@ -81,22 +85,22 @@ export function BackgroundWakeCard({
               <li className="bgwake-wakeup" key={`${wakeup.dueAt ?? ''}:${i}`}>
                 {wakeup.reason && <div className="bgwake-wakeup-reason">{wakeup.reason}</div>}
                 <div className="bgwake-wakeup-meta">
-                  {wakeup.delaySeconds !== null && `Asked for ${formatSpan(wakeup.delaySeconds * 1000)} out`}
+                  {wakeup.delaySeconds !== null && t('projects.wakeAskedFor', { span: spanWords(formatSpan(wakeup.delaySeconds * 1000), t) })}
                   {wakeup.delaySeconds !== null && wakeup.dueAt && ' · '}
-                  {wakeup.dueAt && `came due ${relTime(wakeup.dueAt, t)}`}
+                  {wakeup.dueAt && t('projects.wakeCameDue', { ago: relTime(wakeup.dueAt, t) })}
                 </div>
                 {wakeup.prompt !== '' && <Pre text={wakeup.prompt} threshold={TAIL_LINES} />}
               </li>
             ))}
           </ul>
-          <div className="bgwake-meta">Queued by a scheduled wakeup, not typed by you</div>
+          <div className="bgwake-meta">{t('projects.wakeQueuedBy')}</div>
           <details className="bgwake-raw">
-            <summary>What the agent received</summary>
+            <summary>{t('projects.watchWakeReceived')}</summary>
             <pre>{wake.text}</pre>
           </details>
         </div>
       </details>
-      {undelivered && <div className="bgwake-undelivered">The session has not confirmed it received this.</div>}
+      {undelivered && <div className="bgwake-undelivered">{t('sessions.messageUndelivered')}</div>}
       {steer && <div className="bgwake-steer">{steer}</div>}
       {queued && <div className="bgwake-queued">{queued}</div>}
     </div>

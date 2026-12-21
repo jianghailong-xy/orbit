@@ -5,7 +5,7 @@ import { hasDeepSeekBalance } from '../lib/deepseekBalance';
 import { useLocale, type Translator } from '../lib/locale';
 import type { ProviderRow } from '../lib/providerAdmin';
 import { foldFromAnywhere } from '../lib/foldHead';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
 import { AccountHealthProviderLine } from './AccountHealthLine';
 import { CursorKeyCheckLine } from './CursorKeyCheck';
 import { DeepSeekBalanceLine, useBalance } from './DeepSeekBalance';
@@ -126,7 +126,7 @@ export function ProviderKeyRows({
                     {row.lastUsedAt ? (
                       <Tooltip content={stampOf(row.lastUsedAt, resolved)} delay={TEXT_TOOLTIP_DELAY_MS}>
                         <span className="vk-used">
-                          {t('settings.providersLastUsed', { when: ago(row.lastUsedAt, nowMs) })}
+                          {t('settings.providersLastUsed', { when: cardAgo(row.lastUsedAt, nowMs, t) })}
                         </span>
                       </Tooltip>
                     ) : (

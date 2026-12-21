@@ -1,7 +1,7 @@
 import { formatUiDate, type UiLanguage } from '@orbit/shared';
 import type { ShareLink } from '../api';
 import { englishTranslator, type Translator } from './locale';
-import { ago } from './watches';
+import { cardAgo } from './cardAgo';
 
 /**
  * The words and small facts the Share dialog and Settings → Shared links both say about a public
@@ -27,7 +27,7 @@ export function viewsLine(
 ): string {
   if (link.viewCount === 0) return t('settings.shareNotOpenedYet');
   return link.lastViewedAt
-    ? t('settings.shareViewedCountLast', { count: link.viewCount, ago: ago(link.lastViewedAt, now) })
+    ? t('settings.shareViewedCountLast', { count: link.viewCount, ago: cardAgo(link.lastViewedAt, now, t) })
     : t('settings.shareViewedCount', { count: link.viewCount });
 }
 

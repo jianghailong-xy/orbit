@@ -1008,7 +1008,7 @@ function CommitFailure({
 }) {
   const { t } = useLocale();
   const [showGit, setShowGit] = useState(false);
-  const copy = commitFailureCopy(error, summary);
+  const copy = commitFailureCopy(error, summary, t);
   return (
     <div className="wt-commit-fail">
       <div className="wt-commit-fail-head">

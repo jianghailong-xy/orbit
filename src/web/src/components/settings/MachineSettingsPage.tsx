@@ -348,7 +348,7 @@ export function MachineSettingsPage() {
   const repairMut = useMutation({
     mutationFn: (workspaceId: string) => cleanUpWorkspaceRepo(workspaceId),
     onSuccess: () => {
-      message.success(REPO_CLEANUP_QUEUED);
+      message.success(t(REPO_CLEANUP_QUEUED));
       void qc.invalidateQueries({ queryKey: ['workspaces'] });
     },
     onError: (e: Error) => message.error(t('sessions.consoleCleanupFailed'), e.message),
@@ -577,7 +577,7 @@ export function MachineSettingsPage() {
             size="small"
             loading={repairMut.isPending}
             onClick={() => {
-              const cleanup = repoCleanupConfirm(root);
+              const cleanup = repoCleanupConfirm(root, t);
               void confirm({
                 title: cleanup.title,
                 description: cleanup.content,

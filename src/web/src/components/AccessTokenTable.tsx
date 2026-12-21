@@ -8,7 +8,7 @@ import {
   untilLine,
 } from '../lib/accessTokens';
 import { useLocale, type Translator } from '../lib/locale';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Popconfirm } from './ui/Popconfirm';
@@ -86,7 +86,7 @@ export function AccessTokenTable({
       cell: (token) =>
         token.lastUsedAt ? (
           <>
-            <div>{ago(token.lastUsedAt, now)}</div>
+            <div>{cardAgo(token.lastUsedAt, now, t)}</div>
             <Tooltip content={token.lastUsedUserAgent ?? undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
               <div className="access-token-sub">
                 {token.lastUsedIp ?? t('settings.accessTokensAddressUnknown')}
