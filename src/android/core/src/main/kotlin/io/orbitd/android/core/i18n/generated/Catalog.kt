@@ -19,5 +19,7 @@ internal fun message(key: String, language: UiLanguage): List<Node>? = when (key
     "drive" -> (if (language == UiLanguage.EN) driveEn else driveZhHans)[key]
     "admin" -> (if (language == UiLanguage.EN) adminEn else adminZhHans)[key]
     "server" -> (if (language == UiLanguage.EN) serverEn else serverZhHans)[key]
+    "macos" -> (if (language == UiLanguage.EN) macosEn else macosZhHans)[key]
+    "notifications" -> (if (language == UiLanguage.EN) notificationsEn else notificationsZhHans)[key]
     else -> null
 }

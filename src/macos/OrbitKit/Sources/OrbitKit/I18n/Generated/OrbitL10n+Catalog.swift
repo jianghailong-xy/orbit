@@ -21,6 +21,8 @@ extension OrbitL10n {
         case "drive": return (language == .en ? driveEn : driveZhHans)[key]
         case "admin": return (language == .en ? adminEn : adminZhHans)[key]
         case "server": return (language == .en ? serverEn : serverZhHans)[key]
+        case "macos": return (language == .en ? macosEn : macosZhHans)[key]
+        case "notifications": return (language == .en ? notificationsEn : notificationsZhHans)[key]
         default: return nil
         }
     }
