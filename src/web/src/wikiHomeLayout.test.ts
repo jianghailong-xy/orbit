@@ -185,10 +185,15 @@ describe('the home on a phone', () => {
 describe("the home's Run now", () => {
   it("takes the 32px Agent button's box beside it, not a small button's", () => {
     expect(css).toContain(
-      '.wk-home-state .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }',
+      ':is(.wk-home-state, .wk-chat-corner) .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }',
     );
     // The tooltip's wrapper around an off button adds no line box of its own.
-    expect(css).toContain('.wk-home-state span.wk-status-run { display: inline-flex; }');
+    expect(css).toContain(':is(.wk-home-state, .wk-chat-corner) span.wk-status-run { display: inline-flex; }');
+  });
+
+  it('stands 8px from Agent in the corner, whatever width Agent has (board docs/mocks/page-chat-trigger ⑤)', () => {
+    expect(css).toContain('.wk-chat-corner { gap: 8px; align-items: flex-start; }');
+    expect(css).toContain('.wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }');
   });
 
   it('stays the blue button when it is off, faded rather than grey (board docs/mocks/queued-run-now ③)', () => {

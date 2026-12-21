@@ -31751,8 +31751,8 @@ button.project-open-item-action:disabled {
 /* The home's content line with Run now at its end. */
 .wk-home-state:has(.wk-status-run) { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 /* There it stands beside the 32px Agent button, so it takes the Agent's box rather than a small button's. */
-.wk-home-state span.wk-status-run { display: inline-flex; }
-.wk-home-state .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
+:is(.wk-home-state, .wk-chat-corner) span.wk-status-run { display: inline-flex; }
+:is(.wk-home-state, .wk-chat-corner) .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }
 .wk-pl-doc .main > .q.lead { color: var(--text-2); }
 .wk-pl-doc.todo .main > .t { color: var(--text-3); }
 .wk-pl-doc.phone.topic { grid-template-columns: minmax(0, 1fr) 12px; }
@@ -32583,6 +32583,9 @@ button.agent-progress-agent:hover {
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+/* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
+.wk-chat-corner { gap: 8px; align-items: flex-start; }
+.wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }
 /* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
    right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
 .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) {
