@@ -61,12 +61,12 @@ export class DriveQuotaService {
     return this.files.config.accountQuotaBytes ?? null;
   }
 
-  /** The quota an account's row says, with the limit that applies. */
-  quotaOf(user: { driveQuotaBytes: bigint | null; driveQuotaUnlimited: boolean }): DriveQuota {
+  /** The quota an account's row says, with the limit that applies; the instance default when there is no such account. */
+  quotaOf(account: { driveQuotaBytes: bigint | null; driveQuotaUnlimited: boolean } | null | undefined): DriveQuota {
     const defaultBytes = this.defaultBytes;
-    if (user.driveQuotaUnlimited) return { mode: 'UNLIMITED', customBytes: null, limitBytes: null, defaultBytes };
-    if (user.driveQuotaBytes !== null) {
-      const bytes = Number(user.driveQuotaBytes);
+    if (account?.driveQuotaUnlimited) return { mode: 'UNLIMITED', customBytes: null, limitBytes: null, defaultBytes };
+    if (account && account.driveQuotaBytes !== null) {
+      const bytes = Number(account.driveQuotaBytes);
       return { mode: 'CUSTOM', customBytes: bytes, limitBytes: bytes, defaultBytes };
     }
     return { mode: 'DEFAULT', customBytes: null, limitBytes: defaultBytes, defaultBytes };
@@ -74,11 +74,11 @@ export class DriveQuotaService {
 
   /** The limit that applies to `ownerId`'s Drive, null when there is none. */
   async limitOf(ownerId: string): Promise<number | null> {
-    const user = await this.prisma.user.findUnique({
+    const account = await this.prisma.account.findUnique({
       where: { id: ownerId },
       select: { driveQuotaBytes: true, driveQuotaUnlimited: true },
     });
-    return user ? this.quotaOf(user).limitBytes : this.defaultBytes;
+    return this.quotaOf(account).limitBytes;
   }
 
   /**

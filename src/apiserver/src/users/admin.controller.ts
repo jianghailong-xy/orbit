@@ -109,8 +109,6 @@ export class AdminController {
         role: true,
         createdAt: true,
         disabledAt: true,
-        driveQuotaBytes: true,
-        driveQuotaUnlimited: true,
         avatar: { select: { updatedAt: true } },
         ...SIGN_IN_METHODS_SELECT,
         clientVersions: { select: { kind: true, lastSeenAt: true } },
@@ -120,12 +118,19 @@ export class AdminController {
       orderBy: { createdAt: 'asc' },
     });
     const driveUsage = await this.driveQuota?.usageByOwner();
-    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, driveQuotaBytes, driveQuotaUnlimited, ...user }) => ({
+    // Each user's PERSONAL account holds the quota; its id is the user's.
+    const accounts = new Map(this.driveQuota
+      ? (await this.prisma.account.findMany({
+          where: { kind: 'PERSONAL' },
+          select: { id: true, driveQuotaBytes: true, driveQuotaUnlimited: true },
+        })).map((account) => [account.id, account] as const)
+      : []);
+    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, ...user }) => ({
       ...user,
       // What the account's Drive keeps (versions and Trash too) and its quota (docs/mocks/drive-account-quota); absent
       // where no DriveQuotaService is provided.
       ...(this.driveQuota && driveUsage
-        ? { driveUsedBytes: driveUsage.get(user.id) ?? 0, driveQuota: this.driveQuota.quotaOf({ driveQuotaBytes, driveQuotaUnlimited }) }
+        ? { driveUsedBytes: driveUsage.get(user.id) ?? 0, driveQuota: this.driveQuota.quotaOf(accounts.get(user.id)) }
         : {}),
       avatarUpdatedAt: avatar?.updatedAt ?? null,
       signInMethods: signInMethodsOf({ passwordHash, identities }),
@@ -291,17 +296,19 @@ export class AdminController {
       driveQuotaBytes: dto.mode === 'CUSTOM' ? BigInt(dto.bytes!) : null,
       driveQuotaUnlimited: dto.mode === 'UNLIMITED',
     };
-    const select = { email: true, driveQuotaBytes: true, driveQuotaUnlimited: true } as const;
-    const user = await this.prisma.$transaction(async (tx) => {
-      const before = await tx.user.findUnique({ where: { id }, select });
+    const select = { driveQuotaBytes: true, driveQuotaUnlimited: true } as const;
+    const account = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id }, select: { email: true } });
+      // The user's PERSONAL account, whose id is the user's.
+      const before = user && await tx.account.findUnique({ where: { id }, select });
       if (!before) throw new NotFoundException('user not found');
       if (before.driveQuotaBytes === next.driveQuotaBytes && before.driveQuotaUnlimited === next.driveQuotaUnlimited) return before;
-      const after = await tx.user.update({ where: { id }, data: next, select });
+      const after = await tx.account.update({ where: { id }, data: next, select });
       await tx.activity.create({
         data: {
           actorId: admin.actorId,
           type: USER_DRIVE_QUOTA_ACTIVITY,
-          payload: { userId: id, email: before.email, before: quota.quotaOf(before), after: quota.quotaOf(after) } as unknown as Prisma.InputJsonValue,
+          payload: { userId: id, email: user.email, before: quota.quotaOf(before), after: quota.quotaOf(after) } as unknown as Prisma.InputJsonValue,
           credentialKind: 'LOGIN',
         },
       });
@@ -309,7 +316,7 @@ export class AdminController {
     });
     quota.forget(id);
     const used = (await quota.usageByOwner(id)).get(id) ?? 0;
-    return { id, driveQuota: quota.quotaOf(user), driveUsedBytes: used };
+    return { id, driveQuota: quota.quotaOf(account), driveUsedBytes: used };
   }
 
   /**

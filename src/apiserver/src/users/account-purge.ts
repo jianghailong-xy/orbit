@@ -95,7 +95,8 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  *
  * The transaction, in order:
  *  1. The `user` row FOR UPDATE (the owner graph mutex, rank 10, as the closure takes it), re-read under the
- *     lock: an account not closed, or closed too recently, is left as it is.
+ *     lock: an account not closed, or closed too recently, is left as it is. Then its PERSONAL `account` row
+ *     (rank 12), which the delete of step 5 takes.
  *  2. `orbit.account_purge` set to the account for this transaction alone: the one door through which a
  *     verification finding may go (1951).
  *  3. The account's rows pre-locked in rank order (common/lock-order.ts): workspaces (15), workspace_machines (18),
@@ -108,7 +109,8 @@ const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = 
  *     sandboxes, sessions (and their events, turns, tool calls, approvals and attachments), tasks, projects, lists,
  *     merge receipts, attachments, Drive entries and versions and trash, agents, workspace_machines, workspaces,
  *     runners, enrollment tokens.
- *  5. The `user` row, which takes every other row of the account with it through ON DELETE CASCADE.
+ *  5. The `user` row, which takes every other row of the account with it through ON DELETE CASCADE, and its
+ *     PERSONAL `account` row through the trigger user_personal_account_delete (2342).
  *  6. What has no foreign key to cascade through: the account's Activity rows (as actor, or named in a
  *     payload), its Open-list counters and project roll-up candidates (which the deletes' triggers wrote),
  *     the runner enrollments it approved, and PERSON_COLUMNS cleared where they still name it.
@@ -222,6 +224,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     const [held] = await tx.$queryRaw<Array<{ closed_at: Date | null }>>`
       SELECT closed_at FROM "user" WHERE id = ${userId}::uuid FOR UPDATE`;
     if (!held?.closed_at || held.closed_at >= cutoff) return null;
+    await tx.$executeRaw`SELECT 1 FROM account WHERE id = ${userId}::uuid FOR UPDATE`;
     const closedDaysAgo = Math.floor((now.getTime() - held.closed_at.getTime()) / DAY_MS);
 
     // 2. The one door a verification finding goes through (1951), for this transaction alone.

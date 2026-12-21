@@ -295,10 +295,6 @@ model User {
   // §5.5, migration 0396). A disabled account cannot sign in, refresh or use any credential it holds,
   // and nothing it owns is deleted: enabling it again lets it back in.
   disabledAt            DateTime? @map("disabled_at")
-  // The account's own Drive quota, set by an administrator (migration 1970). Neither set: the instance default,
-  // ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (no limit when unset). Bytes: that limit. Unlimited: no limit. Never both.
-  driveQuotaBytes       BigInt?   @map("drive_quota_bytes")
-  driveQuotaUnlimited   Boolean   @default(false) @map("drive_quota_unlimited")
   // When the account's owner deleted it (migration 1913, users/account-closure.ts); null while it is
   // open. A closed account is also disabled, holds no credential or identity, and has its email, name
   // and photo replaced; what it owns waits for the purge that erases it within 30 days.
@@ -311,6 +307,8 @@ model User {
   claudeOauthTokenEnc   String?   @map("claude_oauth_token_enc")
   claudeOauthTokenSetAt DateTime? @map("claude_oauth_token_set_at")
 
+  accountMemberships      AccountMember[] @relation("AccountMemberUser") // the accounts this user is in, their own included (2342)
+  accountMembershipsAdded AccountMember[] @relation("AccountMemberAddedBy") // the members this user added
   workspaces       Workspace[]
   runners          Runner[]
   enrollmentTokens EnrollmentToken[]
@@ -652,6 +650,75 @@ model RunnerLinkSwitch {
   updatedById String?  @map("updated_by_id") @db.Uuid
 
   @@map("runner_link_switch")
+}
+
+enum AccountKind {
+  PERSONAL
+  TEAM
+
+  @@map("account_kind")
+}
+
+enum AccountPlan {
+  FREE
+  PRO
+  TEAM
+
+  @@map("account_plan")
+}
+
+enum AccountRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+
+  @@map("account_role")
+}
+
+/// Who owns things (docs/team-design.md §3, migration 2342): a person's own account, or a team's. Every user has
+/// exactly one PERSONAL account, whose id is the user's id: triggers on `user` make it, keep its name the user's and
+/// delete it with the user, so no code creates one. `account_plan_chk` and `account_drive_quota_chk` live only in the
+/// migration.
+model Account {
+  id                  String      @id @default(uuid(7)) @db.Uuid
+  kind                AccountKind
+  name                String
+  // A PERSONAL account's slug is its id.
+  slug                String      @unique
+  // A PERSONAL account is FREE or PRO; a TEAM account is TEAM (§8.1).
+  plan                AccountPlan @default(FREE)
+  // The seats paid for; TEAM only.
+  seats               Int?
+  // The account's own Drive quota, set by an administrator (on `user` from 1970 until 2342). Neither set: the instance
+  // default, ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (no limit when unset). Bytes: that limit. Unlimited: no limit. Never both.
+  driveQuotaBytes     BigInt?     @map("drive_quota_bytes")
+  driveQuotaUnlimited Boolean     @default(false) @map("drive_quota_unlimited")
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  members AccountMember[]
+
+  @@map("account")
+}
+
+/// A person in an account, and their role there (docs/team-design.md §4, migration 2342). A PERSONAL account has one:
+/// its user, as OWNER. One row per person and account: someone removed keeps theirs, with `removedAt` set.
+model AccountMember {
+  accountId String      @map("account_id") @db.Uuid
+  account   Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  userId    String      @map("user_id") @db.Uuid
+  user      User        @relation("AccountMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  role      AccountRole
+  addedAt   DateTime    @default(now()) @map("added_at") @db.Timestamptz(3)
+  // Null for a PERSONAL account's own user, and once the person who added them is deleted.
+  addedById String?     @map("added_by_id") @db.Uuid
+  addedBy   User?       @relation("AccountMemberAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+  removedAt DateTime?   @map("removed_at") @db.Timestamptz(3)
+
+  @@id([accountId, userId])
+  @@index([userId])
+  @@index([addedById])
+  @@map("account_member")
 }
 
 /// The Google account an Orbit account signs in with (docs/google-sign-in-design.md §5.1, migration

@@ -744,7 +744,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect, the 
     const carol = await account('direct-carol');
     const [one, two, three, four] = [big(11), big(12), big(13), big(14)];
     const [a, b, c, d] = refs([one, two, three, four]) as [Chunk, Chunk, Chunk, Chunk];
-    const room = (chunks: number) => db.user.update({ where: { id: carol.id }, data: { driveQuotaBytes: BigInt(Math.floor(chunks * one.length)) } });
+    const room = (chunks: number) => db.account.update({ where: { id: carol.id }, data: { driveQuotaBytes: BigInt(Math.floor(chunks * one.length)) } });
     // Room for one chunk and a half: each chunk alone fits, the two together do not.
     await room(1.5);
     const staging = await openStaging(direct, carol.token);
@@ -786,7 +786,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect, the 
     await room(10);
     assert.equal(await confirmed(direct, carol.token, staging, c, grantC!, 'the confirm, with room'), 'KEPT');
     // Content the account holds is HELD past a full quota: it adds nothing.
-    await db.user.update({ where: { id: carol.id }, data: { driveQuotaBytes: 1n } });
+    await db.account.update({ where: { id: carol.id }, data: { driveQuotaBytes: 1n } });
     const more = await openStaging(direct, carol.token);
     assert.deepEqual((await grantsOf(direct, carol.token, more, [{ ...b, idx: 5 }])).map((g) => g.status), ['HELD']);
   });
@@ -874,7 +874,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect, the 
   await t.test('(10) what a writer without the bytes is answered is the same for content the deployment keeps and content it does not', async () => {
     const dave = await account('direct-dave');
     const size = aliceChunk.length;
-    await db.user.update({ where: { id: dave.id }, data: { driveQuotaBytes: BigInt(Math.floor(3.5 * size)) } });
+    await db.account.update({ where: { id: dave.id }, data: { driveQuotaBytes: BigInt(Math.floor(3.5 * size)) } });
     const shape = (grant: Grant, sum: string) => [
       grant.status,
       new URL(grant.url!).pathname.replace(`${sum.slice(0, 2)}/${sum}`, '<name>').replace(grant.grant!, '<grant>'),

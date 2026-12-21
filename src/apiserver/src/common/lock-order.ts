@@ -69,6 +69,17 @@ export const LOCK_ORDER = [
     why: 'The graph mutex every multi-row Task write takes first (I1).',
   },
   {
+    rank: 12,
+    relation: 'account, account_member',
+    modes: 'FOR UPDATE (account purge) · FOR NO KEY UPDATE (a Drive quota; a user\'s name carried to their PERSONAL account) · INSERT/DELETE (with the user)',
+    why:
+      'Right after `user`, because the triggers 2342 put on `user` write a person\'s PERSONAL account from the '
+      + 'statement that has just written the user row (10): made with the user, renamed with it, deleted with it. The '
+      + 'one other writer, an administrator\'s Drive quota (AdminController.setDriveQuota), locks one account row and '
+      + 'then only appends an `activity` row, which waits on nothing. Before everything an account owns, so the purge '
+      + 'takes the row here and not when its user delete reaches it.',
+  },
+  {
     rank: 15,
     relation: 'workspace, model_provider',
     modes: 'FOR SHARE (unit L4 plan preflight; the workspace a SessionsService.move names) · FOR KEY SHARE (task.assignee_id FK)',

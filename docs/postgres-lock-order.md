@@ -48,6 +48,7 @@ UPDATE "session" SET last_assistant_text = …          → 持有 session "user
 | 秩 | 关系 | 这些路径取的模式 | 为什么在这个位置 |
 |---|---|---|---|
 | 10 | `user` | `FOR UPDATE`（owner graph mutex）· `FOR KEY SHARE`（task/session 的 owner 外键） | 每个多行 Task 写入的第一把锁。见 I1。 |
+| 12 | `account` / `account_member` | `FOR UPDATE`（账户清除）· `FOR NO KEY UPDATE`（Drive 配额；用户改名带到其 PERSONAL account）· 随用户插入/删除 | 紧跟 `user`：2342 在 `user` 上的触发器，是在刚写完 user 行的那条语句里写这一行的。在账户拥有的一切之前，所以清除在这里先取它，而不是等删除 user 时才碰到。 |
 | 20 | `task_list` | `FOR UPDATE`（列表策略写）· `FOR KEY SHARE`（`task.list_id` 外键） | 暂停一个列表要先写列表行、再写列表里的每个 Task，所以列表在 Task 之前。 |
 | 30 | `session` | `FOR UPDATE`（runner lease fence / inbox / lifecycle）· `FOR KEY SHARE`（`task.creator_session_id` 外键） | 见 I2、I3。也是 runner events 事务的**全部**锁集合。 |
 | 40 | `project` | `FOR NO KEY UPDATE`（容量 fence、verdict 门、acceptance reopen、reconcile）· `FOR KEY SHARE`（外键、outbox） | 在 `session` 之下：`session_project_capacity_serialize` 是 Session 写入的 BEFORE 触发器，那时 Session 行已经在手。在 `task` 之上：这是全系统那一个顺序（project → task）——`session_admission_lock_order`（0130）在**同一条 Session 写入**里先取 project、再取它的 task `FOR SHARE`，而现役取锁方也都取这个方向（`SessionsService.resume` 先取 project `FOR NO KEY UPDATE`、再用 `FOR SHARE OF t NOWAIT` 确认 scope；`ProjectHandoffService.declare` 先两个 project、再它声明的那些 task）。 |

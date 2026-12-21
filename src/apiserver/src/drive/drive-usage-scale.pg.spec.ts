@@ -142,7 +142,7 @@ test('Drive usage: a large account answers within 5 s', { skip: !URL, concurrenc
   await t.test('GET /drive/usage, the whole route, answers within 50 ms', async () => {
     // A quota of its own, so the route's quota read answers one, as an account with a limit reads.
     const quotaBytes = 10 * driveBytes;
-    await db.user.update({ where: { id: owner }, data: { driveQuotaBytes: BigInt(quotaBytes) } });
+    await db.account.update({ where: { id: owner }, data: { driveQuotaBytes: BigInt(quotaBytes) } });
     const quota = new DriveQuotaService(db as never, files, store);
     const routeWith = (service: FilesService) => new DriveController(null!, null!, null!, null!, null!, service, null!, null!, store, quota);
     const timed = async <T>(read: () => Promise<T>): Promise<[T, number]> => {
