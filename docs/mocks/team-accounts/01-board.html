@@ -137,6 +137,29 @@
   .q { border:1px solid #f1d7a8; background:#fffaf0; border-radius:10px; padding:14px 18px; margin-top:18px; }
   .q h3 { margin:0 0 8px; font-size:16px; }
   .q ol { margin:0; padding-left:22px; } .q li { margin:0 0 6px; }
+
+  /* visibility */
+  .lk { width:12px; height:12px; flex:0 0 12px; vertical-align:-1px; }
+  .vis { white-space:nowrap; display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:600; padding:1px 8px; border-radius:999px;
+    background:#f0f1f4; color:#4a5160; }
+  .seg { display:inline-flex; background:#eef0f3; border-radius:8px; padding:2px; font-size:12.5px; font-weight:600; margin-left:auto; }
+  .seg span { padding:3px 12px; border-radius:6px; color:var(--ink2); }
+  .seg span.on { background:#fff; color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.12); }
+  .seg em { font-style:normal; font-weight:500; color:var(--ink3); margin-left:4px; }
+  .tr { display:flex; align-items:center; gap:10px; padding:9px 2px; border-bottom:1px solid var(--line); }
+  .tr .tt { flex:1; min-width:0; line-height:1.3; } .tr .tt span { display:block; font-size:12px; color:var(--ink3); }
+  .tr .st { font-size:12px; color:var(--ink2); white-space:nowrap; }
+  .tr .st.w { color:var(--amber); font-weight:600; }
+  .pa { flex:0 0 auto; width:20px; height:20px; border-radius:50%; font:600 10px/20px Inter; text-align:center; background:#c7d2fe; color:#3730a3; }
+  .pa.m { background:#fbcfe8; color:#9d174d; } .pa.j { background:#bbf7d0; color:#166534; }
+  .where.pv { background:#f0f1f4; color:#3d4350; }
+  .btn.off { color:#b3b8c2; border-color:#e6e8ec; } .btn.p.off { background:#c9cdd4; border-color:#c9cdd4; color:#fff; }
+  .lnk { color:var(--blue); font-size:12.5px; }
+  .opt { display:flex; gap:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; margin:0 0 8px; }
+  .opt.on { border-color:#1f2329; box-shadow:inset 0 0 0 1px #1f2329; }
+  .opt .rd { flex:0 0 14px; height:14px; border-radius:50%; border:1.6px solid #9aa0ab; margin-top:3px; box-sizing:border-box; }
+  .opt.on .rd { border:4.5px solid #1f2329; }
+  .opt b { display:block; } .opt span { font-size:12.5px; color:var(--ink2); }
 </style>
 </head>
 <body>
@@ -220,7 +243,7 @@
       </div>
       <span class="mk" style="left:278px;top:150px">3</span>
       <span class="mk" style="left:2px;top:115px">4</span>
-      <p class="cap">One click on the name. Each row shows who can see that account's work and your role in it.</p>
+      <p class="cap">One click on the name. Each row shows the kind of account, its size and your role in it.</p>
     </div>
 
     <div class="col">
@@ -238,9 +261,9 @@
         </div>
         <div class="main">
           <div class="hdr">New session <span class="chip"><span class="mini">A</span>Acme</span></div>
-          <div class="body"><div class="empty"><b>acme-api</b>Sessions here are visible to Acme's 6 members.</div></div>
+          <div class="body"><div class="empty"><b>acme-api</b>A new session here is private to you until you share it.</div></div>
           <div class="comp"><span class="ph">Ask an agent in Acme…</span>
-            <div class="bar">acme-api · Claude Opus<span class="sp"></span><span class="send"></span></div></div>
+            <div class="bar">acme-api · Claude Opus · <span class="vis"><svg class="lk" viewBox="0 0 12 12"><rect x="2" y="5.2" width="8" height="5.6" rx="1.3" fill="currentColor"/><path d="M3.9 5.2V3.8a2.1 2.1 0 0 1 4.2 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>Only me ▾</span><span class="sp"></span><span class="send"></span></div></div>
         </div>
       </div>
       <span class="mk" style="left:-10px;top:24px">5</span>
@@ -254,10 +277,10 @@
     <li><i>1</i><span><b>The account row replaces the "Orbit" brand row.</b> A round avatar means you; a square monogram means a team. The shape tells them apart even at a glance on the collapsed rail.</span></li>
     <li><i>2</i><span><b>Amber dot:</b> another account has something waiting on you. Decisions addressed to you are never hidden by being in the wrong account.</span></li>
     <li><i>3</i><span>Per-account count of what waits on you: here, 3 cards in Acme. Switching is instant, with no reload and no new sign-in.</span></li>
-    <li><i>4</i><span>The subtitle answers "who will see this": <em>only you</em> or <em>6 members</em>, plus your role. Create and manage a team from the same menu.</span></li>
+    <li><i>4</i><span>The subtitle says what the account is: <em>Personal</em>, or a team with its size and your role. It no longer answers "who will see this": in a team that is set per piece of work (board 4). Create and manage a team from the same menu.</span></li>
     <li><i>5</i><span>A team gets a 3 px colour line along the top of the drawer, in the team's colour. Your own account never has one, so its absence means "just me".</span></li>
     <li><i>6</i><span>The page header carries the account chip only when you belong to more than one account. A person with no team never sees it.</span></li>
-    <li><i>7</i><span>The composer's placeholder names the account ("Ask an agent in Acme…"). This is the moment people actually act.</span></li>
+    <li><i>7</i><span>The composer's placeholder names the account ("Ask an agent in Acme…"), and in a team its bar says who will see the new session: <em>Only me</em> unless your setting says Team (⑱). This is the moment people actually act.</span></li>
   </ul>
 </section>
 
@@ -265,7 +288,8 @@
 <section class="board" id="b2">
   <h2>Doing something: the account is decided by the session, and every card says it again</h2>
   <p class="lead">You don't pick an account per action. The session you're talking in belongs to one account, and the agent acts only there.
-    Any card that creates something or makes it visible to more people repeats where it goes and who will see it.</p>
+    Any card that creates something or makes it visible to more people repeats where it goes and who will see it. In a team that is
+    you alone until you share it.</p>
 
   <div class="row">
     <div class="col">
@@ -279,7 +303,7 @@
             <div class="card">
               <div class="t">Create and start 1 task</div>
               <div class="ln">Fix login redirect after Google sign-in</div>
-              <div class="where"><span class="chip"><span class="mini">A</span>Acme</span>Visible to 6 members · answers to you · runs on Acme's runner</div>
+              <div class="where"><span class="chip"><span class="mini">A</span>Acme</span><span><svg class="lk" viewBox="0 0 12 12"><rect x="2" y="5.2" width="8" height="5.6" rx="1.3" fill="currentColor"/><path d="M3.9 5.2V3.8a2.1 2.1 0 0 1 4.2 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg> Only you see it · answers to you · runs on Acme's runner</span></div>
               <div class="btns"><span class="btn">Decline</span><span class="btn p">Create and start</span></div>
             </div>
           </div>
@@ -295,10 +319,10 @@
           <div class="hdr">Notes on the auth refactor <span class="chip me"><span class="mini">H</span>Personal</span></div>
           <div class="body">
             <div class="u">Put this on the Acme board.</div>
-            <div class="a">This session is in your personal account, so I can't file it in Acme from here. I can move this session to Acme, and then its whole history becomes visible to the team:</div>
+            <div class="a">This session is in your personal account, so I can't file it in Acme from here. I can move this session to Acme. It stays private to you there until you share it:</div>
             <div class="card">
               <div class="t">Move session to Acme</div>
-              <div class="where"><span class="chip me"><span class="mini">H</span>Personal</span>→<span class="chip"><span class="mini">A</span>Acme</span>6 members will see all 42 messages</div>
+              <div class="where"><span class="chip me"><span class="mini">H</span>Personal</span>→<span class="chip"><span class="mini">A</span>Acme</span><span><svg class="lk" viewBox="0 0 12 12"><rect x="2" y="5.2" width="8" height="5.6" rx="1.3" fill="currentColor"/><path d="M3.9 5.2V3.8a2.1 2.1 0 0 1 4.2 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg> Still only you · 42 messages become Acme's</span></div>
               <div class="btns"><span class="btn">Keep it personal</span><span class="btn p">Move</span></div>
             </div>
           </div>
@@ -334,7 +358,7 @@
 
   <ul class="notes">
     <li><i>8</i><span><b>The "where" line</b> on every create, start or batch card: account chip · who sees it · who it answers to · whose runner it uses. You confirm the destination along with the action.</span></li>
-    <li><i>9</i><span><b>No silent cross-account action.</b> The agent can't write to another account. Moving work is its own card and says plainly what becomes visible. The reverse (team → personal) needs an Admin, because it takes work away from the team.</span></li>
+    <li><i>9</i><span><b>No silent cross-account action.</b> The agent can't write to another account. Moving work is its own card. Moving in shows nobody anything new: the session stays private, but it becomes the team's property and stays with the team if you leave, and the card says so. Sharing is a separate step (⑯). The reverse (team → personal) takes work away from the team and is still open (question 4).</span></li>
     <li><i>10</i><span>"Waiting on you" shows the current account and points to the others with their counts. Opening an item from a link or notification switches the account for you, so the item never shows "not found".</span></li>
   </ul>
 </section>
@@ -387,7 +411,7 @@
           <div class="card" style="font-size:14px">
             <div class="t">Create and start 1 task</div>
             <div class="ln">Fix login redirect after Google sign-in</div>
-            <div class="where" style="font-size:13px"><span class="chip"><span class="mini">A</span>Acme</span>6 members · answers to you</div>
+            <div class="where" style="font-size:13px"><span class="chip"><span class="mini">A</span>Acme</span><span><svg class="lk" viewBox="0 0 12 12"><rect x="2" y="5.2" width="8" height="5.6" rx="1.3" fill="currentColor"/><path d="M3.9 5.2V3.8a2.1 2.1 0 0 1 4.2 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg> Only you · answers to you</span></div>
             <div class="btns"><span class="btn">Decline</span><span class="btn p">Create and start</span></div>
           </div>
         </div>
@@ -402,8 +426,134 @@
   </ul>
 </section>
 
-<!-- ================= BOARD 4: rules + questions ================= -->
+<!-- ================= BOARD 4: who sees it, who decides ================= -->
 <section class="board" id="b4">
+  <h2>Inside a team: private until you share it, and only the person in charge decides</h2>
+  <p class="lead">The owner's decisions of 2026-12-21 (<code>docs/team-design.md</code> §5, §7). Work you create in a team is yours alone to see
+    until you share it. Lists open on your own work. A card is answered by the person in charge of that work and by nobody else, whatever their role.</p>
+
+  <div class="row">
+    <div class="col">
+      <span class="tag new">⑭ Tasks in a team open on "Mine"</span>
+      <div class="win" style="height:360px">
+        <div class="side team" style="width:196px;flex-basis:196px">
+          <div class="sw"><span class="tm">A</span><span class="nm"><b>Acme</b><span>Team · 6 members</span></span><span class="chev">▾</span></div>
+          <div class="nav"><div class="it"><i></i>Projects</div><div class="it on"><i></i>Tasks<span class="n">1</span></div><div class="it"><i></i>Scheduled</div></div>
+        </div>
+        <div class="main">
+          <div class="hdr">Tasks <span class="chip"><span class="mini">A</span>Acme</span><span class="seg"><span class="on">Mine<em>4</em></span><span>Team<em>9</em></span></span></div>
+          <div class="body" style="padding-top:6px">
+            <div class="tr"><span class="tt">Rotate the staging certificates<span>Shared with Acme · asked by Mei</span></span><span class="st w">Needs your confirmation</span><span class="pa">H</span></div>
+            <div class="tr"><span class="tt">Fix login redirect after Google sign-in<span><svg class="lk" viewBox="0 0 12 12"><rect x="2" y="5.2" width="8" height="5.6" rx="1.3" fill="currentColor"/><path d="M3.9 5.2V3.8a2.1 2.1 0 0 1 4.2 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg> Only you</span></span><span class="st">Running</span><span class="pa">H</span></div>
+            <div class="tr"><span class="tt">Try the new retry policy<span><svg class="lk" viewBox="0 0 12 12"><rect x="2" y="5.2" width="8" height="5.6" rx="1.3" fill="currentColor"/><path d="M3.9 5.2V3.8a2.1 2.1 0 0 1 4.2 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg> Only you</span></span><span class="st">Draft</span><span class="pa">H</span></div>
+            <div class="tr"><span class="tt">Upgrade Postgres to 17<span>Shared with Acme</span></span><span class="st">Running</span><span class="pa">H</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:622px;top:44px">14</span>
+      <span class="mk" style="left:468px;top:160px">15</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">⑮ "Team": what members have shared</span>
+      <div class="win" style="height:360px">
+        <div class="side team" style="width:196px;flex-basis:196px">
+          <div class="sw"><span class="tm">A</span><span class="nm"><b>Acme</b><span>Team · 6 members</span></span><span class="chev">▾</span></div>
+          <div class="nav"><div class="it"><i></i>Projects</div><div class="it on"><i></i>Tasks<span class="n">1</span></div><div class="it"><i></i>Scheduled</div></div>
+        </div>
+        <div class="main">
+          <div class="hdr">Tasks <span class="chip"><span class="mini">A</span>Acme</span><span class="seg"><span>Mine<em>4</em></span><span class="on">Team<em>9</em></span></span></div>
+          <div class="body" style="padding-top:6px">
+            <div class="tr"><span class="tt">Billing page: annual plans<span>In charge: Mei</span></span><span class="st w">Waiting on Mei</span><span class="pa m">M</span></div>
+            <div class="tr"><span class="tt">Rotate the staging certificates<span>In charge: you · asked by Mei</span></span><span class="st w">Needs your confirmation</span><span class="pa">H</span></div>
+            <div class="tr"><span class="tt">Move CI to the team runner<span>In charge: Jonas</span></span><span class="st">Running</span><span class="pa j">J</span></div>
+            <div class="tr"><span class="tt">Upgrade Postgres to 17<span>In charge: you</span></span><span class="st">Running</span><span class="pa">H</span></div>
+            <div class="tr" style="border:0"><span class="tt" style="color:var(--ink3);font-size:12.5px">5 more shared tasks</span></div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:404px;top:106px">16</span>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:26px">
+    <div class="col">
+      <span class="tag new">⑯ Sharing one piece of work</span>
+      <div class="win" style="height:400px">
+        <div class="main">
+          <div class="hdr">Fix the login redirect <span class="chip"><span class="mini">A</span>Acme</span><span class="vis"><svg class="lk" viewBox="0 0 12 12"><rect x="2" y="5.2" width="8" height="5.6" rx="1.3" fill="currentColor"/><path d="M3.9 5.2V3.8a2.1 2.1 0 0 1 4.2 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>Only me ▾</span></div>
+          <div class="body">
+            <div class="a" style="color:var(--ink3);font-size:12.5px">You chose "Share with Acme" from the visibility menu.</div>
+            <div class="card">
+              <div class="t">Share with Acme</div>
+              <div class="ln">This session and its task "Fix login redirect after Google sign-in"</div>
+              <div class="where"><span class="vis"><svg class="lk" viewBox="0 0 12 12"><rect x="2" y="5.2" width="8" height="5.6" rx="1.3" fill="currentColor"/><path d="M3.9 5.2V3.8a2.1 2.1 0 0 1 4.2 0v1.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>Only you</span>→<span class="chip"><span class="mini">A</span>Acme</span><span>6 members will see all 42 messages</span></div>
+              <div class="ln" style="margin-bottom:10px">You stay in charge. You can make it private again.</div>
+              <div class="btns"><span class="btn">Keep private</span><span class="btn p">Share</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:6px;top:232px">17</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">⑰ A card on someone else's work</span>
+      <div class="win" style="height:400px">
+        <div class="main">
+          <div class="hdr">Billing page: annual plans <span class="chip"><span class="mini">A</span>Acme</span></div>
+          <div class="body">
+            <div class="a">The three commits pass the landing checks. Landing to <code>main</code> needs a decision.</div>
+            <div class="card">
+              <div class="t">Land 3 commits to main</div>
+              <div class="where pv"><span class="pa m">M</span><span>Answers to Mei. Only the person in charge decides.</span></div>
+              <div class="btns"><span class="btn off">Decline</span><span class="btn p off">Land</span></div>
+            </div>
+            <p class="lnk" style="margin:12px 2px 0">Put someone else in charge…</p>
+            <p class="cap" style="margin:2px 2px 0;font-size:12px">Shown to Admins, for shared work only.</p>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:6px;top:196px">18</span>
+      <span class="mk" style="left:200px;top:290px">19</span>
+    </div>
+
+    <div class="col">
+      <span class="tag new">⑱ Settings: visibility of new work</span>
+      <div class="win" style="height:400px">
+        <div class="side" style="width:150px;flex-basis:150px">
+          <div class="grp">You</div>
+          <div class="nav"><div class="it">General</div><div class="it">Notifications</div></div>
+          <div class="grp">Acme</div>
+          <div class="nav"><div class="it">Members</div><div class="it on">Visibility</div><div class="it">Runners</div><div class="it">Billing</div></div>
+        </div>
+        <div class="main">
+          <div class="hdr">Visibility of new work</div>
+          <div class="body" style="font-size:13px">
+            <div class="opt on"><i class="rd"></i><div><b>Only me</b><span>You, and whoever you put in charge. Share any item later.</span></div></div>
+            <div class="opt"><i class="rd"></i><div><b>Team</b><span>All 6 members see what you create from now on.</span></div></div>
+            <p class="cap" style="font-size:12px">Your own choice in Acme. It changes nothing that already exists.</p>
+          </div>
+        </div>
+      </div>
+      <span class="mk" style="left:144px;top:78px">20</span>
+    </div>
+  </div>
+
+  <ul class="notes">
+    <li><i>14</i><span><b>Mine / Team</b> on every list in a team account (sessions, tasks, projects, cards). "Mine" is what you asked for or are in charge of, private or shared, and it is where the list opens. Badges count "Mine" only.</span></li>
+    <li><i>15</i><span><b>The lock</b> marks what the rest of the team cannot see. It appears wherever a private item is listed or opened, so you never have to wonder.</span></li>
+    <li><i>16</i><span>"Team" lists shared work with the person in charge of each. Other members' private work is not listed, not counted and not searchable. An Admin sees the same list as a Member here.</span></li>
+    <li><i>17</i><span><b>Sharing is a card</b>, because it shows existing history to more people: it names what is shared and how much. Everything under the item follows it (a project's tasks, a task's sessions).</span></li>
+    <li><i>18</i><span><b>Only the person in charge decides.</b> Everyone else, Admins included, sees the card with its buttons off and whose answer it waits for. Tool permission prompts work the same way.</span></li>
+    <li><i>19</i><span>When that person is away, an Admin does not answer for them. They put someone else in charge. The handover is recorded, and the new person decides in their own name.</span></li>
+    <li><i>20</i><span>Each member sets their own default per team. Whether an Admin can also set or require one for the whole team is open (question 5).</span></li>
+  </ul>
+  <p class="cap">The iPhone frames for ⑭ to ⑱ use the same parts: a Mine / Team control at the top of each list, the lock in rows and in the session header, and the same cards.</p>
+</section>
+
+<!-- ================= BOARD 5: rules + questions ================= -->
+<section class="board" id="b5">
   <h2>Rules, and what it would touch</h2>
   <table>
     <tr><th style="width:26%">Situation</th><th>What happens</th><th style="width:30%">Why</th></tr>
@@ -411,10 +561,13 @@
     <tr><td>Opening a link, notification or card</td><td>Switches to the item's account first, then opens it. A short line says "Switched to Acme".</td><td class="c">Links must never land on "not found" because you were in the other account.</td></tr>
     <tr><td>Two browser tabs</td><td>Each tab has its own account. The URL carries it (<code>/a/acme/…</code>), so a copied link says where it points.</td><td class="c">A person reviewing Acme while chatting in Personal is normal.</td></tr>
     <tr><td>Starting a session</td><td>In the current account, on that account's workspaces only.</td><td class="c">The session fixes the account for everything done in it.</td></tr>
+    <tr><td>Creating work in a team</td><td>Private to you, unless your setting for that team says Team (⑱). The composer and every create card say which.</td><td class="c">Owner's decision: work is visible to its own person, who sets the scope.</td></tr>
+    <tr><td>A card on someone else's work</td><td>Only the person in charge can answer it. An Admin can put someone else in charge of shared work (⑰).</td><td class="c">Owner's decision: a role does not decide in another member's place.</td></tr>
+    <tr><td>A Viewer</td><td>Sees shared work and can comment. Takes no seat.</td><td class="c">A manager or a client can follow the work for free.</td></tr>
     <tr><td>Agent asked to act in another account</td><td>Refuses, and offers a move card (⑥) or a new session in that account.</td><td class="c">No hidden cross-account write; the census stays a proof.</td></tr>
     <tr><td>Nobody in any team</td><td>Account row at the top; no chips, no colour line, no "Personal" anywhere else.</td><td class="c">§2.5 of the design: nothing changes for a person who never joins a team.</td></tr>
   </table>
-  <p class="cap">Would touch: <code>TasksSidePanel.tsx</code> (account row replaces <code>.tp-brand</code>), the composer placeholder, <code>ApprovalPanel.tsx</code> (the where line), the session header, the router (<code>/a/:account</code>), and on iOS the drawer, session header and notification title. Android follows iOS.</p>
+  <p class="cap">Would touch: <code>TasksSidePanel.tsx</code> (account row replaces <code>.tp-brand</code>), the composer placeholder, <code>ApprovalPanel.tsx</code> (the where line, and buttons off for anyone but the person in charge), the list headers (Mine / Team), the session header, the router (<code>/a/:account</code>), and on iOS the drawer, session header and notification title. Android follows iOS.</p>
 
   <div class="q">
     <h3>For you to decide</h3>
@@ -422,7 +575,8 @@
       <li><b>Sign-in:</b> open the last account used (proposed), always your personal account, or a picker?</li>
       <li><b>Team colour:</b> picked by an Admin (proposed, from 8 colours) or derived from the name?</li>
       <li><b>Waiting on you:</b> per account with pointers to the others (proposed, ⑦), or one merged list across every account?</li>
-      <li><b>Moving team → personal:</b> Admin only (proposed), or anyone who started the session?</li>
+      <li><b>Moving team → personal:</b> the person in charge asks and an Admin approves, seeing what is asked for and not the content of private work (proposed), or the person in charge alone?</li>
+      <li><b>Visibility default:</b> each member for themselves only (proposed, ⑱), or may an Admin also set or require one for the whole team?</li>
     </ol>
   </div>
 </section>
