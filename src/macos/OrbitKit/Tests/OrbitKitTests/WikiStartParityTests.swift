@@ -900,9 +900,10 @@ final class WikiStartParityTests: XCTestCase {
     /// repository, as the web's `OwnerRequestCard` draws them.
     func testTheWikiCreateCardDrawsTheWebsFactsAndButtons() throws {
         let web = try self.web("src/web/src/components/OwnerRequestCard.tsx")
-        assertOrder(web, ["<Fact label={WIKI_CREATE_REPOSITORY}>", "<Fact label={WIKI_CREATE_READS_FROM}>", "{WIKI_WORKSPACE_OFFLINE}",
-                          "<Fact label={WIKI_CREATE_MAINTENANCE}>"], "the web's facts")
-        assertOrder(web, ["onClick={() => end.mutate({ to: 'create-wiki', body: {} })}", "{WIKI_CREATE_CHANGE_SETTINGS}",
+        assertOrder(web, ["<Fact label={t('sessions.ownerRequestWikiRepository')}>", "<Fact label={t('sessions.ownerRequestWikiReadsFrom')}>",
+                          "{t('sessions.ownerRequestWikiOffline')}", "<Fact label={t('sessions.ownerRequestWikiMaintenance')}>",
+                          "t('sessions.ownerRequestWikiMaintenanceOn'"], "the web's facts")
+        assertOrder(web, ["onClick={() => end.mutate({ to: 'create-wiki', body: {} })}", "{t('sessions.ownerRequestWikiChangeSettings')}",
                           "onClick={() => end.mutate({ to: 'decline', body: { reason: WIKI_CREATE_NOT_HERE } })}",
                           "<WikiCreateDialog workspaceId={request.workspaceId ?? null}"], "the web's buttons")
 
@@ -910,14 +911,16 @@ final class WikiStartParityTests: XCTestCase {
         assertSays(card, "case .wikiCreate:\n            OwnerRequestWikiCreateFacts(request: request)", in: "OwnerRequestViews.swift")
         let facts = try slice(card, from: "struct OwnerRequestWikiCreateFacts: View {", to: "struct OwnerRequestKindTag: View {")
         assertOrder(facts, ["WikiStartLogic.cardFacts(repoUrlNorm: request.repoUrlNorm, workspaceId: request.workspaceId,",
-                            "Text(WikiStartCopy.cardRepository)", "Text(WikiStartCopy.cardReadsFrom)", "if facts.offline {",
-                            "Text(WikiStartCopy.workspaceOffline)", "Text(WikiStartCopy.cardMaintenance)", "Text(facts.maintenance)"], "the native facts")
+                            "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiRepository))",
+                            "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiReadsFrom))", "if facts.offline {",
+                            "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiOffline))", "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiMaintenance))",
+                            "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiMaintenanceOn"], "the native facts")
         assertSays(card, "if request.kind == .wikiCreate { wikiCreateActions } else { kindActions }", in: "OwnerRequestViews.swift")
         let actions = try slice(card, from: "private var wikiCreateActions: some View {", to: "private var declineForm: some View {")
-        assertOrder(actions, ["try await model.createWiki(request)", "await appModel.wiki?.loadSpaces()", "Text(OwnerRequests.primaryLabel(request.kind)).bold()",
+        assertOrder(actions, ["try await model.createWiki(request)", "await appModel.wiki?.loadSpaces()", "Text(OwnerRequests.primaryLabel(request.kind, l10n: l10n)).bold()",
                               ".buttonStyle(.borderedProminent)", "Button { changingSettings = true } label: {",
-                              "Text(WikiStartCopy.changeSettings).approvalActionLabel()", "chat",
-                              "Button(WikiStartCopy.notHere) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }",
+                              "Text(l10n.t(OrbitL10n.Sessions.ownerRequestWikiChangeSettings)).approvalActionLabel()", "chat",
+                              "Button(l10n.t(OrbitL10n.Sessions.ownerRequestWikiNotHere)) { run { try await model.decline(request, reason: WikiStartCopy.notHere) } }",
                               "WikiCreateSheet(wiki: wiki, workspaceID: request.workspaceId, created: { await model.load() })"], "the native buttons")
         let requests = try native("OwnerRequestsModel.swift")
         assertSays(requests, "adopt(try await api.createWikiFromOwnerRequest(request.id))", in: "OwnerRequestsModel.swift")

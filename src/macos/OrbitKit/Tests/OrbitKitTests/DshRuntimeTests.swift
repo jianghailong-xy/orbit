@@ -278,26 +278,32 @@ final class DshRuntimeTests: XCTestCase {
         }
         for phrase in DshRuntime.keyRejected { XCTAssertTrue(lib.contains("'\(phrase)'"), "web lost \(phrase)") }
         let transcript = try source("src/web/src/components/Transcript.tsx")
-        for repair in [DshRuntime.Repair.needsKey, .invalidKey, .updateRunner] {
-            XCTAssertTrue(transcript.contains("'\(repair.title)'"), "web lost \(repair.title)")
+        // The card's words are the catalog's: the web reads these keys, and the native English is theirs.
+        let en = OrbitL10n(.en)
+        for (key, native) in [(OrbitL10n.Sessions.transcriptDshNeedsKeyTitle, DshRuntime.Repair.needsKey.title),
+                              (OrbitL10n.Sessions.transcriptDshInvalidKeyTitle, DshRuntime.Repair.invalidKey.title),
+                              (OrbitL10n.Sessions.transcriptWaitingNewerRunner, DshRuntime.Repair.updateRunner.title),
+                              (OrbitL10n.Sessions.transcriptDshNeedsKeyDesc, DshRuntime.Repair.needsKey.detail),
+                              (OrbitL10n.Sessions.transcriptInstallFromMachines, DshRuntime.Repair.notInstalled.detail),
+                              (OrbitL10n.Sessions.transcriptDshUnsupportedDesc, DshRuntime.Repair.unsupportedPlatform.detail)] {
+            XCTAssertTrue(transcript.contains("'\(key)'"), "web lost \(key)")
+            XCTAssertEqual(native, en.t(key))
         }
-        for repair in [DshRuntime.Repair.needsKey, .notInstalled] {
-            XCTAssertTrue(transcript.contains("'\(repair.detail)'"), "web lost \(repair.detail)")
-        }
-        // A rejected key is named at both ends (`the DeepSeek key “DeepSeek 2”`), so the web's sentence is a
-        // template with the name in it, and "the DeepSeek key" where there is none.
-        let template = "Update ${help.keyName ?? 'the DeepSeek key'} on the Machines & models page, then send your message again."
-        XCTAssertTrue(transcript.contains("`\(template)`"), "web lost \(template)")
-        let slot = "${help.keyName ?? 'the DeepSeek key'}"
-        XCTAssertEqual(DshRuntime.Repair.invalidKey.detail, template.replacingOccurrences(of: slot, with: "the DeepSeek key"))
+        // A rejected key is named at both ends (`the DeepSeek key “DeepSeek 2”`), so the sentence takes the
+        // name, and "the DeepSeek key" where there is none.
+        let invalid = OrbitL10n.Sessions.transcriptDshInvalidKeyDesc
+        let theKey = OrbitL10n.Sessions.transcriptDshTheKey
+        XCTAssertTrue(transcript.contains("t('\(invalid)', { key: help.keyName ?? t('\(theKey)') })"), "web lost \(invalid)")
+        XCTAssertEqual(DshRuntime.Repair.invalidKey.detail, en.t(invalid, ["key": .text(en.t(theKey))]))
         let named = "the DeepSeek key “DeepSeek 2”"
-        XCTAssertEqual(DshRuntime.Repair.invalidKey.detail(keyName: named), template.replacingOccurrences(of: slot, with: named))
+        XCTAssertEqual(DshRuntime.Repair.invalidKey.detail(keyName: named), en.t(invalid, ["key": .text(named)]))
         // The picker: DeepSeek Harness without a DeepSeek key says what the web's says, and connects one at
         // the web's DeepSeek connect page.
         let choices = try source("src/web/src/lib/sessionProviderChoices.ts")
         let connect = try XCTUnwrap(SessionProviderChoices.engines(sources: ChoiceSources(configured: [], dshState: .ready))
             .first { $0.slug == "dsh" }?.unavailable)
-        XCTAssertTrue(choices.contains("unavailable: '\(connect)'"), "web picker lost \(connect)")
+        XCTAssertTrue(choices.contains("unavailable: t('\(OrbitL10n.Sessions.pickerConnectDeepSeek)')"), "web picker lost \(connect)")
+        XCTAssertEqual(connect, en.t(OrbitL10n.Sessions.pickerConnectDeepSeek))
         XCTAssertTrue(lib.contains("export const DSH_CONNECT_HREF = '/settings/providers/new/\(DshRuntime.keyPreset)';"))
         // The engine's name is the shared table's (ENGINE_CLI_NAMES).
         let names = try source("src/shared/src/providerEngines.ts")

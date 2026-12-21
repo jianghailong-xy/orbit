@@ -284,11 +284,13 @@ private struct ComposerGlassSurface: ViewModifier {
 
 /// What a mode's row says under its name (board ①b, ②, ④ C1): Bypass on a root runner is unavailable; Auto on a
 /// model with no Auto says what the session does instead; a mode DeepSeek Harness or Cursor CLI cannot run says so.
-@MainActor private func permissionModeNote(_ mode: PermissionMode, console: ConsoleModel) -> String? {
-    if console.engine == CursorRuntime.engine { return CursorRuntime.modeNote(mode) }
-    if !AgentDefaults.isSupported(mode, engine: console.engine) { return "Unavailable on DeepSeek Harness" }
-    if !AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot) { return ModeFacts.rootRunnerNote }
-    if mode == .auto { return console.modeFacts.autoMenuNote(started: console.modeStarted) }
+@MainActor private func permissionModeNote(_ mode: PermissionMode, console: ConsoleModel, l10n: OrbitL10n) -> String? {
+    if console.engine == CursorRuntime.engine { return CursorRuntime.modeNote(mode, l10n: l10n) }
+    if !AgentDefaults.isSupported(mode, engine: console.engine) { return l10n.t(OrbitL10n.Sessions.pickerDshMode) }
+    if !AgentDefaults.isRunnable(mode, runsAsRoot: console.runnerRunsAsRoot) {
+        return l10n.t(OrbitL10n.Sessions.pickerRootRunner)
+    }
+    if mode == .auto { return ComposerWords(l10n).autoMenuNote(console.modeFacts, started: console.modeStarted) }
     return nil
 }
 
@@ -298,6 +300,7 @@ private struct ComposerGlassSurface: ViewModifier {
 /// (`ModeCapsule`): a switch under way reads "Default → Auto" with a spinner, a gap that lasts "• Default", both in
 /// amber; the menu's head says why and its ✓ stays on the intent.
 private struct MacComposerModeMenuView: View {
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     /// Bumped when a switch under way stops counting as one, so the capsule is read again.
     @State private var modeTick = 0
@@ -312,13 +315,15 @@ private struct MacComposerModeMenuView: View {
     var body: some View {
         _ = modeTick
         let capsule = console.modeCapsule()
-        let reason = capsule.reason?.text
+        let words = ComposerWords(l10n)
+        let label = words.label(capsule)
+        let reason = capsule.reason.map { words.reason($0, facts: console.modeFacts).text }
         return OrbitMenu(side: .top, align: .leading, minWidth: 210, maxWidth: 320, wrapLabels: true) {
             OrbitMenuSection(reason) {
                 for mode in AgentDefaults.permissionModes {
                     OrbitMenuAction(
-                        AgentDefaults.label(mode),
-                        subtitle: permissionModeNote(mode, console: console),
+                        words.mode(mode),
+                        subtitle: permissionModeNote(mode, console: console, l10n: l10n),
                         disabled: !modeRunnable(mode) || console.permissionModeUpdating,
                         selected: mode == console.permissionMode
                     ) {
@@ -342,7 +347,7 @@ private struct MacComposerModeMenuView: View {
                 case .none:
                     EmptyView()
                 }
-                Text(capsule.label)
+                Text(label)
                     .lineLimit(1)
                     .foregroundStyle(capsule.gap != .none ? PermissionModeLineView.gapAmber
                                      : OrbitTokens.Palette.text2)
@@ -358,9 +363,9 @@ private struct MacComposerModeMenuView: View {
             .onHover { hovering = $0 }
         }
         .focused($isFocused)
-        .accessibilityLabel("Mode: \(capsule.label)")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.pickerModeAria, ["mode": .text(label)]))
         .accessibilityHint(reason ?? "")
-        .help(reason ?? "Permission mode")
+        .help(reason ?? l10n.t(OrbitL10n.Sessions.pickerMode))
         .layoutPriority(2)
         .task(id: capsule.switchingUntil) {
             guard let until = capsule.switchingUntil else { return }
@@ -372,6 +377,7 @@ private struct MacComposerModeMenuView: View {
 #endif
 
 struct ComposerView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var app
     @Bindable var console: ConsoleModel
@@ -436,6 +442,9 @@ struct ComposerView: View {
     @State private var mentionComposingIME = false
     @State private var mentionIndex = 0
 
+    /// What OrbitKit's pure files write in English, in the reader's language.
+    private var words: ComposerWords { ComposerWords(l10n) }
+
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
     // menu is `.menuOrder(.fixed)`, so they read top to bottom in this order on both platforms —
     // the web menu's order — rather than being reversed when iOS opens the menu upward.
@@ -443,7 +452,7 @@ struct ComposerView: View {
         if !console.providerCapabilitiesResolved {
             return [ModelOption(
                 id: console.modelID,
-                name: console.isDraft ? "Runtime default" : console.modelID)]
+                name: console.isDraft ? l10n.t(OrbitL10n.Sessions.pickerRuntimeDefault) : console.modelID)]
         }
         // The pair's model space: a key brings its own table to every engine that runs it, OpenCode
         // included, and DeepSeek Harness lists its runner's catalogue whichever key it spends.
@@ -516,20 +525,20 @@ struct ComposerView: View {
         // An offered suggestion takes the placeholder's line (`PromptSuggestionLine`).
         if offeredSuggestion != nil { return "" }
         // Cursor CLI takes no message mid-turn: one written now waits for the turn to end (contract §3.2).
-        if cursorTurnRunning, console.replyContext == nil { return CursorRuntime.runningPlaceholder }
+        if cursorTurnRunning, console.replyContext == nil { return CursorRuntime.Words(l10n).runningPlaceholder }
         // A new account's welcome card above: what to write (docs/mocks/new-user-onboarding).
-        if console.welcomes, console.replyContext == nil { return WelcomeCopy.WELCOME_PLACEHOLDER }
+        if console.welcomes, console.replyContext == nil { return WelcomeCopy.Words(l10n).placeholder }
         // A wiki chat's panel says what to ask, unless a reply has its own words.
         if console.replyContext == nil, let emptyPlaceholder { return emptyPlaceholder }
-        return console.replyContext?.placeholder ?? Self.idlePlaceholder
+        return console.replyContext.map { words.word($0.placeholder) } ?? l10n.t(Self.idlePlaceholder)
     }
 
     /// What an idle composer asks for: the web's "Reply…" on the Mac (board docs/mocks/macos-web-alignment, session
     /// row "Composer"); the iPhone keeps its own.
     #if os(macOS)
-    static let idlePlaceholder = "Reply…"
+    static let idlePlaceholder = OrbitL10n.Sessions.composerReplyPlaceholder
     #else
-    static let idlePlaceholder = "Message…"
+    static let idlePlaceholder = OrbitL10n.Sessions.composerMessagePlaceholder
     #endif
 
     /// A turn of a Cursor CLI session is running now, read off the authoritative record the Stop morph
@@ -674,16 +683,16 @@ struct ComposerView: View {
         if let blocked = console.sendBlockedMessage {
             dockedNoticeStrip(
                 icon: "exclamationmark.circle",
-                text: blocked,
+                text: words.word(blocked),
                 accessibilityID: "composer-blocked-notice",
-                actionTitle: console.canRefreshBlockedSend ? "Check Again" : nil
+                actionTitle: console.canRefreshBlockedSend ? l10n.t(OrbitL10n.Sessions.composerCheckAgain) : nil
             ) {
                 Task { await console.refreshCapabilities() }
             }
         } else if showsCompletedResumeNotice {
             dockedNoticeStrip(
                 icon: "checkmark.circle",
-                text: "Completed · Send a message to reopen this session.",
+                text: l10n.t(OrbitL10n.Sessions.composerCompletedNotice),
                 accessibilityID: "composer-completed-resume-notice"
             )
         }
@@ -748,7 +757,7 @@ struct ComposerView: View {
             if let reply = console.replyContext {
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(.blue)
-                    Text(reply.banner)
+                    Text(words.replyBanner(reply.banner))
                         .font(.orbitLabel).lineLimit(1)
                     Spacer()
                     Button { console.cancelChatReply() } label: { Image(systemName: "xmark.circle.fill") }
@@ -1068,7 +1077,7 @@ struct ComposerView: View {
                                   console.chipPastedURL(pasted, host: host)
                               }
                           },
-                          suggestion: offeredSuggestion, useSuggestion: useSuggestionByTouch)
+                          suggestion: offeredSuggestion, useSuggestion: useSuggestionByTouch, l10n: l10n)
             .frame(maxWidth: .infinity)
         #else
         TextField(placeholder, text: $console.composerText,
@@ -1228,7 +1237,7 @@ struct ComposerView: View {
                                    modelCatalog: console.modelCatalog,
                                    configured: console.configuredProviders,
                                    unavailable: console.engine == CursorRuntime.engine
-                                       ? CursorRuntime.contextUnavailable : nil,
+                                       ? CursorRuntime.Words(l10n).contextUnavailable : nil,
                                    modelLine: console.engine == CursorRuntime.engine ? cursorModelLine : nil,
                                    actions: contextActions, plan: plan)
             #if os(macOS)
@@ -1267,7 +1276,7 @@ struct ComposerView: View {
                                                                      handoff: session.coordinatorHandoff),
             offersNewCoordinator: offersNewCoordinator,
             running: running,
-            projectTitle: session.projectTitle ?? "the project",
+            projectTitle: session.projectTitle ?? l10n.t(OrbitL10n.Sessions.approvalBlockerTheProject),
             successorEngines: offersNewCoordinator ? SessionProviderChoices.engines(sources: console.choiceSources) : [],
             compact: { Task { await console.compactConversation() } },
             pendingWaits: {
@@ -1350,8 +1359,8 @@ struct ComposerView: View {
             #else
             .padding(-6)   // a 44pt target that lays out at the disc's 32pt, so the row does not move
             #endif
-            .help("Stop the current turn")
-            .accessibilityLabel("Stop")
+            .help(l10n.t(OrbitL10n.Sessions.composerStopTurn))
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerStop))
         } else {
             // With something typed while a turn generates, Send steers — the message joins
             // the turn that is running. "Stop this and do THIS instead" is the other intent
@@ -1385,8 +1394,8 @@ struct ComposerView: View {
                 }
                 .buttonStyle(.plain)
                 .focused($toolbarFocus, equals: .interruptAndSend)
-                .help("Stop the current turn and send this instead")
-                .accessibilityLabel("Stop and send")
+                .help(l10n.t(OrbitL10n.Sessions.composerStopAndSendHelp))
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerStopAndSend))
             }
             #endif
             Button {
@@ -1445,13 +1454,14 @@ struct ComposerView: View {
                         let status = app.session(id: console.sessionID)?.effectiveRunStatus
                         Task { await console.send(authoritative: status, queueForNextTurn: true) }
                     } label: {
-                        Label("Queue for next turn", systemImage: "text.line.last.and.arrowtriangle.forward")
+                        Label(l10n.t(OrbitL10n.Sessions.trayQueueForNextTurn),
+                              systemImage: "text.line.last.and.arrowtriangle.forward")
                     }
                 }
             }
-            .help(console.noModelsKey.map { KeyNoModels.sendHint($0.label) }
-                  ?? (queueOffered ? "Send into the current turn — right-click to queue it for the next turn" : "Send"))
-            .accessibilityLabel("Send")
+            .help(console.noModelsKey.map { KeyNoModels.sendHint($0.label, l10n: l10n) }
+                  ?? l10n.t(queueOffered ? OrbitL10n.Sessions.composerSendTipMac : OrbitL10n.Sessions.composerSend))
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerSend))
         }
     }
 
@@ -1478,14 +1488,14 @@ struct ComposerView: View {
         #else
         _ = modeTick   // read so the capsule is drawn again when a switch under way stops counting as one
         let capsule = console.modeCapsule()
-        let reason = capsule.reason?.text
+        let reason = capsule.reason.map { words.reason($0, facts: console.modeFacts).text }
         return Button { showModeMenu = true } label: { modeCapsuleLabel(capsule) }
             .buttonStyle(.plain)
             .keepsKeyboardOpen()
             .popover(isPresented: $showModeMenu, arrowEdge: .bottom) {
                 modeMenuPopover(capsule).presentationCompactAdaptation(.popover)
             }
-            .accessibilityLabel("Mode: \(capsule.label)")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.pickerModeAria, ["mode": .text(words.label(capsule))]))
             .accessibilityHint(reason ?? "")
             .layoutPriority(2)
             .task(id: capsule.switchingUntil) {
@@ -1514,7 +1524,7 @@ struct ComposerView: View {
             case .none:
                 EmptyView()
             }
-            menuLabel(capsule.label, highlighted: capsule.gap != .none)
+            menuLabel(words.label(capsule), highlighted: capsule.gap != .none)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
@@ -1529,7 +1539,7 @@ struct ComposerView: View {
     /// board's order, the intent ticked in a column of its own and a row's note under its name.
     private func modeMenuPopover(_ capsule: ModeCapsule) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let reason = capsule.reason {
+            if let reason = capsule.reason.map({ words.reason($0, facts: console.modeFacts) }) {
                 Text("\(Text(reason.lead).fontWeight(.semibold).foregroundStyle(PermissionModeLineView.gapAmber)) \(reason.rest)")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -1548,7 +1558,7 @@ struct ComposerView: View {
 
     private func modeMenuRow(_ mode: PermissionMode) -> some View {
         let enabled = modeRunnable(mode) && !console.permissionModeUpdating
-        let note = permissionModeNote(mode, console: console)
+        let note = permissionModeNote(mode, console: console, l10n: l10n)
         return Button {
             showModeMenu = false
             Task { await console.selectPermissionMode(mode) }
@@ -1560,7 +1570,7 @@ struct ComposerView: View {
                     .frame(width: 16)
                     .accessibilityHidden(mode != console.permissionMode)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(AgentDefaults.label(mode))
+                    Text(words.mode(mode))
                     if let note {
                         Text(note)
                             .font(.footnote)
@@ -1593,7 +1603,7 @@ struct ComposerView: View {
     /// shared `cursorModels.ts` — while its effort stays in the effort field. Only the settings the model
     /// takes.
     @ViewBuilder private func cursorSettingMenus(_ pick: CursorRuntime.Pick) -> some View {
-        ForEach(CursorRuntime.settingRows(pick), id: \.id) { row in
+        ForEach(CursorRuntime.settingRows(pick, l10n: l10n), id: \.id) { row in
             Menu {
                 ForEach(row.values, id: \.value) { option in
                     Button { pickCursorSetting(row.id, option.value, pick: pick) } label: {
@@ -1624,7 +1634,7 @@ struct ComposerView: View {
 
     /// The chip's words for a Cursor CLI model's settings — "1M", "Fast" — after its effort.
     private var cursorChipSettings: [String] {
-        CursorRuntime.chipSettings(CursorRuntime.settingRows(cursorPick))
+        CursorRuntime.chipSettings(CursorRuntime.settingRows(cursorPick, l10n: l10n))
     }
 
     /// Cursor CLI on Auto — its catalogue's `default`, or no model named at all, which runs as Auto: it
@@ -1644,8 +1654,8 @@ struct ComposerView: View {
     /// Automatic while Orbit picks it — OpenCode's own configuration as its own sign-in, anything else by
     /// its own name; and what became of the session's key when its engine no longer lists it.
     private var providerValue: String {
-        if let gone = console.keyGone { return gone.status }
-        return SessionProviderChoices.providerValue(
+        if let gone = console.keyGone { return words.word(gone.status) }
+        return words.providerValue(
             console.providerSwitchChoices.first { $0.slug == console.provider }, provider: console.provider,
             automatic: console.accountRowsOffered && console.sessionAutomatic, accountLabel: console.accountLabel)
     }
@@ -1666,11 +1676,11 @@ struct ComposerView: View {
                 headerImage: ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
             ) {
                 if let route = smartRoute {
-                    let noteText = [route.reasons.first, TaskDetailCopy.modelChangeAppliesToThisRun]
+                    let noteText = [route.reasons.first, l10n.t(OrbitL10n.Sessions.pickerSmartNote)]
                         .compactMap { $0 }
                         .joined(separator: " ")
                     OrbitMenuAction(
-                        "✦ " + TaskDetailCopy.pickedBySmartSelection(tier: route.level ?? ""),
+                        "✦ " + l10n.t(OrbitL10n.Sessions.pickerSmartTier, ["level": .text(route.level ?? "")]),
                         subtitle: noteText,
                         disabled: true
                     ) {}
@@ -1679,7 +1689,7 @@ struct ComposerView: View {
             if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
                 OrbitMenuSection {
                     OrbitMenuSubmenu(
-                        "Provider",
+                        l10n.t(OrbitL10n.Sessions.pickerProvider),
                         trailing: .text(providerValue, tone: console.keyGone != nil ? .warning : .quiet),
                         maxWidth: 340,
                         wrapLabels: true
@@ -1692,12 +1702,12 @@ struct ComposerView: View {
                 // A key with no model lists none to pick (docs/mocks/provider-key-no-models ④): a line saying
                 // so, and the way to add one.
                 if console.noModelsKey != nil {
-                    OrbitMenuAction(KeyNoModels.menuNote, disabled: true) {}
-                    OrbitMenuAction(KeyNoModels.menuAddModel) { addModel() }
+                    OrbitMenuAction(KeyNoModels.menuNote(l10n), disabled: true) {}
+                    OrbitMenuAction(KeyNoModels.menuAddModel(l10n)) { addModel() }
                 } else {
                     for m in modelMenuItems {
                         OrbitMenuAction(
-                            m.name,
+                            words.model(m.name),
                             disabled: !console.providerCapabilitiesResolved,
                             selected: m.id == menuModelID
                         ) {
@@ -1718,11 +1728,12 @@ struct ComposerView: View {
             }
             OrbitMenuSection {
                 if cursorAuto {
-                    OrbitMenuAction(CursorRuntime.autoNote, disabled: true) {}
+                    OrbitMenuAction(CursorRuntime.Words(l10n).autoNote, disabled: true) {}
                 } else {
-                    OrbitMenuSubmenu("Effort", trailing: .text(console.effort.label)) {
+                    OrbitMenuSubmenu(l10n.t(OrbitL10n.Sessions.pickerEffort),
+                                     trailing: .text(words.effort(console.effort))) {
                         for e in effortMenuItems {
-                            OrbitMenuAction(e.label, selected: e == console.effort) {
+                            OrbitMenuAction(words.effort(e), selected: e == console.effort) {
                                 console.selectEffort(e)
                                 Task { await console.applyConfig(effort: e.rawValue) }
                                 app.rememberDefaultEffort(e.rawValue)
@@ -1730,7 +1741,7 @@ struct ComposerView: View {
                         }
                     }
                     if let pick = cursorPick {
-                        for row in CursorRuntime.settingRows(pick) {
+                        for row in CursorRuntime.settingRows(pick, l10n: l10n) {
                             OrbitMenuSubmenu(row.title, trailing: .text(row.label)) {
                                 for option in row.values {
                                     OrbitMenuAction(option.label ?? option.value, selected: option.value == row.value) {
@@ -1742,9 +1753,9 @@ struct ComposerView: View {
                     }
                 }
                 if fastModeUsable {
-                    OrbitMenuSubmenu("Speed", trailing: .text(console.fastMode ? "Fast" : "Standard")) {
+                    OrbitMenuSubmenu(l10n.t(OrbitL10n.Sessions.pickerSpeed), trailing: .text(speedName(console.fastMode))) {
                         for on in [false, true] {
-                            OrbitMenuAction(on ? "Fast" : "Standard", selected: on == console.fastMode) {
+                            OrbitMenuAction(speedName(on), selected: on == console.fastMode) {
                                 console.fastMode = on
                                 Task { await console.applyConfig(fastMode: on) }
                             }
@@ -1754,7 +1765,7 @@ struct ComposerView: View {
             }
             if smartRoute != nil, let taskID = console.taskID {
                 OrbitMenuSection {
-                    OrbitMenuAction(TaskDetailCopy.openTask, systemImage: "arrow.up.right") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.pickerOpenTask), systemImage: "arrow.up.right") {
                         app.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,
                                                  overPage: opensTasksOverPage)
                     }
@@ -1791,12 +1802,12 @@ struct ComposerView: View {
             // the model for every run (model routing §9; web parity: the `smart-route` group).
             if let route = smartRoute {
                 Section {
-                    Text("✦ " + TaskDetailCopy.pickedBySmartSelection(tier: route.level ?? ""))
+                    Text("✦ " + l10n.t(OrbitL10n.Sessions.pickerSmartTier, ["level": .text(route.level ?? "")]))
                     if let reason = route.reasons.first {
                         Text(reason)
                     }
                     // An iOS menu item ends at its third line: the note's two sentences are two items.
-                    ForEach(ComposerLogic.sentences(TaskDetailCopy.modelChangeAppliesToThisRun), id: \.self) {
+                    ForEach(ComposerWords.sentences(l10n.t(OrbitL10n.Sessions.pickerSmartNote)), id: \.self) {
                         Text($0)
                     }
                 }
@@ -1811,7 +1822,7 @@ struct ComposerView: View {
                 Menu {
                     providerMenuItems
                 } label: {
-                    menuSubmenuLabel("Provider", value: providerValue)
+                    menuSubmenuLabel(l10n.t(OrbitL10n.Sessions.pickerProvider), value: providerValue)
                 }
                 Divider()
             }
@@ -1820,9 +1831,9 @@ struct ComposerView: View {
             if console.noModelsKey != nil {
                 Section {
                     // An iOS menu item ends at its third line: the note's two sentences are two items.
-                    ForEach(ComposerLogic.sentences(KeyNoModels.menuNote), id: \.self) { Text($0) }
+                    ForEach(ComposerWords.sentences(KeyNoModels.menuNote(l10n)), id: \.self) { Text($0) }
                 }
-                Button(KeyNoModels.menuAddModel) { addModel() }
+                Button(KeyNoModels.menuAddModel(l10n)) { addModel() }
             } else {
                 ForEach(modelMenuItems) { m in
                     Button {
@@ -1842,7 +1853,7 @@ struct ComposerView: View {
                                 effort: resetEffort ? nextEffort.rawValue : nil)
                         }
                     } label: {
-                        menuItemLabel(m.name, selected: m.id == menuModelID)
+                        menuItemLabel(words.model(m.name), selected: m.id == menuModelID)
                     }
                     // No model space until the provider identity resolves: the row shows the value it
                     // will run with, and cannot be switched yet.
@@ -1854,7 +1865,7 @@ struct ComposerView: View {
             if cursorAuto {
                 Section {
                     // An iOS menu item ends at its third line: the note's two sentences are two items.
-                    ForEach(ComposerLogic.clauses(CursorRuntime.autoNote), id: \.self) { Text($0) }
+                    ForEach(ComposerWords.clauses(CursorRuntime.Words(l10n).autoNote), id: \.self) { Text($0) }
                 }
             } else {
                 Menu {
@@ -1866,11 +1877,11 @@ struct ComposerView: View {
                             // on web) starts at it — the cross-device port of web's localStorage write.
                             app.rememberDefaultEffort(e.rawValue)
                         } label: {
-                            menuItemLabel(e.label, selected: e == console.effort)
+                            menuItemLabel(words.effort(e), selected: e == console.effort)
                         }
                     }
                 } label: {
-                    menuSubmenuLabel("Effort", value: console.effort.label)
+                    menuSubmenuLabel(l10n.t(OrbitL10n.Sessions.pickerEffort), value: words.effort(console.effort))
                 }
                 if let pick = cursorPick {
                     cursorSettingMenus(pick)
@@ -1890,17 +1901,16 @@ struct ComposerView: View {
                             console.fastMode = on
                             Task { await console.applyConfig(fastMode: on) }
                         } label: {
-                            menuItemLabel(on ? "Fast" : "Standard",
-                                          selected: on == console.fastMode)
+                            menuItemLabel(speedName(on), selected: on == console.fastMode)
                         }
                     }
                 } label: {
-                    menuSubmenuLabel("Speed", value: console.fastMode ? "Fast" : "Standard")
+                    menuSubmenuLabel(l10n.t(OrbitL10n.Sessions.pickerSpeed), value: speedName(console.fastMode))
                 }
             }
             if smartRoute != nil, let taskID = console.taskID {
                 Divider()
-                Button(TaskDetailCopy.openTask) {
+                Button(l10n.t(OrbitL10n.Sessions.pickerOpenTask)) {
                     app.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,
                                              overPage: opensTasksOverPage)
                 }
@@ -1915,6 +1925,11 @@ struct ComposerView: View {
         #endif
     }
 
+    /// Speed's two values (web parity: Standard, Fast).
+    private func speedName(_ fast: Bool) -> String {
+        l10n.t(fast ? OrbitL10n.Sessions.pickerFast : OrbitL10n.Sessions.pickerStandard)
+    }
+
     #if os(iOS)
     /// The Provider submenu's rows on iOS: in the model menu, and behind Use another provider under the
     /// composer on a key with no model.
@@ -1923,7 +1938,7 @@ struct ComposerView: View {
         let choices = console.providerSwitchChoices
         ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
                                                   runnerName: console.runnerName)) { group in
-            Section(group.title) {
+            Section(words.title(group, runnerName: console.runnerName)) {
                 ForEach(group.choices) { choice in
                     if group.id == "session" {
                         sessionKeyItem(choice)
@@ -1935,7 +1950,7 @@ struct ComposerView: View {
                 // pools (web parity).
                 if group.id == "pools" {
                     ForEach(SessionProviderChoices.notices(group.choices), id: \.self) { notice in
-                        ForEach(ComposerLogic.sentences(notice), id: \.self) { Text($0) }
+                        ForEach(ComposerWords.sentences(words.word(notice)), id: \.self) { Text($0) }
                     }
                 }
             }
@@ -1943,8 +1958,7 @@ struct ComposerView: View {
         // A Claude subscription token is the one key on Anthropic's protocol OpenCode does
         // not run, so its absence under OpenCode is said rather than left to be wondered
         // about (board iOS 4 ⑤).
-        if let note = SessionProviderChoices.subscriptionOnlyNote(engine: console.engine,
-                                                                   configured: console.configuredProviders) {
+        if let note = words.subscriptionOnlyNote(engine: console.engine, configured: console.configuredProviders) {
             Section {
                 Text(note)
             }
@@ -1953,7 +1967,7 @@ struct ComposerView: View {
         // but greyed (board iOS 6 ⑤, D5).
         if console.cursorMoveBlocked {
             Section {
-                ForEach(ComposerLogic.sentences(CursorRuntime.moveBlockedNote), id: \.self) { Text($0) }
+                ForEach(ComposerWords.sentences(CursorRuntime.Words(l10n).moveBlockedNote), id: \.self) { Text($0) }
             }
         }
     }
@@ -1964,10 +1978,10 @@ struct ComposerView: View {
     /// menu can't be opened from a link. In the composer's stack, so on a phone it rides above the keyboard.
     private func noModelsNote(_ key: ConfiguredProvider) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("⚠ " + KeyNoModels.composerNote(key.label))
+            Text("⚠ " + KeyNoModels.composerNote(key.label, l10n: l10n))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
-                Button(KeyNoModels.addModel) { addModel() }
+                Button(KeyNoModels.addModel(l10n)) { addModel() }
                     .buttonStyle(.plain)
                     .underline()
                 if console.providerSwitchChoices.count > 1 || console.accountRowsOffered {
@@ -1976,13 +1990,13 @@ struct ComposerView: View {
                     OrbitMenu(side: .top, align: .leading, minWidth: 230, maxWidth: 340, wrapLabels: true) {
                         macProviderSubmenuNodes()
                     } label: { _ in
-                        Text(KeyNoModels.useAnotherProvider).underline()
+                        Text(KeyNoModels.useAnotherProvider(l10n)).underline()
                     }
                     #else
                     Menu {
                         providerMenuItems
                     } label: {
-                        Text(KeyNoModels.useAnotherProvider).underline()
+                        Text(KeyNoModels.useAnotherProvider(l10n)).underline()
                     }
                     .menuOrder(.fixed)
                     #endif
@@ -2005,7 +2019,7 @@ struct ComposerView: View {
         let choices = console.providerSwitchChoices
         for group in SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
                                                        runnerName: console.runnerName) {
-            OrbitMenuSection(group.title) {
+            OrbitMenuSection(words.title(group, runnerName: console.runnerName)) {
                 for choice in group.choices {
                     if group.id == "session" {
                         macSessionKeyNode(choice)
@@ -2015,20 +2029,19 @@ struct ComposerView: View {
                 }
                 if group.id == "pools" {
                     for notice in SessionProviderChoices.notices(group.choices) {
-                        OrbitMenuAction(notice, disabled: true) {}
+                        OrbitMenuAction(words.word(notice), disabled: true) {}
                     }
                 }
             }
         }
-        if let note = SessionProviderChoices.subscriptionOnlyNote(engine: console.engine,
-                                                                   configured: console.configuredProviders) {
+        if let note = words.subscriptionOnlyNote(engine: console.engine, configured: console.configuredProviders) {
             OrbitMenuSection {
                 OrbitMenuAction(note, disabled: true) {}
             }
         }
         if console.cursorMoveBlocked {
             OrbitMenuSection {
-                OrbitMenuAction(CursorRuntime.moveBlockedNote, disabled: true) {}
+                OrbitMenuAction(CursorRuntime.Words(l10n).moveBlockedNote, disabled: true) {}
             }
         }
     }
@@ -2036,10 +2049,10 @@ struct ComposerView: View {
     private func macSessionKeyNode(_ choice: ProviderChoice) -> OrbitMenuNode {
         let gone = console.keyGone
         let trailing: OrbitMenuTrailing? = (gone?.rowStatus ?? choice.labelDetail).map {
-            .text($0, tone: gone != nil ? .warning : .quiet)
+            .text(words.word($0), tone: gone != nil ? .warning : .quiet)
         }
         return .action(OrbitMenuAction(
-            choice.label,
+            words.name(choice),
             icon: .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label)),
             disabled: gone == .deleted,
             selected: gone == nil,
@@ -2061,8 +2074,8 @@ struct ComposerView: View {
             if here && console.accountRowsOffered {
                 if console.automaticOffered(choice.slug) {
                     OrbitMenuAction(
-                        "Automatic",
-                        subtitle: console.sessionAutomatic ? nil : "Switches to soonest reset",
+                        l10n.t(OrbitL10n.Sessions.pickerAutomatic),
+                        subtitle: console.sessionAutomatic ? nil : l10n.t(OrbitL10n.Sessions.pickerSoonestReset),
                         disabled: console.cursorMoveBlocked,
                         selected: console.sessionAutomatic
                     ) {
@@ -2072,11 +2085,11 @@ struct ComposerView: View {
                 for account in console.accountChoices {
                     let isSelected = !console.sessionAutomatic && account.id == console.account(for: choice.slug)
                     OrbitMenuAction(
-                        account.label,
-                        subtitle: account.unavailable.map { "\($0), sign in →" },
+                        words.word(account.label),
+                        subtitle: account.unavailable.map(words.signInReason),
                         disabled: console.cursorMoveBlocked,
                         selected: isSelected,
-                        trailing: account.unavailable == nil ? account.quota.map { .text($0) } : nil
+                        trailing: account.unavailable == nil ? account.quota.map { .text(words.quota($0)) } : nil
                     ) {
                         if account.unavailable != nil {
                             if let rid = console.runnerID { app.route(to: .runner(rid)) }
@@ -2088,8 +2101,8 @@ struct ComposerView: View {
             } else if !elsewhere.isEmpty {
                 if console.automaticOffered(choice.slug) {
                     OrbitMenuAction(
-                        "Automatic",
-                        subtitle: "Switches to soonest reset",
+                        l10n.t(OrbitL10n.Sessions.pickerAutomatic),
+                        subtitle: l10n.t(OrbitL10n.Sessions.pickerSoonestReset),
                         disabled: console.cursorMoveBlocked
                     ) {
                         Task { await console.selectProvider(choice.slug, account: CodexAccounts.automaticID) }
@@ -2097,10 +2110,10 @@ struct ComposerView: View {
                 }
                 for account in elsewhere {
                     OrbitMenuAction(
-                        account.label,
-                        subtitle: account.unavailable.map { "\($0), sign in →" },
+                        words.word(account.label),
+                        subtitle: account.unavailable.map(words.signInReason),
                         disabled: console.cursorMoveBlocked,
-                        trailing: account.unavailable == nil ? account.quota.map { .text($0) } : nil
+                        trailing: account.unavailable == nil ? account.quota.map { .text(words.quota($0)) } : nil
                     ) {
                         if account.unavailable != nil {
                             if let rid = console.runnerID { app.route(to: .runner(rid)) }
@@ -2119,13 +2132,14 @@ struct ComposerView: View {
             // A key with no model is still a pick, saying so under its name (docs/mocks/provider-key-no-models ②).
             let noModels = !blocked && choice.noModels
             OrbitMenuAction(
-                blocked ? SessionProviderChoices.providerName(on: console.engine, choice) : choice.label,
-                subtitle: blocked ? "\(choice.unavailable ?? "")\(fix)" : noModels ? "⚠ \(KeyNoModels.configured)" : nil,
+                blocked ? words.name(choice, on: console.engine) : words.name(choice),
+                subtitle: blocked ? words.reason(choice.unavailable ?? "", fix: fix)
+                    : noModels ? "⚠ \(KeyNoModels.configured(l10n))" : nil,
                 subtitleTone: noModels ? .warning : .quiet,
                 icon: icon,
                 disabled: (blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider),
                 selected: !blocked && selected,
-                trailing: !blocked ? choice.labelDetail.map { .text($0) } : nil
+                trailing: !blocked ? choice.labelDetail.map { .text(words.word($0)) } : nil
             ) {
                 if fixable {
                     let engine = choice.fixEngine ?? ""
@@ -2141,9 +2155,11 @@ struct ComposerView: View {
 
     /// What the chip is called aloud — web parity, the chip's `aria-label`.
     private var chipAccessibilityLabel: String {
-        let base = cursorAuto ? "Model \(modelDisplayName)"
-            : "Model \(modelDisplayName), effort \(console.effort.label)" + cursorChipSettings.map { ", \($0)" }.joined()
-        return smartRoute == nil ? base : base + TaskDetailCopy.chipPickedBySmartSelection
+        let base = cursorAuto ? l10n.t(OrbitL10n.Sessions.pickerModelNamed, ["model": .text(modelDisplayName)])
+            : l10n.t(OrbitL10n.Sessions.pickerModelEffort,
+                     ["model": .text(modelDisplayName), "effort": .text(words.effort(console.effort))])
+                + cursorChipSettings.map { ", \($0)" }.joined()
+        return smartRoute == nil ? base : base + l10n.t(OrbitL10n.Sessions.pickerPickedBySmart)
     }
 
     /// The decision behind this task run, while the chip still shows the model it picked
@@ -2159,13 +2175,13 @@ struct ComposerView: View {
     /// resolved yet, "No models configured" on a key that offers none — not an engine default its endpoint
     /// does not serve (docs/mocks/provider-key-no-models ③) — else the catalog's friendly name.
     private var modelDisplayName: String {
-        if console.noModelsKey != nil { return KeyNoModels.configured }
+        if console.noModelsKey != nil { return KeyNoModels.configured(l10n) }
         return !console.providerCapabilitiesResolved && console.isDraft
-            ? "Runtime default"
-            : AgentDefaults.friendlyName(
+            ? l10n.t(OrbitL10n.Sessions.pickerRuntimeDefault)
+            : words.model(AgentDefaults.friendlyName(
                 console.modelID, engine: console.engine, provider: console.provider,
                 catalog: console.modelCatalog,
-                configured: console.configuredProviders)
+                configured: console.configuredProviders))
     }
 
     /// The chip's model, with the warning a key with no model carries in front of it (in the warning colour).
@@ -2240,8 +2256,9 @@ struct ComposerView: View {
     private var chipEffortLabel: String {
         // Auto on Cursor CLI has no effort to name; another Cursor CLI model names its settings after it.
         if cursorAuto { return "" }
-        if !cursorChipSettings.isEmpty { return ([console.effort.label] + cursorChipSettings).joined(separator: " · ") }
-        return fastModeUsable && console.fastMode ? "\(console.effort.label) · Fast" : console.effort.label
+        let effort = words.effort(console.effort)
+        if !cursorChipSettings.isEmpty { return ([effort] + cursorChipSettings).joined(separator: " · ") }
+        return fastModeUsable && console.fastMode ? "\(effort) · \(speedName(true))" : effort
     }
 
     /// Whether this session has a fast lane to offer at all — Claude Code's `/fast` on the models
@@ -2332,7 +2349,7 @@ struct ComposerView: View {
                 if row.kind == .separator {
                     OrbitMenuDivider()
                 } else {
-                    OrbitMenuAction(row.title, systemImage: row.systemImage, disabled: row.disabled) {
+                    OrbitMenuAction(words.title(row), systemImage: row.systemImage, disabled: row.disabled) {
                         performAddMenuAction(row.kind)
                     }
                 }
@@ -2343,8 +2360,8 @@ struct ComposerView: View {
                                focused: toolbarFocus == .add)
         }
         .focused($toolbarFocus, equals: .add)
-        .help("Add a command, skill, shell command, or attachment")
-        .accessibilityLabel("Add attachment")
+        .help(l10n.t(OrbitL10n.Sessions.composerAddHelp))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerAddAttachment))
         .popover(isPresented: $showDrivePicker, arrowEdge: .top) {
             DrivePickerPopover(project: sessionProjectForDrivePicker,
                                onClose: { showDrivePicker = false },
@@ -2368,8 +2385,8 @@ struct ComposerView: View {
             addMenuPopover
                 .presentationCompactAdaptation(.popover)
         }
-        .help("Add a command, skill, shell command, or attachment")
-        .accessibilityLabel("Add attachment")
+        .help(l10n.t(OrbitL10n.Sessions.composerAddHelp))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerAddAttachment))
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                       maxSelectionCount: 5, matching: .any(of: [.images, .videos]))
         .onChange(of: pickedPhotos) { _, items in
@@ -2422,7 +2439,7 @@ struct ComposerView: View {
                     .font(.orbitControl)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(Color.primary.opacity(row.disabled ? 0.04 : 0.08)))
-                Text(row.title)
+                Text(words.title(row))
                     .font(.orbitControl)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -2495,7 +2512,9 @@ struct ComposerView: View {
             #if os(macOS)
             if blocked {
                 let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
-                let title = "\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)"
+                let title = l10n.t(OrbitL10n.Sessions.pickerUnavailable,
+                                   ["name": .text(words.name(choice, on: console.engine)),
+                                    "reason": .text(words.reason(choice.unavailable ?? "", fix: fix))])
                 Button {
                     // Picking a blocked row isn't a switch — it's a request for the sign-in (or install)
                     // that would make it one, so go to that engine's page on the runner rather than doing
@@ -2511,7 +2530,7 @@ struct ComposerView: View {
                 .disabled(!fixable || (console.cursorMoveBlocked && choice.slug != console.provider))
             } else {
                 // Native Toggle so NSMenuItem keeps both its checkmark state and its brand icon image.
-                let title = [choice.label, choice.labelDetail].compactMap { $0 }.joined(separator: " · ")
+                let title = [words.name(choice), choice.labelDetail.map(words.word)].compactMap { $0 }.joined(separator: " · ")
                 Toggle(isOn: Binding(get: { choice.slug == console.provider },
                                      set: { if $0 { Task { await console.selectProvider(choice.slug) } } })) {
                     macProviderRowLabel(choice, title: title)
@@ -2565,13 +2584,15 @@ struct ComposerView: View {
             // The runner's Claude region is a reason nothing here fixes: the row names no fix, and its
             // press still opens the machine's Claude Code page, which explains (web parity).
             let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
-            menuItemLabel("\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)",
+            menuItemLabel(l10n.t(OrbitL10n.Sessions.pickerUnavailable,
+                                 ["name": .text(words.name(choice, on: console.engine)),
+                                  "reason": .text(words.reason(choice.unavailable ?? "", fix: fix))]),
                           selected: false)
         } else if choice.noModels {
             // Still a pick, saying so in its model's place (docs/mocks/provider-key-no-models ②).
-            accountRowLabel(choice.label, detail: "⚠ \(KeyNoModels.configured)", selected: selected)
+            accountRowLabel(words.name(choice), detail: "⚠ \(KeyNoModels.configured(l10n))", selected: selected)
         } else {
-            accountRowLabel(choice.label, detail: choice.labelDetail, selected: selected)
+            accountRowLabel(words.name(choice), detail: choice.labelDetail.map(words.word), selected: selected)
         }
     }
     #endif
@@ -2584,7 +2605,8 @@ struct ComposerView: View {
     private func sessionKeyItem(_ choice: ProviderChoice) -> some View {
         let gone = console.keyGone
         #if os(macOS)
-        let title = [choice.label, gone?.rowStatus ?? choice.labelDetail].compactMap { $0 }.joined(separator: " · ")
+        let title = [words.name(choice), (gone?.rowStatus ?? choice.labelDetail).map(words.word)].compactMap { $0 }
+            .joined(separator: " · ")
         if gone == nil {
             Toggle(isOn: .constant(true)) {
                 macProviderRowLabel(choice, title: title, forceMark: true)
@@ -2601,7 +2623,8 @@ struct ComposerView: View {
         Button {
             if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
         } label: {
-            accountRowLabel(choice.label, detail: gone?.rowStatus ?? choice.labelDetail, selected: gone == nil)
+            accountRowLabel(words.name(choice), detail: (gone?.rowStatus ?? choice.labelDetail).map(words.word),
+                            selected: gone == nil)
         }
         .disabled(gone == .deleted)
         #endif
@@ -2631,10 +2654,11 @@ struct ComposerView: View {
                 #if os(iOS)
                 // Once it is the pick, "Current" says all there is: what Automatic does is why
                 // someone picks it, not news to the session already on it.
-                accountRowLabel("Automatic", detail: console.sessionAutomatic ? nil : "Switches to soonest reset",
+                accountRowLabel(l10n.t(OrbitL10n.Sessions.pickerAutomatic),
+                                detail: console.sessionAutomatic ? nil : l10n.t(OrbitL10n.Sessions.pickerSoonestReset),
                                 selected: console.sessionAutomatic)
                 #else
-                menuItemLabel("Automatic · Switches to soonest reset", selected: console.sessionAutomatic)
+                menuItemLabel(l10n.t(OrbitL10n.Sessions.pickerAutomaticSoonest), selected: console.sessionAutomatic)
                 #endif
             }
             .disabled(console.cursorMoveBlocked)
@@ -2648,13 +2672,12 @@ struct ComposerView: View {
                 }
             } label: {
                 #if os(iOS)
-                accountRowLabel(account.label,
-                                detail: account.unavailable.map { "\($0), sign in →" } ?? account.quota,
+                accountRowLabel(words.word(account.label),
+                                detail: account.unavailable.map(words.signInReason) ?? account.quota.map(words.quota),
                                 selected: !console.sessionAutomatic && account.id == console.account(for: engine))
                 #else
                 menuItemLabel(
-                    account.unavailable.map { "\(account.label) — \($0), sign in →" }
-                        ?? account.quota.map { "\(account.label) · \($0)" } ?? account.label,
+                    macAccountTitle(account),
                     selected: !console.sessionAutomatic && account.id == console.account(for: engine))
                 #endif
             }
@@ -2674,9 +2697,10 @@ struct ComposerView: View {
                 Task { await console.selectProvider(engine, account: CodexAccounts.automaticID) }
             } label: {
                 #if os(iOS)
-                accountRowLabel("Automatic", detail: "Switches to soonest reset", selected: false)
+                accountRowLabel(l10n.t(OrbitL10n.Sessions.pickerAutomatic),
+                                detail: l10n.t(OrbitL10n.Sessions.pickerSoonestReset), selected: false)
                 #else
-                menuItemLabel("Automatic · Switches to soonest reset", selected: false)
+                menuItemLabel(l10n.t(OrbitL10n.Sessions.pickerAutomaticSoonest), selected: false)
                 #endif
             }
             .disabled(console.cursorMoveBlocked)
@@ -2690,19 +2714,30 @@ struct ComposerView: View {
                 }
             } label: {
                 #if os(iOS)
-                accountRowLabel(account.label,
-                                detail: account.unavailable.map { "\($0), sign in →" } ?? account.quota,
+                accountRowLabel(words.word(account.label),
+                                detail: account.unavailable.map(words.signInReason) ?? account.quota.map(words.quota),
                                 selected: false)
                 #else
                 menuItemLabel(
-                    account.unavailable.map { "\(account.label) — \($0), sign in →" }
-                        ?? account.quota.map { "\(account.label) · \($0)" } ?? account.label,
+                    macAccountTitle(account),
                     selected: false)
                 #endif
             }
             .disabled(console.cursorMoveBlocked)
         }
     }
+
+    #if os(macOS)
+    /// An account's row on one line: its name, and its quota or why it can't run.
+    private func macAccountTitle(_ account: AccountChoice) -> String {
+        let name = words.word(account.label)
+        if let reason = account.unavailable {
+            return l10n.t(OrbitL10n.Sessions.pickerUnavailableSignIn,
+                          ["name": .text(name), "reason": .text(words.word(reason))])
+        }
+        return account.quota.map { "\(name) · \(words.quota($0))" } ?? name
+    }
+    #endif
 
     /// One option of the menu. Web draws the chosen one's check at the row's trailing end; an iOS 26
     /// menu can only draw an image before the title, and a row that has one starts its title past the
@@ -2714,7 +2749,7 @@ struct ComposerView: View {
     private func menuItemLabel(_ text: String, selected: Bool) -> some View {
         #if os(iOS)
         Text(Self.menuBreakable(text))
-        if selected { Text("Current") }
+        if selected { Text(l10n.t(OrbitL10n.Sessions.pickerCurrent)) }
         #else
         // A macOS menu turns this row into a title and an image and draws the image in the menu's
         // own colour — a clear checkmark rendered as a tick on every row (seen in the P5 Mac shots:
@@ -2741,7 +2776,8 @@ struct ComposerView: View {
     private func accountRowLabel(_ name: String, detail: String?, selected: Bool) -> some View {
         Text(Self.menuBreakable(name))
         if selected {
-            Text(detail.map { "Current · \($0)" } ?? "Current")
+            Text(detail.map { l10n.t(OrbitL10n.Sessions.pickerCurrentDetail, ["detail": .text($0)]) }
+                 ?? l10n.t(OrbitL10n.Sessions.pickerCurrent))
         } else if let detail {
             Text(detail)
         }
@@ -2923,7 +2959,9 @@ struct ComposerView: View {
                             // stack's even split, `/security-review` wrapped on a phone.
                             Text("/\(item.name)").font(.callout.monospaced())
                                 .lineLimit(1).layoutPriority(1)
-                            Text(item.type == "skill" ? "skill" : item.type == "local" ? "local" : "cmd")
+                            Text(l10n.t(item.type == "skill" ? OrbitL10n.Sessions.composerSlashSkill
+                                        : item.type == "local" ? OrbitL10n.Sessions.composerSlashLocal
+                                        : OrbitL10n.Sessions.composerSlashCommand))
                                 .font(.orbitMeta).foregroundStyle(.secondary)
                                 .fixedSize()
                             if let d = item.description, !d.isEmpty {
@@ -3009,11 +3047,11 @@ struct ComposerView: View {
             }
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
             guard let photo = orbitPhotoUpload(data) else {
-                console.statusMessage = "Couldn\u{2019}t read that photo"
+                console.statusMessage = l10n.t(OrbitL10n.Sessions.composerPhotoUnreadable)
                 continue
             }
             if let reason = Attachments.rejectReason(mimeType: photo.mimeType, byteCount: photo.data.count) {
-                console.statusMessage = reason
+                console.statusMessage = words.word(reason)
                 continue
             }
             console.attach(filename: photo.filename, mimeType: photo.mimeType, data: photo.data)
@@ -3025,11 +3063,11 @@ struct ComposerView: View {
     /// path on the agent's mount, as Drive's picker would type it (`ConsoleModel.attachDriveVideo`).
     private func attachVideo(_ item: PhotosPickerItem) async {
         guard let drive = app.drive, drive.shown else {
-            console.statusMessage = "Videos are sent through Drive, which this server doesn\u{2019}t have"
+            console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoNeedsDrive)
             return
         }
         guard let media = try? await item.loadTransferable(type: DriveStagedMedia.self) else {
-            console.statusMessage = "Couldn\u{2019}t read that video"
+            console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoUnreadable)
             return
         }
         console.attachDriveVideo(file: media.url) { url in
@@ -3063,6 +3101,7 @@ struct ComposerView: View {
 /// double-tap on the line takes it (`GrowingTextEditor`), and the words are followed by
 /// "Double-tap". Either way a tap anywhere on the line lands in the field, to type something else.
 private struct PromptSuggestionLine: View {
+    @Environment(\.l10n) private var l10n
     let text: String
 
     var body: some View {
@@ -3071,7 +3110,7 @@ private struct PromptSuggestionLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             words
             #if os(iOS)
-            Text("Double-tap")
+            Text(l10n.t(OrbitL10n.Sessions.composerSuggestionDoubleTap))
                 .font(.orbitLabel)
                 .foregroundStyle(Self.placeholderColor)
                 .fixedSize()
@@ -3093,7 +3132,8 @@ private struct PromptSuggestionLine: View {
         .accessibilityHidden(true)
         #else
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Suggested reply: \(text). Press Tab to use it.")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerSuggestionReply, ["text": .text(text)])
+                            + " " + l10n.t(OrbitL10n.Sessions.composerSuggestionTab))
         #endif
     }
 
@@ -3121,6 +3161,7 @@ private struct PromptSuggestionLine: View {
 /// just added reads as part of the message you're sending — not as one more strip of the band,
 /// separated from the text by the watching card, the tray and the git bar.
 struct ComposerAttachmentsView: View {
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     /// Chips drawn first in the row, the composer's own files after them (`ComposerView.leadingAttachments`).
     var leading: AnyView? = nil
@@ -3204,7 +3245,7 @@ struct ComposerAttachmentsView: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Remove file")
+                .help(l10n.t(OrbitL10n.Sessions.composerRemoveFile))
             }
             .font(.orbitLabel)
             .padding(.vertical, 4).padding(.horizontal, 8)
@@ -3230,6 +3271,7 @@ struct ComposerAttachmentsView: View {
 /// preview affordance on macOS (web parity: `.composer-attach-eye`), click/tap-to-preview, and a
 /// corner remove button. Isolated so pointer hover only re-evaluates this chip.
 private struct ComposerImageChip: View {
+    @Environment(\.l10n) private var l10n
     let att: PendingAttachment
     let image: PlatformImage
     let previewNS: Namespace.ID
@@ -3274,9 +3316,9 @@ private struct ComposerImageChip: View {
             }, sourceID: att.id, ns: previewNS)
             #if os(macOS)
             .onHover { hovering = $0 }
-            .help("Preview image")
+            .help(l10n.t(OrbitL10n.Sessions.composerPreviewImage))
             #endif
-            .accessibilityLabel("Preview \(att.filename)")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerPreviewNamed, ["name": .text(att.filename)]))
             .accessibilityAddTraits(.isButton)
             .overlay(alignment: .topTrailing) {
                 Button(action: onRemove) {
@@ -3299,7 +3341,7 @@ private struct ComposerImageChip: View {
                 #if os(macOS)
                 .padding(2)
                 #endif
-                .help("Remove image")
+                .help(l10n.t(OrbitL10n.Sessions.composerRemoveImage))
             }
     }
 }
@@ -3308,6 +3350,7 @@ private struct ComposerImageChip: View {
 /// play badge so it doesn't read as a photo, the upload spinner and the same corner remove button.
 /// Tapping it plays the video, as tapping an image opens it.
 private struct ComposerVideoChip: View {
+    @Environment(\.l10n) private var l10n
     let att: PendingAttachment
     let poster: PlatformImage
     let onPlay: () -> Void
@@ -3336,10 +3379,10 @@ private struct ComposerVideoChip: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: onPlay)
             #if os(macOS)
-            .help("Play video")
+            .help(l10n.t(OrbitL10n.Sessions.composerPlayVideo))
             #endif
             .accessibilityElement()
-            .accessibilityLabel("Play \(att.filename)")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerPlayNamed, ["name": .text(att.filename)]))
             .accessibilityAddTraits(.isButton)
             .overlay(alignment: .topTrailing) {
                 Button(action: onRemove) {
@@ -3357,8 +3400,8 @@ private struct ComposerVideoChip: View {
                 #if os(macOS)
                 .padding(2)
                 #endif
-                .help("Remove video")
-                .accessibilityLabel("Remove \(att.filename)")
+                .help(l10n.t(OrbitL10n.Sessions.composerRemoveVideo))
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerRemoveNamed, ["name": .text(att.filename)]))
             }
     }
 }
@@ -3456,6 +3499,8 @@ private struct GrowingTextEditor: UIViewRepresentable {
     /// VoiceOver's "Use suggestion" action: VoiceOver's own double-tap is its "activate".
     var suggestion: String? = nil
     var useSuggestion: () -> Void = {}
+    /// The reader's language, for what VoiceOver says of the suggestion.
+    let l10n: OrbitL10n
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -3522,7 +3567,9 @@ private struct GrowingTextEditor: UIViewRepresentable {
         view.placeholderLabel.isHidden = !text.isEmpty
         view.setNeedsLayout()
         context.coordinator.doubleTap?.isEnabled = suggestion != nil
-        view.accessibilityHint = suggestion.map { "Suggested reply: \($0)." }
+        view.accessibilityHint = suggestion.map {
+            l10n.t(OrbitL10n.Sessions.composerSuggestionReply, ["text": .text($0)])
+        }
         view.accessibilityCustomActions = suggestion == nil ? nil : [context.coordinator.useAction]
         // Drive focus from the binding, but never fight the field's own responder state. Not from
         // inside this update: a responder change runs SwiftUI's own focus bookkeeping, which re-enters
@@ -3561,7 +3608,8 @@ private struct GrowingTextEditor: UIViewRepresentable {
         private var isApplyingStyling = false
         private var lastStyledText = ""
         private var lastStyledRefs: [String: ComposerPickedReference] = [:]
-        lazy var useAction = UIAccessibilityCustomAction(name: "Use suggestion") { [weak self] _ in
+        lazy var useAction = UIAccessibilityCustomAction(
+            name: self.parent.l10n.t(OrbitL10n.Sessions.composerSuggestionUseAction)) { [weak self] _ in
             guard let self, self.parent.suggestion != nil else { return false }
             self.parent.useSuggestion()
             return true
@@ -3835,12 +3883,6 @@ struct FooterPlanUsage {
     var row: PlanUsageRow? { usage.bindingRow(model: model) }
 }
 
-/// A plan usage row's reading. A row that counts what is left says so, or 100% would read spent (web
-/// parity). Cursor's included allowance prefers "$12.34 left" when Cursor sent cents.
-private func planReading(_ row: PlanUsageRow) -> String {
-    row.headline ?? "\(row.percent)%\(row.remaining ? " left" : "")"
-}
-
 /// Pulsing dot on the composer's Plan usage pill while a Codex reset-credit operation is under way
 /// (web `.composer-usage-resetting`).
 private struct PlanUsageResettingDot: View {
@@ -3876,6 +3918,7 @@ private struct MacPointingHandCursor: ViewModifier {
 #endif
 
 struct PlanUsageIndicator: View {
+    @Environment(\.l10n) private var l10n
     let plan: FooterPlanUsage
     /// Whether a phone's context gauge draws this bar inside its own button (board
     /// composer-usage-tap): then this one draws nothing there.
@@ -3914,7 +3957,7 @@ struct PlanUsageIndicator: View {
 
     var body: some View {
         if let row = plan.row, !(foldsIntoContext && !gaugeShowsNumber) {
-            let reading = planReading(row)
+            let reading = ComposerWords(l10n).reading(row)
             Button {
                 #if os(macOS)
                 OrbitHoverPopoverController.shared.triggerClicked(id: popoverID)
@@ -3963,9 +4006,10 @@ struct PlanUsageIndicator: View {
             .onHover { hovering = $0 }
             .modifier(MacPointingHandCursor())
             #else
-            .help("Plan usage \(reading)")
+            .help(l10n.t(OrbitL10n.Sessions.composerPlanUsageReading, ["reading": .text(reading)]))
             #endif
-            .accessibilityLabel("Plan usage \(reading)\(resetting ? ", reset in progress" : "")")
+            .accessibilityLabel(l10n.t(resetting ? OrbitL10n.Sessions.composerPlanUsageResetting
+                                       : OrbitL10n.Sessions.composerPlanUsageReading, ["reading": .text(reading)]))
             #if os(macOS)
             .modifier(PlanUsageDetailPresentation(isPresented: $showDetail, popoverID: popoverID,
                                                    usage: plan.usage, account: plan.account,
@@ -3993,6 +4037,7 @@ private func fmtTokens(_ n: Int) -> String {
 /// counts. Distinct from plan usage — that's the subscription rate limit, this is the session's
 /// live context occupancy (the figure Claude Code's own gauge shows).
 struct ContextWindowIndicator: View {
+    @Environment(\.l10n) private var l10n
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -4158,19 +4203,21 @@ struct ContextWindowIndicator: View {
     /// Both readings when the button carries the plan bar, the plan's first as it draws first.
     private var accessibilityText: String {
         guard let planRow = foldedPlanRow else { return helpText }
-        return "Plan usage \(planReading(planRow)), \(helpText)"
+        return l10n.t(OrbitL10n.Sessions.composerPlanUsageAnd,
+                      ["reading": .text(ComposerWords(l10n).reading(planRow)), "context": .text(helpText)])
     }
 
     private var helpText: String {
-        if unavailable != nil { return "Context window unavailable" }
+        if unavailable != nil { return l10n.t(OrbitL10n.Sessions.composerContextUnavailable) }
         guard known else {
-            guard let window, window > 0 else { return "Context window not reported yet" }
-            return "Context window not reported yet · \(fmtTokens(window)) window"
+            guard let window, window > 0 else { return l10n.t(OrbitL10n.Sessions.composerContextNotReported) }
+            return l10n.t(OrbitL10n.Sessions.composerContextNotReportedWindow, ["window": .text(fmtTokens(window))])
         }
         guard let window, window > 0 else {
-            return "Context \(fmtTokens(tokens)) tokens · window not reported"
+            return l10n.t(OrbitL10n.Sessions.composerContextTokensDot, ["tokens": .text(fmtTokens(tokens))])
         }
-        return "Context window \(pct)% · \(fmtTokens(tokens)) / \(fmtTokens(window))"
+        return l10n.t(OrbitL10n.Sessions.composerContextUsedOf,
+                      ["percent": .number(pct), "tokens": .text(fmtTokens(tokens)), "window": .text(fmtTokens(window))])
     }
 }
 
@@ -4199,6 +4246,7 @@ private enum ComposerFooterDetailLayout {
 /// a fitted bottom sheet. The iPad popover leaves its arrow edge unconstrained because this control
 /// sits against the bottom-trailing safe area and the system must place the panel above it.
 private struct ContextWindowDetailPresentation: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Binding var isPresented: Bool
     #if os(macOS)
     let popoverID: UUID
@@ -4223,7 +4271,7 @@ private struct ContextWindowDetailPresentation: ViewModifier {
 
     private var sized: Bool { (window ?? 0) > 0 }
     private var reading: String {
-        unavailable != nil ? "Unavailable" : !known ? "—" : sized ? "\(pct)%" : fmtTokens(tokens)
+        unavailable != nil ? l10n.t(OrbitL10n.Common.unavailable) : !known ? "—" : sized ? "\(pct)%" : fmtTokens(tokens)
     }
 
     private var actionRows: some View {
@@ -4241,7 +4289,7 @@ private struct ContextWindowDetailPresentation: ViewModifier {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 #if os(macOS)
-                Text("Context window")
+                Text(l10n.t(OrbitL10n.Sessions.composerContextWindow))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                 Spacer()
@@ -4250,7 +4298,7 @@ private struct ContextWindowDetailPresentation: ViewModifier {
                     .monospacedDigit()
                     .foregroundStyle(readingEmphasized ? readingTint : OrbitTokens.Palette.text1)
                 #else
-                Text("Context window").foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.composerContextWindow)).foregroundStyle(.secondary)
                 Spacer()
                 Text(reading)
                     .monospacedDigit()
@@ -4276,11 +4324,12 @@ private struct ContextWindowDetailPresentation: ViewModifier {
                 Divider().padding(.vertical, 4)
                 HStack {
                     #if os(macOS)
-                    Text("Model").font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text3)
+                    Text(l10n.t(OrbitL10n.Sessions.pickerModel))
+                        .font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text3)
                     Spacer()
                     Text(modelLine).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
                     #else
-                    Text("Model").foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Sessions.pickerModel)).foregroundStyle(.secondary)
                     Spacer()
                     Text(modelLine).lineLimit(1)
                     #endif
@@ -4292,32 +4341,35 @@ private struct ContextWindowDetailPresentation: ViewModifier {
     private var detailCaption: String {
         if let unavailable { return unavailable }
         guard known else {
-            guard let window, window > 0 else { return "Not reported yet" }
-            return "Not reported yet · \(fmtTokens(window)) window"
+            guard let window, window > 0 else { return l10n.t(OrbitL10n.Sessions.composerNotReported) }
+            return l10n.t(OrbitL10n.Sessions.composerNotReportedWindow, ["window": .text(fmtTokens(window))])
         }
         guard let window, window > 0 else {
-            return "\(fmtTokens(tokens)) tokens · window not reported"
+            return l10n.t(OrbitL10n.Sessions.composerTokensNoWindow, ["tokens": .text(fmtTokens(tokens))])
         }
-        return "\(fmtTokens(tokens)) / \(fmtTokens(window)) tokens"
+        return l10n.t(OrbitL10n.Sessions.composerTokensOf,
+                      ["tokens": .text(fmtTokens(tokens)), "window": .text(fmtTokens(window))])
     }
 
     func body(content: Content) -> some View {
         #if os(macOS)
         content.orbitHoverPopover(id: popoverID, isPresented: $isPresented, side: .top, align: .end) {
+            // The Mac's hover panel hosts this in a window of its own, which inherits no environment.
             if actions.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(CoordinatorContextCopy.title)
+                    Text(l10n.t(OrbitL10n.Sessions.composerContext))
                         .font(.orbitListTitle.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text1)
                     detail
                 }
                 .padding(14)
                 .frame(width: 280)
+                .environment(\.l10n, l10n)
             } else {
                 // Board 01: the reading as it was, a rule, then the action rows.
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(CoordinatorContextCopy.title)
+                        Text(l10n.t(OrbitL10n.Sessions.composerContext))
                             .font(.orbitListTitle.weight(.semibold))
                             .foregroundStyle(OrbitTokens.Palette.text1)
                         detail
@@ -4327,13 +4379,14 @@ private struct ContextWindowDetailPresentation: ViewModifier {
                     actionRows.padding(6)
                 }
                 .frame(width: 300)
+                .environment(\.l10n, l10n)
             }
         }
         #else
         if ComposerFooterDetailLayout.usesPopover(horizontalSizeClass: horizontalSizeClass) {
             content.popover(isPresented: $isPresented) {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Context").font(.headline)
+                    Text(l10n.t(OrbitL10n.Sessions.composerContext)).font(.headline)
                     detail
                     if !actions.isEmpty {
                         Divider()
@@ -4359,9 +4412,9 @@ private struct ContextWindowDetailPresentation: ViewModifier {
             content.sheet(isPresented: $isPresented) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text("Context").font(.title3.weight(.semibold))
+                        Text(l10n.t(OrbitL10n.Sessions.composerContext)).font(.title3.weight(.semibold))
                         Spacer()
-                        Button("Done") { isPresented = false }
+                        Button(l10n.t(OrbitL10n.Common.done)) { isPresented = false }
                     }
                     .padding(.bottom, 16)
                     detail
@@ -4382,6 +4435,7 @@ private struct ContextWindowDetailPresentation: ViewModifier {
 /// the phone presentation instead has a grabber, a top-anchored title with Done, and a row-sized
 /// detent. Treating iPad as a phone produces a wide floating sheet far away from the usage pill.
 private struct PlanUsageDetailPresentation: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Binding var isPresented: Bool
     #if os(macOS)
     let popoverID: UUID
@@ -4431,7 +4485,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
                 let otherAccounts = resetConsole?.planUsageOtherAccounts ?? []
                 let hasResetCard = resetConsole?.codexResetCardVisible == true
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Plan usage")
+                    Text(l10n.t(OrbitL10n.Sessions.composerPlanUsage))
                         .font(.orbitListTitle.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text1)
                     if let account { PlanUsageAccountRow(account: account, compact: true) }
@@ -4459,16 +4513,18 @@ private struct PlanUsageDetailPresentation: ViewModifier {
                 }
                 .padding(14)
                 .frame(width: (hasResetCard || !otherAccounts.isEmpty) ? 320 : 288)
+                // The Mac's hover panel hosts this in a window of its own, which inherits no environment.
+                .environment(\.l10n, l10n)
             }
-            .orbitConfirmation("Use reset credit?", isPresented: $resetConfirmationPresented) {
-                Button("Use reset") {
+            .orbitConfirmation(l10n.t(OrbitL10n.Sessions.composerResetQuestion), isPresented: $resetConfirmationPresented) {
+                Button(l10n.t(OrbitL10n.Sessions.composerResetUse)) {
                     if let resetConsole {
                         Task { await resetConsole.useCodexReset() }
                     }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: {
-                Text("This consumes 1 earned credit and resets eligible Codex usage windows. This action can't be undone. Your conversations and context aren't affected.")
+                Text(l10n.t(OrbitL10n.Sessions.composerResetBody))
             }
         #else
         if ComposerFooterDetailLayout.usesPopover(horizontalSizeClass: horizontalSizeClass) {
@@ -4478,7 +4534,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
             // the viable edge (above here) and keeps the fixed-width panel inside the viewport.
             content.popover(isPresented: $isPresented) {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Plan usage").font(.headline)
+                    Text(l10n.t(OrbitL10n.Sessions.composerPlanUsage)).font(.headline)
                     if let account { PlanUsageAccountRow(account: account) }
                     PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider)
                     if let resetConsole, resetConsole.codexResetCardVisible {
@@ -4492,9 +4548,9 @@ private struct PlanUsageDetailPresentation: ViewModifier {
             content.sheet(isPresented: $isPresented) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        Text("Plan usage").font(.title3.weight(.semibold))
+                        Text(l10n.t(OrbitL10n.Sessions.composerPlanUsage)).font(.title3.weight(.semibold))
                         Spacer()
-                        Button("Done") { isPresented = false }
+                        Button(l10n.t(OrbitL10n.Common.done)) { isPresented = false }
                     }
                     .padding(.bottom, 16)
                     if let account {
@@ -4523,6 +4579,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
 /// Whose quota the windows below are, ruled off from them: "Account" and the account's name, which
 /// gives way with an ellipsis (names are often emails), and the note under it when there is one.
 struct PlanUsageAccountRow: View {
+    @Environment(\.l10n) private var l10n
     let account: PlanUsageAccount
     var compact: Bool = false
 
@@ -4530,19 +4587,19 @@ struct PlanUsageAccountRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 16) {
                 #if os(macOS)
-                Text("Account")
+                Text(l10n.t(OrbitL10n.Common.account))
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                Text(account.label)
+                Text(ComposerWords(l10n).word(account.label))
                     .fontWeight(.medium)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 #else
-                Text("Account").layoutPriority(1)
+                Text(l10n.t(OrbitL10n.Common.account)).layoutPriority(1)
                 Spacer(minLength: 0)
-                Text(account.label).foregroundStyle(.secondary).lineLimit(1)
+                Text(ComposerWords(l10n).word(account.label)).foregroundStyle(.secondary).lineLimit(1)
                 #endif
             }
             #if os(macOS)
@@ -4550,7 +4607,7 @@ struct PlanUsageAccountRow: View {
             #else
             .font(compact ? .caption : .subheadline)
             #endif
-            if let note = account.note {
+            if let note = account.note.map(ComposerWords(l10n).word) {
                 #if os(macOS)
                 Text(note)
                     .font(.orbitMeta)
@@ -4572,6 +4629,7 @@ struct PlanUsageAccountRow: View {
 /// `PlanUsageIndicator` `.cu-accts`): name, tightest window with short reset time, and Switch or
 /// Sign in where the runner can carry the conversation across.
 struct PlanUsageOtherAccountsSection: View {
+    @Environment(\.l10n) private var l10n
     let accounts: [PlanUsageOtherAccount]
     let canSwitch: Bool
     let switchingID: String?
@@ -4581,7 +4639,7 @@ struct PlanUsageOtherAccountsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Divider().padding(.bottom, 4)
-            Text("Other accounts")
+            Text(l10n.t(OrbitL10n.Sessions.composerOtherAccounts))
                 .font(.orbitMeta)
                 .foregroundStyle(OrbitTokens.Palette.text3)
             VStack(alignment: .leading, spacing: 2) {
@@ -4595,14 +4653,15 @@ struct PlanUsageOtherAccountsSection: View {
     private func row(for account: PlanUsageOtherAccount) -> some View {
         let binding = account.usage?.bindingRow()
         let spent = binding?.spent ?? false
+        let name = ComposerWords(l10n).word(account.label)
         return HStack(spacing: 8) {
-            Text(account.label)
+            Text(name)
                 .font(.orbitListSubtitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: 120, alignment: .leading)
-                .help(account.label)
+                .help(name)
             Spacer(minLength: 0)
             statusText(account: account, binding: binding)
                 .lineLimit(1)
@@ -4612,15 +4671,15 @@ struct PlanUsageOtherAccountsSection: View {
                 ProgressView()
                     .controlSize(.small)
                     .frame(width: 24, height: 24)
-                    .accessibilityLabel("Switching to \(account.label)")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerSwitchingTo, ["account": .text(name)]))
                     .layoutPriority(1)
             } else if canSwitch {
                 if account.signedOut {
-                    Button("Sign in") { onSignIn() }
+                    Button(l10n.t(OrbitL10n.Sessions.composerSignIn)) { onSignIn() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .disabled(switchingID != nil)
-                        .accessibilityLabel("Sign in to \(account.label)")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerSignInTo, ["account": .text(name)]))
                         .layoutPriority(1)
                 } else {
                     Button { onSwitch(account.id) } label: {
@@ -4630,8 +4689,8 @@ struct PlanUsageOtherAccountsSection: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(spent || switchingID != nil)
-                    .help((spent || switchingID != nil) ? "" : "Switch account")
-                    .accessibilityLabel("Switch to \(account.label)")
+                    .help((spent || switchingID != nil) ? "" : l10n.t(OrbitL10n.Sessions.composerSwitchAccount))
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerSwitchTo, ["account": .text(name)]))
                     .layoutPriority(1)
                 }
             }
@@ -4642,15 +4701,14 @@ struct PlanUsageOtherAccountsSection: View {
     @ViewBuilder
     private func statusText(account: PlanUsageOtherAccount, binding: PlanUsageRow?) -> some View {
         if account.signedOut {
-            Text("Signed out")
+            Text(l10n.t(OrbitL10n.Sessions.composerSignedOut))
                 .font(.orbitMeta)
                 .foregroundStyle(OrbitTokens.Palette.text3)
         } else if let binding {
-            let label = SessionProviderChoices.compactWindowLabel(binding.label)
-            let reading = planReading(binding)
-            let reset = binding.window.resetsAt
-                .flatMap { RunnerPageFormat.resetsShort($0, now: Date()) }
-                .map { " · resets \($0)" } ?? ""
+            let words = ComposerWords(l10n)
+            let label = words.window(SessionProviderChoices.compactWindowLabel(binding.label))
+            let reading = words.reading(binding)
+            let reset = binding.window.resetsAt.flatMap { words.resetsShort($0, now: Date()) } ?? ""
             (Text("\(label) ").foregroundStyle(OrbitTokens.Palette.text3)
                 + Text(reading).fontWeight(.semibold)
                     .foregroundStyle(binding.spent ? OrbitTokens.Palette.errorSolid : OrbitTokens.Palette.text1)
@@ -4666,17 +4724,19 @@ struct PlanUsageOtherAccountsSection: View {
 /// docs/mocks/android-usage-sheet). `compact` shrinks the type and bar for the tighter macOS
 /// popover; the touch clients use the roomier sizing.
 struct PlanUsageDetailRows: View {
+    @Environment(\.l10n) private var l10n
     let rows: [PlanUsageRow]
     var provider: String? = nil
     var compact: Bool = false
 
     var body: some View {
         let groups = PlanUsageDisplayGroup.group(rows, provider: provider)
+        let words = ComposerWords(l10n)
         VStack(alignment: .leading, spacing: compact ? 12 : 14) {
             ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
                 if groupIndex > 0 { Divider() }
                 VStack(alignment: .leading, spacing: compact ? 10 : 12) {
-                    if let header = group.header {
+                    if let header = group.header.map(words.windowGroup) {
                         #if os(macOS)
                         Text(header)
                             .font(.orbitListSubtitle.weight(.semibold))
@@ -4692,20 +4752,20 @@ struct PlanUsageDetailRows: View {
                         VStack(alignment: .leading, spacing: compact ? 6 : 4) {
                             HStack(alignment: .firstTextBaseline) {
                                 #if os(macOS)
-                                Text(row.label)
+                                Text(words.window(row.label))
                                     .font(.orbitListSubtitle)
                                     .foregroundStyle(OrbitTokens.Palette.text3)
                                 Spacer()
-                                Text(verbatim: row.headline ?? "\(row.percent)%\(row.remaining ? " remaining" : "")")
+                                Text(verbatim: words.reading(row, inFull: true))
                                     .font(.orbitListTitle.weight(.semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(row.spent ? OrbitTokens.Palette.errorSolid
                                                      : row.nearLimit ? OrbitTokens.Palette.warningSolid
                                                      : OrbitTokens.Palette.text1)
                                 #else
-                                Text(row.label).fontWeight(.medium)
+                                Text(words.window(row.label)).fontWeight(.medium)
                                 Spacer()
-                                Text(verbatim: row.headline ?? "\(row.percent)%\(row.remaining ? " remaining" : "")")
+                                Text(verbatim: words.reading(row, inFull: true))
                                     .monospacedDigit()
                                     .fontWeight(row.spent || row.nearLimit ? .semibold : .regular)
                                     .foregroundStyle(row.spent ? Color.red : row.nearLimit ? Color.orange : Color.secondary)
@@ -4717,7 +4777,7 @@ struct PlanUsageDetailRows: View {
                             UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
                                 .frame(height: compact ? 6 : 8)
                             // The Engines page's clock (`RunnerPageFormat.resetsLine`), so one reset reads alike in both.
-                            if let reset = RunnerPageFormat.resetsLine(row, now: Date()) {
+                            if let reset = words.resetsLine(row, now: Date()) {
                                 #if os(macOS)
                                 Text(verbatim: reset)
                                     .font(.orbitMeta)
@@ -4827,26 +4887,28 @@ struct ContextActions {
 
     var isEmpty: Bool { !offersCompact && !offersNewCoordinator }
 
-    var compactDetail: String {
-        compactEnabled ? CoordinatorContextCopy.compactDetail : CoordinatorContextCopy.compactWhileRunning
+    func compactDetail(_ copy: CoordinatorContextCopy.Words) -> String {
+        compactEnabled ? copy.compactDetail : copy.compactWhileRunning
     }
-    var newCoordinatorDetail: String {
-        running ? CoordinatorContextCopy.newCoordinatorWhileRunning : CoordinatorContextCopy.newCoordinatorDetail
+    func newCoordinatorDetail(_ copy: CoordinatorContextCopy.Words) -> String {
+        running ? copy.newCoordinatorWhileRunning : copy.newCoordinatorDetail
     }
 }
 
 /// The action rows of the Mac's (and an iPad's) context popover, board 01.
 private struct ContextActionRows: View {
+    @Environment(\.l10n) private var l10n
     let actions: ContextActions
     let pct: Int
     let dismiss: () -> Void
     let startNewCoordinator: () -> Void
 
     var body: some View {
+        let copy = CoordinatorContextCopy.Words(l10n)
         VStack(spacing: 2) {
             if actions.offersCompact {
-                ContextActionRow(systemImage: ContextActionSymbol.compact, title: CoordinatorContextCopy.compact,
-                                 detail: actions.compactDetail,
+                ContextActionRow(systemImage: ContextActionSymbol.compact, title: copy.compact,
+                                 detail: actions.compactDetail(copy),
                                  emphasized: actions.compactEnabled
                                      && CoordinatorContextActions.emphasizesCompact(percent: pct),
                                  enabled: actions.compactEnabled) {
@@ -4857,8 +4919,8 @@ private struct ContextActionRows: View {
             }
             if actions.offersNewCoordinator {
                 ContextActionRow(systemImage: ContextActionSymbol.newCoordinator,
-                                 title: CoordinatorContextCopy.newCoordinator,
-                                 detail: actions.newCoordinatorDetail, action: startNewCoordinator)
+                                 title: copy.newCoordinator,
+                                 detail: actions.newCoordinatorDetail(copy), action: startNewCoordinator)
                     .accessibilityIdentifier("context-action-new-coordinator")
             }
         }
@@ -4869,6 +4931,7 @@ private struct ContextActionRows: View {
 /// The phone's context panel once it has something to do (board 03 iOS 1): a medium sheet with the
 /// reading in one group and the actions in another, the actions in the system's blue.
 private struct ContextActionsSheet: View {
+    @Environment(\.l10n) private var l10n
     let reading: String
     let pct: Int
     let showsBar: Bool
@@ -4895,7 +4958,7 @@ private struct ContextActionsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             // Android's dialog names both readings the same way (ComposerUsage.kt).
-            Text(plan == nil ? CoordinatorContextCopy.title : "Context and plan usage")
+            Text(l10n.t(plan == nil ? OrbitL10n.Sessions.composerContext : OrbitL10n.Sessions.composerContextAndPlan))
                 .font(.headline)
                 .padding(.top, 22)
                 .padding(.bottom, 4)
@@ -4926,6 +4989,7 @@ private struct ContextActionsSheet: View {
 /// credit when the runner has one — what the phone's own Plan usage sheet reads. Its rows are one
 /// flat array, as `ContextReadingSection`'s are (ListRowShapeTests).
 private struct PlanUsageSection: View {
+    @Environment(\.l10n) private var l10n
     /// Never nil where the sheet draws this group (`ContextActionsSheet.groups`); nil draws no rows.
     let plan: FooterPlanUsage?
 
@@ -4939,7 +5003,7 @@ private struct PlanUsageSection: View {
     }
 
     var body: some View {
-        Section("Plan usage") {
+        Section(l10n.t(OrbitL10n.Sessions.composerPlanUsage)) {
             ForEach(rows, id: \.self) { row in
                 switch row {
                 case .windows:
@@ -4961,6 +5025,7 @@ private struct PlanUsageSection: View {
 /// runtime named one (Cursor CLI). Keeps a flat row array with no `if` inside `ForEach`
 /// (`ListRowShapeTests`).
 private struct ContextReadingSection: View {
+    @Environment(\.l10n) private var l10n
     let reading: String
     let pct: Int
     let showsBar: Bool
@@ -4985,7 +5050,7 @@ private struct ContextReadingSection: View {
                                        emphasized: emphasized, caption: caption)
                 case .model(let line):
                     HStack {
-                        Text("Model")
+                        Text(l10n.t(OrbitL10n.Sessions.pickerModel))
                         Spacer()
                         Text(line).lineLimit(1).foregroundStyle(.secondary)
                     }
@@ -4996,6 +5061,7 @@ private struct ContextReadingSection: View {
 }
 
 private struct ContextReadingCard: View {
+    @Environment(\.l10n) private var l10n
     let reading: String
     let pct: Int
     let showsBar: Bool
@@ -5010,7 +5076,7 @@ private struct ContextReadingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Context window")
+                Text(l10n.t(OrbitL10n.Sessions.composerContextWindow))
                 Spacer()
                 Text(reading)
                     .monospacedDigit()
@@ -5028,6 +5094,7 @@ private struct ContextReadingCard: View {
 
 /// The actions group, the actions in the system's blue.
 private struct ContextActionSection: View {
+    @Environment(\.l10n) private var l10n
     let actions: ContextActions
     let dismiss: () -> Void
     let startNewCoordinator: () -> Void
@@ -5042,19 +5109,20 @@ private struct ContextActionSection: View {
     }
 
     var body: some View {
+        let copy = CoordinatorContextCopy.Words(l10n)
         Section {
             ForEach(rows, id: \.self) { row in
                 switch row {
                 case .compact:
-                    actionRow(ContextActionSymbol.compact, CoordinatorContextCopy.compact,
-                              actions.compactDetail, enabled: actions.compactEnabled) {
+                    actionRow(ContextActionSymbol.compact, copy.compact,
+                              actions.compactDetail(copy), enabled: actions.compactEnabled) {
                         dismiss()
                         actions.compact()
                     }
                     .accessibilityIdentifier("context-action-compact")
                 case .newCoordinator:
-                    actionRow(ContextActionSymbol.newCoordinator, CoordinatorContextCopy.newCoordinator,
-                             actions.newCoordinatorDetail, enabled: true, action: startNewCoordinator)
+                    actionRow(ContextActionSymbol.newCoordinator, copy.newCoordinator,
+                             actions.newCoordinatorDetail(copy), enabled: true, action: startNewCoordinator)
                         .accessibilityIdentifier("context-action-new-coordinator")
                 }
             }
@@ -5086,6 +5154,7 @@ private struct ContextActionSection: View {
 /// for, so the system lays out two buttons that fit side by side, Cancel leading, and that is the
 /// accepted reading (docs/coordinator-handoff.md, Phones).
 private struct CoordinatorHandoffConfirmPresentation: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Binding var waits: [CoordinatorPendingWait]?
     let actions: ContextActions
 
@@ -5106,12 +5175,13 @@ private struct CoordinatorHandoffConfirmPresentation: ViewModifier {
                                           })
         }
         #else
-        content.alert(CoordinatorHandoffCopy.confirmTitle, isPresented: shown) {
-            Button(CoordinatorHandoffCopy.handOver) { actions.handOver(nil) }
+        let copy = CoordinatorHandoffCopy.Words(l10n)
+        content.alert(copy.confirmTitle, isPresented: shown) {
+            Button(copy.handOver) { actions.handOver(nil) }
                 .keyboardShortcut(.defaultAction)
-            Button(CoordinatorHandoffCopy.cancel, role: .cancel) {}
+            Button(copy.cancel, role: .cancel) {}
         } message: {
-            Text(CoordinatorContextCopy.phoneConfirmMessage(waits: waits ?? [], running: actions.running))
+            Text(CoordinatorContextCopy.Words(l10n).phoneConfirmMessage(waits: waits ?? [], running: actions.running))
         }
         #endif
     }

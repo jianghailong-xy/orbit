@@ -105,9 +105,9 @@ final class BatchReviewWiringTests: XCTestCase {
         XCTAssertFalse(card.contains("batchTreeRows"), "the card lists levels; the tree is the transcript's")
 
         XCTAssertTrue(card.contains("summary: reviewSummary, grouped: batch != nil)"))
-        XCTAssertTrue(card.contains("if let batch { return Approvals.batchCreateAction(batch.taskCount) }"))
+        XCTAssertTrue(card.contains("if let batch { return words.createAction(batch.taskCount) }"))
         XCTAssertFalse(card.contains("\"Create them\""))
-        XCTAssertTrue(card.contains("ForEach(create.impactRows) { BatchImpactRowView(row: $0) }"),
+        XCTAssertTrue(card.contains("ForEach(create.preview.map(words.impactRows) ?? []) { BatchImpactRowView(row: $0) }"),
                       "the single create card draws its consequence the way the batch card does")
 
         let review = code(try appSource("Views/ApprovalReview.swift"))
@@ -134,7 +134,7 @@ final class BatchReviewWiringTests: XCTestCase {
     /// The two clients name the batch card's yes the same way.
     func testWebSaysTheSameYes() throws {
         let web = try source("src/web/src/components/ApprovalPanel.tsx")
-        XCTAssertTrue(web.contains("`Create ${batch.taskCount ?? 0} task${batch.taskCount === 1 ? '' : 's'}`"),
+        XCTAssertTrue(web.contains("'sessions.approvalBatchCreate'"),
                       "ApprovalPanel.tsx's batch button no longer counts, or counts differently")
         XCTAssertFalse(web.contains("'Create them'"))
         XCTAssertEqual(Approvals.batchCreateAction(2), "Create 2 tasks")

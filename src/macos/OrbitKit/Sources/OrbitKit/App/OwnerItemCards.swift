@@ -102,9 +102,10 @@ public enum CoordinatorQuestions {
     /// What the box takes, said by the box itself: the answer, where there are no options to note
     /// on; a note, where an option is chosen; the words alone, otherwise.
     public static func answerPrompt(question: CoordinatorQuestion,
-                                    chosen: CoordinatorQuestionChoice?) -> String {
-        if question.options.isEmpty { return freeAnswerPrompt }
-        return optionIndex(chosen) != nil ? notePrompt : ownAnswerPrompt
+                                    chosen: CoordinatorQuestionChoice?,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if question.options.isEmpty { return l10n.t(OrbitL10n.Sessions.ownerRequestYourAnswer) }
+        return l10n.t(optionIndex(chosen) != nil ? OrbitL10n.Sessions.ownerRequestAddNote : OrbitL10n.Sessions.ownerRequestOwnAnswer)
     }
 
     /// Whether the press may be made: an option chosen, or any non-empty text — the door's own rule
@@ -211,8 +212,8 @@ public enum CoordinatorQuestions {
     }
 
     /// The record's heading.
-    public static func recordHeading(_ record: ProjectClosedQuestion) -> String {
-        record.withdrawn ? withdrawnHeading : answeredHeading
+    public static func recordHeading(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(record.withdrawn ? OrbitL10n.Sessions.approvalCoordinatorWithdrawn : OrbitL10n.Sessions.approvalCoordinatorAnswered)
     }
 
     /// The question's opening as one run of plain text — the Markdown's marks gone, its lines
@@ -305,14 +306,14 @@ public enum CoordinatorQuestions {
     }
 
     /// The orange line an answer carries while no coordinator has had it (R11).
-    public static func waitingLine(_ record: ProjectClosedQuestion) -> String? {
-        record.withdrawn || record.delivery != nil ? nil : waitingForCoordinator
+    public static func waitingLine(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        record.withdrawn || record.delivery != nil ? nil : l10n.t(OrbitL10n.Sessions.approvalCoordinatorWaiting)
     }
 
     /// The withdrawn card's line above its reason: who took the question back.
-    public static func withdrewLine(_ record: ProjectClosedQuestion) -> String? {
+    public static func withdrewLine(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard record.withdrawn else { return nil }
-        return record.resolvedBy == "USER" ? youWithdrew : coordinatorWithdrew
+        return l10n.t(record.resolvedBy == "USER" ? OrbitL10n.Sessions.approvalCoordinatorYouWithdrew : OrbitL10n.Sessions.approvalCoordinatorItWithdrew)
     }
 
     /// The reason a question was withdrawn with, in quotes.
@@ -330,8 +331,11 @@ public enum CoordinatorQuestions {
     }
 
     /// The sheet's line beside FROM COORDINATOR: `asked 08:10`.
-    public static func askedAtLine(_ record: ProjectClosedQuestion, now: Date = Date()) -> String? {
-        OwnerConfirmations.receiptTime(record.askedAt, now: now).map { "asked \($0)" }
+    public static func askedAtLine(_ record: ProjectClosedQuestion, now: Date = Date(),
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        OwnerConfirmations.receiptTime(record.askedAt, now: now).map {
+            l10n.t(OrbitL10n.Sessions.approvalCoordinatorAskedAt, ["time": .text($0)])
+        }
     }
 
     /// Whether the sheet ticks the Other row: words alone, on a question that offered options.
@@ -352,17 +356,19 @@ public enum CoordinatorQuestions {
     }
 
     /// The sheet footer's first line, where Send answer was: who ended it, and when.
-    public static func footerLine(_ record: ProjectClosedQuestion, now: Date = Date()) -> String {
-        let who = record.withdrawn
-            ? (record.resolvedBy == "USER" ? withdrawnByYou : withdrawnByCoordinator)
-            : answeredByYou
+    public static func footerLine(_ record: ProjectClosedQuestion, now: Date = Date(),
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let who = l10n.t(record.withdrawn
+            ? (record.resolvedBy == "USER" ? OrbitL10n.Sessions.approvalCoordinatorWithdrawnByYou
+                : OrbitL10n.Sessions.approvalCoordinatorWithdrawnByCoordinator)
+            : OrbitL10n.Sessions.approvalCoordinatorAnsweredByYou)
         return time(record, now: now).map { "\(who) · \($0)" } ?? who
     }
 
     /// The footer's second line: where the answer went, or the reason it was withdrawn with.
-    public static func footerDetail(_ record: ProjectClosedQuestion) -> String? {
+    public static func footerDetail(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if record.withdrawn { return withdrawReasonLine(record) }
-        return record.delivery != nil ? deliveredToCoordinator : waitingForCoordinator
+        return l10n.t(record.delivery != nil ? OrbitL10n.Sessions.approvalCoordinatorDelivered : OrbitL10n.Sessions.approvalCoordinatorWaiting)
     }
 }
 

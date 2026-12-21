@@ -418,12 +418,12 @@ final class CoordinatorQuestionRecordTests: XCTestCase, WiringTestCase {
         let view = try section(cards, from: "struct CoordinatorQuestionRecordView: View {",
                                to: "/// The exception that became the owner's without anybody asking")
         for line in ["CoordinatorQuestions.lead(record.question)", "CoordinatorQuestions.answerLine(record)",
-                     "CoordinatorQuestions.noteLine(record)", "CoordinatorQuestions.waitingLine(record)",
-                     "CoordinatorQuestions.withdrewLine(record)", "CoordinatorQuestions.withdrawReasonLine(record)",
-                     "CoordinatorQuestions.time(record)", "CoordinatorQuestions.askedAtLine(record)",
-                     "CoordinatorQuestions.footerLine(record)", "CoordinatorQuestions.footerDetail(record)",
-                     "CoordinatorQuestions.yourNote", "CoordinatorQuestions.otherOption",
-                     "CoordinatorQuestions.freeAnswerPrompt", "CoordinatorQuestions.viewDetails",
+                     "CoordinatorQuestions.noteLine(record)", "CoordinatorQuestions.waitingLine(record, l10n: l10n)",
+                     "CoordinatorQuestions.withdrewLine(record, l10n: l10n)", "CoordinatorQuestions.withdrawReasonLine(record)",
+                     "CoordinatorQuestions.time(record)", "CoordinatorQuestions.askedAtLine(record, l10n: l10n)",
+                     "CoordinatorQuestions.footerLine(record, l10n: l10n)", "CoordinatorQuestions.footerDetail(record, l10n: l10n)",
+                     "OrbitL10n.Sessions.approvalCoordinatorYourNote", "OrbitL10n.Sessions.approvalCoordinatorOther",
+                     "OrbitL10n.Sessions.ownerRequestYourAnswer", "OrbitL10n.Sessions.approvalCoordinatorViewDetails",
                      "CoordinatorQuestions.linkingFiles(asked: source.question.question,", "checkmark.circle.fill"] {
             XCTAssertTrue(view.contains(line), "the record view draws \(line)")
         }

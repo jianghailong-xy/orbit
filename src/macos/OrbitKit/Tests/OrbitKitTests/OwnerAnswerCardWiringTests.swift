@@ -68,7 +68,7 @@ final class OwnerAnswerCardWiringTests: XCTestCase {
         let body = statements(try section(line, from: "var body: some View {", to: "private var line: some View {"))
         for code in ["if let record = OwnerAnswer.record(of: card, in: answered) {",
                      "CoordinatorQuestionRecordView(record: record, queued: queued && !undelivered,",
-                     "notice: undelivered ? OwnerAnswerCard.undelivered : nil)",
+                     "notice: undelivered ? l10n.t(OrbitL10n.Sessions.ownerAnswerUndelivered) : nil)",
                      "} else {", "line"] {
             XCTAssertTrue(body.contains(code), "the turn's body no longer reads \(code)")
         }
@@ -108,8 +108,8 @@ final class OwnerAnswerCardWiringTests: XCTestCase {
         let code = statements(record)
         for line in [".approvalChrome(.gray, dashed: queued)", ".foregroundStyle(Color.gray)",
                      ".font(.orbitMeta).foregroundStyle(Color.green)",
-                     "Text(CoordinatorQuestions.queuedForCoordinator)", "if let notice {",
-                     "if let told { toldFold(told) }", "Text(OwnerAnswerCard.told)", "Text(told.text)"] {
+                     "Text(l10n.t(OrbitL10n.Sessions.approvalCoordinatorQueued))", "if let notice {",
+                     "if let told { toldFold(told) }", "Text(l10n.t(OrbitL10n.Sessions.ownerAnswerTold))", "Text(told.text)"] {
             XCTAssertTrue(code.contains(line), "the record view no longer draws \(line)")
         }
         XCTAssertFalse(code.joined(separator: "\n").contains(".approvalChrome(.blue"),

@@ -13,7 +13,7 @@ struct ToolFailureSummary {
     /// Tool verification failures arrive as engine stderr, sometimes with the file path and
     /// explanation split over several lines. Extract only the stable summary for the folded card;
     /// the original message remains available when the reader expands it.
-    static func parse(_ message: String) -> ToolFailureSummary? {
+    static func parse(_ message: String, l10n: OrbitL10n = OrbitL10n(.en)) -> ToolFailureSummary? {
         let clean = message.replacingOccurrences(of: "\r\n", with: "\n")
         guard let marker = clean.range(of: "error=", options: .caseInsensitive) else { return nil }
         let tail = String(clean[marker.lowerBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -55,13 +55,13 @@ struct ToolFailureSummary {
         let lower = detail.lowercased()
         let reason: String
         if lower.hasPrefix("invalid patch:") {
-            reason = "Invalid patch"
+            reason = l10n.t(OrbitL10n.Sessions.transcriptInvalidPatch)
         } else if lower.hasPrefix("failed to find expected lines") {
-            reason = "Expected lines not found"
+            reason = l10n.t(OrbitL10n.Sessions.transcriptExpectedLinesNotFound)
         } else if lower.hasPrefix("failed to parse function arguments") {
             reason = detail
         } else if lowerRest.contains("verification failed:") {
-            reason = "Patch verification failed"
+            reason = l10n.t(OrbitL10n.Sessions.transcriptPatchVerificationFailed)
         } else {
             reason = detail
         }
@@ -70,6 +70,7 @@ struct ToolFailureSummary {
 }
 
 struct ToolFailureCardView: View {
+    @Environment(\.l10n) private var l10n
     let message: String
     let summary: ToolFailureSummary
     @State private var expanded = false
@@ -86,11 +87,11 @@ struct ToolFailureCardView: View {
                     .foregroundStyle(.red)
                     .frame(width: 20, height: 20)
                     .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
-                Text(summary.tool ?? "Tool call")
+                Text(summary.tool ?? l10n.t(OrbitL10n.Sessions.transcriptToolCall))
                     .font(.orbitMono.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                Text("Failed")
+                Text(l10n.t(OrbitL10n.Sessions.transcriptFailed))
                     .font(.orbitLabel)
                     .foregroundStyle(.red)
                     .lineLimit(1)
@@ -120,7 +121,7 @@ struct ToolFailureCardView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.right")
                         .rotationEffect(.degrees(expanded ? 90 : 0))
-                    Text(expanded ? "Hide full log" : "Show full log")
+                    Text(l10n.t(expanded ? OrbitL10n.Sessions.transcriptHideFullLog : OrbitL10n.Sessions.transcriptShowFullLog))
                 }
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
@@ -515,6 +516,7 @@ private struct UnifiedCreateCardView<Detail: View>: View {
 }
 
 struct ToolCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: ToolCard
     /// Workflow rows provide their own labeled disclosure and reuse this card's full detail.
     private let showsHeader: Bool
@@ -558,11 +560,13 @@ struct ToolCardView: View {
     @Environment(\.noteCreatedLinks) private var noteCreatedLinks
     @Environment(AppModel.self) private var app: AppModel?
 
-    init(card: ToolCard, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil, showsHeader: Bool = true) {
+    /// `l10n`: the reader's language, handed in because the display is made here, before the environment is read.
+    init(card: ToolCard, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil, showsHeader: Bool = true,
+         l10n: OrbitL10n = OrbitL10n(.en)) {
         self.card = card
         self.fullPayload = fullPayload
         self.showsHeader = showsHeader
-        self.previewDisplay = ToolDisplay.describe(name: card.name, input: card.input, status: card.status, id: card.id)
+        self.previewDisplay = ToolDisplay.describe(name: card.name, input: card.input, status: card.status, id: card.id, l10n: l10n)
     }
 
     private var d: ToolDisplay { fullDisplay ?? previewDisplay }
@@ -601,7 +605,7 @@ struct ToolCardView: View {
         guard isDelegate else { return nil }
         return SubagentBlock.describe(input: card.input, run: subagentRun, status: card.status,
                                       parentEngine: taskActivity?.parentEngine,
-                                      result: SubagentResult.text(callResult: result, run: subagentRun))
+                                      result: SubagentResult.text(callResult: result, run: subagentRun), l10n: l10n)
     }
     /// A background SubAgent that has ended: its card draws the end (`SubagentCardEnd`), joined to its end
     /// turn by the run its call's receipt names.
@@ -657,20 +661,20 @@ struct ToolCardView: View {
     private var liveActivity: String? {
         guard (isBackgroundTask || isDelegate), !isOpen else { return nil }
         guard taskRunning || card.status == .running else { return nil }
-        return Self.liveActivity(in: nestedItems)
+        return Self.liveActivity(in: nestedItems, l10n: l10n)
     }
     /// The last thing a sub-agent's transcript relayed, as one line; the Agents sheet's running row
     /// says the same.
-    static func liveActivity(in items: [TranscriptItem]) -> String? {
+    static func liveActivity(in items: [TranscriptItem], l10n: OrbitL10n) -> String? {
         for item in items.reversed() {
             switch item {
             case .toolCall(let child):
-                let last = ToolDisplay.describe(name: child.name, input: child.input, status: child.status, id: child.id)
+                let last = ToolDisplay.describe(name: child.name, input: child.input, status: child.status, id: child.id, l10n: l10n)
                 if let path = last.path { return "\(last.label) \(path.base)" }
                 if let summary = last.summary, !summary.isEmpty { return "\(last.label) \(summary)" }
                 return last.label
             case .thinking:
-                return "Thinking…"
+                return l10n.t(OrbitL10n.Sessions.transcriptThinking)
             case .assistant(let bubble):
                 let text = bubble.text.isEmpty ? bubble.streamingText : bubble.text
                 if let line = text.split(separator: "\n").first, !line.isEmpty { return String(line) }
@@ -820,7 +824,7 @@ struct ToolCardView: View {
         if expanded || readsWholeQuestion, card.inputTruncated, fullDisplay == nil,
            let p = await fullPayload(card.inputSeq) {
             let input = p["input"] ?? .null
-            fullDisplay = ToolDisplay.describe(name: card.name, input: input, status: card.status, id: card.id)
+            fullDisplay = ToolDisplay.describe(name: card.name, input: input, status: card.status, id: card.id, l10n: l10n)
         }
         guard expanded || needsWholeResult || readsWholeQuestion, card.resultTruncated, !resultResolved,
               let seq = card.resultSeq else { return }
@@ -1024,6 +1028,7 @@ struct ToolCardView: View {
 /// Extracted from `ToolCardView` so the expanded detail subtree is a single concrete leaf type in
 /// SwiftUI's type graph instead of being duplicated into every folded `ToolCardView`'s generic body.
 private struct ToolCardDetailView: View {
+    @Environment(\.l10n) private var l10n
     let card: ToolCard
     let d: ToolDisplay
     let subagent: SubagentBlock?
@@ -1054,12 +1059,12 @@ private struct ToolCardDetailView: View {
             // A SubAgent opens on its router's reasons, then its steps, then the result (board 03).
             // The server's one-line Why, at most two lines; the full reasons sit behind Details.
             if let why = subagent?.why {
-                (Text("Why").fontWeight(.semibold) + Text(" · \(why)"))
+                (Text(l10n.t(OrbitL10n.Sessions.subagentWhy)).fontWeight(.semibold) + Text(" · \(why)"))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .lineLimit(2).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let details = subagent?.details, !details.isEmpty {
-                    DisclosureGroup("Details", isExpanded: $whyExpanded) {
+                    DisclosureGroup(l10n.t(OrbitL10n.Sessions.transcriptDetails), isExpanded: $whyExpanded) {
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(Array(details.enumerated()), id: \.offset) { _, line in
                                 Text(line)
@@ -1082,7 +1087,7 @@ private struct ToolCardDetailView: View {
                 TaskProgressView(progress: taskProgress, fullPayload: fullPayload)
             }
             if card.name == "Workflow", d.hasBody {
-                DisclosureGroup("Workflow script", isExpanded: $scriptExpanded) {
+                DisclosureGroup(l10n.t(OrbitL10n.Sessions.transcriptWorkflowScript), isExpanded: $scriptExpanded) {
                     if scriptExpanded { ToolBodyView(kind: d.body) }
                 }
                 .font(.orbitLabel).foregroundStyle(.secondary)
@@ -1148,16 +1153,17 @@ private struct ToolCardDetailView: View {
 /// failure reason directly instead of truncating 16 lines of JSON metadata ahead of `"error"`, and
 /// tucks the raw JSON receipt behind a toggle.
 private struct ToolResultPanelView: View {
+    @Environment(\.l10n) private var l10n
     let text: String
     let isError: Bool
     @State private var showRawReceipt = false
 
     var body: some View {
-        let receiptError = ToolReceiptError.parse(text)
+        let receiptError = ToolReceiptError.parse(text, l10n: l10n)
         VStack(alignment: .leading, spacing: receiptError == nil ? 3 : 4) {
             if let receiptError {
                 HStack(spacing: 6) {
-                    Text(isError ? "ERROR" : "OUTPUT")
+                    Text(l10n.t(isError ? OrbitL10n.Sessions.transcriptResultError : OrbitL10n.Sessions.transcriptResultOutput).uppercased())
                         .font(.orbitSectionLabel.weight(.semibold)).tracking(0.4)
                         .foregroundStyle(isError ? Color.red : Color.secondary)
                     if let code = receiptError.code {
@@ -1173,20 +1179,20 @@ private struct ToolResultPanelView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button(showRawReceipt ? "Hide raw receipt" : "Show raw receipt") {
+                Button(l10n.t(showRawReceipt ? OrbitL10n.Sessions.transcriptHideRawReceipt : OrbitL10n.Sessions.transcriptShowRawReceipt)) {
                     showRawReceipt.toggle()
                 }
                 .buttonStyle(.plain)
                 .font(.orbitLabel)
                 .foregroundStyle(.blue)
                 if showRawReceipt {
-                    CollapsibleMono(text: text, viewerTitle: isError ? "Error output" : "Tool output")
+                    CollapsibleMono(text: text, viewerTitle: l10n.t(isError ? OrbitL10n.Sessions.transcriptErrorOutput : OrbitL10n.Sessions.transcriptToolOutput))
                 }
             } else {
-                Text(isError ? "ERROR" : "OUTPUT")
+                Text(l10n.t(isError ? OrbitL10n.Sessions.transcriptResultError : OrbitL10n.Sessions.transcriptResultOutput).uppercased())
                     .font(.orbitSectionLabel.weight(.semibold)).tracking(0.4)
                     .foregroundStyle(isError ? Color.red : Color.secondary)
-                CollapsibleMono(text: text, viewerTitle: isError ? "Error output" : "Tool output")
+                CollapsibleMono(text: text, viewerTitle: l10n.t(isError ? OrbitL10n.Sessions.transcriptErrorOutput : OrbitL10n.Sessions.transcriptToolOutput))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1253,6 +1259,7 @@ private struct SessionCreatePayload: Decodable {
 /// session. `payload.id` is the child's raw session id; `route(to:)` is the same entry a notification
 /// / deep link uses. Web parity: Transcript.tsx `SessionCreateCard` + `.chat-session-card`.
 private struct SessionCreateCardView: View {
+    @Environment(\.l10n) private var l10n
     let payload: SessionCreatePayload
     @Environment(AppModel.self) private var app
 
@@ -1263,7 +1270,7 @@ private struct SessionCreateCardView: View {
                 .frame(width: 26, height: 26)
                 .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
-                Text((payload.title?.isEmpty == false) ? payload.title! : "New session")
+                Text((payload.title?.isEmpty == false) ? payload.title! : l10n.t(OrbitL10n.Sessions.transcriptNewSession))
                     .font(.orbitMono.weight(.semibold)).foregroundStyle(.primary)
                     .lineLimit(1).truncationMode(.tail)
                 HStack(spacing: 8) {
@@ -1282,7 +1289,7 @@ private struct SessionCreateCardView: View {
                 }
             }
             Spacer(minLength: 0)
-            (Text("Open ") + Text(Image(systemName: "chevron.right")))
+            (Text(l10n.t(OrbitL10n.Sessions.transcriptOpen) + " ") + Text(Image(systemName: "chevron.right")))
                 .font(.orbitLabel).foregroundStyle(Color.purple)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -1381,6 +1388,7 @@ extension ToolTone {
 /// The expandable detail under a tool row: a shell command, file content, a markdown plan/prompt,
 /// or a red/green edit diff.
 struct ToolBodyView: View {
+    @Environment(\.l10n) private var l10n
     let kind: ToolBody
     /// Lines a command or code shows before its fold: the transcript's, or an approval card's 12.
     var foldLines = MonospaceOutputLayout.previewLineLimit
@@ -1389,7 +1397,7 @@ struct ToolBodyView: View {
         case .none:
             EmptyView()
         case .command(let cmd):
-            CollapsibleMono(text: cmd, showsShellPrompt: true, viewerTitle: "Command", foldLines: foldLines)
+            CollapsibleMono(text: cmd, showsShellPrompt: true, viewerTitle: l10n.t(OrbitL10n.Sessions.composerMenuCommand), foldLines: foldLines)
                 .padding(8)
                 .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.18), lineWidth: 1) }
@@ -1426,6 +1434,7 @@ struct DiffHunkView: View {
 }
 
 struct DiffLineView: View {
+    @Environment(\.l10n) private var l10n
     let nl: ToolDisplay.NumberedDiffLine
     private var line: DiffLine { nl.line }
     // Fixed columns sized to their mono tokens: scale them with Dynamic Type or large sizes
@@ -1437,7 +1446,7 @@ struct DiffLineView: View {
             HStack(spacing: 0) {
                 gutterText("")
                 gutterText("")
-                Text("⋯ \(line.gapCount) unchanged \(line.gapCount == 1 ? "line" : "lines") ⋯")
+                Text(l10n.t(OrbitL10n.Sessions.transcriptDiffUnchanged, ["count": .number(line.gapCount)]))
                     .font(.orbitMonoFine).italic().foregroundStyle(.tertiary)
                     .padding(.leading, 6)
                 Spacer(minLength: 0)
@@ -1475,9 +1484,11 @@ struct DiffLineView: View {
 /// Monospace text with line and byte budgets (Read/Bash output, file content). Short results can
 /// expand in place; large ones leave the transcript cell capped and open in a dedicated viewer.
 struct CollapsibleMono: View {
+    @Environment(\.l10n) private var l10n
     let text: String
     var showsShellPrompt = false
-    var viewerTitle = "Tool output"
+    /// The full-size viewer's title; `Tool output` where none is named.
+    var viewerTitle: String? = nil
     var foldLines = MonospaceOutputLayout.previewLineLimit
     @State private var open = false
     @State private var showingFullOutput = false
@@ -1504,7 +1515,7 @@ struct CollapsibleMono: View {
         .monospaceOutputViewer(isPresented: $showingFullOutput,
                                text: layout.text,
                                lineCount: layout.lineCount,
-                               title: viewerTitle)
+                               title: viewerTitle ?? l10n.t(OrbitL10n.Sessions.transcriptToolOutput))
     }
 
     @ViewBuilder
@@ -1517,16 +1528,15 @@ struct CollapsibleMono: View {
     }
 
     private func inlineToggleLabel(_ layout: MonospaceOutputLayout) -> String {
-        if open { return "Show less" }
-        guard layout.hiddenLineCount > 0 else { return "Show full output" }
-        let suffix = layout.hiddenLineCount == 1 ? "line" : "lines"
-        return "Show \(layout.hiddenLineCount) more \(suffix)"
+        if open { return l10n.t(OrbitL10n.Common.showLess) }
+        guard layout.hiddenLineCount > 0 else { return l10n.t(OrbitL10n.Sessions.transcriptJobShowFull) }
+        return l10n.t(OrbitL10n.Sessions.transcriptOutputShowMore, ["count": .number(layout.hiddenLineCount)])
     }
 
     private func viewerLabel(_ layout: MonospaceOutputLayout) -> String {
         layout.hiddenLineCount > 0
-            ? "View all \(layout.lineCount.formatted()) lines"
-            : "View full output"
+            ? l10n.t(OrbitL10n.Sessions.transcriptOutputViewAll, ["count": .text(layout.lineCount.formatted())])
+            : l10n.t(OrbitL10n.Sessions.transcriptOutputViewFull)
     }
 }
 
@@ -1534,10 +1544,11 @@ struct CollapsibleMono: View {
 /// two can never drift into saying "done" in two different shapes. The spinner is self-drawn:
 /// `ProgressView` renders blank once the transcript detaches and reattaches the row (see `SpinnerGlyph`).
 struct ToolStatusGlyph: View {
+    @Environment(\.l10n) private var l10n
     let status: ToolStatus
     var body: some View {
         switch status {
-        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectStateRunning))
         case .ok:      Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .error:   Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
         }
@@ -1554,6 +1565,7 @@ struct ToolStatusGlyph: View {
 /// one, at the live edge, is the transcript jumping under the reader's eyes. A failure doesn't open
 /// it either: the line says how many failed, in red, and a tap says which.
 struct StepsRowView: View, Equatable {
+    @Environment(\.l10n) private var l10n
     let items: [TranscriptItem]
     let live: Bool
     /// Identity of the owning console so `Equatable` can ignore the `fullPayload` closure while
@@ -1584,7 +1596,7 @@ struct StepsRowView: View, Equatable {
     var body: some View {
         // Compute in `body` (gated by `.equatable()`) rather than `init` so unchanged folded runs
         // skip `StepsSummary.make` completely during transcript list diffs.
-        let summary = StepsSummary.make(items, live: live)
+        let summary = StepsSummary.make(items, live: live, l10n: l10n)
         VStack(alignment: .leading, spacing: 6) {
             if !summary.line.isEmpty { line(summary) }
             if expanded {
@@ -1621,7 +1633,9 @@ struct StepsRowView: View, Equatable {
     private func line(_ summary: StepsSummary) -> some View {
         HStack(spacing: 6) {
             (Text(summary.line).foregroundColor(lineInk)
-                + Text(summary.failed > 0 ? " · \(summary.failed) failed" : "").foregroundColor(.red))
+                + Text(summary.failed > 0
+                       ? " · " + l10n.t(OrbitL10n.Sessions.displayCountFailed, ["count": .text("\(summary.failed)")])
+                       : "").foregroundColor(.red))
                 .font(lineFont)
                 .lineLimit(2)
             // Turned, not swapped — see ToolCardView: the two chevron symbols are different sizes.

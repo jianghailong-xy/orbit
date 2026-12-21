@@ -242,7 +242,7 @@ final class CoordinatorDeliveryCopyParityTests: XCTestCase {
         assertBuilt(line, "data-orbit-round", "the round's mark", Self.webLine)
 
         let ownerAnswer = try flat(Self.webOwnerAnswer)
-        assertBuilt(ownerAnswer, "export const OWNER_ANSWER_TOLD = '\(CoordinatorDeliveryCard.told)'",
+        assertBuilt(ownerAnswer, "export const OWNER_ANSWER_TOLD = englishT('\(OrbitL10n.Sessions.ownerAnswerTold)')",
                     "the heading over the words", Self.webOwnerAnswer)
 
         // And what this end says on the line, rendered: the sentence, then the time half.

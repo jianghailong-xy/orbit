@@ -409,15 +409,20 @@ final class TaskDetailCopyParityTests: XCTestCase {
     func testTheComposersModelMenuSaysWhyItIsThisModel() throws {
         let web = try source(Self.workspace)
         assertSays(web, "<span className=\"composer-model-spark\">✦</span> "
-                    + TaskDetailCopy.pickedBySmartSelection(tier: "{smartRoute.level}") + " </div>", in: Self.workspace)
+                    + "{t('sessions.pickerSmartTier', { level: String(smartRoute.level) })} </div>", in: Self.workspace)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.pickerSmartTier, ["level": .text("L")]), TaskDetailCopy.pickedBySmartSelection(tier: "L"))
         assertSays(web, "{smartRoute.reasons[0] && <div className=\"composer-route-reason\">{smartRoute.reasons[0]}</div>}",
                    in: Self.workspace)
-        assertSays(web, "<div className=\"composer-route-reason\"> \(TaskDetailCopy.modelChangeAppliesToThisRun) </div>",
-                   in: Self.workspace)
-        assertSays(web, "<span className=\"composer-route-open\">\(TaskDetailCopy.openTask)</span>", in: Self.workspace)
+        for (key, value) in [(OrbitL10n.Sessions.pickerSmartNote, TaskDetailCopy.modelChangeAppliesToThisRun),
+                             (OrbitL10n.Sessions.pickerOpenTask, TaskDetailCopy.openTask),
+                             (OrbitL10n.Sessions.pickerPickedBySmart, TaskDetailCopy.chipPickedBySmartSelection)] {
+            assertSays(web, "t('\(key)')", in: Self.workspace)
+            XCTAssertEqual(OrbitL10n(.en).t(key), value)
+        }
         // The chip's name aloud, and what it ends on while it carries the ✦.
-        assertSays(web, "aria-label={freeTrialLabel ? `Model ${freeTrialLabel}` : `Model ${shownModelLabel}, effort ${shownEffortLabel}${ smartRoute ? '"
-                    + TaskDetailCopy.chipPickedBySmartSelection + "' : '' }`}", in: Self.workspace)
+        assertSays(web, "aria-label={freeTrialLabel ? t('sessions.pickerModelNamed', { model: freeTrialLabel }) "
+                    + ": `${t('sessions.pickerModelEffort', { model: modelText, effort: shownEffortLabel })}${ smartRoute ? t('sessions.pickerPickedBySmart') : '' }`}",
+                   in: Self.workspace)
         // Only while the chip still shows the pick (`ComposerLogic.smartRoute`).
         assertSays(web, "selected?.taskId && route?.applied && route.level && route.model === shownModel ? route : null",
                    in: Self.workspace)

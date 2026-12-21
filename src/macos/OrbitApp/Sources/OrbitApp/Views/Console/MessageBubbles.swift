@@ -115,7 +115,7 @@ struct UserBubbleView: View {
                 // one muted line over the bubble, on its trailing edge like the bubble itself (web's
                 // `.chat-user-from`).
                 if let from = sender {
-                    Text(ExternalSender.label(from))
+                    Text(ExternalSender.label(from, l10n: l10n))
                         .font(.orbitMeta).foregroundStyle(.secondary)
                 }
                 if !images.isEmpty {
@@ -152,7 +152,7 @@ struct UserBubbleView: View {
                         .opacity(bubble.strength)
                 }
                 if long {
-                    Button(expanded ? "Show less" : "Show more") { expanded.toggle() }
+                    Button(l10n.t(expanded ? OrbitL10n.Common.showLess : OrbitL10n.Sessions.messageShowMore)) { expanded.toggle() }
                         .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 meta
@@ -327,7 +327,7 @@ struct UserBubbleView: View {
                         .frame(width: copyHitWidth, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(.secondary).help("Copy message")
+                .buttonStyle(.plain).foregroundStyle(.secondary).help(l10n.t(OrbitL10n.Sessions.messageCopy))
                 // A click leaves the button key-focused; without this macOS rings it in the accent blue.
                 .focusEffectDisabled()
                 .opacity(copyShown ? 1 : 0)
@@ -339,7 +339,7 @@ struct UserBubbleView: View {
                 // Amber, not red: nothing broke on this message — the run ended before its turn
                 // came — and the auth/error card above already says why. Re-sending is the fix,
                 // and the composer (or that card's Retry) is where it happens.
-                Label(SteerDelivery.state("failed").label, systemImage: "exclamationmark.circle")
+                Label(SteerDelivery.state("failed", l10n: l10n).label, systemImage: "exclamationmark.circle")
                     .font(.orbitMeta).foregroundStyle(.orange)
                 putBackButton
             } else if bubble.steer {
@@ -352,20 +352,20 @@ struct UserBubbleView: View {
                 // Cancel is (web parity: `SteerState`); once asked, the line says so in place of
                 // both, so it cannot be pressed twice.
                 if steer?.withdrawing == true {
-                    Text("Withdrawing…").font(.orbitMeta).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Sessions.trayWithdrawing)).font(.orbitMeta).foregroundStyle(.secondary)
                 } else if SteerDelivery.state(bubble.delivery).tone == .failed {
                     // Nobody can say the engine read it ("Couldn't confirm it was read"): said in
                     // the warning tone, as web's and Android's are. Put back only where all there
                     // is of it is the receipt (`offersPutBack`).
-                    Label(SteerDelivery.state(bubble.delivery).label, systemImage: "exclamationmark.circle")
+                    Label(SteerDelivery.state(bubble.delivery, l10n: l10n).label, systemImage: "exclamationmark.circle")
                         .font(.orbitMeta).foregroundStyle(.orange)
                     putBackButton
                 } else {
-                    Text(SteerDelivery.state(bubble.delivery).label)
+                    Text(SteerDelivery.state(bubble.delivery, l10n: l10n).label)
                         .font(.orbitMeta).foregroundStyle(.secondary)
                     if let onWithdraw = steer?.onWithdraw {
                         Button { onWithdraw() } label: {
-                            Text("Withdraw").font(.orbitMeta)
+                            Text(l10n.t(OrbitL10n.Sessions.trayWithdraw)).font(.orbitMeta)
                         }
                         .buttonStyle(.plain).foregroundStyle(.tint)
                         .padding(.leading, 2).contentShape(Rectangle())
@@ -379,16 +379,16 @@ struct UserBubbleView: View {
                 EmptyView()
             } else if awaitingServer {
                 if bubble.queued, !bubble.isSending {
-                    QueuedWord(label: "Queued for next turn")
+                    QueuedWord(label: l10n.t(OrbitL10n.Sessions.trayQueued))
                 } else {
-                    Text(UserBubble.sendingLabel).font(.orbitMeta).foregroundStyle(.secondary)
+                    Text(UserBubble.sendingLabel(l10n)).font(.orbitMeta).foregroundStyle(.secondary)
                 }
                 // A queued message can be withdrawn until the runner leases it (web parity). Offered
                 // only once the server `turnId` is known — the DELETE keys on it — which lands a tick
                 // after send. `contentShape` widens the small hit target for touch.
                 if bubble.queued, bubble.turnId != nil, let onCancel = onCancelQueued {
                     Button { onCancel() } label: {
-                        Text("Cancel").font(.orbitMeta)
+                        Text(l10n.t(OrbitL10n.Common.cancel)).font(.orbitMeta)
                     }
                     .buttonStyle(.plain).foregroundStyle(.tint)
                     .padding(.leading, 2).contentShape(Rectangle())
@@ -398,7 +398,7 @@ struct UserBubbleView: View {
                 // echoed yet (stamped with when it was accepted) — every other branch above is a
                 // state that stays on screen. Gated here rather than on the row so the copy button beside it
                 // can be shown on its own (see `copyShown` / `timeShown`).
-                Text(rel).font(.orbitMeta).foregroundStyle(.secondary)
+                Text(l10n.agoWords(rel)).font(.orbitMeta).foregroundStyle(.secondary)
                     .opacity(timeShown ? 1 : 0)
             }
             // Accepted and not taken by a runner yet, with nothing holding it: Cancel rides with
@@ -409,7 +409,7 @@ struct UserBubbleView: View {
                     Text("·").font(.orbitMeta).foregroundStyle(.tertiary).opacity(timeShown ? 1 : 0)
                 }
                 Button { acceptedCancelPress() } label: {
-                    Text(HeldCancel.label).font(.orbitMeta)
+                    Text(l10n.t(OrbitL10n.Common.cancel)).font(.orbitMeta)
                 }
                 .buttonStyle(.plain).foregroundStyle(.tint)
                 .contentShape(Rectangle())
@@ -467,7 +467,7 @@ struct UserBubbleView: View {
     private var putBackButton: some View {
         if let onPutBack {
             Button { onPutBack() } label: {
-                Text("Put back in the composer").font(.orbitMeta)
+                Text(UserBubble.putBackLabel(l10n)).font(.orbitMeta)
             }
             .buttonStyle(.plain).foregroundStyle(.tint)
             .padding(.leading, 2).contentShape(Rectangle())
@@ -480,24 +480,24 @@ struct UserBubbleView: View {
     /// instead (`notSentWhy`) — board 04-native-parity, decision 8.
     private var notSentFoot: some View {
         HStack(spacing: 4) {
-            Text(UserBubble.notSentLabel).font(.orbitMeta.weight(.semibold)).foregroundStyle(.red)
+            Text(UserBubble.notSentLabel(l10n)).font(.orbitMeta.weight(.semibold)).foregroundStyle(.red)
             if let actions = notSentActions {
                 let bubble = self.bubble
                 Text("·").font(.orbitMeta).foregroundStyle(.secondary)
                 Button { actions.retry(bubble) } label: {
-                    Text(UserBubble.retryLabel).font(.orbitMeta)
+                    Text(UserBubble.retryLabel(l10n)).font(.orbitMeta)
                 }
                 .buttonStyle(.plain).foregroundStyle(.tint)
                 .disabled(!actions.retryEnabled).contentShape(Rectangle())
                 Text("·").font(.orbitMeta).foregroundStyle(.secondary)
                 Button { actions.putBack(bubble) } label: {
-                    Text(UserBubble.putBackLabel).font(.orbitMeta)
+                    Text(UserBubble.putBackLabel(l10n)).font(.orbitMeta)
                 }
                 .buttonStyle(.plain).foregroundStyle(.tint).contentShape(Rectangle())
             }
         }
         #if os(macOS)
-        .help(bubble.notSentReason ?? "")
+        .help(bubble.notSentReason.map(l10n.storedLine) ?? "")
         #endif
     }
 
@@ -507,7 +507,7 @@ struct UserBubbleView: View {
     private var notSentWhy: some View {
         #if os(iOS)
         if bubble.isNotSent, let reason = bubble.notSentReason, !reason.isEmpty {
-            Text(reason).font(.orbitMeta).foregroundStyle(.red)
+            Text(l10n.storedLine(reason)).font(.orbitMeta).foregroundStyle(.red)
                 .multilineTextAlignment(.trailing)
         }
         #endif
@@ -518,7 +518,7 @@ struct UserBubbleView: View {
     @ViewBuilder
     private var why: some View {
         if bubble.receipt,
-           let words = SteerDelivery.failureExplanation(code: bubble.deliveryCode, reason: bubble.deliveryReason),
+           let words = SteerDelivery.failureExplanation(code: bubble.deliveryCode, reason: bubble.deliveryReason, l10n: l10n),
            !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Text(words).font(.orbitMeta).foregroundStyle(.secondary)
                 .multilineTextAlignment(.trailing)
@@ -769,6 +769,7 @@ private struct StreamingProse: View {
 }
 
 struct ThinkingView: View {
+    @Environment(\.l10n) private var l10n
     let block: ThinkingBlock
     /// Nil until the reader says otherwise: folded, whether the stretch is still being written or
     /// settled (owner, 2026-11-11, docs/mocks/thinking-fold-live — a box of reasoning scrolling at
@@ -865,8 +866,8 @@ struct ThinkingView: View {
         block.isFinalized
             ? ThinkingSummary.settledLabel(chars: block.text.count, blocks: block.blocks,
                                            startedTs: block.startedTs, finishedTs: block.finishedTs,
-                                           thinkingMs: block.thinkingMs)
-            : ThinkingSummary.liveLabel(chars: block.displayText.count, startedTs: block.startedTs, now: now)
+                                           thinkingMs: block.thinkingMs, l10n: l10n)
+            : ThinkingSummary.liveLabel(chars: block.displayText.count, startedTs: block.startedTs, now: now, l10n: l10n)
     }
 }
 
@@ -891,10 +892,12 @@ struct TypingDots: View {
 /// (dots → dots beneath the growing reply) instead of an inert page. Gated by
 /// `ConsoleModel.showWorkingIndicator`.
 struct WorkingIndicatorView: View {
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         TypingDots()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel("Working")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptAgentWorking))
     }
 }
 
@@ -902,6 +905,7 @@ struct WorkingIndicatorView: View {
 /// runs, "Working for 12s" counting up once a second (`TurnHead`; web parity: `TurnHead` in
 /// Transcript.tsx).
 struct TurnHeadRowView: View {
+    @Environment(\.l10n) private var l10n
     /// Only drawn when it has something to say (`TranscriptRows.build`): one with no end yet is the
     /// running turn.
     let line: TurnHeadLine
@@ -917,7 +921,7 @@ struct TurnHeadRowView: View {
     }
 
     private func label(at now: Date) -> some View {
-        Text(TurnHead.label(line, running: true, now: now) ?? "")
+        Text(TurnHead.label(line, running: true, now: now, l10n: l10n) ?? "")
             .font(.orbitLabel).monospacedDigit()
             #if os(macOS)
             .foregroundStyle(OrbitTokens.Palette.text3)   // web `.chat-turn-head`: 12 in --text-3
@@ -961,6 +965,7 @@ extension EnvironmentValues {
 /// turn ended — a clock time today, the day before it otherwise. Drawn at rest, as the web's is: it is also what
 /// marks where one turn ends.
 struct TurnFootView: View {
+    @Environment(\.l10n) private var l10n
     let reply: String
     let endedAt: Date
     @State private var copied = false
@@ -982,9 +987,9 @@ struct TurnFootView: View {
             }
             .buttonStyle(.plain)
             .focusEffectDisabled()
-            .help(copied ? "Copied" : "Copy reply")
-            .accessibilityLabel(copied ? "Copied" : "Copy reply")
-            Text(Self.clock(endedAt))
+            .help(l10n.t(copied ? OrbitL10n.Sessions.transcriptCopied : OrbitL10n.Sessions.transcriptCopyReply))
+            .accessibilityLabel(l10n.t(copied ? OrbitL10n.Sessions.transcriptCopied : OrbitL10n.Sessions.transcriptCopyReply))
+            Text(Self.clock(endedAt, l10n: l10n))
                 .font(.orbitMeta)
         }
         .foregroundStyle(OrbitTokens.Palette.text3)
@@ -994,9 +999,11 @@ struct TurnFootView: View {
     }
 
     /// "3:51 AM" today; "Mon, Nov 30, 3:51 AM" before (web `formatClock`).
-    static func clock(_ at: Date, now: Date = Date()) -> String {
-        let time = at.formatted(date: .omitted, time: .shortened)
+    static func clock(_ at: Date, now: Date = Date(), l10n: OrbitL10n) -> String {
+        let english = l10n.language == .en
+        let time = english ? at.formatted(date: .omitted, time: .shortened) : l10n.formatTime(at)
         guard !Calendar.current.isDate(at, inSameDayAs: now) else { return time }
+        guard english else { return "\(l10n.formatDate(at, template: "MMMdEEE")) \(time)" }
         return "\(at.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), \(time)"
     }
 }

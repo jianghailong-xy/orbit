@@ -73,7 +73,7 @@ final class SessionMessageWiringTests: XCTestCase {
         // The branch itself: the card, drawn from the turn's own words and note, and then on to the
         // readings every other turn has always had.
         XCTAssertEqual(Array(user[(first + 1)...].prefix(6)), [
-            "let narrower = SessionMessageCard.narrowerLine(b.note)",
+            "let narrower = SessionMessageCard.narrowerLine(b.note, l10n: l10n)",
             "SessionMessageCardView(card: card, text: b.text, ts: b.ts,",
             "undelivered: undelivered, narrower: narrower,",
             "onCancelQueued: cancel,",

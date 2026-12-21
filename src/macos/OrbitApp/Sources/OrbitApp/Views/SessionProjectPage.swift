@@ -5,6 +5,7 @@ import OrbitKit
 /// The shared shell (`SessionListRow`) is the button, the tag, the swipes and the menu; this is the
 /// row's content alone, so both a project with a coordinator and one without draw it the same.
 struct SessionProjectRowView: View {
+    @Environment(\.l10n) private var l10n
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -206,9 +207,9 @@ struct SessionProjectRowView: View {
 
     private var statusWords: String {
         switch row.indicator {
-        case .needsYou: return "Waiting for you"
-        case .running: return "Session running"
-        case nil: return row.status.label
+        case .needsYou: return l10n.t(OrbitL10n.Sessions.projectWaitingForYou)
+        case .running: return l10n.t(OrbitL10n.Common.sessionRunning)
+        case nil: return row.status.localizedLabel(l10n)
         }
     }
 }
@@ -225,11 +226,12 @@ extension SessionProjectRowView: Equatable {
 /// It is not pressed on its own (a phone's long press and the Mac's context menu have Sessions): it reads
 /// as the web's hover, and shows it as a tooltip where there is a pointer.
 struct SessionProjectMarkChip: View {
+    @Environment(\.l10n) private var l10n
     let mark: SessionProjectMark
 
     var body: some View {
         let name = mark.abbreviation
-        Text(name.isEmpty ? mark.status.label : name)
+        Text(name.isEmpty ? mark.status.localizedLabel(l10n) : name)
             .lineLimit(1)
             .font(.caption2.weight(.semibold))
             .foregroundStyle(mark.status == .done ? Color.green : .secondary)
@@ -238,13 +240,14 @@ struct SessionProjectMarkChip: View {
             .background(mark.status == .done ? Color.green.opacity(0.14) : Color.secondary.opacity(0.14),
                         in: RoundedRectangle(cornerRadius: 5))
             .fixedSize(horizontal: true, vertical: false)
-            .help(mark.hint)
+            .help(mark.localizedHint(l10n))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(mark.hint)
+            .accessibilityLabel(mark.localizedHint(l10n))
     }
 }
 
 private struct SessionProjectProgressChip: View {
+    @Environment(\.l10n) private var l10n
     let counts: ProjectSidebarTaskCounts?
     let running: Int
     let status: ProjectStatus
@@ -257,7 +260,7 @@ private struct SessionProjectProgressChip: View {
                     .frame(width: OrbitTextScale.points(26))
                 Text(SessionProjectCopy.progress(done: counts.done, total: counts.total))
             } else {
-                Text(status.label)
+                Text(status.localizedLabel(l10n))
             }
         }
         .font(.caption2.weight(.semibold))
@@ -319,6 +322,7 @@ private struct SessionProjectProgressBar: View {
 /// sessions (§4.3). A project with no coordinator has no session behind it, so it stays the small
 /// button-and-menu row it has always been.
 struct SessionProjectListRow: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     let row: SessionProjectRow
     let view: SessionView
@@ -353,7 +357,7 @@ struct SessionProjectListRow: View {
                 drag: drag, dragTitle: row.title,
                 hoverMenuItems: { _ in
                     #if os(macOS)
-                    SessionProjectListRow.menuNodes(row: row, view: view, agentID: agentID, app: app, onMove: onMove)
+                    SessionProjectListRow.menuNodes(row: row, view: view, agentID: agentID, app: app, l10n: l10n, onMove: onMove)
                     #else
                     []
                     #endif
@@ -393,15 +397,15 @@ struct SessionProjectListRow: View {
     private func swipeAction(_ action: SessionProjectRowAction, _ coordinator: Session) -> RowSwipeAction {
         switch action {
         case .pause:
-            return RowSwipeAction(title: SessionProjectCopy.pause, systemImage: "pause.fill", tint: .orange) {
+            return RowSwipeAction(title: SessionProjectCopy.Words(l10n).pause, systemImage: "pause.fill", tint: .orange) {
                 app.pauseProject(row)
             }
         case .resume:
-            return RowSwipeAction(title: SessionProjectCopy.resume, systemImage: "play.fill", tint: .green) {
+            return RowSwipeAction(title: SessionProjectCopy.Words(l10n).resume, systemImage: "play.fill", tint: .green) {
                 app.resumeProject(row)
             }
         case .complete:
-            return RowSwipeAction(title: SessionProjectCopy.complete, systemImage: "checkmark", tint: .green) {
+            return RowSwipeAction(title: SessionProjectCopy.Words(l10n).complete, systemImage: "checkmark", tint: .green) {
                 app.completeProjectSessions(row)
             }
         case .pin: return SessionRowAction.pin(coordinator, in: app)
@@ -483,16 +487,16 @@ struct SessionProjectListRow: View {
     @ViewBuilder private func menu(pin: RowSwipeAction?) -> some View {
         if row.offersComplete(in: view) {
             Button { app.completeProjectSessions(row) } label: {
-                Label(SessionProjectCopy.complete, systemImage: "checkmark")
+                Label(SessionProjectCopy.Words(l10n).complete, systemImage: "checkmark")
             }
             Divider()
         }
         Button(action: onOpenTarget) {
-            Label(SessionProjectCopy.openSession, systemImage: "bubble.left")
+            Label(SessionProjectCopy.Words(l10n).openSession, systemImage: "bubble.left")
         }
         .disabled(!canOpenSession)
-        Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: "list.bullet") }
-        Button(action: onProject) { Label(SessionProjectCopy.openProject, systemImage: "square.grid.2x2") }
+        Button(action: onSessions) { Label(SessionProjectCopy.Words(l10n).sessions, systemImage: "list.bullet") }
+        Button(action: onProject) { Label(SessionProjectCopy.Words(l10n).openProject, systemImage: "square.grid.2x2") }
         if let pin, let coordinator = row.coordinator {
             Divider()
             ForEach(row.menuGroup(in: view), id: \.self) { action in
@@ -500,7 +504,7 @@ struct SessionProjectListRow: View {
                 case .pin: pin.menuItem
                 case .move:
                     Button(action: { onMove(coordinator) }) {
-                        Label(SessionProjectCopy.move, systemImage: "folder")
+                        Label(SessionProjectCopy.Words(l10n).move, systemImage: "folder")
                     }
                 default: swipeAction(action, coordinator).menuItem
                 }
@@ -517,6 +521,7 @@ extension SessionProjectListRow {
         view: SessionView,
         agentID: String,
         app: AppModel,
+        l10n: OrbitL10n = OrbitL10n(.en),
         onMove: @escaping (Session) -> Void
     ) -> [OrbitMenuNode] {
         let address = SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
@@ -527,21 +532,21 @@ extension SessionProjectListRow {
         var nodes: [OrbitMenuNode] = []
         if row.offersComplete(in: view) {
             nodes.append(.section(header: nil, items: [
-                .action(OrbitMenuAction(SessionProjectCopy.complete, systemImage: "checkmark") {
+                .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).complete, systemImage: "checkmark") {
                     app.completeProjectSessions(row)
                 })
             ]))
         }
         nodes.append(.section(header: nil, items: [
-            .action(OrbitMenuAction(SessionProjectCopy.openSession, systemImage: "bubble.left", disabled: !canOpenSession) {
+            .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).openSession, systemImage: "bubble.left", disabled: !canOpenSession) {
                 if case .session(let id) = row.target, let session = held.first(where: { $0.id == id }) {
                     app.openMacProjectSessions(address, opening: session)
                 }
             }),
-            .action(OrbitMenuAction(SessionProjectCopy.sessions, systemImage: "list.bullet") {
+            .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).sessions, systemImage: "list.bullet") {
                 app.openMacProjectSessions(address)
             }),
-            .action(OrbitMenuAction(SessionProjectCopy.openProject, systemImage: "square.grid.2x2") {
+            .action(OrbitMenuAction(SessionProjectCopy.Words(l10n).openProject, systemImage: "square.grid.2x2") {
                 app.openProject(row.projectId)
             }),
         ]))
@@ -553,13 +558,13 @@ extension SessionProjectListRow {
                 case .pin:
                     tail.append(.action(OrbitMenuAction(pin.title, systemImage: pin.systemImage, disabled: !pin.isEnabled, action: pin.perform)))
                 case .move:
-                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.move, systemImage: "folder") { onMove(coordinator) }))
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.Words(l10n).move, systemImage: "folder") { onMove(coordinator) }))
                 case .pause:
-                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.pause, systemImage: "pause") { app.pauseProject(row) }))
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.Words(l10n).pause, systemImage: "pause") { app.pauseProject(row) }))
                 case .resume:
-                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.resume, systemImage: "play") { app.resumeProject(row) }))
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.Words(l10n).resume, systemImage: "play") { app.resumeProject(row) }))
                 case .complete:
-                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.complete, systemImage: "checkmark") { app.completeProjectSessions(row) }))
+                    tail.append(.action(OrbitMenuAction(SessionProjectCopy.Words(l10n).complete, systemImage: "checkmark") { app.completeProjectSessions(row) }))
                 }
             }
             if !tail.isEmpty {
@@ -574,6 +579,7 @@ extension SessionProjectListRow {
 /// The same page is pushed on iPhone and replaces the session column on iPad; on iPhone it is also
 /// the sheet a conversation's project sessions button puts up (board 5).
 struct SessionProjectPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let address: SessionProjectAddress
@@ -673,7 +679,7 @@ struct SessionProjectPage: View {
                                     openItems: app.projectSessionsOpenItems)
     }
     private var titleText: String {
-        project?.title ?? sessions.first?.projectMembership?.projectTitle ?? "Project"
+        project?.title ?? sessions.first?.projectMembership?.projectTitle ?? l10n.t(OrbitL10n.Sessions.projectProject)
     }
     /// The member sessions by recency. No Pinned section: the page has none; and no merges into
     /// main, which are rows of the project's Landings window (owner 2026-10-27).
@@ -700,13 +706,13 @@ struct SessionProjectPage: View {
                 sessionRow(session, nextSessionID: nextID)
             }
         } title: {
-            Text(section.title).textCase(nil)
+            Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
         }
         #else
         Section {
             ForEach(section.sessions) { session in sessionRow(session) }
         } header: {
-            Text(section.title).textCase(nil)
+            Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
         }
         #endif
     }
@@ -744,12 +750,12 @@ struct SessionProjectPage: View {
             }
             if let coordinator {
                 #if os(iOS)
-                Section(SessionProjectCopy.coordinatorSection) { sessionRow(coordinator) }
+                Section(SessionProjectCopy.Words(l10n).coordinatorSection) { sessionRow(coordinator) }
                 #else
                 TitledListSection {
                     sessionRow(coordinator)
                 } title: {
-                    Text(SessionProjectCopy.coordinatorSection).textCase(nil)
+                    Text(SessionProjectCopy.Words(l10n).coordinatorSection).textCase(nil)
                 }
                 #endif
             }
@@ -798,14 +804,14 @@ struct SessionProjectPage: View {
             // A failure stays up while the next poll is in flight, rather than blinking out every 4s.
             if sessions.isEmpty, app.projectSessionsAddress == address, let failure = app.projectSessionsError {
                 ContentUnavailableView {
-                    Label("Couldn't load sessions", systemImage: "exclamationmark.bubble")
+                    Label(l10n.t(OrbitL10n.Sessions.listCouldNotLoad), systemImage: "exclamationmark.bubble")
                 } description: {
                     Text(CodexSignIn.sentence(failure))
                 } actions: {
-                    Button("Retry") { Task { await app.loadProjectSessions(address) } }
+                    Button(l10n.t(OrbitL10n.Common.retry)) { Task { await app.loadProjectSessions(address) } }
                 }
             } else if sessions.isEmpty && !loading {
-                ContentUnavailableView("No sessions", systemImage: "bubble.left.and.bubble.right")
+                ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listNoSessions), systemImage: "bubble.left.and.bubble.right")
             }
         }
         #if os(iOS)
@@ -813,7 +819,7 @@ struct SessionProjectPage: View {
             if leaveSheet != nil {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { leaveSheet?({}) } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
                 }
             }
             if !rightColumn {
@@ -916,8 +922,8 @@ struct SessionProjectPage: View {
             Text(titleText).font(.headline).lineLimit(1)
             // The count the conversation's project sessions button draws, from the same read: no
             // count until it has answered, since the app's lists alone hold only the Open members.
-            Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
-                 ?? SessionProjectCopy.pageSubtitleLoading)
+            Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0, l10n: l10n) }
+                 ?? SessionProjectCopy.Words(l10n).pageSubtitleLoading)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -969,9 +975,9 @@ struct SessionProjectPage: View {
             if let counts = project?.taskCounts {
                 SessionProjectProgressBar(counts: counts, running: runningCount)
                     .frame(width: OrbitTextScale.points(66))
-                Text(notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total)
+                Text(notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total, l10n: l10n)
                                 : SessionProjectCopy.pageProgress(done: counts.done, total: counts.total,
-                                                                  running: runningCount))
+                                                                  running: runningCount, l10n: l10n))
                     #if os(macOS)
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text2)
@@ -980,7 +986,8 @@ struct SessionProjectPage: View {
                     .foregroundStyle(.secondary)
                     #endif
             } else {
-                Text(project?.status.label ?? sessions.first?.projectMembership?.projectStatus.label ?? "Project")
+                Text((project?.status ?? sessions.first?.projectMembership?.projectStatus)?.localizedLabel(l10n)
+                     ?? l10n.t(OrbitL10n.Sessions.projectProject))
                     #if os(macOS)
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text2)
@@ -1015,7 +1022,7 @@ struct SessionProjectPage: View {
                             Text(StartProject.readyToStart).font(.orbitLabel.weight(.semibold))
                             Spacer(minLength: 8)
                             if let ago = RelativeTime.format(item.waitingSince) {
-                                Text(SessionProjectCopy.startAsked(ago))
+                                Text(SessionProjectCopy.startAsked(ago, l10n: l10n))
                                     .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
@@ -1023,7 +1030,7 @@ struct SessionProjectPage: View {
                             // Directly into the main branch the start card opens with, off the
                             // integration read the landing line under it holds.
                             Text(SessionProjectCopy.startSuggestion(settings, main: StartProject.mainBranch(
-                                suggested: settings.upstreamRef, standing: app.projectSessionsIntegration)))
+                                suggested: settings.upstreamRef, standing: app.projectSessionsIntegration), l10n: l10n))
                                 .font(.orbitMeta).foregroundStyle(.secondary)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                                 .padding(.leading, OrbitTextScale.points(15))
@@ -1031,22 +1038,22 @@ struct SessionProjectPage: View {
                     }
                     .accessibilityElement(children: .combine)
                     Button { openStart(.asked) } label: {
-                        Text(SessionProjectCopy.startReview).font(.orbitLabel.weight(.semibold))
+                        Text(SessionProjectCopy.Words(l10n).startReview).font(.orbitLabel.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityHint(SessionProjectCopy.startHint)
+                    .accessibilityHint(SessionProjectCopy.Words(l10n).startHint)
                 case .own:
                     HStack(spacing: OrbitTextScale.points(7)) {
                         Circle().fill(Color.secondary.opacity(0.45)).frame(width: OrbitTextScale.points(8), height: OrbitTextScale.points(8))
-                        Text(SessionProjectCopy.startNotAsked).font(.orbitMeta).foregroundStyle(.secondary)
+                        Text(SessionProjectCopy.Words(l10n).startNotAsked).font(.orbitMeta).foregroundStyle(.secondary)
                     }
                     Button { openStart(.own) } label: {
                         Text(StartProject.rowOwn).font(.orbitLabel.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .accessibilityHint(SessionProjectCopy.startHint)
+                    .accessibilityHint(SessionProjectCopy.Words(l10n).startHint)
                 }
             }
             .buttonBorderShape(.capsule)
@@ -1164,7 +1171,7 @@ struct SessionProjectPage: View {
         Button { openProject() } label: {
             Image(systemName: "square.grid.2x2")
         }
-        .accessibilityLabel(SessionProjectCopy.openProject)
+        .accessibilityLabel(SessionProjectCopy.Words(l10n).openProject)
     }
 
     #if os(iOS)
@@ -1178,8 +1185,8 @@ struct SessionProjectPage: View {
                     Text(titleText)
                         .font(.headline)
                         .lineLimit(1)
-                    Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
-                         ?? SessionProjectCopy.pageSubtitleLoading)
+                    Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0, l10n: l10n) }
+                         ?? SessionProjectCopy.Words(l10n).pageSubtitleLoading)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1192,7 +1199,7 @@ struct SessionProjectPage: View {
                 if let onClose {
                     Button(action: onClose) { Image(systemName: "xmark") }
                         .frame(width: 32, height: 32)
-                        .accessibilityLabel("Hide project sessions")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectHideSessions))
                 }
             }
             .tint(.primary)
@@ -1218,8 +1225,8 @@ struct SessionProjectPage: View {
                     .font(.orbitCardTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1)
-                Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
-                     ?? SessionProjectCopy.pageSubtitleLoading)
+                Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0, l10n: l10n) }
+                     ?? SessionProjectCopy.Words(l10n).pageSubtitleLoading)
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text4)
                     .lineLimit(1)
@@ -1231,13 +1238,13 @@ struct SessionProjectPage: View {
             MacProjectColumnHeaderIconButton(
                 systemImage: "square.grid.2x2",
                 font: .orbitGlyph,
-                label: SessionProjectCopy.openProject,
+                label: SessionProjectCopy.Words(l10n).openProject,
                 action: { openProject() })
             if let onClose {
                 MacProjectColumnHeaderIconButton(
                     systemImage: "xmark",
                     font: .orbitMeta.weight(.semibold),
-                    label: "Hide project sessions",
+                    label: l10n.t(OrbitL10n.Sessions.projectHideSessions),
                     action: onClose)
                     .padding(.trailing, -6)
             }

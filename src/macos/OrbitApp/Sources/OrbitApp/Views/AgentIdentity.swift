@@ -228,6 +228,7 @@ private struct EnginePopoverRow: View {
 
 /// `+ Connect a provider…` action row at the bottom of the engine popover (web `.np-connect`).
 private struct EngineConnectRow: View {
+    @Environment(\.l10n) private var l10n
     let action: () -> Void
     @State private var hovering = false
 
@@ -267,7 +268,7 @@ private struct EngineConnectRow: View {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .strokeBorder(badgeStroke, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
                     )
-                Text("Connect a provider…")
+                Text(l10n.t(OrbitL10n.Sessions.listConnectProvider))
                     .font(.orbitSubtext.weight(.medium))
                     .foregroundStyle(Color.accentColor)
                     .lineLimit(1)
@@ -293,6 +294,7 @@ private struct EngineConnectRow: View {
 /// already running. Each row previews the model it would switch to, so the consequence is visible
 /// before the tap (web's `NewSessionProviderHero`).
 struct EngineSwitchSheet: View {
+    @Environment(\.l10n) private var l10n
     let engines: [EngineChoice]
     let current: EngineChoice
     let agentName: String
@@ -333,7 +335,7 @@ struct EngineSwitchSheet: View {
                                             .strokeBorder(Color.secondary.opacity(0.35),
                                                           style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
                                     )
-                                Text("Connect a provider…")
+                                Text(l10n.t(OrbitL10n.Sessions.listConnectProvider))
                                     .foregroundStyle(Color.accentColor)
                                 Spacer(minLength: 0)
                             }
@@ -344,18 +346,18 @@ struct EngineSwitchSheet: View {
                     }
                 }
             }
-            .navigationTitle("Engine")
+            .navigationTitle(l10n.t(OrbitL10n.Sessions.listEngine))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
             }
             #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
             }
             #endif
@@ -495,6 +497,7 @@ struct SoftEdgeLayer: View {
 /// says the list has no rows to be stale yet, and `retry` is what the Offline line's tap does.
 /// `scope` is the list's view: anything but Open is named on that line (docs/mocks/ios-folder-page-scope).
 struct WorkspaceTitle: View {
+    @Environment(\.l10n) private var l10n
     let name: String
     var status: OpenListFreshness.Status? = nil
     var scope: SessionView = .open
@@ -505,13 +508,13 @@ struct WorkspaceTitle: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(name)
                 .font(.barTitle).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-                .accessibilityLabel("Workspace: \(name)")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listWorkspaceLabel, ["name": .text(name)]))
             if let status {
                 statusLine(status).transition(.opacity)
             } else if scope != .open {
-                Text(scope.title)
+                Text(scope.localizedTitle(l10n))
                     .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
-                    .accessibilityLabel("Showing \(scope.title)")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listShowing, ["view": .text(scope.localizedTitle(l10n))]))
             }
         }
         .fixedSize()
@@ -524,7 +527,8 @@ struct WorkspaceTitle: View {
         case .updating, .connecting:
             HStack(spacing: 4) {
                 ProgressView().controlSize(.mini)
-                Text(status == .connecting ? "Connecting…" : empty ? "Loading sessions…" : "Updating…")
+                Text(l10n.t(status == .connecting ? OrbitL10n.Sessions.listConnecting
+                            : empty ? OrbitL10n.Sessions.listLoadingSessions : OrbitL10n.Sessions.listUpdating))
             }
             .font(.orbitMeta).foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
@@ -532,13 +536,13 @@ struct WorkspaceTitle: View {
             Button(action: retry) {
                 HStack(spacing: 4) {
                     Circle().fill(Color.orange).frame(width: 6, height: 6)
-                    Text("Offline · Tap to retry")
+                    Text(l10n.t(OrbitL10n.Sessions.listOfflineRetry))
                 }
                 .font(.orbitMeta).foregroundStyle(.orange)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Offline. Showing the saved list")
-            .accessibilityHint("Reads the session list again")
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listOfflineLabel))
+            .accessibilityHint(l10n.t(OrbitL10n.Sessions.listOfflineHint))
         }
     }
 }
@@ -565,9 +569,10 @@ struct WorkspaceTitle: View {
 /// background the two share one 102pt platter, without it the name sits on the bar beside the
 /// drawer button's own circle.
 struct WorkspaceTitleSwitcher: View {
+    @Environment(\.l10n) private var l10n
     let name: String
-    /// What the name names, for VoiceOver ("Workspace: orbit. Switch").
-    var subject = "Workspace"
+    /// What the name names, for VoiceOver ("Workspace: orbit. Switch"); nil is a workspace.
+    var subject: String?
     /// A cap on the name's width, past which it truncates rather than pushing the bar's trailing
     /// buttons. Nil draws the whole name; a task list's title can be a sentence.
     var maxNameWidth: CGFloat?
@@ -586,7 +591,7 @@ struct WorkspaceTitleSwitcher: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .accessibilityLabel("\(subject): \(name). Switch")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listSwitchLabel, ["subject": .text(subject ?? l10n.t(OrbitL10n.Common.workspace)), "name": .text(name)]))
     }
 }
 

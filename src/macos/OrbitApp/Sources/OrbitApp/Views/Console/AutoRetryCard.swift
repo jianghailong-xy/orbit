@@ -10,6 +10,7 @@ import OrbitKit
 /// Every decision (wording, which controls, escalate or stay neutral) is `AutoRetryLogic`, unit
 /// tested on Linux; this only renders it. Web parity: `AutoRetryCard` in Transcript.tsx.
 struct AutoRetryCardView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
     let notice: AutoRetryNotice
@@ -97,11 +98,16 @@ struct AutoRetryCardView: View {
     private func cursorLine(_ answer: String, elsewhere: String?) -> some View {
         var text = AttributedString(answer)
         if let elsewhere {
-            text += AttributedString(" " + AutoRetryLogic.cursorElsewhereLead(elsewhere))
-            var link = AttributedString(AutoRetryLogic.cursorElsewhereLink(elsewhere))
-            link.link = Self.startElsewhereURL
-            text += link
-            text += AttributedString(".")
+            text += AttributedString(" ")
+            for part in l10n.segments(OrbitL10n.Sessions.transcriptCursorElsewhere, ["account": .text(elsewhere)]) {
+                switch part {
+                case .text(let words): text += AttributedString(words)
+                case .tag(_, let children):
+                    var link = AttributedString(Self.words(children))
+                    link.link = Self.startElsewhereURL
+                    text += link
+                }
+            }
         }
         return Text(text)
             .font(.orbitLabel)
@@ -128,15 +134,28 @@ struct AutoRetryCardView: View {
     /// whole story. A continue says "Continues": the moment is when the platform will pick the
     /// session back up, not when a window resets, and nothing of anybody's is being re-sent.
     private func whenRow(_ s: AutoRetryLogic.State, countdown: String, now: Date) -> some View {
-        Group {
-            if s.showsResetAt, let at = console.armedRetryAt {
-                Text(s.continues ? "Continues " : "Resets ")
-                    + Text(Self.resetAt(at, now: now)).bold() + Text(" · \(countdown)")
-            } else {
-                Text(s.continues ? "Continuing " : "Retrying ") + Text(countdown).bold()
+        let left = OrbitL10n.Argument.text(l10n.countdownWords(countdown))
+        let line: [OrbitL10n.Segment]
+        if s.showsResetAt, let at = console.armedRetryAt {
+            line = l10n.segments(s.continues ? OrbitL10n.Sessions.transcriptContinuesAt : OrbitL10n.Sessions.transcriptResetsAt,
+                                 ["time": .text(resetAt(at, now: now)), "countdown": left])
+        } else {
+            line = l10n.segments(s.continues ? OrbitL10n.Sessions.transcriptContinuingIn : OrbitL10n.Sessions.transcriptRetryingIn,
+                                 ["countdown": left])
+        }
+        return line.reduce(Text("")) { row, part in
+            switch part {
+            case .text(let words): return row + Text(words)
+            // The moment itself (tag 0) is what the line is read for.
+            case .tag(let tag, let children):
+                return row + (tag == 0 ? Text(Self.words(children)).bold() : Text(Self.words(children)))
             }
         }
         .font(.orbitLabel)
+    }
+
+    private static func words(_ parts: [OrbitL10n.Segment]) -> String {
+        parts.map { if case .text(let words) = $0 { return words } else { return "" } }.joined()
     }
 
     /// A real two-state switch: off is rendered, not implied by the row disappearing, so the state
@@ -148,7 +167,7 @@ struct AutoRetryCardView: View {
                 Text(s.autoDetail).font(.orbitMeta).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Toggle("Auto-retry", isOn: Binding(
+            Toggle(l10n.t(OrbitL10n.Sessions.transcriptAutoRetry), isOn: Binding(
                 get: { s.armed },
                 set: { on in
                     guard !on || s.rearmAt != nil else { return }
@@ -165,7 +184,7 @@ struct AutoRetryCardView: View {
             // a first-turn limit it was never in the transcript at all. When the bubble is the line
             // directly above, it is neither — see `AutoRetryNotice.afterUserMsg`.
             if s.quotesRetryText {
-                Text("Will re-send:").font(.orbitMeta).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.transcriptWillResend)).font(.orbitMeta).foregroundStyle(.secondary)
                 Text(retryText)
                     .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
                     .padding(.horizontal, 8).padding(.vertical, 6)
@@ -187,8 +206,9 @@ struct AutoRetryCardView: View {
     /// its own, so the note under Retry ("this could fail again") is not read as said of the other model.
     private func otherModelRow(_ s: AutoRetryLogic.State, _ next: ModelOption) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("Or another model:").font(.orbitMeta).foregroundStyle(.secondary)
-            Button(AutoRetryLogic.retryOnModelTitle(next.name, continues: s.continues)) {
+            Text(l10n.t(OrbitL10n.Sessions.transcriptOrAnotherModel)).font(.orbitMeta).foregroundStyle(.secondary)
+            Button(l10n.t(s.continues ? OrbitL10n.Sessions.transcriptContinueOn : OrbitL10n.Sessions.transcriptRetryOn,
+                          ["model": .text(next.name)])) {
                 Task { await console.retryOnModel(next.id) }
             }
             .buttonStyle(.bordered)
@@ -212,7 +232,11 @@ struct AutoRetryCardView: View {
     }()
 
     /// "6:20 PM" today, "Aug 6, 2026 at 1:00 PM" beyond it — a bare time on another day misleads.
-    private static func resetAt(_ at: Date, now: Date) -> String {
-        Calendar.current.isDate(at, inSameDayAs: now) ? time.string(from: at) : dayAndTime.string(from: at)
+    private func resetAt(_ at: Date, now: Date) -> String {
+        let today = Calendar.current.isDate(at, inSameDayAs: now)
+        guard l10n.language == .en else {
+            return today ? l10n.formatTime(at) : "\(l10n.formatDate(at)) \(l10n.formatTime(at))"
+        }
+        return today ? Self.time.string(from: at) : Self.dayAndTime.string(from: at)
     }
 }

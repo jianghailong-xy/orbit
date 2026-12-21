@@ -845,7 +845,7 @@ struct NavigationDrawer: View {
             } message: { session in
                 Text(SharedWithMe.leaveMessage(session))
             }
-            .alert("Couldn\u{2019}t leave", isPresented: Binding(
+            .alert(l10n.t(OrbitL10n.Sessions.listLeaveFailed), isPresented: Binding(
                 get: { leaveFailure != nil }, set: { if !$0 { leaveFailure = nil } })) {
                 Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
             } message: {
@@ -1350,7 +1350,7 @@ struct NavigationDrawer: View {
                     HStack(spacing: 12) {
                         Image(systemName: machine.isManaged ? "cloud" : "folder.badge.plus")
                             .frame(width: 24)
-                        Text(MachineSetupCopy.setupTitle(machine: machine.name))
+                        Text(MachineSetupCopy.setupTitle(machine: machine.name, l10n: l10n))
                             .lineLimit(1)
                         Spacer(minLength: 0)
                     }
@@ -1374,8 +1374,8 @@ struct NavigationDrawer: View {
                     .frame(width: 24)
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Can't reach Orbit")
-                    Text("Couldn't load workspaces")
+                    Text(l10n.t(OrbitL10n.Sessions.listUnreachable))
+                    Text(l10n.t(OrbitL10n.Common.couldNotLoadWorkspaces))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
@@ -1383,7 +1383,7 @@ struct NavigationDrawer: View {
                 if agents.loading {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button("Retry") { Task { await model.loadAgentsThenLand() } }
+                    Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.loadAgentsThenLand() } }
                         .font(.subheadline.weight(.semibold))
                         .buttonStyle(.borderless)
                 }
@@ -1404,7 +1404,7 @@ struct NavigationDrawer: View {
             pill(selected: selected) {
                 WorkspaceNavigationRow(
                     agent: agent,
-                    runnerLabel: agents.runnerLabel(agent.recommendedRunnerID),
+                    runnerLabel: agents.runnerLabel(agent.recommendedRunnerID, l10n: l10n),
                     selected: selected,
                     offline: offline,
                     running: live && model.runningWorkspaceIDs.contains(agent.id),
@@ -1433,7 +1433,7 @@ struct NavigationDrawer: View {
                 Button {
                     Task { await model.managedRunner?.wake(for: agent) }
                 } label: {
-                    Label("Wake Machine", systemImage: "bolt")
+                    Label(l10n.t(OrbitL10n.Common.wakeMachine), systemImage: "bolt")
                 }
                 .disabled(model.managedRunner?.acting == true)
             case .newSession:
@@ -1441,7 +1441,7 @@ struct NavigationDrawer: View {
                     open(.workspace(agentID: agent.id))
                     model.newSessionInCurrentAgent()
                 } label: {
-                    Label("New Session", systemImage: "plus")
+                    Label(l10n.t(OrbitL10n.Sessions.folderNewSession), systemImage: "plus")
                 }
             case .divider:
                 Divider()
@@ -1450,14 +1450,14 @@ struct NavigationDrawer: View {
                     close()
                     model.nav.openWorkspaceSettings(agent.id, opensAddMachine: true)
                 } label: {
-                    Label("Add Machine…", systemImage: "desktopcomputer")
+                    Label(l10n.t(OrbitL10n.Common.addMachineEllipsis), systemImage: "desktopcomputer")
                 }
             case .settings:
                 Button {
                     close()
                     model.nav.openWorkspaceSettings(agent.id)
                 } label: {
-                    Label("Settings…", systemImage: "gearshape")
+                    Label(l10n.t(OrbitL10n.Sessions.listSettingsEllipsis), systemImage: "gearshape")
                 }
             }
         }
@@ -1516,6 +1516,7 @@ private struct DrawerToggle: ViewModifier {
 /// The hamburger, carrying how many are waiting on you (the owner, 2026-11-15,
 /// docs/mocks/needs-you-capsule/12-once): the resident count, now that a notice of each says it once.
 private struct DrawerToggleButton: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let open: () -> Void
 
@@ -1536,8 +1537,8 @@ private struct DrawerToggleButton: View {
                     }
                 }
         }
-        .accessibilityLabel("Open navigation")
-        .accessibilityValue(waiting > 0 ? "\(waiting) waiting on you" : "")
+        .accessibilityLabel(l10n.t(OrbitL10n.Common.openNavigation))
+        .accessibilityValue(waiting > 0 ? l10n.t(OrbitL10n.Common.waitingOnYou, ["count": .number(waiting)]) : "")
     }
 
     /// The count drawn on the glyph: on iOS 26 the toolbar item's badge carries it instead.
@@ -1560,6 +1561,7 @@ private struct DrawerToggleButton: View {
 /// the detail intermittently landed on the "Select a session" empty state). The created session is
 /// still registered into the agent list, so it is there (and selectable) once you back out to it.
 private struct AgentComposePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// The agent this draft is composing for — carried by the frame showing it, so the page renders
     /// what the stack says rather than reading a second selection that could have moved on.
@@ -1587,7 +1589,7 @@ private struct AgentComposePage: View {
             .id(newSessionDraftIdentity(agent, folderID: folderID))
             .navigationBarTitleDisplayMode(.inline)
         } else {
-            ContentUnavailableView("Select a workspace", systemImage: "folder")
+            ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listSelectWorkspace), systemImage: "folder")
                 .navigationBarTitleDisplayMode(.inline)
         }
     }

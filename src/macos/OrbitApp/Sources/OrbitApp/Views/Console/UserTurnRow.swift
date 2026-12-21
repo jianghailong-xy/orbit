@@ -45,6 +45,7 @@ struct SteerControls {
 /// payload recorded beside the turn (`UserBubble.cards`), never out of its words — and only then the
 /// shapes the words can take, with the owner's bubble last.
 struct UserTurnRow: View {
+    @Environment(\.l10n) private var l10n
     let bubble: UserBubble
     /// What only a turn still waiting on the queue has; nil for one the transcript holds.
     var queued: QueuedControls? = nil
@@ -89,7 +90,7 @@ struct UserTurnRow: View {
         // turn keeps its old reading — this is checked before the wakes, as the browser checks it.
         if let card = b.sessionMessage {
             // Keep the sender's narrower-mode notice; appended note entries are not drawn.
-            let narrower = SessionMessageCard.narrowerLine(b.note)
+            let narrower = SessionMessageCard.narrowerLine(b.note, l10n: l10n)
             SessionMessageCardView(card: card, text: b.text, ts: b.ts,
                                    undelivered: undelivered, narrower: narrower,
                                    onCancelQueued: cancel,
@@ -226,14 +227,14 @@ struct UserTurnRow: View {
             // so it is one grey Orbit line, not the owner's bubble (web parity: `.runner-update-resume`).
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "smallcircle.filled.circle").font(.orbitMeta).foregroundStyle(.secondary)
-                Text(line)
+                Text(l10n.storedLine(line))
                     .font(.orbitSubtext)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .help(b.text)
             }
             .accessibilityIdentifier("runner-update-resume")
-        } else if queued == nil, let ending = OwnerRequests.resolutionTurnLabel(b.text) {
+        } else if queued == nil, let ending = OwnerRequests.resolutionTurnLabel(b.text, l10n: l10n) {
             // The turn Orbit queued when an owner request ended: prose and JSON for the agent, so one
             // divider rather than a bubble in the reader's name (web parity: `.owner-request-turn-divider`).
             HStack(spacing: 12) {
@@ -267,7 +268,7 @@ struct UserTurnRow: View {
                     BackgroundWakeCardView(wake: wakeups, ts: b.ts)
                 }
                 if undelivered {
-                    Text(BackgroundWakeCard.undelivered).font(.orbitMeta).foregroundStyle(.orange)
+                    Text(l10n.t(OrbitL10n.Sessions.messageUndelivered)).font(.orbitMeta).foregroundStyle(.orange)
                 }
                 if BackgroundWakeCard.drawsBubble(text: b.text) { UserBubbleView(bubble: b) }
             }
@@ -285,7 +286,7 @@ struct UserTurnRow: View {
                                            onCancelQueued: cancel,
                                            steerState: BackgroundWakeCard.steerState(
                                                steer: b.steer, delivery: b.delivery,
-                                               undelivered: b.undelivered),
+                                               undelivered: b.undelivered).map { _ in steerWords(b) },
                                            queued: queued != nil)
                 }
                 if queued == nil, BackgroundWakeCard.drawsBubble(text: b.text) {
@@ -309,7 +310,7 @@ struct UserTurnRow: View {
                                        onCancelQueued: cancel,
                                        steerState: BackgroundWakeCard.steerState(
                                            steer: b.steer, delivery: b.delivery,
-                                           undelivered: b.undelivered),
+                                           undelivered: b.undelivered).map { _ in steerWords(b) },
                                        queued: queued != nil)
                 if queued == nil, BackgroundWakeCard.drawsBubble(text: b.text) {
                     UserBubbleView(bubble: b)
@@ -324,7 +325,8 @@ struct UserTurnRow: View {
             // than an empty bubble on the reader's side (web parity: `OrbitEventLine.tsx`).
             OrbitEventLineView(note: b.note ?? "", ts: b.ts, undelivered: undelivered,
                                steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
-                                                                         undelivered: b.undelivered))
+                                                                         undelivered: b.undelivered)
+                                   .map { _ in steerWords(b) })
         } else if queued == nil, OrbitEvent.drawsWritten(b) {
             // Orbit wrote it in words of its own (a sandbox's state, a reply's unreachable files, a
             // platform notice) and no line above knew it: still nobody's message (owner 2026-12-05), so
@@ -335,7 +337,7 @@ struct UserTurnRow: View {
                 let fallbackName = parsed == nil ? OrbitEvent.writtenName(b.text) : nil
                 OrbitEventLineView(note: told(b),
                                    title: parsed?.title,
-                                   name: parsed?.summary ?? fallbackName,
+                                   name: parsed?.summary ?? fallbackName.map { _ in OrbitEvent.writtenName(b.text, l10n: l10n) },
                                    tone: parsed?.tone ?? OrbitEvent.writtenTone(fallbackName ?? ""),
                                    kind: parsed?.kind ?? .orbit,
                                    facts: parsed?.facts ?? [],
@@ -347,7 +349,8 @@ struct UserTurnRow: View {
                                    ts: b.ts,
                                    undelivered: undelivered,
                                    steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
-                                                                             undelivered: b.undelivered))
+                                                                             undelivered: b.undelivered)
+                                       .map { _ in steerWords(b) })
             }
         } else if let sender = b.externalSender {
             // Somebody other than the owner — a connected Feishu group's member, or a guest the owner
@@ -358,6 +361,11 @@ struct UserTurnRow: View {
         } else {
             UserBubbleView(bubble: b, onCancelQueued: cancel, steer: steer, onPutBack: putBack)
         }
+    }
+
+    /// How far a steer has got (`BackgroundWakeCard.steerState` says when a wake's line says it).
+    private func steerWords(_ bubble: UserBubble) -> String {
+        SteerDelivery.state(bubble.delivery, l10n: l10n).label
     }
 
     /// The block a platform turn was handed with: the note delivery recorded, else its own words

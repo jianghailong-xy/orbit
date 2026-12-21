@@ -82,6 +82,7 @@ private struct TaskAgentRow: View {
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @State private var expanded = false
     @Environment(\.taskActivity) private var taskActivity
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         let now = TaskProgressCopy.now(agent)
@@ -114,8 +115,8 @@ private struct TaskAgentRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(agent.label)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            .accessibilityHint("Show agent activity")
+            .accessibilityValue(l10n.t(expanded ? OrbitL10n.Sessions.trayExpanded : OrbitL10n.Sessions.trayCollapsed))
+            .accessibilityHint(l10n.t(OrbitL10n.Sessions.transcriptAgentShowActivity))
             if expanded {
                 activity
             }
@@ -134,17 +135,17 @@ private struct TaskAgentRow: View {
         if let card = agentCard, !items.isEmpty || card.result != nil {
             // The wrapper's result is the workflow journal's final answer. Its children are the
             // actual calls; the shared detail renderer keeps both, including clipped payloads.
-            ToolCardView(card: card, fullPayload: fullPayload ?? taskActivity?.fullPayload, showsHeader: false)
+            ToolCardView(card: card, fullPayload: fullPayload ?? taskActivity?.fullPayload, showsHeader: false, l10n: l10n)
         } else if !items.isEmpty {
             SubagentTranscriptView(items: items, fullPayload: fullPayload ?? taskActivity?.fullPayload)
         } else {
             let latest = [agent.lastToolName, agent.lastToolSummary]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
             if !latest.isEmpty {
-                Text("Latest tool").font(.orbitSectionLabel).foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.transcriptAgentLatestTool)).font(.orbitSectionLabel).foregroundStyle(.secondary)
                 CollapsibleMono(text: latest)
             }
-            Text(agent.transcriptKey == nil ? "Detailed activity is not available for this agent." : "No activity received yet.")
+            Text(l10n.t(agent.transcriptKey == nil ? OrbitL10n.Sessions.transcriptAgentNoDetail : OrbitL10n.Sessions.transcriptAgentNoActivity))
                 .font(.orbitMeta).foregroundStyle(.secondary)
         }
     }
@@ -161,7 +162,7 @@ private struct TaskAgentRow: View {
         switch TaskProgressCopy.lane(agent) {
         case .done:    Image(systemName: "checkmark.circle.fill").font(.orbitLabel).foregroundStyle(.green)
         case .failed:  Image(systemName: "xmark.circle.fill").font(.orbitLabel).foregroundStyle(.red)
-        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel("running")
+        case .running: SpinnerGlyph(color: .toolSpinner).accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectStateRunning))
         case .queued:  Image(systemName: "circle").font(.orbitLabel).foregroundStyle(.tertiary)
         }
     }

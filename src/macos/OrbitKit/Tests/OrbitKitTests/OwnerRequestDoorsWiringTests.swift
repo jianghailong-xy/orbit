@@ -79,7 +79,7 @@ final class OwnerRequestDoorsWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(facts.contains(".buttonStyle(.plain)"))
 
         let steps = try slice(code, from: "struct OwnerRequestSteps: View {", to: "\n    private func valueRow")
-        XCTAssertTrue(steps.contains("Button(\"Open\") { openURL(url) }"))
+        XCTAssertTrue(steps.contains("Button(l10n.t(OrbitL10n.Sessions.ownerRequestStepOpen)) { openURL(url) }"))
         XCTAssertTrue(steps.contains(".buttonStyle(.borderless)"))
     }
 

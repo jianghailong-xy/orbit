@@ -99,7 +99,7 @@ final class ExternalSenderTests: XCTestCase {
         let swift = try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../Sources/OrbitKit/App/SessionLine.swift").standardizedFileURL, encoding: .utf8)
         XCTAssertEqual(swift?.components(separatedBy:
-            "return orbitLine(u, s.lastUserFromOrbit) ?? externalLine(u, s.lastUserFromExternal) ?? sentLine(u, from: s.lastUserFrom) }")
+            "return orbitLine(u, s.lastUserFromOrbit, l10n: l10n) ?? externalLine(u, s.lastUserFromExternal, l10n: l10n) ?? sentLine(u, from: s.lastUserFrom, l10n: l10n) }")
             .count, 3, "SessionLine.swift no longer asks the outsider between Orbit and the sentence on both lines")
     }
 
@@ -147,7 +147,7 @@ final class ExternalSenderTests: XCTestCase {
 
     func testTheWebAsksOrbitBeforeTheOtherSenders() throws {
         let row = try source(Self.webRow)
-        XCTAssertEqual(row.components(separatedBy: "return orbitLine(s) ?? sentLine(s.lastUserText, sentBy(s));").count - 1, 2,
+        XCTAssertEqual(row.components(separatedBy: "return orbitLine(s, t) ?? sentLine(s.lastUserText, sentBy(s, t), t);").count - 1, 2,
                        "the web's two pending-message lines no longer ask Orbit first, then sentBy")
     }
 
@@ -249,24 +249,31 @@ final class ExternalSenderTests: XCTestCase {
 
     func testTheWordsAreTheWebsOwn() throws {
         let lib = try source(Self.webLib)
-        XCTAssertTrue(lib.contains("export const EXTERNAL_SENDER_FROM_FEISHU = '\(ExternalSender.fromFeishu)';"),
-                      "the web's EXTERNAL_SENDER_FROM_FEISHU drifted from \(ExternalSender.fromFeishu.debugDescription)")
+        let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/Transcript/ExternalSender.swift")
+        for key in ["messageFromFeishu", "messageFromFeishuNamed", "messageFromNamed"] {
+            XCTAssertTrue(lib.contains("'sessions.\(key)'"), "\(Self.webLib) is missing sessions.\(key)")
+            XCTAssertTrue(swift.contains("OrbitL10n.Sessions.\(key)"), "ExternalSender.swift is missing OrbitL10n.Sessions.\(key)")
+        }
+        XCTAssertEqual(ExternalSender.fromFeishu, "From Feishu")
+        let zh = OrbitL10n(.zhHans)
+        for from in [ExternalMessageFrom(name: "Li Lei"), ExternalMessageFrom(name: nil),
+                     ExternalMessageFrom(source: ExternalSender.guestSource, name: "Li Lei")] {
+            XCTAssertNotEqual(ExternalSender.label(from, l10n: zh), ExternalSender.label(from))
+        }
         XCTAssertTrue(lib.contains("export const EXTERNAL_SENDER_NAME_SEPARATOR = '\(ExternalSender.nameSeparator)';"),
                       "the web's EXTERNAL_SENDER_NAME_SEPARATOR drifted from \(ExternalSender.nameSeparator.debugDescription)")
         XCTAssertTrue(lib.contains("from.source !== '\(ExternalSender.feishuSource)'"),
                       "the web reads another source than \(ExternalSender.feishuSource)")
-        XCTAssertTrue(lib.contains("export const EXTERNAL_SENDER_FROM_GUEST = '\(ExternalSender.fromGuest)';"),
-                      "the web's EXTERNAL_SENDER_FROM_GUEST drifted from \(ExternalSender.fromGuest.debugDescription)")
         // A guest: read only with a name, and labelled `From <name>`.
         XCTAssertTrue(lib.contains(
             "if (from.source === '\(ExternalSender.guestSource)') return name ? { source: '\(ExternalSender.guestSource)', name } : null;"),
                       "the web reads a guest by another rule")
         XCTAssertTrue(lib.contains(
-            "if (from.source === '\(ExternalSender.guestSource)') return `${EXTERNAL_SENDER_FROM_GUEST} ${from.name}`;"),
+            "if (from.source === '\(ExternalSender.guestSource)') return t('sessions.messageFromNamed', { name: String(from.name) });"),
                       "the web's guest label changed shape")
         // The label: the name after the separator, or the source's words alone.
         XCTAssertTrue(lib.contains(
-            "return from.name ? `${EXTERNAL_SENDER_FROM_FEISHU}${EXTERNAL_SENDER_NAME_SEPARATOR}${from.name}` : EXTERNAL_SENDER_FROM_FEISHU;"),
+            "return from.name ? t('sessions.messageFromFeishuNamed', { name: from.name }) : t('sessions.messageFromFeishu');"),
                       "the web's externalSenderLabel changed shape")
     }
 
@@ -275,7 +282,7 @@ final class ExternalSenderTests: XCTestCase {
         let row = try source(Self.webRow)
         XCTAssertTrue(row.contains("const outsider = parseExternalSender(s.lastUserFromExternal);"),
                       "the web's row no longer reads lastUserFromExternal")
-        XCTAssertTrue(row.contains("if (outsider) return externalSenderLabel(outsider);"),
+        XCTAssertTrue(row.contains("if (outsider) return externalSenderLabel(outsider"),
                       "the web's row no longer names the outsider by the label")
         let outsider = try XCTUnwrap(row.range(of: "parseExternalSender(s.lastUserFromExternal)"))
         let session = try XCTUnwrap(row.range(of: "const from = s.lastUserFrom;"))
@@ -284,7 +291,7 @@ final class ExternalSenderTests: XCTestCase {
         let transcript = try source(Self.webTranscript)
         XCTAssertTrue(transcript.contains("parseExternalSender(p.externalSender)"),
                       "the web's transcript no longer reads the echo's externalSender")
-        XCTAssertTrue(transcript.contains("externalSenderLabel(node.externalSender)"),
+        XCTAssertTrue(transcript.contains("externalSenderLabel(node.externalSender, t)"),
                       "the web's bubble no longer heads itself with the label")
     }
 }

@@ -137,6 +137,7 @@ final class SessionFindState {
 ///   floating Liquid Glass top pill bar (`Option A`) when reading & stepping through matches.
 /// - Wide (macOS / iPad): floating top-right card matching web's `SessionFind.tsx`.
 struct SessionFindOverlay: View {
+    @Environment(\.l10n) private var l10n
     @Bindable var state: SessionFindState
     let console: ConsoleModel
     /// True on iPhone (`hSize == .compact`), false on macOS and iPad regular width.
@@ -144,7 +145,7 @@ struct SessionFindOverlay: View {
     @FocusState private var fieldFocused: Bool
 
     private var statusText: String {
-        SessionFindLogic.statusText(
+        l10n.findStatus(
             query: state.query,
             isSearching: state.isSearching,
             hitsCount: state.hits.count,
@@ -207,7 +208,7 @@ struct SessionFindOverlay: View {
                     Image(systemName: "magnifyingglass")
                         .font(.orbitGlyph)
                         .foregroundStyle(.secondary)
-                    TextField(SessionFindCopy.placeholder, text: $state.query)
+                    TextField(l10n.t(OrbitL10n.Sessions.transcriptFindPlaceholder), text: $state.query)
                         .font(.orbitControl)
                         .textFieldStyle(.plain)
                         .focused($fieldFocused)
@@ -235,14 +236,14 @@ struct SessionFindOverlay: View {
                                 .foregroundStyle(.tertiary)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(SessionFindCopy.clear)
+                        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptFindClear))
                     }
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 36)
                 .background(fieldFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                Button(SessionFindCopy.cancel) {
+                Button(l10n.t(OrbitL10n.Common.cancel)) {
                     fieldFocused = false
                     state.close()
                 }
@@ -256,30 +257,30 @@ struct SessionFindOverlay: View {
 
             Divider()
 
-            if let error = state.errorMessage {
-                compactPlaceholder(icon: "exclamationmark.triangle", text: error)
+            if state.errorMessage != nil {
+                compactPlaceholder(icon: "exclamationmark.triangle", text: l10n.t(OrbitL10n.Sessions.transcriptFindFailed))
             } else if state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                compactPlaceholder(icon: "magnifyingglass", text: SessionFindCopy.emptyHint)
+                compactPlaceholder(icon: "magnifyingglass", text: l10n.t(OrbitL10n.Sessions.transcriptFindHint))
             } else if state.isSearching && state.hits.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text(SessionFindCopy.searching)
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptFindSearching))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if state.hits.isEmpty {
-                compactPlaceholder(icon: "magnifyingglass", text: SessionFindCopy.noMatches)
+                compactPlaceholder(icon: "magnifyingglass", text: l10n.t(OrbitL10n.Sessions.listNoMatches))
             } else {
                 HStack {
-                    Text(SessionFindLogic.listSummary(hitsCount: state.hits.count,
-                                                      total: state.total,
-                                                      totalCapped: state.totalCapped))
+                    Text(l10n.findSummary(hitsCount: state.hits.count,
+                                          total: state.total,
+                                          totalCapped: state.totalCapped))
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                     Spacer()
-                    Text(SessionFindCopy.newestFirst)
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptFindNewestFirst))
                         .font(.orbitMeta)
                         .foregroundStyle(.tertiary)
                 }
@@ -341,7 +342,7 @@ struct SessionFindOverlay: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(SessionFindCopy.placeholder)
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptFindPlaceholder))
             .accessibilityIdentifier("session-find-reopen")
 
             if state.isJumping {
@@ -358,15 +359,15 @@ struct SessionFindOverlay: View {
 
             Divider().frame(height: 18).padding(.horizontal, 2)
 
-            pillIconButton(systemName: "chevron.up", label: SessionFindCopy.previousMatch,
+            pillIconButton(systemName: "chevron.up", label: l10n.t(OrbitL10n.Sessions.transcriptFindPrevious),
                            disabled: state.hits.isEmpty) {
                 state.step(-1, using: console, collapseList: true)
             }
-            pillIconButton(systemName: "chevron.down", label: SessionFindCopy.nextMatch,
+            pillIconButton(systemName: "chevron.down", label: l10n.t(OrbitL10n.Sessions.transcriptFindNext),
                            disabled: state.hits.isEmpty) {
                 state.step(1, using: console, collapseList: true)
             }
-            pillIconButton(systemName: "xmark", label: SessionFindCopy.close, disabled: false) {
+            pillIconButton(systemName: "xmark", label: l10n.t(OrbitL10n.Sessions.transcriptFindClose), disabled: false) {
                 state.close()
             }
         }
@@ -413,7 +414,7 @@ struct SessionFindOverlay: View {
                 Image(systemName: "magnifyingglass")
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
-                TextField(SessionFindCopy.placeholder, text: $state.query)
+                TextField(l10n.t(OrbitL10n.Sessions.transcriptFindPlaceholder), text: $state.query)
                     .font(.orbitSubtext)
                     .textFieldStyle(.plain)
                     .focused($fieldFocused)
@@ -433,24 +434,24 @@ struct SessionFindOverlay: View {
                         .fixedSize()
                 }
 
-                wideIconButton(systemName: "chevron.up", label: SessionFindCopy.previousMatch,
+                wideIconButton(systemName: "chevron.up", label: l10n.t(OrbitL10n.Sessions.transcriptFindPrevious),
                                disabled: state.hits.isEmpty) {
                     state.step(-1, using: console, collapseList: false)
                 }
-                wideIconButton(systemName: "chevron.down", label: SessionFindCopy.nextMatch,
+                wideIconButton(systemName: "chevron.down", label: l10n.t(OrbitL10n.Sessions.transcriptFindNext),
                                disabled: state.hits.isEmpty) {
                     state.step(1, using: console, collapseList: false)
                 }
-                wideIconButton(systemName: "xmark", label: SessionFindCopy.close, disabled: false) {
+                wideIconButton(systemName: "xmark", label: l10n.t(OrbitL10n.Sessions.transcriptFindClose), disabled: false) {
                     state.close()
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
 
-            if let error = state.errorMessage {
+            if state.errorMessage != nil {
                 Divider()
-                Text(error)
+                Text(l10n.t(OrbitL10n.Sessions.transcriptFindFailed))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -509,8 +510,8 @@ struct SessionFindOverlay: View {
             return hit.seq < oldest
         }()
         let isTool = SessionFindLogic.isToolHit(type: hit.type, toolName: hit.toolName)
-        let label = SessionFindLogic.hitLabel(type: hit.type, toolName: hit.toolName)
-        let time = RelativeTime.format(hit.ts)
+        let label = l10n.findHitLabel(type: hit.type, toolName: hit.toolName)
+        let time = RelativeTime.format(hit.ts).map(l10n.agoWords)
 
         return Button {
             fieldFocused = false
@@ -522,7 +523,7 @@ struct SessionFindOverlay: View {
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(isTool ? toolTint : Color.secondary)
                     if isOlder {
-                        Text(SessionFindCopy.olderHistory)
+                        Text(l10n.t(OrbitL10n.Sessions.transcriptFindOlder))
                             .font(.orbitMeta)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5)

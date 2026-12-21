@@ -3,122 +3,176 @@ import Foundation
 /// Project rows and pages say the web's `SESSION_PROJECT_COPY` words
 /// (`src/web/src/lib/sessionProjects.ts`, docs/session-list-projects-design.md §6).
 public enum SessionProjectCopy {
+    /// The words in one UI language, read from the shared catalog; the static members below are the
+    /// English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var untitled: String { l10n.t(OrbitL10n.Sessions.projectProject) }
+        public var noCoordinator: String { l10n.t(OrbitL10n.Sessions.projectNoCoordinator) }
+        public var coordinatorFailed: String { l10n.t(OrbitL10n.Sessions.projectCoordinatorFailed) }
+        public var coordinatorRetrying: String { l10n.t(OrbitL10n.Sessions.projectCoordinatorRetrying) }
+        public var pausedCoordinatorEnded: String { l10n.t(OrbitL10n.Sessions.projectCoordinatorEnded) }
+        public var openSession: String { l10n.t(OrbitL10n.Sessions.projectOpenSession) }
+        public var complete: String { l10n.t(OrbitL10n.Sessions.projectComplete) }
+        public var openCoordinator: String { l10n.t(OrbitL10n.Sessions.projectOpenCoordinator) }
+        public var sessions: String { l10n.t(OrbitL10n.Sessions.projectSessions) }
+        public var openProject: String { l10n.t(OrbitL10n.Sessions.projectOpenProject) }
+        public var pin: String { l10n.t(OrbitL10n.Sessions.listPin) }
+        public var unpin: String { l10n.t(OrbitL10n.Sessions.listUnpin) }
+        public var move: String { l10n.t(OrbitL10n.Sessions.folderMoveEllipsis) }
+        public var pause: String { l10n.t(OrbitL10n.Sessions.projectPause) }
+        public var resume: String { l10n.t(OrbitL10n.Sessions.projectResume) }
+        public var pausedTitle: String { l10n.t(OrbitL10n.Sessions.projectPausedTitle) }
+        public var undo: String { l10n.t(OrbitL10n.Common.undo) }
+        public var resumedTitle: String { l10n.t(OrbitL10n.Sessions.projectResumedTitle) }
+        public var resumedLimitNote: String { l10n.t(OrbitL10n.Sessions.projectResumedLimitNote) }
+        public var pageSubtitleLoading: String { l10n.t(OrbitL10n.Sessions.projectProject) }
+        public var coordinatorSection: String { l10n.t(OrbitL10n.Sessions.projectCoordinatorSection) }
+        public var startReview: String { l10n.t(OrbitL10n.Sessions.projectStartReview) }
+        public var startNotAsked: String { l10n.t(OrbitL10n.Sessions.projectStartNotAsked) }
+        public var startHint: String { l10n.t(OrbitL10n.Sessions.projectStartHint) }
+        public var landingTimedOut: String { l10n.t(OrbitL10n.Sessions.projectTimedOut) }
+        public var landingNoWordFromRunner: String { l10n.t(OrbitL10n.Sessions.projectNoWord) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
     public static func progress(done: Int, total: Int) -> String { "\(done)/\(total)" }
-    public static func progressHint(sessions: Int, running: Int) -> String {
-        "\(sessions) sessions · \(running) running"
+    public static func progressHint(sessions: Int, running: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.projectProgressHint, ["sessions": .number(sessions), "running": .number(running)])
     }
     /// The progress mark on a member's own row, where its project has no row (owner 2026-11-07): the
     /// web's hover, and here the mark's accessibility label. The way in is the long press's Sessions.
-    public static func markHint(title: String) -> String { "\(title) · open its sessions" }
+    public static func markHint(title: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.projectMarkHint, ["title": .text(title)])
+    }
     /// The same, for a project the sidebar lists: its progress, which the mark itself no longer draws.
-    public static func markProgressHint(title: String, done: Int, total: Int) -> String {
-        "\(title) · \(done)/\(total) done · open its sessions"
+    public static func markProgressHint(title: String, done: Int, total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.projectMarkProgressHint,
+               ["title": .text(title), "done": .number(done), "total": .number(total)])
     }
     public static func waitingSession(_ text: String, title: String) -> String {
         "\(text) · \(title)"
     }
 
     /// A project nothing loaded names: no sidebar row, no coordinator and no member.
-    public static let untitled = "Project"
-    public static let noCoordinator = "No coordinator"
+    public static var untitled: String { en.untitled }
+    public static var noCoordinator: String { en.noCoordinator }
     /// A coordinator that is down, and a project paused because its coordinator ended
     /// (docs/mocks/coordinator-down-project-row).
-    public static let coordinatorFailed = "Coordinator failed"
-    public static let coordinatorRetrying = "Coordinator retrying"
-    public static let pausedCoordinatorEnded = "Coordinator ended"
-    public static let openSession = "Open Session"
+    public static var coordinatorFailed: String { en.coordinatorFailed }
+    public static var coordinatorRetrying: String { en.coordinatorRetrying }
+    public static var pausedCoordinatorEnded: String { en.pausedCoordinatorEnded }
+    public static var openSession: String { en.openSession }
     /// The first item of a finished project's row menu (design §4.3, owner 2026-11-07).
-    public static let complete = "Complete"
-    public static let openCoordinator = "Open Coordinator"
-    public static let sessions = "Sessions"
-    public static let openProject = "Open Project"
-    public static let pin = "Pin"
-    public static let unpin = "Unpin"
-    public static let move = "Move…"
-    public static let pause = "Pause"
-    public static let resume = "Resume"
+    public static var complete: String { en.complete }
+    public static var openCoordinator: String { en.openCoordinator }
+    public static var sessions: String { en.sessions }
+    public static var openProject: String { en.openProject }
+    public static var pin: String { en.pin }
+    public static var unpin: String { en.unpin }
+    public static var move: String { en.move }
+    public static var pause: String { en.pause }
+    public static var resume: String { en.resume }
 
     /// 2a (design §4.2): the daily limit paused the project.
-    public static func pausedAtLimit(observed: Int?, limit: Int?) -> String {
-        guard let observed, let limit else { return "Paused at the daily limit" }
-        return "Paused at the daily limit · \(observed)/\(limit) today"
+    public static func pausedAtLimit(observed: Int?, limit: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let observed, let limit else { return l10n.t(OrbitL10n.Sessions.projectPausedAtLimit) }
+        return l10n.t(OrbitL10n.Sessions.projectPausedAtLimitCount, ["observed": .number(observed), "limit": .number(limit)])
     }
     /// 2b: the owner paused it; runs already going finish, then it says since when.
-    public static func pausedRuns(_ n: Int) -> String { "Paused · \(n) \(n == 1 ? "run" : "runs") finishing" }
-    public static func pausedAgo(_ ago: String?) -> String { ago.map { "Paused · \($0)" } ?? "Paused" }
+    public static func pausedRuns(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.projectPausedRuns, ["count": .number(n)])
+    }
+    public static func pausedAgo(_ ago: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ago.map { l10n.t(OrbitL10n.Sessions.projectPausedAgo, ["ago": .text($0)]) } ?? l10n.t(OrbitL10n.Sessions.projectPaused)
+    }
 
     /// The toast after Pause (§4.3), with Undo.
-    public static let pausedTitle = "Project paused"
-    public static func pausedStill(running: Int) -> String {
+    public static var pausedTitle: String { en.pausedTitle }
+    public static func pausedStill(running: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         running > 0
-            ? "\(running) \(running == 1 ? "run" : "runs") still going · nothing new starts or merges"
-            : "Nothing new starts or merges"
+            ? l10n.t(OrbitL10n.Sessions.projectPausedStill, ["count": .number(running)])
+            : l10n.t(OrbitL10n.Sessions.projectPausedNothingNew)
     }
-    public static let undo = "Undo"
+    public static var undo: String { en.undo }
     /// The toast after a daily-limit Resume: the limit stays where it was.
-    public static let resumedTitle = "Resumed"
-    public static let resumedLimitNote = "The daily limit was not raised · Change on the project page"
-    public static func refusedTitle(resuming: Bool) -> String {
-        resuming ? "Couldn't resume the project" : "Couldn't pause the project"
+    public static var resumedTitle: String { en.resumedTitle }
+    public static var resumedLimitNote: String { en.resumedLimitNote }
+    public static func refusedTitle(resuming: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(resuming ? OrbitL10n.Sessions.projectResumeRefused : OrbitL10n.Sessions.projectPauseRefused)
     }
     /// The refusal's reason in words, never a code: 403 owner-only, `PROJECT_NOT_STARTED`, else the
     /// server's own message.
-    public static func refusedReason(status: Int?, body: String?, resuming: Bool) -> String? {
-        if status == 403 { return "Only the project's owner can \(resuming ? "resume" : "pause") it" }
+    public static func refusedReason(status: Int?, body: String?, resuming: Bool,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if status == 403 {
+            return l10n.t(resuming ? OrbitL10n.Sessions.projectOnlyOwnerResume : OrbitL10n.Sessions.projectOnlyOwnerPause)
+        }
         let text = body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if text.contains("PROJECT_NOT_STARTED") { return "The project hasn't started yet" }
+        if text.contains("PROJECT_NOT_STARTED") { return l10n.t(OrbitL10n.Sessions.projectNotStartedYet) }
         if let data = text.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let message = json["message"] as? String, !message.isEmpty { return message }
         return text.isEmpty ? nil : text
     }
 
-    public static func pageSubtitle(sessions: Int) -> String { "Project · \(sessions) sessions" }
+    public static func pageSubtitle(sessions: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.projectPageSubtitle, ["count": .number(sessions)])
+    }
     /// The page's subtitle before its members have been read: no count it cannot vouch for yet.
-    public static let pageSubtitleLoading = "Project"
-    public static let coordinatorSection = "Coordinator"
-    public static func pageProgress(done: Int, total: Int, running: Int) -> String {
-        "\(done)/\(total) done · \(running) running"
+    public static var pageSubtitleLoading: String { en.pageSubtitleLoading }
+    public static var coordinatorSection: String { en.coordinatorSection }
+    public static func pageProgress(done: Int, total: Int, running: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.projectPageProgress,
+               ["done": .number(done), "total": .number(total), "running": .number(running)])
     }
 
     /// The progress line of a project nobody has started, which says so rather than reading like
     /// one that runs nothing: "Not started · 5 tasks" (docs/mocks/project-start-sessions-page).
-    public static func pageNotStarted(tasks: Int) -> String {
-        "Not started · \(tasks) \(tasks == 1 ? "task" : "tasks")"
+    public static func pageNotStarted(tasks: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.projectPageNotStarted, ["count": .number(tasks)])
     }
     /// The start row under it, when the coordinator has asked: since when, what it suggests in one
     /// line, and the press that opens the start card.
-    public static func startAsked(_ ago: String) -> String { "asked \(ago)" }
+    public static func startAsked(_ ago: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.projectStartAsked, ["ago": .text(ago)])
+    }
     /// Directly into `main`: the main branch the start card opens with
     /// (`StartProject.mainBranch(suggested:standing:)`), or — where no integration read is at hand —
     /// the one the request suggests.
-    public static func startSuggestion(_ settings: ProjectStartSettings, main: String? = nil) -> String {
+    public static func startSuggestion(_ settings: ProjectStartSettings, main: String? = nil,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let main = main ?? RunSettings.mainBranchName(settings.upstreamRef)
-        let line = settings.line == nil ? StartProject.landsWhenCommits
-            : settings.line == .main ? RunSettings.lineMain(main) : "Project branch"
-        return "\(line) · \(settings.maxConcurrentTasks) at a time"
+        let count = OrbitL10n.Argument.number(settings.maxConcurrentTasks)
+        if settings.line == nil { return l10n.t(OrbitL10n.Sessions.projectSuggestWhenCommits, ["count": count]) }
+        return settings.line == .main
+            ? l10n.t(OrbitL10n.Sessions.projectSuggestMain, ["branch": .text(main), "count": count])
+            : l10n.t(OrbitL10n.Sessions.projectSuggestBranch, ["count": count])
     }
-    public static let startReview = "Review and start"
+    public static var startReview: String { en.startReview }
     /// …and when nobody has, beside the owner's own Start….
-    public static let startNotAsked = "The coordinator hasn’t asked yet"
+    public static var startNotAsked: String { en.startNotAsked }
     /// What either press opens, for a reader who cannot see the card it will put up.
-    public static let startHint = "Opens the start card: the criteria, the plan and how it runs."
+    public static var startHint: String { en.startHint }
 
     /// A runner that has stopped reporting, in this row's own scale: "no report for 11m", or "no
     /// report yet" for a claim nothing has come back from — the same fact the project page's row
     /// states as `ProjectPage.landingNoReport`, and never a verdict about the work. Web's
     /// `landingSilentWord`.
-    public static func landingSilentWord(minutes: Int?) -> String {
-        minutes.map { "no report for \($0)m" } ?? "no report yet"
+    public static func landingSilentWord(minutes: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        minutes.map { l10n.t(OrbitL10n.Sessions.projectNoReportFor, ["minutes": .number($0)]) }
+            ?? l10n.t(OrbitL10n.Sessions.projectNoReportYet)
     }
 
     /// §7.2 V6 in the row's own scale: the server judged the claim timed out — "timed out · no
     /// report for 23m", amber words and no needs-you dot, because a stopped landing is a fact
     /// rather than a question. Web: `SESSION_PROJECT_TIMED_OUT`.
-    public static let landingTimedOut = "timed out"
+    public static var landingTimedOut: String { en.landingTimedOut }
     /// The server's SILENT claim in the row's scale: "no word from runner · 4m" — inside the
     /// lease, so not a timeout. Web: `SESSION_PROJECT_NO_WORD`.
-    public static let landingNoWordFromRunner = "no word from runner"
+    public static var landingNoWordFromRunner: String { en.landingNoWordFromRunner }
 
     /// The project page's landing line, shortened for a row that is not redrawn every second:
     /// "Merge to main · queued · 13m", "Landing · checking · 4m · <task>". Nil when nothing is in
@@ -131,14 +185,15 @@ public enum SessionProjectCopy {
     /// never called a timed-out one here, because a timeout is the job's own verdict and it lives in
     /// the server's `blockingReason`.
     public static func landingLine(_ integration: ProjectListIntegration?, now: Date,
-                                   main: String = RunSettings.defaultMainBranch) -> SessionLine? {
+                                   main: String = RunSettings.defaultMainBranch,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> SessionLine? {
         let count = integration?.activeJobCount ?? 0
         guard let job = integration?.inFlight else {
-            return count > 0 ? SessionLine(text: "Landing · \(count) \(count == 1 ? "job" : "jobs")", tone: .queued) : nil
+            return count > 0 ? SessionLine(text: l10n.t(OrbitL10n.Sessions.projectLandingJobs, ["count": .number(count)]), tone: .queued) : nil
         }
         let heartbeat = job.heartbeatAt.flatMap(RelativeTime.parse)
-        let word = ProjectPage.integrationJobWords(main)[job.kind ?? ""] ?? "Integration"
-        let head = count > 1 ? "\(word) \(count) jobs" : word
+        let word = jobWord(job.kind, main: main, l10n: l10n)
+        let head = count > 1 ? l10n.t(OrbitL10n.Sessions.projectJobsCount, ["job": .text(word), "count": .number(count)]) : word
         let since = heartbeat ?? RelativeTime.parse(job.startedAt)
         let minutes = since.map { Int(max(0, now.timeIntervalSince($0)) / 60) } ?? 0
         // §7.2 V6: a server that derives the claim's liveness hands this row the fact, so it no
@@ -146,16 +201,17 @@ public enum SessionProjectCopy {
         // verdict and is said in amber words — not the needs-you ink, and not its dot.
         if let liveness = job.liveness, job.state == "RUNNING" {
             if liveness == "LEASE_EXPIRED" {
-                return SessionLine(text: [head, landingTimedOut, landingSilentWord(minutes: minutes)]
+                return SessionLine(text: [head, l10n.t(OrbitL10n.Sessions.projectTimedOut),
+                                          landingSilentWord(minutes: minutes, l10n: l10n)]
                     .joined(separator: " · "), tone: .warning)
             }
             if liveness == "SILENT" {
-                return SessionLine(text: [head, "\(landingNoWordFromRunner) · \(minutes)m"]
+                return SessionLine(text: [head, l10n.t(OrbitL10n.Sessions.projectNoWordFor, ["minutes": .number(minutes)])]
                     .joined(separator: " · "), tone: .queued)
             }
             // LIVE, QUIET and LEGACY: the runner is reporting (or reports only between steps, so
             // its quiet is not silence). A healthy long check stays "checking".
-            let state = ProjectPage.integrationPhaseWords(main)[job.phase ?? ""] ?? "running"
+            let state = phaseWord(job.phase, main: main, l10n: l10n)
             let text = [head, state, ProjectAttention.elapsedLabel(job.startedAt, now: now),
                         count > 1 ? nil : job.taskTitle]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
@@ -165,24 +221,51 @@ public enum SessionProjectCopy {
         // landing row reads the same fact with.
         let silent = job.state == "RUNNING" && (heartbeat.map { now.timeIntervalSince($0) > 600 } ?? true)
         let running = job.state == "RUNNING" && !silent
-        let state = job.state != "RUNNING" ? "queued"
-            : silent ? landingSilentWord(minutes: heartbeat.map { Int(max(0, now.timeIntervalSince($0)) / 60) })
-                : (ProjectPage.integrationPhaseWords(main)[job.phase ?? ""] ?? "running")
+        let state = job.state != "RUNNING" ? l10n.t(OrbitL10n.Sessions.projectStateQueued)
+            : silent ? landingSilentWord(minutes: heartbeat.map { Int(max(0, now.timeIntervalSince($0)) / 60) }, l10n: l10n)
+                : phaseWord(job.phase, main: main, l10n: l10n)
         let text = [head, state,
                     ProjectAttention.elapsedLabel(job.startedAt, now: now), count > 1 ? nil : job.taskTitle]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return SessionLine(text: text, tone: running ? .running : .queued)
     }
 
-    /// The project-page coordinator chip without its prefix, capitalized for the session row.
-    public static func coordinatorLead(_ kind: CoordinatorLeadKind) -> String? {
+    /// The job kinds and phases the landing line names, by catalog key; `ProjectPage.integrationJobWords`
+    /// and `integrationPhaseWords` say the same words in English on the project page.
+    private static func jobWord(_ kind: String?, main: String, l10n: OrbitL10n) -> String {
         switch kind {
-        case .integrationConflict: return "Resolving a merge conflict"
-        case .integrationCheckFailed: return "Checks failed"
-        case .integrationError: return "Handling an integration error"
-        case .taskFailed: return "Handling a failed task"
-        case .deliveryReview: return "Reviewing a delivery"
-        case .landingUnobserved: return "Handling work not on the line yet"
+        case "LAND_PROMOTION":     return l10n.t(OrbitL10n.Sessions.projectMergeTo, ["branch": .text(main)])
+        case "LAND_CANDIDATE":     return l10n.t(OrbitL10n.Sessions.projectJobLandingTo, ["branch": .text(main)])
+        case "LAND_TASK":          return l10n.t(OrbitL10n.Sessions.projectJobLanding)
+        case "CHECK_PROMOTION":    return l10n.t(OrbitL10n.Sessions.projectMergeCheck)
+        case "PREPARE_CANDIDATE":  return l10n.t(OrbitL10n.Sessions.projectJobPreparing)
+        case "LANDING_STEP_SHELL": return l10n.t(OrbitL10n.Sessions.projectJobVerifying)
+        default:                   return l10n.t(OrbitL10n.Sessions.projectJobIntegration)
+        }
+    }
+
+    private static func phaseWord(_ phase: String?, main: String, l10n: OrbitL10n) -> String {
+        switch phase {
+        case "FETCH":     return l10n.t(OrbitL10n.Sessions.projectPhaseFetching)
+        case "MAIN_SYNC": return l10n.t(OrbitL10n.Sessions.projectPhaseSyncing, ["branch": .text(main)])
+        case "REBASE":    return l10n.t(OrbitL10n.Sessions.projectPhaseRebasing)
+        case "MERGE":     return l10n.t(OrbitL10n.Sessions.projectPhaseMerging)
+        case "CHECK":     return l10n.t(OrbitL10n.Sessions.projectPhaseChecking)
+        case "VERIFY":    return l10n.t(OrbitL10n.Sessions.projectCandidateVerifying)
+        case "PUSH":      return l10n.t(OrbitL10n.Sessions.projectPhasePushing)
+        default:          return l10n.t(OrbitL10n.Sessions.projectStateRunning)
+        }
+    }
+
+    /// The project-page coordinator chip without its prefix, capitalized for the session row.
+    public static func coordinatorLead(_ kind: CoordinatorLeadKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        switch kind {
+        case .integrationConflict: return l10n.t(OrbitL10n.Sessions.projectLeadConflict)
+        case .integrationCheckFailed: return l10n.t(OrbitL10n.Sessions.projectLeadChecksFailed)
+        case .integrationError: return l10n.t(OrbitL10n.Sessions.projectLeadIntegrationError)
+        case .taskFailed: return l10n.t(OrbitL10n.Sessions.projectLeadTaskFailed)
+        case .deliveryReview: return l10n.t(OrbitL10n.Sessions.projectLeadDeliveryReview)
+        case .landingUnobserved: return l10n.t(OrbitL10n.Sessions.projectLeadUnobserved)
         case .unknown: return nil
         }
     }

@@ -58,7 +58,7 @@ final class MachineSetupWiringTests: XCTestCase {
                           "the Set up rows come last")
         try assertInOrder(rows, ["model.drawerDestination == .machine(runnerID: machine.id)",
                                  "open(.machine(runnerID: machine.id))", "Image(systemName: machine.isManaged ? \"cloud\" : \"folder.badge.plus\")",
-                                 "MachineSetupCopy.setupTitle(machine: machine.name)", ".foregroundStyle(Color.accentColor)"],
+                                 "MachineSetupCopy.setupTitle(machine: machine.name, l10n: l10n)", ".foregroundStyle(Color.accentColor)"],
                           "the row is board 03's")
     }
 

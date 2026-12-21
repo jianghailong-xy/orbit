@@ -202,13 +202,13 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
         // says that item's own word (`ownerItemWord`) rather than the approval wording nobody is
         // doing. That branch's words are held to this end's by `OwnerItemCardsTests`.
         assertContains(console,
-                       "if (s.waitingKind === 'OWNER_ITEM') return ownerItemWord(s) "
-                           + "?? 'Waiting for approval';",
+                       "if (s.waitingKind === 'OWNER_ITEM') return ownerItemWord(s, t) "
+                           + "?? t('sessions.lineWaitingForApproval');",
                        "the row naming the owner item that is waiting")
         // And the header reads it the same way its row does, outside the generating gate: an owner
         // confirmation is held open by no turn, so it is still waiting once the conversation parks.
         assertContains(console,
-                       "if ((session.pendingApprovals ?? 0) > 0) return waitingLabel(session);",
+                       "if ((session.pendingApprovals ?? 0) > 0) return waitingLabel(session, t);",
                        "the header word reading the same waiting label")
     }
 
@@ -364,8 +364,16 @@ final class OwnerConfirmationCopyParityTests: XCTestCase {
         assertContains(review, "import { OTHER_OPTION, RECOMMENDED } from './CoordinatorQuestionCard';",
                        "the web answer blocks reusing the question card's words")
         let question = try flat("src/web/src/components/CoordinatorQuestionCard.tsx")
-        assertDeclares(question, "RECOMMENDED", CoordinatorQuestions.recommended, "the Recommended tag")
-        assertDeclares(question, "OTHER_OPTION", CoordinatorQuestions.otherOption, "the Other row")
+        let native = try flat("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift")
+        for (name, key, english, what) in [
+            ("RECOMMENDED", OrbitL10n.Sessions.ownerRequestRecommended, CoordinatorQuestions.recommended, "the Recommended tag"),
+            ("OTHER_OPTION", OrbitL10n.Sessions.approvalCoordinatorOther, CoordinatorQuestions.otherOption, "the Other row"),
+        ] {
+            assertContains(question, "export const \(name) = englishT('\(key)');", what)
+            assertContains(native, "OrbitL10n.Sessions.\(key.dropFirst("sessions.".count))", "\(what), drawn from the same key")
+            XCTAssertEqual(OrbitL10n(.en).t(key), english, what)
+            XCTAssertNotEqual(OrbitL10n(.zhHans).t(key), english, what)
+        }
     }
 
     /// The card's mark, now that an agent's words stand on it twice, each in a box naming who wrote

@@ -305,7 +305,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(agents.contains("searchQuery: $searchQuery, rowNavigation: rowNavigation)"))
         let search = code(try appSource("Views/SessionListSearch.swift"))
         XCTAssertFalse(search.contains("isEnabled"), "no list turns its search field off any more")
-        XCTAssertTrue(search.contains("searchable(text: text"))
+        XCTAssertTrue(search.contains("modifier(DrawerSearch(text: text))") && search.contains("content.searchable(text: $text"))
     }
 
     func testTheRowsUseTheCompactAndRegularSessionLayouts() throws {
@@ -370,21 +370,21 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(title.contains("Text(titleText)"))
         // The count is the project sessions button's own (`AppModel.projectSessionCount`): none
         // until the page's read has answered, so neither number changes when the sheet opens.
-        XCTAssertTrue(title.contains("app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }"))
+        XCTAssertTrue(title.contains("app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0, l10n: l10n) }"))
         XCTAssertFalse(title.contains("sessions.count"), "no count of its own beside the button's")
         XCTAssertTrue(page.contains("private var loading: Bool { app.projectSessionsLoading || app.projectSessionsAddress != address }"),
                       "nothing is known for the page before its own load has begun")
-        XCTAssertTrue(title.contains("SessionProjectCopy.pageSubtitleLoading"))
+        XCTAssertTrue(title.contains("SessionProjectCopy.Words(l10n).pageSubtitleLoading"))
         XCTAssertTrue(title.contains(".foregroundStyle(.secondary)"))
         XCTAssertTrue(page.contains("ToolbarItem(placement: .principal) { title }"))
         XCTAssertFalse(page.contains("chevron.backward"), "the right-hand column has no Back; the header's button folds it")
         let open = try slice(page, from: "private var openProjectButton: some View {", to: "\n    }")
         XCTAssertTrue(open.contains("Button { openProject() }"))
-        XCTAssertTrue(open.contains("SessionProjectCopy.openProject"))
+        XCTAssertTrue(open.contains("SessionProjectCopy.Words(l10n).openProject"))
         XCTAssertTrue(page.contains("ToolbarItem(placement: openPlacement) { openProjectButton }"))
         let trailing = try slice(page, from: "private var openPlacement: ToolbarItemPlacement {", to: "\n    }")
         XCTAssertTrue(trailing.contains(".topBarTrailing") && trailing.contains(".primaryAction"))
-        XCTAssertFalse(page.contains("SessionProjectCopy.openCoordinator"),
+        XCTAssertFalse(page.contains("SessionProjectCopy.Words(l10n).openCoordinator"),
                        "the page has one way into the project (owner 10-06); the coordinator is the section above")
         XCTAssertFalse(page.contains("availableCoordinator"))
         XCTAssertFalse(open.contains("New session"))
@@ -400,25 +400,25 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let complete = try slice(full, from: "if row.offersComplete(in: view) {", to: "\n        }")
         let completeOrder = try [
             XCTUnwrap(complete.range(of: "app.completeProjectSessions(row)")?.lowerBound),
-            XCTUnwrap(complete.range(of: "SessionProjectCopy.complete")?.lowerBound),
+            XCTUnwrap(complete.range(of: "SessionProjectCopy.Words(l10n).complete")?.lowerBound),
             XCTUnwrap(complete.range(of: "Divider()")?.lowerBound),
         ]
         XCTAssertEqual(completeOrder, completeOrder.sorted())
         XCTAssertLessThan(try XCTUnwrap(full.range(of: complete)?.lowerBound),
-                          try XCTUnwrap(full.range(of: "SessionProjectCopy.openSession")?.lowerBound),
+                          try XCTUnwrap(full.range(of: "SessionProjectCopy.Words(l10n).openSession")?.lowerBound),
                           "Complete is the menu's first item")
         let menu = full.replacingOccurrences(of: complete, with: "")
         let order = try [
-            XCTUnwrap(menu.range(of: "SessionProjectCopy.openSession")?.lowerBound),
-            XCTUnwrap(menu.range(of: "SessionProjectCopy.sessions")?.lowerBound),
-            XCTUnwrap(menu.range(of: "SessionProjectCopy.openProject")?.lowerBound),
+            XCTUnwrap(menu.range(of: "SessionProjectCopy.Words(l10n).openSession")?.lowerBound),
+            XCTUnwrap(menu.range(of: "SessionProjectCopy.Words(l10n).sessions")?.lowerBound),
+            XCTUnwrap(menu.range(of: "SessionProjectCopy.Words(l10n).openProject")?.lowerBound),
             XCTUnwrap(menu.range(of: "Divider()")?.lowerBound),
             XCTUnwrap(menu.range(of: "pin.menuItem")?.lowerBound),
-            XCTUnwrap(menu.range(of: "SessionProjectCopy.move")?.lowerBound),
+            XCTUnwrap(menu.range(of: "SessionProjectCopy.Words(l10n).move")?.lowerBound),
         ]
         XCTAssertEqual(order, order.sorted())
         XCTAssertEqual(menu.components(separatedBy: "Button(action:").count - 1, 4)
-        XCTAssertFalse(menu.contains("SessionProjectCopy.openCoordinator"))
+        XCTAssertFalse(menu.contains("SessionProjectCopy.Words(l10n).openCoordinator"))
         XCTAssertTrue(menu.contains("Button(action: onOpenTarget)"))
         XCTAssertTrue(menu.contains(".disabled(!canOpenSession)"))
         let canOpen = try slice(row, from: "private var canOpenSession: Bool {", to: "\n    }")
@@ -585,7 +585,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let page = try slice(source, from: "struct SessionProjectPage: View {", to: "\n}\n")
         let order = try [
             XCTUnwrap(page.range(of: "            firstCard")?.lowerBound),
-            XCTUnwrap(page.range(of: "Section(SessionProjectCopy.coordinatorSection)")?.lowerBound),
+            XCTUnwrap(page.range(of: "Section(SessionProjectCopy.Words(l10n).coordinatorSection)")?.lowerBound),
             XCTUnwrap(page.range(of: "ForEach(timeSections)")?.lowerBound),
         ]
         XCTAssertEqual(order, order.sorted())
@@ -685,7 +685,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let order = try [
             XCTUnwrap(page.range(of: "            firstCard")?.lowerBound),
             XCTUnwrap(page.range(of: "            mergeCard")?.lowerBound),
-            XCTUnwrap(page.range(of: "Section(SessionProjectCopy.coordinatorSection)")?.lowerBound),
+            XCTUnwrap(page.range(of: "Section(SessionProjectCopy.Words(l10n).coordinatorSection)")?.lowerBound),
         ]
         XCTAssertEqual(order, order.sorted(), "the merge card sits between the first card and the coordinator")
         let merge = try slice(page, from: "private var merge: ProjectMergeModel? {", to: "\n    }")
@@ -815,7 +815,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                                to: "} else if")
         XCTAssertFalse(failed.contains("projectSessionsLoading"))
         XCTAssertTrue(failed.contains("Text(CodexSignIn.sentence(failure))"))
-        XCTAssertTrue(failed.contains("Button(\"Retry\") { Task { await app.loadProjectSessions(address) } }"))
+        XCTAssertTrue(failed.contains("Button(l10n.t(OrbitL10n.Common.retry)) { Task { await app.loadProjectSessions(address) } }"))
     }
 
     /// The page never opens on nothing while the app holds the project's members: a new address
@@ -914,7 +914,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         }
         XCTAssertEqual(order, order.sorted(), "the start sits under the progress line, inside the card")
         let progress = try slice(page, from: "private var progressLine: some View {", to: "\n    }")
-        XCTAssertTrue(progress.contains("notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total)"))
+        XCTAssertTrue(progress.contains("notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total, l10n: l10n)"))
         let notStarted = try slice(page, from: "private var notStarted: Bool {", to: "\n    }")
         XCTAssertTrue(notStarted.contains("project?.status == .open && project?.started == false"))
         let rule = try slice(page, from: "private var startRow: StartProject.PageRow? {", to: "\n    }")
@@ -926,16 +926,16 @@ final class SessionProjectPageWiringTests: XCTestCase {
                             to: "private func openStart(")
         let asked = try slice(row, from: "case .asked(let item):", to: "case .own:")
         for part in ["Circle().fill(Color.orange)", "Text(StartProject.readyToStart)",
-                     "SessionProjectCopy.startAsked(ago)",
+                     "SessionProjectCopy.startAsked(ago, l10n: l10n)",
                      // Directly into the main branch the start card opens with, off the integration read
                      // the landing line under it holds — web's `startMainBranch(settings.upstreamRef, standing)`.
                      "SessionProjectCopy.startSuggestion(settings, main: StartProject.mainBranch(",
                      "suggested: settings.upstreamRef, standing: app.projectSessionsIntegration)",
-                     "SessionProjectCopy.startReview", ".buttonStyle(.borderedProminent)", "openStart(.asked)"] {
+                     "SessionProjectCopy.Words(l10n).startReview", ".buttonStyle(.borderedProminent)", "openStart(.asked)"] {
             XCTAssertTrue(asked.contains(part), "the coordinator's request keeps `\(part)`")
         }
         let own = try slice(row, from: "case .own:", to: ".buttonBorderShape(.capsule)")
-        for part in ["SessionProjectCopy.startNotAsked", "Text(StartProject.rowOwn)",
+        for part in ["SessionProjectCopy.Words(l10n).startNotAsked", "Text(StartProject.rowOwn)",
                      ".buttonStyle(.bordered)", "openStart(.own)"] {
             XCTAssertTrue(own.contains(part), "the owner's own start keeps `\(part)`")
         }
@@ -1091,11 +1091,11 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let chip = try slice(page, from: "struct SessionProjectMarkChip: View {", to: "\n}\n")
         // The project's abbreviation, not its progress (owner 2026-11-29, docs/mocks/session-row-project-abbr).
-        XCTAssertTrue(chip.contains("Text(name.isEmpty ? mark.status.label : name)"), "the mark names its project")
+        XCTAssertTrue(chip.contains("Text(name.isEmpty ? mark.status.localizedLabel(l10n) : name)"), "the mark names its project")
         XCTAssertFalse(chip.contains("SessionProjectProgressChip") || chip.contains("SessionProjectProgressBar"),
                        "no progress drawn on the mark")
-        XCTAssertTrue(chip.contains(".accessibilityLabel(mark.hint)"), "read out as the web's hover says it")
-        XCTAssertTrue(chip.contains(".help(mark.hint)"), "and shown as it, under a pointer")
+        XCTAssertTrue(chip.contains(".accessibilityLabel(mark.localizedHint(l10n))"), "read out as the web's hover says it")
+        XCTAssertTrue(chip.contains(".help(mark.localizedHint(l10n))"), "and shown as it, under a pointer")
         XCTAssertFalse(chip.contains("Button") || chip.contains("onTapGesture"), "not a press of its own on a phone")
         XCTAssertEqual(try branches(of: "struct SessionProjectMarkChip: View {", in: page), [])
 
@@ -1154,7 +1154,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         for part in ["let count = appModel.projectSessionCount(projectID)",
                      "Image(systemName: SessionProjectSheet.glyph)",
                      "if let count { Text(\"\\(count)\").monospacedDigit() }",
-                     ".accessibilityLabel(SessionProjectSheet.buttonLabel)",
+                     ".accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectSessionsButton))",
                      "address: appModel.projectSheetAddress(projectID, session: appModel.session(id: sessionID)))"] {
             XCTAssertTrue(draw.contains(part), "the button carries `\(part)`")
         }
@@ -1234,7 +1234,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("SessionRow(session: session, navigation: rowNavigation,"))
         XCTAssertTrue(page.contains("{ openMember(coordinator) }"), "the merge card's coordinator link")
         XCTAssertTrue(page.contains("go { app.openProjectFromConversation(address.projectID, overConsole: rowNavigation == .push) }"))
-        let close = try slice(page, from: "if leaveSheet != nil {\n                ToolbarItem(placement: .topBarLeading) {", to: ".accessibilityLabel(\"Close\")")
+        let close = try slice(page, from: "if leaveSheet != nil {\n                ToolbarItem(placement: .topBarLeading) {", to: ".accessibilityLabel(l10n.t(OrbitL10n.Common.close))")
         XCTAssertTrue(close.contains("Button { leaveSheet?({}) } label: { Image(systemName: \"xmark\") }"))
 
         let app = code(try appSource("AppModel.swift"))

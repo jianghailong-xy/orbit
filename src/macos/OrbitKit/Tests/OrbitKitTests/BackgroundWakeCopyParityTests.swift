@@ -296,7 +296,7 @@ final class BackgroundWakeCopyParityTests: XCTestCase {
         let transcript = try flat(Self.webTranscript)
         assertBuilt(transcript, "const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';",
                     "which wake lines count as never having arrived", Self.webTranscript)
-        assertBuilt(transcript, "steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}",
+        assertBuilt(transcript, "steer={node.steer && !undelivered ? steerDeliveryState(node.delivery, t).label : undefined}",
                     "which wake lines say how far they got", Self.webTranscript)
 
         XCTAssertEqual(BackgroundWakeCard.steerState(steer: true, delivery: "written", undelivered: false),

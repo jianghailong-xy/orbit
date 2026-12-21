@@ -136,8 +136,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let row = try slice(agents, from: "private func folderRow(_ row: SessionFolderRow)", to: "\n    }")
         let menu = try slice(row, from: ".contextMenu {", to: "\n        }")
         let order = try [
-            XCTUnwrap(menu.range(of: "SessionFolderCopy.rename")?.lowerBound),
-            XCTUnwrap(menu.range(of: "SessionFolderCopy.delete")?.lowerBound),
+            XCTUnwrap(menu.range(of: "SessionFolderCopy.Words(l10n).rename")?.lowerBound),
+            XCTUnwrap(menu.range(of: "SessionFolderCopy.Words(l10n).delete")?.lowerBound),
         ]
         XCTAssertEqual(order, order.sorted(), "Rename… then Delete Folder…")
         XCTAssertTrue(menu.contains("renamingFolder = row.folder"))
@@ -150,23 +150,23 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let pageMenu = try slice(page, from: "private var folderMenu: some View {", to: "\n    }")
         XCTAssertTrue(pageMenu.contains("folderActions"))
         let pageActions = try slice(page, from: "private var folderActions: some View {", to: "\n    }")
-        XCTAssertTrue(pageActions.contains("SessionFolderCopy.rename"))
-        XCTAssertTrue(pageActions.contains("SessionFolderCopy.delete"))
+        XCTAssertTrue(pageActions.contains("SessionFolderCopy.Words(l10n).rename"))
+        XCTAssertTrue(pageActions.contains("SessionFolderCopy.Words(l10n).delete"))
         XCTAssertTrue(pageMenu.contains("app.leaveFolder") == false)
         XCTAssertTrue(page.contains(".sessionFolderManagement(renaming: $renamingFolder, deleting: $deletingFolder)"))
 
         // The one modifier behind both: the rename prompt (the system's field), the confirmation
         // whose body promises the sessions go back to the list, and the failure alert.
         let management = try slice(page, from: "private struct SessionFolderManagement: ViewModifier {", to: "\n}\n")
-        XCTAssertTrue(management.contains(".alert(SessionFolderCopy.renameTitle, isPresented: renamingPresented)"))
-        XCTAssertTrue(management.contains("TextField(SessionFolderCopy.namePlaceholder, text: $draft)"))
+        XCTAssertTrue(management.contains(".alert(SessionFolderCopy.Words(l10n).renameTitle, isPresented: renamingPresented)"))
+        XCTAssertTrue(management.contains("TextField(SessionFolderCopy.Words(l10n).namePlaceholder, text: $draft)"))
         XCTAssertTrue(management.contains(".orbitConfirmation(deleteTitle, isPresented: deletingPresented)"))
-        XCTAssertTrue(management.contains("Text(SessionFolderCopy.deleteMessage)"))
-        XCTAssertTrue(management.contains("Button(SessionFolderCopy.deleteConfirm, role: .destructive) { delete() }"))
+        XCTAssertTrue(management.contains("Text(SessionFolderCopy.Words(l10n).deleteMessage)"))
+        XCTAssertTrue(management.contains("Button(SessionFolderCopy.Words(l10n).deleteConfirm, role: .destructive) { delete() }"))
         XCTAssertTrue(management.contains("await app.renameSessionFolder(folder.id, to: name)"))
         XCTAssertTrue(management.contains("await app.deleteSessionFolder(deletion.folder.id)"))
-        XCTAssertTrue(management.contains("SessionFolderCopy.couldNotRename"))
-        XCTAssertTrue(management.contains("SessionFolderCopy.couldNotDelete"))
+        XCTAssertTrue(management.contains("SessionFolderCopy.Words(l10n).couldNotRename"))
+        XCTAssertTrue(management.contains("SessionFolderCopy.Words(l10n).couldNotDelete"))
         XCTAssertTrue(management.contains("SessionMoveLogic.folderName(draft)"),
                       "a name of spaces alone is not saved, as it is not created")
     }
@@ -178,15 +178,15 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let menu = try slice(agents, from: "private func sessionOptionsMenu(includesScope: Bool)", to: "\n    }")
         let item = try slice(menu, from: "if view != .trash {", to: "\n            }")
         XCTAssertTrue(item.contains("Button { namingFolder = true }"))
-        XCTAssertTrue(item.contains("Label(SessionFolderCopy.newFolder, systemImage: \"folder.badge.plus\")"))
-        XCTAssertTrue(agents.contains(".alert(SessionMoveCopy.newFolderTitle, isPresented: $namingFolder)"),
+        XCTAssertTrue(item.contains("Label(SessionFolderCopy.Words(l10n).newFolder, systemImage: \"folder.badge.plus\")"))
+        XCTAssertTrue(agents.contains(".alert(SessionMoveCopy.Words(l10n).newFolderTitle, isPresented: $namingFolder)"),
                       "the system's own name prompt, as the Move panel's New Folder…")
-        XCTAssertTrue(agents.contains("Text(SessionFolderCopy.newFolderMessage)"))
+        XCTAssertTrue(agents.contains("Text(SessionFolderCopy.Words(l10n).newFolderMessage)"))
         let create = try slice(agents, from: "private func createFolderFromMenu() {", to: "\n    }")
         XCTAssertTrue(create.contains("guard let name = SessionMoveLogic.folderName(newFolderDraft) else { return }"))
         XCTAssertTrue(create.contains("await app.createSessionFolder(named: name, in: agent)"))
         XCTAssertTrue(create.contains("newFolderFailure = refused"))
-        XCTAssertTrue(agents.contains(".alert(SessionMoveCopy.couldNotCreate, isPresented: newFolderFailed)"),
+        XCTAssertTrue(agents.contains(".alert(SessionMoveCopy.Words(l10n).couldNotCreate, isPresented: newFolderFailed)"),
                       "a refused name — a 409 — is said in so many words")
     }
 
@@ -208,7 +208,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
 
         let back = try slice(page, from: "if rowNavigation == .selection {", to: "\n            }")
         XCTAssertTrue(back.contains("app.leaveFolder(address.folderID)"))
-        XCTAssertTrue(back.contains("Label(\"Back\", systemImage: \"chevron.backward\")"))
+        XCTAssertTrue(back.contains("Label(l10n.t(OrbitL10n.Common.back), systemImage: \"chevron.backward\")"))
         XCTAssertTrue(page.contains("if rowNavigation == .selection {"), "only the wide shell gets one")
 
         XCTAssertTrue(page.contains("ToolbarItem(placement: actionPlacement) { folderMenu }"))
@@ -238,17 +238,17 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(menu.contains("\"line.3.horizontal.decrease.circle.fill\" : \"line.3.horizontal.decrease\""),
                       "the list's ≡ glyph, not ⋯")
         XCTAssertFalse(menu.contains("ellipsis.circle"))
-        XCTAssertTrue(menu.contains("Text(SessionFolderCopy.trashLeaves)"))
+        XCTAssertTrue(menu.contains("Text(SessionFolderCopy.Words(l10n).trashLeaves)"))
         let pick = try slice(page, from: "private func pick(_ next: SessionView) {", to: "\n    }")
         XCTAssertTrue(pick.contains("app.setSessionListView(next, for: address.agentID)"))
         XCTAssertTrue(pick.contains("if next == .trash { app.leaveFolder(address.folderID) }"))
         let tags = try slice(page, from: "private var tagMenu: some View {", to: "\n    }")
-        XCTAssertTrue(tags.contains("Label(\"Filter by Tag\", systemImage: \"tag\")"))
-        XCTAssertTrue(tags.contains("Text(\"Group by Tag\")"))
+        XCTAssertTrue(tags.contains("Label(l10n.t(OrbitL10n.Sessions.listFilterByTag), systemImage: \"tag\")"))
+        XCTAssertTrue(tags.contains("Text(l10n.t(OrbitL10n.Sessions.listGroupByTag))"))
         XCTAssertTrue(page.contains("ForEach(SessionTagGrouping.sections(sessions)) { section in"))
         XCTAssertTrue(page.contains("ToolbarItem(placement: actionPlacement) { folderMenu }"))
         let title = try slice(page, from: "private var title: some View {", to: "\n    }")
-        XCTAssertTrue(title.contains("if view != .open {\n                        Text(\"· \\(view.title)\")"))
+        XCTAssertTrue(title.contains("if view != .open {\n                        Text(\"· \\(view.localizedTitle(l10n))\")"))
         XCTAssertEqual(SessionFolderCopy.trashLeaves, "Opens the workspace’s Trash")
     }
 
@@ -277,7 +277,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
         // The phone's list names a view other than Open under the workspace's name (board Q3).
         XCTAssertTrue(agents.contains("scope: view,"))
         let identity = code(try appSource("Views/AgentIdentity.swift"))
-        XCTAssertTrue(identity.contains("} else if scope != .open {\n                Text(scope.title)"))
+        XCTAssertTrue(identity.contains("} else if scope != .open {\n                Text(scope.localizedTitle(l10n))"))
     }
 
     /// The page's rows are the workspace list's rows: the one entry builder draws both, and the
@@ -422,7 +422,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the shared New session button files into the open folder on macOS")
         XCTAssertTrue(macHeader.contains("app.leaveFolder(folder.folderID)"),
                       "the folder head carries its own back button inside the column")
-        XCTAssertTrue(macHeader.contains("SessionFolderCopy.rename") && macHeader.contains("SessionFolderCopy.delete"),
+        XCTAssertTrue(macHeader.contains("SessionFolderCopy.Words(l10n).rename") && macHeader.contains("SessionFolderCopy.Words(l10n).delete"),
                       "the folder head carries Rename… and Delete Folder…")
         XCTAssertTrue(macHeader.contains("head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)"),
                       "dropping a dragged row on the Mac folder head moves it out of the folder")
@@ -496,9 +496,9 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let macMenu = try slice(agents, from: "private var scopeMenu: some View {", to: "#endif")
         XCTAssertTrue(macMenu.contains("if folder == nil, listShowsFolders {"),
                       "New Folder… appears only at the workspace root where folders show (not in Trash or tag filters)")
-        XCTAssertTrue(macMenu.contains("OrbitMenuAction(SessionFolderCopy.newFolder) {\n                        namingFolder = true"),
+        XCTAssertTrue(macMenu.contains("OrbitMenuAction(SessionFolderCopy.Words(l10n).newFolder) {\n                        namingFolder = true"),
                       "New Folder… sits flush with the other scope menu labels, matching web")
-        XCTAssertTrue(macMenu.contains("\"Filter by Tag\"") && macMenu.contains("\"Group by Tag\""),
+        XCTAssertTrue(macMenu.contains("OrbitL10n.Sessions.listFilterByTag") && macMenu.contains("OrbitL10n.Sessions.listGroupByTag"),
                       "tag filter and grouping live in the macOS scope menu, matching web")
         XCTAssertFalse(macMenu.contains("\"Workspace Settings…\""),
                        "Workspace Settings stays on the sidebar context menu rather than the scope menu, matching web")
@@ -592,19 +592,19 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let swipeable = try slice(agents, from: "private func folderSwipeable<Row: View>(_ row: SessionFolderRow, content: Row) -> some View {",
                                   to: "\n    }")
         XCTAssertEqual(try branches(of: ".circleSwipeActions(id: \"folder:\\(row.folder.id)\"", in: agents), ["os(iOS)"])
-        XCTAssertTrue(swipeable.contains("SessionFolderCopy.pin"))
-        XCTAssertTrue(swipeable.contains("SessionFolderCopy.unpin"))
-        XCTAssertTrue(swipeable.contains("SessionFolderCopy.newSessionSwipe"))
-        XCTAssertTrue(swipeable.contains("SessionFolderCopy.renameSwipe"))
-        XCTAssertTrue(swipeable.contains("SessionFolderCopy.deleteSwipe"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).pin"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).unpin"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).newSessionSwipe"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).renameSwipe"))
+        XCTAssertTrue(swipeable.contains("SessionFolderCopy.Words(l10n).deleteSwipe"))
         XCTAssertTrue(swipeable.contains("leadingFullSwipe: true, fullSwipeRemovesRow: false"))
         XCTAssertTrue(swipeable.contains(".swipeActions(edge: .trailing, allowsFullSwipe: false)"))
 
         let row = try slice(agents, from: "private func folderRow(_ row: SessionFolderRow)", to: "\n    }")
         XCTAssertTrue(row.contains("return folderSwipeable(row, content: content)"))
         let menu = try slice(row, from: ".contextMenu {", to: "\n        }")
-        XCTAssertTrue(menu.contains("SessionFolderCopy.newSession"))
-        XCTAssertTrue(menu.contains("SessionFolderCopy.pin"))
-        XCTAssertTrue(menu.contains("SessionFolderCopy.unpin"))
+        XCTAssertTrue(menu.contains("SessionFolderCopy.Words(l10n).newSession"))
+        XCTAssertTrue(menu.contains("SessionFolderCopy.Words(l10n).pin"))
+        XCTAssertTrue(menu.contains("SessionFolderCopy.Words(l10n).unpin"))
     }
 }

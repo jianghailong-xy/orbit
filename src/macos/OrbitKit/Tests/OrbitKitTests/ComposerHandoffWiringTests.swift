@@ -132,15 +132,19 @@ final class ComposerHandoffWiringTests: XCTestCase {
     func testTheComposerShowsWhatTheArmedReplyWillAnswer() throws {
         let composer = try source(Self.composerPath)
 
-        XCTAssertTrue(composer.contains("Text(reply.banner)"),
+        XCTAssertTrue(composer.contains("Text(words.replyBanner(reply.banner))"),
                       "the reply bar prints the banner its card built")
-        XCTAssertTrue(composer.contains("console.replyContext?.placeholder ?? Self.idlePlaceholder"),
+        XCTAssertTrue(composer.contains(
+            "console.replyContext.map { words.word($0.placeholder) } ?? l10n.t(Self.idlePlaceholder)"),
                       "an armed composer asks for what that reply needs; an idle one says its idle words")
         // The idle words: the web's "Reply…" on the Mac (docs/mocks/macos-web-alignment, session row "Composer"),
         // the iPhone's own "Message…".
-        XCTAssertTrue(composer.contains("#if os(macOS)\n    static let idlePlaceholder = \"Reply…\"\n    #else\n"
-                                        + "    static let idlePlaceholder = \"Message…\"\n    #endif"),
+        XCTAssertTrue(composer.contains(
+            "#if os(macOS)\n    static let idlePlaceholder = OrbitL10n.Sessions.composerReplyPlaceholder\n    #else\n"
+                + "    static let idlePlaceholder = OrbitL10n.Sessions.composerMessagePlaceholder\n    #endif"),
                       "an idle composer says Reply… on the Mac and Message… on the iPhone")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.composerReplyPlaceholder), "Reply…")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.composerMessagePlaceholder), "Message…")
     }
 
     // MARK: 3 — declining a proposal is a conversation; denying a tool call is not
@@ -315,7 +319,7 @@ final class ComposerHandoffWiringTests: XCTestCase {
         XCTAssertTrue(statements.contains("console.startOwnerItemReply(row, isPause: isPause)"),
                       "the press must hand the reply to the composer, with the row and the kind it "
                           + "was drawn for; without the row there is no item to talk about")
-        XCTAssertTrue(statements.contains("Text(Approvals.chatAction).approvalActionLabel()"),
+        XCTAssertTrue(statements.contains("Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).approvalActionLabel()"),
                       "and it is labelled from the word every composer handoff shares")
 
         let console = try source(Self.consolePath)

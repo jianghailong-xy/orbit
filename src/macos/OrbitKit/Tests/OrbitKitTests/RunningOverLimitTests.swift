@@ -52,8 +52,11 @@ final class RunningOverLimitTests: XCTestCase {
             dir = dir.deletingLastPathComponent()
         }
         let source = try XCTUnwrap(web, "src/web/src/lib/queuedCapacity.ts was not found above this test file")
-        XCTAssertTrue(source.contains("return `over limit · ${active}/${limit}`;"))
-        XCTAssertTrue(source.contains("`Started over ${runner}'s limit by you`"))
-        XCTAssertTrue(source.contains("\"Started over the runner's limit by you\""))
+        for key in ["transcriptCapacityOverLimit", "transcriptCapacityStartedOverOn", "transcriptCapacityStartedOver"] {
+            XCTAssertTrue(source.contains("t('sessions.\(key)'"), "the web no longer says sessions.\(key)")
+        }
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertNotEqual(QueuedCapacity.overLimitTag(o, l10n: zh), QueuedCapacity.overLimitTag(o))
+        XCTAssertNotEqual(QueuedCapacity.overLimitHint(o, l10n: zh), QueuedCapacity.overLimitHint(o))
     }
 }

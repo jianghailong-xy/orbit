@@ -24,16 +24,16 @@ final class PutBackWiringTests: XCTestCase {
 
     func testTheMetaRowOffersItBesideWhatItSays() throws {
         let bubbles = try source(app + "Views/Console/MessageBubbles.swift")
-        XCTAssertTrue(bubbles.contains("Text(\"Put back in the composer\").font(.orbitMeta)"))
+        XCTAssertTrue(bubbles.contains("Text(UserBubble.putBackLabel(l10n)).font(.orbitMeta)"))
         // Beside "Not delivered", and beside "Couldn't confirm it was read" — which is said in the
         // warning tone now, as web's and Android's are.
-        let notDelivered = try XCTUnwrap(bubbles.range(of: "Label(SteerDelivery.state(\"failed\").label, systemImage: \"exclamationmark.circle\")"))
+        let notDelivered = try XCTUnwrap(bubbles.range(of: "Label(SteerDelivery.state(\"failed\", l10n: l10n).label, systemImage: \"exclamationmark.circle\")"))
         let firstOffer = try XCTUnwrap(bubbles.range(of: "putBackButton", range: notDelivered.upperBound..<bubbles.endIndex))
         XCTAssertLessThan(bubbles.distance(from: notDelivered.upperBound, to: firstOffer.lowerBound), 120)
         XCTAssertTrue(bubbles.contains("} else if SteerDelivery.state(bubble.delivery).tone == .failed {"))
-        XCTAssertTrue(bubbles.contains("Label(SteerDelivery.state(bubble.delivery).label, systemImage: \"exclamationmark.circle\")"))
+        XCTAssertTrue(bubbles.contains("Label(SteerDelivery.state(bubble.delivery, l10n: l10n).label, systemImage: \"exclamationmark.circle\")"))
         // A receipt's row says why, under the line that says it did not land.
-        XCTAssertTrue(bubbles.contains("SteerDelivery.failureExplanation(code: bubble.deliveryCode, reason: bubble.deliveryReason)"))
+        XCTAssertTrue(bubbles.contains("SteerDelivery.failureExplanation(code: bubble.deliveryCode, reason: bubble.deliveryReason, l10n: l10n)"))
         XCTAssertTrue(bubbles.contains("meta\n                why\n"))
     }
 

@@ -38,7 +38,7 @@ final class SessionListSectionTitleWiringTests: XCTestCase {
     /// buckets, the Pinned and Needs you titles that fold, the tag buckets and the search hits'.
     func testEverySessionListSectionTitleDrawsThroughTitledSection() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
-        XCTAssertTrue(agents.contains("} title: {\n                Text(section.title).textCase(nil)"),
+        XCTAssertTrue(agents.contains("} title: {\n                Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)"),
                       "a recency bucket's title")
         XCTAssertTrue(agents.contains("} title: {\n                foldSectionHeader(section.title, folded: folded)"),
                       "the folding Pinned and Needs you titles")
@@ -82,7 +82,7 @@ final class SessionListSectionTitleWiringTests: XCTestCase {
     func testTheFolderPageTitlesScrollAwayToo() throws {
         let page = code(try appSource("Views/SessionFolderPage.swift"))
         XCTAssertFalse(page.contains("} header: {"), "no section on the folder page keeps a pinned header")
-        XCTAssertTrue(page.contains("} title: {\n                Text(section.title).textCase(nil)"),
+        XCTAssertTrue(page.contains("} title: {\n                Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)"),
                       "a recency bucket's title")
         XCTAssertTrue(page.contains("} title: {\n                foldSectionHeader(section.title, folded: folded)"),
                       "the folding Pinned and Needs you titles")

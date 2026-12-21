@@ -205,7 +205,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
         XCTAssertTrue(handoff.contains("console.startOwnerItemReply(row, isPause: isPause)"),
                       "the press must hand the reply to the composer with the row it was drawn for; "
                           + "without the row there is no item to talk about")
-        XCTAssertTrue(handoff.contains("Text(Approvals.chatAction).approvalActionLabel()"),
+        XCTAssertTrue(handoff.contains("Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).approvalActionLabel()"),
                       "and it wears the word every other composer handoff wears")
         XCTAssertTrue(handoff.contains(".buttonStyle(.bordered)"),
                       "the handoff is the secondary control, beside the one write")
@@ -502,7 +502,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
         XCTAssertTrue(branch.contains("makePress: { makePress($0, row: whoFixes) }"),
                       "the server's other doors are made exactly as the card makes them")
         XCTAssertFalse(branch.contains("ownerLine"), "D3: no footer on this card")
-        XCTAssertFalse(branch.contains("Approvals.chatAction"),
+        XCTAssertFalse(branch.contains("Approvals.chatAction") || branch.contains("ownerRequestChat"),
                        "D2: no bordered Chat about this — a plain link beside Ask again, or nothing")
     }
 

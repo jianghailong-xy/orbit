@@ -256,10 +256,11 @@ final class CoordinatorChangeTests: XCTestCase {
             XCTAssertTrue(lib.contains(literal), "coordinatorWorkspace.ts no longer says \(literal)")
         }
         let folders = try source("src/web/src/lib/sessionFolders.ts")
-        for literal in ["`Coordinator of ${project}`",
-                        "coordinatorMoves: '\(SessionMoveCopy.coordinatorMoves)'",
-                        "`Changes made so far stay on branch ${answer.branch} in ${fromWorkspace}.`",
-                        "`${files} merged into ${answer.mergeTarget ?? 'main'} yet. ${they} on branch ${answer.branch} in ${fromWorkspace}.`"] {
+        for literal in ["coordinatorOf: (project: string) => t('sessions.folderCoordinatorOf', { project })",
+                        "coordinatorMoves: t('sessions.folderCoordinatorMoves')",
+                        "t('sessions.folderFilesStay', { branch: answer.branch, workspace: fromWorkspace })",
+                        "t('sessions.folderFilesUnmerged', {",
+                        "target: answer.mergeTarget ?? 'main',"] {
             XCTAssertTrue(folders.contains(literal), "sessionFolders.ts no longer says \(literal)")
         }
         let card = try source("src/web/src/components/ProjectCoordinatorCard.tsx")

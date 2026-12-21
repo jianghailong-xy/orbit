@@ -92,14 +92,15 @@ extension EnvironmentValues {
 /// runner's update holds the turn, `Queued · runner updating` in its place, opening to why. Every
 /// card's queued line draws it, so a card says what holds it exactly as a message does.
 struct QueuedWord: View {
-    var label: String = RunnerUpdating.queuedWord
+    var label: String? = nil
+    @Environment(\.l10n) private var l10n
     @Environment(\.runnerUpdatingQueued) private var held
 
     var body: some View {
         if let held {
             RunnerUpdatingTagView(foot: held)
         } else {
-            Text(label).font(.orbitMeta).foregroundStyle(.secondary)
+            Text(label ?? RunnerUpdating.queued(l10n)).font(.orbitMeta).foregroundStyle(.secondary)
         }
     }
 }
@@ -111,13 +112,14 @@ struct RunnerUpdatingQueuedView: View {
     let machine: String?
     var runnerID: String? = nil
     var onOpenSession: (String) -> Void = { _ in }
+    @Environment(\.l10n) private var l10n
     /// The turns' links, which the page opens in place rather than handing to the system.
     private static let turnScheme = "orbit-turn:"
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(spacing: 10) {
-                Text(RunnerUpdating.title(session))
+                Text(RunnerUpdating.title(session, l10n: l10n))
                     .font(.headline)
                 Text(description)
                     .font(.callout)
@@ -130,7 +132,7 @@ struct RunnerUpdatingQueuedView: View {
                         onOpenSession(String(link.dropFirst(Self.turnScheme.count)))
                         return .handled
                     })
-                if let waited = RunnerUpdating.waited(session, now: context.date) {
+                if let waited = RunnerUpdating.waited(session, now: context.date, l10n: l10n) {
                     Text(waited).font(.footnote).foregroundStyle(.tertiary)
                 }
                 if let runnerID, !RunnerUpdating.stopping(session) {
@@ -150,7 +152,7 @@ struct RunnerUpdatingQueuedView: View {
     /// The parts as one text, each turn a link the page opens in place.
     private var description: AttributedString {
         var out = AttributedString()
-        for part in RunnerUpdating.description(session, machine: machine) {
+        for part in RunnerUpdating.description(session, machine: machine, l10n: l10n) {
             switch part {
             case .text(let words):
                 out += AttributedString(words)
@@ -175,6 +177,7 @@ struct RunnerUpdatingTagView: View {
     /// ` · Cancel` after the tag, under a message no runner has taken yet (`HeldCancel`): in the
     /// tint, the tag staying muted. Nil draws the tag alone.
     var onCancel: (() -> Void)? = nil
+    @Environment(\.l10n) private var l10n
     @State private var open = false
 
     private var full: Bool { QueuedCapacity.holds(foot.session) }
@@ -184,12 +187,12 @@ struct RunnerUpdatingTagView: View {
         // view it hangs from, and a muted row greyed the popover's title and Run now's label with it.
         HStack(spacing: 4) {
             Group {
-                Text(RunnerUpdating.queuedWord)
+                Text(RunnerUpdating.queued(l10n))
                 Text("·")
             }
             .font(.orbitMeta).foregroundStyle(.secondary)
             Button { open = true } label: {
-                Text(full ? QueuedCapacity.tag(foot.session) : RunnerUpdating.tag(foot.session))
+                Text(full ? QueuedCapacity.tag(foot.session, l10n: l10n) : RunnerUpdating.tag(foot.session, l10n: l10n))
                     .underline(pattern: .dot)
                     .font(.orbitMeta).foregroundStyle(.secondary)
             }
@@ -198,7 +201,7 @@ struct RunnerUpdatingTagView: View {
             if let onCancel {
                 Text("·").font(.orbitMeta).foregroundStyle(.secondary)
                 Button { onCancel() } label: {
-                    Text(HeldCancel.label).font(.orbitMeta)
+                    Text(l10n.t(OrbitL10n.Common.cancel)).font(.orbitMeta)
                 }
                 .buttonStyle(.plain).foregroundStyle(.tint)
                 .contentShape(Rectangle())
@@ -211,22 +214,22 @@ struct RunnerUpdatingTagView: View {
     private var pop: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 6) {
-                Text(full ? QueuedCapacity.title(foot.session) : RunnerUpdating.title(foot.session))
+                Text(full ? QueuedCapacity.title(foot.session, l10n: l10n) : RunnerUpdating.title(foot.session, l10n: l10n))
                     .font(.headline)
                 if full {
-                    CapacityHeldPopBody(pop: QueuedCapacity.pop(foot.session, machine: foot.machine),
-                                        waited: QueuedCapacity.waited(foot.session, now: context.date))
+                    CapacityHeldPopBody(pop: QueuedCapacity.pop(foot.session, machine: foot.machine, l10n: l10n),
+                                        waited: QueuedCapacity.waited(foot.session, now: context.date, l10n: l10n))
                     if let note = QueuedCapacity.runNowNote(foot.session, machine: foot.machine,
                                                             runnerActive: foot.runnerActive,
-                                                            runnerLimit: foot.runnerLimit) {
+                                                            runnerLimit: foot.runnerLimit, l10n: l10n) {
                         RunNowControl(session: foot.session, note: note) { open = false }
                             .padding(.top, 6)
                     }
                 } else {
-                    Text(RunnerUpdating.messageText(foot.session, machine: foot.machine))
+                    Text(RunnerUpdating.messageText(foot.session, machine: foot.machine, l10n: l10n))
                         .font(.callout)
-                    if let waited = RunnerUpdating.waited(foot.session, now: context.date) {
-                        Text("\(waited).").font(.callout).foregroundStyle(.secondary)
+                    if let waited = RunnerUpdating.waited(foot.session, now: context.date, l10n: l10n) {
+                        Text(l10n.t(OrbitL10n.Sessions.transcriptCapacityWaitedSentence, ["waited": .text(waited)])).font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 if let runnerID = foot.runnerID, !full, !RunnerUpdating.stopping(foot.session) {
@@ -251,6 +254,7 @@ struct RunnerUpdatingTagView: View {
 /// limit, this turn only, and closes the popover; a refused one says why in an alert.
 private struct RunNowControl: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let session: Session
     let note: String
     let done: () -> Void
@@ -275,7 +279,7 @@ private struct RunNowControl: View {
                 } label: {
                     // The words stay to hold the width while the spinner covers them, so the button
                     // does not shrink and jump under the finger.
-                    Text(QueuedCapacity.RUN_NOW)
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptCapacityRunNow))
                         .opacity(busy ? 0 : 1)
                         .overlay { if busy { ProgressView().controlSize(.small).tint(.white) } }
                 }
@@ -289,9 +293,9 @@ private struct RunNowControl: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("run-now-note")
         }
-        .alert(QueuedCapacity.RUN_NOW_FAILED, isPresented: Binding(
+        .alert(l10n.t(OrbitL10n.Sessions.transcriptCapacityRunNowFailed), isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) { failure = nil }
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { failure = nil }
         } message: {
             Text(failure ?? "")
         }
@@ -326,6 +330,7 @@ struct CapacityHeldPopBody: View {
     let pop: QueuedCapacity.Pop
     let waited: String?
     var note: String? = nil
+    @Environment(\.l10n) private var l10n
 
     private enum Kind { case turn, job, free, over }
 
@@ -350,7 +355,7 @@ struct CapacityHeldPopBody: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            Text(note ?? (pop.when + (waited.map { " \($0)." } ?? "")))
+            Text(note ?? (pop.when + (waited.map { " " + l10n.t(OrbitL10n.Sessions.transcriptCapacityWaitedSentence, ["waited": .text($0)]) } ?? "")))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -384,6 +389,7 @@ struct CapacityHeldPopBody: View {
 /// board; a press says who started it over whose limit.
 struct RunningOverLimitTagView: View {
     let overflow: RunningOverLimit
+    @Environment(\.l10n) private var l10n
     @State private var open = false
     #if os(iOS)
     @ScaledMetric(relativeTo: .caption2) private var tagSize: CGFloat = 10
@@ -401,9 +407,9 @@ struct RunningOverLimitTagView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(QueuedCapacity.RUNNING_WORD).font(.orbitMeta).foregroundStyle(.secondary)
+            Text(l10n.t(OrbitL10n.Sessions.displayRunning)).font(.orbitMeta).foregroundStyle(.secondary)
             Button { open = true } label: {
-                Text(QueuedCapacity.overLimitTag(overflow))
+                Text(QueuedCapacity.overLimitTag(overflow, l10n: l10n))
                     .font(.orbitTag(tagSize))
                     .foregroundStyle(Self.ink)
                     .padding(.horizontal, 6).padding(.vertical, 1)
@@ -411,9 +417,9 @@ struct RunningOverLimitTagView: View {
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Self.edge, lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .help(QueuedCapacity.overLimitHint(overflow))
+            .help(QueuedCapacity.overLimitHint(overflow, l10n: l10n))
             .popover(isPresented: $open) {
-                Text(QueuedCapacity.overLimitHint(overflow)).font(.callout)
+                Text(QueuedCapacity.overLimitHint(overflow, l10n: l10n)).font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(12)
                     .presentationCompactAdaptation(.popover)
@@ -430,6 +436,7 @@ struct RunningOverLimitTagView: View {
 /// hold has lifted.
 struct DiskLowCardView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let sessionID: String
     @State private var busy = false
     @State private var failure: String?
@@ -466,7 +473,7 @@ struct DiskLowCardView: View {
         .accessibilityIdentifier("disk-low-card")
         .alert(QueuedDiskLow.startAnywayFailed, isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) { failure = nil }
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { failure = nil }
         } message: {
             Text(failure ?? "")
         }

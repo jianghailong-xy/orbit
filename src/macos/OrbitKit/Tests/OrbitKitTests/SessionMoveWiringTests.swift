@@ -218,7 +218,7 @@ final class SessionMoveWiringTests: XCTestCase {
                        "the swipe and the menu both reach the coordinator through the callback")
         XCTAssertEqual(agents.components(separatedBy: "onMove:").count - 1, 2,
                        "the list hands a session over from its entries and its tag groups")
-        XCTAssertEqual(try branches(of: "Label(SessionProjectCopy.move, systemImage: \"folder\")", in: project), [],
+        XCTAssertEqual(try branches(of: "Label(SessionProjectCopy.Words(l10n).move, systemImage: \"folder\")", in: project), [],
                        "the project's menu Move is every platform's")
 
         let sheet = code(try appSource("Views/SessionMoveSheet.swift"))
@@ -246,7 +246,7 @@ final class SessionMoveWiringTests: XCTestCase {
         }
         XCTAssertFalse(try slice(console, from: "private var moveFromCard: (() -> Void)? {", to: "\n    }").contains("#if"))
         let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
-        XCTAssertTrue(menu.contains("OrbitMenuAction(\"Move…\", systemImage: \"folder\""),
+        XCTAssertTrue(menu.contains("OrbitMenuAction(l10n.t(OrbitL10n.Sessions.folderMoveEllipsis), systemImage: \"folder\""),
                       "the session's ⋯ menu has Move…")
         XCTAssertTrue(menu.contains("openMove(session)"), "Move… opens the move sheet")
         XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [], "the menu is every platform's")

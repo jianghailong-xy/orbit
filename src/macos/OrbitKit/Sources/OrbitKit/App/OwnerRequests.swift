@@ -4,7 +4,7 @@ import Foundation
 /// asked, and behind a push's actions. Every word and rule the views draw is here, pure and tested;
 /// the web says the same things (`lib/ownerRequests.ts`, `components/OwnerRequestCard.tsx`).
 public enum OwnerRequests {
-    public static let waitingOnYou = "Waiting on you"
+    public static let waitingOnYou = OrbitL10n(.en).t(OrbitL10n.Sessions.ownerRequestWaitingOnYou)
 
     // MARK: localized display titles for system kinds
 
@@ -93,42 +93,42 @@ public enum OwnerRequests {
     // MARK: per kind
 
     /// The tag beside the title.
-    public static func kindTag(_ kind: OwnerRequestKind) -> String {
+    public static func kindTag(_ kind: OwnerRequestKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case .decision:   return "DECISION"
-        case .secret:     return "SECRET"
-        case .manualStep: return "STEPS"
-        case .confirm:    return "CONFIRM"
-        case .wikiCreate: return "WIKI"
-        case .settingsChange: return "SETTINGS"
-        case .browserSignIn: return "SIGN IN"
-        case .change: return ChangeCopy.tag
-        case .projectReopen: return "REOPEN"
-        case .gitIdentity: return GitIdentityCopy.tag
-        case .landingPolicyChange: return LandingPolicyChangeCopy.tag
+        case .decision:   return l10n.t(OrbitL10n.Sessions.ownerRequestTagDecision)
+        case .secret:     return l10n.t(OrbitL10n.Sessions.ownerRequestTagSecret)
+        case .manualStep: return l10n.t(OrbitL10n.Sessions.ownerRequestTagSteps)
+        case .confirm:    return l10n.t(OrbitL10n.Sessions.ownerRequestTagConfirm)
+        case .wikiCreate: return l10n.t(OrbitL10n.Sessions.ownerRequestTagWiki)
+        case .settingsChange: return l10n.t(OrbitL10n.Sessions.ownerRequestTagSettings)
+        case .browserSignIn: return l10n.t(OrbitL10n.Sessions.ownerRequestTagSignIn)
+        case .change: return l10n.t(OrbitL10n.Sessions.ownerRequestTagSetting)
+        case .projectReopen: return l10n.t(OrbitL10n.Sessions.ownerRequestTagReopen)
+        case .gitIdentity: return l10n.t(OrbitL10n.Sessions.ownerRequestTagGit)
+        case .landingPolicyChange: return l10n.t(OrbitL10n.Sessions.ownerRequestTagLandingPolicy)
         }
     }
 
     /// The card's primary button.
-    public static func primaryLabel(_ kind: OwnerRequestKind) -> String {
+    public static func primaryLabel(_ kind: OwnerRequestKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case .decision:   return "Send answer"
-        case .secret:     return "Provide key"
-        case .manualStep: return "Mark done"
-        case .confirm:    return "Confirm"
-        case .wikiCreate: return "Create wiki"
-        case .settingsChange: return SettingsChangeCopy.save
-        case .browserSignIn: return BrowserSignInCopy.openBrowser
-        case .change: return ChangeCopy.primary
-        case .projectReopen: return ProjectReopenCopy.reopen
-        case .gitIdentity: return GitIdentityCopy.primary
-        case .landingPolicyChange: return LandingPolicyChangeCopy.apply
+        case .decision:   return l10n.t(OrbitL10n.Sessions.ownerRequestSendAnswer)
+        case .secret:     return l10n.t(OrbitL10n.Sessions.ownerRequestProvideKey)
+        case .manualStep: return l10n.t(OrbitL10n.Sessions.ownerRequestMarkDone)
+        case .confirm:    return l10n.t(OrbitL10n.Sessions.ownerRequestConfirm)
+        case .wikiCreate: return l10n.t(OrbitL10n.Sessions.ownerRequestCreateWiki)
+        case .settingsChange: return l10n.t(OrbitL10n.Sessions.ownerRequestSaveChanges)
+        case .browserSignIn: return l10n.t(OrbitL10n.Sessions.ownerRequestOpenBrowser)
+        case .change: return l10n.t(OrbitL10n.Sessions.ownerRequestApply)
+        case .projectReopen: return l10n.t(OrbitL10n.Sessions.ownerRequestReopen)
+        case .gitIdentity: return l10n.t(OrbitL10n.Sessions.ownerRequestSaveAndContinue)
+        case .landingPolicyChange: return l10n.t(OrbitL10n.Sessions.ownerRequestConfirmPolicy)
         }
     }
 
     /// The way out of doing it, which always asks why.
-    public static func declineLabel(_ kind: OwnerRequestKind) -> String {
-        kind == .manualStep ? "Can’t do this…" : "Decline…"
+    public static func declineLabel(_ kind: OwnerRequestKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(kind == .manualStep ? OrbitL10n.Sessions.ownerRequestCantDoThis : OrbitL10n.Sessions.ownerRequestDeclineEllipsis)
     }
 
     // MARK: the pending card
@@ -150,35 +150,66 @@ public enum OwnerRequests {
     }
 
     /// "expires in 3d", "expired", or nil when there is no deadline.
-    public static func expiryText(_ request: OwnerRequest, now: Date = Date()) -> String? {
+    public static func expiryText(_ request: OwnerRequest, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = request.expiresAt.flatMap(RelativeTime.parse) else { return nil }
         let left = at.timeIntervalSince(now)
-        return left <= 0 ? "expired" : "expires in \(RelativeTime.span(left))"
+        return left <= 0 ? l10n.t(OrbitL10n.Sessions.ownerRequestExpired)
+            : l10n.t(OrbitL10n.Sessions.ownerRequestExpiresIn, ["span": .text(span(left, l10n: l10n))])
     }
 
     /// The header's right half: "Asked 2m ago · expires in 3d".
-    public static func askedLine(_ request: OwnerRequest, now: Date = Date()) -> String {
-        let asked = "Asked \(RelativeTime.ago(request.createdAt, now: now) ?? "just now")"
-        return expiryText(request, now: now).map { "\(asked) · \($0)" } ?? asked
+    public static func askedLine(_ request: OwnerRequest, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let since = RelativeTime.parse(request.createdAt).map { now.timeIntervalSince($0) } ?? 0
+        let ago = since < 10 ? l10n.t(OrbitL10n.Sessions.ownerRequestJustNow)
+            : l10n.t(OrbitL10n.Sessions.ownerRequestAgo, ["span": .text(span(since, l10n: l10n))])
+        let asked = l10n.t(OrbitL10n.Sessions.ownerRequestAsked, ["ago": .text(ago)])
+        return expiryText(request, now: now, l10n: l10n).map { "\(asked) · \($0)" } ?? asked
+    }
+
+    /// A span on the card's header, rounded as `RelativeTime.span` rounds it: "12m", "3h 20m", "2d 4h".
+    private static func span(_ seconds: TimeInterval, l10n: OrbitL10n) -> String {
+        let whole = Int(max(0, seconds))
+        func one(_ key: String, _ count: Int) -> String { l10n.t(key, ["count": .number(count)]) }
+        if whole < 60 { return one(OrbitL10n.Sessions.ownerRequestSpanSeconds, max(1, whole)) }
+        if whole < 3_600 { return one(OrbitL10n.Sessions.ownerRequestSpanMinutes, whole / 60) }
+        if whole < 86_400 {
+            let hours = whole / 3_600, minutes = whole % 3_600 / 60
+            return hours < 6 && minutes > 0
+                ? l10n.t(OrbitL10n.Sessions.ownerRequestSpanHoursMinutes, ["hours": .number(hours), "minutes": .number(minutes)])
+                : one(OrbitL10n.Sessions.ownerRequestSpanHours, hours)
+        }
+        let days = whole / 86_400, hours = whole % 86_400 / 3_600
+        return days < 3 && hours > 0
+            ? l10n.t(OrbitL10n.Sessions.ownerRequestSpanDaysHours, ["days": .number(days), "hours": .number(hours)])
+            : one(OrbitL10n.Sessions.ownerRequestSpanDays, days)
     }
 
     /// "When the task ends, or after 7 days" — what ends a delivered key (design §6.1).
-    public static func removedText(_ request: OwnerRequest) -> String {
-        request.secretScope == "SESSION" ? "When the session ends, or after 7 days"
-            : "When the task ends, or after 7 days"
+    public static func removedText(_ request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(request.secretScope == "SESSION" ? OrbitL10n.Sessions.ownerRequestRemovedWithSession
+            : OrbitL10n.Sessions.ownerRequestRemovedWithTask)
+    }
+
+    /// "as DEEPSEEK_API_KEY", or "at ~/.config/key" for a file.
+    private static func target(envVar: String, filePath: String?, l10n: OrbitL10n) -> String {
+        filePath.map { l10n.t(OrbitL10n.Sessions.ownerRequestTargetFile, ["path": .text($0)]) }
+            ?? l10n.t(OrbitL10n.Sessions.ownerRequestTargetEnv, ["name": .text(envVar)])
     }
 
     /// "Runner HPC as DEEPSEEK_API_KEY", or "… at ~/.config/key" for a file.
-    public static func destination(_ spec: OwnerRequestSecretSpec, runner: String) -> String {
-        "Runner \(runner) \(spec.filePath != nil ? "at" : "as") \(spec.filePath ?? spec.envVar ?? spec.name)"
+    public static func destination(_ spec: OwnerRequestSecretSpec, runner: String,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestDestination, [
+            "runner": .text(runner),
+            "targets": .text(target(envVar: spec.envVar ?? spec.name, filePath: spec.filePath, l10n: l10n)),
+        ])
     }
 
     /// The line under the key's field, in the secrets design's wording (§7.3), not the mockup's.
-    public static func secretNotice(_ spec: OwnerRequestSecretSpec, runner: String) -> String {
-        let where_ = spec.filePath != nil
-            ? "Goes straight to \(runner) as a file. Orbit keeps it out of this conversation, but any program running as the runner’s user on \(runner) can read the file until it is removed."
-            : "Goes straight to \(runner). Orbit keeps it out of this conversation and away from the agent; only commands the agent runs with it can use it."
-        return "\(where_) Use a key you can revoke."
+    public static func secretNotice(_ spec: OwnerRequestSecretSpec, runner: String,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(spec.filePath != nil ? OrbitL10n.Sessions.ownerRequestSecretNoticeFile : OrbitL10n.Sessions.ownerRequestSecretNotice,
+               ["runner": .text(runner)])
     }
 
     // MARK: a request asking for several keys (docs/mocks/owner-request-multi-secret)
@@ -190,62 +221,72 @@ public enum OwnerRequests {
     }
 
     /// "Provide 2 keys".
-    public static func provideKeys(_ count: Int) -> String { "Provide \(count) keys" }
+    public static func provideKeys(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestProvideKeys, ["count": .number(count)])
+    }
 
     /// Where every key goes, "as" once for a run of env vars: "as A and B", "as A, at ~/k and as C".
-    static func keysTargets(_ keys: [OwnerRequestSecretKey], separator: (Int) -> String) -> String {
+    static func keysTargets(_ keys: [OwnerRequestSecretKey], l10n: OrbitL10n, separator: (Int) -> String) -> String {
         var out = ""
         for (index, key) in keys.enumerated() {
             if index > 0 { out += separator(index) }
-            if let path = key.filePath {
-                out += "at \(path)"
+            let afterEnv = index > 0 && keys[index - 1].filePath == nil
+            if key.filePath == nil, afterEnv {
+                out += key.envVar ?? key.name
             } else {
-                let afterEnv = index > 0 && keys[index - 1].filePath == nil
-                out += afterEnv ? (key.envVar ?? key.name) : "as \(key.envVar ?? key.name)"
+                out += target(envVar: key.envVar ?? key.name, filePath: key.filePath, l10n: l10n)
             }
         }
         return out
     }
 
     /// The Delivered to fact: "Runner HPC as R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY".
-    public static func keysDestination(_ keys: [OwnerRequestSecretKey], runner: String) -> String {
-        "Runner \(runner) \(keysTargets(keys) { _ in ", " })"
+    public static func keysDestination(_ keys: [OwnerRequestSecretKey], runner: String,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let targets = keysTargets(keys, l10n: l10n) { _ in l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator) }
+        return l10n.t(OrbitL10n.Sessions.ownerRequestDestination, ["runner": .text(runner), "targets": .text(targets)])
     }
 
     /// The outcome line: "Delivered to HPC as R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY".
-    public static func keysDelivered(_ keys: [OwnerRequestSecretKey], runner: String) -> String {
-        "Delivered to \(runner) \(keysTargets(keys) { $0 == keys.count - 1 ? " and " : ", " })"
+    public static func keysDelivered(_ keys: [OwnerRequestSecretKey], runner: String,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let targets = keysTargets(keys, l10n: l10n) {
+            l10n.t($0 == keys.count - 1 ? OrbitL10n.Sessions.ownerRequestListLast : OrbitL10n.Sessions.ownerRequestListSeparator)
+        }
+        return l10n.t(OrbitL10n.Sessions.ownerRequestDelivered, ["runner": .text(runner), "targets": .text(targets)])
     }
 
     /// The one notice under a multi-key card's keys.
-    public static func secretKeysNotice(_ keys: [OwnerRequestSecretKey], runner: String) -> String {
-        let where_ = keys.contains { $0.filePath != nil }
-            ? "Goes straight to \(runner). Orbit keeps these keys out of this conversation, but any program running as the runner’s user on \(runner) can read a key written to a file until it is removed."
-            : "Goes straight to \(runner). Orbit keeps these keys out of this conversation and away from the agent; only commands the agent runs with them can use them."
-        return "\(where_) Use keys you can revoke."
+    public static func secretKeysNotice(_ keys: [OwnerRequestSecretKey], runner: String,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(keys.contains { $0.filePath != nil } ? OrbitL10n.Sessions.ownerRequestKeysNoticeFile
+            : OrbitL10n.Sessions.ownerRequestKeysNotice, ["runner": .text(runner)])
     }
 
-    public static func keysOnItsWay(_ count: Int, runner: String) -> String { "\(count) keys are on their way to \(runner)." }
-    public static func runnerOfflineKeys(_ runner: String) -> String {
-        "\(runner) is offline. Orbit will deliver these when it comes back."
-    }
-    public static func reenterKeysAfterRemoval(_ runner: String) -> String {
-        "You can enter the keys again once \(runner) confirms the earlier ones are gone."
+    public static func keysOnItsWay(_ count: Int, runner: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestKeysOnTheirWay, ["count": .number(count), "runner": .text(runner)])
     }
     /// "R2_SECRET_ACCESS_KEY did not reach HPC, so neither key was delivered".
-    public static func keysDeliveryFailed(_ failedKey: String?, runner: String, count: Int) -> String {
-        "\(failedKey ?? "A key") did not reach \(runner), so \(count == 2 ? "neither key was" : "none of the keys were") delivered"
+    public static func keysDeliveryFailed(_ failedKey: String?, runner: String, count: Int,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(count == 2 ? OrbitL10n.Sessions.ownerRequestTwoKeysDidNotReach
+            : OrbitL10n.Sessions.ownerRequestManyKeysDidNotReach,
+               ["key": .text(failedKey ?? l10n.t(OrbitL10n.Sessions.ownerRequestAKey)), "runner": .text(runner)])
     }
     /// The server's note on a key not delivered only because another key of its request failed.
     static let siblingNotDelivered = "Not delivered: another key of this request did not reach the runner."
     /// The line under that: the failed key's own reason, then what to do.
-    public static func keysDeliveryFailedDetail(_ grant: OwnerRequestSecretGrant, count: Int) -> String {
-        failureNote(grant) + "Enter \(count == 2 ? "both" : "them all") again."
+    public static func keysDeliveryFailedDetail(_ grant: OwnerRequestSecretGrant, count: Int,
+                                                l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        failureNote(grant) + l10n.t(count == 2 ? OrbitL10n.Sessions.ownerRequestEnterBothAgain
+            : OrbitL10n.Sessions.ownerRequestEnterAllAgain)
     }
     /// The same line while the runner still drops the key it did receive (REMOVING): the keys can be entered again once
     /// it confirms.
-    public static func keysDeliveryFailedWhileRemoving(_ grant: OwnerRequestSecretGrant, runner: String, count: Int) -> String {
-        failureNote(grant) + "You can enter \(count == 2 ? "both" : "them all") again once \(runner) confirms the one it received is gone."
+    public static func keysDeliveryFailedWhileRemoving(_ grant: OwnerRequestSecretGrant, runner: String, count: Int,
+                                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        failureNote(grant) + l10n.t(count == 2 ? OrbitL10n.Sessions.ownerRequestEnterBothAgainOnce
+            : OrbitL10n.Sessions.ownerRequestEnterAllAgainOnce, ["runner": .text(runner)])
     }
     /// The runner's reason and a space, when it gave one (a sibling's own note says only that another key failed).
     private static func failureNote(_ grant: OwnerRequestSecretGrant) -> String {
@@ -268,25 +309,7 @@ public enum OwnerRequests {
         return .keys(parts)
     }
 
-    public static let keyPlaceholder = "Paste the key"
-    public static let saveToAccount = "Save to my account secrets for later runs"
-    public static let saveAsPlaceholder = "Name to save it under"
-    public static let enterKeyInstead = "Enter a key instead"
-    public static let declinePrompt = "Why? The session that asked reads this."
-    public static let declineButton = "Decline"
-    public static let keepIt = "Keep it"
-    public static let remindLater = "Remind me later"
-    public static let ifNobodyAnswers = "If nobody answers:"
-    public static let notRecorded = "That was not recorded"
-    public static let holdingUp = "Holding up"
-    public static let deliveredTo = "Delivered to"
-    public static let removed = "Removed"
-    public static let revoke = "Revoke"
-    public static let cancel = "Cancel"
-    public static let showNow = "Show now"
-    public static let yourAnswer = "Your answer"
-    public static let addNote = "Add a note (optional)"
-    public static let ownAnswer = "Or type your own answer…"
+    public static let notRecorded = OrbitL10n(.en).t(OrbitL10n.Sessions.ownerRequestNotRecorded)
 
     // MARK: Chat about this
 
@@ -294,7 +317,7 @@ public enum OwnerRequests {
     /// that asked, with the request named in front of the typed words. Nothing is resolved. The web's
     /// `OWNER_REQUEST_CHAT_PREFIX`, `OWNER_REQUEST_CHAT_PLACEHOLDER` and `ownerRequestChatContext`.
     public static let chatPrefix = "About your request: "
-    public static let chatPlaceholder = "Ask about this request…"
+    public static let chatPlaceholder = OrbitL10n(.en).t(OrbitL10n.Sessions.ownerRequestChatPlaceholder)
 
     /// What rides in front of the owner's words: which request, and that it is still open.
     public static func chatContext(_ request: OwnerRequest) -> String {
@@ -309,20 +332,20 @@ public enum OwnerRequests {
     private static let resolutionHead =
         try? NSRegularExpression(pattern: #"^Orbit owner request (\S+) \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] "#)
     private static let resolutionLabels: [String: String] = [
-        "DONE": "Owner action resolved",
-        "DECLINED": "Owner declined the request",
-        "EXPIRED": "Owner request expired",
-        "WITHDRAWN": "Owner request withdrawn",
+        "DONE": OrbitL10n.Sessions.ownerRequestTurnDone,
+        "DECLINED": OrbitL10n.Sessions.ownerRequestTurnDeclined,
+        "EXPIRED": OrbitL10n.Sessions.ownerRequestTurnExpired,
+        "WITHDRAWN": OrbitL10n.Sessions.ownerRequestTurnWithdrawn,
     ]
 
     /// The divider drawn for the turn Orbit starts when a request ends, or nil for any other turn
     /// (web parity: `resolutionTurnLabel`). Nobody typed it, so it is not the owner's bubble.
-    public static func resolutionTurnLabel(_ text: String) -> String? {
+    public static func resolutionTurnLabel(_ text: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard text.contains(resolutionMark), let head = resolutionHead,
               let match = head.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let range = Range(match.range(at: 2), in: text),
               let label = resolutionLabels[String(text[range])] else { return nil }
-        return "\(label) · turn started automatically"
+        return l10n.t(label)
     }
 
     /// The request a resolution turn tells its session about, in its public spelling (the server writes
@@ -335,13 +358,6 @@ public enum OwnerRequests {
               let range = Range(match.range(at: 1), in: text) else { return nil }
         return PublicID.toPublic(String(text[range]))
     }
-
-    /// The card's line for that turn, under who ended it (web `RESOLUTION_PROGRESS_COPY`).
-    public static let progressQueued = "Agent reads it next turn"
-    public static let progressSendNow = "Send now"
-    public static let progressSending = "Sending…"
-    public static let progressSteered = "Sent into this turn"
-    public static let progressRead = "Agent has it"
 
     /// Where each request's ending turn stands, by the request's public id: read once its echo is in the
     /// transcript, else as it waits on the queue — sent into the running turn, or queued, with Send now
@@ -364,20 +380,6 @@ public enum OwnerRequests {
         }
         return out
     }
-
-    public static func usingSaved(_ label: String) -> String { "Using saved “\(label)”" }
-    public static func useSaved(_ label: String) -> String { "Use saved “\(label)”" }
-    /// The lead before a multi-key card's saved-secret chips under each key.
-    public static let useSavedPrefix = "Use saved:"
-    public static func verifyHint(_ hint: String) -> String { "How to check: \(hint)" }
-    public static func onItsWay(_ runner: String) -> String { "Key is on its way to \(runner)." }
-    public static func runnerOffline(_ runner: String) -> String {
-        "\(runner) is offline. Orbit will deliver this when it comes back."
-    }
-    public static func reenterAfterRemoval(_ runner: String) -> String {
-        "You can enter a key again once \(runner) confirms the earlier one is gone."
-    }
-    public static func deliveryFailed(_ runner: String) -> String { "The key did not reach \(runner)" }
 
     /// The secret the owner is typing: held by the card's own state only, never stored, never in a
     /// URL, and emptied the moment it is handed to the request (design §7.2).
@@ -433,20 +435,29 @@ public enum OwnerRequests {
     // MARK: the resolved line
 
     /// What came of it: the summary's second line.
-    public static func outcomeLine(_ request: OwnerRequest, runner: String) -> String {
+    public static func outcomeLine(_ request: OwnerRequest, runner: String,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
         if request.kind == .projectReopen { return ProjectReopenCopy.outcomeLine(request) }
         if request.kind == .landingPolicyChange { return LandingPolicyChangeCopy.outcomeLine(request) }
-        if request.kind == .browserSignIn, request.state == .declined { return BrowserSignInCopy.notNow }
+        if request.kind == .browserSignIn, request.state == .declined { return l10n.t(OrbitL10n.Sessions.ownerRequestNotNow) }
+        let said = note?.isEmpty == false ? note : nil
         switch request.state {
-        case .declined:  return note.map { $0.isEmpty ? "Declined" : "Declined: “\($0)”" } ?? "Declined"
-        case .expired:   return "Expired before anyone answered"
-        case .withdrawn: return note.map { $0.isEmpty ? "Withdrawn" : "Withdrawn: “\($0)”" } ?? "Withdrawn"
+        case .declined:
+            return said.map { l10n.t(OrbitL10n.Sessions.ownerRequestDeclinedNote, ["note": .text($0)]) }
+                ?? l10n.t(OrbitL10n.Sessions.ownerRequestDeclined)
+        case .expired: return l10n.t(OrbitL10n.Sessions.ownerRequestExpiredUnanswered)
+        case .withdrawn:
+            return said.map { l10n.t(OrbitL10n.Sessions.ownerRequestWithdrawnNote, ["note": .text($0)]) }
+                ?? l10n.t(OrbitL10n.Sessions.ownerRequestWithdrawn)
         case .pending, .done: break
         }
-        if let keys = multiSecretKeys(request) { return keysDelivered(keys, runner: runner) }
+        if let keys = multiSecretKeys(request) { return keysDelivered(keys, runner: runner, l10n: l10n) }
         if request.kind == .secret, let spec = request.secretSpec {
-            return "Delivered to \(runner) \(spec.filePath != nil ? "at" : "as") \(spec.filePath ?? spec.envVar ?? spec.name)"
+            return l10n.t(OrbitL10n.Sessions.ownerRequestDelivered, [
+                "runner": .text(runner),
+                "targets": .text(target(envVar: spec.envVar ?? spec.name, filePath: spec.filePath, l10n: l10n)),
+            ])
         }
         if request.kind == .decision {
             let label = request.answer?.option.flatMap { index in
@@ -454,43 +465,54 @@ public enum OwnerRequests {
             }
             let said = request.answer?.text?.trimmingCharacters(in: .whitespacesAndNewlines)
             let words = (said?.isEmpty == false) ? said : nil
-            if let label { return words.map { "\(label): “\($0)”" } ?? label }
-            return words.map { "“\($0)”" } ?? "Answered"
+            if let label {
+                return words.map { l10n.t(OrbitL10n.Sessions.ownerRequestAnsweredWith, ["option": .text(label), "text": .text($0)]) } ?? label
+            }
+            return words.map { l10n.t(OrbitL10n.Sessions.ownerRequestQuoted, ["text": .text($0)]) }
+                ?? l10n.t(OrbitL10n.Sessions.ownerRequestAnswered)
         }
-        if request.kind == .wikiCreate { return WikiStartCopy.created(request.answer?.name) }
+        if request.kind == .wikiCreate {
+            return request.answer?.name.map { l10n.t(OrbitL10n.Sessions.ownerRequestWikiCreatedNamed, ["name": .text($0)]) }
+                ?? l10n.t(OrbitL10n.Sessions.ownerRequestWikiCreated)
+        }
         if request.kind == .settingsChange {
             return SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count)
         }
         if request.kind == .change, let spec = request.changeSpec {
             return ChangeCopy.applied(runner: runner, from: request.answer?.actualBefore ?? spec.before,
-                                      to: request.answer?.applied ?? spec.requested, requested: spec.requested)
+                                      to: request.answer?.applied ?? spec.requested, requested: spec.requested, l10n: l10n)
         }
-        if request.kind == .browserSignIn { return request.browserSite.map(BrowserSignInCopy.signedIn) ?? "Signed in" }
+        if request.kind == .browserSignIn {
+            return request.browserSite.map { BrowserSignInCopy.signedIn($0, l10n: l10n) }
+                ?? l10n.t(OrbitL10n.Sessions.ownerRequestSignedIn)
+        }
         if request.kind == .gitIdentity {
             guard let name = request.answer?.name, !name.isEmpty,
-                  let email = request.answer?.email, !email.isEmpty else { return "Saved" }
-            return GitIdentityCopy.saved(name, email)
+                  let email = request.answer?.email, !email.isEmpty else { return l10n.t(OrbitL10n.Sessions.ownerRequestSaved) }
+            return GitIdentityCopy.saved(name, email, l10n: l10n)
         }
-        return request.kind == .confirm ? "Confirmed" : "Marked done"
+        return l10n.t(request.kind == .confirm ? OrbitL10n.Sessions.ownerRequestConfirmed : OrbitL10n.Sessions.ownerRequestMarkedDone)
     }
 
     /// "by you · 10:58" — who ended it and when; an expiry names nobody.
-    public static func byLine(_ request: OwnerRequest, now: Date = Date()) -> String {
+    public static func byLine(_ request: OwnerRequest, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let who: String? = request.state == .expired ? nil
-            : (request.resolvedByUserId != nil ? "by you" : "by the session that asked")
+            : l10n.t(request.resolvedByUserId != nil ? OrbitL10n.Sessions.ownerRequestByYou : OrbitL10n.Sessions.ownerRequestBySession)
         let when = request.resolvedAt.map { EvidenceDecisions.receiptTime($0, now: now) }
         return [who, when].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// "via iPhone": the device a request was ended from, when the server said.
-    public static func deviceLabel(_ client: String?) -> String? {
+    public static func deviceLabel(_ client: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let device: String
         switch client {
-        case "web": return "via Web"
-        case "ios": return "via iPhone"
-        case "macos": return "via Mac"
-        case "android": return "via Android"
+        case "web": device = l10n.t(OrbitL10n.Sessions.ownerRequestDeviceWeb)
+        case "ios": device = "iPhone"
+        case "macos": device = "Mac"
+        case "android": device = "Android"
         default: return nil
         }
+        return l10n.t(OrbitL10n.Sessions.ownerRequestVia, ["device": .text(device)])
     }
 
     /// A removal the card must state on any request, not only a DONE one (design §6.1, §6.3, §6.4).
@@ -503,32 +525,37 @@ public enum OwnerRequests {
     }
 
     private static let grantEndings: [String: String] = [
-        "TASK_ENDED": "Removed when the task ended",
-        "SESSION_ENDED": "Removed when the session ended",
-        "EXPIRED": "Removed when it expired",
-        "WITHDRAWN": "Removed: the agent released it",
-        "REVOKED": "Removed: you revoked it",
-        "MOVED": "Removed when the session moved to another runner",
-        "RUNNER_DELETED": "The runner was deleted; removal unconfirmed",
-        "KEY_UNREADABLE": "Removed: the stored key could not be read",
-        "DELIVERY_FAILED": "Delivery failed",
+        "TASK_ENDED": OrbitL10n.Sessions.ownerRequestGrantTaskEnded,
+        "SESSION_ENDED": OrbitL10n.Sessions.ownerRequestGrantSessionEnded,
+        "EXPIRED": OrbitL10n.Sessions.ownerRequestGrantExpired,
+        "WITHDRAWN": OrbitL10n.Sessions.ownerRequestGrantWithdrawn,
+        "REVOKED": OrbitL10n.Sessions.ownerRequestGrantRevoked,
+        "MOVED": OrbitL10n.Sessions.ownerRequestGrantMoved,
+        "RUNNER_DELETED": OrbitL10n.Sessions.ownerRequestGrantRunnerDeleted,
+        "KEY_UNREADABLE": OrbitL10n.Sessions.ownerRequestGrantKeyUnreadable,
+        "DELIVERY_FAILED": OrbitL10n.Sessions.ownerRequestGrantDeliveryFailed,
     ]
 
     /// Where a delivered key stands now (design §6): in, being removed, or gone and why.
-    public static func grantLine(_ grant: OwnerRequestSecretGrant, runner: String, now: Date = Date()) -> String? {
+    public static func grantLine(_ grant: OwnerRequestSecretGrant, runner: String, now: Date = Date(),
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let at = { (iso: String) in EvidenceDecisions.receiptTime(iso, now: now) }
         switch grant.state {
         case .active:
-            return "\((grant.keyCount ?? 1) > 1 ? "Keys are" : "Key is") in · expires \(at(grant.expiresAt))"
+            return l10n.t((grant.keyCount ?? 1) > 1 ? OrbitL10n.Sessions.ownerRequestGrantKeysIn
+                : OrbitL10n.Sessions.ownerRequestGrantKeyIn, ["time": .text(at(grant.expiresAt))])
         case .removing:
             if !grant.runnerOnline, let seen = grant.runnerLastSeenAt {
-                return "Removal pending: \(runner) has not been online since \(at(seen))"
+                return l10n.t(OrbitL10n.Sessions.ownerRequestRemovalPendingOffline,
+                              ["runner": .text(runner), "time": .text(at(seen))])
             }
-            return "Removal pending: waiting for \(runner) to confirm"
+            return l10n.t(OrbitL10n.Sessions.ownerRequestRemovalPending, ["runner": .text(runner)])
         case .removed:
             if let note = grant.removalNote, note.hasPrefix("Removal unconfirmed") { return note }
-            let why = grant.endReason.flatMap { grantEndings[$0] } ?? "Removed"
-            return grant.removalNote.map { "\(why). \($0)" } ?? why
+            let why = l10n.t(grant.endReason.flatMap { grantEndings[$0] } ?? OrbitL10n.Sessions.ownerRequestGrantRemoved)
+            return grant.removalNote.map {
+                l10n.t(OrbitL10n.Sessions.ownerRequestGrantRemovedNote, ["reason": .text(why), "note": .text($0)])
+            } ?? why
         case .pendingDelivery:
             return nil
         }
@@ -583,23 +610,26 @@ public enum OwnerRequests {
         public let seconds: TimeInterval
     }
 
-    public static let snoozeChoices: [SnoozeChoice] = [
-        SnoozeChoice(id: "1h", label: "In 1 hour", seconds: 3_600),
-        SnoozeChoice(id: "4h", label: "In 4 hours", seconds: 4 * 3_600),
-        SnoozeChoice(id: "1d", label: "Tomorrow", seconds: 86_400),
+    private static let allSnoozeChoices: [SnoozeChoice] = [
+        SnoozeChoice(id: "1h", label: OrbitL10n.Sessions.ownerRequestInOneHour, seconds: 3_600),
+        SnoozeChoice(id: "4h", label: OrbitL10n.Sessions.ownerRequestInFourHours, seconds: 4 * 3_600),
+        SnoozeChoice(id: "1d", label: OrbitL10n.Sessions.ownerRequestTomorrow, seconds: 86_400),
     ]
 
-    public static func snoozeChoices(_ request: OwnerRequest, now: Date = Date()) -> [SnoozeChoice] {
+    public static func snoozeChoices(_ request: OwnerRequest, now: Date = Date(),
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> [SnoozeChoice] {
         let deadline = request.expiresAt.flatMap(RelativeTime.parse) ?? .distantFuture
-        return snoozeChoices.filter { now.addingTimeInterval($0.seconds) < deadline }
+        return allSnoozeChoices.filter { now.addingTimeInterval($0.seconds) < deadline }
+            .map { SnoozeChoice(id: $0.id, label: l10n.t($0.label), seconds: $0.seconds) }
     }
 
     /// A push's Later: an hour, as the card's first choice.
     public static let laterSeconds: TimeInterval = 3_600
 
     /// "Reminder 11:58" on a folded card.
-    public static func reminderLine(_ until: Date, now: Date = Date()) -> String {
-        "Reminder \(EvidenceDecisions.receiptTime(RelativeTime.isoString(from: until), now: now))"
+    public static func reminderLine(_ until: Date, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestReminder,
+               ["time": .text(EvidenceDecisions.receiptTime(RelativeTime.isoString(from: until), now: now))])
     }
 }
 
@@ -655,21 +685,17 @@ public enum OwnerRequestLink {
 /// answers I'm signed in (as the tab's banner does), or says Not now: a command-line login ends on a page that says to
 /// close the window, and the owner comes back to the card.
 public enum BrowserSignInCopy {
-    public static let eyebrow = "Sign in needed · Orbit Cloud browser"
-    public static func fromSession(_ title: String) -> String { "From session \(title)" }
-    public static let note = "You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it."
-    public static let openBrowser = "Open browser"
-    public static let imSignedIn = "I’m signed in"
-    public static let notNow = "Not now"
-    public static func signedIn(_ site: String) -> String { "Signed in to \(site)" }
-    /// The push's first action.
-    public static let action = "Sign in"
+    /// The reason Not now sends the agent, in English whatever language the button is in.
+    public static let notNow = OrbitL10n(.en).t(OrbitL10n.Sessions.ownerRequestNotNow)
+    public static func signedIn(_ site: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestSignedInTo, ["site": .text(site)])
+    }
 
     /// The "From session …" line, or nil when the server named no session title.
-    public static func fromSessionLine(_ request: OwnerRequest) -> String? {
+    public static func fromSessionLine(_ request: OwnerRequest, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let title = request.askedBySessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty else { return nil }
-        return fromSession(title)
+        return l10n.t(OrbitL10n.Sessions.ownerRequestSignInFrom, ["title": .text(title)])
     }
 
     /// The runner's browser tab, which only the web draws: `<baseURL>/runners/<id>/browser?control=1`. Nil without a
@@ -684,21 +710,28 @@ public enum BrowserSignInCopy {
 
 /// The CHANGE card's words: the web's `CHANGE_COPY` (lib/ownerRequests.ts), said the same way.
 public enum ChangeCopy {
-    public static let tag = "SETTING"
-    public static let primary = "Apply"
-    public static let numberLabel = "Max Concurrent"
-    public static func setting(_ runner: String) -> String { "\(runner) · Max Concurrent" }
-    public static func runningNow(_ n: Int) -> String { "\(n) running now" }
-    public static func wasWhenAsked(_ before: Int) -> String { "Was \(before) when asked." }
-    public static func lowering(_ n: Int) -> String { "Nothing running stops. New sessions wait until fewer than \(n) run." }
-    public static func raising(_ n: Int) -> String { "Up to \(n) sessions can run at once on this machine." }
-    public static func applied(runner: String, from: Int, to: Int, requested: Int) -> String {
-        "Applied: \(runner) Max Concurrent \(from) → \(to)\(to != requested ? " (asked for \(requested))" : "")"
+    public static func setting(_ runner: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestChangeSetting, ["runner": .text(runner)])
+    }
+    public static func runningNow(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestChangeRunning, ["count": .number(n)])
+    }
+    public static func wasWhenAsked(_ before: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestChangeWas, ["before": .number(before)])
+    }
+    public static func applied(runner: String, from: Int, to: Int, requested: Int,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var said: [String: OrbitL10n.Argument] = ["runner": .text(runner), "from": .number(from), "to": .number(to)]
+        guard to != requested else { return l10n.t(OrbitL10n.Sessions.ownerRequestChangeApplied, said) }
+        said["requested"] = .number(requested)
+        return l10n.t(OrbitL10n.Sessions.ownerRequestChangeAppliedOther, said)
     }
 
     /// The line under the number: what it would do against the live value (nil when equal).
-    public static func effect(value: Int, live: Int) -> String? {
-        value < live ? lowering(value) : value > live ? raising(value) : nil
+    public static func effect(value: Int, live: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard value != live else { return nil }
+        return l10n.t(value < live ? OrbitL10n.Sessions.ownerRequestChangeLowering : OrbitL10n.Sessions.ownerRequestChangeRaising,
+                      ["count": .number(value)])
     }
 }
 
@@ -706,20 +739,18 @@ public enum ChangeCopy {
 /// write is paused because git has no name or email for one repository on one runner. The title and why are the
 /// server's own; these are the card's words under them.
 public enum GitIdentityCopy {
-    public static let tag = "GIT"
-    public static let primary = "Save and continue"
-    public static let nameLabel = "Name"
-    public static let emailLabel = "Email"
     /// The longest name or email an answer may carry (`MAX_GIT_IDENTITY_VALUE`).
     public static let maxValue = 256
 
     /// Under the form: where the answer goes.
-    public static func whereSaved(runner: String, root: String) -> String {
-        "Saved to \(root)/.git/config on \(runner). Your global git config is not changed."
+    public static func whereSaved(runner: String, root: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestGitWhere, ["runner": .text(runner), "root": .text(root)])
     }
-    public static func pausedCount(_ n: Int) -> String { "\(n) paused write\(n == 1 ? "" : "s") will run again." }
-    public static func saved(_ name: String, _ email: String) -> String {
-        "Saved \(name) <\(email)>; the paused work is running again."
+    public static func pausedCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestGitPaused, ["count": .number(n)])
+    }
+    public static func saved(_ name: String, _ email: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.ownerRequestGitSaved, ["identity": .text("\(name) <\(email)>")])
     }
 
     /// Why a name or email cannot be saved, as the server says it, or nil when it can. `what` is "name" or "email".
@@ -763,8 +794,12 @@ public struct GitIdentityRequest: Equatable, Sendable {
         if case .array(let paused)? = payload["paused"] { pausedCount = paused.count } else { pausedCount = 0 }
     }
 
-    public var whereSaved: String { GitIdentityCopy.whereSaved(runner: runnerName, root: root) }
-    public var pausedLine: String? { pausedCount > 0 ? GitIdentityCopy.pausedCount(pausedCount) : nil }
+    public func whereSaved(l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        GitIdentityCopy.whereSaved(runner: runnerName, root: root, l10n: l10n)
+    }
+    public func pausedLine(l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        pausedCount > 0 ? GitIdentityCopy.pausedCount(pausedCount, l10n: l10n) : nil
+    }
 }
 
 /// Where the turn telling the asking session one of its requests ended stands (`OwnerRequests.resolutionTurns`).
@@ -774,14 +809,16 @@ public enum ResolutionProgress: Equatable, Sendable {
     case read(at: String?)
 
     /// The card's line, with `time` saying a moment as the card's other times do.
-    public func line(time: (String) -> String?) -> String {
+    public func line(time: (String) -> String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch self {
         case .read(let at):
-            return at.flatMap(time).map { "\(OwnerRequests.progressRead) · \($0)" } ?? OwnerRequests.progressRead
+            let read = l10n.t(OrbitL10n.Sessions.ownerRequestProgressRead)
+            return at.flatMap(time).map { "\(read) · \($0)" } ?? read
         case .steered:
-            return OwnerRequests.progressSteered
+            return l10n.t(OrbitL10n.Sessions.ownerRequestProgressSteered)
         case .queued(_, let sending, _):
-            return sending ? "\(OwnerRequests.progressQueued) · \(OwnerRequests.progressSending)" : OwnerRequests.progressQueued
+            let queued = l10n.t(OrbitL10n.Sessions.ownerRequestProgressQueued)
+            return sending ? "\(queued) · \(l10n.t(OrbitL10n.Sessions.ownerRequestProgressSending))" : queued
         }
     }
 }

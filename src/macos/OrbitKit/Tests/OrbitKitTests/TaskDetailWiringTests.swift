@@ -256,24 +256,31 @@ final class TaskDetailWiringTests: XCTestCase {
         XCTAssertTrue(menu.contains("ComposerLogic.smartRoute(taskID: console.taskID, route: console.worktree.detail?.route,"))
         let macMenu = try section(menu, from: "#if os(macOS)", to: "#else")
         let macOrder = try positions(["if let route = smartRoute {", "route.reasons.first",
-                                      "TaskDetailCopy.modelChangeAppliesToThisRun", "TaskDetailCopy.pickedBySmartSelection(tier:",
-                                      "for m in modelMenuItems", "OrbitMenuAction(TaskDetailCopy.openTask"],
+                                      "OrbitL10n.Sessions.pickerSmartNote", "OrbitL10n.Sessions.pickerSmartTier",
+                                      "for m in modelMenuItems", "OrbitMenuAction(l10n.t(OrbitL10n.Sessions.pickerOpenTask)"],
                                      in: macMenu)
         XCTAssertEqual(macOrder, macOrder.sorted(), "macOS: why first, the models, then Open task last")
         let iosMenu = try section(menu, from: "#else", to: "#endif")
-        let order = try positions(["if let route = smartRoute {", "TaskDetailCopy.pickedBySmartSelection(tier:",
-                                   "route.reasons.first", "TaskDetailCopy.modelChangeAppliesToThisRun",
-                                   "ForEach(modelMenuItems)", "Button(TaskDetailCopy.openTask) {"],
+        let order = try positions(["if let route = smartRoute {", "OrbitL10n.Sessions.pickerSmartTier",
+                                   "route.reasons.first", "OrbitL10n.Sessions.pickerSmartNote",
+                                   "ForEach(modelMenuItems)", "Button(l10n.t(OrbitL10n.Sessions.pickerOpenTask)) {"],
                                   in: iosMenu)
         XCTAssertEqual(order, order.sorted(), "why first, the models, then Open task last — the web menu's order")
-        XCTAssertTrue(iosMenu.contains("ComposerLogic.sentences(TaskDetailCopy.modelChangeAppliesToThisRun)"),
+        XCTAssertTrue(iosMenu.contains("ComposerWords.sentences(l10n.t(OrbitL10n.Sessions.pickerSmartNote))"),
                       "an iOS menu item stops at three lines")
         // On the phone the task opens over the conversation, so back returns to the run; on a
         // wide shell it opens over the conversation as a sheet (owner decision 2026-11-12).
         XCTAssertTrue(menu.contains("app.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,"))
         XCTAssertTrue(menu.contains("overPage: opensTasksOverPage)"))
         XCTAssertTrue(menu.contains(".accessibilityLabel(chipAccessibilityLabel)"))
-        XCTAssertTrue(menu.contains("TaskDetailCopy.chipPickedBySmartSelection"))
+        XCTAssertTrue(menu.contains("OrbitL10n.Sessions.pickerPickedBySmart"))
+        // The words are the task page's own.
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.pickerSmartTier, ["level": "complex"]),
+                       TaskDetailCopy.pickedBySmartSelection(tier: "complex"))
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.pickerSmartNote), TaskDetailCopy.modelChangeAppliesToThisRun)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.pickerOpenTask), TaskDetailCopy.openTask)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.pickerPickedBySmart), TaskDetailCopy.chipPickedBySmartSelection)
         let chip = try section(composer, from: "private var modelChipLabel: some View {", to: "private var chipEffortLabel")
         XCTAssertTrue(chip.contains("let smart = smartRoute != nil"))
         let phone = try section(chip, from: "#if os(iOS)", to: "#else")

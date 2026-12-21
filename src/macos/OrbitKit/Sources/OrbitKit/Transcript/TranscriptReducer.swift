@@ -484,9 +484,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 if legacy {
                     let previous = legacyWithheld
                     let count = (previous?.count ?? 0) + 1
-                    let message = count == 1
-                        ? "Orbit held back the diff of 1 file while it checked this runner for a removed secret. No secret was found in it."
-                        : "Orbit held back the diffs of \(count) files while it checked this runner for a removed secret. No secret was found in them."
+                    let message = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptDiffsWithheld, ["count": .number(count)])
                     if previous != nil, let last = state.items.last, case .notice(let id, _, _) = last {
                         state.items[state.items.count - 1] = .notice(id: id, message: message, accountSwitch: false)
                     } else {
@@ -561,7 +559,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 ["recoverable", "degraded", "warning", "warn", "non-fatal", "nonfatal"].contains(impact) else {
             return nil
         }
-        let phase = string("phase").map { $0 == "startup" ? "Startup" : $0 }
+        let phase = string("phase").map { $0 == "startup" ? OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptDiagnosticStartup) : $0 }
         let component = string("component")
         let code = string("code")
         let label = [phase, component, code].compactMap { $0 }.joined(separator: " · ")
@@ -2655,11 +2653,9 @@ enum TurnOutcome {
     static func finished(_ subtype: String) -> Bool { subtype == "success" || subtype == "completed" }
 
     /// The engine's own word for it (`error_during_execution`) is a diagnosis, not something to
-    /// show a reader — so this says what happened and what to do about it. Kept in step BY
-    /// CONVENTION with web's `TURN_ENDED_WITHOUT_REPLY` in `Transcript.tsx` (there is no shared
-    /// string table across the three clients); `TurnEndOutcomeTests` reads that file to catch a
-    /// one-sided edit.
-    static let endedWithoutReply = "This turn ended without a reply — send the message again to retry."
+    /// show a reader — so this says what happened and what to do about it, in the catalog's words
+    /// (web `sessions.transcriptTurnEndedWithoutReply`). Kept in English; drawn by `OrbitL10n.storedLine`.
+    static let endedWithoutReply = OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptTurnEndedWithoutReply)
 }
 
 /// Readying an engine's raw stderr line for the transcript — the native half of the web

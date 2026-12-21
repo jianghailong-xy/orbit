@@ -40,7 +40,7 @@ public struct SessionLine: Equatable, Sendable {
     /// workspace's clone, for a session it holds.
     public static func make(for s: Session, live: Bool, watching: WatchSessionSummary? = nil,
                             recaps: Bool = true, machine: String? = nil,
-                            cloneHeard: CloneHeard? = nil) -> SessionLine {
+                            cloneHeard: CloneHeard? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> SessionLine {
         // Somebody is waiting on YOU here, which outranks everything else the row could say: every
         // other line reports what the agent is doing, and this one is the only one you can act on.
         //
@@ -56,7 +56,7 @@ public struct SessionLine: Equatable, Sendable {
         // the words change — the row carries no button either way, because the one place to answer
         // is the card in the session.
         if live && (s.pendingApprovals ?? 0) > 0 {
-            return SessionLine(text: SessionHeader.waitingWord(for: s), tone: .approval)
+            return SessionLine(text: SessionHeader.waitingWord(for: s, l10n: l10n), tone: .approval)
         }
         // The same place for a run whose report is still with its reviewer (contract §5 N3): who has
         // it, in the quiet tone — the card is drawn and can be pressed, but nobody is asking the owner
@@ -68,27 +68,27 @@ public struct SessionLine: Equatable, Sendable {
             // A sub-agent launch still in flight (a synchronous Agent, a foreground delegate) names
             // the sub-agent's work rather than the tool (web parity).
             if let t = s.lastToolUse, subagentLaunchTools.contains(fmtTool(t)), let n = s.runningSubagentCount, n > 0 {
-                return SessionLine(text: subagentRunningLine(n, title: s.runningSubagentTitle), tone: .running)
+                return SessionLine(text: subagentRunningLine(n, title: s.runningSubagentTitle, l10n: l10n), tone: .running)
             }
-            if let t = s.lastToolUse, !t.isEmpty { return SessionLine(text: "Running \(fmtTool(t))…", tone: .running) }
+            if let t = s.lastToolUse, !t.isEmpty { return SessionLine(text: l10n.t(OrbitL10n.Sessions.lineRunningTool, ["tool": .text(fmtTool(t))]), tone: .running) }
             // A sub-agent or workflow in flight: its launch result cleared the tool line at once, so
             // say it rather than fall through to a preview that reads as idle (web parity).
             if let n = s.runningSubagentCount, n > 0 {
-                return SessionLine(text: subagentRunningLine(n, title: s.runningSubagentTitle), tone: .running)
+                return SessionLine(text: subagentRunningLine(n, title: s.runningSubagentTitle, l10n: l10n), tone: .running)
             }
             // The agent hasn't answered yet: show the message it was sent (server-kept from the moment
             // it is enqueued until a reply lands) rather than the previous turn's reply, which
             // would read as if this one had already been answered. Content, not status — the
             // spinner already conveys "working" — so it takes the muted preview tone.
-            if let u = s.lastUserText, !u.isEmpty { return orbitLine(u, s.lastUserFromOrbit) ?? externalLine(u, s.lastUserFromExternal) ?? sentLine(u, from: s.lastUserFrom) }
+            if let u = s.lastUserText, !u.isEmpty { return orbitLine(u, s.lastUserFromOrbit, l10n: l10n) ?? externalLine(u, s.lastUserFromExternal, l10n: l10n) ?? sentLine(u, from: s.lastUserFrom, l10n: l10n) }
             if let a = s.lastAssistantText, !a.isEmpty { return SessionLine(text: plainPreview(a), tone: .preview) }
-            return SessionLine(text: "Running…", tone: .running)
+            return SessionLine(text: l10n.t(OrbitL10n.Sessions.lineRunning), tone: .running)
         }
         if live && s.effectiveRunState == .queued {
             if let held = ClaudeRegion.heldWords(s, machine: machine) { return SessionLine(text: held, tone: .queued) }
             // A runner draining for its update is the one queue word in the warning colour (board 5,
             // web `sessionLine`): it can last hours, and only the owner can shorten it.
-            if RunnerUpdating.holds(s) { return SessionLine(text: RunnerUpdating.title(s), tone: .warning) }
+            if RunnerUpdating.holds(s) { return SessionLine(text: RunnerUpdating.title(s, l10n: l10n), tone: .warning) }
             // A full runner, run or batch reads in plain words, in the queue's own colour (board
             // session-row-runner-full, web `sessionLine`); the Mac row's tooltip says which is full.
             if QueuedCapacity.holds(s) { return SessionLine(text: QueuedCapacity.CAPACITY_HELD_LINE, tone: .queued) }
@@ -98,16 +98,16 @@ public struct SessionLine: Equatable, Sendable {
             // Held by its GitHub workspace's clone: git's percentage once the stream has relayed one (board
             // clone-progress-wait-card ④, web `sessionLine`).
             if let cloned = QueuedClone.rowLine(s, heard: cloneHeard) { return SessionLine(text: cloned, tone: .queued) }
-            return SessionLine(text: s.queueWord, tone: .queued)
+            return SessionLine(text: s.localizedQueueWord(l10n), tone: .queued)
         }
         // Parked while a sub-agent or workflow it started works on: the workspace itself still
         // working, so it outranks the wait it is parked on and anything it left running (web's
         // `parkedWorkLabel`, subagent first). Its turn has ended, so this is where it surfaces.
         if live, let n = s.runningSubagentCount, n > 0 {
-            return SessionLine(text: subagentRunningLine(n, title: s.runningSubagentTitle), tone: .running)
+            return SessionLine(text: subagentRunningLine(n, title: s.runningSubagentTitle, l10n: l10n), tone: .running)
         }
         if live && SessionDisplay.sandboxQueued(s.displayFacts) {
-            return SessionLine(text: SessionDisplayState.sandboxQueued.word, tone: .queued)
+            return SessionLine(text: SessionDisplayState.sandboxQueued.localizedWord(l10n), tone: .queued)
         }
         // Parked on a live watch that will resume it: not idle, not waiting on you, and — whatever
         // else it left running — not a background process (contract §9.2). Said in the strip's own
@@ -121,13 +121,13 @@ public struct SessionLine: Equatable, Sendable {
         // The same place for a wait the server reports and this caller holds no watch for — a
         // scheduled wake-up, an armed auto-retry (web `resumeWords`).
         if live, !idle, s.resumesOnItsOwn {
-            return SessionLine(text: SessionHeader.waitingToResume, tone: .watching)
+            return SessionLine(text: l10n.t(OrbitL10n.Sessions.displayWaitingToResume), tone: .watching)
         }
         // A message that never got an answer — the turn was interrupted, or failed, before any
         // reply landed — outranks the previous turn's reply: it's the newer of the two, and it's
         // what the session is left waiting on. The server only keeps it while it stands
         // unanswered, so a non-empty value here always means exactly that.
-        if let u = s.lastUserText, !u.isEmpty { return orbitLine(u, s.lastUserFromOrbit) ?? externalLine(u, s.lastUserFromExternal) ?? sentLine(u, from: s.lastUserFrom) }
+        if let u = s.lastUserText, !u.isEmpty { return orbitLine(u, s.lastUserFromOrbit, l10n: l10n) ?? externalLine(u, s.lastUserFromExternal, l10n: l10n) ?? sentLine(u, from: s.lastUserFrom, l10n: l10n) }
         // The rolling recap (0418) takes the place of the reply preview it used to show: the sentence
         // the server wrote about the session, not the raw last reply flattened down to one line. Only
         // here — below every live line above — so a working session still says what it is doing (web
@@ -143,15 +143,15 @@ public struct SessionLine: Equatable, Sendable {
         // from the unanswered message, the recap or the reply (the owner, 2026-11-16; web parity):
         // the glyph already says a process is up, so the words only fill a row with nothing else to say.
         if live, let bg = s.runningBgCount, bg > 0 {
-            return SessionLine(text: "\(bgRunningLabel(bg))…", tone: .background)
+            return SessionLine(text: l10n.t(OrbitL10n.Sessions.lineBackgroundEllipsis, ["count": .number(max(1, bg))]), tone: .background)
         }
         // Nothing to preview at all (a run that died before even its user turn was recorded, or an
         // older row from before the server kept the pending message). Fall back to the run's own
         // state word — the same one the console header shows — so the row still says what happened
         // instead of collapsing. An IDLE session something will resume says Idle, not the older
         // "Waiting to resume" (the owner, 2026-11-27; web `statusLabel`, Android `statusWord`).
-        if idle && s.resumesOnItsOwn { return SessionLine(text: SessionDisplayState.idle.word, tone: .preview) }
-        return SessionLine(text: SessionHeader.statusWord(for: s), tone: .preview)
+        if idle && s.resumesOnItsOwn { return SessionLine(text: SessionDisplayState.idle.localizedWord(l10n), tone: .preview) }
+        return SessionLine(text: SessionHeader.statusWord(for: s, l10n: l10n), tone: .preview)
     }
 
     /// The line for a message the agent hasn't answered yet, marked with who sent it (`sender`).
@@ -159,8 +159,9 @@ public struct SessionLine: Equatable, Sendable {
     /// reply to it read exactly alike, and "has it answered me yet?" is the one question the list has
     /// to answer while a turn is running. Same flattening as a reply — a sent message may be markdown
     /// too. Web parity: `sentLine` in WorkspaceView.tsx.
-    static func sentLine(_ text: String, from: SessionMessageFrom?) -> SessionLine {
-        SessionLine(text: "\(sender(from)): \(plainPreview(text))", tone: .preview)
+    static func sentLine(_ text: String, from: SessionMessageFrom?,
+                         l10n: OrbitL10n = OrbitL10n(.en)) -> SessionLine {
+        SessionLine(text: l10n.t(OrbitL10n.Sessions.lineSaid, ["sender": .text(sender(from, l10n: l10n)), "text": .text(plainPreview(text))]), tone: .preview)
     }
 
     /// The line for a message somebody other than the owner sent — a member of a connected Feishu group
@@ -168,13 +169,14 @@ public struct SessionLine: Equatable, Sendable {
     /// (docs/session-guests-design.md §3) — or nil for anybody else's: named the way the conversation
     /// names them over their words, `From Feishu · <name>: …` or `From <name>: …`, never "You". One message
     /// has one sender; the web asks it inside `sentBy`, before another session's title.
-    static func externalLine(_ text: String, _ from: ExternalMessageFrom?) -> SessionLine? {
+    static func externalLine(_ text: String, _ from: ExternalMessageFrom?,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> SessionLine? {
         guard let from else { return nil }
-        return SessionLine(text: "\(ExternalSender.label(from)): \(plainPreview(text))", tone: .preview)
+        return SessionLine(text: l10n.t(OrbitL10n.Sessions.lineSaid, ["sender": .text(ExternalSender.label(from)), "text": .text(plainPreview(text))]), tone: .preview)
     }
 
     /// The owner, as the sender of their own message (web `SENT_BY_YOU`).
-    static let you = "You"
+    static var you: String { OrbitL10n(.en).t(OrbitL10n.Sessions.lineYou) }
 
     /// Who sent the message a row previews. "You" only for the owner's own words — and for every
     /// message from an older control plane, which names no sender. A message another Orbit session
@@ -182,10 +184,10 @@ public struct SessionLine: Equatable, Sendable {
     /// what an untitled one is called (`SessionMessageCard.untitled`; docs/session-list-projects-design.md
     /// §3.5, owner 2026-11-07). A coordinator's unanswered message is usually a task's report, which
     /// "You:" put in the owner's mouth. Web parity: `sentBy`.
-    static func sender(_ from: SessionMessageFrom?) -> String {
-        guard let from else { return you }
+    static func sender(_ from: SessionMessageFrom?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let from else { return l10n.t(OrbitL10n.Sessions.lineYou) }
         let title = from.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? SessionMessageCard.untitled : title
+        return title.isEmpty ? l10n.t(OrbitL10n.Sessions.listUntitled) : title
     }
 
     /// Orbit, as the sender of its own messages (web `SENT_BY_ORBIT`).
@@ -197,11 +199,12 @@ public struct SessionLine: Equatable, Sendable {
     /// conversation draws as a line says that line's own sentence (`CoordinatorDeliveryCard.sentence`);
     /// any other says its first line, flattened like a preview — the rest is written for the agent. Web
     /// parity: `orbitLine` in WorkspaceView.tsx.
-    static func orbitLine(_ text: String, _ mark: OrbitMessageFrom?) -> SessionLine? {
+    static func orbitLine(_ text: String, _ mark: OrbitMessageFrom?,
+                          l10n: OrbitL10n = OrbitL10n(.en)) -> SessionLine? {
         guard let mark else { return nil }
         let said = mark.coordinatorDelivery.map(CoordinatorDeliveryCard.sentence)
             ?? plainPreview(text.components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? "")
-        return SessionLine(text: "\(orbit): \(said)", tone: .preview)
+        return SessionLine(text: l10n.t(OrbitL10n.Sessions.lineSaid, ["sender": .text(orbit), "text": .text(said)]), tone: .preview)
     }
 
     /// Flatten an assistant reply into a single prose line: drop code blocks and the markdown
@@ -244,22 +247,23 @@ public struct SessionLine: Equatable, Sendable {
 
     /// "Running Agent" / "Running N agents" — the runtime's own sub-agents and workflows, word for
     /// word web's `subagentRunningLabel`.
-    static func subagentRunningLabel(_ n: Int) -> String {
-        n > 1 ? "Running \(n) agents" : "Running Agent"
+    static func subagentRunningLabel(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.lineRunningAgents, ["count": .number(max(1, n))])
     }
 
     /// The row's words for the same, naming what the newest one is doing when the server knows
     /// (`runningSubagentTitle`): "Agent: Deploy …" for one, "Running 2 agents · Deploy …" for
     /// several, the bare label without a title. The row only — the header and the glyph keep the
     /// short label. Word for word web's `subagentRunningLine`.
-    static func subagentRunningLine(_ n: Int, title: String?) -> String {
+    static func subagentRunningLine(_ n: Int, title: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let t = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if t.isEmpty { return "\(subagentRunningLabel(n))…" }
-        return n > 1 ? "\(subagentRunningLabel(n)) · \(t)…" : "Agent: \(t)…"
+        let count = OrbitL10n.Argument.number(max(1, n))
+        if t.isEmpty { return l10n.t(OrbitL10n.Sessions.lineRunningAgentsEllipsis, ["count": count]) }
+        return l10n.t(OrbitL10n.Sessions.lineAgentDoing, ["count": count, "title": .text(t)])
     }
 
     /// "Background process running" / "N background processes running".
-    static func bgRunningLabel(_ n: Int) -> String {
-        n > 1 ? "\(n) background processes running" : "Background process running"
+    static func bgRunningLabel(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.lineBackground, ["count": .number(max(1, n))])
     }
 }
