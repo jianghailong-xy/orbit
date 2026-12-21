@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -57,6 +58,10 @@ STORAGE_CLASS = "runner-data-xfs"
 ON_NODE = "/root/orbit-checkout"  # the runbook's "same checkout", on the node
 CONFIG_ON_NODE = "/root/orbit-vm/config.env"  # the runbook's $C
 PG, API_UNIT, TLS_UNIT, FAKE_UNIT = "orbit-vmlab-pg", "orbit-vmlab-api", "orbit-vmlab-tls", "orbit-vmlab-fake-model"
+# The runner link (docs/self-hosting.md, "Runner link"), which runners work only over: NATS and the link gateway, as
+# docker-compose.yml runs them, on this host's loopback; the runners reach the gateway at NAME, as they reach the server.
+NATS, LINK_GW, LINK_GW_IMAGE = "orbit-vmlab-nats", "orbit-vmlab-link-gateway", "orbit-link-gateway:vmlab"
+LINK_GW_PORT, NATS_PORT, LINK_INTERNAL_PORT, LINK_METRICS_PORT = 13813, 13814, 13815, 13816
 FAKE_KEY = "sk-lab-fake-model-not-a-key"
 failures = 0
 
@@ -469,9 +474,9 @@ def install_network():
     ex = template["spec"]["egress"][1]["to"][0]["ipBlock"]["except"]
     template["spec"]["egress"][1]["to"][0]["ipBlock"]["except"] = [c for c in ex if c != "__RUNNER_BLOCKED_CIDRS__"] + [f"{m}/32" for m in CEPH_MONITORS.split(",")]
     template["metadata"].setdefault("annotations", {})["orbit.dev/egress-exception-1"] = \
-        f"{HOST}:{TLS_PORT} and :{FAKE_PORT}, the lab's server and its stand-in model, for this lab only"
+        f"{HOST}:{TLS_PORT}, :{LINK_GW_PORT} and :{FAKE_PORT}, the lab's server, its runner link and its stand-in model, for this lab only"
     template["spec"]["egress"].append({"to": [{"ipBlock": {"cidr": f"{HOST}/32"}}],
-                                       "ports": [{"protocol": "TCP", "port": TLS_PORT}, {"protocol": "TCP", "port": FAKE_PORT}]})
+                                       "ports": [{"protocol": "TCP", "port": p} for p in (TLS_PORT, LINK_GW_PORT, FAKE_PORT)]})
     kubectl("apply", "-f", "-", input=json.dumps(template))
     got = images()
     code, said = runbook(f"""KUBECTL="$K" ../network/verify.sh --namespace "$MANAGED_RUNNER_NAMESPACE" --node "$NODE" \\
@@ -592,8 +597,25 @@ def profile(storage_usable="40Gi"):
     }
 
 
+def link_secrets():
+    """The runner link's seven secrets, made once by the gateway's own image, as scripts/install-server.sh makes them."""
+    path = SERVER_DIR / "secrets/link.env"
+    if not path.exists():
+        sh("docker", "build", "-q", "--build-arg", f"ORBIT_SOURCE_SHA={sh('git', '-C', REPO, 'log', '-1', '--format=%H', '--', 'src/link-gateway').strip()}",
+           "-t", LINK_GW_IMAGE, REPO / "src/link-gateway")
+        private(path, sh("docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", LINK_GW_IMAGE, "secrets"))
+    found = dict(re.findall(r'^(RUNNER_LINK_[A-Z_]+)="([^"]+)"$', path.read_text(), re.M))
+    assert len(found) == 7, sorted(found)
+    return found
+
+
 def server_env(s):
+    link = link_secrets()
     return {
+        "RUNNER_LINK_SIGNING_KEY": link["RUNNER_LINK_SIGNING_KEY"], "RUNNER_LINK_GATEWAY_TOKEN": link["RUNNER_LINK_GATEWAY_TOKEN"],
+        "RUNNER_LINK_URL": f"wss://{NAME}:{LINK_GW_PORT}", "RUNNER_LINK_NATS_URL": f"nats://127.0.0.1:{NATS_PORT}",
+        "RUNNER_LINK_NATS_SEED": link["RUNNER_LINK_NATS_APISERVER_SEED"],
+        "RUNNER_LINK_INTERNAL_PORT": str(LINK_INTERNAL_PORT), "RUNNER_LINK_INTERNAL_HOST": "127.0.0.1",
         "DATABASE_URL": f"postgresql://orbit:{s['pg-password']}@127.0.0.1:{PG_PORT}/orbit",
         "JWT_SECRET": s["jwt-secret"], "PROVIDER_SECRET_KEY": s["provider-secret-key"], "PORT": str(API_PORT),
         "PUBLIC_ORIGIN": f"http://127.0.0.1:{API_PORT}", "CORS_ORIGINS": f"http://127.0.0.1:{API_PORT}",
@@ -621,6 +643,14 @@ def server_start(storage_usable):
         sh("docker", "run", "-d", "--name", PG, "--label", "orbit.lab=vm-runner-lab", "--memory", "1g", "-p", f"127.0.0.1:{PG_PORT}:5432",
            "-e", "POSTGRES_USER=orbit", "-e", "POSTGRES_DB=orbit", "-e", f"POSTGRES_PASSWORD={s['pg-password']}",
            "-v", f"{SERVER_DIR / 'pgdata'}:/var/lib/postgresql/data", "postgres:16-alpine")
+    link = link_secrets()
+    if sh("docker", "inspect", "-f", "{{.State.Running}}", NATS, ok=False).strip() != "true":
+        sh("docker", "rm", NATS, ok=False)
+        sh("docker", "run", "-d", "--name", NATS, "--label", "orbit.lab=vm-runner-lab", "--memory", "256m", "--read-only",
+           "--cap-drop", "ALL", "-p", f"127.0.0.1:{NATS_PORT}:4222",
+           "-e", f"RUNNER_LINK_NATS_APISERVER_KEY={link['RUNNER_LINK_NATS_APISERVER_KEY']}",
+           "-e", f"RUNNER_LINK_NATS_GATEWAY_KEY={link['RUNNER_LINK_NATS_GATEWAY_KEY']}",
+           "-v", f"{REPO / 'src/link-gateway/nats.conf'}:/etc/orbit-nats/nats.conf:ro", "nats:2.15-alpine", "--config", "/etc/orbit-nats/nats.conf")
     until("PostgreSQL", lambda: sh("docker", "exec", PG, "pg_isready", "-q", "-U", "orbit", "-h", "127.0.0.1", ok=False) == "", 120, 2)
     prisma = subprocess.run(["node", "-p", 'require.resolve("prisma/build/index.js")'], cwd=REPO / "src/apiserver",
                             capture_output=True, text=True, check=True).stdout.strip()
@@ -649,10 +679,31 @@ def server_start(storage_usable):
            "-p", f"StandardOutput=append:{SERVER_DIR / 'logs/fake-model.out'}", "-p", f"StandardError=append:{SERVER_DIR / 'logs/fake-model.out'}",
            "/usr/bin/python3", "-I", REPO / "scripts/managed-runner/lab/fake-model.py", FAKE_PORT, SERVER_DIR / "logs/fake-model.jsonl")
     until("the apiserver", lambda: urllib.request.urlopen(f"{API}/health", timeout=5).status == 200, 300, 3)
+    if sh("docker", "inspect", "-f", "{{.State.Running}}", LINK_GW, ok=False).strip() != "true":
+        sh("docker", "rm", LINK_GW, ok=False)
+        tls = SERVER_DIR / "link-tls"
+        tls.mkdir(mode=0o755, exist_ok=True)
+        (tls / "fullchain.pem").write_text((SERVER_DIR / "tls/server.crt").read_text() + (SERVER_DIR / "tls/ca.crt").read_text())
+        shutil.copyfile(SERVER_DIR / "tls/server.key", tls / "privkey.pem")
+        os.chmod(tls / "privkey.pem", 0o644)  # read by the gateway's own user; SERVER_DIR above it is 0700
+        sh("docker", "run", "-d", "--name", LINK_GW, "--label", "orbit.lab=vm-runner-lab", "--memory", "512m", "--read-only",
+           "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--network", "host",
+           "-e", f"LINK_LISTEN_ADDR=127.0.0.1:{LINK_GW_PORT}", "-e", f"LINK_METRICS_ADDR=127.0.0.1:{LINK_METRICS_PORT}",
+           "-e", f"LINK_PUBLIC_KEYS={link['RUNNER_LINK_PUBLIC_KEY']}", "-e", f"LINK_GATEWAY_TOKEN={link['RUNNER_LINK_GATEWAY_TOKEN']}",
+           "-e", f"LINK_API_URL=http://127.0.0.1:{API_PORT}", "-e", f"LINK_INTERNAL_API_URLS=http://127.0.0.1:{LINK_INTERNAL_PORT}",
+           "-e", f"LINK_NATS_URL=nats://127.0.0.1:{NATS_PORT}", "-e", f"LINK_NATS_SEED={link['RUNNER_LINK_NATS_GATEWAY_SEED']}",
+           "-e", "LINK_TLS_MODE=files", "-e", "LINK_TLS_CERT_FILE=/tls/fullchain.pem", "-e", "LINK_TLS_KEY_FILE=/tls/privkey.pem",
+           "-v", f"{tls}:/tls:ro", LINK_GW_IMAGE)
+    until("the link gateway", lambda: subprocess.run(["docker", "exec", LINK_GW, "/link-gateway", "health"],
+                                                     capture_output=True).returncode == 0, 60, 2)
+    probe = sh("sh", "-c", f"curl -sS -o /dev/null -w '%{{http_code}}' --cacert {SERVER_DIR / 'tls/ca.crt'} "
+                           f"--resolve {NAME}:{LINK_GW_PORT}:127.0.0.1 https://{NAME}:{LINK_GW_PORT}/ || true").strip()
+    check(f"the link gateway answers TLS as {NAME}:{LINK_GW_PORT} (HTTP {probe})", probe not in ("", "000"))
     check(f"the lab apiserver answers on 127.0.0.1:{API_PORT}, behind TLS on :{TLS_PORT}, source {sh('git', '-C', REPO, 'rev-parse', 'HEAD').strip()}", True)
 
 
 def server_stop():
+    sh("docker", "stop", LINK_GW, ok=False)
     for unit in (FAKE_UNIT, TLS_UNIT, API_UNIT):
         sh("systemctl", "stop", unit, ok=False)
 
@@ -664,7 +715,7 @@ def cmd_server(args):
     elif args[0] == "stop":
         server_stop()
         if "--all" in args:
-            sh("docker", "stop", PG, ok=False)
+            sh("docker", "stop", PG, NATS, ok=False)
     elif args[0] == "restart":
         sh("systemctl", "stop", API_UNIT, ok=False)
         server_start(usable)
@@ -839,21 +890,41 @@ def walk_first_wake():
     state = walk_state()
     if not state.get("email"):
         state.update(email="pilot@vmlab.invalid", password=secrets.token_hex(12))
-        # Storage the first volume does not fit in (5 GiB less 2 GiB headroom < 4 GiB): the runner waits for capacity with
-        # no compute held and no Pod, the only state but REQUESTED in which a runner that never started can be switched.
+        # A storage pool with room for one volume (6 GiB less 2 GiB headroom), which a second account's runner takes
+        # first: the pilot's runner then waits for capacity with no compute held and no Pod, the only state but REQUESTED
+        # in which a runner that never started may be switched (section 4 asks for ready or asleep).
         sh("systemctl", "stop", API_UNIT, ok=False)
-        server_start("5Gi")
+        server_start("6Gi")
         status, answer = http("POST", "/auth/bootstrap", {"email": state["email"], "password": state["password"], "name": "VM lab pilot"})
         assert status in (200, 201), (status, answer)
         state.update(accessToken=answer["accessToken"], userId=answer["user"]["id"], userUuid=to_uuid(answer["user"]["id"]))
         save_walk(state)
-        # A sign-in is what gives an account its runner.
         status, answer = http("POST", "/auth/login", {"email": state["email"], "password": state["password"]})
         assert status in (200, 201), (status, answer)
         state["accessToken"] = answer["accessToken"]
         save_walk(state)
     t = token(state)
     status, prefs = http("PATCH", "/users/me/preferences", {"defaultPermissionMode": "bypassPermissions"}, token=t)
+    if not state.get("filler"):
+        filler = {"email": "filler@vmlab.invalid", "password": secrets.token_hex(12)}
+        status, answer = http("POST", "/admin/users", {**filler, "name": "VM lab pool filler"}, token=t)
+        assert status in (200, 201), (status, answer)
+        status, answer = http("POST", "/auth/login", filler)
+        assert status in (200, 201), (status, answer)
+        filler.update(accessToken=answer["accessToken"], userUuid=to_uuid(answer["user"]["id"]))
+        state["filler"] = filler
+        save_walk(state)
+    filler = state["filler"]
+    if not mapping(filler):
+        status, answer = http("POST", "/managed-runner/ensure", {"idempotencyKey": str(uuid.uuid4())}, token=filler["accessToken"])
+        assert status in (200, 202), (status, answer)
+    held = until("the filler's runner holding the pool's storage",
+                 lambda: (r := mapping(filler)) and r["management_state"] in ("PROVISIONING", "STARTING", "READY") and r, 180)
+    say(f"the filler's runner: {held['management_state']}")
+    if not mapping(state):
+        # What a client asks for an account's runner with.
+        status, answer = http("POST", "/managed-runner/ensure", {"idempotencyKey": str(uuid.uuid4())}, token=t)
+        assert status in (200, 202), (status, answer)
     m = until("a mapping", lambda: mapping(state), 60)
     say(f"the mapping: {m['management_state']} {m['last_error']}")
     if not state.get("provider"):
@@ -870,6 +941,9 @@ def walk_first_wake():
     check(f"PUT cloud-runner-vm-shape {{\"enabled\": true}} answers {status} {answer}", status == 200 and answer == {"vmShape": True})
     sh("systemctl", "stop", API_UNIT)
     server_start("40Gi")
+    status, answer = http("POST", "/managed-runner/delete", {"idempotencyKey": str(uuid.uuid4()), "revision": mapping(filler)["revision"]},
+                          token=filler["accessToken"])
+    say(f"the filler's runner deleted, its part done: {status} {answer.get('state') if isinstance(answer, dict) else answer}")
     m = wait_ready(state)
     pod = kget("-n", RUNNERS, "pod", f"mr-{m['runner_id']}")
     env = {e["name"]: e.get("value") for e in pod["spec"]["containers"][0]["env"]}
@@ -1283,7 +1357,7 @@ def remove_lab():
     ceph("ceph", "auth", "rm", f"client.{CSI_CLIENT}", ok=False)
     for node in ("vm", "k3s"):
         sh("systemctl", "stop", f"orbit-vmlab-node-{node}", ok=False)
-    sh("docker", "rm", "-f", PG, ok=False)
+    sh("docker", "rm", "-f", PG, NATS, LINK_GW, ok=False)
 
 
 def removal_check():
@@ -1292,7 +1366,7 @@ def removal_check():
     check("no unit of the lab on the host", not units, units)
     procs = sh("sh", "-c", f"ps -eo pid,args | grep -E 'orbit-vm-lab|{LAB}' | grep -v grep || true").strip()
     check("no process of the lab on the host", not procs, procs)
-    ports = sh("sh", "-c", f"ss -Hltn | grep -E ':({PG_PORT}|{API_PORT}|{TLS_PORT}|{FAKE_PORT}|{KAPI_PORT}|{LINK_PORT}|16522|16523) ' || true").strip()
+    ports = sh("sh", "-c", f"ss -Hltn | grep -E ':({PG_PORT}|{API_PORT}|{TLS_PORT}|{FAKE_PORT}|{KAPI_PORT}|{LINK_PORT}|{LINK_GW_PORT}|{NATS_PORT}|{LINK_INTERNAL_PORT}|{LINK_METRICS_PORT}|16522|16523) ' || true").strip()
     check("no port of the lab listens", not ports, ports)
     containers = sh("docker", "ps", "-a", "--filter", "label=orbit.lab=vm-runner-lab", "-q").strip()
     check("no container of the lab", not containers, containers)
