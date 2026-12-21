@@ -38,6 +38,6 @@ export class DispatchPauseController {
   /** Switch it; answered with what GET answers. Turning it off delivers what it held, and wakes it once. */
   @Put()
   set(@CurrentUser() admin: AuthUser, @Body() dto: SetDispatchPauseDto) {
-    return this.pause.set(admin.userId, dto.paused);
+    return this.pause.set(admin.actorId, dto.paused);
   }
 }
