@@ -42,13 +42,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.ui.LocalOrbitColors
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /* How Android draws what [SessionDisplay] decides (the approved board, docs/mocks/session-display-three-states): the state icon, and the
  * marks as small labelled chips after the state word. Drawing only: neither decides anything about the session. */
 
 /** A list row's facts. */
 internal val DirectorySession.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
-    endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0, runnerUnreachable, holdReason, sandboxQueued)
+    endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0, runnerUnreachable, holdReason, sandboxQueued,
+    failureReasonClass = (failureReason?.get("class") as? JsonPrimitive)?.contentOrNull)
 
 /** A search hit's facts. A hit carries no approval count: `waitingOn` says who it waits on. */
 internal val SearchHit.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
@@ -79,6 +82,11 @@ private val SessionMark.icon: Int get() = when (this) {
     SessionMark.RETRYING -> R.drawable.ic_mark_retrying
     SessionMark.ON_HOLD, SessionMark.ACCOUNT_PAUSED -> R.drawable.ic_mark_on_hold
     SessionMark.RUNNER_UNREACHABLE -> R.drawable.ic_mark_runner_unreachable
+    // A failure class's mark by what its tone asks (sessionFailureCopy): the x of Failed, the hand of Needs you, or a clock
+    // for one that is only a wait.
+    SessionMark.ORBIT_ERROR, SessionMark.CHECK_FAILED -> R.drawable.ic_mark_failed
+    SessionMark.SIGN_IN_NEEDED, SessionMark.SETUP_NEEDED, SessionMark.MESSAGE_REFUSED -> R.drawable.ic_mark_needs_you
+    SessionMark.LIMIT_REACHED, SessionMark.PROVIDER_UNAVAILABLE, SessionMark.WAITING_FOR_PREREQUISITE -> R.drawable.ic_clock
 }
 
 /** A list row's title-line icons ([SessionDisplay.rowIcons]): glyphs before the state icon, red for Failed and grey otherwise, each
