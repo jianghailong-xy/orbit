@@ -351,8 +351,9 @@ const UNLANDED: Record<CriterionLandingReason, (ordinal: number) => [string, str
   ],
   ON_PROJECT_BRANCH: (n) => [
     `criterion ${n}'s work is on the project branch and not yet on main`,
-    'It reaches main when the project branch is merged into main. If the owner should record the '
-      + 'project done before that, name it as a gap with what you checked.',
+    'Submit a landing candidate onto main with landing_submit_candidate so the project branch reaches '
+      + 'main. Only if the owner should record the project done before merging, name it as a gap with '
+      + 'what you checked.',
   ],
   NOTHING_TO_LAND: (n) => [
     `criterion ${n}'s work made no commits of its own, so there is nothing to land and no merge for a `
@@ -588,17 +589,25 @@ export function doneRequestDeclineMessage(
         + `${criterion}${reason} Next: ${warning.requiredAction}${tasks}${items}${jobs}`;
     }).join('\n')
     : 'None.';
-  return [
+  const hasCoordinatorRequest = Boolean(request.judgment?.trim()) || request.gaps.length > 0;
+  const lines = [
     `From Orbit · owner says not yet for “${DONE_REQUEST_TITLE}”.`,
     `What’s missing before it’s done? ${note}`,
-    `Coordinator judgment: ${request.judgment}`,
-    'Gaps the coordinator named:',
-    gaps,
+  ];
+  if (hasCoordinatorRequest) {
+    lines.push(
+      `Coordinator judgment: ${request.judgment}`,
+      'Gaps the coordinator named:',
+      gaps,
+    );
+  }
+  lines.push(
     'Warnings on the card:',
     warnings,
-    'After the missing work is complete, call project_request_done again.',
+    'After the missing work is complete, land the work onto main or call project_request_done again.',
     `Answered at ${declinedAt.toISOString()}.`,
-  ].join('\n');
+  );
+  return lines.join('\n');
 }
 
 /**

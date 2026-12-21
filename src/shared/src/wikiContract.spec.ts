@@ -722,15 +722,15 @@ describe('wiki contract', () => {
       verificationListMax: 50,
       verificationSourceMaxChars: 8_000,
     });
-    // A new space is Tiered; a stored one that names no mode predates the setting and stays Manual.
+    // A new space is Automatic; a stored one that names no mode predates the setting and stays Manual.
     const setting = CONTRACT.space.settings.reviewMode;
     expect(setting.default).toBe(WIKI_DEFAULT_SPACE_SETTINGS.reviewMode);
-    expect(setting.default).toBe('tiered');
+    expect(setting.default).toBe('automatic');
     expect(setting.unset).toBe(WIKI_UNSET_REVIEW_MODE);
     expect(setting.unset).toBe('manual');
     expect(wikiSpaceSettings({}).reviewMode).toBe('manual');
     expect(wikiSpaceSettings({ reviewMode: 'sometimes' }).reviewMode).toBe('manual');
-    expect(wikiSpaceSettings({ ...WIKI_DEFAULT_SPACE_SETTINGS }).reviewMode).toBe('tiered');
+    expect(wikiSpaceSettings({ ...WIKI_DEFAULT_SPACE_SETTINGS }).reviewMode).toBe('automatic');
     expect(wikiSpaceSettings({ reviewMode: 'automatic', push: false })).toMatchObject({ reviewMode: 'automatic', push: false, autoAcceptReinforce: true });
     // Automatic sends the owner no spot-check card unless they ask for them.
     expect(CONTRACT.space.settings.automaticSpotChecks.default).toBe(WIKI_DEFAULT_SPACE_SETTINGS.automaticSpotChecks);

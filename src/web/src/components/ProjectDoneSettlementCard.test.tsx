@@ -225,4 +225,63 @@ describe('the done cards, by the project’s main branch', () => {
     expect(renderToStaticMarkup(<ProjectWhyNotDoneCard project={{ ...on('master'), status: 'DONE' }} />))
       .toContain('3 criteria · 1 on master · 1 in flight · 1 merged outside Orbit');
   });
+
+  it('leads with Not yet… on escalated RECORD_AS_DONE with ON_PROJECT_BRANCH findings and groups warnings', () => {
+    const html = renderToStaticMarkup(
+      <ProjectDoneCard
+        project={{
+          id: 'p1',
+          title: 'Apple session pagination',
+          status: 'OPEN',
+          acceptanceCriteriaItems: [1, 2, 3, 4, 5].map((n) => ({ id: `c${n}`, key: `c${n}`, ordinal: n, text: `Criterion ${n}` })),
+          derivedDone: {
+            status: 'OPEN',
+            done: false,
+            withheld: ['CRITERION_UNLANDED'],
+            confirmation: 'CONFIRMED',
+            counts: {
+              criteria: 5,
+              met: 5,
+              landed: 0,
+              onMain: 0,
+              byReason: { IN_FLIGHT: 0, ON_PROJECT_BRANCH: 5, NOTHING_TO_LAND: 0, NO_RECEIPT: 0, NO_BRANCH: 0, CODELESS: 0 },
+            },
+            criteria: [1, 2, 3, 4, 5].map((n) => ({
+              definitionId: `c${n}`,
+              satisfied: true,
+              landing: 'ON_INTEGRATION_LINE' as const,
+              landingReason: 'ON_PROJECT_BRANCH' as const,
+            })),
+          },
+        }}
+        escalated
+        doneCheck={{
+          criteriaDigest: '0'.repeat(64),
+          stateDigest: '1'.repeat(64),
+          ready: true,
+          findings: [1, 2, 3, 4, 5].map((n) => ({
+            severity: 'WARN' as const,
+            code: 'DONE_CRITERION_UNLANDED' as const,
+            message: `criterion ${n} on project branch`,
+            requiredAction: 'Submit landing candidate.',
+            criterion: { key: `c${n}`, ordinal: n, text: `Criterion ${n}` },
+            reason: 'ON_PROJECT_BRANCH' as const,
+            tasks: [],
+            items: [],
+            jobs: [],
+          })),
+        }}
+        onRecordDone={() => {}}
+        onNotYet={() => {}}
+        onAskCoordinatorToLand={() => {}}
+      />,
+    );
+    expect(html).toContain(PROJECT_DONE_COPY.escalatedMeta);
+    expect(html).toContain('5 on the project branch');
+    expect(html).toContain('is-met is-warn">met · On the project branch');
+    expect(html).toContain('Criteria 1–5 are on the project branch, not on main yet');
+    expect(html).toContain('Land project branch on main');
+    expect(html).toContain(`card-action--primary">${PROJECT_DONE_COPY.notYet}<`);
+    expect(html).toContain(`card-action--override">${PROJECT_DONE_COPY.recordAsDoneAnyway}<`);
+  });
 });

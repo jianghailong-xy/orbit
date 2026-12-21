@@ -295,7 +295,7 @@ const PAGING_A_SESSION_LIST: readonly string[] = [
   '',
   '| Field | Meaning |',
   '| --- | --- |',
-  '| `folders` | The folder rows, `{ folderId, rowCount, needsYou, running, jobs, waiting, queued }`: only on a first page without `folderId`; `waiting` is a full runner\'s free-slot wait, `queued` any queued turn in the folder. |',
+  '| `folders` | The folder rows, `{ folderId, rowCount, needsYou, running, jobs, waiting, queued, waitingCount, preview }`: only on a first page without `folderId`; `waiting` is a full runner\'s free-slot wait, `queued` any queued turn in the folder; `waitingCount` how many of its sessions a full runner holds (0 while one in it runs or has a job moving); `preview` `{ title, timestamp, needsYou }`, the session its second line names (the newest that needs you, with a null `timestamp`; else the newest running; else the newest), or `null` for an empty folder. |',
   '| `entries` | `{ kind: "session", session }` or `{ kind: "project", projectId, placedAt, spokeAt, memberCount, running, jobs, coordinator }`, in list order (in Open: Pinned, then Needs you, then Working, then the rest, each newest listed first, as the web\'s sections draw them); a project\'s `running` / `jobs` say whether a member it holds runs / has a background job moving. |',
   '| `next` | The `after` of the following page, or `null` at the end. |',
   '| `restarted` | `true` when `after` was written under an order the list no longer has (Completed switches order on whether any session is held by a project): this is the first page again, with its `folders`, and replaces the pages already read. Absent otherwise. |',

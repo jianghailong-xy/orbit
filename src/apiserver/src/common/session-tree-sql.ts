@@ -178,3 +178,20 @@ export function personWaitingSql(alias: string): Prisma.Sql {
     )
   )`;
 }
+
+/**
+ * Whether a session a person is waiting on (personWaitingSql) is queued for runner `runnerIdSql`: the heartbeat
+ * answer's `personWaiting`. A runner told so keeps its next free slot for a claim rather than hand it to a SubAgent
+ * waiting in its own queue (runner-go session_pool.go holdForPerson), which would otherwise take it first.
+ */
+export function runnerPersonWaitingSql(runnerIdSql: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM "session" pw
+     WHERE pw."assigned_runner_id" = ${runnerIdSql}
+       AND ${sessionHeldSql('pw')}
+       AND pw."turn_state" = 'QUEUED'
+       AND pw."cancel_requested_at" IS NULL
+       AND pw."kind" = 'CONVERSATION'
+       AND ${personWaitingSql('pw')}
+  )`;
+}

@@ -1132,7 +1132,12 @@ public enum RunnerPageFormat {
 
     /// A workspace row's second line: where it works, and `Worktrees` when its sessions each get one.
     public static func workspaceLine(_ workspace: Agent) -> String {
-        let dir = (workspace.workDir?.trimmingCharacters(in: .whitespacesAndNewlines))
+        workspaceLine(workspace, runnerID: nil)
+    }
+
+    public static func workspaceLine(_ workspace: Agent, runnerID: String?) -> String {
+        let rawDir = runnerID.flatMap { workspace.attachedMachine(forRunner: $0)?.workDir } ?? workspace.workDir
+        let dir = (rawDir?.trimmingCharacters(in: .whitespacesAndNewlines))
             .flatMap { $0.isEmpty ? nil : tildePath($0) }
         let worktrees = workspace.enableWorktree == true ? RunnerPageCopy.RUNNER_WORKSPACE_WORKTREES : nil
         return [dir, worktrees].compactMap { $0 }.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)

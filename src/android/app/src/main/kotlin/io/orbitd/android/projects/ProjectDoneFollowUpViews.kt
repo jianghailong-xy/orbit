@@ -142,7 +142,8 @@ internal fun MovedOutLines(movedOut: List<JsonObject>, tag: String, openProject:
  * open tasks with Open, and Move to a follow-up… — then, apart, what Orbit can't prove about where work landed, and what
  * recording it anyway keeps. An unmet criterion is never also reported unlanded (the server's rule). */
 @Composable
-internal fun DoneFindings(doc: JsonObject, findings: List<JsonObject>, tag: String, actions: CriteriaActions?) {
+internal fun DoneFindings(doc: JsonObject, findings: List<JsonObject>, tag: String, actions: CriteriaActions?,
+    onAskCoordinatorToLand: (() -> Unit)? = null, landBusy: Boolean = false) {
     val groups = DoneFollowUps.group(findings)
     val main = ProjectDone.mainBranch(doc)
     val red = MaterialTheme.colorScheme.error
@@ -178,9 +179,19 @@ internal fun DoneFindings(doc: JsonObject, findings: List<JsonObject>, tag: Stri
         groups.otherRefusals.forEach { Text(ProjectDone.findingLine(it, main), style = MaterialTheme.typography.labelMedium) }
     }
     if (groups.warnings.isNotEmpty()) Column(Modifier.fillMaxWidth().background(amber.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
-        .border(1.dp, amber.copy(alpha = 0.35f), RoundedCornerShape(10.dp)).padding(10.dp).testTag("$tag-findings"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        .border(1.dp, amber.copy(alpha = 0.35f), RoundedCornerShape(10.dp)).padding(10.dp).testTag("$tag-findings"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(DoneFollowUps.cantProve(groups.warnings.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        groups.warnings.forEach { Text(ProjectDone.findingLine(it, main), style = MaterialTheme.typography.labelMedium) }
+        groups.summarizedWarningLines(main).forEach { Text(it, style = MaterialTheme.typography.labelMedium) }
+        if (groups.hasOnProjectBranchWarnings && onAskCoordinatorToLand != null) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                .border(1.dp, amber.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                .clickable(enabled = !landBusy, role = Role.Button, onClick = onAskCoordinatorToLand)
+                .padding(horizontal = 10.dp, vertical = 8.dp).testTag("$tag-ask-coordinator-land"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(ProjectDone.landOnMain.replace("{main}", main), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text("${ProjectDone.askCoordinatorLand} ›", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            }
+        }
     }
     Text(DoneFollowUps.anywayKeeps(groups), Modifier.testTag("$tag-keeps"), color = muted, style = MaterialTheme.typography.labelMedium)
 }

@@ -38,7 +38,7 @@ struct WikiHomeView: View {
                                      documents: WikiLogic.homeDocuments(docs: wiki.docsDirectory, articles: wiki.directory,
                                                                         loading: loading, seen: seen),
                                      start: startCard(wiki, space: space, now: context.date), busy: wiki.busy,
-                                     seen: seen, failed: loading && wiki.homeState.lastLoadFailed, waiting: wiki.waiting,
+                                     seen: seen, failed: loading && wiki.homeState.lastLoadFailed, waiting: wiki.currentSpaceWaiting,
                                      shareLive: shareRead?.link.map { $0.state != .ended } ?? false,
                                      besideContents: rowNavigation == .selection, actions: actions(wiki))
                     }

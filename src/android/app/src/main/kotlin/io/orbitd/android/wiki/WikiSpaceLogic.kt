@@ -51,8 +51,8 @@ internal object WikiSpaceLogic {
      * them for. A count an older server did not send adds nothing. */
     fun waitingIn(space: WikiSpace) = maxOf(0, space.pendingOps ?: 0) + maxOf(0, space.planWaiting ?: 0)
 
-    /** What waits on the owner across every space (`wikiWaiting`, §12.3.3): the drawer's Wiki row and the bar's Activity
-     * badge, both from here. */
+    /** What waits on the owner across every space (`wikiWaiting`, §12.3.3): the drawer's Wiki row. Activity's badge
+     * inside a wiki uses [waitingIn] for the space on screen alone. */
     fun waiting(spaces: List<WikiSpace>) = spaces.sumOf(::waitingIn)
 
     /** The proposals waiting in one space: Activity's first banner, and its Review's head. Each space is reviewed in its own
@@ -82,15 +82,12 @@ internal object WikiSpaceLogic {
         }
     }
 
-    /** Activity's banners, in its order (`WikiActivityPage.tsx`): this space's proposals, into its own Review; then the
-     * space's plan, one banner for each kind of thing that waits — or, with
-     * nothing waiting, the plan's blue banner as the home drew it; then the plans of the other spaces where something
-     * waits (`planWaiting`), only what waits, each saying which space. The amber banners' counts add up to [waiting] —
-     * the drawer's number and the Activity badge's — but for the other spaces' proposals, which are reviewed in those
-     * spaces, as long as each plan read counts what the server's `planWaiting` counts. A space's plan is in [plans] by the space's id; one not read draws nothing. */
+    /** Activity's banners, in its order (`WikiActivityPage.tsx`): this space's proposals, into its own Review; then this
+     * space's plan, one banner for each kind of thing that waits — or, with nothing waiting, the plan's blue banner as
+     * the home drew it. The amber banners' counts add up to [waitingIn] for [current] — this space's Activity badge —
+     * as long as its plan read counts what the server's `planWaiting` counts. */
     fun activityBanners(spaces: List<WikiSpace>, current: WikiSpace, plans: Map<String, WikiPlanState>, now: Instant,
         docs: Pair<Int, Int>?, runnerOnline: (WikiSpace) -> Boolean?): List<ActivityBanner> {
-        val names = names(spaces)
         val banners = mutableListOf<ActivityBanner>()
         proposalsBanner(spaces, current.id)?.let {
             banners += ActivityBanner("review", WikiLogic.ActivityBand.REVIEW_BANNER, it, true, proposalsWaiting(spaces, current.id), ActivityBanner.To.Review)
@@ -108,14 +105,6 @@ internal object WikiSpaceLogic {
                 banners += plan(banner, look, 0, current, WikiLogic.ActivityBand.PLAN_BANNERS, banner.text)
             }
             waiting.forEach { banners += plan(it.banner, it.look, it.count, current, WikiLogic.ActivityBand.PLAN_BANNERS, it.banner.text) }
-        }
-        for (space in spaces) {
-            if (space.id == current.id || (space.planWaiting ?: 0) <= 0) continue
-            val other = plans[space.id] ?: continue
-            val name = names[space.id] ?: space.title ?: space.slug
-            WikiPlanLogic.waitingBanners(other, now, null, runnerOnline(space)).forEach { one ->
-                banners += plan(one.banner, one.look, one.count, space, WikiLogic.ActivityBand.OTHER_PLAN_BANNERS, "${one.banner.text} ${WikiCopy.inSpace(name)}")
-            }
         }
         return banners
     }

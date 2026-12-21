@@ -1166,9 +1166,9 @@ export class WikiService {
         slug: candidate,
         title: title.trim().slice(0, WIKI_LIMITS.titleMaxChars) || candidate,
         repoUrlNorm,
-        // Written out, review mode included: a space made from here on is Tiered (criterion 7's
-        // default). A space made BEFORE review modes has no `reviewMode` key and reads as Manual
-        // (`wikiSpaceSettings`) — deliberately not backfilled to Tiered, because until Wiki settings
+        // Written out, review mode included: a space made from here on is Automatic (the default).
+        // A space made BEFORE review modes has no `reviewMode` key and reads as Manual
+        // (`wikiSpaceSettings`) — deliberately not backfilled, because until Wiki settings
         // can show the mode and switch it (criterion 8) a space that started applying its agents'
         // proposals would be a change of behaviour its owner could neither see nor undo.
         // A space made from here on is not Orbit's until it says so: platform rules are off-topic in it

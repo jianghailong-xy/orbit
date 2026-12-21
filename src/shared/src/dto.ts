@@ -1870,6 +1870,11 @@ export interface RunnerHeartbeatResponse {
    *  `reason: runner_full`). Said on every answer. Absent from an older server: a runner then asks as before, and a
    *  claim it cannot start waits on it for its slot. */
   capacityClaims?: boolean;
+  /** A session a person is waiting on is queued for this runner (a message they sent from the app or Feishu, or a
+   *  conversation they opened there that has not run): the runner keeps its next free slot for a claim instead of
+   *  handing it to a SubAgent in its own queue, until a claim is answered. Said on every answer, and only when true:
+   *  absent is false, and from an older server. */
+  personWaiting?: boolean;
   /** This server's operator says every replica serves SESSION_RELEASE_V1 (the switch ORBIT_SESSION_RELEASE_V1): a runner
    *  may declare it on its turn-complete and release reports. Absent from an older server and while the switch is
    *  off; a runner that does not read it on its latest answer declares nothing. */
