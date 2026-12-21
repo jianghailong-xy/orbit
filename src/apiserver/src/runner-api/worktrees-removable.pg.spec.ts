@@ -178,4 +178,91 @@ test('worktrees-removable: what is kept, and what of that is resumable', {
   await t.test('nothing asked about, nothing answered', async () => {
     assert.deepEqual(await ask([]), { removable: [], resumable: [] });
   });
+
+  await t.test('(5) detached LANDING_VERIFIER and POLICY_GATE sessions become removable once done', async () => {
+    const project = await prisma.project.create({
+      data: { ownerId, title: `landing-gc-${RUN}` },
+    });
+    const codebase = await prisma.projectCodebase.create({
+      data: {
+        projectId: project.id,
+        ownerId,
+        canonicalRepoUrl: `https://example.test/landing-${RUN}`,
+        upstreamRef: 'refs/heads/main',
+        integrationRef: 'refs/heads/main',
+        refAuthority: 'REMOTE',
+      },
+    });
+    let seq = 0;
+    const mkCandidate = async (state: 'VERIFYING' | 'AWAITING_OWNER' | 'LANDED', policySessionId: string) => {
+      await prisma.projectLandingCandidate.create({
+        data: {
+          projectId: project.id,
+          ownerId,
+          codebaseId: codebase.id,
+          landingId: randomUUID(),
+          serialKey: `sk-${state}-${++seq}-${RUN}`,
+          policyRevision: 1,
+          upstreamRef: 'refs/heads/main',
+          state,
+          policySessionId,
+          ...(state === 'LANDED' ? { settledAt: new Date() } : {}),
+        },
+      });
+    };
+
+    const verifierRunning = await session('verifier running', {
+      status: RunStatus.RUNNING, branch: null, openedBy: 'LANDING_VERIFIER',
+    });
+    const verifierQueued = await session('verifier queued', {
+      status: RunStatus.PENDING, branch: null, startedAt: null, openedBy: 'LANDING_VERIFIER',
+    });
+    const verifierIdle = await session('verifier idle', {
+      status: RunStatus.AWAITING_INPUT, branch: null, openedBy: 'LANDING_VERIFIER',
+    });
+    const verifierFailed = await session('verifier failed', {
+      status: RunStatus.FAILED, branch: null, openedBy: 'LANDING_VERIFIER',
+    });
+
+    const gateVerifying = await session('gate verifying', {
+      status: RunStatus.AWAITING_INPUT, branch: null, openedBy: 'POLICY_GATE',
+    });
+    await mkCandidate('VERIFYING', gateVerifying);
+
+    const gateAwaitingOwner = await session('gate awaiting owner', {
+      status: RunStatus.AWAITING_INPUT, branch: null, openedBy: 'POLICY_GATE',
+    });
+    await mkCandidate('AWAITING_OWNER', gateAwaitingOwner);
+
+    const gateLanded = await session('gate landed', {
+      status: RunStatus.AWAITING_INPUT, branch: null, openedBy: 'POLICY_GATE',
+    });
+    await mkCandidate('LANDED', gateLanded);
+
+    const gateReplaced = await session('gate replaced', {
+      status: RunStatus.AWAITING_INPUT, branch: null, openedBy: 'POLICY_GATE',
+    });
+
+    const gateStillInFlight = await session('gate finishing turn', {
+      status: RunStatus.RUNNING, branch: null, openedBy: 'POLICY_GATE',
+    });
+    await mkCandidate('AWAITING_OWNER', gateStillInFlight);
+
+    const answer = await ask([
+      verifierRunning,
+      verifierQueued,
+      verifierIdle,
+      verifierFailed,
+      gateVerifying,
+      gateAwaitingOwner,
+      gateLanded,
+      gateReplaced,
+      gateStillInFlight,
+    ]);
+    assert.deepEqual(
+      [...answer.removable].sort(),
+      [verifierIdle, verifierFailed, gateAwaitingOwner, gateLanded, gateReplaced].sort(),
+    );
+    assert.deepEqual(answer.resumable, []);
+  });
 });
