@@ -100,7 +100,7 @@ type RunnerObserveDoor = {
   observeIntegration?(runner: Runner, sessionId: string | undefined, id: string, dto: { reason?: unknown }): Promise<IntegrationObserved>;
 };
 type OwnerObserveDoor = {
-  observeIntegration?(user: { userId: string }, id: string, dto: { reason?: unknown }, actingSessionId: string | undefined): Promise<IntegrationObserved>;
+  observeIntegration?(user: { userId: string; ownerId: string; actorId: string }, id: string, dto: { reason?: unknown }, actingSessionId: string | undefined): Promise<IntegrationObserved>;
 };
 
 let safety: Promise<void> | undefined;
@@ -306,7 +306,7 @@ function observeAsSession(stack: Stack, w: World, sessionId: string | undefined,
 function observeAsOwner(stack: Stack, w: World, body: { reason?: unknown }, actingSessionId?: string, projectId = w.projectId) {
   const door = (stack.ownerDoor as unknown as OwnerObserveDoor).observeIntegration;
   assert.ok(door, 'there is no owner observe door (POST /projects/:id/integration/observe)');
-  return door.call(stack.ownerDoor, { userId: w.ownerId }, projectId, body, actingSessionId);
+  return door.call(stack.ownerDoor, { userId: w.ownerId, ownerId: w.ownerId, actorId: w.ownerId }, projectId, body, actingSessionId);
 }
 
 interface Refusal {
