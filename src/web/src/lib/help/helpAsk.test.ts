@@ -38,6 +38,14 @@ describe('parseAnswer', () => {
     expect(parsed.sources.map((s) => s.slug)).toEqual(['connect-a-model']);
     expect(parsed.body).toBe('Yes [1](cite:1).');
   });
+
+  it('parses localized Chinese sources headings', () => {
+    const parsed = parseAnswer('机器已离线 [1]。\n\n参考来源：\n[1] [机器显示为离线](orbit:/help/machines-and-engines/machine-offline)');
+    expect(parsed.sources).toEqual([
+      { n: 1, title: '机器显示为离线', path: '/help/machines-and-engines/machine-offline', slug: 'machine-offline' },
+    ]);
+    expect(parsed.body).toBe('机器已离线 [1](cite:1)。');
+  });
 });
 
 describe('askExchanges', () => {
