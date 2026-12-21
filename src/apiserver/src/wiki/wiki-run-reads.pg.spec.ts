@@ -227,7 +227,7 @@ async function automaticSpace(h: Harness, owner: Account, workspaceId: string, t
   const switched = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${id}`, { reviewMode: 'automatic' });
   expectStatus(switched, 200, 'the owner puts the space in Automatic');
   assert.equal(switched.body.settings.reviewMode, 'automatic');
-  assert.equal(switched.body.settings.automaticSpotChecks, false, 'Automatic draws no spot check by default');
+  assert.equal('automaticSpotChecks' in switched.body.settings, false, 'automaticSpotChecks is merged into Automatic');
   const bound = await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${id}/workspaces`, { workspaceId });
   expectStatus(bound, 200, 'the owner binds the workspace');
   return toUuid(id);
@@ -326,11 +326,10 @@ test('run reads · an Automatic run fully applied, with nothing in Review, is st
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     assert.equal(review.body.some((changeset: any) => changeset.id === runId), false, 'the run is not in Review');
     const ops = await h.prisma.wikiChangesetOp.findMany({ where: { changesetId: toUuid(runId) }, orderBy: { seq: 'asc' } });
-    assert.deepEqual(ops.map((op) => [op.decision, op.appliedByMode, op.spotCheck]), [
-      ['auto_applied', 'automatic', false],
-      ['auto_applied', 'automatic', false],
-      ['auto_applied', 'automatic', false],
-    ]);
+    for (const op of ops) {
+      assert.equal(op.appliedByMode, 'automatic');
+      assert.equal(op.decision, op.spotCheck ? 'pending' : 'auto_applied');
+    }
   });
 
   await t.test('the timeline names each op\'s changeset, and the mode that applied the run', async () => {
@@ -364,13 +363,14 @@ test('run reads · an Automatic run fully applied, with nothing in Review, is st
     assert.equal(view.spaceId, b62(space));
     assert.equal(view.origin, 'agent');
     assert.equal(view.sessionId, b62(proposer));
-    assert.equal(view.status, 'settled', 'nothing of it waits for anybody');
+    const anySpot = (view.ops as Array<{ spotCheck: boolean }>).some((op) => op.spotCheck);
+    assert.equal(view.status, anySpot ? 'pending' : 'settled', 'settled unless a background spot check was drawn');
     assert.equal(view.appliedByMode, 'automatic');
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    assert.deepEqual(view.ops.map((op: any) => [op.op, op.decision, op.verification?.verdict, op.verification?.model]), [
-      ['add', 'auto_applied', 'supported', 'qwen3.8-27b-fp8'],
-      ['add', 'auto_applied', 'partial', 'qwen3.8-27b-fp8'],
-      ['amend', 'auto_applied', 'supported', 'qwen3.8-27b-fp8'],
+    assert.deepEqual(view.ops.map((op: any) => [op.op, op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck), op.verification?.verdict, op.verification?.model]), [
+      ['add', true, 'supported', 'qwen3.8-27b-fp8'],
+      ['add', true, 'partial', 'qwen3.8-27b-fp8'],
+      ['amend', true, 'supported', 'qwen3.8-27b-fp8'],
     ]);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const entries = new Map<string, any>(view.entries.map((entry: any) => [toUuid(entry.id), entry]));

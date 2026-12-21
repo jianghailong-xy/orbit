@@ -836,6 +836,7 @@ struct WikiReviewView: View {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 if wiki.reviewState.hasLoaded || !wiki.review.isEmpty {
                     WikiReviewPage(cards: wiki.reviewCards,
+                                   mode: WikiModeLogic.mode(of: wiki.currentSpace?.settings),
                                    entry: { id in wiki.detail(id)?.entry },
                                    now: context.date, busy: wiki.busy, actions: actions(wiki))
                 } else if wiki.reviewState.lastLoadFailed {

@@ -233,11 +233,11 @@ object DriveChatCopy {
 
     /**
      * The grey line under the box (web `driveChatScope`, board drive-chat 03 ② ④): what a message carries — the folder open and the
-     * files selected — as `In all of Drive`, `In Scans`, `In Scans · 3 files selected`. Null while nothing is known.
+     * files selected — as `In Scans`, `In Scans · 3 files selected`; the top level names no folder. Null when there is nothing to say.
      */
     fun scope(folderName: String?, topLevel: Boolean, selected: Int): String? {
         val files = if (selected <= 0) null else "$selected ${if (selected == 1) "file" else "files"} selected"
-        val where = if (topLevel) "In all of Drive" else folderName?.let { "In $it" } ?: return files
+        val where = if (topLevel) return files else folderName?.let { "In $it" } ?: return files
         return if (files != null) "$where · $files" else where
     }
 

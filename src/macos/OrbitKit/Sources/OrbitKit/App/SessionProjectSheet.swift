@@ -72,13 +72,20 @@ public enum SessionProjectSheet {
     /// - A session in no project (or a landing) closes an open column.
     /// - A member of the same project keeps the current column.
     /// - A member of another project switches the column to that project.
-    /// - When no column is open, a plain selection leaves it closed (project rows and the header
-    ///   button open it explicitly).
+    /// - When no column is open, a project's coordinator brings its project's column back (leaving
+    ///   for a plain session and returning must not lose it); any other selection leaves it closed
+    ///   (project rows and the header button open it explicitly).
     public static func columnFollowingSelection(current: SessionProjectAddress?,
                                                 session: Session?,
                                                 fallbackAgentID: String,
                                                 view: SessionView) -> SessionProjectAddress? {
-        guard let current else { return nil }
+        guard let current else {
+            guard let session, session.projectMembership?.role == .coordinator,
+                  let projectID = projectID(of: session) else { return nil }
+            return SessionProjectAddress(projectID: projectID,
+                                         agentID: session.agent?.id ?? session.agentId ?? fallbackAgentID,
+                                         view: view)
+        }
         // Wait until the session record is known before closing the column on a cold selection.
         guard let session else { return current }
         guard let projectID = projectID(of: session) else { return nil }

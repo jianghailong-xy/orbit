@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { WikiChangesetCounts, WikiReviewMode, WikiRevertPlan } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { wikiMaintenanceChallenges } from './wiki-owner-queue';
+import { wikiAutomaticSpotChecks, wikiMaintenanceChallenges } from './wiki-owner-queue';
 import {
   CHANGESET_SELECT,
   ENTRY_SELECT,
@@ -72,11 +72,15 @@ export class WikiRunReads {
     const revertible = plan.adds + plan.amends + (plan.retires ?? 0) + (plan.supersedes ?? 0) > 0;
     const undoableOpIds = reverted ? [] : left.filter((op) => wikiSettledByMaintenance(op)
       && Object.values(revertPlan([op], byId)).some((count) => count > 0)).map((op) => op.id);
+    const [handledChallenges, autoSpotChecks] = await Promise.all([
+      wikiMaintenanceChallenges(this.prisma, ownerId, { changesetId: row.id }),
+      wikiAutomaticSpotChecks(this.prisma, ownerId, { changesetId: row.id }),
+    ]);
     return {
       ...changesetView(row),
       appliedByMode: runMode(row.ops),
       entries: entries.map(entryView),
-      counts: runCounts(row.ops, byId, await wikiMaintenanceChallenges(this.prisma, ownerId, { changesetId: row.id })),
+      counts: runCounts(row.ops, byId, new Set([...handledChallenges, ...autoSpotChecks])),
       revertible,
       revert: revertible ? plan : null,
       undoableOpIds,

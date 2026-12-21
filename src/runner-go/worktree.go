@@ -3898,9 +3898,11 @@ const maxRetainedEligibleCheckouts = 128
 //     a finished session's checkout costs the next session on that repository a full rebuild of
 //     everything git does not track; on a roomy disk that trades a resource nobody needs for one
 //     that is actually spent.
-//   - Below the floor that inverts and every eligible checkout goes, oldest first.
+//   - Below the floor that inverts and every eligible checkout goes, oldest first. The disk is read
+//     before each checkout, so one that goes under the floor during the sweep switches it there.
 //   - Above the floor, only the surplus past maxRetainedEligibleCheckouts goes, oldest first, so
-//     "no pressure" can never mean "unbounded".
+//     "no pressure" can never mean "unbounded". A checkout removeWorktree refuses is not part of
+//     the surplus: the next oldest goes in its place.
 //
 // Branches are always preserved — only the checkout directory and the base ref go — so anything
 // reclaimed here can be checked out again from its branch. On any query failure the candidates are
@@ -3971,29 +3973,21 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	sort.Slice(detached, func(i, j int) bool { return detached[i].touched.Before(detached[j].touched) })
 	sort.Slice(onBranch, func(i, j int) bool { return onBranch[i].touched.Before(onBranch[j].touched) })
 
-	var branchReason string
-	var branchToRemove []candidate
-	switch surplus := len(onBranch) - maxRetainedEligibleCheckouts; {
-	case pressure.belowFloor():
-		branchToRemove = onBranch
-		branchReason = "under the free-space floor"
-	case surplus > 0:
-		branchToRemove = onBranch[:surplus]
-		branchReason = "over the retention cap"
-	}
-	if len(detached) == 0 && len(branchToRemove) == 0 {
-		// The branch this whole change exists for: eligible checkouts survive a sweep.
-		return
-	}
-
-	remove := func(c candidate, reason string) {
+	// The disk is read again before every on-branch checkout, not judged on the reading the sweep began with: on HPC
+	// on 2026-12-20 that reading was above the floor, the conversation pass found the disk under it seconds later,
+	// and this half, on the old reading, reclaimed nothing. Once under the floor the rest of the sweep stays so.
+	underFloor := false
+	surplus := len(onBranch) - maxRetainedEligibleCheckouts
+	// remove reports whether the checkout is gone. One it refuses does not count against the surplus: the next
+	// oldest goes in its place, so checkouts holding work cannot keep the cap from ever reaching the clean ones.
+	remove := func(c candidate, reason string) bool {
 		release, ok := pool.holdCheckoutForSweep(c.name)
 		if !ok {
-			return
+			return false
 		}
 		defer release()
 		if pool.ids()[c.name] {
-			return // it has started since the candidates were listed
+			return false // it has started since the candidates were listed
 		}
 		path := filepath.Join(root, c.name)
 		// Resolve the main repo via the checkout's common git dir (<repo>/.git), so the checkout
@@ -4008,23 +4002,39 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 			// "reclaimed" beside a directory still on disk is what makes a leak hard to read.
 			if _, err := os.Stat(path); os.IsNotExist(err) {
 				logln("gc: reclaimed checkout", c.name, "—", reason)
+				return true
 			}
-			return
+			return false
 		}
 		// Not a worktree of anything we can find: there is no repo to unregister it from and no
 		// base ref we could name, so the directory itself is all there is to remove.
 		teardownWorktreeProcesses(path)
 		removal := pressure.storage.removing(path)
-		if os.RemoveAll(path) == nil {
+		removed := os.RemoveAll(path) == nil
+		if removed {
 			removal.done()
 		}
 		logln("gc: removed orphan worktree dir", c.name, "—", reason)
+		return removed
 	}
 	for _, c := range detached {
 		remove(c, "detached removable checkout")
 	}
-	for _, c := range branchToRemove {
-		remove(c, branchReason)
+	for _, c := range onBranch {
+		underFloor = underFloor || pressure.again().belowFloor()
+		var reason string
+		switch {
+		case underFloor:
+			reason = "under the free-space floor"
+		case surplus > 0:
+			reason = "over the retention cap"
+		default:
+			// The branch this whole change exists for: eligible checkouts survive a sweep.
+			return
+		}
+		if remove(c, reason) && !underFloor {
+			surplus--
+		}
 	}
 }
 

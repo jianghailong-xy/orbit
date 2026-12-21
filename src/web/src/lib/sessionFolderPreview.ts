@@ -1,5 +1,6 @@
 // A folder opened in place on the workspace's own list (board docs/mocks/session-folder-expand/02-board):
 // its first few sessions under its row, and which folders are open, remembered on this device.
+import { filedListPage } from './sessionFolders';
 
 /** How many of a folder's sessions show under its open row on the web; more than this, and the last row
  *  is Show all. */
@@ -42,6 +43,19 @@ export function readOpenFolders(workspaceId: string): Set<string> {
   } catch {
     return new Set();
   }
+}
+
+/**
+ * The page a conversation's list opens on: the page it is filed on (filedListPage), except that a session
+ * whose folder is open in place on its workspace's list on this device stays on that list, where the
+ * folder's rows show it. The splash warms this page's read on a reload, and the console starts on it.
+ */
+export function conversationListPage(
+  session: { runSource?: string | null; folderId?: string | null },
+  workspaceId: string | null | undefined,
+): string | null {
+  const page = filedListPage(session);
+  return page && workspaceId && session.folderId && readOpenFolders(workspaceId).has(session.folderId) ? null : page;
 }
 
 export function writeOpenFolders(workspaceId: string, open: ReadonlySet<string>): void {
