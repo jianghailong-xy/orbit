@@ -787,6 +787,14 @@ export function pressWikiChatDraft(id: string, press: WikiChatPress, body?: Reco
   return api<WikiChatPressAnswer>(`/wiki/chat-drafts/${encodeURIComponent(id)}/${press}`, { method: 'POST', body: body ?? {} });
 }
 
+/**
+ * Whether a plan card's change without the changes in `dropped` passes the plan's gate (contract `chat.presses.check`):
+ * resolves `{ ok: true }`, or rejects with the refusal the Apply would get. Writes nothing.
+ */
+export function checkWikiChatDraft(id: string, dropped: readonly string[]): Promise<{ ok: true }> {
+  return api<{ ok: true }>(`/wiki/chat-drafts/${encodeURIComponent(id)}/check`, { method: 'POST', body: { dropped } });
+}
+
 /** The press each of a card's buttons makes; the others open something instead (an entry, a section, Settings, Plan). */
 export const WIKI_CHAT_ACTION_PRESS: Partial<Record<WikiChatAction, WikiChatPress>> = {
   apply: 'apply',

@@ -4060,9 +4060,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
       // preserved relation or DONE fence changes, and no row is written.
       '2331_session_non_live_trigger_fast_path',
-      // 2332 adds a default-false VM shape flag to managed_runner and nonnegative KVM slot budget and reservation
+      // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2335_attachment_image_size',
+      // 2336 adds a default-false VM shape flag to managed_runner and nonnegative KVM slot budget and reservation
       // columns to managed_runner_capacity. No task, preserved relation, trigger, function or DONE fence is changed.
-      '2332_managed_runner_vm_shape'],
+      '2336_managed_runner_vm_shape'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
