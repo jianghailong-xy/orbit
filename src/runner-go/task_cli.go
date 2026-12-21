@@ -289,7 +289,7 @@ Options:
                               One sentence beside that reason (max 500 characters)
   --acceptance-command SHELL  EXECUTABLE's one command; requires the expected exit code
   --acceptance-expected-exit-code N
-                              Exit code that derives DONE; any other exit derives FAILED
+                              Expected code for DONE. Only a real mismatch derives FAILED
   --acceptance-timeout-seconds N
                               How long that command may run, 1..86400. Omit for the one-hour
                               default; declare one to bound it tighter, or to buy longer
@@ -429,12 +429,10 @@ task get; it is audit material, not completion evidence.
 
 For EXECUTABLE, --acceptance-command and --acceptance-expected-exit-code must be passed together.
 --acceptance-timeout-seconds is optional and bounds only that command; omitted, it runs under the
-runner's one-hour default. Exceeding whichever budget applies kills the command and reports -1,
-which derives FAILED like any other disagreeing code, so size it above a passing run.
-After the execution turn, that same task session runs the command once and records its untrimmed
-combined output and exit code. That exit code is compared with the declared expectation: equal
-derives DONE, anything else derives FAILED. A run that never produced an exit code at all is not
-distinguishable from one that failed. If one command is not enough, split the task instead of
+runner's one-hour default. Only a command that finishes supplies a verdict. A matching
+code derives DONE and a mismatch derives FAILED. Kills and start failures are retried after
+30 seconds, 2 minutes and 5 minutes. After those retries, or immediately for an expired budget
+or missing tool, the task stays pending for attention. If one command is not enough, split the task instead of
 encoding a workflow in the command fields. The exact cwd, environment, and PostgreSQL boundary are documented in
 docs/task-completion-criteria.md.
 
@@ -514,8 +512,8 @@ observable result somebody else can check — where "description" says what work
 perform; the server accepts up to 4,000 characters each.
 
 "acceptanceCommand" and "acceptanceExpectedExitCode" are the optional EXECUTABLE pair: one shell
-command and the one exit code that derives DONE. Set both or neither. A different exit code
-derives FAILED; needing several commands means the task should be split.
+command and the one exit code that derives DONE. Set both or neither. Only a real mismatch derives FAILED.
+A check that cannot finish leaves the task pending. Split tasks that need several commands.
 
 "runAt" is an item's one-time scheduled start, an ISO 8601 date-time, with the rules --run-at has
 on 'orbit task create': the server's once-a-minute scan starts that task once the time has come,
@@ -864,9 +862,8 @@ The executable acceptance declaration is --acceptance-command and --acceptance-e
 which must be set or cleared together; either flag may replace its stored half, while
 --clear-executable-acceptance clears both. --acceptance-timeout-seconds is an optional third field
 bounding how long that command may run, and --clear-acceptance-timeout returns it to the runner's
-one-hour default; clearing the pair clears the budget with it. A budget buys wall-clock and
-nothing else — a command killed at one reports -1, which derives FAILED like any other exit code
-that disagrees with the declared expectation.
+one-hour default. Clearing the pair clears the budget with it. Exceeding the budget leaves the
+task pending. Raise the limit or shorten the command, then run the check again.
 
 --parent-task-id moves this task under another task you own, and --clear-parent detaches it and
 leaves it standing on its own; omitting both leaves the parent it already has alone. A

@@ -18,6 +18,12 @@ import {
   type SessionPhaseFields,
 } from './session-phase';
 import type { SessionActivity } from './task-run-reason';
+import {
+  SESSION_FAILURE_CLASSES,
+  SESSION_FAILURE_FIELD_NAMES,
+  type SessionFailureFields,
+  type SessionFailureReason,
+} from './sessionFailureReason';
 
 /**
  * Holds the shared session-state vocabulary (session-phase.ts) and the wire types that carry it to
@@ -56,6 +62,18 @@ const SHARED_BACKGROUND: Record<string, Record<string, true>> = {
   GuestSessionSummary: BACKGROUND satisfies CarriedBackground<GuestSessionSummary>,
   SessionSearchHit: BACKGROUND satisfies CarriedBackground<SessionSearchHit>,
 };
+/** The failure reason on each shared wire type, checked the same way. */
+type CarriedFailure<T> = { [K in keyof SessionFailureFields]-?: K extends keyof T ? true : never };
+const FAILURE = { failureReason: true } as const;
+const SHARED_FAILURE: Record<string, Record<string, true>> = {
+  ControlSessionSummary: FAILURE satisfies CarriedFailure<ControlSessionSummary>,
+  ControlSessionEnded: FAILURE satisfies CarriedFailure<ControlSessionEnded>,
+  LinkPreviewSession: FAILURE satisfies CarriedFailure<LinkPreviewSession>,
+  GuestSessionSummary: FAILURE satisfies CarriedFailure<GuestSessionSummary>,
+  SessionSearchHit: FAILURE satisfies CarriedFailure<SessionSearchHit>,
+};
+/** The reason's own properties, as a key list the compiler checks against the type. */
+const REASON_PROPERTIES: Record<keyof SessionFailureReason, true> = { class: true, code: true, said: true, canRetry: true };
 /** Every SessionActivity value, as a key list the compiler checks against the type. */
 const ACTIVITIES: Record<SessionActivity, true> = { TURN: true, BACKGROUND_JOB: true, WAITING: true };
 
@@ -124,6 +142,27 @@ describe('session-state contract', () => {
       expect(payload.background, kind).toEqual([...SESSION_BACKGROUND_FIELD_NAMES]);
       if (payload.sharedType !== null) {
         expect(Object.keys(SHARED_BACKGROUND[payload.sharedType]!), kind).toEqual([...SESSION_BACKGROUND_FIELD_NAMES]);
+      }
+    }
+  });
+
+  it('names failureReason, and every payload kind and shared type carries it', () => {
+    expect(Object.keys(CONTRACT.failureFields)).toEqual([...SESSION_FAILURE_FIELD_NAMES]);
+    const field = CONTRACT.failureFields.failureReason;
+    expect(field.nullable).toBe(true);
+    expect(field.sharedType).toBe('SessionFailureReason');
+    expect(field.decidedBy).toBe('sessionFailureReason');
+    expect(Object.keys(field.properties)).toEqual(Object.keys(REASON_PROPERTIES));
+    expect(field.properties.class.values).toEqual([...SESSION_FAILURE_CLASSES]);
+    expect(field.properties.class.sharedConstant).toBe('SESSION_FAILURE_CLASSES');
+    expect(field.properties.class.nullable).toBe(true);
+    expect(field.properties.canRetry.type).toBe('boolean');
+    // A class is derived, never stored: the contract names no column for it.
+    expect(JSON.stringify(field)).not.toMatch(/failure_class/u);
+    for (const [kind, payload] of Object.entries<{ sharedType: string | null; failure: string[] }>(CONTRACT.payloads)) {
+      expect(payload.failure, kind).toEqual([...SESSION_FAILURE_FIELD_NAMES]);
+      if (payload.sharedType !== null) {
+        expect(Object.keys(SHARED_FAILURE[payload.sharedType]!), kind).toEqual([...SESSION_FAILURE_FIELD_NAMES]);
       }
     }
   });
