@@ -7,7 +7,7 @@ has its own, the [managed runners' firewall](../../../docs/managed-runner-docker
 
 | File | What it is |
 | --- | --- |
-| `runner-egress.template.json` | NetworkPolicy `runner-egress`: every Pod of the runner namespace, egress only |
+| `runner-egress.template.json` | NetworkPolicy `runner-egress`: every Pod of the runner namespace, runc or VM, egress only |
 | `verify.sh` | Runs a canary Pod in a namespace and proves its policy is enforced |
 
 The Drive plugin's namespace gets the same policy with one more rule:
@@ -24,6 +24,9 @@ as the [sandbox policy](../sandbox/README.md), and a spec holds the two lists eq
 list below, and all of IPv6, since the policy names no IPv6 block. That covers other runner Pods, every Service of
 the cluster, the node and the cloud metadata address.
 
+A VM runner's guest is covered as a runc runner is: its traffic leaves through passt as the Pod's own, so the policy
+judges it by the same rules, and the template needs no change for it.
+
 Ingress is not limited here. The policy is `Egress` only, so a connection into a runner Pod and its replies work as
 before.
 
@@ -35,6 +38,7 @@ Two placeholders:
 - `__RUNNER_BLOCKED_CIDRS__`: the one entry of `except` to replace with the blocked list, which is the public
   addresses that lead back into this deployment's own machines:
   - the node's public addresses (a Pod's connection to its own node's public address arrives at the node's ports);
+  - the same of every other node that runs runners, the VM runners' node included;
   - the public address of every other host of the cluster and of the storage cluster.
 
   **Not on the list:** the public addresses runners must reach, which are the Orbit server's and the runner link
@@ -122,6 +126,8 @@ targets that still connect.
   private address the policy lets through on purpose. The profile's runner image has bash.
 - `--dns` names the cluster DNS address when the Service is not `kube-system/kube-dns`; `KUBECTL="k3s kubectl"`
   names another kubectl.
+- `--node` runs the check on one node. Each node enforces the policy for its own Pods, so check every node that runs
+  runners, the VM runners' one ([../blk-csi](../blk-csi/README.md)) included: its taint keeps the Pod off otherwise.
 
 The runner namespace's admission webhook lets the canary through: it names no managed volume.
 
