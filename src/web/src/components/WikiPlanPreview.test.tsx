@@ -262,8 +262,10 @@ describe('the plan card with its draft (board 02 ②)', () => {
     });
     await settle();
     expect([...container.querySelectorAll('.wk-pv-chip')].map((one) => one.textContent)).toEqual(['+2 sections', '−1 section', '~2 changed', 'Document question']);
-    expect([...container.querySelectorAll('.wk-pv-map .ticks > i')].map((one) => one.className)).toEqual(['changed', 'removed', 'added', 'added', 'same', 'same', 'changed']);
+    expect([...container.querySelectorAll('.wk-pv-map .tk > i')].map((one) => one.className)).toEqual(['changed', 'removed', 'added', 'added', 'same', 'same', 'changed']);
     expect(container.querySelector('.wk-pv-map .cap')?.textContent).toBe('6 sections, was 5');
+    expect(container.querySelector('.wk-pv-map .ticks')?.getAttribute('title')).toBe('§2–3 added, §1 and §6 changed, 1 removed');
+    expect(container.querySelector('.wk-pv-door-b')?.getAttribute('aria-label')).toBe('Preview in wiki: 3.1 Session runtime');
     expect(container.querySelector('.wk-pv-why b')?.textContent).toBe('Why');
     // No outline and no Rewrites on the card: the preview has them.
     expect(container.querySelector('.wk-draft-kv')).toBeNull();
@@ -275,6 +277,34 @@ describe('the plan card with its draft (board 02 ②)', () => {
     expect(calls).toEqual(['preview D1', 'preview D1', 'preview D1']);
     await act(async () => button('Discard').click());
     expect(calls).toEqual(['preview D1', 'preview D1', 'preview D1']);
+  });
+
+  it("shares the preview's review: it says how far it is, and its Apply sends the same drops", async () => {
+    // The owner kept the document's fields and dropped §1's change in the preview, then closed it.
+    const stops = wikiPlanPreview(BASE, CHANGE)!.stops;
+    sessionStorage.setItem('orbit.wikiPlanReview.D1', JSON.stringify({
+      sig: stops.map((stop) => stop.ids.join(',')).join('|'), decisions: [[0, 'kept'], [1, 'dropped']], at: 2, open: false,
+    }));
+    const host: WikiDraftCardHost = {
+      spaceId: SPACE, openSection: () => {}, openEntry: () => {}, openReview: () => {}, openSettings: () => {},
+      openPlan: () => {}, previewPlan: () => {}, send: async () => {}, focus: null,
+    };
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client()}>
+          <MemoryRouter>
+            <WikiDraftCardCtx.Provider value={host}>
+              <WikiDraftCard draftId="D1" />
+            </WikiDraftCardCtx.Provider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('.wk-pv-pill')?.textContent).toBe('2 of 5 reviewed · 1 dropped');
+    await press('Apply 4 of 5 & rebuild');
+    expect(writes.at(-1)).toEqual({ path: '/api/wiki/chat-drafts/D1/apply', body: { dropped: ['sec:run:s1'] } });
+    expect(sessionStorage.getItem('orbit.wikiPlanReview.D1')).toBeNull();
   });
 });
 

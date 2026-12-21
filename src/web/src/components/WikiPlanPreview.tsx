@@ -17,6 +17,7 @@ import {
   wikiPlanPreviewAnchor,
   wikiPlanPreviewBlocks,
   wikiPlanMapTicks,
+  wikiPlanMapWords,
   wikiPlanPreviewChips,
   wikiPlanDirectory,
   wikiPlanDirFoldLine,
@@ -45,14 +46,38 @@ export function useWikiPlanPreview(spaceId: string, view: WikiChatDraftView | nu
 
 const MARK: Record<WikiPlanPreviewRow['kind'], string> = { added: '+', removed: '−', changed: '~', same: '' };
 
-/**
- * A plan card's summary (board wiki-plan-change-diff 02 ②): its counts, and a change map of each document it changes —
- * a tick per section, green added, amber changed, grey kept, a thin red one where a section goes — with its section
- * counts before and after. Phrasing content only, since the card draws it inside the button that opens the preview.
- */
-export function WikiPlanCardSummary({ preview }: { preview: WikiPlanPreview }) {
+/** A document's change map: its ticks, and the same in words for its title and a screen reader. */
+function ChangeMap({ doc }: { doc: WikiPlanPreviewDoc }) {
+  const words = wikiPlanMapWords(doc.rows);
   return (
-    <span className="wk-pv-sum">
+    <span className="ticks" title={words}>
+      <span aria-hidden="true" className="tk">
+        {wikiPlanMapTicks(doc.rows).map((kind, i) => (
+          <i key={i} className={kind} />
+        ))}
+      </span>
+      <span className="sr-only">{words}</span>
+    </span>
+  );
+}
+
+const changesSections = (doc: WikiPlanPreviewDoc) => doc.rows.some((row) => row.kind !== 'same');
+
+/** The most documents the card lists, one row each, before "+N more". */
+const CARD_DOCS = 3;
+
+/**
+ * A plan card's summary (board wiki-plan-change-diff 04 ①): its counts, then — for one document — its change map, a
+ * tick per section shaped by what happens to it, with its section counts; for two or more, a row each (three at most,
+ * then "+N more"): number, title, "new", and its map, or a word when none of its sections changes. A document whose
+ * sections all stay draws no map: "9 sections, none change". Phrasing content only, since the card draws it inside
+ * the button that opens the preview.
+ */
+export function WikiPlanCardSummary({ preview, id }: { preview: WikiPlanPreview; id?: string }) {
+  const one = preview.docs.length === 1 ? preview.docs[0]! : null;
+  const rest = preview.docs.slice(CARD_DOCS);
+  return (
+    <span className="wk-pv-sum" id={id}>
       <span className="wk-pv-chips">
         {wikiPlanPreviewChips(preview).map((chip) => (
           <span key={chip.text} className={`wk-pv-chip ${chip.tone}`}>
@@ -60,19 +85,36 @@ export function WikiPlanCardSummary({ preview }: { preview: WikiPlanPreview }) {
           </span>
         ))}
       </span>
-      {preview.docs.map((doc) => (
-        <span key={doc.slug} className="wk-pv-map">
-          <span className="ticks" aria-hidden="true">
-            {wikiPlanMapTicks(doc.rows).map((kind, i) => (
-              <i key={i} className={kind} />
-            ))}
+      {one ? (
+        changesSections(one) ? (
+          <span className="wk-pv-map">
+            <ChangeMap doc={one} />
+            <span className="cap">{one.added ? `${one.sectionsAfter} sections, new` : `${one.sectionsAfter} sections, was ${one.sectionsBefore}`}</span>
           </span>
-          <span className="cap">
-            {preview.docs.length > 1 && <b>{doc.number}</b>}
-            {doc.added ? `${doc.sectionsAfter} sections, new` : `${doc.sectionsAfter} sections, was ${doc.sectionsBefore}`}
+        ) : (
+          <span className="wk-pv-map">
+            <span className="cap">{one.sectionsAfter} sections, none change</span>
           </span>
+        )
+      ) : (
+        <span className="wk-pv-docs">
+          {preview.docs.slice(0, CARD_DOCS).map((doc) => (
+            <span key={doc.slug} className="r">
+              <span className="n">{doc.number}</span>
+              <span className="t">
+                {doc.title}
+                {doc.added && <b className="new"> new</b>}
+              </span>
+              {changesSections(doc) ? <ChangeMap doc={doc} /> : <span className="w">{doc.fields.some((f) => f.field === 'title') ? 'renamed' : 'fields'}</span>}
+            </span>
+          ))}
+          {rest.length > 0 && (
+            <span className="more">
+              +{rest.length} more: {rest.map((doc) => `${doc.number}${doc.added ? ' new' : ''}`).join(' · ')}
+            </span>
+          )}
         </span>
-      ))}
+      )}
     </span>
   );
 }
