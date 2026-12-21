@@ -129,9 +129,9 @@ class WikiIncrementShellTest {
     // MARK: A12-2 — one number waiting on the owner, and Activity
 
     /** What waits on the owner is one number — every space's proposals and the things each plan waits for: the drawer's
-     * Wiki row and the bar's Activity say it "5 waiting on you". Activity's amber banners say this space's part of it — its
-     * own proposals, then one banner per kind of thing the plan waits for — as wikova's are reviewed in wikova
-     * (owner, 2026-12-17). */
+     * Wiki row says it "5 waiting on you". The bar's Activity counts the space on screen, "3 waiting on you" (f26928f39d,
+     * Web and Apple parity), and Activity's amber banners say that same part — its own proposals, then one banner per kind
+     * of thing the plan waits for — as wikova's are reviewed in wikova (owner, 2026-12-17). */
     @Test fun theDrawerTheBarAndActivitySayOneNumber() {
         shell.spaces = spaces(orbit = mapOf("pendingOps" to 1, "planWaiting" to 2), wikova = mapOf("pendingOps" to 2, "planWaiting" to 0))
         shell.plans = mapOf(WikiShell.SPACE to planWithDraftAndOneChange())
@@ -141,7 +141,7 @@ class WikiIncrementShellTest {
         compose.onNodeWithTag("wiki-drawer-count", useUnmergedTree = true).assertTextEquals("5").assert(hasContentDescription("5 waiting on you"))
         compose.onNode(hasText("Wiki") and hasClickAction()).performClick()
         awaitTag("wiki-home-list")
-        compose.onNodeWithTag("wiki-bar-activity").assert(hasContentDescription("Activity")).assert(hasStateDescription("5 waiting on you"))
+        compose.onNodeWithTag("wiki-bar-activity").assert(hasContentDescription("Activity")).assert(hasStateDescription("3 waiting on you"))
         // The badge draws the number; TalkBack hears it once, from the button's state.
         compose.onNodeWithTag("wiki-bar-activity-badge", useUnmergedTree = true).assertExists()
         press("wiki-bar-activity")
