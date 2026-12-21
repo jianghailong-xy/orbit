@@ -96,17 +96,26 @@ final class SessionListOrderFixtureTests: XCTestCase {
         XCTAssertEqual(SessionListTime.format(for: row, now: date("2026-11-20T12:00:00.000Z")), "1h ago")
     }
 
-    /// Every settled fixture row (a date section's) shows `listedAt`, `createdAt` when null.
+    /// Every settled fixture row (a date section's) shows `listedAt`, `createdAt` when null, counted
+    /// by calendar day as its section is.
     func testEverySettledFixtureRowShowsItsListing() throws {
         let fx = try fixture()
         let now = date(try XCTUnwrap(fx["now"] as? String))
+        let cal = try calendar(fx)
         let dated = Set((try XCTUnwrap(fx["expected"] as? [[String: Any]]))
             .filter { ["Pinned", "Needs you", "Working"].contains($0["section"] as! String) == false }
             .flatMap { $0["ids"] as! [String] })
         for row in try sessions(fx) where dated.contains(row.id) {
-            XCTAssertEqual(SessionListTime.format(for: row, now: now),
-                           RelativeTime.format(try XCTUnwrap(row.listedAt ?? row.createdAt), now: now), row.id)
+            XCTAssertEqual(SessionListTime.format(for: row, now: now, calendar: cal),
+                           SessionListTime.listed(try XCTUnwrap(row.listedAt ?? row.createdAt), now: now, calendar: cal),
+                           row.id)
         }
+        let byID = Dictionary(uniqueKeysWithValues: try sessions(fx).map { ($0.id, $0) })
+        let label = { (id: String) in SessionListTime.format(for: byID[id]!, now: now, calendar: cal) }
+        XCTAssertEqual(label("days-2"), "2d ago")
+        XCTAssertEqual(label("days-7"), "7d ago")    // 7.5 elapsed days: "1w ago" by RelativeTime
+        XCTAssertEqual(label("days-8"), "1w ago")
+        XCTAssertEqual(label("days-30"), "4w ago")
     }
 
     private func shape(_ out: [SessionTimeSection]) -> [[String]] { out.map { [$0.title] + $0.sessions.map(\.id) } }
