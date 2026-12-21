@@ -1,46 +1,56 @@
 #!/usr/bin/env bash
-# HPC, only with the owner's OK for this run on .3 and scratch Ceph.
-#   csi.sh run orbit-microvm-spike:TAG    (the flush probe's prebuilt Pod image)
-#   csi.sh check 0123abcd                 (the run's printed suffix, read-only)
-# Keep the existing runner-egress policy and KVM-yield guard. Never invoke
-# the baseline PVC setup or teardown against this scratch namespace.
+# HPC only, with the owner's OK. One namespace, key, image and VM.
+#   csi.sh setup
+#   csi.sh run SUFFIX BUILD_DIR  # kernel/vmlinux, rootfs/rootfs.erofs, ch-v54.1/cloud-hypervisor-static
+#   csi.sh teardown SUFFIX
+#   csi.sh check SUFFIX
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 repo=$(cd "$here/../.." && pwd)
-case ${1:-} in
-  run) image=${2:?prebuilt spike image tag}; id=$(openssl rand -hex 4)
-       [[ $image =~ ^orbit-microvm-[a-z0-9-]+:[0-9a-f]{12}$ ]] || exit 2 ;;
-  check) id=${2:?run suffix} ;;
-  *) echo "usage: csi.sh run IMAGE | csi.sh check SUFFIX" >&2; exit 2 ;;
-esac
+ip -4 -o addr show wg1 | grep -F ' 10.66.0.2/24 '
+action=${1:?setup, run, teardown or check}
+if [[ $action == setup ]]; then id=$(openssl rand -hex 4); else id=${2:?run suffix}; fi
 [[ $id =~ ^[0-9a-f]{8}$ ]] || exit 2
 ns=blk-csi-proof-$id
 client=orbit-$ns
-rig=microvm-blk-$id
-podns=orbit-$rig
-tag=$podns:proof
-remote=/root/$podns
+disk=kubernetes/$ns/disk
+secret=/etc/$client
+root=/var/lib/$client
+work=/mnt/tmp/$client
 unit=orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service
-s3() { ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -p 1522 root@10.66.0.3 "$@"; }
-admin() { cephadm shell -- "$@"; }
-s3 'set -eo pipefail; ip -4 -o addr show wg1 | grep -F " 10.66.0.3/24 "'
-echo "Scratch proof $id, namespace kubernetes/$ns, client.$client"
+echo "Scratch proof $id, image $disk, client.$client"
+toolbox=quay.io/ceph/ceph:v20.2.5
+admin() { cephadm --image "$toolbox" shell -- "$@"; }
+
+# Host mount sources are device paths, usually without the RBD namespace.
+# Compare actual devices and XFS mount IDs with the pre-image baseline.
+host_storage() {
+  lsblk -brno KNAME,MAJ:MIN,SIZE | awk '$1 ~ /^(nbd|rbd)[0-9]+$/ && $3 != 0 {print "device", $0}'
+  for dir in /sys/bus/rbd/devices/*; do
+    [[ -d $dir ]] || continue
+    [[ ! -f $dir/pool_ns || $(cat "$dir/pool_ns") != "$ns" ]]
+    echo "krbd $dir"
+  done
+  for file in /sys/block/nbd*/pid; do
+    [[ -e $file ]] || continue
+    pid=$(cat "$file")
+    cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline")
+    [[ $cmd != *"$ns"* ]]
+    echo "$file pid $pid"
+  done
+  awk '/ - xfs / {print "XFS mount", $1, "device", $3}' /proc/1/mountinfo
+}
 
 check() {
-  s3 "bash -seuo pipefail -s -- $client $podns $unit" <<'HOST'
-client=$1 podns=$2 unit=$3
-pods=$(kubectl get ns -o name)
-units=$(systemctl list-units --all --no-legend --plain "$unit")
-images=$(k3s ctr -n k8s.io images ls -q)
-procs=$(ps -eo args)
-[[ $pods != *"$podns"* && -z $units && $images != *"$podns:proof"* ]]
-[[ $procs != *"/root/$podns/kvm-yield.sh"* ]]
-if grep -F "$client" <<<"$procs" | grep '[q]emu-storage-daemon' >/dev/null; then exit 1; fi
-for path in "/root/$podns" "/etc/$client" "/var/lib/$client" "/run/credentials/$unit" "/run/systemd/transient/$unit"; do
-  [[ ! -e $path ]]
-done
-echo 'No scratch namespace, unit, daemon, image tag, key, credentials or socket files on the node.'
-HOST
+  units=$(systemctl list-units --all --no-legend --plain "$unit")
+  containers=$(docker ps -a --format '{{.Names}}')
+  procs=$(ps -eo args)
+  [[ -z $units && $containers != *"$client"* ]]
+  if grep -F "$client" <<<"$procs" | grep -E '[q]emu-storage-daemon|[c]loud-hypervisor' >/dev/null; then exit 1; fi
+  for path in "$work" "$secret" "$root" "/run/credentials/$unit" "/run/systemd/transient/$unit" "/run/systemd/system.control/$unit"; do
+    [[ ! -e $path ]]
+  done
+  echo 'No scratch service, daemon, VM, toolbox, key, credential, socket or build files on HPC.'
   admin bash -euo pipefail -c '
     namespaces=$(rbd namespace ls kubernetes)
     if grep -Fxq "$1" <<<"$namespaces"; then exit 1; fi
@@ -48,124 +58,118 @@ HOST
     echo "RBD namespace kubernetes/$1 and its images, and client.$2, are absent."
   ' check "$ns" "$client"
 }
-if [[ $1 == check ]]; then check; exit; fi
 
-# Mount sources are device paths, usually without the RBD namespace. Compare
-# the host's actual devices and XFS mount IDs with the pre-image baseline.
-host_storage() {
-  s3 "bash -seuo pipefail -s -- $ns" <<'HOST'
-krbd=$(rbd showmapped --format json)
-[[ $krbd != *"$1"* ]]
-lsblk -brno KNAME,MAJ:MIN,SIZE | awk '$1 ~ /^(nbd|rbd)[0-9]+$/ && $3 != 0 {print "device", $0}'
-for file in /sys/block/nbd*/pid; do
-  [[ -e $file ]] || continue
-  pid=$(cat "$file")
-  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline")
-  [[ $cmd != *"$1"* ]]
-  echo "$file pid $pid"
-done
-awk '/ - xfs / {print "XFS mount", $1, "device", $3}' /proc/1/mountinfo
-HOST
-}
+case $action in
+check) check; exit ;;
+setup)
+  check
+  umask 077
+  mkdir "$secret"
+  host_storage | sort >"$secret/baseline"
+  admin rbd namespace create "kubernetes/$ns"
+  admin ceph auth get-or-create "client.$client" mon 'profile rbd' osd "profile rbd pool=kubernetes namespace=$ns" >/dev/null
+  admin ceph auth get-key "client.$client" | tr -d '\n' >"$secret/ceph-key"
+  test -s "$secret/ceph-key"
+  admin ceph auth get "client.$client" -f json | jq -e --arg cap "profile rbd pool=kubernetes namespace=$ns" \
+    '(if type == "array" then .[0] else . end).caps | select(. == {mon:"profile rbd",osd:$cap})'
+  admin rbd create "$disk" --size 1G --image-feature layering,exclusive-lock
+  echo "Created $disk at 1 GiB. Use suffix $id for run, teardown and check."
+  exit ;;
+teardown)
+  test -s "$secret/ceph-key"
+  desc=$(systemctl show --value -p Description "$unit")
+  if [[ $desc == "Orbit storage $ns-record-"* ]]; then
+    systemctl thaw "$unit" || true
+    systemctl stop "$unit"
+  fi
+  if mountpoint -q "$root/target"; then umount "$root/target"; fi
+  admin rbd rm --no-progress "$disk"
+  admin rbd namespace rm "kubernetes/$ns"
+  admin ceph auth del "client.$client"
+  rm -rf -- "$work" "$root" "$secret"
+  exit ;;
+run) ;;
+*) exit 2 ;;
+esac
 
-# Check both sides before claiming anything. Never adopt a prior key, volume or unit.
-check
-baseline=$(host_storage)
-work=$(mktemp -d)
-created=0 key=0 disk=0 node=0 tagged=0 shipped=0 cluster=0
+build=${3:?spike build directory}
+test -s "$secret/ceph-key"
+test -c /dev/kvm
+grep -aFq 'virtio_blk.ignore_wce' "$build/kernel/vmlinux"
+(cd "$build/rootfs" && sha256sum -c rootfs.erofs.sha256)
+echo "f9ffb9646783233d1f0fb09e77db1fca66499d1041e63bc011b90683c0d49933  $build/ch-v54.1/cloud-hypervisor-static" | sha256sum -c -
+mkdir -m 0710 "$work"
+chgrp 10001 "$work"
+install -m 0555 "$build/ch-v54.1/cloud-hypervisor-static" "$work/cloud-hypervisor"
+install -m 0444 "$build/kernel/vmlinux" "$build/rootfs/rootfs.erofs" "$work"
+install -d -o 10001 -g 10001 -m 0700 "$work/vm"
+(cd "$repo/src/blk-csi" && CGO_ENABLED=0 go test -c -o "$work/proof" .)
+
+# Only CLI binaries come from the local Ceph image. No host admin key or
+# config is mounted. The production argument list and QSD run unchanged.
+docker run --pull=never --rm -d --name "$client" --network host --cap-drop ALL --security-opt no-new-privileges \
+  -v "$secret:$secret:ro" --entrypoint sleep "$toolbox" 1800 >/dev/null
 cleanup() {
   local rc=$?
   trap - EXIT
   set +e
-  if [[ -n ${proof_pid:-} ]]; then
-    exec 4>&-
-    wait "$proof_pid"
-  fi
+  if [[ -n ${vm:-} ]]; then kill -KILL "$vm" 2>/dev/null; wait "$vm" 2>/dev/null; fi
+  if [[ -n ${proof_pid:-} ]]; then exec 4>&-; wait "$proof_pid"; fi
   if [[ -n ${holder:-} ]]; then wait "$holder"; fi
-  if (( cluster )); then
-    s3 "kubectl delete namespace $podns --ignore-not-found --wait=true --timeout=300s" || rc=1
-  fi
-  if (( shipped )); then s3 "k3s ctr -n k8s.io images rm docker.io/library/$tag" || rc=1; fi
-  if (( tagged )); then docker image rm "$tag" || rc=1; fi
-  if (( node )); then
-    s3 "bash -seuo pipefail -s -- $client $remote $unit" <<'HOST' || rc=1
-client=$1 remote=$2 unit=$3
-if [[ -f $remote/kvm-yield.pid ]]; then
-  pid=$(cat "$remote/kvm-yield.pid")
-  if [[ -r /proc/$pid/cmdline ]] && grep -Fq "$remote/kvm-yield.sh" "/proc/$pid/cmdline"; then kill "$pid"; fi
-fi
-desc=$(systemctl show --value -p Description "$unit")
-if [[ $desc == "Orbit storage ${client#orbit-}-record-"* ]]; then
-  systemctl thaw "$unit" || true
-  systemctl stop "$unit"
-fi
-dir=/var/lib/$client
-if mountpoint -q "$dir/target"; then umount "$dir/target"; fi
-rm -rf -- "$remote" "$dir" "/etc/$client"
-HOST
-  fi
-  if (( disk )); then admin rbd rm --no-progress "kubernetes/$ns/disk" || rc=1; fi
-  if (( created )); then admin rbd namespace rm "kubernetes/$ns" || rc=1; fi
-  if (( key )); then admin ceph auth del "client.$client" || rc=1; fi
-  rm -rf -- "$work"
+  docker stop -t 1 "$client" >/dev/null || rc=1
   exit "$rc"
 }
 trap cleanup EXIT
-(cd "$repo/src/blk-csi" && CGO_ENABLED=0 go test -c -o "$work/proof" .)
-"$here/instance.sh" "$rig" "$work/rig"
-cd "$work/rig"
-# The private stand-in kubelet target is exactly the driver's read-only bind.
-sed -i "s|/run/$podns/@QSD@|/var/lib/$client/target|" k8s/clh-pod.yaml
-grep -Fq "/var/lib/$client/target" k8s/clh-pod.yaml
-admin rbd namespace create "kubernetes/$ns"
-created=1
-admin ceph auth get-or-create "client.$client" mon 'profile rbd' osd "profile rbd pool=kubernetes namespace=$ns" >/dev/null
-key=1
-admin rbd create "kubernetes/$ns/disk" --size 1G --image-feature layering,exclusive-lock
-disk=1
-s3 "mkdir -m 0700 $remote && { mkdir -m 0700 /etc/$client || { rmdir $remote; exit 1; }; }"
-node=1
-admin ceph auth get-key "client.$client" | s3 "umask 077; tr -d '\n' > /etc/$client/ceph-key"
-s3 "cat > $remote/proof && chmod 0700 $remote/proof" < "$work/proof"
-docker tag "$image" "$tag"
-tagged=1
-shipped=1
-./spike.sh ship-image "$tag"
-cluster=1
-./spike.sh setup
-s3 "cat > $remote/kvm-yield.sh && setsid -f bash $remote/kvm-yield.sh >$remote/yield.log 2>&1 </dev/null" < probes/kvm-yield.sh
+export client
+mkdir -m 0700 "$work/bin"
+cat >"$work/bin/rbd" <<'CLI'
+#!/bin/bash
+exec docker exec "$client" "${0##*/}" "$@"
+CLI
+chmod 0700 "$work/bin/rbd"
+ln "$work/bin/rbd" "$work/bin/ceph"
 
 guest() {
-  SPIKE_IMAGE=$tag ./spike.sh clh-up proof target pmem 5G 'virtio_blk.ignore_wce=1 orbit.format=1'
-  local ready=0
+  chgrp 10001 "$root"
+  chmod 0710 "$root"
+  unshare --net setpriv --reuid=10001 --regid=10001 --groups="$(stat -c %g /dev/kvm)" \
+    --inh-caps=-all --bounding-set=-all --no-new-privs env -i "$work/cloud-hypervisor" \
+    --kernel "$work/vmlinux" --cpus boot=2 --memory size=2G,shared=on \
+    --pmem "file=$work/rootfs.erofs,discard_writes=on,id=root" \
+    --disk "vhost_user=on,socket=$root/target/blk.sock,num_queues=2,queue_size=256,id=volume" \
+    --cmdline 'console=hvc0 quiet init_on_alloc=1 root=/dev/pmem0 ro rootfstype=erofs rootflags=dax=always orbit.volume=/dev/vda init=/usr/bin/tini virtio_blk.ignore_wce=1 orbit.format=1 -- /sbin/orbit-spike-init' \
+    --vsock "cid=3,socket=$work/vm/vsock.sock" --console tty --serial off >"$work/console" 2>&1 </dev/null 4>&- &
+  vm=$!
   for _ in $(seq 1 120); do
-    if ./spike.sh k logs proof -c vmm 2>/dev/null | grep -F 'orbit-stub: online' >/dev/null; then ready=1; break; fi
-    sleep 2
+    grep -aqF 'orbit-stub: online' "$work/console" && break
+    kill -0 "$vm" 2>/dev/null || break
+    sleep 1
   done
-  (( ready )) || return 1
-  ./spike.sh guest proof <<'GUEST'
+  tail -30 "$work/console"
+  grep -aqF 'orbit-stub: online' "$work/console"
+  python3 "$here/pod/guest-exec" -s "$work/vm/vsock.sock" <<'GUEST'
 set -eu
 findmnt -n -t xfs /home/orbit
-test "$(blockdev --getsize64 /dev/vda)" = 2147483648
-echo 'Guest mounts the grown 2 GiB disk.'
+test "$(blockdev --getsize64 /dev/vda)" = 10737418240
+echo 'Guest mounts the grown 10 GiB disk.'
 test ! -e /etc/ceph
 found=$(find / /home/orbit -xdev \( -name '*.keyring' -o -name ceph.conf -o -name 'ceph.client.*' -o -name ceph-key -o -name ceph-conf \) -print -quit)
 test -z "$found"
 if env | grep -qi ceph || grep -qi ceph /proc/cmdline; then exit 1; fi
-echo 'No Ceph material on guest root, data disk, kernel command line or in the environment.'
+ip -brief link
+test -z "$(ip route)"
+echo 'No route or Ceph material on guest root, data disk, kernel command line or in the environment.'
 GUEST
-  local running
-  running=$(host_storage)
-  echo "Host devices, active nbd clients and XFS mounts while the guest runs"
-  echo "$running"
-  diff -u <(sort <<<"$baseline") <(sort <<<"$running")
+  echo 'Host devices, active nbd clients and XFS mounts while the guest runs'
+  host_storage | sort | tee "$work/running"
+  diff -u "$secret/baseline" "$work/running"
   echo "Unchanged from before image creation. No krbd or nbd mapping for $ns."
-  refusal=$(./spike.sh guest proof < probes/ceph-refusal.sh)
+  refusal=$(python3 "$here/pod/guest-exec" -s "$work/vm/vsock.sock" <"$here/probes/ceph-refusal.sh")
   echo "$refusal"
   grep -Fxq 'addresses tried: 38, connected: 0' <<<"$refusal"
 }
 
-coproc PROBE { s3 "$remote/proof -test.v -test.timeout=20m -test.run '^TestStopProof28$' -scratch-namespace=$ns"; }
+coproc PROBE { PATH="$work/bin:$PATH" exec "$work/proof" -test.v -test.timeout=20m -test.run '^TestStopProof28$' -scratch-namespace="$ns"; }
 proof_pid=$PROBE_PID
 exec 3<&"${PROBE[0]}" 4>&"${PROBE[1]}"
 write_fd=${PROBE[1]}
@@ -174,12 +178,13 @@ while IFS= read -r line <&3; do
   echo "$line"
   case $line in
     'PROOF open')
-      # The other node holds only this image with the same restricted identity.
-      admin python3 -c '
-import rados, rbd, subprocess, sys, time
-name = "client.orbit-" + sys.argv[1]
-key = subprocess.check_output(["ceph", "auth", "get-key", name]).decode().strip()
-with rados.Rados(name=name, conffile="/etc/ceph/ceph.conf", conf={"key":key}) as c:
+      # This independent client is visible only through its watch, just
+      # like a remote client. It uses the same restricted key.
+      docker exec "$client" python3 -c '
+import rados, rbd, sys, time
+name = "orbit-" + sys.argv[1]
+conf = {"mon_host":"192.168.1.12,192.168.1.11,10.66.0.4", "key":open("/etc/"+name+"/ceph-key").read()}
+with rados.Rados(name="client."+name, conffile="/dev/null", conf=conf) as c:
     with c.open_ioctx("kubernetes") as io:
         io.set_namespace(sys.argv[1])
         with rbd.Image(io, "disk"):
@@ -190,7 +195,7 @@ with rados.Rados(name=name, conffile="/etc/ceph/ceph.conf", conf={"key":key}) as
     'PROOF close')
       wait "$holder"
       holder=
-      admin rbd resize "kubernetes/$ns/disk" --size 2G
+      admin rbd resize "$disk" --size 10G
       echo close >&4 ;;
     'PROOF guest')
       guest
@@ -199,4 +204,3 @@ with rados.Rados(name=name, conffile="/etc/ceph/ceph.conf", conf={"key":key}) as
 done
 wait "$proof_pid"
 proof_pid=
-echo "Run csi.sh check $id separately to verify cleanup."

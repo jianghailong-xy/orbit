@@ -132,22 +132,28 @@ The systemd syntax test starts no service. None of these is live isolation evide
 For the owner-approved test only, see [the scratch run](../../scripts/microvm-spike/stop-proof/csi.sh).
 The test binary uses the same handlers, host process checks, QSD, blocklist, lock and bind code.
 It redirects the bind target to a private scratch directory and retains fixture Pod, PVC,
-PV and ConfigMap objects. The spike Pod receives that exact directory through its read-only
-hostPath. This isolates the storage proof from cluster-wide driver registration. Deployment
-still needs a separate kubelet and real RBAC check.
+PV and ConfigMap objects. On HPC, Cloud Hypervisor runs as uid and gid 10001 with no
+capabilities and connects to that exact socket. The VM has no network interface beyond
+loopback. This checks storage in isolation. Deployment still needs a separate check of
+kubelet, RBAC and guest egress in the real runner Pod.
 
-From HPC, use the small guest image built by the [flush rig](../../docs/cloud-runner-microvm-flush.md#how-to-run-it-again).
+On HPC, use the kernel and small guest root built by the [flush rig](../../docs/cloud-runner-microvm-flush.md#how-to-run-it-again)
+and its pinned Cloud Hypervisor v54.1 release binary. The build directory contains
+`kernel/vmlinux`, `rootfs/rootfs.erofs`, its checksum and `ch-v54.1/cloud-hypervisor-static`.
+The local Ceph v20.2.5 container supplies the CLI with just the scratch key.
 Verify the spike's monitor and OSD addresses and the guest refusal probe's endpoint list
 are still current before interpreting results. With the owner's approval for this run,
-run these as two separate jobs from the repository root and cite both.
+run these from the repository root. Use the suffix printed by setup. Always tear down
+after the run, including on failure, then cite a separate check job.
 
 ```sh
-scripts/microvm-spike/stop-proof/csi.sh run "$SPIKE_IMAGE"
+scripts/microvm-spike/stop-proof/csi.sh setup
+scripts/microvm-spike/stop-proof/csi.sh run "$PRINTED_SUFFIX" "$BUILD_DIR"
+scripts/microvm-spike/stop-proof/csi.sh teardown "$PRINTED_SUFFIX"
 scripts/microvm-spike/stop-proof/csi.sh check "$PRINTED_SUFFIX"
 ```
 
 The wrapper creates a new namespace and restricted identity, grows the scratch image
-from 1 to 2 GiB before generation 2, boots the guest under a copy of runner-egress and
-checks host mappings and guest access while it runs. It tears down its own resources on
-exit. The second job asks the node and Ceph independently. A missing answer fails the
-check. The original spike's PVC teardown is unrelated to this run.
+from 1 to 10 GiB before generation 2 and checks host mappings and guest access while it
+runs. A second librbd client on HPC exercises the watcher-only refusal. The final check
+asks the node and Ceph independently. A missing answer fails the check.

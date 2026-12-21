@@ -19,7 +19,7 @@ import (
 
 // Same assertions for the deterministic model and the owner-approved rig.
 // The production CSI handlers and Kubernetes HTTP client run in both cases.
-// Only the test binary contains the adapter to the spike's guest Pod.
+// Only the test binary contains the adapter to the spike's test VM.
 var scratch = flag.String("scratch-namespace", "", "approved fresh blk-csi-proof-<hex> namespace on the spike rig")
 
 type scratchHost struct{ *linuxHost }
@@ -147,8 +147,8 @@ func proofNode(t *testing.T, f *fixture) (host, func(string) error) {
 	}
 	ctx := t.Context()
 	ip, err := command(ctx, "ip", "-4", "-o", "addr", "show", "wg1")
-	if err != nil || !strings.Contains(string(ip), " 10.66.0.3/24 ") {
-		t.Fatal("expected the verified spike node")
+	if err != nil || !strings.Contains(string(ip), " 10.66.0.2/24 ") {
+		t.Fatal("expected the verified HPC host")
 	}
 	client := "orbit-" + *scratch
 	c, err := newCeph(client, "192.168.1.12,192.168.1.11,10.66.0.4", "192.168.1.12")
@@ -210,8 +210,8 @@ func proofNode(t *testing.T, f *fixture) (host, func(string) error) {
 	return h, func(action string) error {
 		switch action {
 		case "open", "close", "guest":
-			// Host-side steps run from the admin machine, outside the daemon
-			// and the guest. The test never receives an admin credential.
+			// The rig starts a second Ceph client and the VM on HPC.
+			// The test never receives an admin credential.
 			fmt.Printf("PROOF %s\n", action)
 			var answer string
 			if _, err := fmt.Scanln(&answer); err != nil || answer != action {
