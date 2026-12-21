@@ -32901,11 +32901,14 @@ button.agent-progress-agent:hover {
 .wk-pv-list > .ins { background: var(--success-bg); color: var(--success); border-radius: 3px; padding: 0 3px; }
 .wk-pv-list > .del { background: var(--error-bg); color: var(--error); border-radius: 3px; padding: 0 3px; text-decoration: line-through; }
 
-.wk-pv-page { display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; }
-.wk-pv-dock { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.wk-pv-page { display: flex; flex-direction: column; gap: 14px; padding-bottom: 40px; min-height: calc(100dvh - 140px); }
+/* The bar floats at the bottom of the page, and sits there on a short one too (margin-top: auto). */
+.wk-pv-dock { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
 .wk-pv-dock > .wk-draft-failed { margin: 0; background: var(--bg-raised); box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
 .wk-pv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px;
-  background: var(--warning-bg); border: 1px solid var(--warning-border); border-radius: 10px; font-size: 13px;
+  /* The amber tint over the raised background: dark mode's tint is translucent, and the page scrolls under the bar. */
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)), var(--bg-raised);
+  border: 1px solid var(--warning-border); border-radius: 10px; font-size: 13px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .14); }
 .wk-pv-bar > .ttl { color: var(--warning); white-space: nowrap; }
 .wk-pv-bar > .sub { color: var(--text-2); }
@@ -32918,7 +32921,24 @@ button.agent-progress-agent:hover {
 .wk-pv-step > .pv { border-right: 1px solid var(--border); }
 .wk-pv-step > .nx { border-left: 1px solid var(--border); font-weight: 600; }
 .wk-pv-step > .at { color: var(--text-1); font-variant-numeric: tabular-nums; }
-.wk-pv-bar .wk-pv-keep { background: var(--success-solid); border-color: var(--success-solid); }
+.wk-pv-step > .at > .short { display: none; }
+.wk-pv-step > button { font-size: 15px; line-height: 20px; }
+.wk-pv-bar > .wk-pv-discard { color: var(--text-2); }
+.wk-pv-more, .wk-pv-x { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0;
+  border-radius: 6px; background: none; font: inherit; font-size: 17px; color: var(--text-2); cursor: pointer; }
+.wk-pv-more:hover, .wk-pv-x:hover { background: var(--fill-muted); color: var(--text-1); }
+.wk-pv-more { display: none; }
+.wk-pv-confirm { align-self: flex-end; max-width: 360px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-raised); box-shadow: 0 6px 24px rgba(0, 0, 0, .16); font-size: 13px; }
+.wk-pv-confirm > p { margin: 4px 0 8px; color: var(--text-2); }
+.wk-pv-confirm > .acts { display: flex; justify-content: flex-end; gap: 8px; }
+.wk-pv-tag { display: inline-flex; align-items: center; padding: 0 7px; border-radius: 9px; font-size: 11px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.wk-pv-tag.kept { border: 1px solid var(--success-border); color: var(--success); background: var(--bg-raised); }
+.wk-pv-tag.dropped { background: var(--text-2); color: var(--bg-raised); }
+.wk-pv-tag.open { color: var(--text-3); font-weight: 500; }
+.wk-pv-sec > .dec, .wk-pv-fieldbox .dec { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wk-pv-sec .lk, .wk-pv-fieldbox .lk, .wk-pv-dir .lk { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--brand); cursor: pointer; }
+.wk-pv-fieldbox > .fh { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 0; font-size: 12px; color: var(--text-3); }
 .wk-pv-doc { border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 6px; background: var(--bg-raised); }
 .wk-pv-doc > .dh { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .wk-pv-doc > .dh > .no { font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-3); }
@@ -32929,7 +32949,7 @@ button.agent-progress-agent:hover {
 .wk-pv-secs { margin-top: 12px; border-top: 1px solid var(--border-subtle); }
 .wk-pv-secs > .h { padding: 10px 0 4px; font-size: 13px; font-weight: 650; color: var(--text-1); }
 .wk-pv-secs > .h .c { font-weight: 400; color: var(--text-3); font-size: 12px; }
-.wk-pv-sec { display: grid; grid-template-columns: 14px 40px minmax(0, 1fr) 86px 64px minmax(0, 120px); gap: 10px; align-items: baseline;
+.wk-pv-sec { display: grid; grid-template-columns: 14px 40px minmax(0, 1fr) 86px 64px minmax(0, 120px) auto; gap: 10px; align-items: baseline;
   padding: 6px 8px; border-top: 1px solid var(--border-subtle); font-size: 13px; cursor: pointer; }
 .wk-pv-sec.same, .wk-pv-sec.fold { cursor: default; }
 .wk-pv-sec > .m { font-weight: 700; text-align: center; }
@@ -32951,8 +32971,57 @@ button.agent-progress-agent:hover {
 .wk-pv-sec.changed > .m, .wk-pv-sec.changed > .n { color: var(--warning); }
 .wk-pv-sec.fold > .t { color: var(--text-3); font-style: italic; }
 .wk-pv-sec.cur, .wk-pv-fieldbox.cur { box-shadow: inset 3px 0 0 var(--brand), 0 0 0 2px var(--brand-border); position: relative; z-index: 1; }
-.wk-pv-sec.kept, .wk-pv-fieldbox.kept { opacity: .6; }
-.wk-pv-sec.dropped, .wk-pv-fieldbox.dropped { opacity: .45; background: var(--fill-muted); }
+/* A section moved between the card's documents is grey with an arrow at both ends: not lost, and not new (board 04 ③). */
+.wk-pv-sec.moved { background: var(--fill-muted); }
+.wk-pv-sec.moved > .m, .wk-pv-sec.moved > .n { color: var(--text-2); }
+.wk-pv-sec.moved > .t, .wk-pv-sec.moved .cov { text-decoration: none; color: var(--text-1); font-weight: 400; }
+.wk-pv-sec.moved .cov { color: var(--text-3); }
+/* Decided: a tag says it at full contrast; a dropped change strikes its note and leaves its row muted. */
+.wk-pv-sec.dropped, .wk-pv-fieldbox.dropped { background: var(--fill-muted); }
+.wk-pv-sec.dropped > .was { text-decoration: line-through; }
+.wk-pv-sec.dropped > .m, .wk-pv-sec.dropped > .n { color: var(--text-3); }
+.wk-pv-sec.dropped > .t, .wk-pv-sec.dropped .cov { text-decoration: none; color: var(--text-2); font-weight: 400; }
+
+/* The Documents block (board 04 ④): pinned at the top of the preview, the plan's documents as the change leaves them. */
+.wk-pv-dir { position: sticky; top: 0; z-index: 2; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-raised); box-shadow: 0 2px 10px rgba(0, 0, 0, .06); font-size: 13px; max-height: 45vh; overflow: auto; }
+.wk-pv-dir > .hd { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.wk-pv-dir > .hd > .sub { color: var(--text-3); font-size: 12.5px; }
+.wk-pv-dir > .hd > .sp { flex: 1; }
+.wk-pv-dir > .line { display: none; margin-top: 4px; color: var(--text-3); }
+.wk-pv-dir > .line .lk { font-size: 13px; color: var(--text-1); }
+.wk-pv-dir > .line .lk.added { color: var(--success); }
+.wk-pv-dir > .line .lk.cur { color: var(--warning); font-weight: 650; }
+.wk-pv-dir > .line .lk.dropped { color: var(--text-3); text-decoration: line-through; }
+.wk-pv-dir.collapsed > .line { display: block; }
+.wk-pv-dir.collapsed > .groups { display: none; }
+.wk-pv-dir .grp { margin-top: 8px; }
+.wk-pv-dir .ch { display: flex; align-items: center; gap: 6px; padding: 0 8px 2px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.wk-pv-dir .ch.opens { color: var(--success); }
+.wk-pv-dr { display: grid; grid-template-columns: 14px 34px minmax(0, 1fr) auto 128px 108px; gap: 8px; align-items: center;
+  padding: 4px 8px; border-radius: 6px; }
+.wk-pv-dr + .wk-pv-dr { margin-top: 2px; }
+.wk-pv-dr > .m { font-weight: 700; text-align: center; }
+.wk-pv-dr > .n { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.wk-pv-dr > .t { min-width: 0; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-pv-dr > .t > .was { display: block; font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.wk-pv-dr > .note { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+.wk-pv-dr > .pg { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.wk-pv-dr > .act { justify-self: end; }
+.wk-pv-dr.changed, .wk-pv-dr.added, .wk-pv-dr.moved { cursor: pointer; }
+.wk-pv-dr.changed { background: var(--warning-bg); }
+.wk-pv-dr.changed > .m { color: var(--warning); }
+.wk-pv-dr.added { background: var(--success-bg); }
+.wk-pv-dr.added > .m, .wk-pv-dr.added > .n, .wk-pv-dr.added > .t { color: var(--success); }
+.wk-pv-dr.moved { background: var(--fill-muted); }
+.wk-pv-dr.ghost > .n, .wk-pv-dr.ghost > .t { color: var(--text-3); text-decoration: line-through; }
+.wk-pv-dr.ghost > .note, .wk-pv-dr.shifted > .note, .wk-pv-dr.shifted > .n, .wk-pv-dr.shifted > .t { color: var(--text-2); }
+.wk-pv-dr.fold { grid-template-columns: 14px minmax(0, 1fr); padding-left: 50px; }
+.wk-pv-dr.fold > .t { font-size: 12px; font-style: italic; color: var(--text-3); }
+/* The document of the change outlined wears the preview's amber, not the sidebar's blue "you are here". */
+.wk-pv-dr.cur { box-shadow: inset 3px 0 0 var(--warning-solid); background: var(--warning-bg); }
+.wk-pv-dr.dropped > .n, .wk-pv-dr.dropped > .t { color: var(--text-3); text-decoration: line-through; }
+.wk-pv-dr.dropped { background: var(--fill-muted); }
 .wk-pv-gate { grid-column: 3 / -1; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--error-border); border-radius: 6px;
   background: var(--bg-raised); font-size: 12.5px; color: var(--error); }
 .wk-pv-gate ul { margin: 4px 0 0; padding-left: 16px; }
@@ -32964,8 +33033,20 @@ button.agent-progress-agent:hover {
 .wk-pv-waiting .t b { color: var(--text-1); }
 .wk-pv-waiting .lk { padding: 0; border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
 @media (max-width: 640px) {
-  .wk-pv-sec { grid-template-columns: 14px 32px minmax(0, 1fr); }
+  .wk-pv-sec { grid-template-columns: 14px 32px minmax(0, 1fr) auto; }
   .wk-pv-sec > .ty, .wk-pv-sec > .len, .wk-pv-sec > .was { display: none; }
+  /* Two rows on a phone (board 04 ② d): the stepper, tally, Drop and Keep; then Apply, ⋯ (Discard draft) and ×. */
+  .wk-pv-bar > .ttl, .wk-pv-bar > .vbar, .wk-pv-bar > .sp, .wk-pv-step > .at > .long { display: none; }
+  .wk-pv-step > .at > .short { display: inline; }
+  .wk-pv-bar > .sub { flex: 1; min-width: 0; }
+  .wk-pv-bar > .wk-pv-apply { order: 10; flex: 1; }
+  .wk-pv-bar > .wk-pv-more { display: inline-flex; order: 11; }
+  .wk-pv-bar > .wk-pv-x { order: 12; }
+  .wk-pv-bar > .wk-pv-discard { display: none; order: 13; flex-basis: 100%; }
+  .wk-pv-bar.menu > .wk-pv-discard { display: inline-flex; }
+  /* The Documents block is its one line of numbers. */
+  .wk-pv-dir > .line { display: block; }
+  .wk-pv-dir > .groups, .wk-pv-dir > .hd > .lk { display: none; }
 }
 
 /* See changes (components/WikiSeeChanges.tsx): a section's write sentence by sentence — removed struck through, added
