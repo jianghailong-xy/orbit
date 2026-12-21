@@ -12,6 +12,7 @@ import {
   getWebPushState,
   resyncWebPush,
   unregisterWebPushOnSignOut,
+  updateWebPushLocale,
   urlBase64ToUint8Array,
 } from './webPush';
 
@@ -130,6 +131,18 @@ describe('keeping the server in step', () => {
     sub = fakeSubscription();
     await resyncWebPush();
     expect(api).toHaveBeenCalledWith('/push/register', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('patches the locale of an active subscription without registering again', async () => {
+    permission = 'granted';
+    await updateWebPushLocale('zh-Hans');
+    expect(api).not.toHaveBeenCalled();
+    sub = fakeSubscription();
+    await updateWebPushLocale('zh-Hans');
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(api).toHaveBeenCalledWith('/push/locale', {
+      method: 'PATCH', body: { platform: 'web', token: ENDPOINT, locale: 'zh-Hans' },
+    });
   });
 
   it('on sign-out unregisters and unsubscribes, and a failure never throws', async () => {
