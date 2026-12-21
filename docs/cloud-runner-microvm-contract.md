@@ -272,6 +272,7 @@ and judges again):
   "stop": {
     "verdict": "NOT_STOPPED",
     "judgedAt": "2026-12-22T03:14:55.902Z",
+    "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } },
     "holders": [
       "unit orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service is active",
       "pid 23177 (started 2026-12-22T02:03:04.118Z) is alive",
@@ -290,6 +291,7 @@ and judges again):
   "stop": {
     "verdict": "STOPPED",
     "judgedAt": "2026-12-22T03:15:21.440Z",
+    "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } },
     "checks": [
       "unit orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service is not active",
       "pid 23177 (started 2026-12-22T02:03:04.118Z) is gone",
@@ -301,7 +303,7 @@ and judges again):
 ```
 
 **What the manager reads** (the record section, "What the manager reads"): for a VM-shaped runner, the
-Kubernetes backend's `volumeHolders` is this record, read by name for the generation being retired, in
+Kubernetes backend's `storageDaemonHolders` is this record, read by name for the generation being retired, in
 place of the VolumeAttachment check. The record meets the storage condition only when all of these hold:
 its stop part says `STOPPED`; it is bound field by field to the predecessor the mapping recorded (runner,
 generation, Pod name and UID, node, PVC UID, volume handle and the PV's RBD image); and the stop part
@@ -527,10 +529,10 @@ Marked by the task; no product code is written here. New components are named fo
 - `managed-runner-manager.ts`: pick the Pod shape from the mapping's `vmShape`; set `ORBIT_FORMAT` from
   `volumeInitializedAt`; read the launcher's exit code out of the kubelet's report and act by §5's table;
   `volumeGrown` is unchanged (§7).
-- `managed-runner-backend.ts`: the backend interface carries the runner's shape; `volumeHolders` gets the
-  direct-attach branch.
-- `kubernetes-backend.ts`: for a VM-shaped runner, `volumeHolders` reads the ConfigMap
-  `blk-<runner>-<generation>` in `orbit-blk-system` and judges it by §3 (new client verbs: get/list
+- `managed-runner-backend.ts`: the backend interface carries the runner's shape and `storageDaemonHolders`, the
+  direct-attached counterpart of `volumeHolders`.
+- `kubernetes-backend.ts`: for a VM-shaped generation, `storageDaemonHolders` reads the ConfigMap
+  `blk-<runner>-<generation>` in `orbit-blk-system` and judges it by §3 (new client verb: get
   ConfigMaps there); `driveMount` delivery branches — VM shape: the `drive-token` key in `mr-boot-<uuid>`;
   runc: Secret `mrf-<uuid>` as today; Pod creation calls `buildManagedVmPod`.
 - `kube-client.ts`, `kube-http-client.ts`: the ConfigMap reads.
