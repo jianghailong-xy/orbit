@@ -221,11 +221,15 @@ func TestPublishRollback(t *testing.T) {
 				t.Error("incomplete identity passed")
 			}
 			h.fault, h.f.fail = "", ""
+			_, err = d.NodePublishVolume(t.Context(), h.f.request)
+			// A judged record is judged again on the retry, so one Ceph could not clear is sealed now that it answers.
 			want = codes.Unavailable
-			if h.f.read(t, 1).final() {
+			if r := h.f.read(t, 1); r.final() {
 				want = codes.FailedPrecondition
+			} else if fault == "post-start status" {
+				t.Fatal("the retry did not judge the record again", r.Stop)
 			}
-			if _, err = d.NodePublishVolume(t.Context(), h.f.request); status.Code(err) != want || h.launches != 1 {
+			if status.Code(err) != want || h.launches != 1 {
 				t.Fatal("reused a failed generation", err)
 			}
 		})
@@ -662,5 +666,149 @@ func TestLegacyRecordCompatibility(t *testing.T) {
 	r.Stop.Checks = []string{"unit", "pid", "process", "watcher"}
 	if err := r.validate(h.f.scope, true); err != nil {
 		t.Fatalf("legacy four-check final record was rejected: %v", err)
+	}
+}
+
+// A failed publish whose rollback could not reach Ceph leaves its record
+// NOT_STOPPED while the Pod lives on. The plugin judges it again by itself,
+// in the sweep or on the kubelet's retry, with the same proofs as ever.
+func TestNotStoppedFailedStartJudgedAgain(t *testing.T) {
+	const sealed = "generation 1's record is sealed; a new generation is needed"
+	for _, by := range []string{"sweep", "retried publish"} {
+		t.Run(by, func(t *testing.T) {
+			d, h := testDriver(t)
+			f := h.f
+			// The daemon opened the image, then Ceph went away: the rollback stops the
+			// unit but cannot observe that no watcher is left.
+			h.fault = "post-start status"
+			if _, err := d.NodePublishVolume(t.Context(), f.request); status.Code(err) != codes.Unavailable {
+				t.Fatal(err)
+			}
+			r := f.read(t, 1)
+			if r.final() || r.Stop == nil || r.Stop.Verdict != notStopped || !strings.Contains(strings.Join(r.Stop.Holders, " "), "cannot read Ceph watchers") ||
+				!r.Start.Daemon.mayHaveOpened() || h.halts != 1 || h.u.active() {
+				t.Fatalf("the failed start was not left NOT_STOPPED with its reason: %+v", r.Stop)
+			}
+			judgedAt, cleanups := r.Stop.JudgedAt, h.cleanups
+
+			// Ceph still unreachable: judged again, and held with the reason it has now.
+			h.fault = "Ceph"
+			h.procs = []string{"pid 123 is alive"}
+			for _, again := range []func() error{
+				func() error { d.sweep(t.Context()); return nil },
+				func() error { _, err := d.NodePublishVolume(t.Context(), f.request); return err },
+			} {
+				err := again()
+				if err != nil && (status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "cannot read Ceph watchers") || strings.Contains(err.Error(), "409")) {
+					t.Fatalf("a retry without a proof did not answer its holders: %v", err)
+				}
+				r = f.read(t, 1)
+				if r.final() || f.cm[r.Start.name()].Immutable || !r.Stop.JudgedAt.After(judgedAt) || !slices.Contains(r.Stop.Holders, "pid 123 is alive") {
+					t.Fatalf("an unproven stop was sealed or its reason not updated: %+v", r.Stop)
+				}
+				judgedAt = r.Stop.JudgedAt
+			}
+			if h.launches != 1 || h.opens != 1 || h.bindings != 0 || len(h.blocked) != 0 || h.cleanups != cleanups {
+				t.Fatalf("judging again started, blocklisted or cleaned up something: %+v", h)
+			}
+
+			// Ceph is back and no watcher is left: the plugin seals the record alone.
+			h.fault, h.procs, h.ws = "", nil, nil
+			var err error
+			if by == "sweep" {
+				d.sweep(t.Context())
+				_, err = d.NodePublishVolume(t.Context(), f.request)
+			} else {
+				_, err = d.NodePublishVolume(t.Context(), f.request)
+			}
+			r = f.read(t, 1)
+			if !r.final() || !f.cm[r.Start.name()].Immutable || r.Stop.Proof != nodeAndCeph || len(r.Stop.Checks) != 5 || h.cleanups != cleanups+1 {
+				t.Fatalf("the proven stop was not sealed: %+v", r.Stop)
+			}
+			if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != sealed {
+				t.Fatalf("the retried publish did not answer the sealed record: %v", err)
+			}
+			if h.launches != 1 || len(h.blocked) != 0 {
+				t.Fatalf("the sealed generation was started again: %+v", h)
+			}
+			f.generation("2")
+			publish(t, d, f)
+			if h.launches != 2 || len(f.cm) != 1 || f.read(t, 2).Start.Daemon.Watcher == nil {
+				t.Fatal("the next generation did not start and prune the sealed record")
+			}
+		})
+	}
+}
+
+// Judging again uses exactly the existing proofs: the recorded client is
+// blocklisted but a fresh observation is still needed, a foreign watcher or
+// unit holds it, and a record with no daemon identity is never sealed.
+func TestNotStoppedFailedStartNeedsProof(t *testing.T) {
+	for _, held := range []string{"recorded watcher", "foreign watcher", "foreign unit", "no identity"} {
+		t.Run(held, func(t *testing.T) {
+			d, h := testDriver(t)
+			f := h.f
+			switch held {
+			case "foreign unit":
+				h.fault = "foreign unit"
+			case "no identity":
+				h.fault = "launch"
+				h.u = unit{state: "inactive"}
+			default:
+				h.fault = "post-start status"
+			}
+			if _, err := d.NodePublishVolume(t.Context(), f.request); status.Code(err) != codes.Unavailable {
+				t.Fatal(err)
+			}
+			r := f.read(t, 1)
+			if r.final() {
+				t.Fatalf("sealed without a proof: %+v", r.Stop)
+			}
+			h.fault = ""
+			switch held {
+			case "recorded watcher":
+				// A stale identity with the watcher recorded, as a publish that failed after it leaves it.
+				r.Start.Daemon.Watcher = &localWatch
+				r.Stop.Daemon = r.Start.Daemon
+				if err := f.save(t.Context(), r); err != nil {
+					t.Fatal(err)
+				}
+				h.ws = []watcher{localWatch}
+			case "foreign watcher":
+				h.ws = []watcher{remoteWatch}
+			case "foreign unit":
+				h.ws = nil
+			case "no identity":
+				h.u = unit{state: "inactive"}
+			}
+			foreign := h.u
+			d.sweep(t.Context())
+			_, err := d.NodePublishVolume(t.Context(), f.request)
+			r = f.read(t, 1)
+			if r.final() || r.Stop.Verdict != notStopped || len(r.Stop.Holders) == 0 || status.Code(err) != codes.Unavailable || strings.Contains(err.Error(), "409") {
+				t.Fatalf("sealed or answered a conflict without a proof: %v %+v", err, r.Stop)
+			}
+			switch held {
+			case "recorded watcher":
+				if !slices.Equal(h.blocked, []watcher{localWatch, localWatch}) {
+					t.Fatal("the recorded client was not blocklisted", h.blocked)
+				}
+				// The next fresh observation shows no watcher.
+				h.ws = nil
+				d.sweep(t.Context())
+				if r = f.read(t, 1); !r.final() || r.Stop.Proof != nodeAndCeph {
+					t.Fatalf("a fresh observation after the blocklist did not seal it: %+v", r.Stop)
+				}
+			case "foreign unit":
+				if !reflect.DeepEqual(h.u, foreign) || h.halts != 0 {
+					t.Fatal("judging again stopped a unit this record does not name")
+				}
+				fallthrough
+			default:
+				if len(h.blocked) != 0 {
+					t.Fatal("blocklisted a client the record does not name", h.blocked)
+				}
+			}
+		})
 	}
 }

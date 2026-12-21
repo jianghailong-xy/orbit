@@ -108,10 +108,20 @@ func (d *driver) NodePublishVolume(ctx context.Context, req *csi.NodePublishVolu
 	// The kubelet retries a failed publish for as long as the Pod lives, but a
 	// generation's daemon starts at most once. Say so before asking the host or
 	// Ceph anything: only the manager's next generation can go on.
-	if old, err := d.k.get(ctx, s.name()); err == nil && old.final() {
-		return nil, status.Errorf(codes.FailedPrecondition, "generation %d's record is sealed; a new generation is needed", s.Generation)
-	} else if err != nil && !errors.Is(err, missing) {
+	old, err := d.k.get(ctx, s.name())
+	if err != nil && !errors.Is(err, missing) {
 		return nil, unavailable(err)
+	}
+	// A rollback that could not prove the stop left a judged NOT_STOPPED record.
+	// Retire it again with the same proofs, as the sweep does: once one holds it
+	// is sealed, and this retry gets the sealed answer rather than a conflict.
+	if err == nil && old.Stop != nil && !old.final() && old.Start.Node == s.Node && old.Start.Runner == s.Runner && old.Start.Image == s.Image {
+		if err = d.retire(ctx, old); err != nil {
+			return nil, err
+		}
+	}
+	if err == nil && old.final() {
+		return nil, status.Errorf(codes.FailedPrecondition, "generation %d's record is sealed; a new generation is needed", s.Generation)
 	}
 	if reasons := d.holders(ctx, s); len(reasons) != 0 {
 		return nil, status.Error(codes.Unavailable, strings.Join(reasons, ", "))
@@ -279,7 +289,10 @@ func (d *driver) reconcile(ctx context.Context, r *record, orphanOnly bool) erro
 		current.Start.PVCUID != s.PVCUID || current.Start.VolumeHandle != s.VolumeHandle {
 		return status.Error(codes.Unavailable, "daemon reservation changed")
 	}
-	if orphanOnly && !current.final() {
+	// A judged NOT_STOPPED record was already being retired by a rollback or an
+	// unpublish, so its Pod never has the daemon. Judge it again whether or not
+	// the Pod lives: only a record never judged waits for its Pod to go.
+	if orphanOnly && current.Stop == nil {
 		var p pod
 		err = d.k.request(ctx, "GET", d.k.managedPath("pods", s.Pod.Name), nil, &p)
 		if err != nil && !errors.Is(err, missing) {
