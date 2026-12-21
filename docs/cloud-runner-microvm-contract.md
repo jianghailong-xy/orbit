@@ -60,16 +60,23 @@ account token, no service links, `dnsPolicy: ClusterFirst` as the runc Pod's.
   forwarder 10.0.2.3 to the Pod's resolver), under the node-installed Localhost profiles
   `profiles/orbit-win-passt.json` (seccomp) and `orbit-win-passt` (AppArmor) that the Windows sandbox deploy
   already puts on the node; passt isolates itself with namespaces and pivot_root, which RuntimeDefault
-  refuses, and the VMM needs no such profile (finding 5). The sidecar form is what makes passt outlive the
-  VM by construction: on a Pod stop the SIGTERM reaches the main container first, the guest shuts down
+  refuses, and the VMM needs no such profile (finding 5). .3's Linux 6.1 does not mediate user namespaces;
+  a node whose AppArmor does (Debian 13's 6.12, measured 2026-12-21) denies passt's until the
+  `orbit-win-passt` profile gets a `userns,` rule, and `node-profiles.sh` does not notice. The sidecar form
+  is what makes passt outlive the VM by construction: on a Pod stop the SIGTERM reaches the main container first, the guest shuts down
   while its network still works, and only then does the kubelet stop passt. The spike measured the wrong
-  order losing a just-written file to an XFS log replay, and names this fix (finding 12). A passt crash
-  while the VM runs (finding 12's open rule): the kubelet restarts the sidecar, Cloud Hypervisor's
-  vhost-user reconnect re-attaches the new socket, the guest's TCP connections reset and the runner
-  reconnects (its lease protocol owns recovery); the launcher never exits for the network socket, only the
-  volume's (§5).
-- `vmm` — the only main container. The launcher (PID 1) waits for the two sockets, builds the config disk
-  (§4), and starts Cloud Hypervisor from the VM Pod image (§6 pins it by digest: Cloud Hypervisor v54.1 or
+  order losing a just-written file to an XFS log replay, and names this fix (finding 12).
+  **A passt crash while the VM runs** (finding 12's open rule) ends the generation, cleanly: the launcher
+  sees Cloud Hypervisor lose the socket, presses the power button as on a SIGTERM, waits for the guest
+  within the same stop budget, and exits 1 `network-lost` (§5). Files are kept, as on any stop; the
+  manager starts the next generation by its ordinary budgets. The VM cannot go on with a new passt,
+  although the kubelet starts one and Cloud Hypervisor connects to it (this section said so until it was
+  measured, 2026-12-21): with a backend that offers neither in-order use nor in-flight tracking, as passt
+  does not, v54.1 starts each ring at the guest's *available* index (`setup_vhost_user` in
+  `vu_common_ctrl.rs`), so every receive buffer the guest had posted is skipped. The guest can send and
+  never receives again. After 60 s without a passt it stops trying at all.
+- `vmm` — the only main container. The launcher (PID 1, `src/vm-launcher`) waits for the two sockets, builds
+  the config disk (§4), and starts Cloud Hypervisor from the VM Pod image (§6 pins it by digest: Cloud Hypervisor v54.1 or
   newer, the guest kernel, the erofs root, passt — one image, as the spike's `build-pod-image.sh`). It runs
   under RuntimeDefault seccomp (finding 5). On SIGTERM it presses the VM's ACPI power button (`PUT
   /api/v1/vm.power-button` on Cloud Hypervisor's API socket), again every 5 s until the VMM has exited: a
@@ -91,15 +98,17 @@ the socket of §2; the config disk and the scratch disk are plain virtio-blk (§
 the reclaim, not the balloon alone, is what returns the guest's file cache (gate 1: 0.72 GiB held 30
 minutes after a build with it, 1.10 GiB without). The guest command line also always carries
 `virtio_blk.ignore_wce=1` so the guest flushes its disk (finding 14, the flush doc: the guest-kernel patch
-is production and the daemon's librbd configuration is committed; §2's daemon unit passes it).
+is production and the daemon's librbd configuration is committed; §2's daemon unit passes it). The volume
+has **two queues** whatever the number of vCPUs: that is what §2's daemon serves, and Cloud Hypervisor
+refuses to start when it asks for more.
 
 **Volumes the Pod carries** — and the one it never carries:
 
 - `bootstrap`: the Secret `mr-boot-<runner uuid>`, read-only, defaultMode 0444, at
   `/run/orbit-bootstrap` — the launcher's source for the config disk (§4), with the keys §4 lists.
 - `vm`: an `emptyDir` of medium `Memory`, sizeLimit 16Mi, at `/run/vm` in both containers: the passt
-  socket, the Cloud Hypervisor API socket, the launcher's log FIFO, the file the guest's verdict comes in
-  (§5), and the config disk image of §4 — credentials on tmpfs, never on node disk.
+  socket, the Cloud Hypervisor API socket, the file the guest's verdict comes in (§5), and the config disk
+  image of §4 — credentials on tmpfs, never on node disk.
 - `scratch`: an `emptyDir` on node disk, sizeLimit 8Gi, at `/scratch` in `vmm`: the raw file that becomes
   the guest's Drive scratch disk (§8).
 - `blk`: the inline `blk.orbit.dev` CSI volume of §2, mounted read-only at `/run/orbit-blk` in `vmm`: the
@@ -187,7 +196,8 @@ tmp and devices, `MemoryMax=1G`, `TasksMax=512`, `IPAddressDeny=any` with `IPAdd
 deployment's Ceph endpoints, and the pool-scoped CephX key as a `LoadCredential` systemd credential. Its
 librbd configuration is the flush doc's committed one — `rbd_cache_policy = writeback`,
 `rbd_cache_writethrough_until_flush = true` — passed as a second credential, the daemon's only
-`ceph.conf`. The daemon holds the key and talks to Ceph; nothing of that reaches the Pod (rule 2).
+`ceph.conf`. The daemon holds the key and talks to Ceph; nothing of that reaches the Pod (rule 2). Its
+export has two queues, and the launcher asks for exactly two (§1): change both together.
 
 **The socket the Pod receives**: the plugin creates the host directory
 `/var/lib/orbit-blk/<runner uuid>/<generation>/`, mode 0710, owner root, group 10001; the daemon's
@@ -407,7 +417,8 @@ default, which .3's 6.1 kernel mounts only as experimental (risk 11), and rollba
 runc shape on the same volume (§8 Manager; the round-trip criterion). After the mount, trusted init runs
 `xfs_growfs` (§7) and the image's `init-volume` as it does on every boot, then starts the runner — or, on
 a pool-init Pod (`ORBIT_RUNNER=0`, no Secret, no config disk, no Drive), syncs and powers off, which is
-the fill's success.
+the fill's success. The launcher gives such a VM the volume alone: no scratch disk and no network device, and
+it does not wait for passt's socket.
 
 **How the guest's verdict reaches the launcher.** Cloud Hypervisor exits 0 however the guest ended, so
 init's last act is one line on the first serial port, `orbit-exit CODE NAME DETAIL`, for example
@@ -416,9 +427,20 @@ file=/run/vm/exit`, and once the VMM has exited it exits with that CODE; NAME an
 `lastError`, and never hold a secret. `/dev/ttyS0` is root's in the guest, so the runner cannot forge a
 verdict there as it could on the console. **No line means the guest died** (the last row of the table).
 A kernel panic does not end the VMM: without a `panic=` argument the VM hangs, and with `panic=1` it reboots
-in place, again and again, so the launcher has to notice one itself and SIGKILL the VMM.
+in place, again and again. The launcher passes `panic=1` and reads Cloud Hypervisor's event stream
+(`--event-monitor`): a `vm` `rebooting` event is a panic, since init only ever powers off, and the launcher
+SIGKILLs the VMM. It never judges by the console's text, which the runner can write too.
 
-The names: `cpu-mismatch`, `memory-mismatch`, `bad-cmdline`, `system-mount`, `no-power-button`,
+**What the manager can show.** The launcher's last act is one line, `NAME: DETAIL`, in the container's
+termination message (`/dev/termination-log`), so the kubelet's report carries it beside the exit code as
+`state.terminated.message`: `cpu-mismatch: asked for 4 CPUs, the kernel has 2`. It is printable, at most 500
+characters, and holds no secret. NAME is the guest's (below) or, where the guest gave no verdict, one of the
+launcher's own: `pod-spec` and `image-file` with 64; `volume-backend`, `network-backend`, `config-disk` and
+`scratch-disk` with 70; `volume-lost` with 75; `network-lost`, `guest-panic` (the detail is the kernel's own
+panic line), `guest-died`, `stop-timeout` and `vmm-start` with 1; `stopped` with 0 for a SIGTERM that came
+before the VM was started.
+
+The guest's names: `cpu-mismatch`, `memory-mismatch`, `bad-cmdline`, `system-mount`, `no-power-button`,
 `config-disk`, `volume-missing`, `volume-read`, `volume-format`, `volume-mount`, `volume-grow`,
 `volume-prepare` and `runner-start` come with 70; `volume-empty` and `volume-foreign` with 71;
 `runner-failed`, `unmount-failed` and `init-panic` with 1; `stopped`, `runner-ended` and `volume-ready` with 0.
@@ -439,8 +461,8 @@ added for the format table:
 | 64 | The Pod was built wrong: missing launcher arguments, a missing image file, a bad socket path | Counts an attempt; the wake is **not retried**: the identical spec would fail again. The mapping's `lastError` names it for the operator. |
 | 70 | A backend socket never appeared (the plugin or its daemon never served), or trusted init failed before the runner started: other CPUs or memory than asked for, the config disk missing or mismatched, the mount or the mkfs failed | Counts an attempt and retries with the profile's backoff, within `maxAttempts` — the plugin may have been down or the daemon slow; then FAILED as today. |
 | 71 | The format table refused: `orbit.format=0` on a volume with no filesystem, or a foreign signature under `orbit.format=1` | Counts an attempt and does **not** retry; the mapping is FAILED with a reason that names the volume's state. Formatting is never retried blindly, and a volume in this state waits for a person. |
-| 75 | The volume's vhost-user backend disconnected (the storage daemon died or was killed): the launcher SIGKILLed the VMM | Counts an attempt and retries with backoff within `maxAttempts`. The next generation waits for the old daemon's `STOPPED` record like every stop (§3); its mount replays the XFS log (finding 8), and fsynced data is safe (the flush doc: three kills, zero lost). |
-| any other non-zero | The runner ended by itself with an error (1), or the VMM or the guest died on their own (panic, OOM in the Pod) | As 75, without the daemon-lost semantics: an ordinary crashed attempt inside the same budgets. |
+| 75 | The volume's vhost-user backend disconnected, or refuses connections (the storage daemon died or was killed): the launcher SIGKILLed the VMM. A clean verdict the guest had already written stands: it had unmounted the volume | Counts an attempt and retries with backoff within `maxAttempts`. The next generation waits for the old daemon's `STOPPED` record like every stop (§3); its mount replays the XFS log (finding 8), and fsynced data is safe (the flush doc: three kills, zero lost). |
+| any other non-zero | The runner ended by itself with an error (1), passt ended under a running VM (1, after a clean guest stop: §1), or the VMM or the guest died on their own (panic, OOM in the Pod) | As 75, without the daemon-lost semantics: an ordinary crashed attempt inside the same budgets. |
 
 ## 6. The profile fields that select the VM shape
 
