@@ -638,8 +638,10 @@ owner settles production licensing ([design §9](windows-sandbox-design.md#9-ope
    ```
 
    Each Windows Pod holds 2 CPU (limit 4), 8 GiB of memory and 16 GiB of ephemeral storage, with request equal to
-   limit for memory and storage. On `.3` one Windows machine takes half the 4 CPU of requests, and two KVM Pods of any
-   kind take all of it.
+   limit for memory and storage. KVM Pods run only on `workstation`, which has 8 allocatable CPU. The quota's
+   `requests.cpu` was raised to 16 and `requests.memory` to 64Gi (owner, 2026-12-21), so the node is now the tighter
+   limit. Runners and Linux sandboxes on `workstation` count against it too, and with `hpc` cordoned on 2026-12-21
+   the Android canaries could not be placed beside one Windows machine ("Insufficient cpu").
 4. **Disk on `/`.** One image revision takes about 29 GiB of containerd's store on `/` (compressed blobs plus the
    unpacked snapshot). Keep `/` under kubelet's image-GC high mark (85% on `.3`) with room for one more revision
    during a rollover. Kubelet GC removes any image no Pod is using, a pinned Windows image included. A create after
@@ -738,6 +740,10 @@ orbit sandbox stop <id>                   # PURGED, with nothing left behind
 
 An agent runs the same with `bg_run {sandbox: <id>}`. On Windows the command runs in PowerShell 7 in `C:\work`.
 
+`--seed checkout` needs the session's runner-hosted background job socket. A create run by a script inside a
+`bg_run` job has none: the sandbox starts, and its seed fails after 2 minutes with "no byte of it arrived". Create
+with `--seed none` there and copy the files in with `orbit sandbox cp <dir> <id>:C:/work`.
+
 ### Windows failure codes and watchdog reasons
 
 | Code | Meaning | What to do |
@@ -769,9 +775,10 @@ What to do about the ones an operator meets:
   so no process is charged for the writes. The fix is in the image and supervisor source from 2026-12-16 and in the
   `win11-dev` image built from it on 2026-12-19: `ScheduledDefrag` and the other burst writers are off at bake and
   the virtio-blk device reports `discard_granularity=64K`, so `Optimize-Volume -ReTrim` completes and the overlay
-  can shrink. On that image the 129 root runner-go tests peak at about 4.7 GiB of overlay. A guest on it that still
-  grows into the guard is a regression: capture its overlay series and its Defrag events (258 = a pass ran) and
-  report it.
+  can shrink. On that image the 129 root runner-go tests peak at about 4.7 GiB of overlay; in production on
+  2026-12-21 (`sha256:695c1117…`) the list passed in one command, 32 minutes, with no `DISK_FULL`. A guest on it
+  that still grows into the guard is a regression: capture its overlay series and its Defrag events (258 = a pass
+  ran) and report it.
 - `AGENT_OFFLINE`: three consecutive 5 s heartbeats went unanswered. A guest under extreme CPU pressure can stop
   answering; so can a guest that hangs. Restarting Windows from inside the guest ends in that shape too. The agent
   stops with Windows, and the supervisor ends the sandbox before Windows is back: on the production image,
@@ -788,13 +795,16 @@ What to do about the ones an operator meets:
 - **The account cap counts every kind.** A Windows or Android create is refused with `SANDBOX_RUNNING_LIMIT` (409)
   once the account holds two compute reservations, and two running Linux sandboxes are enough. It is refused, not
   queued. A create that only lacks room in the namespace quota does queue, and its session is told when it starts.
+  The cap is read at the create: a stopped sandbox of the same account that wakes afterwards takes the account to
+  three, and nothing then asks the newer machine to give way.
 - **The disk fills before Windows says so.** The supervisor ends a machine with `DISK_FULL` when its overlay, the file
   on the node that holds everything the guest has written since its restore, reaches 14 GiB. Space that Windows has
   freed still counts until a retrim gives it back, so `C:` can show free space when it happens. The first image on
   `.3` (`sha256:24c57c4c…`) reached it on ordinary Go work; the cause and the fix are under `DISK_FULL` above.
 - **A lost machine takes its files with it.** `LOST` (`DISK_FULL`, `AGENT_OFFLINE` and the rest) discards the disk.
   Copy results out as they are made.
-- **A Windows machine can make Linux sandboxes wait.** It holds 2 of the namespace's 4 CPUs for as long as it runs.
+- **A Windows machine can make other sandboxes wait.** It holds 2 of `workstation`'s 8 CPUs for as long as it runs,
+  beside the runners and any Linux sandbox placed there.
 
 ### Operator checks for Windows
 
@@ -821,6 +831,10 @@ machine whose evaluation runs out while it runs ends with `IMAGE_EXPIRED`. Rebui
    parser and recreate the apiserver. The next canary proves the new image. Running machines keep the image they
    started with.
 4. Keep the previous image as the rollback until the new one has run for a while, then retire it (below).
+
+To roll back, change only the `image` line back to the previous digest, under the upgrade lock, and recreate the
+apiserver. Restore the whole backup only if `diff` shows that line as the sole change since it was taken: other
+releases rewrite the profile too (the Cloud Runner image, twice on 2026-12-21), and a whole restore would undo them.
 
 To see how long the running image has left, read `evaluationDaysLeft` in a machine's `ctl status`, or the canary's
 ready line in the apiserver's log.
