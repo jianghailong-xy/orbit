@@ -30485,6 +30485,8 @@ button.project-open-item-action:disabled {
 .wk-status-row .project-integration-row:has(.wk-status-run) { flex-wrap: nowrap; align-items: flex-start; }
 .wk-status-row .project-integration-row:has(.wk-status-run) .project-integration-facts { flex: 1; padding-top: 2px; }
 .wk-status-run { margin-left: auto; flex: none; }
+/* Off, Run now stays the blue button, faded (board docs/mocks/queued-run-now ③), not the grey of an off button. */
+.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }
 .wk-status-row .wk-warn-text, .wk-status-row .wk-warn-text b { color: var(--warning); }
 .wk-status-review { display: inline-flex; align-items: center; gap: 8px; }
 /* The maintenance part of the status row (criterion 5, mocks 11 ② and 12 ④): amber while the run waits and red

@@ -190,4 +190,10 @@ describe("the home's Run now", () => {
     // The tooltip's wrapper around an off button adds no line box of its own.
     expect(css).toContain('.wk-home-state span.wk-status-run { display: inline-flex; }');
   });
+
+  it('stays the blue button when it is off, faded rather than grey (board docs/mocks/queued-run-now ③)', () => {
+    expect(css).toContain(
+      '.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }',
+    );
+  });
 });

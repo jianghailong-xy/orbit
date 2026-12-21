@@ -559,7 +559,7 @@ function WikiStatusRunNow({ spaceId, health }: { spaceId: string; health: WikiSp
     }
   };
   const button = (
-    <Button size="small" className="wk-status-run" disabled={!offer.canRun} loading={run.isPending} onClick={() => void start()}>
+    <Button variant="primary" size="small" className="wk-status-run" disabled={!offer.canRun} loading={run.isPending} onClick={() => void start()}>
       {WIKI_RUN_NOW}
     </Button>
   );
