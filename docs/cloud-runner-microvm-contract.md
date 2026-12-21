@@ -228,7 +228,10 @@ reads it and writes none of it. A `STOPPED` record is final: the plugin never wr
 the ConfigMap `immutable: true`.
 
 The JSON value has a `start` part written before the daemon starts (extended with the daemon's identity
-once it runs) and a `stop` part written at each judgement, `null` while the daemon runs:
+once it runs) and a `stop` part written at each judgement, `null` while the daemon runs. One encoding
+rule: a Ceph watcher nonce is an unsigned 64-bit integer, which a JSON number cannot carry exactly into
+the manager's Node.js parser, so `nonce` is always a **string** of its decimal digits — the manager's
+field-by-field comparison (below) must never round one. Every other number is a JSON number.
 
 **A daemon that is running** (start part only):
 
@@ -248,7 +251,7 @@ once it runs) and a `stop` part written at each judgement, `null` while the daem
       "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00",
       "pid": 23177,
       "startedAt": "2026-12-22T02:03:04.118Z",
-      "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": 18446744069414584321 }
+      "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" }
     }
   },
   "stop": null
@@ -261,7 +264,7 @@ and judges again):
 ```json
 {
   "version": 1,
-  "start": { "runner": "3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "generation": 4, "pod": { "name": "mr-3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "uid": "9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" }, "node": { "name": "vm-node-1", "uid": "5ad2c1e0-77d9-4c7e-9b1a-2f3e4d5c6b77" }, "pvcUid": "0195c0de-0000-7000-8000-0000000000d1", "volumeHandle": "0001-0009-orbit-0000000000000001-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c", "image": { "pool": "kubernetes", "namespace": "", "name": "csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c" }, "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": 18446744069414584321 } } },
+  "start": { "runner": "3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "generation": 4, "pod": { "name": "mr-3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "uid": "9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" }, "node": { "name": "vm-node-1", "uid": "5ad2c1e0-77d9-4c7e-9b1a-2f3e4d5c6b77" }, "pvcUid": "0195c0de-0000-7000-8000-0000000000d1", "volumeHandle": "0001-0009-orbit-0000000000000001-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c", "image": { "pool": "kubernetes", "namespace": "", "name": "csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c" }, "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } } },
   "stop": {
     "verdict": "NOT_STOPPED",
     "judgedAt": "2026-12-22T03:14:55.902Z",
@@ -279,7 +282,7 @@ and judges again):
 ```json
 {
   "version": 1,
-  "start": { "runner": "3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "generation": 4, "pod": { "name": "mr-3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "uid": "9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" }, "node": { "name": "vm-node-1", "uid": "5ad2c1e0-77d9-4c7e-9b1a-2f3e4d5c6b77" }, "pvcUid": "0195c0de-0000-7000-8000-0000000000d1", "volumeHandle": "0001-0009-orbit-0000000000000001-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c", "image": { "pool": "kubernetes", "namespace": "", "name": "csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c" }, "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": 18446744069414584321 } } },
+  "start": { "runner": "3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "generation": 4, "pod": { "name": "mr-3f8b2c7e-5b1e-4c1a-9d1e-000000000042", "uid": "9c31f2d4-0a4b-4c63-8a25-7d2f0b1a3c55" }, "node": { "name": "vm-node-1", "uid": "5ad2c1e0-77d9-4c7e-9b1a-2f3e4d5c6b77" }, "pvcUid": "0195c0de-0000-7000-8000-0000000000d1", "volumeHandle": "0001-0009-orbit-0000000000000001-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c", "image": { "pool": "kubernetes", "namespace": "", "name": "csi-vol-7f3a9b2c-4d5e-4f6a-8b9c-0d1e2f3a4b5c" }, "daemon": { "unit": "orbit-blk-3f8b2c7e-5b1e-4c1a-9d1e-000000000042.service", "invocationId": "a1b2c3d4e5f6478899aabbccddeeff00", "pid": 23177, "startedAt": "2026-12-22T02:03:04.118Z", "watcher": { "address": "192.168.1.14:0/3812477220", "nonce": "18446744069414584321" } } },
   "stop": {
     "verdict": "STOPPED",
     "judgedAt": "2026-12-22T03:15:21.440Z",
@@ -407,15 +410,17 @@ documented in `deploy/managed-runner/manager-profile.example.json`). Absent, or 
 shape exists in the environment and every runner is bit-for-bit runc — the landing policy's proof.
 
 ```json
-"vm": {
-  "enabled": true,
-  "image": "registry.example/orbit-vm-runner@sha256:REPLACE_ME",
-  "nodeSelector": { "orbit.dev/vm-runner": "true" },
-  "tolerations": [{ "key": "orbit.dev/vm-runner", "operator": "Equal", "value": "true", "effect": "NoSchedule" }],
-  "kvmResourceName": "devices.kubevirt.io/kvm",
-  "kvmGid": 105,
-  "guestMemoryExtra": "1Gi",
-  "podMemoryExtra": "512Mi"
+{
+  "vm": {
+    "enabled": true,
+    "image": "registry.example/orbit-vm-runner@sha256:REPLACE_ME",
+    "nodeSelector": { "orbit.dev/vm-runner": "true" },
+    "tolerations": [{ "key": "orbit.dev/vm-runner", "operator": "Equal", "value": "true", "effect": "NoSchedule" }],
+    "kvmResourceName": "devices.kubevirt.io/kvm",
+    "kvmGid": 105,
+    "guestMemoryExtra": "1Gi",
+    "podMemoryExtra": "512Mi"
+  }
 }
 ```
 
