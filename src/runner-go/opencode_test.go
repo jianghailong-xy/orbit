@@ -151,7 +151,7 @@ func TestOpenCodeConfigMergesPromptPermissionsAndMCP(t *testing.T) {
 			AllowedTools:       []string{"Read", "Bash(git status:*)"},
 			DisallowedTools:    []string{"WebFetch", "mcp__docs__search"},
 			MaxTurns:           &maxTurns,
-			Env:                map[string]string{"OPENCODE_CONFIG_CONTENT": `{"theme":"orbit-dark","share":"auto","instructions":["/existing/instructions.md"],"mcp":{"remote":{"type":"remote","url":"https://example.test/mcp"}}}`},
+			Env:                map[string]string{"OPENCODE_CONFIG_CONTENT": `{"theme":"orbit-dark","share":"auto","snapshot":true,"instructions":["/existing/instructions.md"],"mcp":{"remote":{"type":"remote","url":"https://example.test/mcp"}}}`},
 			McpConfig: map[string]interface{}{
 				"local": map[string]interface{}{"command": "node", "args": []interface{}{"server.js"}, "env": map[string]interface{}{"TOKEN": "x"}},
 			},
@@ -173,6 +173,9 @@ func TestOpenCodeConfigMergesPromptPermissionsAndMCP(t *testing.T) {
 	}
 	if config["share"] != "disabled" {
 		t.Fatalf("OpenCode sharing was not disabled: %#v", config["share"])
+	}
+	if config["snapshot"] != false {
+		t.Fatalf("OpenCode's workspace snapshot was not disabled: %#v", config["snapshot"])
 	}
 	if config["lsp"] != false || config["formatter"] != false {
 		t.Fatalf("guarded config must disable implicit executors: %#v", config)
