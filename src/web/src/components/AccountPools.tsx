@@ -93,11 +93,11 @@ export const availabilityOf = (pool: ProviderPool, refusals: PoolRefusals, t?: T
   const tr = resolveT(t);
   const available = availableCount(pool, refusals);
   const total = pool.members.length;
-  if (!readByMember(pool)) return tr('settings.poolAvailableAccounts', { available, total });
+  if (!readByMember(pool)) return tr('settings.poolAvailableAccounts', { available: String(available), total });
   const accounts = pool.members.some((member) => member.login);
   const keys = pool.members.some((member) => member.key);
-  if (accounts && keys) return tr('settings.poolAvailableAccountsAndKeysYouCanRunOn', { available, total });
-  return tr(keys ? 'settings.poolAvailableKeysYouCanRunOn' : 'settings.poolAvailableAccountsYouCanRunOn', { available, total });
+  if (accounts && keys) return tr('settings.poolAvailableAccountsAndKeysYouCanRunOn', { available: String(available), total });
+  return tr(keys ? 'settings.poolAvailableKeysYouCanRunOn' : 'settings.poolAvailableAccountsYouCanRunOn', { available: String(available), total });
 };
 
 /** The same words for a head line, where a phone drops "accounts" to keep the pool's name. */

@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { MessageKey, SubagentReportGroup, SubagentReportTier, SubagentSize, WorkflowReportGroup } from '@orbit/shared';
+import type { SubagentReportGroup, SubagentReportTier, SubagentSize, WorkflowReportGroup } from '@orbit/shared';
 import { getSubagentRoutingReport, getTaskRoutingReport } from '../api';
 import { englishTranslator, type Translator } from './locale';
 import type { ProviderModelTier, ProviderTierRow } from './subagentTiers';
@@ -18,11 +18,11 @@ const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'functi
 export type ReportView = 'subagents' | 'workflows';
 export type ReportPeriod = '7d' | '30d' | 'all';
 
-export const REPORT_PERIODS: Array<{ value: ReportPeriod; label: string; labelKey: MessageKey }> = [
-  { value: '7d', label: enTranslator.t('settings.modelRoutingPeriod7d'), labelKey: 'settings.modelRoutingPeriod7d' },
-  { value: '30d', label: enTranslator.t('settings.modelRoutingPeriod30d'), labelKey: 'settings.modelRoutingPeriod30d' },
-  { value: 'all', label: enTranslator.t('settings.modelRoutingPeriodAll'), labelKey: 'settings.modelRoutingPeriodAll' },
-];
+export const REPORT_PERIODS = [
+  { value: '7d' as ReportPeriod, label: enTranslator.t('settings.modelRoutingPeriod7d'), labelKey: 'settings.modelRoutingPeriod7d' },
+  { value: '30d' as ReportPeriod, label: enTranslator.t('settings.modelRoutingPeriod30d'), labelKey: 'settings.modelRoutingPeriod30d' },
+  { value: 'all' as ReportPeriod, label: enTranslator.t('settings.modelRoutingPeriodAll'), labelKey: 'settings.modelRoutingPeriodAll' },
+] as const;
 export const DEFAULT_REPORT_PERIOD: ReportPeriod = '30d';
 
 const PERIOD_DAYS: Record<Exclude<ReportPeriod, 'all'>, number> = { '7d': 7, '30d': 30 };
@@ -64,7 +64,7 @@ export const taskRoutingReportQuery = (period: ReportPeriod, agentId: string | n
  */
 export function quotaPaceSentence(runs: number, period: ReportPeriod, t?: Translator['t']): string {
   const tr = resolveT(t);
-  const key: MessageKey =
+  const key =
     period === '7d' ? 'settings.modelRoutingQuotaPace7d' : period === '30d' ? 'settings.modelRoutingQuotaPace30d' : 'settings.modelRoutingQuotaPaceAll';
   return tr(key, { count: runs });
 }

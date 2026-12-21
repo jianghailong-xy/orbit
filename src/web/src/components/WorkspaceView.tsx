@@ -3545,7 +3545,7 @@ export function WorkspaceView({
   const accountPoolsQuery = useQuery(providerPoolsQuery());
   const sharedPools = useQuery(sharedPoolsQuery());
   const accountPools = useMemo(
-    () => [...(sharedPools.data ?? []).map(sharedPoolAsProviderPool), ...(accountPoolsQuery.data ?? [])],
+    () => [...(sharedPools.data ?? []).map((p) => sharedPoolAsProviderPool(p)), ...(accountPoolsQuery.data ?? [])],
     [sharedPools.data, accountPoolsQuery.data],
   );
   const configuredProviders = useMemo(

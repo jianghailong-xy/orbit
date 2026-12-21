@@ -45,7 +45,7 @@ export function AccessTokenTable({
   revokingId?: string | null;
   emptyText: string;
 }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const columns: { title: string; cell: (token: AccessToken) => ReactNode; end?: boolean }[] = [
     {
       title: t('settings.accessTokensColName'),

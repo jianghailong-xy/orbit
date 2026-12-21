@@ -1,5 +1,6 @@
 import { capacityHeldTitle, isCapacityHeld } from './queuedCapacity';
 import { CLONE_STARTS_WHEN_DONE } from './machineSetupCopy';
+import { englishTranslator, type Translator } from './locale';
 import {
   sessionIsStarting,
   sessionRunStateOf,
@@ -7,6 +8,10 @@ import {
   sessionSourceRefused,
   type SessionStateSource,
 } from './sessionState';
+
+type TranslateFn = Translator['t'];
+const enT = englishTranslator.t;
+const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : enT);
 
 export interface SlotSession {
   runStatus?: string | null;
@@ -46,7 +51,7 @@ export const PENDING_SLOT_TITLE = 'Waiting for a free slot';
  *  deployment that is the overwhelming majority — and it lasts ~100ms, so it usually never
  *  paints at all. Saying "waiting for a free slot" here sent people to look at capacity for a
  *  wait that had nothing to do with capacity. */
-export const QUEUED_LABEL = 'Queued';
+export const QUEUED_LABEL = enT('settings.runnerUpdatingQueued');
 // The ordinary runner-pickup queue is normally a transport-sized wait. Giving it the same grace
 // period as startup prevents a status card from flashing before the accepted user message lands.
 // Explicit gates (offline/capacity/git) bypass this delay; they are actionable explanations.
@@ -236,7 +241,7 @@ export interface QueuedRunnerUpdate {
   turns: Array<{ id: string; title: string | null }>;
 }
 
-export const RUNNER_UPDATING_TITLE = 'Runner updating';
+export const RUNNER_UPDATING_TITLE = enT('settings.runnerUpdatingTitle');
 
 /** A session held by its GitHub workspace's clone (queuedReason WORKSPACE_CLONING / WORKSPACE_CLONE_FAILED). */
 export const CLONE_WAIT_TITLE = 'Waiting for the clone';
@@ -278,11 +283,11 @@ export function isDiskLowHeld(gate?: QueuedGate | null): boolean {
   return gate?.queuedReason === 'disk_below_floor';
 }
 /** The foot-row tag under a message the drain holds: `Queued · ` then this, underlined, to open why. */
-export const RUNNER_UPDATING_TAG = 'runner updating';
+export const RUNNER_UPDATING_TAG = enT('settings.runnerUpdatingTag');
 
-export const RUNNER_STOPPING_TITLE = 'Runner stopping';
+export const RUNNER_STOPPING_TITLE = enT('settings.runnerStoppingTitle');
 /** RUNNER_UPDATING_TAG's words for a runner that is stopping rather than updating. */
-export const RUNNER_STOPPING_TAG = 'runner stopping';
+export const RUNNER_STOPPING_TAG = enT('settings.runnerStoppingTag');
 
 export function isRunnerUpdating(gate?: QueuedGate | null): boolean {
   return gate?.queuedReason === 'runner_updating';
@@ -298,35 +303,38 @@ export function isRunnerStopping(gate?: QueuedGate | null): boolean {
 }
 
 /** `Runner updating`, or `Runner stopping` for a runner that is stopping. */
-export function runnerUpdatingTitle(gate?: QueuedGate | null): string {
-  return isRunnerStopping(gate) ? RUNNER_STOPPING_TITLE : RUNNER_UPDATING_TITLE;
+export function runnerUpdatingTitle(gate?: QueuedGate | null, t?: TranslateFn): string {
+  const tr = pickT(t);
+  return isRunnerStopping(gate) ? tr('settings.runnerStoppingTitle') : tr('settings.runnerUpdatingTitle');
 }
 
 /** The foot-row tag's words: `runner updating`, or `runner stopping`. */
-export function runnerUpdatingTag(gate?: QueuedGate | null): string {
-  return isRunnerStopping(gate) ? RUNNER_STOPPING_TAG : RUNNER_UPDATING_TAG;
+export function runnerUpdatingTag(gate?: QueuedGate | null, t?: TranslateFn): string {
+  const tr = pickT(t);
+  return isRunnerStopping(gate) ? tr('settings.runnerStoppingTag') : tr('settings.runnerUpdatingTag');
 }
 
 /** A run of the explanation: words, or a turn the reader can open. */
 export type RunnerUpdatingPart = string | { id: string; title: string };
 
-const turnTitle = (title: string | null) => title?.trim() || 'Untitled session';
+const turnTitle = (title: string | null, t?: TranslateFn) => title?.trim() || pickT(t)('settings.runnerAccountInUseUntitled');
 
 /** "2 turns finish" — the count is every turn in flight on the runner, the reader's or not. */
-function turnsFinish(count: number): string {
-  return count === 1 ? '1 turn finishes' : `${count} turns finish`;
+function turnsFinish(count: number, t?: TranslateFn): string {
+  return pickT(t)('settings.runnerUpdatingTurnsFinish', { count });
 }
 
 /** The turns, named, joined as a sentence lists them: "A", "A and B", "A, B and C", with
  *  "N more" for the turns that are not the reader's to name. */
-function namedTurns(gate: QueuedGate): RunnerUpdatingPart[] {
+function namedTurns(gate: QueuedGate, t?: TranslateFn): RunnerUpdatingPart[] {
+  const tr = pickT(t);
   const named = gate.queuedRunnerUpdate?.turns ?? [];
   const count = typeof gate.queuedActive === 'number' ? gate.queuedActive : named.length;
-  const items: RunnerUpdatingPart[] = named.map((t) => ({ id: t.id, title: turnTitle(t.title) }));
-  if (count > named.length) items.push(`${count - named.length} more`);
+  const items: RunnerUpdatingPart[] = named.map((turn) => ({ id: turn.id, title: turnTitle(turn.title, tr) }));
+  if (count > named.length) items.push(tr('settings.runnerUpdatingMoreTurns', { count: String(count - named.length) }));
   const parts: RunnerUpdatingPart[] = [];
   items.forEach((item, i) => {
-    if (i > 0) parts.push(i === items.length - 1 ? ' and ' : ', ');
+    if (i > 0) parts.push(i === items.length - 1 ? tr('settings.poolListLastSeparator') : tr('settings.poolListSeparator'));
     parts.push(item);
   });
   return parts;
@@ -346,19 +354,32 @@ function turnCount(gate: QueuedGate): number {
  * session starts once it is back (board runner-stopping ①): `HPC is stopping. It starts no new work
  * until 2 turns finish: A and B. This session starts once HPC is back.`
  */
-export function runnerUpdatingDescription(gate: QueuedGate, machine?: string | null): RunnerUpdatingPart[] {
+export function runnerUpdatingDescription(gate: QueuedGate, machine?: string | null, t?: TranslateFn): RunnerUpdatingPart[] {
+  const tr = pickT(t);
   const name = machine?.trim();
-  const who = name || 'The runner';
+  const who = name || tr('settings.runnerUpdatingTheRunner');
   const stopping = isRunnerStopping(gate);
   const version = gate.queuedRunnerUpdate?.targetVersion;
   const parts: RunnerUpdatingPart[] = [
-    stopping ? `${who} is stopping. ` : version ? `${who} is updating to ${version}. ` : `${who} is updating. `,
+    stopping
+      ? tr('settings.runnerUpdatingStoppingLead', { who })
+      : version
+        ? tr('settings.runnerUpdatingToVersionLead', { who, version })
+        : tr('settings.runnerUpdatingBareLead', { who }),
   ];
   const count = turnCount(gate);
   if (count > 0) {
-    parts.push(`It starts no new work until ${turnsFinish(count)}: `, ...namedTurns(gate), '. ');
+    parts.push(
+      tr('settings.runnerUpdatingStartsNoNewWork', { turns: turnsFinish(count, tr) }),
+      ...namedTurns(gate, tr),
+      tr('settings.runnerUpdatingTurnsEnd'),
+    );
   }
-  parts.push(stopping ? `This session starts once ${name || 'it'} is back.` : 'This session starts right after.');
+  parts.push(
+    stopping
+      ? tr('settings.runnerUpdatingSessionStartsOnceBack', { who: name || tr('settings.runnerUpdatingIt') })
+      : tr('settings.runnerUpdatingSessionStartsRightAfter'),
+  );
   return parts;
 }
 
@@ -367,35 +388,41 @@ export function runnerUpdatingDescription(gate: QueuedGate, machine?: string | n
  * turns until 2 turns finish, then updates to 0.1.254. This message is sent right after.` The wait
  * follows on its own line (runnerUpdatingWaited).
  */
-export function runnerUpdatingMessageText(gate: QueuedGate, machine?: string | null): string {
-  const who = machine?.trim() || 'The runner';
+export function runnerUpdatingMessageText(gate: QueuedGate, machine?: string | null, t?: TranslateFn): string {
+  const tr = pickT(t);
+  const who = machine?.trim() || tr('settings.runnerUpdatingTheRunner');
+  const count = turnCount(gate);
   if (isRunnerStopping(gate)) {
-    // Board runner-stopping ②: `HPC starts no new turns until 2 turns finish, then stops. This
-    // message is sent once it is back.`
-    const count = turnCount(gate);
-    const first = count > 0 ? `${who} starts no new turns until ${turnsFinish(count)}, then stops.` : `${who} stops now.`;
-    return `${first} This message is sent once it is back.`;
+    return count > 0
+      ? tr('settings.runnerUpdatingMessageStopsAfterTurns', { who, turns: turnsFinish(count, tr) })
+      : tr('settings.runnerUpdatingMessageStopsNow', { who });
   }
   const version = gate.queuedRunnerUpdate?.targetVersion;
-  const update = version ? `updates to ${version}` : 'updates';
-  const count = turnCount(gate);
-  const first = count > 0
-    ? `${who} starts no new turns until ${turnsFinish(count)}, then ${update}.`
-    : `${who} ${update} now.`;
-  return `${first} This message is sent right after.`;
+  if (count > 0) {
+    return version
+      ? tr('settings.runnerUpdatingMessageUpdatesToAfterTurns', { who, turns: turnsFinish(count, tr), version })
+      : tr('settings.runnerUpdatingMessageUpdatesAfterTurns', { who, turns: turnsFinish(count, tr) });
+  }
+  return version
+    ? tr('settings.runnerUpdatingMessageUpdatesToNow', { who, version })
+    : tr('settings.runnerUpdatingMessageUpdatesNow', { who });
 }
 
 /** `Waiting 38 min`, from the gate's clock; null when the server sent none it can be read from. */
-export function runnerUpdatingWaited(gate: QueuedGate, now: number): string | null {
+export function runnerUpdatingWaited(gate: QueuedGate, now: number, t?: TranslateFn): string | null {
+  const tr = pickT(t);
   const since = gate.queuedRunnerUpdate?.since;
   if (!since) return null;
   const at = Date.parse(since);
   if (!Number.isFinite(at) || at > now) return null;
   const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return 'Waiting less than a minute';
-  if (minutes < 60) return `Waiting ${minutes} min`;
+  if (minutes < 1) return tr('settings.runnerUpdatingWaitingLessThanMinute');
+  if (minutes < 60) return tr('settings.runnerUpdatingWaitingMinutes', { minutes: String(minutes) });
+  const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return `Waiting ${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
+  return rest
+    ? tr('settings.runnerUpdatingWaitingHoursMinutes', { hours: String(hours), minutes: String(rest) })
+    : tr('settings.runnerUpdatingWaitingHours', { hours: String(hours) });
 }
 
 /** The parts as one plain line, for the places that draw no links (the one-line transcript note). */

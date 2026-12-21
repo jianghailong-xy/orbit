@@ -1094,7 +1094,7 @@ export function TaskDetailPanel({
   const sharedPoolsQ = useQuery(sharedPoolsQuery());
   const runnersQ = useQuery(runnersQuery());
   const accountPools = useMemo(
-    () => [...(sharedPoolsQ.data ?? []).map(sharedPoolAsProviderPool), ...(accountPoolsQ.data ?? [])],
+    () => [...(sharedPoolsQ.data ?? []).map((p) => sharedPoolAsProviderPool(p)), ...(accountPoolsQ.data ?? [])],
     [sharedPoolsQ.data, accountPoolsQ.data],
   );
   const configuredProviders: ConfiguredProvider[] = useMemo(

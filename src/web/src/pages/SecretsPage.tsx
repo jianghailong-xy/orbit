@@ -77,8 +77,8 @@ export function SecretsPage(): JSX.Element {
           <h2>{t('settings.secretsOnMachinesNow')}</h2>
           <span className="secrets-count">
             {unconfirmed.length > 0
-              ? t('settings.secretsLiveCountAttention', { count: live.length, attention: unconfirmed.length })
-              : t('settings.secretsLiveCount', { count: live.length })}
+              ? t('settings.secretsLiveCountAttention', { count: String(live.length), attention: String(unconfirmed.length) })
+              : t('settings.secretsLiveCount', { count: String(live.length) })}
           </span>
         </div>
         <p className="secrets-section-note">{t('settings.secretsOnMachinesNote')}</p>
@@ -265,7 +265,7 @@ function GrantRow({
   ending: boolean;
   onEnd: () => void;
 }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const view = grantView(grant);
   const chip = grantChip(view, t);
   const kind = grant.taskId ? t('settings.secretsKindTask') : t('settings.secretsKindSession');
@@ -354,7 +354,7 @@ function SavedTable({
   onReplace: (secret: SavedSecret) => void;
   onDelete: (secret: SavedSecret) => void;
 }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   return (
     <Table
       head={[
@@ -561,7 +561,7 @@ function DeleteDialog({
               {one
                 ? t('settings.secretsDeleteOneCopyDetail', {
                     kind: one.taskId ? t('settings.secretsKindTask') : t('settings.secretsKindSession'),
-                    title: one.taskTitle ?? one.sessionTitle ?? t('common.untitled'),
+                    title: one.taskTitle ?? one.sessionTitle ?? t(one.taskId ? 'settings.secretsUntitledTask' : 'settings.secretsUntitledSession'),
                     exposed: exposedName(one),
                   })
                 : t('settings.secretsDeleteManyCopiesDetail')}

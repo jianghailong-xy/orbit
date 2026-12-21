@@ -32,7 +32,7 @@ const share = (part: number, whole: number) => `${(Math.max(0, part) / whole) * 
  * Trash counts them. Beside the figure, when it is being recomputed or how old it is (docs/mocks/drive-usage-states).
  */
 function DriveBlock({ drive, refreshFailed }: { drive: DriveUsage; refreshFailed: boolean }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const navigate = useNavigate();
   const now = useNow();
   const freshness = storageFreshness(drive, new Date(now), refreshFailed, t, locale);
@@ -122,7 +122,7 @@ function DriveUnread({ failed, retry }: { failed: boolean; retry: () => void }) 
  * meanwhile. A figure already shown stays when reading it again fails. Read when the page opens, and again while stale.
  */
 export function StorageSettingsPage() {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const { data: usage } = useQuery(storageUsageQuery());
   const { data: drive, isError: driveFailed, refetch: readDrive } = useQuery(driveUsageQuery());
   const other = drive ? drive.otherBytes : usage?.totalBytes;
@@ -168,7 +168,7 @@ export function StorageSettingsPage() {
                   {drive.storeUsedBytes >= drive.storeQuotaBytes
                     ? t('settings.storageStoreFull')
                     : t('settings.storageStoreNear', {
-                        percent: Math.floor((drive.storeUsedBytes / drive.storeQuotaBytes) * 100),
+                        percent: String(Math.floor((drive.storeUsedBytes / drive.storeQuotaBytes) * 100)),
                       })}
                 </span>
               }

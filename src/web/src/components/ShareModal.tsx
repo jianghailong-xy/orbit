@@ -218,7 +218,7 @@ export function ShareModal({
    *  message, which the section's consequence line says. Without it the dialog has no People section. */
   guests?: { runnerName: string; permissionMode: string };
 }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const spec = ROOT_KINDS[kind];
   const message = useToast();
   const qc = useQueryClient();

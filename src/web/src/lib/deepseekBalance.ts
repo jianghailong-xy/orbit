@@ -126,7 +126,7 @@ export function balanceAgo(iso: string, now: number, t?: Translator['t']): strin
   const tr = resolveT(t);
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
   if (!Number.isFinite(minutes) || minutes < 1) return tr('settings.deepseekAgoJustNow');
-  if (minutes < 60) return tr('settings.deepseekAgoMin', { count: minutes });
+  if (minutes < 60) return tr('settings.deepseekAgoMin', { count: String(minutes) });
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? tr('settings.deepseekAgoHour', { count: hours }) : tr('settings.deepseekAgoDay', { count: Math.floor(hours / 24) });
+  return hours < 24 ? tr('settings.deepseekAgoHour', { count: String(hours) }) : tr('settings.deepseekAgoDay', { count: String(Math.floor(hours / 24)) });
 }

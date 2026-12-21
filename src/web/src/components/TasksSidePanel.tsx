@@ -1275,7 +1275,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                       <span className="tp-account-current-theme">
                         {onlineMachines === machineList.length
                           ? t('common.allOnline')
-                          : t('common.onlineOfTotal', { online: onlineMachines, total: machineList.length })}
+                          : t('common.onlineOfTotal', { online: String(onlineMachines), total: String(machineList.length) })}
                       </span>
                     </span>
                   ),
@@ -1457,7 +1457,7 @@ export function ProjectRow({
   const { t } = useLocale();
   const working = projectIsWorking(project);
   const needsYou = projectNeedsYouCount(project);
-  const waiting = t('common.waitingOnYou', { count: needsYou });
+  const waiting = t('common.waitingOnYou', { count: String(needsYou) });
   return (
     <div className={`tp-item tp-project ${active ? 'active' : ''}`} onClick={() => onOpen(project)}>
       <span className="tp-ico tp-project-mark">

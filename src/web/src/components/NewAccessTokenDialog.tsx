@@ -72,7 +72,7 @@ function NewTokenForm({
   creating: boolean;
   workspaces: readonly { id: string; name: string }[];
 }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const [name, setName] = useState('');
   const [preset, setPreset] = useState<ScopePreset>('read');
   const [picked, setPicked] = useState<string[]>([]);

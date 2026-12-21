@@ -225,7 +225,7 @@ export function accountPoolList(
   accessOf: Map<string | null, SharedPool>,
 ): ProviderPool[] {
   return [
-    ...shared.map(sharedPoolAsProviderPool),
+    ...shared.map((p) => sharedPoolAsProviderPool(p)),
     ...own.map((pool) => {
       const view = accessOf.get(routeId(pool.id));
       return view ? ownPoolWithAccess(pool, view) : pool;

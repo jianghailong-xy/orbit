@@ -76,7 +76,6 @@ const PURGE_WORD_KEY = {
   EXPIRED: 'settings.sandboxesPurgeReasonExpired',
   AGENT: 'settings.sandboxesPurgeReasonAgent',
   OWNER: 'settings.sandboxesPurgeReasonOwner',
-  ADMIN: 'settings.sandboxesPurgeReasonAdmin',
   ACCOUNT_DELETED: 'settings.sandboxesPurgeReasonAccountDeleted',
   RECYCLED: 'settings.sandboxesPurgeReasonRecycled',
 } as const satisfies Record<SandboxPurgeReason, Parameters<Translator['t']>[0]>;
@@ -105,8 +104,8 @@ export function queuedCountLine(
   const queued = rows.filter((row) => row.state === 'QUEUED').length;
   if (queued === 0) return null;
   const running = rows.filter((row) => !['QUEUED', 'STOPPED', 'CANCELLED', 'FAILED', 'PURGED'].includes(row.state)).length;
-  if (running > 0) return t('settings.sandboxesHomeRunningQueued', { running, queued });
-  return t('settings.sandboxesHomeQueued', { count: queued });
+  if (running > 0) return t('settings.sandboxesHomeRunningQueued', { running: String(running), queued: String(queued) });
+  return t('settings.sandboxesHomeQueued', { count: String(queued) });
 }
 
 /** Running first (those still coming up with them), then stopped, cancelled and failed, then deleted; each group newest first. */
@@ -130,7 +129,7 @@ const size = (bytes: number): string => {
 export function diskLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
   const t = resolveT(tArg);
   const total = `${row.diskGiB} GB`;
-  if (row.diskUsedBytes === null) return t('settings.sandboxesDiskSize', { gb: row.diskGiB });
+  if (row.diskUsedBytes === null) return t('settings.sandboxesDiskSize', { gb: String(row.diskGiB) });
   return t('settings.sandboxesDiskOf', { used: size(Number(row.diskUsedBytes)), total });
 }
 
@@ -214,7 +213,7 @@ export function timeLine(
   if (row.state === 'QUEUED') {
     return [
       t('settings.sandboxesWaitingForRoom'),
-      row.queuePosition && t('settings.sandboxesPosition', { pos: row.queuePosition }),
+      row.queuePosition && t('settings.sandboxesPosition', { pos: String(row.queuePosition) }),
       row.queuedAt && t('settings.sandboxesSinceClock', { time: clock(row.queuedAt) }),
     ]
       .filter(Boolean)
@@ -231,8 +230,8 @@ export function timeLine(
           ? t('settings.sandboxesStopsNowLower')
           : t('settings.sandboxesStopsNow')
         : h > 0
-          ? t('settings.sandboxesTimeLeftHours', { hours: h, minutes: m })
-          : t('settings.sandboxesTimeLeftMinutes', { minutes: m });
+          ? t('settings.sandboxesTimeLeftHours', { hours: String(h), minutes: String(m) })
+          : t('settings.sandboxesTimeLeftMinutes', { minutes: String(m) });
     return [started, left].filter(Boolean).join(' · ');
   }
   if (!isEphemeral(row) && row.state === 'STOPPED' && row.purgeAt) {
@@ -300,7 +299,7 @@ export function deleteQuestion(
   const { image } = imageLine(row);
   const used =
     row.diskUsedBytes === null
-      ? t('settings.sandboxesDeleteDiskSize', { gb: row.diskGiB })
+      ? t('settings.sandboxesDeleteDiskSize', { gb: String(row.diskGiB) })
       : t('settings.sandboxesDeleteDiskUsed', { disk: diskLine(row, t) });
   return {
     title: t('settings.sandboxesDeleteTitle', { image }),
@@ -327,7 +326,7 @@ export function queuedLine(row: SandboxView, tArg: Translator['t'] = englishTran
 export function queuedPlaceLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string {
   const t = resolveT(tArg);
   return row.queuePosition
-    ? t('settings.sandboxesQueuedPosition', { pos: row.queuePosition })
+    ? t('settings.sandboxesQueuedPosition', { pos: String(row.queuePosition) })
     : t('settings.sandboxesStateQueued');
 }
 
@@ -339,17 +338,17 @@ export function waitLine(ms: number, t: Translator['t'] = englishTranslator.t): 
   const total = Math.max(0, Math.round(ms / 1000));
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
-  if (minutes === 0) return t('settings.sandboxesWaitSec', { seconds });
+  if (minutes === 0) return t('settings.sandboxesWaitSec', { seconds: String(seconds) });
   if (minutes >= 60) {
     const rest = minutes % 60;
     const hours = Math.floor(minutes / 60);
     return rest === 0
-      ? t('settings.sandboxesWaitHours', { hours })
-      : t('settings.sandboxesWaitHoursMin', { hours, minutes: rest });
+      ? t('settings.sandboxesWaitHours', { hours: String(hours) })
+      : t('settings.sandboxesWaitHoursMin', { hours: String(hours), minutes: String(rest) });
   }
   return seconds === 0
-    ? t('settings.sandboxesWaitMin', { minutes })
-    : t('settings.sandboxesWaitMinSec', { minutes, seconds });
+    ? t('settings.sandboxesWaitMin', { minutes: String(minutes) })
+    : t('settings.sandboxesWaitMinSec', { minutes: String(minutes), seconds: String(seconds) });
 }
 
 /** How a request's wait for room ended, on its history's QUEUE_ENDED line (§16.8). */
@@ -427,7 +426,7 @@ export function deletedLine(
 export function accountDiskLine(row: SandboxView, tArg: Translator['t'] = englishTranslator.t): string | null {
   const t = resolveT(tArg);
   if (isEphemeral(row)) return null;
-  return row.state === 'PURGED' ? t('settings.sandboxesDiskSize', { gb: row.diskGiB }) : diskLine(row, t);
+  return row.state === 'PURGED' ? t('settings.sandboxesDiskSize', { gb: String(row.diskGiB) }) : diskLine(row, t);
 }
 
 /** "1.67 core-hours", "1 core-hour", "0 core-hours": at most two decimals. */
@@ -476,7 +475,7 @@ export function turnOffQuestion(
         ? t('settings.sandboxesTurnOffNoRunning')
         : running === 1
           ? t('settings.sandboxesTurnOffOneRunning')
-          : t('settings.sandboxesTurnOffManyRunning', { count: running });
+          : t('settings.sandboxesTurnOffManyRunning', { count: String(running) });
   return {
     title: t('settings.sandboxesTurnOffTitle'),
     description:
@@ -532,9 +531,9 @@ export function runningNowLine(
     count === 0
       ? t('settings.sandboxesNothingRunning')
       : cores === 1
-        ? t('settings.sandboxesRunningNowSingleCore', { count, cores: n })
-        : t('settings.sandboxesRunningNowMultiCore', { count, cores: n });
-  return queued > 0 ? t('settings.sandboxesRunningNowQueued', { running, queued }) : running;
+        ? t('settings.sandboxesRunningNowSingleCore', { count: String(count), cores: n })
+        : t('settings.sandboxesRunningNowMultiCore', { count: String(count), cores: n });
+  return queued > 0 ? t('settings.sandboxesRunningNowQueued', { running, queued: String(queued) }) : running;
 }
 
 /** The large figure's number, "7.23": coreHoursLine's number without its unit. */
@@ -596,7 +595,7 @@ export function sandboxSizeLine(
       ? t('settings.sandboxesCoreSingle', { num: fmtOneDecimal(cores, locale) })
       : t('settings.sandboxesCorePlural', { num: fmtOneDecimal(cores, locale) });
   const parts = [coreText, `${fmtOneDecimal(memGB, locale)} GB`];
-  if (!isEphemeral(row)) parts.push(t('settings.sandboxesDiskSize', { gb: row.diskGiB }));
+  if (!isEphemeral(row)) parts.push(t('settings.sandboxesDiskSize', { gb: String(row.diskGiB) }));
   return parts.join(' · ');
 }
 

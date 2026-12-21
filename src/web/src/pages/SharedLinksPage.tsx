@@ -106,7 +106,7 @@ function endedWhy(link: ShareLink, t: Translator['t'], locale: UiLanguage): stri
  * sharing). docs/share-links-design.md §3, §8; docs/mocks/share-links/06-manage-and-entry.
  */
 export function SharedLinksPage() {
-  const { t, segments, locale } = useLocale();
+  const { t, segments, resolved: locale } = useLocale();
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
   const message = useToast();

@@ -1,181 +1,259 @@
 import Foundation
 
 /// Every sentence of a machine's first workspace: the setup card, the message waiting under it, the
-/// line a created workspace opens its conversation with, and the entries that lead there. Names match
-/// the web's `src/web/src/lib/machineSetupCopy.ts`, and `MachineSetupCopyParityTests` holds each one to
-/// it; the ones it lists as this client's own are said here and in no web file.
+/// line a created workspace opens its conversation with, and the entries that lead there.
+/// Backed by shared `OrbitL10n.Settings.machineSetup*` catalog keys across Web, macOS/iOS, and
+/// Android (`MachineSetupCopyParityTests`).
 public enum MachineSetupCopy {
-    public static func setupTitle(machine: String) -> String { "Set up \(machine)" }
+    private static let en = OrbitL10n(.en)
 
-    public static func setupNeedsUpdate(machine: String) -> String {
-        "\(machine) can’t check folders on this version, and it can’t update itself."
+    public static func setupTitle(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupTitle, ["machine": .text(machine)])
     }
-    public static let SETUP_OPEN_MACHINE = "Open machine"
+    public static func setupNeedsUpdate(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupNeedsUpdate, ["machine": .text(machine)])
+    }
+    public static func openMachine(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupOpenMachine) }
+    public static var SETUP_OPEN_MACHINE: String { openMachine(en) }
 
-    public static let SETUP_FOLDER = "Folder"
-    public static let SETUP_NEW_FOLDER_NAME = "name"
-    public static let SETUP_FOLDER_HINT = "Uses this folder if it exists, otherwise creates it."
-    public static let SETUP_NEW_FOLDER_META = "New folder · created as the session starts."
-    public static let SETUP_NEW_FOLDER_DONE = "new folder · created as the session starts"
-    public static let SETUP_NEW_FOLDER_INVALID = "Use letters, digits, dots, dashes and underscores, up to 64 characters."
-    public static func setupNewFolderIsFile(machine: String) -> String {
-        "There’s already a file with this name on \(machine). Pick another name."
+    public static func folder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupFolder) }
+    public static var SETUP_FOLDER: String { folder(en) }
+    public static func newFolderName(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNewFolderName) }
+    public static var SETUP_NEW_FOLDER_NAME: String { newFolderName(en) }
+    public static func folderHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupFolderHint) }
+    public static var SETUP_FOLDER_HINT: String { folderHint(en) }
+    public static func newFolderMeta(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNewFolderMeta) }
+    public static var SETUP_NEW_FOLDER_META: String { newFolderMeta(en) }
+    public static func newFolderDone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNewFolderDone) }
+    public static var SETUP_NEW_FOLDER_DONE: String { newFolderDone(en) }
+    public static func newFolderInvalid(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNewFolderInvalid) }
+    public static var SETUP_NEW_FOLDER_INVALID: String { newFolderInvalid(en) }
+    public static func setupNewFolderIsFile(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupNewFolderIsFile, ["machine": .text(machine)])
     }
-    // From GitHub (docs/mocks/github-workspace, board 01 P1–P4; board 04 A): a row under the folder's name field, behind an
-    // "or" rule, that swaps the step to the repository picker; the link under the picker swaps it back.
-    public static let SETUP_OR = "or"
-    public static let SETUP_FOLDER_NAME_INSTEAD = "Type a folder name instead"
-    public static let SETUP_FROM_GITHUB = "From GitHub"
-    public static let SETUP_NEW_TAG = "NEW"
-    public static let SETUP_GITHUB_META =
-        "Clone a repository you can reach on GitHub. Orbit signs in for the clone and when it lands your work — nothing is saved on the machine."
-    public static let SETUP_CONNECT_GITHUB = "Connect GitHub"
-    public static let SETUP_CONNECT_GITHUB_META = "Opens GitHub, then comes back here."
-    public static func setupGithubSignInAgain(login: String) -> String { "@\(login) needs to sign in again." }
-    public static let SETUP_RECONNECT_GITHUB = "Reconnect GitHub"
-    public static func setupGithubConnectFailed(why: String) -> String { "Couldn’t start connecting GitHub: \(why)" }
-    /// The web's one GitHub template with a condition in it: the count is left out when GitHub wasn't asked.
-    public static func setupGithubAccount(login: String, repositories: Int?) -> String {
-        guard let repositories else { return "Signed in to GitHub as @\(login)" }
-        return "Signed in to GitHub as @\(login) · \(repositories) \(repositories == 1 ? "repository" : "repositories")"
+
+    public static func orWord(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupOr) }
+    public static var SETUP_OR: String { orWord(en) }
+    public static func folderNameInstead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupFolderNameInstead) }
+    public static var SETUP_FOLDER_NAME_INSTEAD: String { folderNameInstead(en) }
+    public static func fromGithub(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupFromGithub) }
+    public static var SETUP_FROM_GITHUB: String { fromGithub(en) }
+    public static func newTag(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNewTag) }
+    public static var SETUP_NEW_TAG: String { newTag(en) }
+    public static func githubMeta(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubMeta) }
+    public static var SETUP_GITHUB_META: String { githubMeta(en) }
+    public static func connectGithub(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupConnectGithub) }
+    public static var SETUP_CONNECT_GITHUB: String { connectGithub(en) }
+    public static func connectGithubMeta(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupConnectGithubMeta) }
+    public static var SETUP_CONNECT_GITHUB_META: String { connectGithubMeta(en) }
+    public static func setupGithubSignInAgain(login: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupGithubSignInAgain, ["login": .text(login)])
     }
-    public static let SETUP_GITHUB_SEARCH = "Search your repositories"
-    public static let SETUP_GITHUB_NOT_LISTED = "Not listed?"
-    public static let SETUP_GITHUB_ADD_REPOSITORIES = "Add repositories on GitHub"
-    public static let SETUP_GITHUB_LOADING = "Loading your repositories…"
-    public static let SETUP_GITHUB_NONE = "No repository matches."
-    public static func setupGithubListFailed(why: String) -> String { "Couldn’t list your repositories: \(why)" }
-    public static let SETUP_GITHUB_PRIVATE = "Private"
-    public static let SETUP_GITHUB_CLONED_META = "Cloned before the session starts. Work lands back on GitHub."
-    public static let SETUP_OTHER_BRANCH = "Other branch"
-    public static let SETUP_DEFAULT_BRANCH = "Default branch"
-    public static let SETUP_BRANCH = "Branch"
-    public static func setupGithubFolderExists(machine: String) -> String {
-        "This folder already exists on \(machine). Pick another name."
+    public static func reconnectGithub(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupReconnectGithub) }
+    public static var SETUP_RECONNECT_GITHUB: String { reconnectGithub(en) }
+    public static func setupGithubConnectFailed(why: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupGithubConnectFailed, ["why": .text(why)])
     }
-    public static let SETUP_GITHUB_DONE = "cloned before the session starts"
-    public static func setupGithubDonePath(repository: String, path: String) -> String { "\(repository) → \(path)" }
-    public static func setupCloneUpdating(machine: String) -> String {
-        "\(machine) updates itself first: this version can’t clone yet."
+    public static func setupGithubAccount(login: String, repositories: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let repositories else {
+            return l10n.t(OrbitL10n.Settings.machineSetupGithubAccount, ["login": .text(login)])
+        }
+        return l10n.t(OrbitL10n.Settings.machineSetupGithubAccountWithRepos, ["login": .text(login), "count": .number(repositories)])
     }
-    public static func setupCloneNeedsUpdate(machine: String) -> String {
-        "\(machine) can’t clone on this version, and it can’t update itself."
+    public static func githubSearch(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubSearch) }
+    public static var SETUP_GITHUB_SEARCH: String { githubSearch(en) }
+    public static func githubNotListed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubNotListed) }
+    public static var SETUP_GITHUB_NOT_LISTED: String { githubNotListed(en) }
+    public static func githubAddRepositories(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubAddRepositories) }
+    public static var SETUP_GITHUB_ADD_REPOSITORIES: String { githubAddRepositories(en) }
+    public static func githubLoading(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubLoading) }
+    public static var SETUP_GITHUB_LOADING: String { githubLoading(en) }
+    public static func githubNone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubNone) }
+    public static var SETUP_GITHUB_NONE: String { githubNone(en) }
+    public static func setupGithubListFailed(why: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupGithubListFailed, ["why": .text(why)])
     }
+    public static func githubPrivate(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubPrivate) }
+    public static var SETUP_GITHUB_PRIVATE: String { githubPrivate(en) }
+    public static func githubClonedMeta(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubClonedMeta) }
+    public static var SETUP_GITHUB_CLONED_META: String { githubClonedMeta(en) }
+    public static func otherBranch(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupOtherBranch) }
+    public static var SETUP_OTHER_BRANCH: String { otherBranch(en) }
+    public static func defaultBranch(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupDefaultBranch) }
+    public static var SETUP_DEFAULT_BRANCH: String { defaultBranch(en) }
+    public static func branch(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupBranch) }
+    public static var SETUP_BRANCH: String { branch(en) }
+    public static func setupGithubFolderExists(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupGithubFolderExists, ["machine": .text(machine)])
+    }
+    public static func githubDone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupGithubDone) }
+    public static var SETUP_GITHUB_DONE: String { githubDone(en) }
+    public static func setupGithubDonePath(repository: String, path: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupGithubDonePath, ["repository": .text(repository), "path": .text(path)])
+    }
+    public static func setupCloneUpdating(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupCloneUpdating, ["machine": .text(machine)])
+    }
+    public static func setupCloneNeedsUpdate(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupCloneNeedsUpdate, ["machine": .text(machine)])
+    }
+
     /// When a repository was last pushed, as the picker's row says it: minutes, hours, yesterday, then the date.
-    public static func pushedAgo(_ pushedAt: String?, now: Date = Date()) -> String {
+    public static func pushedAgo(_ pushedAt: String?, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let pushedAt, let at = RelativeTime.parse(pushedAt) else { return "" }
         let minutes = max(0, Int((now.timeIntervalSince(at) / 60).rounded(.down)))
-        if minutes < 1 { return "pushed just now" }
-        if minutes < 60 { return "pushed \(minutes) \(minutes == 1 ? "minute" : "minutes") ago" }
+        if minutes < 1 { return l10n.t(OrbitL10n.Settings.machineSetupPushedJustNow) }
+        if minutes < 60 { return l10n.t(OrbitL10n.Settings.machineSetupPushedMinutesAgo, ["count": .number(minutes)]) }
         let hours = minutes / 60
-        if hours < 24 { return "pushed \(hours) \(hours == 1 ? "hour" : "hours") ago" }
-        if hours < 48 { return "pushed yesterday" }
+        if hours < 24 { return l10n.t(OrbitL10n.Settings.machineSetupPushedHoursAgo, ["count": .number(hours)]) }
+        if hours < 48 { return l10n.t(OrbitL10n.Settings.machineSetupPushedYesterday) }
         let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US")
+        format.locale = Locale(identifier: l10n.language == .zhHans ? "zh_Hans" : "en_US_POSIX")
         let calendar = Calendar.current
-        format.dateFormat = calendar.component(.year, from: at) == calendar.component(.year, from: now) ? "MMM d" : "MMM d, yyyy"
-        return "pushed \(format.string(from: at))"
+        let sameYear = calendar.component(.year, from: at) == calendar.component(.year, from: now)
+        format.dateFormat = l10n.t(sameYear ? OrbitL10n.Settings.machineSetupDateSameYearPattern : OrbitL10n.Settings.machineSetupDateOtherYearPattern)
+        return l10n.t(OrbitL10n.Settings.machineSetupPushedOnDate, ["date": .text(format.string(from: at))])
     }
-    /// Board 03 draws it in the platform's title case; the words are the web's.
-    public static let SETUP_CHANGE = "Change"
 
-    public static func setupChecking(machine: String) -> String { "Checking on \(machine)…" }
-    public static func setupNoSuchDirectory(machine: String) -> String { "No such directory on \(machine)." }
-    public static let SETUP_FOUND_PREFIX = "Found · "
-    public static let SETUP_NOT_GIT = "not a git repository — sessions will share it instead of isolating."
-    public static func setupGit(branch: String?) -> String {
-        "git repository\(branch.map { " · \($0)" } ?? "")"
-    }
-    public static func setupNotADirectory(machine: String) -> String { "That isn’t a directory on \(machine)." }
-    public static func setupNoAnswer(machine: String) -> String { "\(machine) didn’t answer." }
-    public static func setupCouldNotCheck(machine: String, why: String) -> String {
-        "Couldn’t check on \(machine): \(why)"
-    }
-    public static let SETUP_CHECK_AGAIN = "Check again"
+    public static func change(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupChange) }
+    public static var SETUP_CHANGE: String { change(en) }
 
-    public static let SETUP_ON_A_KEY = "API key"
-    public static let SETUP_ON_A_POOL = "account pool"
-
-
-    // The card's own lines (owner 2026-11-16, docs/mocks/new-folder-in-home/workspace-card-with-name): a
-    // machine with no workspace draws the card alone, which makes the workspace from a folder and a name,
-    // and asks no sign-in.
-    public static func setupNewWorkspaceTitle(machine: String) -> String { "New workspace on \(machine)" }
-    public static func setupNewWorkspaceLead(machine: String) -> String {
-        "Pick the folder on \(machine) this workspace works in. Its sessions can read and change everything in it."
+    public static func setupChecking(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupChecking, ["machine": .text(machine)])
     }
-    public static let SETUP_NEW_FOLDER_WITH_WORKSPACE = "New folder · created with the workspace."
-    public static let SETUP_NAME = "Name"
-    public static let SETUP_NAME_PLACEHOLDER = "Same as the folder"
-    public static let SETUP_NAME_HINT = "Same as the folder unless you change it. Shown in the sidebar."
-    public static let SETUP_NAME_EDITED = "Shown in the sidebar. You can rename it later."
-    public static let SETUP_NAME_EMPTY = "Give the workspace a name."
-    public static func setupOfflineCreate(machine: String) -> String {
-        "\(machine) is offline. It can’t check folders until it’s back."
+    public static func setupNoSuchDirectory(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupNoSuchDirectory, ["machine": .text(machine)])
     }
-    public static func setupConnectingCreate(machine: String) -> String {
-        "Waiting for \(machine) to connect. It can check folders as soon as it does."
+    public static func foundPrefix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupFoundPrefix) }
+    public static var SETUP_FOUND_PREFIX: String { foundPrefix(en) }
+    public static func notGit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNotGit) }
+    public static var SETUP_NOT_GIT: String { notGit(en) }
+    public static func setupGit(branch: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let branch, !branch.isEmpty {
+            return l10n.t(OrbitL10n.Settings.machineSetupGitBranch, ["branch": .text(branch)])
+        }
+        return l10n.t(OrbitL10n.Settings.machineSetupGit)
     }
-    public static func setupUpdatingCreate(machine: String) -> String {
-        "\(machine) updates itself first: this version can’t check folders yet."
+    public static func setupNotADirectory(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupNotADirectory, ["machine": .text(machine)])
     }
-    // The folder field takes a full path too (docs/mocks/new-workspace-form, decision 2 A). The hint is said where the
-    // screen names the machine already (New workspace on a machine that has one); a bare machine's card keeps
-    // SETUP_FOLDER_HINT.
-    public static func setupFolderOrPathHint(root: String) -> String {
-        "A name in \(root), or a full path. Uses the folder if it exists, otherwise creates it."
+    public static func setupNoAnswer(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupNoAnswer, ["machine": .text(machine)])
     }
-    public static func setupPathUnchecked(machine: String) -> String { "\(machine) checks a full path once it’s up." }
-    public static let SETUP_CREATE = "Create workspace"
-    public static func setupCreateFailed(why: String) -> String { "Couldn’t create the workspace: \(why)" }
+    public static func setupCouldNotCheck(machine: String, why: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupCouldNotCheck, ["machine": .text(machine), "why": .text(why)])
+    }
+    public static func checkAgain(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCheckAgain) }
+    public static var SETUP_CHECK_AGAIN: String { checkAgain(en) }
 
-    public static func composerPlaceholderFor(machine: String) -> String { "Send \(machine) a task…" }
+    public static func onAKey(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupOnAKey) }
+    public static var SETUP_ON_A_KEY: String { onAKey(en) }
+    public static func onAPool(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupOnAPool) }
+    public static var SETUP_ON_A_POOL: String { onAPool(en) }
 
-    public static func heldWaiting(machine: String) -> String { "Waiting for \(machine) — sends once both steps are done" }
-
-    public static let CREATED_WORKSPACE = "Created workspace"
-    public static let CREATED_ON = "on"
-    public static let CREATED_RENAME = "Rename"
-    public static let CREATED_SETTINGS = "Settings"
-    public static let CREATED_RENAME_LABEL = "Workspace name"
-    public static let CREATED_RENAME_FAILED = "Couldn’t rename the workspace"
-
-    // A workspace cloned from GitHub: the same first line while its clone runs, once it is done, and when it failed (board 01, P5).
-    public static let CLONE_CLONING = "Cloning"
-    public static let CLONE_WAITING = "Waiting to clone"
-    /// The reason arrives with the session's next read, a moment after the frame that says the clone failed: until
-    /// then the sentence ends at the repository, with no colon left hanging.
-    public static func cloneCouldNot(repository: String, why: String) -> String {
-        why.isEmpty ? "Couldn’t clone \(repository)." : "Couldn’t clone \(repository): \(why)"
+    public static func setupNewWorkspaceTitle(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupNewWorkspaceTitle, ["machine": .text(machine)])
     }
-    public static func cloneAppRemoved(repository: String) -> String {
-        "Orbit’s GitHub App is no longer installed on \(repository)."
+    public static func setupNewWorkspaceLead(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupNewWorkspaceLead, ["machine": .text(machine)])
     }
-    public static let CLONE_INSTALL_ON_GITHUB = "Install on GitHub"
-    public static let CLONE_SIGN_IN_EXPIRED = "Your GitHub sign-in expired."
-    public static let CLONE_RECONNECT = "Reconnect GitHub"
-    public static let CLONE_RETRY = "Retry"
-    public static let CLONE_RETRY_FAILED = "Couldn’t retry the clone"
-    public static let CLONE_STARTS_WHEN_DONE = "Starts when the clone is done"
+    public static func newFolderWithWorkspace(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNewFolderWithWorkspace) }
+    public static var SETUP_NEW_FOLDER_WITH_WORKSPACE: String { newFolderWithWorkspace(en) }
+    public static func name(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupName) }
+    public static var SETUP_NAME: String { name(en) }
+    public static func namePlaceholder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNamePlaceholder) }
+    public static var SETUP_NAME_PLACEHOLDER: String { namePlaceholder(en) }
+    public static func nameHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNameHint) }
+    public static var SETUP_NAME_HINT: String { nameHint(en) }
+    public static func nameEdited(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNameEdited) }
+    public static var SETUP_NAME_EDITED: String { nameEdited(en) }
+    public static func nameEmpty(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNameEmpty) }
+    public static var SETUP_NAME_EMPTY: String { nameEmpty(en) }
+    public static func setupOfflineCreate(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupOfflineCreate, ["machine": .text(machine)])
+    }
+    public static func setupConnectingCreate(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupConnectingCreate, ["machine": .text(machine)])
+    }
+    public static func setupUpdatingCreate(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupUpdatingCreate, ["machine": .text(machine)])
+    }
+    public static func setupFolderOrPathHint(root: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupFolderOrPathHint, ["root": .text(root)])
+    }
+    public static func setupPathUnchecked(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupPathUnchecked, ["machine": .text(machine)])
+    }
+    public static func create(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCreate) }
+    public static var SETUP_CREATE: String { create(en) }
+    public static func setupCreateFailed(why: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupCreateFailed, ["why": .text(why)])
+    }
 
-    public static let START_A_SESSION = "Start a session"
-    public static let REGISTER_NEXT =
-        "It's now on the Machines & models page, under Machines. Next, start a session on it — you pick the folder it works in and sign in a coding CLI there."
+    public static func composerPlaceholderFor(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupComposerPlaceholder, ["machine": .text(machine)])
+    }
+    public static func heldWaiting(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupHeldWaiting, ["machine": .text(machine)])
+    }
+
+    public static func createdWorkspace(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCreatedWorkspace) }
+    public static var CREATED_WORKSPACE: String { createdWorkspace(en) }
+    public static func createdOn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCreatedOn) }
+    public static var CREATED_ON: String { createdOn(en) }
+    public static func createdRename(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCreatedRename) }
+    public static var CREATED_RENAME: String { createdRename(en) }
+    public static func createdSettings(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCreatedSettings) }
+    public static var CREATED_SETTINGS: String { createdSettings(en) }
+    public static func createdRenameLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCreatedRenameLabel) }
+    public static var CREATED_RENAME_LABEL: String { createdRenameLabel(en) }
+    public static func createdRenameFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCreatedRenameFailed) }
+    public static var CREATED_RENAME_FAILED: String { createdRenameFailed(en) }
+
+    public static func cloneCloning(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCloneCloning) }
+    public static var CLONE_CLONING: String { cloneCloning(en) }
+    public static func cloneWaiting(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCloneWaiting) }
+    public static var CLONE_WAITING: String { cloneWaiting(en) }
+    public static func cloneCouldNot(repository: String, why: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if why.isEmpty {
+            return l10n.t(OrbitL10n.Settings.machineSetupCloneCouldNot, ["repository": .text(repository)])
+        }
+        return l10n.t(OrbitL10n.Settings.machineSetupCloneCouldNotWhy, ["repository": .text(repository), "why": .text(why)])
+    }
+    public static func cloneAppRemoved(repository: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupCloneAppRemoved, ["repository": .text(repository)])
+    }
+    public static func cloneInstallOnGithub(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCloneInstallOnGithub) }
+    public static var CLONE_INSTALL_ON_GITHUB: String { cloneInstallOnGithub(en) }
+    public static func cloneSignInExpired(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCloneSignInExpired) }
+    public static var CLONE_SIGN_IN_EXPIRED: String { cloneSignInExpired(en) }
+    public static func cloneReconnect(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCloneReconnect) }
+    public static var CLONE_RECONNECT: String { cloneReconnect(en) }
+    public static func cloneRetry(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCloneRetry) }
+    public static var CLONE_RETRY: String { cloneRetry(en) }
+    public static func cloneRetryFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCloneRetryFailed) }
+    public static var CLONE_RETRY_FAILED: String { cloneRetryFailed(en) }
+    public static func cloneStartsWhenDone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupCloneStartsWhenDone) }
+    public static var CLONE_STARTS_WHEN_DONE: String { cloneStartsWhenDone(en) }
+
+    public static func startASession(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupStartASession) }
+    public static var START_A_SESSION: String { startASession(en) }
+    public static func registerNext(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupRegisterNext) }
+    public static var REGISTER_NEXT: String { registerNext(en) }
 
     // MARK: this client's own
 
-    /// Board 03's second button under Sign In, and rule 5's words. On the web it is a sentence of
-    /// RunnerSignIn, which says "instead".
-    public static let SETUP_USE_API_KEY = "Use an API Key"
-    /// The title bar of a machine's new session page: no workspace name to write yet (board 03).
-    public static let SETUP_PAGE_TITLE = "New session"
-    /// The web's `machineEmpty` without its "or add one here": these clients have no form to add one.
-    public static func machineEmptyHere(machine: String) -> String {
-        "No workspaces on \(machine) yet. Start a session and pick the folder it works in as you go."
+    public static func useApiKey(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupUseApiKey) }
+    public static var SETUP_USE_API_KEY: String { useApiKey(en) }
+    public static func pageTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupPageTitle) }
+    public static var SETUP_PAGE_TITLE: String { pageTitle(en) }
+    public static func machineEmptyHere(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machineSetupMachineEmptyHere, ["machine": .text(machine)])
     }
-    /// A machine's Workspaces footer, now there is nothing to send anyone to the web for.
-    public static let RUNNER_WORKSPACES_TAP = "Tap a workspace to open its sessions."
-    /// Where a workspace list would be, for an account with none.
-    public static let NO_WORKSPACES_YET = "No workspaces yet"
-    public static let NO_WORKSPACES_DETAIL = "A session makes its workspace as it starts."
+    public static func runnerWorkspacesTap(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupRunnerWorkspacesTap) }
+    public static var RUNNER_WORKSPACES_TAP: String { runnerWorkspacesTap(en) }
+    public static func noWorkspacesYet(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNoWorkspacesYet) }
+    public static var NO_WORKSPACES_YET: String { noWorkspacesYet(en) }
+    public static func noWorkspacesDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machineSetupNoWorkspacesDetail) }
+    public static var NO_WORKSPACES_DETAIL: String { noWorkspacesDetail(en) }
 }

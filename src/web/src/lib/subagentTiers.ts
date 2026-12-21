@@ -78,8 +78,8 @@ export function qualityLines(quality: ModelQuality, t?: Translator['t']): Qualit
       text: rated
         ? tr('settings.subagentsQualitySubagentsLine', {
             rating: subagent.averageRating!.toFixed(1),
-            rated: subagent.ratedCount,
-            runs: subagent.runCount,
+            rated: String(subagent.ratedCount),
+            runs: String(subagent.runCount),
           })
         : tr('settings.subagentsNotEnoughRatings'),
       muted: !rated,
@@ -88,8 +88,8 @@ export function qualityLines(quality: ModelQuality, t?: Translator['t']): Qualit
     tasks: {
       text: passed
         ? tr('settings.subagentsQualityTasksLine', {
-            percent: Math.round(tasks.firstPassRate! * 100),
-            count: tasks.completedTaskCount,
+            percent: String(Math.round(tasks.firstPassRate! * 100)),
+            count: String(tasks.completedTaskCount),
           })
         : tr('settings.subagentsNotEnoughTasks'),
       muted: !passed,
@@ -109,10 +109,10 @@ export function qualitySummary(quality: ModelQuality, t?: Translator['t']): { te
   const { subagent, tasks } = quality;
   const parts = [
     ...(subagent.averageRating !== null
-      ? [tr('settings.subagentsQualityRatedShort', { rating: subagent.averageRating.toFixed(1), count: subagent.ratedCount })]
+      ? [tr('settings.subagentsQualityRatedShort', { rating: subagent.averageRating.toFixed(1), count: String(subagent.ratedCount) })]
       : []),
     ...(tasks.firstPassRate !== null
-      ? [tr('settings.subagentsQualityTasksLine', { percent: Math.round(tasks.firstPassRate * 100), count: tasks.completedTaskCount })]
+      ? [tr('settings.subagentsQualityTasksLine', { percent: String(Math.round(tasks.firstPassRate * 100)), count: String(tasks.completedTaskCount) })]
       : []),
   ];
   const detail = [
@@ -130,5 +130,5 @@ export const QUALITY_FOOT = enTranslator.t('settings.subagentsQualityFoot');
 export function providersCountText(providers: readonly { slug: string }[], blocked: readonly string[], t?: Translator['t']): string {
   const tr = resolveT(t);
   const allowed = providers.filter((provider) => !blocked.includes(provider.slug)).length;
-  return tr('settings.subagentsProvidersAllowedCount', { allowed, total: providers.length });
+  return tr('settings.subagentsProvidersAllowedCount', { allowed: String(allowed), total: String(providers.length) });
 }

@@ -1718,6 +1718,180 @@ extension OrbitL10n {
         public static let poolCapResetDatePattern = "settings.poolCapResetDatePattern"
         public static let poolListSeparator = "settings.poolListSeparator"
         public static let poolListLastSeparator = "settings.poolListLastSeparator"
+        public static let runnerAccountRemoveTitle = "settings.runnerAccountRemoveTitle"
+        public static let runnerAccountRemoveDetail = "settings.runnerAccountRemoveDetail"
+        public static let runnerDefaultRemoveDetail = "settings.runnerDefaultRemoveDetail"
+        public static let runnerAccountRemoveDetailAutomatic = "settings.runnerAccountRemoveDetailAutomatic"
+        public static let runnerAccountRemoveDetailLast = "settings.runnerAccountRemoveDetailLast"
+        public static let runnerDefaultRemovedLine = "settings.runnerDefaultRemovedLine"
+        public static let runnerDefaultUseAgain = "settings.runnerDefaultUseAgain"
+        public static let runnerDefaultUseAgainFailed = "settings.runnerDefaultUseAgainFailed"
+        public static let accountSelectDefaultRemoved = "settings.accountSelectDefaultRemoved"
+        public static let accountSelectGoneAutomatic = "settings.accountSelectGoneAutomatic"
+        public static let runnerAccountInUseOne = "settings.runnerAccountInUseOne"
+        public static let runnerAccountInUseMany = "settings.runnerAccountInUseMany"
+        public static let runnerAccountMovingOne = "settings.runnerAccountMovingOne"
+        public static let runnerAccountMovingMany = "settings.runnerAccountMovingMany"
+        public static let runnerAccountInUseOpen = "settings.runnerAccountInUseOpen"
+        public static let runnerAccountInUseRunning = "settings.runnerAccountInUseRunning"
+        public static let runnerAccountInUseWaiting = "settings.runnerAccountInUseWaiting"
+        public static let runnerAccountInUseUntitled = "settings.runnerAccountInUseUntitled"
+        public static let runnerAccountSetDefault = "settings.runnerAccountSetDefault"
+        public static let runnerAccountSetDefaultHint = "settings.runnerAccountSetDefaultHint"
+        public static let runnerAccountSetDefaultOffline = "settings.runnerAccountSetDefaultOffline"
+        public static let runnerAccountSetDefaultUpdate = "settings.runnerAccountSetDefaultUpdate"
+        public static let runnerAccountSetDefaultBusy = "settings.runnerAccountSetDefaultBusy"
+        public static let runnerAccountSetDefaultTitle = "settings.runnerAccountSetDefaultTitle"
+        public static let runnerAccountSetDefaultDetail = "settings.runnerAccountSetDefaultDetail"
+        public static let runnerAccountSetDefaultConfirm = "settings.runnerAccountSetDefaultConfirm"
+        public static let runnerAccountSettingDefault = "settings.runnerAccountSettingDefault"
+        public static let runnerAccountSettingDefaultOne = "settings.runnerAccountSettingDefaultOne"
+        public static let runnerAccountSettingDefaultMany = "settings.runnerAccountSettingDefaultMany"
+        public static let runnerAccountSettingDefaultTerminal = "settings.runnerAccountSettingDefaultTerminal"
+        public static let runnerAccountSetDefaultFailed = "settings.runnerAccountSetDefaultFailed"
+        public static let runnerAccountSetDefaultUnchanged = "settings.runnerAccountSetDefaultUnchanged"
+        public static let runnerAccountFormerDefault = "settings.runnerAccountFormerDefault"
+        public static let runnerDefaultSignOutTitle = "settings.runnerDefaultSignOutTitle"
+        public static let runnerDefaultSignOutDetail = "settings.runnerDefaultSignOutDetail"
+        public static let runnerDefaultSignOutTerminal = "settings.runnerDefaultSignOutTerminal"
+        public static let runnerDefaultSignOutConfirm = "settings.runnerDefaultSignOutConfirm"
+        public static let runnerDefaultSignOut = "settings.runnerDefaultSignOut"
+        public static let runnerDefaultSigningOut = "settings.runnerDefaultSigningOut"
+        public static let runnerDefaultSignOutRunningOne = "settings.runnerDefaultSignOutRunningOne"
+        public static let runnerDefaultSignOutRunningMany = "settings.runnerDefaultSignOutRunningMany"
+        public static let runnerDefaultSignOutRunningDetail = "settings.runnerDefaultSignOutRunningDetail"
+        public static let runnerDefaultSignOutFailed = "settings.runnerDefaultSignOutFailed"
+        public static let runnerUpdatingTitle = "settings.runnerUpdatingTitle"
+        public static let runnerUpdatingTag = "settings.runnerUpdatingTag"
+        public static let runnerStoppingTitle = "settings.runnerStoppingTitle"
+        public static let runnerStoppingTag = "settings.runnerStoppingTag"
+        public static let runnerUpdatingQueued = "settings.runnerUpdatingQueued"
+        public static let runnerUpdatingTheRunner = "settings.runnerUpdatingTheRunner"
+        public static let runnerUpdatingIt = "settings.runnerUpdatingIt"
+        public static let runnerUpdatingTurnsFinish = "settings.runnerUpdatingTurnsFinish"
+        public static let runnerUpdatingMoreTurns = "settings.runnerUpdatingMoreTurns"
+        public static let runnerUpdatingStoppingLead = "settings.runnerUpdatingStoppingLead"
+        public static let runnerUpdatingToVersionLead = "settings.runnerUpdatingToVersionLead"
+        public static let runnerUpdatingBareLead = "settings.runnerUpdatingBareLead"
+        public static let runnerUpdatingStartsNoNewWork = "settings.runnerUpdatingStartsNoNewWork"
+        public static let runnerUpdatingTurnsEnd = "settings.runnerUpdatingTurnsEnd"
+        public static let runnerUpdatingSessionStartsRightAfter = "settings.runnerUpdatingSessionStartsRightAfter"
+        public static let runnerUpdatingSessionStartsOnceBack = "settings.runnerUpdatingSessionStartsOnceBack"
+        public static let runnerUpdatingMessageStopsAfterTurns = "settings.runnerUpdatingMessageStopsAfterTurns"
+        public static let runnerUpdatingMessageStopsNow = "settings.runnerUpdatingMessageStopsNow"
+        public static let runnerUpdatingMessageUpdatesToAfterTurns = "settings.runnerUpdatingMessageUpdatesToAfterTurns"
+        public static let runnerUpdatingMessageUpdatesAfterTurns = "settings.runnerUpdatingMessageUpdatesAfterTurns"
+        public static let runnerUpdatingMessageUpdatesToNow = "settings.runnerUpdatingMessageUpdatesToNow"
+        public static let runnerUpdatingMessageUpdatesNow = "settings.runnerUpdatingMessageUpdatesNow"
+        public static let runnerUpdatingWaitingLessThanMinute = "settings.runnerUpdatingWaitingLessThanMinute"
+        public static let runnerUpdatingWaitingMinutes = "settings.runnerUpdatingWaitingMinutes"
+        public static let runnerUpdatingWaitingHours = "settings.runnerUpdatingWaitingHours"
+        public static let runnerUpdatingWaitingHoursMinutes = "settings.runnerUpdatingWaitingHoursMinutes"
+        public static let machineSetupTitle = "settings.machineSetupTitle"
+        public static let machineSetupNeedsUpdate = "settings.machineSetupNeedsUpdate"
+        public static let machineSetupOpenMachine = "settings.machineSetupOpenMachine"
+        public static let machineSetupFolder = "settings.machineSetupFolder"
+        public static let machineSetupNewFolderName = "settings.machineSetupNewFolderName"
+        public static let machineSetupFolderHint = "settings.machineSetupFolderHint"
+        public static let machineSetupNewFolderMeta = "settings.machineSetupNewFolderMeta"
+        public static let machineSetupNewFolderDone = "settings.machineSetupNewFolderDone"
+        public static let machineSetupNewFolderInvalid = "settings.machineSetupNewFolderInvalid"
+        public static let machineSetupNewFolderIsFile = "settings.machineSetupNewFolderIsFile"
+        public static let machineSetupOr = "settings.machineSetupOr"
+        public static let machineSetupFolderNameInstead = "settings.machineSetupFolderNameInstead"
+        public static let machineSetupFromGithub = "settings.machineSetupFromGithub"
+        public static let machineSetupNewTag = "settings.machineSetupNewTag"
+        public static let machineSetupGithubMeta = "settings.machineSetupGithubMeta"
+        public static let machineSetupConnectGithub = "settings.machineSetupConnectGithub"
+        public static let machineSetupConnectGithubMeta = "settings.machineSetupConnectGithubMeta"
+        public static let machineSetupGithubSignInAgain = "settings.machineSetupGithubSignInAgain"
+        public static let machineSetupReconnectGithub = "settings.machineSetupReconnectGithub"
+        public static let machineSetupGithubConnectFailed = "settings.machineSetupGithubConnectFailed"
+        public static let machineSetupGithubAccount = "settings.machineSetupGithubAccount"
+        public static let machineSetupGithubAccountWithRepos = "settings.machineSetupGithubAccountWithRepos"
+        public static let machineSetupGithubSearch = "settings.machineSetupGithubSearch"
+        public static let machineSetupGithubNotListed = "settings.machineSetupGithubNotListed"
+        public static let machineSetupGithubAddRepositories = "settings.machineSetupGithubAddRepositories"
+        public static let machineSetupGithubLoading = "settings.machineSetupGithubLoading"
+        public static let machineSetupGithubNone = "settings.machineSetupGithubNone"
+        public static let machineSetupGithubListFailed = "settings.machineSetupGithubListFailed"
+        public static let machineSetupGithubPrivate = "settings.machineSetupGithubPrivate"
+        public static let machineSetupGithubClonedMeta = "settings.machineSetupGithubClonedMeta"
+        public static let machineSetupOtherBranch = "settings.machineSetupOtherBranch"
+        public static let machineSetupDefaultBranch = "settings.machineSetupDefaultBranch"
+        public static let machineSetupBranch = "settings.machineSetupBranch"
+        public static let machineSetupGithubFolderExists = "settings.machineSetupGithubFolderExists"
+        public static let machineSetupGithubDone = "settings.machineSetupGithubDone"
+        public static let machineSetupGithubDonePath = "settings.machineSetupGithubDonePath"
+        public static let machineSetupCloneUpdating = "settings.machineSetupCloneUpdating"
+        public static let machineSetupCloneNeedsUpdate = "settings.machineSetupCloneNeedsUpdate"
+        public static let machineSetupPushedJustNow = "settings.machineSetupPushedJustNow"
+        public static let machineSetupPushedMinutesAgo = "settings.machineSetupPushedMinutesAgo"
+        public static let machineSetupPushedHoursAgo = "settings.machineSetupPushedHoursAgo"
+        public static let machineSetupPushedYesterday = "settings.machineSetupPushedYesterday"
+        public static let machineSetupPushedOnDate = "settings.machineSetupPushedOnDate"
+        public static let machineSetupDateSameYearPattern = "settings.machineSetupDateSameYearPattern"
+        public static let machineSetupDateOtherYearPattern = "settings.machineSetupDateOtherYearPattern"
+        public static let machineSetupChange = "settings.machineSetupChange"
+        public static let machineSetupChecking = "settings.machineSetupChecking"
+        public static let machineSetupNoSuchDirectory = "settings.machineSetupNoSuchDirectory"
+        public static let machineSetupFoundPrefix = "settings.machineSetupFoundPrefix"
+        public static let machineSetupNotGit = "settings.machineSetupNotGit"
+        public static let machineSetupGit = "settings.machineSetupGit"
+        public static let machineSetupGitBranch = "settings.machineSetupGitBranch"
+        public static let machineSetupNotADirectory = "settings.machineSetupNotADirectory"
+        public static let machineSetupNoAnswer = "settings.machineSetupNoAnswer"
+        public static let machineSetupCouldNotCheck = "settings.machineSetupCouldNotCheck"
+        public static let machineSetupCheckAgain = "settings.machineSetupCheckAgain"
+        public static let machineSetupOnAKey = "settings.machineSetupOnAKey"
+        public static let machineSetupOnAPool = "settings.machineSetupOnAPool"
+        public static let machineSetupNewWorkspaceTitle = "settings.machineSetupNewWorkspaceTitle"
+        public static let machineSetupNewWorkspaceLead = "settings.machineSetupNewWorkspaceLead"
+        public static let machineSetupNewFolderWithWorkspace = "settings.machineSetupNewFolderWithWorkspace"
+        public static let machineSetupName = "settings.machineSetupName"
+        public static let machineSetupNamePlaceholder = "settings.machineSetupNamePlaceholder"
+        public static let machineSetupNameHint = "settings.machineSetupNameHint"
+        public static let machineSetupNameEdited = "settings.machineSetupNameEdited"
+        public static let machineSetupNameEmpty = "settings.machineSetupNameEmpty"
+        public static let machineSetupOfflineCreate = "settings.machineSetupOfflineCreate"
+        public static let machineSetupConnectingCreate = "settings.machineSetupConnectingCreate"
+        public static let machineSetupUpdatingCreate = "settings.machineSetupUpdatingCreate"
+        public static let machineSetupFolderOrPathHint = "settings.machineSetupFolderOrPathHint"
+        public static let machineSetupPathUnchecked = "settings.machineSetupPathUnchecked"
+        public static let machineSetupCreate = "settings.machineSetupCreate"
+        public static let machineSetupCreateFailed = "settings.machineSetupCreateFailed"
+        public static let machineSetupComposerPlaceholder = "settings.machineSetupComposerPlaceholder"
+        public static let machineSetupHeldWaiting = "settings.machineSetupHeldWaiting"
+        public static let machineSetupCreatedWorkspace = "settings.machineSetupCreatedWorkspace"
+        public static let machineSetupCreatedOn = "settings.machineSetupCreatedOn"
+        public static let machineSetupCreatedRename = "settings.machineSetupCreatedRename"
+        public static let machineSetupCreatedSettings = "settings.machineSetupCreatedSettings"
+        public static let machineSetupCreatedRenameLabel = "settings.machineSetupCreatedRenameLabel"
+        public static let machineSetupCreatedRenameFailed = "settings.machineSetupCreatedRenameFailed"
+        public static let machineSetupCloneCloning = "settings.machineSetupCloneCloning"
+        public static let machineSetupCloneWaiting = "settings.machineSetupCloneWaiting"
+        public static let machineSetupCloneCouldNot = "settings.machineSetupCloneCouldNot"
+        public static let machineSetupCloneCouldNotWhy = "settings.machineSetupCloneCouldNotWhy"
+        public static let machineSetupCloneAppRemoved = "settings.machineSetupCloneAppRemoved"
+        public static let machineSetupCloneInstallOnGithub = "settings.machineSetupCloneInstallOnGithub"
+        public static let machineSetupCloneSignInExpired = "settings.machineSetupCloneSignInExpired"
+        public static let machineSetupCloneReconnect = "settings.machineSetupCloneReconnect"
+        public static let machineSetupCloneRetry = "settings.machineSetupCloneRetry"
+        public static let machineSetupCloneRetryFailed = "settings.machineSetupCloneRetryFailed"
+        public static let machineSetupCloneStartsWhenDone = "settings.machineSetupCloneStartsWhenDone"
+        public static let machineSetupStartASession = "settings.machineSetupStartASession"
+        public static let machineSetupEnrollNextTitle = "settings.machineSetupEnrollNextTitle"
+        public static let machineSetupEnrollNextBody = "settings.machineSetupEnrollNextBody"
+        public static let machineSetupEnrollOpenMachine = "settings.machineSetupEnrollOpenMachine"
+        public static let machineSetupRegisterNext = "settings.machineSetupRegisterNext"
+        public static let machineSetupRegisterNextInSettings = "settings.machineSetupRegisterNextInSettings"
+        public static let machineSetupMachineEmpty = "settings.machineSetupMachineEmpty"
+        public static let machineSetupUseApiKey = "settings.machineSetupUseApiKey"
+        public static let machineSetupPageTitle = "settings.machineSetupPageTitle"
+        public static let machineSetupMachineEmptyHere = "settings.machineSetupMachineEmptyHere"
+        public static let machineSetupRunnerWorkspacesTap = "settings.machineSetupRunnerWorkspacesTap"
+        public static let machineSetupNoWorkspacesYet = "settings.machineSetupNoWorkspacesYet"
+        public static let machineSetupNoWorkspacesDetail = "settings.machineSetupNoWorkspacesDetail"
     }
 
     static let settingsEn: [String: [Node]] = [
@@ -3438,6 +3612,180 @@ extension OrbitL10n {
         "settings.poolCapResetDatePattern": [.text("MMM d")],
         "settings.poolListSeparator": [.text(", ")],
         "settings.poolListLastSeparator": [.text(" and ")],
+        "settings.runnerAccountRemoveTitle": [.text("Remove "), .arg("name"), .text("?")],
+        "settings.runnerAccountRemoveDetail": [.text("Its sessions move to another account first. Workspaces using it switch to Default.")],
+        "settings.runnerDefaultRemoveDetail": [.text("Orbit stops using it on "), .arg("runner"), .text(". Its sign-in stays on the machine, and "), .arg("cli"), .text(" in a terminal there keeps working. Workspaces set to it run on Automatic.")],
+        "settings.runnerAccountRemoveDetailAutomatic": [.text("Its sessions move to another account first, then its sign-in is deleted from "), .arg("runner"), .text(". Workspaces set to this account run on Automatic.")],
+        "settings.runnerAccountRemoveDetailLast": [.text("Its sign-in is deleted from "), .arg("runner"), .text(". Without it, Orbit uses "), .arg("name"), .text(" there again, and workspaces set to this account run on it.")],
+        "settings.runnerDefaultRemovedLine": [.arg("name"), .text(" · "), .arg("dir"), .text(" isn’t used by Orbit")],
+        "settings.runnerDefaultUseAgain": [.text("Use again")],
+        "settings.runnerDefaultUseAgainFailed": [.text("Couldn’t use "), .arg("name"), .text(" again")],
+        "settings.accountSelectDefaultRemoved": [.text("removed from Orbit — sessions run on Automatic")],
+        "settings.accountSelectGoneAutomatic": [.text("not on this runner — sessions run on Automatic")],
+        "settings.runnerAccountInUseOne": [.text("This "), .arg("engine"), .text(" account can’t be removed while a session on it can’t move to another account — sign in another account, or end the session below; then remove the account")],
+        "settings.runnerAccountInUseMany": [.text("This "), .arg("engine"), .text(" account can’t be removed while "), .arg("count"), .text(" sessions on it can’t move to another account — sign in another account, or end them below; then remove the account")],
+        "settings.runnerAccountMovingOne": [.text("Moving a session to another "), .arg("engine"), .text(" account — this one is removed once it has left, after its turn if one is running")],
+        "settings.runnerAccountMovingMany": [.text("Moving "), .arg("count"), .text(" sessions to another "), .arg("engine"), .text(" account — this one is removed once they have left, after their turns if any are running")],
+        "settings.runnerAccountInUseOpen": [.text("Open session")],
+        "settings.runnerAccountInUseRunning": [.text("Running")],
+        "settings.runnerAccountInUseWaiting": [.text("Waiting for input")],
+        "settings.runnerAccountInUseUntitled": [.text("Untitled session")],
+        "settings.runnerAccountSetDefault": [.text("Set as default")],
+        "settings.runnerAccountSetDefaultHint": [.text("Moves this login into ~/.claude, so the terminal uses it too")],
+        "settings.runnerAccountSetDefaultOffline": [.text("The runner is offline")],
+        "settings.runnerAccountSetDefaultUpdate": [.text("Update the runner to set a default Claude Code account on it")],
+        "settings.runnerAccountSetDefaultBusy": [.text("A default is already being set on this runner")],
+        "settings.runnerAccountSetDefaultTitle": [.text("Make "), .arg("name"), .text(" the default?")],
+        "settings.runnerAccountSetDefaultDetail": [.arg("name"), .text("’s login moves to "), .arg("defaultDir"), .text(", and "), .arg("defaultName"), .text("’s to "), .arg("dir"), .text(". Claude Code in a terminal on "), .arg("runner"), .text(" uses "), .arg("name"), .text(" from then on — restart any that are open. Sessions stay on their accounts, and a turn in progress finishes first. Workspaces keep their account.")],
+        "settings.runnerAccountSetDefaultConfirm": [.text("Make default")],
+        "settings.runnerAccountSettingDefault": [.text("Making "), .arg("name"), .text(" the default")],
+        "settings.runnerAccountSettingDefaultOne": [.text("Making "), .arg("name"), .text(" the default — waiting for 1 session to finish its turn")],
+        "settings.runnerAccountSettingDefaultMany": [.text("Making "), .arg("name"), .text(" the default — waiting for "), .arg("count"), .text(" sessions to finish their turns")],
+        "settings.runnerAccountSettingDefaultTerminal": [.text("It also waits for Claude Code running in a terminal there to exit.")],
+        "settings.runnerAccountSetDefaultFailed": [.text("Couldn’t make "), .arg("name"), .text(" the default")],
+        "settings.runnerAccountSetDefaultUnchanged": [.text("Both logins are as they were.")],
+        "settings.runnerAccountFormerDefault": [.text("Former default")],
+        "settings.runnerDefaultSignOutTitle": [.text("Sign out of "), .arg("name"), .text("?")],
+        "settings.runnerDefaultSignOutDetail": [.text("Its login is deleted from "), .arg("runner"), .text(". Its history and settings stay.")],
+        "settings.runnerDefaultSignOutTerminal": [.arg("command"), .text(" in a terminal on "), .arg("runner"), .text(" is signed out too.")],
+        "settings.runnerDefaultSignOutConfirm": [.text("Sign out")],
+        "settings.runnerDefaultSignOut": [.text("Sign out…")],
+        "settings.runnerDefaultSigningOut": [.text("Signing out…")],
+        "settings.runnerDefaultSignOutRunningOne": [.text("1 session is running on "), .arg("name"), .text(". Sign out anyway?")],
+        "settings.runnerDefaultSignOutRunningMany": [.arg("count"), .text(" sessions are running on "), .arg("name"), .text(". Sign out anyway?")],
+        "settings.runnerDefaultSignOutRunningDetail": [.text("They will stop working until you sign in again.")],
+        "settings.runnerDefaultSignOutFailed": [.text("Couldn’t sign out of "), .arg("name")],
+        "settings.runnerUpdatingTitle": [.text("Runner updating")],
+        "settings.runnerUpdatingTag": [.text("runner updating")],
+        "settings.runnerStoppingTitle": [.text("Runner stopping")],
+        "settings.runnerStoppingTag": [.text("runner stopping")],
+        "settings.runnerUpdatingQueued": [.text("Queued")],
+        "settings.runnerUpdatingTheRunner": [.text("The runner")],
+        "settings.runnerUpdatingIt": [.text("it")],
+        "settings.runnerUpdatingTurnsFinish": [.plural("count", ["one": [.text("1 turn finishes")], "other": [.arg("count"), .text(" turns finish")]])],
+        "settings.runnerUpdatingMoreTurns": [.arg("count"), .text(" more")],
+        "settings.runnerUpdatingStoppingLead": [.arg("who"), .text(" is stopping. ")],
+        "settings.runnerUpdatingToVersionLead": [.arg("who"), .text(" is updating to "), .arg("version"), .text(". ")],
+        "settings.runnerUpdatingBareLead": [.arg("who"), .text(" is updating. ")],
+        "settings.runnerUpdatingStartsNoNewWork": [.text("It starts no new work until "), .arg("turns"), .text(": ")],
+        "settings.runnerUpdatingTurnsEnd": [.text(". ")],
+        "settings.runnerUpdatingSessionStartsRightAfter": [.text("This session starts right after.")],
+        "settings.runnerUpdatingSessionStartsOnceBack": [.text("This session starts once "), .arg("who"), .text(" is back.")],
+        "settings.runnerUpdatingMessageStopsAfterTurns": [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then stops. This message is sent once it is back.")],
+        "settings.runnerUpdatingMessageStopsNow": [.arg("who"), .text(" stops now. This message is sent once it is back.")],
+        "settings.runnerUpdatingMessageUpdatesToAfterTurns": [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then updates to "), .arg("version"), .text(". This message is sent right after.")],
+        "settings.runnerUpdatingMessageUpdatesAfterTurns": [.arg("who"), .text(" starts no new turns until "), .arg("turns"), .text(", then updates. This message is sent right after.")],
+        "settings.runnerUpdatingMessageUpdatesToNow": [.arg("who"), .text(" updates to "), .arg("version"), .text(" now. This message is sent right after.")],
+        "settings.runnerUpdatingMessageUpdatesNow": [.arg("who"), .text(" updates now. This message is sent right after.")],
+        "settings.runnerUpdatingWaitingLessThanMinute": [.text("Waiting less than a minute")],
+        "settings.runnerUpdatingWaitingMinutes": [.text("Waiting "), .arg("minutes"), .text(" min")],
+        "settings.runnerUpdatingWaitingHours": [.text("Waiting "), .arg("hours"), .text(" h")],
+        "settings.runnerUpdatingWaitingHoursMinutes": [.text("Waiting "), .arg("hours"), .text(" h "), .arg("minutes"), .text(" min")],
+        "settings.machineSetupTitle": [.text("Set up "), .arg("machine")],
+        "settings.machineSetupNeedsUpdate": [.arg("machine"), .text(" can’t check folders on this version, and it can’t update itself.")],
+        "settings.machineSetupOpenMachine": [.text("Open machine")],
+        "settings.machineSetupFolder": [.text("Folder")],
+        "settings.machineSetupNewFolderName": [.text("name")],
+        "settings.machineSetupFolderHint": [.text("Uses this folder if it exists, otherwise creates it.")],
+        "settings.machineSetupNewFolderMeta": [.text("New folder · created as the session starts.")],
+        "settings.machineSetupNewFolderDone": [.text("new folder · created as the session starts")],
+        "settings.machineSetupNewFolderInvalid": [.text("Use letters, digits, dots, dashes and underscores, up to 64 characters.")],
+        "settings.machineSetupNewFolderIsFile": [.text("There’s already a file with this name on "), .arg("machine"), .text(". Pick another name.")],
+        "settings.machineSetupOr": [.text("or")],
+        "settings.machineSetupFolderNameInstead": [.text("Type a folder name instead")],
+        "settings.machineSetupFromGithub": [.text("From GitHub")],
+        "settings.machineSetupNewTag": [.text("NEW")],
+        "settings.machineSetupGithubMeta": [.text("Clone a repository you can reach on GitHub. Orbit signs in for the clone and when it lands your work — nothing is saved on the machine.")],
+        "settings.machineSetupConnectGithub": [.text("Connect GitHub")],
+        "settings.machineSetupConnectGithubMeta": [.text("Opens GitHub, then comes back here.")],
+        "settings.machineSetupGithubSignInAgain": [.text("@"), .arg("login"), .text(" needs to sign in again.")],
+        "settings.machineSetupReconnectGithub": [.text("Reconnect GitHub")],
+        "settings.machineSetupGithubConnectFailed": [.text("Couldn’t start connecting GitHub: "), .arg("why")],
+        "settings.machineSetupGithubAccount": [.text("Signed in to GitHub as @"), .arg("login")],
+        "settings.machineSetupGithubAccountWithRepos": [.plural("count", ["one": [.text("Signed in to GitHub as @"), .arg("login"), .text(" · "), .arg("count"), .text(" repository")], "other": [.text("Signed in to GitHub as @"), .arg("login"), .text(" · "), .arg("count"), .text(" repositories")]])],
+        "settings.machineSetupGithubSearch": [.text("Search your repositories")],
+        "settings.machineSetupGithubNotListed": [.text("Not listed?")],
+        "settings.machineSetupGithubAddRepositories": [.text("Add repositories on GitHub")],
+        "settings.machineSetupGithubLoading": [.text("Loading your repositories…")],
+        "settings.machineSetupGithubNone": [.text("No repository matches.")],
+        "settings.machineSetupGithubListFailed": [.text("Couldn’t list your repositories: "), .arg("why")],
+        "settings.machineSetupGithubPrivate": [.text("Private")],
+        "settings.machineSetupGithubClonedMeta": [.text("Cloned before the session starts. Work lands back on GitHub.")],
+        "settings.machineSetupOtherBranch": [.text("Other branch")],
+        "settings.machineSetupDefaultBranch": [.text("Default branch")],
+        "settings.machineSetupBranch": [.text("Branch")],
+        "settings.machineSetupGithubFolderExists": [.text("This folder already exists on "), .arg("machine"), .text(". Pick another name.")],
+        "settings.machineSetupGithubDone": [.text("cloned before the session starts")],
+        "settings.machineSetupGithubDonePath": [.arg("repository"), .text(" → "), .arg("path")],
+        "settings.machineSetupCloneUpdating": [.arg("machine"), .text(" updates itself first: this version can’t clone yet.")],
+        "settings.machineSetupCloneNeedsUpdate": [.arg("machine"), .text(" can’t clone on this version, and it can’t update itself.")],
+        "settings.machineSetupPushedJustNow": [.text("pushed just now")],
+        "settings.machineSetupPushedMinutesAgo": [.plural("count", ["one": [.text("pushed "), .arg("count"), .text(" minute ago")], "other": [.text("pushed "), .arg("count"), .text(" minutes ago")]])],
+        "settings.machineSetupPushedHoursAgo": [.plural("count", ["one": [.text("pushed "), .arg("count"), .text(" hour ago")], "other": [.text("pushed "), .arg("count"), .text(" hours ago")]])],
+        "settings.machineSetupPushedYesterday": [.text("pushed yesterday")],
+        "settings.machineSetupPushedOnDate": [.text("pushed "), .arg("date")],
+        "settings.machineSetupDateSameYearPattern": [.text("MMM d")],
+        "settings.machineSetupDateOtherYearPattern": [.text("MMM d, yyyy")],
+        "settings.machineSetupChange": [.text("Change")],
+        "settings.machineSetupChecking": [.text("Checking on "), .arg("machine"), .text("…")],
+        "settings.machineSetupNoSuchDirectory": [.text("No such directory on "), .arg("machine"), .text(".")],
+        "settings.machineSetupFoundPrefix": [.text("Found · ")],
+        "settings.machineSetupNotGit": [.text("not a git repository — sessions will share it instead of isolating.")],
+        "settings.machineSetupGit": [.text("git repository")],
+        "settings.machineSetupGitBranch": [.text("git repository · "), .arg("branch")],
+        "settings.machineSetupNotADirectory": [.text("That isn’t a directory on "), .arg("machine"), .text(".")],
+        "settings.machineSetupNoAnswer": [.arg("machine"), .text(" didn’t answer.")],
+        "settings.machineSetupCouldNotCheck": [.text("Couldn’t check on "), .arg("machine"), .text(": "), .arg("why")],
+        "settings.machineSetupCheckAgain": [.text("Check again")],
+        "settings.machineSetupOnAKey": [.text("API key")],
+        "settings.machineSetupOnAPool": [.text("account pool")],
+        "settings.machineSetupNewWorkspaceTitle": [.text("New workspace on "), .arg("machine")],
+        "settings.machineSetupNewWorkspaceLead": [.text("Pick the folder on "), .arg("machine"), .text(" this workspace works in. Its sessions can read and change everything in it.")],
+        "settings.machineSetupNewFolderWithWorkspace": [.text("New folder · created with the workspace.")],
+        "settings.machineSetupName": [.text("Name")],
+        "settings.machineSetupNamePlaceholder": [.text("Same as the folder")],
+        "settings.machineSetupNameHint": [.text("Same as the folder unless you change it. Shown in the sidebar.")],
+        "settings.machineSetupNameEdited": [.text("Shown in the sidebar. You can rename it later.")],
+        "settings.machineSetupNameEmpty": [.text("Give the workspace a name.")],
+        "settings.machineSetupOfflineCreate": [.arg("machine"), .text(" is offline. It can’t check folders until it’s back.")],
+        "settings.machineSetupConnectingCreate": [.text("Waiting for "), .arg("machine"), .text(" to connect. It can check folders as soon as it does.")],
+        "settings.machineSetupUpdatingCreate": [.arg("machine"), .text(" updates itself first: this version can’t check folders yet.")],
+        "settings.machineSetupFolderOrPathHint": [.text("A name in "), .arg("root"), .text(", or a full path. Uses the folder if it exists, otherwise creates it.")],
+        "settings.machineSetupPathUnchecked": [.arg("machine"), .text(" checks a full path once it’s up.")],
+        "settings.machineSetupCreate": [.text("Create workspace")],
+        "settings.machineSetupCreateFailed": [.text("Couldn’t create the workspace: "), .arg("why")],
+        "settings.machineSetupComposerPlaceholder": [.text("Send "), .arg("machine"), .text(" a task…")],
+        "settings.machineSetupHeldWaiting": [.text("Waiting for "), .arg("machine"), .text(" — sends once both steps are done")],
+        "settings.machineSetupCreatedWorkspace": [.text("Created workspace")],
+        "settings.machineSetupCreatedOn": [.text("on")],
+        "settings.machineSetupCreatedRename": [.text("Rename")],
+        "settings.machineSetupCreatedSettings": [.text("Settings")],
+        "settings.machineSetupCreatedRenameLabel": [.text("Workspace name")],
+        "settings.machineSetupCreatedRenameFailed": [.text("Couldn’t rename the workspace")],
+        "settings.machineSetupCloneCloning": [.text("Cloning")],
+        "settings.machineSetupCloneWaiting": [.text("Waiting to clone")],
+        "settings.machineSetupCloneCouldNot": [.text("Couldn’t clone "), .arg("repository"), .text(".")],
+        "settings.machineSetupCloneCouldNotWhy": [.text("Couldn’t clone "), .arg("repository"), .text(": "), .arg("why")],
+        "settings.machineSetupCloneAppRemoved": [.text("Orbit’s GitHub App is no longer installed on "), .arg("repository"), .text(".")],
+        "settings.machineSetupCloneInstallOnGithub": [.text("Install on GitHub")],
+        "settings.machineSetupCloneSignInExpired": [.text("Your GitHub sign-in expired.")],
+        "settings.machineSetupCloneReconnect": [.text("Reconnect GitHub")],
+        "settings.machineSetupCloneRetry": [.text("Retry")],
+        "settings.machineSetupCloneRetryFailed": [.text("Couldn’t retry the clone")],
+        "settings.machineSetupCloneStartsWhenDone": [.text("Starts when the clone is done")],
+        "settings.machineSetupStartASession": [.text("Start a session")],
+        "settings.machineSetupEnrollNextTitle": [.text("Next: start your first session")],
+        "settings.machineSetupEnrollNextBody": [.text("Say what you want done. Orbit asks for the two things only you can decide — the folder it works in, and a coding CLI to sign in — on the same screen.")],
+        "settings.machineSetupEnrollOpenMachine": [.text("Open machine instead")],
+        "settings.machineSetupRegisterNext": [.text("It's now on the Machines & models page, under Machines. Next, start a session on it — you pick the folder it works in and sign in a coding CLI there.")],
+        "settings.machineSetupRegisterNextInSettings": [.text("It's now under Machines on the left. Next, start a session on it — you pick the folder it works in and sign in a coding CLI there.")],
+        "settings.machineSetupMachineEmpty": [.text("No workspaces on "), .arg("machine"), .text(" yet. Start a session and pick the folder it works in as you go — or add one here.")],
+        "settings.machineSetupUseApiKey": [.text("Use an API Key")],
+        "settings.machineSetupPageTitle": [.text("New session")],
+        "settings.machineSetupMachineEmptyHere": [.text("No workspaces on "), .arg("machine"), .text(" yet. Start a session and pick the folder it works in as you go.")],
+        "settings.machineSetupRunnerWorkspacesTap": [.text("Tap a workspace to open its sessions.")],
+        "settings.machineSetupNoWorkspacesYet": [.text("No workspaces yet")],
+        "settings.machineSetupNoWorkspacesDetail": [.text("A session makes its workspace as it starts.")],
     ]
 
     static let settingsZhHans: [String: [Node]] = [
@@ -5158,5 +5506,179 @@ extension OrbitL10n {
         "settings.poolCapResetDatePattern": [.text("M月d日")],
         "settings.poolListSeparator": [.text("、")],
         "settings.poolListLastSeparator": [.text("、")],
+        "settings.runnerAccountRemoveTitle": [.text("移除 "), .arg("name"), .text("？")],
+        "settings.runnerAccountRemoveDetail": [.text("其会话会先迁移到其他账号。使用它的工作区将切换为默认账号。")],
+        "settings.runnerDefaultRemoveDetail": [.text("Orbit 将停止在 "), .arg("runner"), .text(" 上使用该账号。其登录状态仍保留在机器上，终端里的 "), .arg("cli"), .text(" 可继续使用。指定该账号的工作区将改为自动选择。")],
+        "settings.runnerAccountRemoveDetailAutomatic": [.text("其会话会先迁移到其他账号，然后从 "), .arg("runner"), .text(" 删除该登录状态。指定该账号的工作区将改为自动选择。")],
+        "settings.runnerAccountRemoveDetailLast": [.text("其登录状态将从 "), .arg("runner"), .text(" 删除。删除后，Orbit 会重新在该机器上使用 "), .arg("name"), .text("，指定此账号的工作区也将改用它。")],
+        "settings.runnerDefaultRemovedLine": [.arg("name"), .text(" · Orbit 未使用 "), .arg("dir")],
+        "settings.runnerDefaultUseAgain": [.text("重新启用")],
+        "settings.runnerDefaultUseAgainFailed": [.text("无法重新启用 "), .arg("name")],
+        "settings.accountSelectDefaultRemoved": [.text("已从 Orbit 移除 — 会话将自动选择账号")],
+        "settings.accountSelectGoneAutomatic": [.text("不在此运行器上 — 会话将自动选择账号")],
+        "settings.runnerAccountInUseOne": [.text("此 "), .arg("engine"), .text(" 账号上有一个会话无法迁移到其他账号，暂不能移除 — 请登录其他账号，或结束下方会话后再移除")],
+        "settings.runnerAccountInUseMany": [.text("此 "), .arg("engine"), .text(" 账号上有 "), .arg("count"), .text(" 个会话无法迁移到其他账号，暂不能移除 — 请登录其他账号，或结束下方会话后再移除")],
+        "settings.runnerAccountMovingOne": [.text("正在将一个会话迁移至其他 "), .arg("engine"), .text(" 账号 — 如有正在进行的轮次，会在该轮结束后迁出并移除此账号")],
+        "settings.runnerAccountMovingMany": [.text("正在将 "), .arg("count"), .text(" 个会话迁移至其他 "), .arg("engine"), .text(" 账号 — 如有正在进行的轮次，会在轮次结束后迁出并移除此账号")],
+        "settings.runnerAccountInUseOpen": [.text("打开会话")],
+        "settings.runnerAccountInUseRunning": [.text("运行中")],
+        "settings.runnerAccountInUseWaiting": [.text("等待输入")],
+        "settings.runnerAccountInUseUntitled": [.text("未命名会话")],
+        "settings.runnerAccountSetDefault": [.text("设为默认")],
+        "settings.runnerAccountSetDefaultHint": [.text("将此登录移至 ~/.claude，终端也会使用该账号")],
+        "settings.runnerAccountSetDefaultOffline": [.text("运行器已离线")],
+        "settings.runnerAccountSetDefaultUpdate": [.text("请先更新运行器，再在其上设置默认 Claude Code 账号")],
+        "settings.runnerAccountSetDefaultBusy": [.text("此运行器正在切换默认账号")],
+        "settings.runnerAccountSetDefaultTitle": [.text("将 "), .arg("name"), .text(" 设为默认账号？")],
+        "settings.runnerAccountSetDefaultDetail": [.arg("name"), .text(" 的登录将移至 "), .arg("defaultDir"), .text("，"), .arg("defaultName"), .text(" 的登录将移至 "), .arg("dir"), .text("。此后在 "), .arg("runner"), .text(" 终端中运行 Claude Code 将使用 "), .arg("name"), .text("（请重启已打开的终端）。现有会话仍保留在原账号上，进行中的轮次会先完成，工作区也会保留其原账号设置。")],
+        "settings.runnerAccountSetDefaultConfirm": [.text("设为默认")],
+        "settings.runnerAccountSettingDefault": [.text("正在将 "), .arg("name"), .text(" 设为默认账号")],
+        "settings.runnerAccountSettingDefaultOne": [.text("正在将 "), .arg("name"), .text(" 设为默认账号 — 等待 1 个会话完成当前轮次")],
+        "settings.runnerAccountSettingDefaultMany": [.text("正在将 "), .arg("name"), .text(" 设为默认账号 — 等待 "), .arg("count"), .text(" 个会话完成当前轮次")],
+        "settings.runnerAccountSettingDefaultTerminal": [.text("同时也会等待该机器终端中正在运行的 Claude Code 退出。")],
+        "settings.runnerAccountSetDefaultFailed": [.text("无法将 "), .arg("name"), .text(" 设为默认账号")],
+        "settings.runnerAccountSetDefaultUnchanged": [.text("两个账号的登录均保持原样。")],
+        "settings.runnerAccountFormerDefault": [.text("原默认账号")],
+        "settings.runnerDefaultSignOutTitle": [.text("退出登录 "), .arg("name"), .text("？")],
+        "settings.runnerDefaultSignOutDetail": [.text("其登录状态将从 "), .arg("runner"), .text(" 删除，历史记录和设置会保留。")],
+        "settings.runnerDefaultSignOutTerminal": [.arg("runner"), .text(" 终端中的 "), .arg("command"), .text(" 也会一并退出登录。")],
+        "settings.runnerDefaultSignOutConfirm": [.text("退出登录")],
+        "settings.runnerDefaultSignOut": [.text("退出登录…")],
+        "settings.runnerDefaultSigningOut": [.text("正在退出登录…")],
+        "settings.runnerDefaultSignOutRunningOne": [.arg("name"), .text(" 上有 1 个会话正在运行，仍要退出登录吗？")],
+        "settings.runnerDefaultSignOutRunningMany": [.arg("name"), .text(" 上有 "), .arg("count"), .text(" 个会话正在运行，仍要退出登录吗？")],
+        "settings.runnerDefaultSignOutRunningDetail": [.text("在重新登录之前，这些会话将无法继续运行。")],
+        "settings.runnerDefaultSignOutFailed": [.text("无法退出登录 "), .arg("name")],
+        "settings.runnerUpdatingTitle": [.text("运行器更新中")],
+        "settings.runnerUpdatingTag": [.text("运行器更新中")],
+        "settings.runnerStoppingTitle": [.text("运行器正在停止")],
+        "settings.runnerStoppingTag": [.text("运行器正在停止")],
+        "settings.runnerUpdatingQueued": [.text("排队中")],
+        "settings.runnerUpdatingTheRunner": [.text("运行器")],
+        "settings.runnerUpdatingIt": [.text("它")],
+        "settings.runnerUpdatingTurnsFinish": [.plural("count", ["one": [.text("1 个轮次完成")], "other": [.arg("count"), .text(" 个轮次完成")]])],
+        "settings.runnerUpdatingMoreTurns": [.text("其余 "), .arg("count"), .text(" 个")],
+        "settings.runnerUpdatingStoppingLead": [.arg("who"), .text(" 正在停止。")],
+        "settings.runnerUpdatingToVersionLead": [.arg("who"), .text(" 正在更新至 "), .arg("version"), .text("。")],
+        "settings.runnerUpdatingBareLead": [.arg("who"), .text(" 正在更新。")],
+        "settings.runnerUpdatingStartsNoNewWork": [.text("在 "), .arg("turns"), .text(" 之前不会启动新任务：")],
+        "settings.runnerUpdatingTurnsEnd": [.text("。")],
+        "settings.runnerUpdatingSessionStartsRightAfter": [.text("完成后此会话将立即启动。")],
+        "settings.runnerUpdatingSessionStartsOnceBack": [.arg("who"), .text(" 恢复后此会话将启动。")],
+        "settings.runnerUpdatingMessageStopsAfterTurns": [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后停止。恢复后将发送此消息。")],
+        "settings.runnerUpdatingMessageStopsNow": [.arg("who"), .text(" 正在停止。恢复后将发送此消息。")],
+        "settings.runnerUpdatingMessageUpdatesToAfterTurns": [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后更新至 "), .arg("version"), .text("。完成后将立即发送此消息。")],
+        "settings.runnerUpdatingMessageUpdatesAfterTurns": [.arg("who"), .text(" 在 "), .arg("turns"), .text(" 之前不会开始新轮次，随后更新。完成后将立即发送此消息。")],
+        "settings.runnerUpdatingMessageUpdatesToNow": [.arg("who"), .text(" 正在更新至 "), .arg("version"), .text("。完成后将立即发送此消息。")],
+        "settings.runnerUpdatingMessageUpdatesNow": [.arg("who"), .text(" 正在更新。完成后将立即发送此消息。")],
+        "settings.runnerUpdatingWaitingLessThanMinute": [.text("已等待不到 1 分钟")],
+        "settings.runnerUpdatingWaitingMinutes": [.text("已等待 "), .arg("minutes"), .text(" 分钟")],
+        "settings.runnerUpdatingWaitingHours": [.text("已等待 "), .arg("hours"), .text(" 小时")],
+        "settings.runnerUpdatingWaitingHoursMinutes": [.text("已等待 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
+        "settings.machineSetupTitle": [.text("配置 "), .arg("machine")],
+        "settings.machineSetupNeedsUpdate": [.arg("machine"), .text(" 当前版本无法检查文件夹，且无法自动更新。")],
+        "settings.machineSetupOpenMachine": [.text("打开机器")],
+        "settings.machineSetupFolder": [.text("文件夹")],
+        "settings.machineSetupNewFolderName": [.text("名称")],
+        "settings.machineSetupFolderHint": [.text("如果该文件夹已存在则直接使用，否则自动创建。")],
+        "settings.machineSetupNewFolderMeta": [.text("新建文件夹 · 会话启动时创建。")],
+        "settings.machineSetupNewFolderDone": [.text("新建文件夹 · 会话启动时创建")],
+        "settings.machineSetupNewFolderInvalid": [.text("仅限字母、数字、点、短横线和下划线，最多 64 个字符。")],
+        "settings.machineSetupNewFolderIsFile": [.arg("machine"), .text(" 上已存在同名文件，请换一个名称。")],
+        "settings.machineSetupOr": [.text("或")],
+        "settings.machineSetupFolderNameInstead": [.text("改为输入文件夹名称")],
+        "settings.machineSetupFromGithub": [.text("从 GitHub 克隆")],
+        "settings.machineSetupNewTag": [.text("新")],
+        "settings.machineSetupGithubMeta": [.text("克隆你在 GitHub 上可访问的仓库。Orbit 会代为认证以完成克隆与提交代码，不会在机器上保存凭据。")],
+        "settings.machineSetupConnectGithub": [.text("连接 GitHub")],
+        "settings.machineSetupConnectGithubMeta": [.text("打开 GitHub 完成授权后返回此处。")],
+        "settings.machineSetupGithubSignInAgain": [.text("@"), .arg("login"), .text(" 需要重新登录。")],
+        "settings.machineSetupReconnectGithub": [.text("重新连接 GitHub")],
+        "settings.machineSetupGithubConnectFailed": [.text("无法开始连接 GitHub："), .arg("why")],
+        "settings.machineSetupGithubAccount": [.text("已以 @"), .arg("login"), .text(" 登录 GitHub")],
+        "settings.machineSetupGithubAccountWithRepos": [.plural("count", ["one": [.text("已以 @"), .arg("login"), .text(" 登录 GitHub · "), .arg("count"), .text(" 个仓库")], "other": [.text("已以 @"), .arg("login"), .text(" 登录 GitHub · "), .arg("count"), .text(" 个仓库")]])],
+        "settings.machineSetupGithubSearch": [.text("搜索你的仓库")],
+        "settings.machineSetupGithubNotListed": [.text("未在列表中？")],
+        "settings.machineSetupGithubAddRepositories": [.text("在 GitHub 上添加仓库")],
+        "settings.machineSetupGithubLoading": [.text("正在加载你的仓库…")],
+        "settings.machineSetupGithubNone": [.text("没有匹配的仓库。")],
+        "settings.machineSetupGithubListFailed": [.text("无法获取仓库列表："), .arg("why")],
+        "settings.machineSetupGithubPrivate": [.text("私有")],
+        "settings.machineSetupGithubClonedMeta": [.text("会在会话启动前完成克隆，工作成果将提交回 GitHub。")],
+        "settings.machineSetupOtherBranch": [.text("其他分支")],
+        "settings.machineSetupDefaultBranch": [.text("默认分支")],
+        "settings.machineSetupBranch": [.text("分支")],
+        "settings.machineSetupGithubFolderExists": [.arg("machine"), .text(" 上已存在该文件夹，请换一个名称。")],
+        "settings.machineSetupGithubDone": [.text("已在会话启动前克隆")],
+        "settings.machineSetupGithubDonePath": [.arg("repository"), .text(" → "), .arg("path")],
+        "settings.machineSetupCloneUpdating": [.arg("machine"), .text(" 会先自动更新：当前版本尚不支持克隆。")],
+        "settings.machineSetupCloneNeedsUpdate": [.arg("machine"), .text(" 当前版本无法克隆，且无法自动更新。")],
+        "settings.machineSetupPushedJustNow": [.text("刚刚推送")],
+        "settings.machineSetupPushedMinutesAgo": [.plural("count", ["one": [.arg("count"), .text(" 分钟前推送")], "other": [.arg("count"), .text(" 分钟前推送")]])],
+        "settings.machineSetupPushedHoursAgo": [.plural("count", ["one": [.arg("count"), .text(" 小时前推送")], "other": [.arg("count"), .text(" 小时前推送")]])],
+        "settings.machineSetupPushedYesterday": [.text("昨天推送")],
+        "settings.machineSetupPushedOnDate": [.text("推送于 "), .arg("date")],
+        "settings.machineSetupDateSameYearPattern": [.text("M月d日")],
+        "settings.machineSetupDateOtherYearPattern": [.text("yyyy年M月d日")],
+        "settings.machineSetupChange": [.text("更改")],
+        "settings.machineSetupChecking": [.text("正在 "), .arg("machine"), .text(" 上检查…")],
+        "settings.machineSetupNoSuchDirectory": [.arg("machine"), .text(" 上不存在该目录。")],
+        "settings.machineSetupFoundPrefix": [.text("已找到 · ")],
+        "settings.machineSetupNotGit": [.text("不是 Git 仓库 — 会话将共用此目录而不会隔离。")],
+        "settings.machineSetupGit": [.text("Git 仓库")],
+        "settings.machineSetupGitBranch": [.text("Git 仓库 · "), .arg("branch")],
+        "settings.machineSetupNotADirectory": [.arg("machine"), .text(" 上该路径不是目录。")],
+        "settings.machineSetupNoAnswer": [.arg("machine"), .text(" 未响应。")],
+        "settings.machineSetupCouldNotCheck": [.text("无法在 "), .arg("machine"), .text(" 上检查："), .arg("why")],
+        "settings.machineSetupCheckAgain": [.text("重新检查")],
+        "settings.machineSetupOnAKey": [.text("API 密钥")],
+        "settings.machineSetupOnAPool": [.text("账号池")],
+        "settings.machineSetupNewWorkspaceTitle": [.text("在 "), .arg("machine"), .text(" 上新建工作区")],
+        "settings.machineSetupNewWorkspaceLead": [.text("选择此工作区在 "), .arg("machine"), .text(" 上使用的文件夹。其会话可读写该文件夹中的所有内容。")],
+        "settings.machineSetupNewFolderWithWorkspace": [.text("新建文件夹 · 随工作区一同创建。")],
+        "settings.machineSetupName": [.text("名称")],
+        "settings.machineSetupNamePlaceholder": [.text("与文件夹同名")],
+        "settings.machineSetupNameHint": [.text("未修改时与文件夹同名，将显示在侧边栏中。")],
+        "settings.machineSetupNameEdited": [.text("将显示在侧边栏中，之后可随时重命名。")],
+        "settings.machineSetupNameEmpty": [.text("请为工作区输入名称。")],
+        "settings.machineSetupOfflineCreate": [.arg("machine"), .text(" 已离线，恢复在线后才能检查文件夹。")],
+        "settings.machineSetupConnectingCreate": [.text("正在等待 "), .arg("machine"), .text(" 连接，连上后即可检查文件夹。")],
+        "settings.machineSetupUpdatingCreate": [.arg("machine"), .text(" 会先自动更新：当前版本尚不支持检查文件夹。")],
+        "settings.machineSetupFolderOrPathHint": [.arg("root"), .text(" 下的文件夹名或完整路径。已存在则直接使用，否则自动创建。")],
+        "settings.machineSetupPathUnchecked": [.arg("machine"), .text(" 上线后会检查完整路径。")],
+        "settings.machineSetupCreate": [.text("创建工作区")],
+        "settings.machineSetupCreateFailed": [.text("无法创建工作区："), .arg("why")],
+        "settings.machineSetupComposerPlaceholder": [.text("向 "), .arg("machine"), .text(" 发送任务…")],
+        "settings.machineSetupHeldWaiting": [.text("正在等待 "), .arg("machine"), .text(" — 两步完成后立即发送")],
+        "settings.machineSetupCreatedWorkspace": [.text("已创建工作区")],
+        "settings.machineSetupCreatedOn": [.text("位于")],
+        "settings.machineSetupCreatedRename": [.text("重命名")],
+        "settings.machineSetupCreatedSettings": [.text("设置")],
+        "settings.machineSetupCreatedRenameLabel": [.text("工作区名称")],
+        "settings.machineSetupCreatedRenameFailed": [.text("无法重命名工作区")],
+        "settings.machineSetupCloneCloning": [.text("正在克隆")],
+        "settings.machineSetupCloneWaiting": [.text("等待克隆")],
+        "settings.machineSetupCloneCouldNot": [.text("无法克隆 "), .arg("repository"), .text("。")],
+        "settings.machineSetupCloneCouldNotWhy": [.text("无法克隆 "), .arg("repository"), .text("："), .arg("why")],
+        "settings.machineSetupCloneAppRemoved": [.text("Orbit 的 GitHub App 已从 "), .arg("repository"), .text(" 移除。")],
+        "settings.machineSetupCloneInstallOnGithub": [.text("在 GitHub 上安装")],
+        "settings.machineSetupCloneSignInExpired": [.text("你的 GitHub 登录已过期。")],
+        "settings.machineSetupCloneReconnect": [.text("重新连接 GitHub")],
+        "settings.machineSetupCloneRetry": [.text("重试")],
+        "settings.machineSetupCloneRetryFailed": [.text("无法重试克隆")],
+        "settings.machineSetupCloneStartsWhenDone": [.text("克隆完成后启动")],
+        "settings.machineSetupStartASession": [.text("发起会话")],
+        "settings.machineSetupEnrollNextTitle": [.text("下一步：发起你的第一个会话")],
+        "settings.machineSetupEnrollNextBody": [.text("直接说出你想做的事。Orbit 会在同一界面只向你确认两件需要你决定的事：工作文件夹以及要登录的编程 CLI。")],
+        "settings.machineSetupEnrollOpenMachine": [.text("改为打开机器页面")],
+        "settings.machineSetupRegisterNext": [.text("现在已显示在“机器与模型”页面的“机器”下。接下来可以在其上发起会话——届时再选择工作文件夹并登录编程 CLI。")],
+        "settings.machineSetupRegisterNextInSettings": [.text("现在已显示在左侧“机器”下。接下来可以在其上发起会话——届时再选择工作文件夹并登录编程 CLI。")],
+        "settings.machineSetupMachineEmpty": [.arg("machine"), .text(" 上还没有工作区。发起会话时可随时选择工作文件夹，或直接在此新建。")],
+        "settings.machineSetupUseApiKey": [.text("使用 API 密钥")],
+        "settings.machineSetupPageTitle": [.text("新建会话")],
+        "settings.machineSetupMachineEmptyHere": [.arg("machine"), .text(" 上还没有工作区。发起会话时可随时选择工作文件夹。")],
+        "settings.machineSetupRunnerWorkspacesTap": [.text("点按工作区即可打开其会话。")],
+        "settings.machineSetupNoWorkspacesYet": [.text("还没有工作区")],
+        "settings.machineSetupNoWorkspacesDetail": [.text("会话启动时会自动创建对应的工作区。")],
     ]
 }

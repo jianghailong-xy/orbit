@@ -221,7 +221,7 @@ export function ProviderGallery() {
                           .join(' · '))
                   : count === 1
                     ? t('settings.providersConnected')
-                    : t('settings.providersConnectedCount', { count })}
+                    : t('settings.providersConnectedCount', { count: String(count) })}
               </div>
             </div>
           </Link>

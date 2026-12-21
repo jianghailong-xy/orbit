@@ -44,7 +44,7 @@ const height = (value: number, top: number) => `${Math.max(2, (value / top) * 10
  * days stay empty and today is the lighter step, still adding. Only the busiest day and today print their value.
  */
 export function DailyChart({ month, days, today }: { month: string; days: readonly SandboxDayUsage[]; today: number | null }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const count = daysInMonth(month);
   const byDay = new Map(days.map((d) => [Number(d.day.slice(8, 10)), d]));
   const top = chartTop(Math.max(0, ...days.map((d) => d.coreHours)));

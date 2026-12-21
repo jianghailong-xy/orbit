@@ -85,13 +85,13 @@ export const deleteSavedSecret = (id: string, revokeCopies: boolean) =>
 /** How a row reads: the state chip, its tone, and whether it needs the owner's attention. */
 export type GrantView = 'ACTIVE' | 'WAITING' | 'REMOVING' | 'UNCONFIRMED' | 'REMOVED';
 
-const GRANT_CHIP_KEY: Record<GrantView, { key: Parameters<Translator['t']>[0]; tone: 'green' | 'orange' | 'blue' | 'red' | 'default' }> = {
+const GRANT_CHIP_KEY = {
   ACTIVE: { key: 'settings.secretsChipActive', tone: 'green' },
   WAITING: { key: 'settings.secretsChipWaiting', tone: 'orange' },
   REMOVING: { key: 'settings.secretsChipRemoving', tone: 'blue' },
   UNCONFIRMED: { key: 'settings.secretsChipUnconfirmed', tone: 'red' },
   REMOVED: { key: 'settings.secretsChipRemoved', tone: 'default' },
-};
+} as const;
 
 export const GRANT_CHIP: Record<GrantView, { text: string; tone: 'green' | 'orange' | 'blue' | 'red' | 'default' }> = {
   ACTIVE: { text: englishTranslator.t(GRANT_CHIP_KEY.ACTIVE.key), tone: 'green' },
@@ -119,7 +119,7 @@ export function grantView(grant: SecretGrant): GrantView {
 /** Still (possibly) on a machine: counted as live, and Revoke/Cancel apply. */
 export const isLive = (grant: SecretGrant) => grant.state !== 'REMOVED';
 
-const END_REASON_KEY: Record<GrantEndReason, Parameters<Translator['t']>[0]> = {
+const END_REASON_KEY = {
   TASK_ENDED: 'settings.secretsEndTaskEnded',
   SESSION_ENDED: 'settings.secretsEndSessionEnded',
   EXPIRED: 'settings.secretsEndExpired',
@@ -129,7 +129,7 @@ const END_REASON_KEY: Record<GrantEndReason, Parameters<Translator['t']>[0]> = {
   RUNNER_DELETED: 'settings.secretsEndRunnerDeleted',
   KEY_UNREADABLE: 'settings.secretsEndKeyUnreadable',
   DELIVERY_FAILED: 'settings.secretsEndDeliveryFailed',
-};
+} as const;
 
 export const END_REASON: Record<GrantEndReason, string> = {
   TASK_ENDED: englishTranslator.t(END_REASON_KEY.TASK_ENDED),
@@ -152,10 +152,10 @@ export const machineName = (grant: SecretGrant, tArg?: Translator['t']) =>
 /** How long since `iso`, as the mockup words it: "20 s", "6 min", "3 h", "2 d". */
 export function span(iso: string, now: number, t: Translator['t'] = englishTranslator.t): string {
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (s < 60) return t('settings.secretsSpanSec', { count: s });
-  if (s < 3600) return t('settings.secretsSpanMin', { count: Math.floor(s / 60) });
-  if (s < 86_400) return t('settings.secretsSpanHour', { count: Math.floor(s / 3600) });
-  return t('settings.secretsSpanDay', { count: Math.floor(s / 86_400) });
+  if (s < 60) return t('settings.secretsSpanSec', { count: String(s) });
+  if (s < 3600) return t('settings.secretsSpanMin', { count: String(Math.floor(s / 60)) });
+  if (s < 86_400) return t('settings.secretsSpanHour', { count: String(Math.floor(s / 3600)) });
+  return t('settings.secretsSpanDay', { count: String(Math.floor(s / 86_400)) });
 }
 
 const ago = (iso: string, now: number, t: Translator['t']) =>

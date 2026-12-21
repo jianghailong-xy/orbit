@@ -255,11 +255,11 @@ function ModelsView({
           {done !== null && (
             <>
               {' · '}
-              {renderSegments(segments('settings.modelRoutingDonePercentRich', { percent: done }), { 0: (c) => <b>{c}</b> })}
+              {renderSegments(segments('settings.modelRoutingDonePercentRich', { percent: String(done) }), { 0: (c) => <b>{c}</b> })}
             </>
           )}
-          {` · ${t('settings.modelRoutingMovedOnCount', { count: totals.movedOn })}`}
-          {noSize !== null && ` · ${t('settings.modelRoutingWithoutSizePercent', { percent: noSize })}`}
+          {` · ${t('settings.modelRoutingMovedOnCount', { count: String(totals.movedOn) })}`}
+          {noSize !== null && ` · ${t('settings.modelRoutingWithoutSizePercent', { percent: String(noSize) })}`}
           {outside > 0 && (
             <>
               {' · '}
@@ -443,7 +443,7 @@ function TierBar({ tiers, runs }: { tiers: TierRuns[]; runs: number }) {
   const label = tiers
     .map((tier) =>
       tier.outside
-        ? t('settings.modelRoutingBarSegmentOutside', { tier: tier.tier, runs: tier.runs })
+        ? t('settings.modelRoutingBarSegmentOutside', { tier: tier.tier, runs: String(tier.runs) })
         : `${tier.tier} ${tier.runs}`,
     )
     .join(', ');
@@ -455,7 +455,7 @@ function TierBar({ tiers, runs }: { tiers: TierRuns[]; runs: number }) {
         const tip =
           tierDone === null
             ? t('settings.modelRoutingBarTooltip', { tier: tier.tier, runs: runsText })
-            : t('settings.modelRoutingBarTooltipDone', { tier: tier.tier, runs: runsText, percent: tierDone });
+            : t('settings.modelRoutingBarTooltipDone', { tier: tier.tier, runs: runsText, percent: String(tierDone) });
         return (
           <Fragment key={tier.tier}>
             <Tooltip content={tip} delay={TEXT_TOOLTIP_DELAY_MS}>
@@ -485,7 +485,7 @@ function WorkflowsView({ groups, period }: { groups: WorkflowReportGroup[]; peri
             runs: t('settings.modelRoutingRunsCount', { count: totals.runs }),
             workflows: t('settings.modelRoutingWorkflowsCount', { count: totals.workflows }),
             calls: t('settings.modelRoutingCallsCount', { count: totals.calls }),
-            failed: totals.failedCalls,
+            failed: String(totals.failedCalls),
             cost: costText(totals.costUsd),
           }),
           { 0: (c) => <b>{c}</b>, 1: (c) => <b>{c}</b>, 2: (c) => <b>{c}</b> },
@@ -511,7 +511,7 @@ function WorkflowsView({ groups, period }: { groups: WorkflowReportGroup[]; peri
                     {group.name}
                     {group.running > 0 && (
                       <span className="routing-report-running chat-tone-agent">
-                        {t('settings.modelRoutingRunningCount', { count: group.running })}
+                        {t('settings.modelRoutingRunningCount', { count: String(group.running) })}
                       </span>
                     )}
                   </div>

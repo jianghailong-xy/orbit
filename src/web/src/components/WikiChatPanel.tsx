@@ -794,7 +794,7 @@ function useChatMachine(runnerId: string | null | undefined) {
   const configured = useMemo(
     () => [
       ...(providers.data ?? []),
-      ...poolsAsProviders([...(sharedPools.data ?? []).map(sharedPoolAsProviderPool), ...(pools.data ?? [])]),
+      ...poolsAsProviders([...(sharedPools.data ?? []).map((p) => sharedPoolAsProviderPool(p)), ...(pools.data ?? [])]),
     ],
     [providers.data, pools.data, sharedPools.data],
   );

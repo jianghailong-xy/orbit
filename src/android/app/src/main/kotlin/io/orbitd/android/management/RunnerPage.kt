@@ -7,6 +7,9 @@ import io.orbitd.android.composer.ManagedRunnerUpdateLogic
 import io.orbitd.android.composer.ProviderEngines
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.ClaudeRegionCopy
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.*
 import java.time.Instant
@@ -300,94 +303,90 @@ internal object AccountCopy {
     fun next(account: String) = "Next: $account"
 }
 
-/** Removing a runner's Default from Orbit and bringing it back, and making an added Claude Code account the Default, in the web's words:
- * src/web/src/lib/runnerAccountCopy.ts, which RunnerAccountCopyParityTest reads as text — the web's, not Swift's, so the order the native clients land in changes nothing. Its two
- * lines for the workspace form's account field have no counterpart here: no Android page sets a workspace's account. */
+/** Removing a runner's Default from Orbit and bringing it back, and making an added Claude Code account the Default.
+ * Backed by shared `Settings.runnerAccount*` / `runnerDefault*` catalog keys across Web, macOS/iOS, and Android
+ * (`RunnerAccountCopyParityTest`). */
 internal object RunnerAccountCopy {
-    /** The question in front of Default's Remove…, and an added account's while Default is removed. */
-    fun removeTitle(name: String) = "Remove $name?"
-    /** Removing an added account while Default is in use. */
-    const val REMOVE_DETAIL = "Its sessions move to another account first. Workspaces using it switch to Default."
-    /** Removing Default, which only Orbit stops using; [cli] is the CLI's own name (Codex, Claude Code). */
-    fun defaultRemoveDetail(runner: String, cli: String) = "Orbit stops using it on $runner. Its sign-in stays on the machine, and $cli in a " +
-        "terminal there keeps working. Workspaces set to it run on Automatic."
-    /** Removing an added account while Default is removed from Orbit, with another account left. */
-    fun removeDetailAutomatic(runner: String) = "Its sessions move to another account first, then its sign-in is deleted from $runner. " +
-        "Workspaces set to this account run on Automatic."
-    /** Removing the last account Orbit uses while Default is removed: the removal holds only while another account is there, so Default
-     * ([name]) comes back into use. */
-    fun removeDetailLast(runner: String, name: String) = "Its sign-in is deleted from $runner. Without it, Orbit uses $name there again, " +
-        "and workspaces set to this account run on it."
-    /** The line that ends an engine's accounts while its Default is removed: its name, and its directory as a terminal spells it. */
-    fun defaultRemovedLine(name: String, dir: String) = "$name · $dir isn’t used by Orbit"
-    /** That line's button, which brings Default back. */
-    const val USE_AGAIN = "Use again"
-    fun useAgainFailed(name: String) = "Couldn’t use $name again"
-    /** Over the sessions a refused removal lists, when one session in the account can't move to another — no other account is signed in,
-     * or its runner can't carry the conversation; [engine] is the CLI's own name (Codex, Claude Code). Sessions that can move are moved. */
-    fun inUseOne(engine: String) = "This $engine account can’t be removed while a session on it can’t move to another account — sign in another account, or end the session below; then remove the account"
-    /** The same, when several sessions in it can't move. */
-    fun inUseMany(engine: String, count: Int) = "This $engine account can’t be removed while $count sessions on it can’t move to another account — sign in another account, or end them below; then remove the account"
-    /** Under an account whose removal is waiting on the one session it moved to another account to leave. */
-    fun movingOne(engine: String) = "Moving a session to another $engine account — this one is removed once it has left, after its turn if one is running"
-    /** The same, when it moved several. */
-    fun movingMany(engine: String, count: Int) = "Moving $count sessions to another $engine account — this one is removed once they have left, after their turns if any are running"
-    /** Each listed session's way to it. */
-    const val IN_USE_OPEN = "Open session"
-    /** A listed session in a turn (RUNNING, or PENDING on its way to one). */
-    const val IN_USE_RUNNING = "Running"
-    /** A listed session between turns (AWAITING_INPUT): its process still holds the account. */
-    const val IN_USE_WAITING = "Waiting for input"
-    /** A listed session with no title yet. */
-    const val IN_USE_UNTITLED = "Untitled session"
+    private val en = OrbitL10n(UiLanguage.EN)
 
-    /** An added Claude Code account's way to become the Default: the item in its ⋯ menu, and what it does. */
-    const val SET_DEFAULT = "Set as default"
-    const val SET_DEFAULT_HINT = "Moves this login into ~/.claude, so the terminal uses it too"
-    /** Why that item can't be chosen: the runner is offline, too old to swap logins, or swapping already. */
-    const val SET_DEFAULT_OFFLINE = "The runner is offline"
-    const val SET_DEFAULT_UPDATE = "Update the runner to set a default Claude Code account on it"
-    const val SET_DEFAULT_BUSY = "A default is already being set on this runner"
-    /** The question in front of Set as default. */
-    fun setDefaultTitle(name: String) = "Make $name the default?"
-    /** What Set as default comes to: [name] is the added account and [dir] its folder, [defaultName] and [defaultDir] the Default's, each
-     * the way a terminal spells it. */
-    fun setDefaultDetail(name: String, defaultDir: String, defaultName: String, dir: String, runner: String) = "$name’s login moves to " +
-        "$defaultDir, and $defaultName’s to $dir. Claude Code in a terminal on $runner uses $name from then on — restart any that are open. " +
-        "Sessions stay on their accounts, and a turn in progress finishes first. Workspaces keep their account."
-    /** The confirmation's own button. */
-    const val SET_DEFAULT_CONFIRM = "Make default"
-    /** Under the account while it is being made the Default, with no turn left to wait for. */
-    fun settingDefault(name: String) = "Making $name the default"
-    /** The same, while one session on either account finishes its turn. */
-    fun settingDefaultOne(name: String) = "Making $name the default — waiting for 1 session to finish its turn"
-    /** The same, while several do. */
-    fun settingDefaultMany(name: String, count: Int) = "Making $name the default — waiting for $count sessions to finish their turns"
-    /** Beside it, while Claude Code runs in a terminal on either folder: the swap waits for it to exit. */
-    const val SETTING_DEFAULT_TERMINAL = "It also waits for Claude Code running in a terminal there to exit."
-    /** A swap that failed, or that the control plane refused: over the reason. */
-    fun setDefaultFailed(name: String) = "Couldn’t make $name the default"
-    /** Under that reason: a failed swap puts both logins back. */
-    const val SET_DEFAULT_UNCHANGED = "Both logins are as they were."
-    /** What a former Default is called — the account a Set as default moved out of ~/.claude into an added folder — while the owner has
-     * not named it and no email is known for it. */
-    const val FORMER_DEFAULT = "Former default"
+    fun removeTitle(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountRemoveTitle, mapOf("name" to name))
+    fun removeDetail(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountRemoveDetail)
+    val REMOVE_DETAIL: String get() = removeDetail()
+    fun defaultRemoveDetail(runner: String, cli: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDefaultRemoveDetail, mapOf("runner" to runner, "cli" to cli))
+    fun removeDetailAutomatic(runner: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountRemoveDetailAutomatic, mapOf("runner" to runner))
+    fun removeDetailLast(runner: String, name: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountRemoveDetailLast, mapOf("runner" to runner, "name" to name))
+    fun defaultRemovedLine(name: String, dir: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDefaultRemovedLine, mapOf("name" to name, "dir" to dir))
+    fun useAgain(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultUseAgain)
+    val USE_AGAIN: String get() = useAgain()
+    fun useAgainFailed(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultUseAgainFailed, mapOf("name" to name))
+    fun inUseOne(engine: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseOne, mapOf("engine" to engine))
+    fun inUseMany(engine: String, count: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountInUseMany, mapOf("engine" to engine, "count" to count))
+    fun movingOne(engine: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountMovingOne, mapOf("engine" to engine))
+    fun movingMany(engine: String, count: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountMovingMany, mapOf("engine" to engine, "count" to count))
+    fun inUseOpen(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseOpen)
+    val IN_USE_OPEN: String get() = inUseOpen()
+    fun inUseRunning(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseRunning)
+    val IN_USE_RUNNING: String get() = inUseRunning()
+    fun inUseWaiting(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseWaiting)
+    val IN_USE_WAITING: String get() = inUseWaiting()
+    fun inUseUntitled(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountInUseUntitled)
+    val IN_USE_UNTITLED: String get() = inUseUntitled()
 
-    /** The question in front of Default's Sign out…, which deletes its login from the machine. */
-    fun defaultSignOutTitle(name: String) = "Sign out of $name?"
-    /** What Sign out of Default does to the machine: the login goes, the history and settings stay. */
-    fun defaultSignOutDetail(runner: String) = "Its login is deleted from $runner. Its history and settings stay."
-    /** Added for Claude Code and Codex, whose CLI shares Default's login; [command] is `claude` or `codex`. */
-    fun defaultSignOutTerminal(runner: String, command: String) = "$command in a terminal on $runner is signed out too."
-    const val DEFAULT_SIGN_OUT_CONFIRM = "Sign out"
-    /** The menu item, and the row's state while the runner takes the login off the machine. */
-    const val DEFAULT_SIGN_OUT = "Sign out…"
-    const val DEFAULT_SIGNING_OUT = "Signing out…"
-    /** The second question, after the runner refused because sessions are running on Default. */
-    fun defaultSignOutRunningOne(name: String) = "1 session is running on $name. Sign out anyway?"
-    fun defaultSignOutRunningMany(count: Int, name: String) = "$count sessions are running on $name. Sign out anyway?"
-    const val DEFAULT_SIGN_OUT_RUNNING_DETAIL = "They will stop working until you sign in again."
-    fun defaultSignOutFailed(name: String) = "Couldn’t sign out of $name"
+    fun setDefault(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefault)
+    val SET_DEFAULT: String get() = setDefault()
+    fun setDefaultHint(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultHint)
+    val SET_DEFAULT_HINT: String get() = setDefaultHint()
+    fun setDefaultOffline(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultOffline)
+    val SET_DEFAULT_OFFLINE: String get() = setDefaultOffline()
+    fun setDefaultUpdate(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultUpdate)
+    val SET_DEFAULT_UPDATE: String get() = setDefaultUpdate()
+    fun setDefaultBusy(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultBusy)
+    val SET_DEFAULT_BUSY: String get() = setDefaultBusy()
+    fun setDefaultTitle(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultTitle, mapOf("name" to name))
+    fun setDefaultDetail(name: String, defaultDir: String, defaultName: String, dir: String, runner: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountSetDefaultDetail, mapOf(
+            "name" to name,
+            "defaultDir" to defaultDir,
+            "defaultName" to defaultName,
+            "dir" to dir,
+            "runner" to runner,
+        ))
+    fun setDefaultConfirm(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultConfirm)
+    val SET_DEFAULT_CONFIRM: String get() = setDefaultConfirm()
+    fun settingDefault(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSettingDefault, mapOf("name" to name))
+    fun settingDefaultOne(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSettingDefaultOne, mapOf("name" to name))
+    fun settingDefaultMany(name: String, count: Int, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerAccountSettingDefaultMany, mapOf("name" to name, "count" to count))
+    fun settingDefaultTerminal(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSettingDefaultTerminal)
+    val SETTING_DEFAULT_TERMINAL: String get() = settingDefaultTerminal()
+    fun setDefaultFailed(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultFailed, mapOf("name" to name))
+    fun setDefaultUnchanged(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountSetDefaultUnchanged)
+    val SET_DEFAULT_UNCHANGED: String get() = setDefaultUnchanged()
+    fun formerDefault(l10n: OrbitL10n = en) = l10n.t(Settings.runnerAccountFormerDefault)
+    val FORMER_DEFAULT: String get() = formerDefault()
+
+    fun defaultSignOutTitle(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutTitle, mapOf("name" to name))
+    fun defaultSignOutDetail(runner: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutDetail, mapOf("runner" to runner))
+    fun defaultSignOutTerminal(runner: String, command: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDefaultSignOutTerminal, mapOf("runner" to runner, "command" to command))
+    fun defaultSignOutConfirm(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutConfirm)
+    val DEFAULT_SIGN_OUT_CONFIRM: String get() = defaultSignOutConfirm()
+    fun defaultSignOut(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOut)
+    val DEFAULT_SIGN_OUT: String get() = defaultSignOut()
+    fun defaultSigningOut(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSigningOut)
+    val DEFAULT_SIGNING_OUT: String get() = defaultSigningOut()
+    fun defaultSignOutRunningOne(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutRunningOne, mapOf("name" to name))
+    fun defaultSignOutRunningMany(count: Int, name: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.runnerDefaultSignOutRunningMany, mapOf("count" to count, "name" to name))
+    fun defaultSignOutRunningDetail(l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutRunningDetail)
+    val DEFAULT_SIGN_OUT_RUNNING_DETAIL: String get() = defaultSignOutRunningDetail()
+    fun defaultSignOutFailed(name: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerDefaultSignOutFailed, mapOf("name" to name))
 }
 
 /**

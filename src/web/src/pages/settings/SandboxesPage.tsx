@@ -66,7 +66,7 @@ function SessionLink({ id, title }: { id: string; title: string }) {
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
 export function SandboxesSettingsPage() {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const { prefs, save } = usePreferences();
   const client = useQueryClient();
   const toast = useToast();
@@ -349,7 +349,7 @@ export function SandboxesSettingsPage() {
                       </Button>
                       {totalCount > historyRows.length && (
                         <span className="sandbox-history-more-count">
-                          {t('settings.sandboxesShowingOf', { shown: historyRows.length, total: totalCount })}
+                          {t('settings.sandboxesShowingOf', { shown: String(historyRows.length), total: String(totalCount) })}
                         </span>
                       )}
                     </div>
@@ -378,7 +378,7 @@ function BillRow({
   largest: number;
   onStop: () => unknown;
 }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const machine = machineLabel(row);
   const stopCopy = ephemeralStopCopy(row, t);
   const live = row.state === 'RUNNING';
@@ -465,7 +465,7 @@ function SandboxRow({
   now: number;
   coreHours: number | null;
 }) {
-  const { t, locale } = useLocale();
+  const { t, resolved: locale } = useLocale();
   const machine = machineLabel(row);
   const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
