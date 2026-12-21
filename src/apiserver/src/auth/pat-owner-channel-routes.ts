@@ -144,8 +144,10 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/undo'),
   ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/apply'),
   ...underEveryDrivePrefix('POST /drive/chats/:sessionId/questions/:questionId'),
-  // The six presses of a chat's card (contract `chat.presses`): the owner's alone, as decide is.
+  // The six presses of a chat's card (contract `chat.presses`), and a plan card's check before an Apply that drops
+  // some of its changes: the owner's alone, as decide is.
   'POST /wiki/chat-drafts/:id/apply',
+  'POST /wiki/chat-drafts/:id/check',
   'POST /wiki/chat-drafts/:id/edit',
   'POST /wiki/chat-drafts/:id/discard',
   'POST /wiki/chat-drafts/:id/undo',

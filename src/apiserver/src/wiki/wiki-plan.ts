@@ -50,6 +50,10 @@ import {
   type WikiChatPlanChangeView,
   type WikiChatPlanMove,
   type WikiChatPlanSectionChange,
+  wikiPlanChangeIds,
+  wikiPlanFieldsId,
+  wikiPlanMoveId,
+  wikiPlanSectionId,
 } from '@orbit/shared';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -692,8 +696,12 @@ function checkProtected(walk: Walk, plan: PlanContent, base: PlanContent | null,
   });
 }
 
-/** Keys for the sections that have none: a protected document's are its own, then the key its title had before, then the next `s<n>`. */
-function assignKeys(plan: PlanContent, base: PlanContent | null): void {
+/**
+ * Keys for the sections that have none: a protected document's are its own, then the key its title had before, then the
+ * next `s<n>` that neither this document nor its earlier version uses. A removed section's key is never handed to a new
+ * one, or the new section would read as that section changed and take its versions.
+ */
+export function assignKeys(plan: PlanContent, base: PlanContent | null): void {
   const before = new Map((base?.docs ?? []).map((doc) => [doc.slug, doc]));
   for (const doc of plan.docs) {
     const earlier = before.get(doc.slug);
@@ -703,6 +711,7 @@ function assignKeys(plan: PlanContent, base: PlanContent | null): void {
     }
     const used = new Set(doc.sections.map((section) => section.key).filter((key): key is string => key !== null));
     const byTitle = new Map((earlier?.sections ?? []).map((section) => [section.title, section.key]));
+    const retired = new Set((earlier?.sections ?? []).map((section) => section.key).filter((key): key is string => key !== null));
     let next = 1;
     for (const section of doc.sections) {
       if (section.key !== null) continue;
@@ -710,7 +719,7 @@ function assignKeys(plan: PlanContent, base: PlanContent | null): void {
       if (kept && !used.has(kept)) {
         section.key = kept;
       } else {
-        while (used.has(`s${next}`)) next += 1;
+        while (used.has(`s${next}`) || retired.has(`s${next}`)) next += 1;
         section.key = `s${next}`;
       }
       used.add(section.key);
@@ -963,6 +972,8 @@ export interface WikiPlanCardChange {
   build?: string | null;
   /** The version its Undo stored and confirmed: the one it was drafted on, again (contract `chat.presses.undo`). */
   undoVersion?: number | null;
+  /** The changes the owner dropped at the press (`wikiPlanChangeIds`): docs then hold what the press applied. */
+  dropped?: string[];
 }
 
 /**
@@ -1922,6 +1933,25 @@ export class WikiPlans {
   }
 
   /**
+   * Whether a plan card's change, without the changes the owner would drop, passes the plan's gate (contract
+   * `chat.presses.check`): against the confirmed version, which must still be the one the card was drafted on, or
+   * WIKI_REVISION_CONFLICT; a change the gate refuses throws its errors. Writes nothing.
+   */
+  async checkCardKept(ownerId: string, spaceId: string, change: WikiPlanCardChange, dropped: readonly string[]): Promise<void> {
+    const confirmed = await requireConfirmedPlan(this.prisma, { ownerId, spaceId });
+    if (confirmed.version !== change.baseVersion) {
+      throw new WikiRefusalError({
+        code: 'WIKI_REVISION_CONFLICT',
+        message: `the plan moved off version ${change.baseVersion}, which this card was drafted on: ask the chat to draft it again from the plan as it is (Redo).`,
+      });
+    }
+    const row = await this.prisma.wikiPlan.findFirstOrThrow({ where: { id: confirmed.id }, select: VERSION_SELECT });
+    const kept = wikiPlanCardChangeKept(row, change, dropped);
+    await this.gateCardChange(this.prisma, ownerId, spaceId, row, { docs: kept.docs, ...(kept.categories.length > 0 ? { categories: kept.categories } : {}) },
+      'This plan change, without the changes you dropped,');
+  }
+
+  /**
    * A plan card's press (contract `chat.presses.apply`), in the press's own transaction once it holds the card: under the
    * space row's lock (`lockSpaceInUse` — a wiki moved to Trash since the card was held is the plain 404, and nothing is
    * written) the plan must still stand at the version the card was drafted on — another stored since is
@@ -2479,7 +2509,7 @@ export function wikiPlanCardChangeOf(base: { categories: unknown; docs: VersionR
       into.sections.splice(into.sections.indexOf(arrived), 1);
     }
   }
-  return { baseVersion: change.baseVersion, version: change.version, docs, moves };
+  return { baseVersion: change.baseVersion, version: change.version, docs, moves, draft: { docs: change.docs, categories: change.categories }, dropped: change.dropped ?? [] };
 }
 
 /**
@@ -2491,6 +2521,64 @@ export function wikiPlanCardSections(view: WikiChatPlanChangeView): Array<{ doc:
     ...doc.sections.filter((one) => one.edit !== 'removed').map((one) => ({ key: one.key, number: one.number })),
     ...view.moves.filter((move) => move.to.doc === doc.slug).map((move) => ({ key: move.to.key, number: move.to.section })),
   ].sort((a, b) => a.number - b.number).map((one) => ({ doc: doc.slug, key: one.key })));
+}
+
+/**
+ * A plan card's change with the changes the owner dropped taken out (contract `chat.presses.apply`, dropped; ids from
+ * `wikiPlanChangeIds`): a document's dropped fields read as the version it was drafted on has them, a dropped added
+ * section goes, a dropped changed section reads as it was, a dropped removal puts the section back after the nearest
+ * section before it that the document still has, and a dropped move does both. A document left as it was is no change
+ * of the card, and a new one left without sections goes too. Nothing is gated here: the caller gates what it answers.
+ */
+export function wikiPlanCardChangeKept(base: { categories: unknown; docs: VersionRow['docs'] } | null, change: WikiPlanCardChange, dropped: readonly string[]): WikiPlanCardChange {
+  if (dropped.length === 0) return change;
+  const view = wikiPlanCardChangeOf(base, change);
+  const known = new Set(wikiPlanChangeIds(view));
+  const errors = dropped.flatMap((id, i) => (known.has(id) ? [] : [{ path: `dropped[${i}]`, message: `${quoted(id)} is not a change of this card` }]));
+  if (errors.length > 0) throw new WikiRefusalError({ code: 'WIKI_SCHEMA', message: 'dropped names the changes of this card to leave out', errors });
+  const drop = new Set(dropped);
+  const plan = base ? contentOf({ categories: base.categories, newFields: [], docs: base.docs } as unknown as VersionRow) : { categories: [], docs: [], newFields: [] };
+  const befores = new Map(plan.docs.map((doc) => [doc.slug, docInputOf(doc)]));
+  const copy = <T>(value: T): T => structuredClone(value);
+  const docs = change.docs.map((doc) => copy(doc));
+  const movedOut = (slug: string, key: string) => view.moves.some((move) => move.from.doc === slug && move.from.key === key && drop.has(wikiPlanMoveId(slug, key)));
+  for (const doc of docs) {
+    const before = befores.get(doc.slug) ?? null;
+    if (before && drop.has(wikiPlanFieldsId(doc.slug))) {
+      for (const field of DOC_FIELDS) (doc as unknown as Record<string, unknown>)[field] = copy((before as unknown as Record<string, unknown>)[field]);
+    }
+    doc.sections = doc.sections.flatMap((section) => {
+      const key = section.key ?? '';
+      const arrived = view.moves.find((move) => move.to.doc === doc.slug && move.to.key === key);
+      if (arrived) return drop.has(wikiPlanMoveId(arrived.from.doc, arrived.from.key)) ? [] : [section];
+      if (!drop.has(wikiPlanSectionId(doc.slug, key))) return [section];
+      const was = before?.sections.find((one) => one.key === key);
+      return was ? [copy(was)] : [];
+    });
+    if (!before) continue;
+    before.sections.forEach((was, i) => {
+      const key = was.key ?? '';
+      if (doc.sections.some((one) => one.key === key)) return;
+      if (!drop.has(wikiPlanSectionId(doc.slug, key)) && !movedOut(doc.slug, key)) return;
+      let at = 0;
+      for (let j = i - 1; j >= 0; j -= 1) {
+        const k = doc.sections.findIndex((one) => one.key === before.sections[j].key);
+        if (k >= 0) {
+          at = k + 1;
+          break;
+        }
+      }
+      doc.sections.splice(at, 0, copy(was));
+    });
+  }
+  const kept = docs.filter((doc) => {
+    const before = befores.get(doc.slug);
+    return before ? !same(before, doc) : doc.sections.length > 0;
+  });
+  if (kept.length === 0) {
+    throw new WikiRefusalError({ code: 'WIKI_SCHEMA', message: 'every change of this card is dropped, so there is nothing to apply: Discard the card instead', errors: [{ path: 'dropped', message: 'leaves no change' }] });
+  }
+  return { ...change, docs: kept, categories: change.categories.filter((one) => kept.some((doc) => doc.category === one.key)), dropped: [...dropped] };
 }
 
 /** The version a plan card was drafted on, as `wikiPlanCardChangeOf` reads it; null for one that is gone. */

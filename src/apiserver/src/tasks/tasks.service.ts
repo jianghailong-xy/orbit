@@ -14956,7 +14956,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (!ids.length) return;
     const sources = await tx.attachment.findMany({
       where: { ownerId, id: { in: ids } },
-      select: { id: true, mimeType: true, sizeBytes: true, fileName: true, sha256: true, data: true, fileBundleId: true, expiredAt: true },
+      select: { id: true, mimeType: true, sizeBytes: true, width: true, height: true, fileName: true, sha256: true, data: true, fileBundleId: true, expiredAt: true },
     });
     // Rechecked in the task's transaction: deletion after preflight must roll back the task too.
     if (sources.length !== ids.length) throw new NotFoundException('attachment not found');
@@ -14976,6 +14976,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           ownerId, taskId,
           mimeType: source.mimeType,
           sizeBytes: source.sizeBytes,
+          width: source.width,
+          height: source.height,
           fileName: source.fileName,
           // The same stored bytes as the source; only a row from before Drive carries `data`.
           sha256: source.sha256,
@@ -15008,7 +15010,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const inputs = await this.prisma.attachment.findMany({
       where: { taskId },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, ownerId: true, mimeType: true, sizeBytes: true, fileName: true, sha256: true },
+      select: { id: true, ownerId: true, mimeType: true, sizeBytes: true, width: true, height: true, fileName: true, sha256: true },
     });
     const copies: string[] = [];
     for (const a of inputs) {
@@ -15018,6 +15020,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           sessionId,
           mimeType: a.mimeType,
           sizeBytes: a.sizeBytes,
+          width: a.width,
+          height: a.height,
           fileName: a.fileName,
           sha256: await this.files.referenceOf(a),
         },
