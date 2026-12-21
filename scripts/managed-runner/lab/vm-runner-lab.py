@@ -833,7 +833,9 @@ def record(runner, generation):
 
 
 def unit_state(runner):
-    return on("vm", f"systemctl show -p ActiveState -p InvocationID -p MainPID --value orbit-blk-{runner}.service", ok=False).split()
+    """The storage daemon's unit on the node, by name: systemctl show prints its properties in its own order."""
+    said = on("vm", f"systemctl show -p ActiveState -p InvocationID -p MainPID orbit-blk-{runner}.service", ok=False)
+    return dict(line.split("=", 1) for line in said.splitlines() if "=" in line)
 
 
 def rbd_status(state):
@@ -997,7 +999,7 @@ def walk_session():
     print(result[:3000])
     session = sql(f"select assigned_runner_id::text as r from session where id = '{state['sessionUuid']}'")[0]
     check("the session ran on the VM runner", session["r"] == state["runner"], session)
-    state["commit"] = said(result, "COMMIT")
+    state["commit"], state["sessionFile"] = said(result, "COMMIT"), f"vm-lab-session-{nonce}"
     save_walk(state)
     check(f"the engine committed in the guest: {state['commit']} 'vm lab session {nonce}', on {said(result, 'ROOTDEV')}",
           bool(state["commit"]) and said(result, "SUBJECT") == f"vm_lab_session_{nonce}" and "xfs" in (said(result, "ROOTDEV") or ""), result[-1500:])
@@ -1048,16 +1050,22 @@ def walk_sleep():
     state = walk_state()
     t = token(state)
     before = mapping(state)
-    status, answer = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": before["revision"]}, token=t)
-    say(f"sleep: {status} {json.dumps(answer)[:300]}")
-    check("the owner's sleep is accepted", status in (200, 202), answer)
+    if before["management_state"] != "SLEEPING":  # a run again on a runner already asleep looks at the same generation
+        state["sleptGeneration"] = before["generation"]
+        save_walk(state)
+    slept = state["sleptGeneration"]
+    if before["management_state"] != "SLEEPING":  # asleep, a sleep is refused (409 MANAGED_RUNNER_TRANSITION_REFUSED)
+        status, answer = http("POST", "/managed-runner/sleep", {"idempotencyKey": str(uuid.uuid4()), "revision": before["revision"]}, token=t)
+        say(f"sleep: {status} {json.dumps(answer)[:300]}")
+        check("the owner's sleep is accepted", status in (200, 202), answer)
     m = until("SLEEPING", lambda: (r := mapping(state))["management_state"] == "SLEEPING" and r, 600, 3)
-    rec = record(m["runner_id"], before["generation"])
+    rec = record(m["runner_id"], slept)
     f = facts(state, "asleep")
     check("the Pod is gone", not kget("-n", RUNNERS, "pod", f"mr-{m['runner_id']}"))
-    check(f"the record of generation {before['generation']} is STOPPED and immutable",
+    check(f"the record of generation {slept} is STOPPED and immutable",
           rec and (rec.get("stop") or {}).get("verdict") == "STOPPED" and rec["immutable"], rec and rec.get("stop"))
-    check("no storage daemon, no watcher", f["unit"][:1] in (["inactive"], ["failed"], []) and not f["watchers"], f)
+    check("no storage daemon, no watcher", f["unit"].get("ActiveState") in ("inactive", "failed", None)
+          and f["unit"].get("MainPID") in ("0", None) and not f["watchers"], f)
     pool = sql("select kvm_slots_reserved from managed_runner_capacity")
     check(f"its KVM slot is given back: {pool}", pool and pool[0]["kvm_slots_reserved"] == 0)
 
@@ -1078,7 +1086,7 @@ def walk_wake():
                                                    f"and payload::text like '%VMLAB-WAKE-END%' order by seq desc limit 1"), 300, 2)
     result = rows[0]["p"]
     check("the commit, the file and the Drive file are there after the wake",
-          said(result, "COMMIT") == state["commit"] and said(result, "FILE") == "vm-lab-session" and said(result, "DRIVE") == "1", result[-1500:])
+          said(result, "COMMIT") == state["commit"] and said(result, "FILE") == state["sessionFile"] and said(result, "DRIVE") == "1", result[-1500:])
     facts(state, "awake")
 
 
@@ -1175,7 +1183,7 @@ def walk_old_daemon():
     m = mapping(state)
     say(f"90 s later: {m['management_state']} {m['last_error']}; unit {unit_state(before['runner_id'])}")
     still = unit_state(before["runner_id"])
-    check("the old daemon still runs with the plugin away", still[:1] == ["active"], still)
+    check("the old daemon still runs with the plugin away", still.get("ActiveState") == "active", still)
     word = "olddaemon"
     run_in_session(state, sh_marked(word, "git log --format=%H -1 | sed 's/^/COMMIT=/'"), word, wait=False)
     time.sleep(90)
