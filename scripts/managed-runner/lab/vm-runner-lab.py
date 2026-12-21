@@ -313,7 +313,8 @@ def runbook(script, where="admin"):
 
 def install_images():
     """1.1: the images, built from this clean checkout, imported into the nodes by digest (nothing is published)."""
-    head = sh("git", "-C", REPO, "rev-parse", "--short", "HEAD").strip()
+    # The plugin's image is named by the last commit of its sources, so a commit elsewhere does not rename it.
+    head = sh("git", "-C", REPO, "log", "-1", "--format=%h", "--", "src/blk-csi", "deploy/managed-runner/blk-csi").strip()
     manifest = json.loads((LAB / "image/vm-image-manifest.json").read_text())
     sh("docker", "tag", DEVICE_PLUGIN, "lab.invalid/generic-device-plugin:lab")
     got = {
@@ -505,6 +506,28 @@ def install_server():
 
 INSTALL = {"images": install_images, "cephcsi": install_cephcsi, "config": install_config, "node": install_node,
            "base": install_base, "cluster": install_cluster, "network": install_network, "server": install_server}
+
+
+def install_upgrade():
+    """Runbook 2, "The plugin": the new image into BLK_CSI_IMAGE, then the DaemonSet. A Pod the old plugin could not
+    take down (no daemon record for its target) leaves the node once the new one answers its unpublish."""
+    install_images()
+    install_config()
+    code, said = runbook("""./render.sh "$C" daemonset.yaml | $K apply -f -
+$K -n orbit-blk-system rollout status daemonset/orbit-blk-csi
+$K -n orbit-blk-system logs daemonset/orbit-blk-csi -c plugin --tail=50""")
+    check(f"2 the plugin upgraded to {images()['plugin']}", code == 0 and images()["plugin"].split("@")[-1] in kubectl(
+        "-n", SYSTEM, "get", "daemonset/orbit-blk-csi", "-o", "jsonpath={.spec.template.spec.containers[*].image}"), said)
+    stuck = on("vm", "ls -d /var/lib/kubelet/pods/*/volumes/kubernetes.io~csi/blk 2>/dev/null | cut -d/ -f6", ok=False).split()
+    running = mapping(walk_state())["pod_uid"]
+    left = [uid for uid in stuck if uid != running]
+    say(f"Pods with a blk volume on the node: {stuck}; the running one: {running}")
+    gone = until("the old Pods' volumes taken down", lambda: not [u for u in on("vm", "ls /var/lib/kubelet/pods", ok=False).split()
+                                                                   if u in left] or None, 420, 10) if left else True
+    check(f"the Pods the old plugin could not take down ({left}) have left the node", bool(gone))
+
+
+INSTALL["upgrade"] = install_upgrade
 
 
 def cmd_install(args):
