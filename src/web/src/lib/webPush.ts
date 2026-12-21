@@ -109,13 +109,19 @@ export async function unregisterWebPushOnSignOut(): Promise<void> {
   }
 }
 
+// Serialize locale-only writes. A slow request from an earlier switch must not overwrite a later one.
+let localeUpdate = Promise.resolve();
+
 /** Update the existing subscription's language in place. */
-export async function updateWebPushLocale(locale: UiLanguage): Promise<void> {
-  try {
-    if (!webPushSupported() || Notification.permission !== 'granted') return;
-    const sub = await currentSubscription();
-    if (sub) await api('/push/locale', { method: 'PATCH', body: { platform: 'web', token: sub.endpoint, locale } });
-  } catch {
-    // Best effort; normal subscription resync includes the current locale.
-  }
+export function updateWebPushLocale(locale: UiLanguage): Promise<void> {
+  localeUpdate = localeUpdate.then(async () => {
+    try {
+      if (!webPushSupported() || Notification.permission !== 'granted') return;
+      const sub = await currentSubscription();
+      if (sub) await api('/push/locale', { method: 'PATCH', body: { platform: 'web', token: sub.endpoint, locale } });
+    } catch {
+      // Best effort; normal subscription resync includes the current locale.
+    }
+  });
+  return localeUpdate;
 }

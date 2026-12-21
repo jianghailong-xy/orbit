@@ -47,12 +47,13 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   });
 
   const me = useQuery({ ...meQuery(), enabled: !!getToken() });
-  const serverUiLanguage = me.data?.preferences?.uiLanguage;
+  const serverUiLanguage = me.data ? me.data.preferences?.uiLanguage ?? 'system' : undefined;
 
   // Adopt the account language when it arrives (sign-in, or a change synced via preferences.changed).
   useLayoutEffect(() => {
-    if (!isUiLanguagePreference(serverUiLanguage)) return;
-    setPreferenceState((cur) => (serverUiLanguage !== cur ? serverUiLanguage : cur));
+    if (serverUiLanguage === undefined) return;
+    const next = isUiLanguagePreference(serverUiLanguage) ? serverUiLanguage : 'system';
+    setPreferenceState((cur) => (next !== cur ? next : cur));
   }, [serverUiLanguage]);
 
   useLayoutEffect(() => {
