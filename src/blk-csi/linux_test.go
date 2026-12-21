@@ -169,3 +169,40 @@ func TestCeph(t *testing.T) {
 		t.Fatal("Ceph error ignored")
 	}
 }
+
+func TestStaleLock(t *testing.T) {
+	h := testHost(t)
+	s := start{Image: image{"kubernetes", "proof", "disk"}, Daemon: &daemon{Watcher: localWatch}}
+	var calls []string
+	var locks string
+	h.run = func(ctx context.Context, bin string, args ...string) ([]byte, error) {
+		calls = append(calls, bin+" "+strings.Join(args[8:], " "))
+		return []byte(locks), nil
+	}
+	locks = "[]"
+	if err := h.checkLocks(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	own := `{"id":"auto 44","locker":"client.123","address":"` + localWatch.Address + `"}`
+	for _, bad := range []string{"null", "{}", "[{}]", "[" + own + "," + own + "]", strings.Replace("["+own+"]", "auto 44", "manual", 1), strings.Replace("["+own+"]", localWatch.Address, remoteWatch.Address, 1)} {
+		locks = bad
+		calls = nil
+		if err := h.checkLocks(t.Context(), s); err == nil || len(calls) != 1 {
+			t.Fatal("touched a foreign lock", bad, calls)
+		}
+	}
+	locks = "[" + own + "]"
+	calls = nil
+	if err := h.checkLocks(t.Context(), start{Image: s.Image}); err == nil || len(calls) != 1 {
+		t.Fatal("publish broke an unidentified lock")
+	}
+	calls = nil
+	err := h.checkLocks(t.Context(), s)
+	if err == nil || !slices.Equal(calls, []string{
+		"rbd lock ls kubernetes/proof/disk --format json",
+		"ceph osd blocklist add " + localWatch.Address + " 60",
+		"rbd --rbd-blocklist-expire-seconds=60 lock rm kubernetes/proof/disk auto 44 client.123",
+	}) {
+		t.Fatal(calls, err)
+	}
+}

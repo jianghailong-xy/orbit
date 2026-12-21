@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -72,7 +73,7 @@ func (c *ceph) watchers(ctx context.Context, i image) ([]watcher, error) {
 	return watchers, nil
 }
 
-// Only the recorded, dead client. Leave exclusive lock takeover to librbd.
+// Only the recorded, dead client.
 // An expiring blocklist entry is never accepted as a stop observation.
 func (c *ceph) blocklist(ctx context.Context, w watcher) error {
 	if parsed, err := parseWatcher(w.Address); err != nil || parsed != w {
@@ -80,6 +81,42 @@ func (c *ceph) blocklist(ctx context.Context, w watcher) error {
 	}
 	_, err := c.cli(ctx, "ceph", "osd", "blocklist", "add", w.Address, "60")
 	return err
+}
+
+var (
+	autoID     = regexp.MustCompile(`^auto [0-9]+$`)
+	lockClient = regexp.MustCompile(`^client\.[0-9]+$`)
+)
+
+// A watch can time out before we get the unpublish. In that case the
+// exclusive lock may still be in the image header. Only a clean node
+// observation and a recorded identity authorize clearing that exact lock.
+func (c *ceph) checkLocks(ctx context.Context, s start) error {
+	out, err := c.cli(ctx, "rbd", "lock", "ls", s.Image.String(), "--format", "json")
+	if err != nil {
+		return err
+	}
+	var locks []struct{ ID, Locker, Address string }
+	if json.Unmarshal(out, &locks) != nil || locks == nil {
+		return errors.New("unreadable RBD lock list")
+	}
+	if len(locks) == 0 {
+		return nil
+	}
+	l := locks[0]
+	if s.Daemon == nil || len(locks) != 1 || l.Address != s.Daemon.Watcher.Address ||
+		!autoID.MatchString(l.ID) || !lockClient.MatchString(l.Locker) {
+		return fmt.Errorf("RBD lock held by %s at %s on %s", l.Locker, l.Address, s.Image)
+	}
+	if err := c.blocklist(ctx, s.Daemon.Watcher); err != nil {
+		return err
+	}
+	// librbd may also blocklist on break_lock. Bound that entry too.
+	_, err = c.cli(ctx, "rbd", "--rbd-blocklist-expire-seconds=60", "lock", "rm", s.Image.String(), l.ID, l.Locker)
+	if err != nil {
+		return err
+	}
+	return errors.New("removed the dead client's RBD lock, awaiting a fresh observation")
 }
 
 func (c *ceph) blockdev(i image, credentials string) string {

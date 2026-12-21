@@ -1,0 +1,389 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	csi "github.com/container-storage-interface/spec/lib/go/csi"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+var (
+	localWatch  = watcher{"192.0.2.10:0/18446744069414584321", "18446744069414584321"}
+	remoteWatch = watcher{"192.0.2.20:0/42", "42"}
+	failure     = errors.New("test failure")
+)
+
+type fakeHost struct {
+	*linuxHost
+	f                                   *fixture
+	u                                   unit
+	ws, blocked                         []watcher
+	procs, events                       []string
+	fault                               string
+	launches, halts, bindings, cleanups int
+}
+
+func testDriver(t *testing.T) (*driver, *fakeHost) {
+	h := &fakeHost{linuxHost: testHost(t), f: setup(t, false), u: unit{state: "inactive"}}
+	return &driver{k: h.f.kube, host: h}, h
+}
+func (h *fakeHost) inspect(context.Context, start) (unit, error) {
+	h.events = append(h.events, "unit")
+	if h.fault == "systemd" || h.fault == "identity" && h.launches > 0 && len(h.events) == 5 {
+		return unit{}, failure
+	}
+	return h.u, nil
+}
+func (h *fakeHost) started(int) (time.Time, error) {
+	if h.fault == "pid" {
+		return time.Time{}, failure
+	}
+	return time.Unix(1700000000, 123000000).UTC(), nil
+}
+func (h *fakeHost) processes(start) []string {
+	h.events = append(h.events, "processes")
+	return h.procs
+}
+func (h *fakeHost) watchers(context.Context, image) ([]watcher, error) {
+	h.events = append(h.events, "watchers")
+	if h.fault == "Ceph" || h.fault == "post-start status" && h.launches > 0 {
+		return nil, failure
+	}
+	return h.ws, nil
+}
+func (h *fakeHost) blocklist(_ context.Context, w watcher) error {
+	h.blocked = append(h.blocked, w)
+	if h.fault == "blocklist" {
+		return failure
+	}
+	return nil
+}
+func (h *fakeHost) checkLocks(context.Context, start) error {
+	if h.fault == "lock list" {
+		return failure
+	}
+	return nil
+}
+func (h *fakeHost) launch(ctx context.Context, r *record) error {
+	// Read back through the API before doing anything on the node.
+	got, err := h.f.get(ctx, r.Start.name())
+	if err != nil || got.Start != r.Start || got.Start.Daemon != nil || got.Stop != nil {
+		return fmt.Errorf("missing start: %v", err)
+	}
+	h.launches++
+	h.u = unit{state: "active", description: r.description(), id: strings.Repeat("a", 32), pid: 123}
+	h.ws = []watcher{localWatch}
+	switch h.fault {
+	case "launch":
+		return failure
+	case "multiple":
+		h.ws = append(h.ws, remoteWatch)
+	case "zero":
+		h.ws = nil
+	case "no invocation":
+		h.u.id = ""
+	case "no main pid":
+		h.u.pid = 0
+	case "foreign unit":
+		h.u.description = "unrelated"
+	}
+	return nil
+}
+func (h *fakeHost) halt(context.Context, start) error {
+	h.halts++
+	if h.fault == "stop" {
+		return failure
+	}
+	h.u = unit{state: "inactive"}
+	h.ws = nil
+	return nil
+}
+func (h *fakeHost) bind(s start) error {
+	if h.fault == "bind" {
+		return failure
+	}
+	h.bindings++
+	return nil
+}
+func (h *fakeHost) cleanup(start) error {
+	h.cleanups++
+	if h.fault == "cleanup" {
+		return failure
+	}
+	return nil
+}
+func (f *fixture) unpublish() *csi.NodeUnpublishVolumeRequest {
+	return &csi.NodeUnpublishVolumeRequest{VolumeId: f.request.VolumeId, TargetPath: f.request.TargetPath}
+}
+func (f *fixture) read(t *testing.T, gen int) *record {
+	t.Helper()
+	r, err := f.get(t.Context(), fmt.Sprintf("blk-%s-%d", runner, gen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+func publish(t *testing.T, d *driver, f *fixture) {
+	t.Helper()
+	if _, err := d.NodePublishVolume(t.Context(), f.request); err != nil {
+		t.Fatal(err)
+	}
+}
+func unpublish(t *testing.T, d *driver, f *fixture, want codes.Code) {
+	t.Helper()
+	_, err := d.NodeUnpublishVolume(t.Context(), f.unpublish())
+	if status.Code(err) != want {
+		t.Fatalf("unpublish: %v, want %v", err, want)
+	}
+}
+
+func TestPublishHolders(t *testing.T) {
+	for _, kind := range []string{"active", "activating", "deactivating", "lingering PID", "process", "remote", "lock list", "systemd", "Ceph", "reserved", "lock", "create"} {
+		t.Run(kind, func(t *testing.T) {
+			d, h := testDriver(t)
+			f := h.f
+			switch kind {
+			case "active", "activating", "deactivating":
+				h.u.state = kind
+			case "lingering PID":
+				h.u.pid = 11
+			case "process":
+				h.procs = []string{"unknown process"}
+			case "remote":
+				h.ws = []watcher{remoteWatch}
+			case "reserved":
+				f.cm["blk-"+runner+"-1"] = configMap{}
+			case "lock":
+				s, err := f.resolve(t.Context(), f.request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				unlock, err := h.lock(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer unlock()
+			case "create":
+				f.fail = "POST"
+			default:
+				h.fault = kind
+			}
+			_, err := d.NodePublishVolume(t.Context(), f.request)
+			if status.Code(err) != codes.Unavailable || h.launches != 0 || f.writes != 0 || h.halts != 0 || len(h.blocked) > 0 {
+				t.Fatalf("%v, host %+v", err, h)
+			}
+		})
+	}
+}
+
+func TestPublishRollback(t *testing.T) {
+	for _, fault := range []string{"launch", "multiple", "zero", "post-start status", "identity", "no invocation", "no main pid", "pid", "update", "bind", "foreign unit"} {
+		t.Run(fault, func(t *testing.T) {
+			d, h := testDriver(t)
+			h.fault = fault
+			want := codes.Unavailable
+			if fault == "bind" || fault == "update" {
+				want = codes.Internal
+			}
+			if fault == "update" {
+				h.f.fail = "PUT"
+			}
+			_, err := d.NodePublishVolume(t.Context(), h.f.request)
+			if status.Code(err) != want || h.bindings != 0 || h.launches != 1 || len(h.f.cm) != 1 {
+				t.Fatalf("%v, host %+v", err, h)
+			}
+			if (fault == "foreign unit") != h.u.active() {
+				t.Fatalf("wrong invocation stopped or ours left running: %+v", h.u)
+			}
+			if r := h.f.read(t, 1); r.Start.Daemon == nil && r.final() {
+				t.Error("incomplete identity passed")
+			}
+			h.fault, h.f.fail = "", ""
+			if _, err = d.NodePublishVolume(t.Context(), h.f.request); status.Code(err) != codes.Unavailable || h.launches != 1 {
+				t.Fatal("reused a failed generation", err)
+			}
+		})
+	}
+}
+
+func TestStopProof(t *testing.T) {
+	d, h := testDriver(t)
+	f := h.f
+	publish(t, d, f)
+	r := f.read(t, 1)
+	s := r.Start
+	if s.Daemon == nil || s.Daemon.Watcher != localWatch || r.Stop != nil || h.bindings != 1 ||
+		!slices.Equal(h.events, []string{"unit", "processes", "watchers", "watchers", "unit"}) {
+		t.Fatalf("%+v %v", r, h.events)
+	}
+	if !strings.Contains(f.cm[s.name()].Data["daemon.json"], `"nonce":"18446744069414584321"`) {
+		t.Fatal("nonce lost precision")
+	}
+
+	// No memory of the publish survives this driver restart.
+	d = &driver{k: f.kube, host: h}
+	h.fault = "stop"
+	h.procs = []string{"pid 123 is alive"}
+	unpublish(t, d, f, codes.Unavailable)
+	r = f.read(t, 1)
+	if r.Stop.Verdict != notStopped || len(r.Stop.Holders) != 3 || r.Stop.Daemon.Watcher != localWatch || len(h.blocked) != 0 {
+		t.Fatal(r.Stop)
+	}
+
+	h.u.freezer = "frozen"
+	h.ws = nil
+	unpublish(t, d, f, codes.Unavailable)
+	if got := f.read(t, 1).Stop.Holders; len(got) != 2 || !strings.Contains(got[0], "frozen") {
+		t.Fatal(got)
+	}
+
+	h.u = unit{state: "failed"}
+	h.ws = []watcher{localWatch}
+	unpublish(t, d, f, codes.Unavailable)
+	if len(h.blocked) > 0 {
+		t.Fatal("blocklisted while PID alive")
+	}
+
+	h.procs = nil
+	h.fault = "blocklist"
+	unpublish(t, d, f, codes.Unavailable)
+	if got := f.read(t, 1).Stop.Holders; len(got) != 2 || !strings.Contains(strings.Join(got, " "), "blocklist") {
+		t.Fatal(got)
+	}
+	h.fault = ""
+	h.ws = []watcher{localWatch, remoteWatch}
+	unpublish(t, d, f, codes.Unavailable)
+	h.ws = []watcher{remoteWatch}
+	unpublish(t, d, f, codes.Unavailable)
+	if !slices.Equal(h.blocked, []watcher{localWatch, localWatch}) {
+		t.Fatal("wrong clients", h.blocked)
+	}
+
+	h.ws = nil
+	h.events = nil
+	unpublish(t, d, f, codes.OK)
+	r = f.read(t, 1)
+	if !r.final() || !f.cm[s.name()].Immutable || len(r.Stop.Checks) != 4 || *r.Stop.Daemon != *s.Daemon || h.cleanups != 1 ||
+		!slices.Equal(h.events, []string{"unit", "unit", "processes", "watchers"}) {
+		t.Fatal(r.Stop, h.events)
+	}
+	writes := f.writes
+	unpublish(t, d, f, codes.OK)
+	if f.writes != writes {
+		t.Fatal("immutable record rewritten")
+	}
+	if _, err := d.NodePublishVolume(t.Context(), f.request); status.Code(err) != codes.Unavailable {
+		t.Fatal("restarted a final generation", err)
+	}
+	f.generation("2")
+	f.source["capacity"] = "20Gi"
+	publish(t, d, f)
+	if len(f.cm) != 1 || f.read(t, 2).Start.Image != s.Image || h.launches != 2 {
+		t.Fatal("new generation did not reopen the full image and prune its predecessor")
+	}
+}
+
+func TestStopFailures(t *testing.T) {
+	for _, fault := range []string{"systemd", "Ceph", "lock list", "update", "list", "get", "new invocation", "wrong unit", "wrong node", "wrong target", "no id", "no path", "cleanup", "corrupt"} {
+		t.Run(fault, func(t *testing.T) {
+			d, h := testDriver(t)
+			f := h.f
+			publish(t, d, f)
+			req := f.unpublish()
+			want := codes.Unavailable
+			switch fault {
+			case "update":
+				f.fail = "PUT"
+				want = codes.Internal
+			case "list":
+				f.fail = "GET " + recordsPath
+			case "get":
+				f.fail = "GET " + recordsPath + "/"
+			case "new invocation":
+				h.u.id = strings.Repeat("b", 32)
+			case "wrong unit":
+				h.u.description = "other"
+			case "wrong node":
+				d.k.node.UID = "different"
+				want = codes.PermissionDenied
+			case "wrong target":
+				req.TargetPath = "/tmp"
+				want = codes.PermissionDenied
+			case "no id":
+				req.VolumeId = ""
+				want = codes.InvalidArgument
+			case "no path":
+				req.TargetPath = ""
+				want = codes.InvalidArgument
+			case "cleanup":
+				h.fault = fault
+				want = codes.Internal
+			case "corrupt":
+				f.cm["blk-"+runner+"-1"].Data["daemon.json"] = "{}"
+			default:
+				h.fault = fault
+			}
+			_, err := d.NodeUnpublishVolume(t.Context(), req)
+			if status.Code(err) != want || len(h.blocked) != 0 {
+				t.Fatal(err, h.blocked)
+			}
+			if fault != "lock list" && fault != "Ceph" && fault != "update" && fault != "cleanup" && h.halts != 0 {
+				t.Fatal("halted an unverified unit")
+			}
+			if fault == "Ceph" || fault == "systemd" || fault == "lock list" {
+				if r := f.read(t, 1); r.Stop == nil || r.Stop.Verdict != notStopped || len(r.Stop.Holders) == 0 {
+					t.Fatal(r)
+				}
+			}
+		})
+	}
+}
+
+func TestOrphanSweep(t *testing.T) {
+	for _, reason := range []string{"missing", "replaced", "moved", "deleting", "read failed", "another node", "incomplete start"} {
+		t.Run(reason, func(t *testing.T) {
+			d, h := testDriver(t)
+			f := h.f
+			publish(t, d, f)
+			gone := true
+			switch reason {
+			case "missing":
+				f.podMeta["name"] = "missing"
+			case "replaced":
+				f.podMeta["uid"] = runner
+			case "moved":
+				f.podSpec["nodeName"] = "moved"
+			case "deleting":
+				f.podMeta["deletionTimestamp"] = "now"
+				gone = false
+			case "read failed":
+				f.fail = "pods/"
+				gone = false
+			case "another node":
+				d.k.node.UID = "other"
+				gone = false
+			case "incomplete start":
+				r := f.read(t, 1)
+				r.Start.Daemon = nil
+				if err := f.save(t.Context(), r); err != nil {
+					t.Fatal(err)
+				}
+				f.podMeta["name"] = "missing"
+			}
+			d.sweep(t.Context())
+			if h.u.active() == gone {
+				t.Fatalf("live=%t gone=%t", h.u.active(), gone)
+			}
+			if got := f.read(t, 1).final(); got != (gone && reason != "incomplete start") {
+				t.Fatal("unsafe verdict", got)
+			}
+		})
+	}
+}
