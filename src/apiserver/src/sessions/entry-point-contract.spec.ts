@@ -84,7 +84,7 @@ const CALLER = 'caller-session';
 test('one message arrives at one service from either door with the same semantics', async () => {
   const d = doors();
 
-  await d.browser.turn({ userId: OWNER_ID } as never, SESSION_ID, {
+  await d.browser.turn({ userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never, SESSION_ID, {
     clientTurnId: CLIENT_TURN_ID,
     content: 'do the thing',
   });
@@ -109,7 +109,7 @@ test('one message arrives at one service from either door with the same semantic
 
 test('an explicit intent from the public API still travels to the service verbatim', async () => {
   const d = doors();
-  await d.browser.turn({ userId: OWNER_ID } as never, SESSION_ID, {
+  await d.browser.turn({ userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never, SESSION_ID, {
     clientTurnId: CLIENT_TURN_ID,
     content: 'join the turn that is running',
     intent: 'CURRENT_WORK',
@@ -119,7 +119,7 @@ test('an explicit intent from the public API still travels to the service verbat
 
 test('the public API preserves omission for legacy server-side auto-routing compatibility', async () => {
   const d = doors();
-  await d.browser.turn({ userId: OWNER_ID } as never, SESSION_ID, {
+  await d.browser.turn({ userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never, SESSION_ID, {
     clientTurnId: CLIENT_TURN_ID,
     content: 'queue this',
   });
@@ -164,7 +164,7 @@ test('no door lets a caller claim the persisted steer kind', async () => {
   // `kind` is a whitelist of what a caller may REQUEST — a normal message or a `!cmd`. Steering
   // is a decision about the moment a message arrives, made under the Session row lock; a caller
   // able to claim it could have a message written into a turn that is not running.
-  await d.browser.turn({ userId: OWNER_ID } as never, SESSION_ID, {
+  await d.browser.turn({ userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never, SESSION_ID, {
     clientTurnId: CLIENT_TURN_ID,
     content: 'sneak in',
     kind: 'steer' as never,
@@ -182,7 +182,7 @@ test('no door lets a caller claim the persisted steer kind', async () => {
 test('the answer says what the server filed the message as, from either door', async () => {
   const d = doors();
 
-  const fromBrowser = await d.browser.turn({ userId: OWNER_ID } as never, SESSION_ID, {
+  const fromBrowser = await d.browser.turn({ userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never, SESSION_ID, {
     clientTurnId: CLIENT_TURN_ID,
     content: 'x',
   });
@@ -205,7 +205,7 @@ test('the answer says what the server filed the message as, from either door', a
 test('a plain interrupt is the same call from either door', async () => {
   const d = doors();
 
-  await d.browser.interrupt({ userId: OWNER_ID } as never, SESSION_ID, undefined);
+  await d.browser.interrupt({ userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never, SESSION_ID, undefined);
   await d.runner.interruptSession(RUNNER, undefined, CALLER, 'tok', SESSION_ID, undefined);
 
   assert.equal(d.interrupts.length, 2);
@@ -220,7 +220,7 @@ test('a plain interrupt is the same call from either door', async () => {
 test('interrupt-and-send is one call from either door, never a stop followed by a send', async () => {
   const d = doors();
 
-  await d.browser.interrupt({ userId: OWNER_ID } as never, SESSION_ID, {
+  await d.browser.interrupt({ userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never, SESSION_ID, {
     clientTurnId: CLIENT_TURN_ID,
     content: 'do this instead',
   });
@@ -290,7 +290,7 @@ test('SessionsService still carries the DI metadata Nest resolves it from', () =
 test('only the person\'s door asks for a replaced run\'s message to be routed', async () => {
   const d = doors();
 
-  await d.browser.resume({ userId: OWNER_ID } as never, SESSION_ID, {
+  await d.browser.resume({ userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never, SESSION_ID, {
     clientTurnId: CLIENT_TURN_ID,
     content: 'carry on with the task',
   });

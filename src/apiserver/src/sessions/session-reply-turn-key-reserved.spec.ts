@@ -32,7 +32,7 @@ const LOOKALIKE_KEY = 'session-replying-later';
 const PROJECT_ID = '55555555-5555-4555-8555-555555555555';
 
 const ATTEMPTS = { assertMayEndSession: async () => undefined, chargeSteer: async () => undefined };
-const USER = { userId: OWNER_ID } as never;
+const USER = { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never;
 const RUNNER = { ownerId: OWNER_ID } as never;
 const CALLER = 'caller-session';
 

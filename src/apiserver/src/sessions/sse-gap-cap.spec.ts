@@ -43,7 +43,7 @@ function controllerOver(rows: ReturnType<typeof row>[]): SessionsController {
 
 const collect = async (c: SessionsController, sinceSeq: string, n: number): Promise<any[]> =>
   firstValueFrom(
-    (c.events({ userId: 'u1' } as never, SESSION, sinceSeq, '2048') as any).pipe(take(n), toArray()),
+    (c.events({ userId: 'u1', ownerId: 'u1', actorId: 'u1' } as never, SESSION, sinceSeq, '2048') as any).pipe(take(n), toArray()),
   );
 
 test('a gap within the cap replays every event', async () => {

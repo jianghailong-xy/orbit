@@ -206,7 +206,7 @@ test('the SSE history replay applies the same fence while leaving its live half 
   );
 
   const replay: any[] = await firstValueFrom(
-    (controller.events({ userId: 'owner' } as never, SESSION, '0', '2048') as any).pipe(
+    (controller.events({ userId: 'owner', ownerId: 'owner', actorId: 'owner' } as never, SESSION, '0', '2048') as any).pipe(
       take(1),
       toArray(),
     ),

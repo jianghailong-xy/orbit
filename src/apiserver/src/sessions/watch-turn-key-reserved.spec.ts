@@ -37,7 +37,7 @@ const PROJECT_ID = '55555555-5555-4555-8555-555555555555';
 
 // `[K3]` guards attempts at the runner door; nothing here is an attempt, so both calls are no-ops.
 const ATTEMPTS = { assertMayEndSession: async () => undefined, chargeSteer: async () => undefined };
-const USER = { userId: OWNER_ID } as never;
+const USER = { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never;
 const RUNNER = { ownerId: OWNER_ID } as never;
 /** A live calling session with orchestration enabled: the runner door's own precondition. */
 const CALLER = 'caller-session';

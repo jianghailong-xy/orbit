@@ -117,7 +117,7 @@ test('listed_at moves only when the session changes for its owner', {
   });
   await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: 'listed-at-ws', enabled: true, workDir: '/tmp/listed-at' } });
   const runner = { id: runnerId, ownerId };
-  const user = { userId: ownerId } as never;
+  const user = { userId: ownerId, ownerId: ownerId, actorId: ownerId } as never;
 
   /**
    * A session a person opened that has run a turn and is parked, its engine up — the state almost every event below

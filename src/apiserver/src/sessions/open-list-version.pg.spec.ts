@@ -138,7 +138,7 @@ async function poll(
     status: (code: number) => { status = code; return res; },
   };
   const body = await controller.list(
-    { userId: f.ownerId } as never,
+    { userId: f.ownerId, ownerId: f.ownerId, actorId: f.ownerId } as never,
     undefined, undefined, undefined, undefined, 'open', undefined,
     filters.projectId, filters.includeLanding ? '1' : undefined, filters.since, ifNoneMatch, res as never,
   );

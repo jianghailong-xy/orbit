@@ -532,7 +532,7 @@ test('the controller requires an exact active opt-in and defaults every other va
     {} as never,
     {} as never,
   );
-  const user = { userId: OWNER_ID } as never;
+  const user = { userId: OWNER_ID, ownerId: OWNER_ID, actorId: OWNER_ID } as never;
 
   await controller.queuedTurns(user, SESSION_ID, undefined);
   await controller.queuedTurns(user, SESSION_ID, 'active');

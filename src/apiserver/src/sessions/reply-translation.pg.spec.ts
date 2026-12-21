@@ -174,7 +174,7 @@ scenario('a cursor\'d stream connect sends the translations behind its cursor ag
   const realtime = { streamForRun: () => EMPTY, turnPrefix: () => ({ text: '', thinking: '' }) };
   const controller = new SessionsController({} as never, prisma as never, realtime as never, {} as never, {} as never, {} as never);
   const out = await firstValueFrom(
-    (controller.events({ userId: ownerId } as never, sessionId, '5', undefined) as any).pipe(take(4), toArray()),
+    (controller.events({ userId: ownerId, ownerId: ownerId, actorId: ownerId } as never, sessionId, '5', undefined) as any).pipe(take(4), toArray()),
   ) as Array<{ data: { seq: number; type: string; payload: Record<string, unknown> } }>;
   assert.deepEqual(out.map((m) => [m.data.seq, m.data.type]), [
     [6, RunEventType.ASSISTANT],
