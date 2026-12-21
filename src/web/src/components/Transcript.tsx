@@ -37,13 +37,13 @@ import { Image } from './ui/Image';
 import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
 import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, CSSProperties, ReactNode } from 'react';
-import { trackPicture } from '../lib/picturesInFlight';
+import { trackLoad } from '../lib/loadsInFlight';
 import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
   AgentProvider,
@@ -4728,7 +4728,7 @@ function resolveFileObjectUrl(
 // cold open's reveal can wait for it (useRevealHeld).
 export const TRANSCRIPT_MEDIA_SIZED = 'orbit-transcript-media-sized';
 function resolveLoadedImageUrl(resolve: (key: string) => Promise<string>, key: string): Promise<string> {
-  return trackPicture(
+  return trackLoad(
     resolveFileObjectUrl(resolve, key).then(
       (url) =>
         new Promise<string>((done) => {
@@ -5752,8 +5752,11 @@ function nodeText(node: ReactNode): string {
   return '';
 }
 
-export function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
+export function MarkdownLink({ node, href, title, children, ...rest }: any) {
   const exp = useContext(ExportCtx);
+  // An inline file sits in prose as a reference does, so it keeps the same room from the words beside it.
+  const gap = gapClass(node);
+  const spaced = (file: ReactNode): ReactNode => (gap ? <span className={`md-link-gap${gap}`}>{file}</span> : file);
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(href) : null;
   if (driveId) return <DriveFileCard id={driveId} label={nodeText(children).trim() || undefined} />;
@@ -5774,7 +5777,7 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
         />
       );
     }
-    return <AttachmentLink id={id} name={name} />;
+    return spaced(<AttachmentLink id={id} name={name} />);
   }
   if (typeof href === 'string' && isLegacyArtifactSrc(href)) {
     // Older replies used ordinary links for generated images. Treat those the same as the image
@@ -5784,13 +5787,13 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
     if (looksLikeImagePath(artifactPath)) {
       return <LocalArtifactImage artifactPath={artifactPath} alt={label} />;
     }
-    return (
+    return spaced(
       <LocalArtifactFile
         artifactPath={artifactPath}
         label={label}
         downloadName={fileLabel(artifactPath)}
         inline
-      />
+      />,
     );
   }
   const relativePath = typeof href === 'string' ? checkoutRelativeFilePath(href) : null;
@@ -5799,16 +5802,16 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
     if (looksLikeImagePath(relativePath)) {
       return <LocalArtifactImage artifactPath={relativePath} alt={label} />;
     }
-    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} inline />;
+    return spaced(<LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} inline />);
   }
   if (typeof href === 'string' && isLocalFileSrc(href)) {
-    return (
+    return spaced(
       <Tooltip content={href} delay={TEXT_TOOLTIP_DELAY_MS} mono>
         <span className="md-image-unavailable is-inline">
           <PaperClipOutlined />
           <span className="chat-file-name">{fileLabel(href)}</span>
         </span>
-      </Tooltip>
+      </Tooltip>,
     );
   }
   // A `#`-reference routes to the thing it names; anything else is an ordinary link.
@@ -5906,7 +5909,7 @@ export const MD = memo(function MD({
         <MdTailCtx.Provider value={tail}>
           <Markdown
             remarkPlugins={plugins}
-            rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords] : [rehypeCodeWords]}
+            rehypePlugins={highlight ? [rehypeHighlight, rehypeCodeWords, rehypeReferenceGaps] : [rehypeCodeWords, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{
               pre: CodeBlock,

@@ -20,7 +20,9 @@ import { wikiChatDraftQuery, wikiSpacesQuery } from '../lib/queries';
 import { wikiEntryPath } from '../lib/wiki';
 import { wikiDocSectionPath } from '../lib/wikiDocs';
 import { wikiPlanDocPath, wikiPlanPath, wikiPlanPreviewPath } from '../lib/wikiPlan';
-import { useWikiPlanPreview, WikiPlanCardSummary } from './WikiPlanPreview';
+import { useWikiPlanPreview, WikiPlanCardSummary, wikiPlanApplyLabel } from './WikiPlanPreview';
+import { clearWikiPlanReview, useWikiPlanReview } from '../lib/wikiPlanDecisions';
+import { wikiPlanDroppedIds } from '../lib/wikiPlanPreview';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import {
   WIKI_CHAT_ACTION_PRESS,
@@ -161,6 +163,14 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
   const planPreview = useWikiPlanPreview(host.spaceId, view);
   const previewing = planPreview !== null && (view.state === 'draft' || view.state === 'changed') && !!host.previewPlan;
   const openPreview = () => host.previewPlan!(view.id);
+  // The review its preview keeps (board 04 ① g): the card says where it is, and its Apply sends the same drops.
+  const [review] = useWikiPlanReview(view.id, previewing ? planPreview!.stops : null);
+  const stops = planPreview?.stops ?? [];
+  const droppedIds = previewing ? wikiPlanDroppedIds(stops, review.decisions) : [];
+  const droppedStops = [...review.decisions.values()].filter((one) => one === 'dropped').length;
+  const reviewing = previewing && (review.open || review.decisions.size > 0);
+  // Two or more documents are counted in the heading; each has its row below it (board 04 ① b).
+  const planHeading = planPreview && planPreview.docs.length > 1 ? `${planPreview.docs.length} documents` : face.heading;
   const result = wikiChatResultLook(view);
   const open = view.state === 'draft' || view.state === 'changed';
   const [busy, setBusy] = useState<WikiChatAction | null>(null);
@@ -231,7 +241,11 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
       if (action === 'redo') await host.send(WIKI_CHAT_REDO_MESSAGE);
       else {
         const kind = WIKI_CHAT_ACTION_PRESS[action];
-        if (kind) await press(kind);
+        if (kind) {
+          await press(kind, kind === 'apply' && droppedIds.length > 0 ? { dropped: droppedIds } : undefined);
+          // Applied or discarded, nothing is left to review.
+          if (previewing && (kind === 'apply' || kind === 'discard')) clearWikiPlanReview(view.id);
+        }
       }
     } catch (error) {
       setFailed({ line: wikiChatPressError(error), details: wikiChatPressDetails(error) });
@@ -247,12 +261,16 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
   return (
     <div className="wk-draft" data-draft={view.id} data-state={view.state} ref={rootRef} id={`wk-draft-${view.id}`}>
       <div
-        className={`wk-draft-card${look.quiet ? ' quiet' : ''}${focused ? ' focus' : ''}${previewing ? ' wk-pv-door' : ''}`}
-        // Anywhere on the compact card opens the preview but its own controls; the keyboard reaches it by its heading's button.
+        className={`wk-draft-card${look.quiet ? ' quiet' : ''}${focused ? ' focus' : ''}${previewing ? ' wk-pv-door' : ''}${review.open ? ' previewing' : ''}`}
+        // Anywhere on the compact card opens the preview but its own controls, a refusal's text, and a click that ends a
+        // selection; the keyboard reaches it by its heading's button.
         onClick={
           previewing
             ? (event) => {
-                if (!(event.target as HTMLElement).closest('button, a, input, textarea')) openPreview();
+                const target = event.target as HTMLElement;
+                if (target.closest('button, a, input, textarea, .wk-draft-failed')) return;
+                if ((window.getSelection?.()?.toString() ?? '') !== '') return;
+                openPreview();
               }
             : undefined
         }
@@ -260,6 +278,12 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
         <div className={`wk-draft-k ${look.tone}`}>
           {(view.state === 'applied' || view.state === 'rewritten') && !look.inReview && <CheckOutlined className="ic" />}
           <span>{look.title}</span>
+          {reviewing && (
+            <span className="wk-pv-pill">
+              {review.open ? `Previewing · ${Math.min(review.at, stops.length - 1) + 1} of ${stops.length}` : `${review.decisions.size} of ${stops.length} reviewed`}
+              {droppedStops > 0 && ` · ${droppedStops} dropped`}
+            </span>
+          )}
         </div>
         {look.held && <div className="wk-draft-note" data-held={view.held ?? undefined}>{look.held}</div>}
         {look.note &&
@@ -281,13 +305,20 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
           </div>
         )}
         {previewing ? (
-          <button type="button" className="wk-pv-door-b" onClick={openPreview}>
+          <button
+            type="button"
+            className="wk-pv-door-b"
+            onClick={openPreview}
+            aria-label={`Preview in wiki: ${planHeading}`}
+            aria-describedby={`wk-pv-sum-${view.id}`}
+          >
             <span className="wk-draft-ti">
-              <span className="t">{face.heading}</span>
+              <span className="t">{planHeading}</span>
               <RightOutlined className="chev" />
             </span>
-            <WikiPlanCardSummary preview={planPreview!} />
-            {face.rows.find((row) => row.label === 'Why') && (
+            <WikiPlanCardSummary preview={planPreview!} id={`wk-pv-sum-${view.id}`} />
+            {/* While its preview is open the card is the preview's tab: the rows and the Why are beside it. */}
+            {!review.open && face.rows.find((row) => row.label === 'Why') && (
               <span className="wk-pv-why">
                 <b>Why</b>
                 {face.rows.find((row) => row.label === 'Why')!.value}
@@ -368,11 +399,11 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
                 disabled={busy !== null && busy !== action}
                 onClick={() => void act(action)}
               >
-                {wikiChatActionLabel(action)}
+                {previewing && WIKI_CHAT_ACTION_PRESS[action] === 'apply' ? wikiPlanApplyLabel(stops.length, droppedStops, true) : wikiChatActionLabel(action)}
               </Button>
             ))}
             {/* What the card's click does, said where the buttons are; the heading's button is its keyboard way. */}
-            {previewing && <span className="wk-pv-door-lk" aria-hidden="true">Preview in wiki ›</span>}
+            {previewing && <span className="wk-pv-door-lk" aria-hidden="true">{review.open ? 'Back to preview ›' : 'Preview in wiki ›'}</span>}
           </div>
         )}
         {failed && (
