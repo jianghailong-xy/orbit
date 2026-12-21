@@ -6840,8 +6840,8 @@ button.toast--pill:focus-visible {
   gap: 12px;
   height: 44px;
   padding: 0 8px;
-  /* No line between folders: stacked folder rows read as one block. The line that closes an open folder's
-     rows (`.session-folder-preview`) is the one that marks where a folder ends. */
+  /* No line between folders: stacked folder rows read as one block. An open folder ends in space, not a line
+     (`.session-folder-preview`). */
   border-bottom: 1px solid transparent;
   cursor: pointer;
   --row-bg: var(--bg-raised);
@@ -7039,9 +7039,10 @@ body.dragging-session-global {
    The indented row's hover and selected tint start just before the folder's icon, so they read as the folder's
    child. The folder's row is pinned at the top of the list while its rows scroll under it. The group is one
    item of the windowed list, so its row sticks only while the group is in view, and the next folder's group
-   takes over. */
+   takes over. Space, not a line, ends an open folder: the next folder's row already stands apart by its
+   triangle and icon, and the loose sessions by their section's heading. */
 .session-folder-preview {
-  border-bottom: 1px solid var(--bg-hover);
+  padding-bottom: 8px;
 }
 .session-folder-preview .session-row {
   margin-left: 28px;
