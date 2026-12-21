@@ -156,7 +156,7 @@ export function EvidenceThumbnailStrip({
             >
               <img className="candidate-evidence-thumb" src={cover.url} alt={cover.name || item.caption || 'Screenshot'} />
               {label ? <span className="candidate-evidence-name">{label}</span> : null}
-              {item.caption ? <span className="candidate-evidence-caption">{item.caption}</span> : null}
+              {item.caption ? <span className="candidate-evidence-caption" title={item.caption}>{item.caption}</span> : null}
             </button>
           );
         })}

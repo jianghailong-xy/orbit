@@ -79,6 +79,7 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // session, as pause and resume do.
   'POST /projects/:id/sessions/complete',
   'POST /projects/:id/done-requests/:itemId/decline',
+  'POST /projects/:id/done/decline',
   // These answer what was put to the owner, on a door no agent has: the commitToken that decides a
   // held criteria change, the fuse that stopped a coordinator, the items escalated to the owner.
   'GET /projects/:id/acceptance/criteria-decisions/pending',

@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 634 |
+| `user` | 635 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1027** |
+| **Total** | **1028** |
 
 ## Public routes
 
@@ -379,6 +379,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/done` | body `DoneProjectDto`; path `id` | `ProjectsController.done` |
 | `GET` | `/api/projects/:id/done-check` | path `id` | `ProjectsController.doneCheck` |
 | `POST` | `/api/projects/:id/done-requests/:itemId/decline` | body `DeclineDoneRequestDto`; path `id`, `itemId` | `ProjectDoneNotYetController.decline` |
+| `POST` | `/api/projects/:id/done/decline` | body `DeclineProjectDoneDto`; path `id` | `ProjectDoneNotYetController.declineProjectDone` |
 | `POST` | `/api/projects/:id/fuse/:episodeId/resume` | body `ResumeProjectFuseDto`; path `episodeId`, `id` | `ProjectsController.resumeFuse` |
 | `GET` | `/api/projects/:id/handoffs` | path `id`; query `limit`, `state` | `ProjectsController.listHandoffs` |
 | `POST` | `/api/projects/:id/handoffs/:handoffId/decision` | body `DecideProjectHandoffDto`; path `handoffId`, `id` | `ProjectsController.decideHandoff` |

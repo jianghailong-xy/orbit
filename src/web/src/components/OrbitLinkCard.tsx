@@ -1076,7 +1076,7 @@ export function OrbitCreatedToolCard({
           </span>
         </div>
         {clickable ? (
-          <Link to={href!} className="chat-tool-create-row is-link">
+          <Link to={href!} className="chat-tool-create-row is-link" data-row-focus>
             <Tooltip content={shownTitle} truncatedOnly>
               <span className="chat-tool-create-title">{shownTitle}</span>
             </Tooltip>
@@ -1163,7 +1163,7 @@ export function OrbitCreatedToolCard({
         </span>
       </div>
       {clickable ? (
-        <Link to={href!} className="chat-tool-create-row is-link">
+        <Link to={href!} className="chat-tool-create-row is-link" data-row-focus>
           <Tooltip content={shownTitle} truncatedOnly>
             <span className="chat-tool-create-title">{shownTitle}</span>
           </Tooltip>
