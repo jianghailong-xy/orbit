@@ -31,10 +31,32 @@ class SettingsCopyParityTest {
     private fun missing(words: Map<String, String>, source: String) = words.filterValues { !source.contains("\"$it\"") }
 
     @Test fun accessTokenWordsAreIosOwn() {
-        val source = swift("AccessTokensList.swift", "SettingsHome.swift")
-        val words = constants(AccessTokens) + AccessTokens.Tab.entries.flatMap { listOf("${it.name}.label" to it.label, "${it.name}.empty" to it.empty) }
-        assertTrue("AccessTokens holds no words", words.size >= 12)
-        assertEquals("AccessTokens strings not in AccessTokensList.swift", emptyMap<String, String>(), missing(words, source))
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val source = swift("AccessTokensList.swift")
+        val keys = listOf(
+            "OrbitL10n.Settings.pageAccessTokens" to Settings.pageAccessTokens to AccessTokens.TITLE,
+            "OrbitL10n.Settings.subtitleAccessTokens" to Settings.subtitleAccessTokens to AccessTokens.SUBTITLE,
+            "OrbitL10n.Settings.accessTokensIssuedOnWeb" to Settings.accessTokensIssuedOnWeb to AccessTokens.ISSUED_ON_THE_WEB,
+            "OrbitL10n.Settings.accessTokensCouldNotLoad" to Settings.accessTokensCouldNotLoad to AccessTokens.COULD_NOT_LOAD,
+            "OrbitL10n.Settings.accessTokensRevoke" to Settings.accessTokensRevoke to AccessTokens.REVOKE,
+            "OrbitL10n.Settings.accessTokensRevokeDetail" to Settings.accessTokensRevokeDetail to AccessTokens.REVOKE_DETAIL,
+            "OrbitL10n.Settings.accessTokensRevoked" to Settings.accessTokensRevoked to AccessTokens.REVOKED,
+            "OrbitL10n.Settings.accessTokensRevokeFailed" to Settings.accessTokensRevokeFailed to AccessTokens.COULD_NOT_REVOKE,
+            "OrbitL10n.Settings.accessTokensNeverExpires" to Settings.accessTokensNeverExpires to AccessTokens.NEVER_EXPIRES,
+            "OrbitL10n.Settings.accessTokensNeverUsed" to Settings.accessTokensNeverUsed to AccessTokens.NEVER_USED,
+            "OrbitL10n.Settings.accessTokensAddressUnknown" to Settings.accessTokensAddressUnknown to AccessTokens.ADDRESS_UNKNOWN,
+            "OrbitL10n.Settings.accessTokensTabActive" to Settings.accessTokensTabActive to AccessTokens.Tab.ACTIVE.label,
+            "OrbitL10n.Settings.accessTokensEmptyActive" to Settings.accessTokensEmptyActive to AccessTokens.Tab.ACTIVE.empty,
+            "OrbitL10n.Settings.accessTokensTabEnded" to Settings.accessTokensTabEnded to AccessTokens.Tab.ENDED.label,
+            "OrbitL10n.Settings.accessTokensEmptyEnded" to Settings.accessTokensEmptyEnded to AccessTokens.Tab.ENDED.empty,
+        )
+        keys.forEach { (pair, value) ->
+            val (swiftKey, androidKey) = pair
+            assertTrue("$swiftKey is not in AccessTokensList.swift", source.contains(swiftKey))
+            assertEquals(en.t(androidKey), value)
+            assertTrue(zh.t(androidKey).isNotBlank())
+        }
     }
 
     @Test fun signOutSaysWhatIosSays() {
@@ -140,22 +162,35 @@ class SettingsCopyParityTest {
         assertEquals("Opens platform.deepseek.com/top_up in your browser.", DeepSeekBalance.OPENS_IN_BROWSER)
     }
 
-    /** A wiki's Share panel, its row in Shared links and the Wiki bar's globe say what iOS says (2ba6765d9): each word a literal
-     * in the Swift it was ported from, Footnotes' detail put together as iOS puts it, and its counts' nouns. */
+    /** A wiki's Share panel, its row in Shared links and the Wiki bar's globe share the same `OrbitL10n.Settings` keys as iOS. */
     @Test fun aWikisShareWordsAreIosOwn() {
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
         val panel = swift("SharePanel.swift")
         val list = swift("SharedLinksList.swift")
         val layers = ShareCopy.layers("WIKI", JsonObject(emptyMap()), buildJsonObject { put("documents", 2); put("footnotes", 2) })
-        listOf(layers[0].name, layers[0].detail, layers[1].name, ShareCopy.footnotesDetail, ShareCopy.conversationsRisk,
-            ShareCopy.title("WIKI"), SharePanelCopy.share, SharePanelCopy.liveLink).forEach {
-            assertTrue("\"$it\" is not in SharePanel.swift", panel.contains("\"$it\""))
+        val panelKeys = listOf(
+            "OrbitL10n.Settings.shareLayerDocuments" to Settings.shareLayerDocuments to layers[0].name,
+            "OrbitL10n.Settings.shareLayerDocumentsDetail" to Settings.shareLayerDocumentsDetail to layers[0].detail,
+            "OrbitL10n.Settings.shareLayerFootnotes" to Settings.shareLayerFootnotes to layers[1].name,
+            "OrbitL10n.Settings.shareFootnotesDetail" to Settings.shareFootnotesDetail to ShareCopy.footnotesDetail,
+            "OrbitL10n.Settings.shareConversationsRisk" to Settings.shareConversationsRisk to ShareCopy.conversationsRisk,
+            "OrbitL10n.Settings.shareTitleWiki" to Settings.shareTitleWiki to ShareCopy.title("WIKI"),
+            "OrbitL10n.Settings.shareMenuAction" to Settings.shareMenuAction to SharePanelCopy.share,
+            "OrbitL10n.Settings.shareLiveLink" to Settings.shareLiveLink to SharePanelCopy.liveLink,
+        )
+        panelKeys.forEach { (pair, value) ->
+            val (swiftKey, androidKey) = pair
+            assertTrue("$swiftKey is not in SharePanel.swift", panel.contains(swiftKey))
+            assertEquals(en.t(androidKey), value)
+            assertTrue(zh.t(androidKey).isNotBlank())
         }
-        assertTrue(panel.contains("detail: { _ in SharePanelCopy.footnotesDetail + \" \" + SharePanelCopy.conversationsRisk }"))
         assertEquals("${ShareCopy.footnotesDetail} ${ShareCopy.conversationsRisk}", layers[1].detail)
-        assertTrue(panel.contains("SharePanelCopy.countOf(\$0.documents ?? 0, \"document\")"))
-        assertTrue(panel.contains("SharePanelCopy.countOf(\$0.footnotes ?? 0, \"footnote\")"))
+        assertTrue(panel.contains("OrbitL10n.Settings.shareCountDocuments"))
+        assertTrue(panel.contains("OrbitL10n.Settings.shareCountFootnotes"))
         assertEquals(listOf("2 documents", "2 footnotes"), layers.map { it.count })
-        assertTrue(list.contains("case .wiki:    return \"${ShareCopy.kindWord("WIKI")}\""))
+        assertTrue(list.contains("OrbitL10n.Settings.sharedLinksKindWiki"))
+        assertEquals(en.t(Settings.sharedLinksKindWiki), ShareCopy.kindWord("WIKI"))
         assertTrue("a wiki's line is its kind alone", list.contains("return link.kind == .wiki ? kind : "))
     }
 }

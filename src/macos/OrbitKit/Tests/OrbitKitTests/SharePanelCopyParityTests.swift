@@ -100,22 +100,41 @@ final class SharePanelCopyParityTests: XCTestCase {
     // MARK: the panel
 
     func testTheTitleAndWhatAVisitorCanDoAreTheDialogsForEachKind() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.modal)
-        for kind in ShareRootKind.allCases {
-            assertSays(web, "title: '\(SharePanelCopy.title(kind))'", in: Self.modal)
-            assertSays(web, "publicDetail: '\(SharePanelCopy.publicDetail(kind))'", in: Self.modal)
+        let pairs: [(ShareRootKind, String, String)] = [
+            (.session, OrbitL10n.Settings.shareTitleSession, OrbitL10n.Settings.sharePublicDetailSession),
+            (.task, OrbitL10n.Settings.shareTitleTask, OrbitL10n.Settings.sharePublicDetailOther),
+            (.project, OrbitL10n.Settings.shareTitleProject, OrbitL10n.Settings.sharePublicDetailOther),
+            (.wiki, OrbitL10n.Settings.shareTitleWiki, OrbitL10n.Settings.sharePublicDetailOther),
+        ]
+        for (kind, titleKey, detailKey) in pairs {
+            assertSays(web, "titleKey: '\(titleKey)'", in: Self.modal)
+            assertSays(web, "publicDetailKey: '\(detailKey)'", in: Self.modal)
+            XCTAssertEqual(en.t(titleKey), SharePanelCopy.title(kind))
+            XCTAssertEqual(en.t(detailKey), SharePanelCopy.publicDetail(kind))
+            XCTAssertFalse(zh.t(titleKey).isEmpty)
+            XCTAssertFalse(zh.t(detailKey).isEmpty)
         }
     }
 
     func testAccessSaysWhatTheDialogSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.modal)
-        assertSays(web, "aria-label=\"\(SharePanelCopy.access)\"", in: Self.modal)
-        assertSays(web, "title=\"\(SharePanelCopy.onlyYou)\"", in: Self.modal)
-        assertSays(web, "detail=\"\(SharePanelCopy.onlyYouDetail)\"", in: Self.modal)
-        assertSays(web, "title=\"\(SharePanelCopy.anyoneWithTheLink)\" detail=\"\(SharePanelCopy.anyoneWithTheLinkDetail)\"",
-                   in: Self.modal)
-        assertSays(web, "{link ? '\(SharePanelCopy.anyoneWithTheLink)' : '\(SharePanelCopy.onlyYou)'}", in: Self.modal)
-        assertSays(web, "'\(SharePanelCopy.privateDetail)'", in: Self.modal)
+        for (key, value) in [
+            (OrbitL10n.Settings.shareAccess, SharePanelCopy.access),
+            (OrbitL10n.Settings.shareOnlyYou, SharePanelCopy.onlyYou),
+            (OrbitL10n.Settings.shareOnlyYouDetail, SharePanelCopy.onlyYouDetail),
+            (OrbitL10n.Settings.shareAnyoneWithLink, SharePanelCopy.anyoneWithTheLink),
+            (OrbitL10n.Settings.shareAnyoneWithLinkDetail, SharePanelCopy.anyoneWithTheLinkDetail),
+            (OrbitL10n.Settings.sharePrivateDetail, SharePanelCopy.privateDetail),
+        ] {
+            assertSays(web, "t('\(key)')", in: Self.modal)
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
         // The picker's two choices, Only you first, as the dialog's menu lists them.
         XCTAssertLessThan(try XCTUnwrap(web.range(of: "key: 'private'")).lowerBound,
                           try XCTUnwrap(web.range(of: "key: 'public'")).lowerBound)
@@ -126,27 +145,39 @@ final class SharePanelCopyParityTests: XCTestCase {
     }
 
     func testAFailedReadSaysSoInTheDialogsWords() throws {
+        let en = OrbitL10n(.en)
         let web = try source(Self.modal)
-        assertSays(web, "\(SharePanelCopy.couldNotLoad) {shareQ.error.message}", in: Self.modal)
-        let retry = try slice(web, from: "onClick={() => void shareQ.refetch()}>", to: "</Button>")
-        XCTAssertEqual(lastWords(retry), SharePanelCopy.retry)
+        assertSays(web, "{t('settings.shareCouldNotLoad')} {shareQ.error.message}", in: Self.modal)
+        assertSays(web, "{t('common.retry')}", in: Self.modal)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.shareCouldNotLoad), SharePanelCopy.couldNotLoad)
+        XCTAssertEqual(en.t(OrbitL10n.Common.retry), SharePanelCopy.retry)
     }
 
     func testTurningOffAsksInTheContractsWords() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.modal)
-        assertSays(web, "const TURN_OFF_TITLE = '\(SharePanelCopy.turnOffTitle)';", in: Self.modal)
-        assertSays(web, "const TURN_OFF_DETAIL = '\(SharePanelCopy.turnOffDetail)';", in: Self.modal)
-        assertSays(web, "confirmText=\"\(SharePanelCopy.turnOff)\"", in: Self.modal)
-        assertSays(web, "cancelText=\"\(SharePanelCopy.cancel)\"", in: Self.modal)
+        for (key, value) in [
+            (OrbitL10n.Settings.sharedLinksTurnOffTitle, SharePanelCopy.turnOffTitle),
+            (OrbitL10n.Settings.sharedLinksTurnOffDetail, SharePanelCopy.turnOffDetail),
+            (OrbitL10n.Settings.sharedLinksTurnOff, SharePanelCopy.turnOff),
+            (OrbitL10n.Common.cancel, SharePanelCopy.cancel),
+        ] {
+            assertSays(web, "'\(key)'", in: Self.modal)
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
         let contract = try source(Self.contract)
         assertSays(contract, "`\(SharePanelCopy.turnOffTitle)` / `\(SharePanelCopy.turnOffDetail)`", in: Self.contract)
     }
 
     func testTheLinksPressesAreTheContractsAndCopiedIsTheDialogs() throws {
+        let en = OrbitL10n(.en)
         let web = try source(Self.modal)
-        assertSays(web, "{copied ? '\(SharePanelCopy.copied)' : 'Copy'}", in: Self.modal)
-        let done = try slice(web, from: "<Button variant=\"primary\" onClick={onClose}>", to: "</Button>")
-        XCTAssertEqual(lastWords(done), SharePanelCopy.done, "\(Self.modal) no longer closes with \(SharePanelCopy.done)")
+        assertSays(web, "t('settings.shareCopied')", in: Self.modal)
+        assertSays(web, "t('common.done')", in: Self.modal)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.shareCopied), SharePanelCopy.copied)
+        XCTAssertEqual(en.t(OrbitL10n.Common.done), SharePanelCopy.done)
         // The apps' panel, as the contract draws it: Access Picker → the link, Copy Link, Share Link….
         let contract = try source(Self.contract)
         let apps = try slice(contract, from: "- iOS/macOS：", to: "- 对话框的关闭确认")
@@ -156,6 +187,8 @@ final class SharePanelCopyParityTests: XCTestCase {
     }
 
     func testEachKindsLayersAreTheDialogsInItsOrderWithItsWords() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.modal)
         let blocks: [(ShareRootKind, String)] = [
             (.session, try slice(web, from: "  SESSION: {", to: "  TASK: {")),
@@ -175,71 +208,100 @@ final class SharePanelCopyParityTests: XCTestCase {
                                 root: ShareRootSummary(id: "r")),
                 counts: everything))
             let webRows = try rows(in: block)
-            XCTAssertEqual(panel.layers.map(\.name), webRows.map(name(of:)), "\(kind)'s Includes, in the dialog's order")
-            for (row, web) in zip(panel.layers, webRows) {
-                // The root's own row is the one without a layer, and the one that is always counted.
-                XCTAssertEqual(web.contains("layer: null"), row.layer == nil, "\(kind) \(row.name)")
-                if let layer = row.layer { assertSays(web, "layer: '\(layer.rawValue)'", in: Self.modal) }
-                XCTAssertEqual(web.contains("under: 'taskPages'"), row.isNested, "\(kind) \(row.name) nesting")
-                XCTAssertEqual(web.contains("warn: true"), row.warns, "\(kind) \(row.name) risk")
-                if row.name == "Conversations" {
-                    assertSays(web, kind == .project ? "${CONVERSATIONS_RISK}" : "detail: CONVERSATIONS_RISK",
-                               in: Self.modal)
-                } else if row.name == "Footnotes" {
-                    // What a footnote shows, then the same fixed risk sentence.
-                    assertSays(web, "detail: `\(SharePanelCopy.footnotesDetail) ${CONVERSATIONS_RISK}`", in: Self.modal)
-                    XCTAssertEqual(row.detail, SharePanelCopy.footnotesDetail + " " + SharePanelCopy.conversationsRisk)
-                } else {
-                    assertSays(web, "detail: '\(row.detail)'", in: Self.modal)
-                }
+            XCTAssertEqual(panel.layers.count, webRows.count, "\(kind)'s Includes count")
+            for (row, webRow) in zip(panel.layers, webRows) {
+                XCTAssertEqual(webRow.contains("layer: null"), row.layer == nil, "\(kind) \(row.name)")
+                if let layer = row.layer { assertSays(webRow, "layer: '\(layer.rawValue)'", in: Self.modal) }
+                XCTAssertEqual(webRow.contains("under: 'taskPages'"), row.isNested, "\(kind) \(row.name) nesting")
+                XCTAssertEqual(webRow.contains("warn: true"), row.warns, "\(kind) \(row.name) risk")
             }
+            XCTAssertEqual(panel.layers(l10n: zh).count, webRows.count)
         }
-        assertSays(web, "export const CONVERSATIONS_RISK = '\(SharePanelCopy.conversationsRisk)';", in: Self.modal)
+        for (key, args) in [
+            (OrbitL10n.Settings.shareConversationsRisk, [:]),
+            (OrbitL10n.Settings.shareFootnotesDetail, [:]),
+            (OrbitL10n.Settings.shareLayerMessages, [:]),
+            (OrbitL10n.Settings.shareLayerToolOutput, [:]),
+            (OrbitL10n.Settings.shareLayerOverview, [:]),
+            (OrbitL10n.Settings.shareLayerTaskPages, [:]),
+            (OrbitL10n.Settings.shareLayerCommentsFiles, [:]),
+            (OrbitL10n.Settings.shareLayerConversations, [:]),
+            (OrbitL10n.Settings.shareLayerDocuments, [:]),
+            (OrbitL10n.Settings.shareLayerFootnotes, [:]),
+            (OrbitL10n.Settings.shareCountRuns, ["count": .number(2)]),
+            (OrbitL10n.Settings.shareCountRunsCoordinator, ["count": .number(2)]),
+        ] as [(String, [String: OrbitL10n.Argument])] {
+            assertSays(web, "'\(key)'", in: Self.modal)
+            XCTAssertFalse(zh.t(key, args).isEmpty)
+        }
+        XCTAssertEqual(en.t(OrbitL10n.Settings.shareConversationsRisk), SharePanelCopy.conversationsRisk)
         let contract = try source(Self.contract)
         assertSays(contract, "`\(SharePanelCopy.conversationsRisk)`", in: Self.contract)
-        // What a project's transcripts are: its runs, and the coordinator when there are more of them.
-        assertSays(web, "`${countOf(counts.runs ?? 0, 'run')}${(counts.transcripts ?? 0) > (counts.runs ?? 0) ? ' and the coordinator' : ''}. ${CONVERSATIONS_RISK}`",
-                   in: Self.modal)
     }
 
     func testEachLayersCountIsTheDialogsCount() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.modal)
-        assertSays(web, "count: () => '\(SharePanelCopy.always)'", in: Self.modal)
-        for (field, noun) in [("messages", "message"), ("toolCalls", "call"), ("comments", "comment"),
-                              ("transcripts", "transcript"), ("tasks", "task"), ("documents", "document"),
-                              ("footnotes", "footnote")] {
-            assertSays(web, "countOf(counts.\(field) ?? 0, '\(noun)')", in: Self.modal)
+        assertSays(web, "t('settings.shareAlways')", in: Self.modal)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.shareAlways), SharePanelCopy.always)
+        for key in [
+            OrbitL10n.Settings.shareCountMessages,
+            OrbitL10n.Settings.shareCountCalls,
+            OrbitL10n.Settings.shareCountComments,
+            OrbitL10n.Settings.shareCountFiles,
+            OrbitL10n.Settings.shareCountTranscripts,
+            OrbitL10n.Settings.shareCountTasks,
+            OrbitL10n.Settings.shareCountDocuments,
+            OrbitL10n.Settings.shareCountFootnotes,
+        ] {
+            assertSays(web, "'\(key)'", in: Self.modal)
+            XCTAssertFalse(zh.t(key, ["count": .number(2)]).isEmpty)
         }
-        assertSays(web, "...(counts.files ? [countOf(counts.files, 'file')] : [])].join(' · ')", in: Self.modal)
-        let lib = try source(Self.lib)
-        assertSays(lib, "export const countOf = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;",
-                   in: Self.lib)
         XCTAssertEqual([SharePanelCopy.countOf(1, "call"), SharePanelCopy.countOf(0, "task"),
                         SharePanelCopy.countOf(29, "comment")], ["1 call", "0 tasks", "29 comments"])
     }
 
     func testIncludesUpdatesAndExpiresAreTheDialogsRows() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let web = try source(Self.modal)
-        assertSays(web, "<div className=\"share-dialog-label\">\(SharePanelCopy.includes)</div>", in: Self.modal)
-        assertSays(web, "<span className=\"share-dialog-key\">\(SharePanelCopy.updates)</span>", in: Self.modal)
-        let live = try slice(web, from: "<span className=\"share-dialog-live\">", to: "</span>")
-        XCTAssertEqual(lastWords(live), SharePanelCopy.live,
-                       "\(Self.modal) no longer says \(SharePanelCopy.live)")
-        assertSays(web, "<span className=\"share-dialog-key\">\(SharePanelCopy.expires)</span>", in: Self.modal)
-        assertSays(web, "aria-label=\"\(SharePanelCopy.expires)\"", in: Self.modal)
-        assertSays(web, "`Until ${shortDate(expiry)}`", in: Self.modal)
-        assertSays(web, "Stops working {shortDate(expiry)}", in: Self.modal)
+        for (key, value) in [
+            (OrbitL10n.Settings.shareIncludes, SharePanelCopy.includes),
+            (OrbitL10n.Settings.shareUpdates, SharePanelCopy.updates),
+            (OrbitL10n.Settings.shareLiveLine, SharePanelCopy.live),
+            (OrbitL10n.Settings.shareExpires, SharePanelCopy.expires),
+        ] {
+            assertSays(web, "t('\(key)')", in: Self.modal)
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
+        assertSays(web, "t('settings.shareUntilDate',", in: Self.modal)
+        assertSays(web, "t('settings.shareStopsWorkingDate',", in: Self.modal)
         let contract = try source(Self.contract)
         assertSays(contract, "「\(SharePanelCopy.live)」", in: Self.contract)
     }
 
     func testExpiresOffersTheDialogsChoices() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let lib = try source(Self.lib)
-        for choice in ShareExpiryChoice.all {
-            let days = choice.days.map(String.init) ?? "null"
-            assertSays(lib, "{ value: '\(choice.value)', label: '\(choice.label)', days: \(days) }", in: Self.lib)
+        for (value, key, days) in [
+            ("never", OrbitL10n.Settings.accessTokensExpiryNever, "null"),
+            ("1", OrbitL10n.Settings.shareExpiry1Day, "1"),
+            ("7", OrbitL10n.Settings.shareExpiry7Days, "7"),
+            ("30", OrbitL10n.Settings.shareExpiry30Days, "30"),
+        ] {
+            assertSays(lib, "value: '\(value)', label: '\(en.t(key))', labelKey: '\(key)', days: \(days)", in: Self.lib)
+            XCTAssertFalse(zh.t(key).isEmpty)
         }
-        assertSays(lib, "toLocaleDateString('en-US', { month: 'short', day: 'numeric' })", in: Self.lib)
+        XCTAssertEqual(ShareExpiryChoice.all.map(\.label), [
+            en.t(OrbitL10n.Settings.accessTokensExpiryNever),
+            en.t(OrbitL10n.Settings.shareExpiry1Day),
+            en.t(OrbitL10n.Settings.shareExpiry7Days),
+            en.t(OrbitL10n.Settings.shareExpiry30Days),
+        ])
+        assertSays(lib, "formatUiDate(", in: Self.lib)
 
         // The panel's own renderings, against the dialog's templates.
         var panel = SharePanel(kind: .task)
@@ -253,10 +315,12 @@ final class SharePanelCopyParityTests: XCTestCase {
 
     func testHowOftenItWasOpenedIsTheListsLine() throws {
         let lib = try source(Self.lib)
-        for phrase in ["if (link.viewCount === 0) return '\(SharePanelCopy.notOpenedYet)';",
-                       "link.viewCount === 1 ? 'once' : `${link.viewCount} times`",
-                       "`Viewed ${times} · last ${ago(link.lastViewedAt, now)}` : `Viewed ${times}`"] {
-            assertSays(lib, phrase, in: Self.lib)
+        for key in [
+            OrbitL10n.Settings.shareNotOpenedYet,
+            OrbitL10n.Settings.shareViewedCount,
+            OrbitL10n.Settings.shareViewedCountLast,
+        ] {
+            assertSays(lib, "'\(key)'", in: Self.lib)
         }
         let now = Date(timeIntervalSince1970: 1_790_337_600)
         XCTAssertEqual(SharePanelCopy.viewsLine(viewCount: 14, lastViewedAt: "2026-09-25T10:00:00.000Z", now: now),

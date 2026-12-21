@@ -175,5 +175,13 @@
   "shareSessionGoneDetail": "你分享的内容已放入新的会话草稿中。",
   "shareTextItem": "文本",
   "shareLinkItem": "链接",
-  "shareFileItem": "文件"
+  "shareFileItem": "文件",
+  "unknown": "未知",
+  "statusOpen": "开启",
+  "statusInProgress": "进行中",
+  "statusDone": "已完成",
+  "statusCompleted": "已完成",
+  "statusFailed": "失败",
+  "statusCancelled": "已取消",
+  "statusTrash": "废纸篓"
 }

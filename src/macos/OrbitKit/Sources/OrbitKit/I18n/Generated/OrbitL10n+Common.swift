@@ -178,6 +178,14 @@ extension OrbitL10n {
         public static let shareTextItem = "common.shareTextItem"
         public static let shareLinkItem = "common.shareLinkItem"
         public static let shareFileItem = "common.shareFileItem"
+        public static let unknown = "common.unknown"
+        public static let statusOpen = "common.statusOpen"
+        public static let statusInProgress = "common.statusInProgress"
+        public static let statusDone = "common.statusDone"
+        public static let statusCompleted = "common.statusCompleted"
+        public static let statusFailed = "common.statusFailed"
+        public static let statusCancelled = "common.statusCancelled"
+        public static let statusTrash = "common.statusTrash"
     }
 
     static let commonEn: [String: [Node]] = [
@@ -358,6 +366,14 @@ extension OrbitL10n {
         "common.shareTextItem": [.text("Text")],
         "common.shareLinkItem": [.text("Link")],
         "common.shareFileItem": [.text("File")],
+        "common.unknown": [.text("unknown")],
+        "common.statusOpen": [.text("Open")],
+        "common.statusInProgress": [.text("In progress")],
+        "common.statusDone": [.text("Done")],
+        "common.statusCompleted": [.text("Completed")],
+        "common.statusFailed": [.text("Failed")],
+        "common.statusCancelled": [.text("Cancelled")],
+        "common.statusTrash": [.text("Trash")],
     ]
 
     static let commonZhHans: [String: [Node]] = [
@@ -538,5 +554,13 @@ extension OrbitL10n {
         "common.shareTextItem": [.text("文本")],
         "common.shareLinkItem": [.text("链接")],
         "common.shareFileItem": [.text("文件")],
+        "common.unknown": [.text("未知")],
+        "common.statusOpen": [.text("开启")],
+        "common.statusInProgress": [.text("进行中")],
+        "common.statusDone": [.text("已完成")],
+        "common.statusCompleted": [.text("已完成")],
+        "common.statusFailed": [.text("失败")],
+        "common.statusCancelled": [.text("已取消")],
+        "common.statusTrash": [.text("废纸篓")],
     ]
 }

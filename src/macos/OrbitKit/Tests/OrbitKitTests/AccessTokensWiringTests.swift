@@ -77,7 +77,7 @@ final class AccessTokensWiringTests: XCTestCase {
         XCTAssertTrue(page.contains("ForEach(AccessTokensList.Tab.allCases)"))
         XCTAssertTrue(page.contains("AccessTokensList.tokens(tokens, in: tab)"))
         XCTAssertTrue(page.contains("AccessTokenRow(token: token, now: Date())"))
-        XCTAssertTrue(page.contains("Text(AccessTokensList.subtitle + \" \" + AccessTokensList.issuedOnTheWeb)"),
+        XCTAssertTrue(page.contains("Text(l10n.t(OrbitL10n.Settings.subtitleAccessTokens) + \" \" + l10n.t(OrbitL10n.Settings.accessTokensIssuedOnWeb))"),
                       "the page says where a new token is made, since it can't make one")
         XCTAssertTrue(page.contains(".task { await model.accessTokens?.load() }"))
         XCTAssertTrue(page.contains(".refreshable { await model.accessTokens?.load() }"))
@@ -90,10 +90,10 @@ final class AccessTokensWiringTests: XCTestCase {
         XCTAssertFalse(row.contains("revoke(token)"), "a swipe asks first; it never revokes by itself")
         XCTAssertTrue(row.contains("pendingRevoke = token"))
 
-        XCTAssertTrue(page.contains(".orbitConfirmation(AccessTokensList.revokeTitle, isPresented: revokeAsked,"))
-        XCTAssertTrue(page.contains("Button(AccessTokensList.revoke, role: .destructive) { Task { await revoke(token) } }"))
-        XCTAssertTrue(page.contains("Text(AccessTokensList.revokeDetail)"))
-        XCTAssertTrue(page.contains("show(AccessTokensList.notRevoked(reason))"), "a failed revoke says why")
+        XCTAssertTrue(page.contains(".orbitConfirmation({ AccessTokensList.revokeTitle($0, l10n: l10n) }, isPresented: revokeAsked,"))
+        XCTAssertTrue(page.contains("Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke), role: .destructive) { Task { await revoke(token) } }"))
+        XCTAssertTrue(page.contains("Text(l10n.t(OrbitL10n.Settings.accessTokensRevokeDetail))"))
+        XCTAssertTrue(page.contains("show(AccessTokensList.notRevoked(reason, l10n: l10n))"), "a failed revoke says why")
     }
 
     /// macOS: its own `SettingsMacAccessTokensPage` in `SettingsMacShell`, read when the page opens,
@@ -104,24 +104,24 @@ final class AccessTokensWiringTests: XCTestCase {
 
         let section = try macSection()
         XCTAssertTrue(section.contains(".task { await model.accessTokens?.load() }"))
-        XCTAssertTrue(section.contains("Text(AccessTokensList.issuedOnTheWeb)"))
+        XCTAssertTrue(section.contains("Text(l10n.t(OrbitL10n.Settings.accessTokensIssuedOnWeb))"))
         XCTAssertTrue(section.contains("SettingsMacTabs("))
         XCTAssertTrue(section.contains("AccessTokensList.Tab.allCases"))
         // One cell per column under the heads, not the shared AccessTokenRow block (task 35D6ZFlV).
         XCTAssertTrue(section.contains("private func row(_ token: AccessToken, first: Bool, width: CGFloat)"))
-        XCTAssertTrue(section.contains("private static func columns(for table: CGFloat)"))
+        XCTAssertTrue(section.contains("private static func columns(for table: CGFloat, l10n: OrbitL10n)"))
         XCTAssertTrue(section.contains("Self.width(cols[0].1, of: width)"))
         XCTAssertTrue(section.contains("AccessTokensList.hint(token)"))
-        XCTAssertTrue(section.contains("AccessTokensList.workspacesLine(token)"))
-        XCTAssertTrue(section.contains("AccessTokensList.neverExpires"))
-        XCTAssertTrue(section.contains("by orbit login"))
+        XCTAssertTrue(section.contains("AccessTokensList.workspacesLine(token, l10n: l10n)"))
+        XCTAssertTrue(section.contains("OrbitL10n.Settings.accessTokensNeverExpires"))
+        XCTAssertTrue(section.contains("OrbitL10n.Settings.accessTokensCreatedCli"))
         XCTAssertFalse(section.contains("AccessTokenRow(token: token, now: Date())"))
         XCTAssertTrue(section.contains("if AccessTokensList.canRevoke(token) {"))
-        XCTAssertTrue(section.contains("Button(AccessTokensList.revoke) { pendingRevoke = token }"),
+        XCTAssertTrue(section.contains("Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke)) { pendingRevoke = token }"),
                       "the row's button only asks")
-        XCTAssertTrue(section.contains(".orbitConfirmation(AccessTokensList.revokeTitle(token), isPresented: revokeAsked(token)) {"))
-        XCTAssertTrue(section.contains("Button(AccessTokensList.revoke, role: .destructive) { Task { await revoke(token) } }"))
-        XCTAssertTrue(section.contains("Text(AccessTokensList.revokeDetail)"))
+        XCTAssertTrue(section.contains(".orbitConfirmation(AccessTokensList.revokeTitle(token, l10n: l10n), isPresented: revokeAsked(token)) {"))
+        XCTAssertTrue(section.contains("Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke), role: .destructive) { Task { await revoke(token) } }"))
+        XCTAssertTrue(section.contains("Text(l10n.t(OrbitL10n.Settings.accessTokensRevokeDetail))"))
     }
 
     /// Both read one model per account, which `AppModel` builds with the others.

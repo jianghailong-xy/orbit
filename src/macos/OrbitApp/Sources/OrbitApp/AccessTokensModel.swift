@@ -13,6 +13,7 @@ final class AccessTokensModel {
     /// How the list fetches have gone, so a failed fetch never reads as "No active tokens".
     private(set) var loadState = ListLoadState()
     var errorText: String?
+    var errorReason: String?
     /// The token whose revoke is on its way, so its row can say so and not be pressed twice.
     private(set) var revokingID: String?
 
@@ -32,9 +33,12 @@ final class AccessTokensModel {
         do {
             tokens = try await api.accessTokens()
             errorText = nil
+            errorReason = nil
             loadState.succeed()
         } catch {
-            errorText = AccessTokensList.couldNotLoad + " " + APIClient.failureReason(error)
+            let reason = APIClient.failureReason(error)
+            errorReason = reason
+            errorText = AccessTokensList.couldNotLoad + " " + reason
             loadState.fail()
         }
     }

@@ -3,7 +3,6 @@ import type { AccessTokenLifetime } from '../api';
 import {
   DEFAULT_EXPIRY,
   EXPIRY_OPTIONS,
-  NEVER_EXPIRES_WARNING,
   FILES_SCOPE,
   NOTIFY_SCOPE,
   SCOPE_GROUPS,
@@ -12,6 +11,7 @@ import {
   fullDate,
   scopesOfPreset,
 } from '../lib/accessTokens';
+import { useLocale } from '../lib/locale';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Checkbox } from './ui/Checkbox';
@@ -49,10 +49,11 @@ export function NewAccessTokenDialog({
   creating: boolean;
   workspaces: readonly { id: string; name: string }[];
 }) {
+  const { t } = useLocale();
   // The name is where typing starts.
   const name = useRef<HTMLInputElement>(null);
   return (
-    <Dialog open={open} onClose={onClose} title="New access token" width={560} initialFocus={name} className="access-token-dialog">
+    <Dialog open={open} onClose={onClose} title={t('settings.accessTokensDialogTitle')} width={560} initialFocus={name} className="access-token-dialog">
       <NewTokenForm nameRef={name} onClose={onClose} onCreate={onCreate} creating={creating} workspaces={workspaces} />
     </Dialog>
   );
@@ -71,6 +72,7 @@ function NewTokenForm({
   creating: boolean;
   workspaces: readonly { id: string; name: string }[];
 }) {
+  const { t, locale } = useLocale();
   const [name, setName] = useState('');
   const [preset, setPreset] = useState<ScopePreset>('read');
   const [picked, setPicked] = useState<string[]>([]);
@@ -104,12 +106,12 @@ function NewTokenForm({
   return (
     <div className="access-token-form">
       <label className="access-token-field">
-        <span className="access-token-label">Name</span>
+        <span className="access-token-label">{t('settings.accessTokensColName')}</span>
         <Input
           ref={nameRef}
           value={name}
           maxLength={100}
-          placeholder="What it’s for, e.g. Nightly report script"
+          placeholder={t('settings.accessTokensNamePlaceholder')}
           onChange={(event) => setName(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.repeat && !event.nativeEvent.isComposing) create();
@@ -119,26 +121,26 @@ function NewTokenForm({
 
       <div className="access-token-field">
         <span className="access-token-label" id="access-token-access">
-          Access
+          {t('settings.accessTokensColAccess')}
         </span>
         <RadioGroup<ScopePreset> aria-labelledby="access-token-access" variant="button" value={preset} onValueChange={choosePreset}>
           {SCOPE_PRESETS.map((option) => (
             <Radio key={option.value} value={option.value}>
-              {option.label}
+              {t(option.labelKey)}
             </Radio>
           ))}
         </RadioGroup>
         {preset === 'custom' ? (
-          <div className="access-token-scopes" role="group" aria-label="Scopes">
+          <div className="access-token-scopes" role="group" aria-label={t('settings.accessTokensScopesLabel')}>
             {SCOPE_GROUPS.map((group) => (
               <div key={group.resource} className="access-token-scope-row">
-                <span>{group.resource}</span>
+                <span>{t(group.resourceKey)}</span>
                 <Checkbox checked={picked.includes(group.read)} onCheckedChange={(on) => toggle(group.read, on)}>
-                  Read
+                  {t('settings.accessTokensPermRead')}
                 </Checkbox>
                 {group.write ? (
                   <Checkbox checked={picked.includes(group.write)} onCheckedChange={(on) => toggle(group.write!, on)}>
-                    Write
+                    {t('settings.accessTokensPermWrite')}
                   </Checkbox>
                 ) : (
                   <span />
@@ -146,74 +148,69 @@ function NewTokenForm({
               </div>
             ))}
             <div className="access-token-scope-row">
-              <span>Drive</span>
+              <span>{t('settings.accessTokensResourceDrive')}</span>
               <Checkbox checked={picked.includes(FILES_SCOPE)} onCheckedChange={(on) => toggle(FILES_SCOPE, on)}>
-                Read &amp; write
+                {t('settings.accessTokensPresetReadWrite')}
               </Checkbox>
               <span />
             </div>
             <div className="access-token-scope-row">
-              <span>Notifications</span>
+              <span>{t('settings.accessTokensResourceNotifications')}</span>
               <Checkbox checked={picked.includes(NOTIFY_SCOPE)} onCheckedChange={(on) => toggle(NOTIFY_SCOPE, on)}>
-                Send
+                {t('settings.accessTokensPermSend')}
               </Checkbox>
               <span />
             </div>
           </div>
         ) : (
           <div className="access-token-help">
-            {preset === 'read'
-              ? 'Reads tasks, projects, sessions, workspaces, runners, the wiki and live events. Changes nothing.'
-              : 'Reads and changes tasks, projects, sessions, workspaces, the wiki and Files, reads runners and live events, and sends notifications to your Orbit apps.'}
+            {preset === 'read' ? t('settings.accessTokensReadHelp') : t('settings.accessTokensReadWriteHelp')}
           </div>
         )}
-        <div className="access-token-help">
-          No token can confirm, approve or decide anything for you — those stay with you, signed in to Orbit.
-        </div>
+        <div className="access-token-help">{t('settings.accessTokensNoApprovalHelp')}</div>
       </div>
 
       <div className="access-token-field">
         <span className="access-token-label" id="access-token-workspaces">
-          Workspaces
+          {t('settings.accessTokensColWorkspaces')}
         </span>
         <MultiSelect
           aria-labelledby="access-token-workspaces"
           clearable
-          placeholder="All workspaces"
+          placeholder={t('settings.accessTokensAllWorkspaces')}
           value={workspaceIds}
           onValueChange={setWorkspaceIds}
           options={workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name }))}
         />
-        <div className="access-token-help">
-          Leave empty for all of them. A token limited to workspaces reaches only their tasks, their sessions and the
-          workspaces themselves.
-        </div>
+        <div className="access-token-help">{t('settings.accessTokensWorkspacesHelp')}</div>
       </div>
 
       <div className="access-token-field">
         <span className="access-token-label" id="access-token-expiry">
-          Expires
+          {t('settings.accessTokensColExpires')}
         </span>
         <RadioGroup<string> aria-labelledby="access-token-expiry" variant="button" value={expiry} onValueChange={setExpiry}>
           {EXPIRY_OPTIONS.map((option) => (
             <Radio key={option.value} value={option.value}>
-              {option.label}
+              {t(option.labelKey)}
             </Radio>
           ))}
         </RadioGroup>
         {lifetime === null ? (
-          <Alert type="warning" className="access-token-never-warning" title={NEVER_EXPIRES_WARNING} />
+          <Alert type="warning" className="access-token-never-warning" title={t('settings.accessTokensNeverWarning')} />
         ) : (
           <div className="access-token-help">
-            Stops working on {fullDate(new Date(Date.now() + lifetime * DAY_MS).toISOString())}.
+            {t('settings.accessTokensStopsWorkingOn', {
+              date: fullDate(new Date(Date.now() + lifetime * DAY_MS).toISOString(), locale),
+            })}
           </div>
         )}
       </div>
 
       <div className="access-token-actions">
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" disabled={!canCreate} loading={creating} onClick={create}>
-          Create token
+          {t('settings.accessTokensCreateButton')}
         </Button>
       </div>
     </div>

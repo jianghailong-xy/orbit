@@ -175,5 +175,13 @@
   "shareSessionGoneDetail": "Your shared items are in a new session draft instead.",
   "shareTextItem": "Text",
   "shareLinkItem": "Link",
-  "shareFileItem": "File"
+  "shareFileItem": "File",
+  "unknown": "unknown",
+  "statusOpen": "Open",
+  "statusInProgress": "In progress",
+  "statusDone": "Done",
+  "statusCompleted": "Completed",
+  "statusFailed": "Failed",
+  "statusCancelled": "Cancelled",
+  "statusTrash": "Trash"
 }

@@ -1040,6 +1040,7 @@ struct SettingsMacGithubPage: View {
 /// alone (docs/personal-access-token-design.md §9).
 struct SettingsMacAccessTokensPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
 
     @State private var tab: AccessTokensList.Tab = .active
@@ -1050,10 +1051,19 @@ struct SettingsMacAccessTokensPage: View {
     /// The web's columns (`AccessTokenTable`) and the share of the table each takes, from the cells' boxes on parity run
     /// 49020469961: at 1100 the table is as wide as its content (140/178/129/109/98/111 pt in 772), and at 1600 it has
     /// the room to widen (168/213/154/132/116/133 in 1032). The Revoke column takes the rest at both sizes.
-    private static func columns(for table: CGFloat) -> [(String, CGFloat)] {
-        table >= 900
-            ? [("Name", 0.1628), ("Access", 0.2064), ("Workspaces", 0.1492), ("Expires", 0.1279), ("Last used", 0.1124), ("Created", 0.1289)]
-            : [("Name", 0.1813), ("Access", 0.2306), ("Workspaces", 0.1671), ("Expires", 0.1412), ("Last used", 0.1270), ("Created", 0.1438)]
+    private static func columns(for table: CGFloat, l10n: OrbitL10n) -> [(String, CGFloat)] {
+        let headers = [
+            l10n.t(OrbitL10n.Settings.accessTokensColName),
+            l10n.t(OrbitL10n.Settings.accessTokensColAccess),
+            l10n.t(OrbitL10n.Settings.accessTokensColWorkspaces),
+            l10n.t(OrbitL10n.Settings.accessTokensColExpires),
+            l10n.t(OrbitL10n.Settings.accessTokensColLastUsed),
+            l10n.t(OrbitL10n.Settings.accessTokensColCreated),
+        ]
+        let widths: [CGFloat] = table >= 900
+            ? [0.1628, 0.2064, 0.1492, 0.1279, 0.1124, 0.1289]
+            : [0.1813, 0.2306, 0.1671, 0.1412, 0.1270, 0.1438]
+        return Array(zip(headers, widths))
     }
 
     var body: some View {
@@ -1064,7 +1074,7 @@ struct SettingsMacAccessTokensPage: View {
             VStack(alignment: .leading, spacing: 14) {
                 SettingsMacTabs(
                     tabs: AccessTokensList.Tab.allCases.map {
-                        (value: $0, label: $0.label, count: AccessTokensList.tokens(tokens, in: $0).count)
+                        (value: $0, label: $0.label(l10n: l10n), count: AccessTokensList.tokens(tokens, in: $0).count)
                     },
                     selection: $tab
                 )
@@ -1077,8 +1087,9 @@ struct SettingsMacAccessTokensPage: View {
                         .padding(.vertical, 32)
                 case .failed:
                     HStack(spacing: 8) {
-                        Text(model.accessTokens?.errorText ?? AccessTokensList.couldNotLoad)
-                        Button(SharePanelCopy.retry) { Task { await model.accessTokens?.load() } }
+                        Text(model.accessTokens?.errorReason.map { "\(l10n.t(OrbitL10n.Settings.accessTokensCouldNotLoad)) \($0)" }
+                             ?? l10n.t(OrbitL10n.Settings.accessTokensCouldNotLoad))
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.accessTokens?.load() } }
                             .buttonStyle(MacWebButtonStyle(small: true))
                     }
                     .font(.orbitSubtext)
@@ -1105,16 +1116,16 @@ struct SettingsMacAccessTokensPage: View {
     /// The web's head: the title, its line, and New token at its end. Issuing is the web's alone, so New token opens
     /// the web's Access tokens page, and says so.
     private var head: some View {
-        SettingsMacHead(title: SettingsMacPage.accessTokens.title, subtitle: SettingsMacPage.accessTokens.subtitle) {
+        SettingsMacHead(title: SettingsMacPage.accessTokens.title(l10n: l10n), subtitle: SettingsMacPage.accessTokens.subtitle(l10n: l10n)) {
             Button {
                 if let url = model.baseURL?.appendingPathComponent("settings/access-tokens") { openURL(url) }
             } label: {
                 // The web's 16 px sides (its 15 and the 1 px border): 101 wide.
-                Text("New token").padding(.horizontal, 2)
+                Text(l10n.t(OrbitL10n.Settings.accessTokensNewButton)).padding(.horizontal, 2)
             }
             .buttonStyle(MacWebButtonStyle(kind: .primary))
             .disabled(model.baseURL == nil)
-            .help(Text(AccessTokensList.issuedOnTheWeb))
+            .help(Text(l10n.t(OrbitL10n.Settings.accessTokensIssuedOnWeb)))
             // The web's button is 101 wide with 16 before it; the line beside it wraps where the web's does.
             .padding(.leading, 4)
         }
@@ -1124,12 +1135,12 @@ struct SettingsMacAccessTokensPage: View {
     /// per column for each token, or the tab's empty line, in a 1 pt frame on 12 pt corners. A GeometryReader gives
     /// every cell the same width without feeding its own size back into that width (a loop that stalled the app).
     private func table(_ shown: [AccessToken]) -> some View {
-        let contentHeight = 54 + 1 + (shown.isEmpty ? 54 : shown.reduce(CGFloat(0)) { $0 + Self.rowHeight($1) })
+        let contentHeight = 54 + 1 + (shown.isEmpty ? 54 : shown.reduce(CGFloat(0)) { $0 + Self.rowHeight($1, l10n: l10n) })
         return GeometryReader { geometry in
             let content = max(0, geometry.size.width - 2)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
-                    ForEach(Array(Self.columns(for: content).enumerated()), id: \.offset) { _, column in
+                    ForEach(Array(Self.columns(for: content, l10n: l10n).enumerated()), id: \.offset) { _, column in
                         Text(column.0)
                             .font(.orbitListTitle.weight(.semibold))
                             .foregroundStyle(OrbitTokens.Palette.text1)
@@ -1146,7 +1157,7 @@ struct SettingsMacAccessTokensPage: View {
                 Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
 
                 if shown.isEmpty {
-                    Text(tab.empty)
+                    Text(tab.empty(l10n: l10n))
                         .font(.orbitListTitle)
                         .foregroundStyle(Color.primary.opacity(0.25))
                         .frame(maxWidth: .infinity, minHeight: 54)
@@ -1166,9 +1177,9 @@ struct SettingsMacAccessTokensPage: View {
 
     /// A row's height: the tallest cell — the name (22 pt a line plus its 19 pt hint), the workspaces line(s), or the
     /// 22/19 pt Expires and Created cells — plus the web's 16 pt above and below.
-    private static func rowHeight(_ token: AccessToken) -> CGFloat {
+    private static func rowHeight(_ token: AccessToken, l10n: OrbitL10n) -> CGFloat {
         let name = 22 * (token.name.count > 22 ? 2 : 1) + 19
-        let workspaces = 22 * (AccessTokensList.workspacesLine(token).count > 24 ? 2 : 1)
+        let workspaces = 22 * (AccessTokensList.workspacesLine(token, l10n: l10n).count > 24 ? 2 : 1)
         return max(CGFloat(max(name, workspaces)), 41) + 32
     }
 
@@ -1181,7 +1192,7 @@ struct SettingsMacAccessTokensPage: View {
     /// Created — then Revoke for one that still works.
     private func row(_ token: AccessToken, first: Bool, width: CGFloat) -> some View {
         let ink = token.state == .active ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3
-        let cols = Self.columns(for: width)
+        let cols = Self.columns(for: width, l10n: l10n)
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(token.name)
@@ -1198,7 +1209,7 @@ struct SettingsMacAccessTokensPage: View {
             .padding(.horizontal, 16)
             .frame(width: Self.width(cols[0].1, of: width), alignment: .leading)
 
-            Text(AccessTokensList.scopeSummary(token.scopes))
+            Text(AccessTokensList.scopeSummary(token.scopes, l10n: l10n))
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
                 .lineLimit(1)
@@ -1207,7 +1218,7 @@ struct SettingsMacAccessTokensPage: View {
                 .padding(.horizontal, 16)
                 .frame(width: Self.width(cols[1].1, of: width), alignment: .leading)
 
-            Text(AccessTokensList.workspacesLine(token))
+            Text(AccessTokensList.workspacesLine(token, l10n: l10n))
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
                 .lineLimit(2)
@@ -1226,15 +1237,15 @@ struct SettingsMacAccessTokensPage: View {
 
             Spacer(minLength: 8)
             if AccessTokensList.canRevoke(token) {
-                Button(AccessTokensList.revoke) { pendingRevoke = token }
+                Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke)) { pendingRevoke = token }
                     .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
                     .disabled(model.accessTokens?.revokingID == token.id)
                     // On the row that asked, so only its own token's question is ever up.
-                    .orbitConfirmation(AccessTokensList.revokeTitle(token), isPresented: revokeAsked(token)) {
-                        Button(AccessTokensList.revoke, role: .destructive) { Task { await revoke(token) } }
-                        Button(SharePanelCopy.cancel, role: .cancel) {}
+                    .orbitConfirmation(AccessTokensList.revokeTitle(token, l10n: l10n), isPresented: revokeAsked(token)) {
+                        Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke), role: .destructive) { Task { await revoke(token) } }
+                        Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
                     } message: {
-                        Text(AccessTokensList.revokeDetail)
+                        Text(l10n.t(OrbitL10n.Settings.accessTokensRevokeDetail))
                     }
                     .padding(.trailing, 16)
             }
@@ -1251,22 +1262,22 @@ struct SettingsMacAccessTokensPage: View {
     @ViewBuilder private func expiryCell(_ token: AccessToken, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if token.state != .active {
-                Text(AccessTokensList.endedLine(token))
+                Text(AccessTokensList.endedLine(token, l10n: l10n))
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
                     .lineLimit(2)
                     .frame(minHeight: 22, alignment: .leading)
             } else if let expiresAt = token.expiresAt {
-                Text(AccessTokensList.fullDate(expiresAt) ?? expiresAt)
+                Text(AccessTokensList.fullDate(expiresAt, l10n: l10n) ?? expiresAt)
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
                     .frame(minHeight: 22, alignment: .leading)
-                if let until = AccessTokensList.untilLine(expiresAt, now: Date()) {
+                if let until = AccessTokensList.untilLine(expiresAt, now: Date(), l10n: l10n) {
                     Text(until).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
                         .frame(minHeight: 19, alignment: .leading)
                 }
             } else {
-                Text(AccessTokensList.neverExpires)
+                Text(l10n.t(OrbitL10n.Settings.accessTokensNeverExpires))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(Color.orange)
                     .padding(.horizontal, 6)
@@ -1281,17 +1292,17 @@ struct SettingsMacAccessTokensPage: View {
     @ViewBuilder private func lastUsedCell(_ token: AccessToken, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let lastUsedAt = token.lastUsedAt {
-                Text(RelativeTime.ago(lastUsedAt, now: Date()) ?? "unknown")
+                Text(RelativeTime.ago(lastUsedAt, now: Date()) ?? l10n.t(OrbitL10n.Common.unknown))
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
                     .frame(minHeight: 22, alignment: .leading)
-                Text(token.lastUsedIp ?? AccessTokensList.addressUnknown)
+                Text(token.lastUsedIp ?? l10n.t(OrbitL10n.Settings.accessTokensAddressUnknown))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(minHeight: 19, alignment: .leading)
                     .help(token.lastUsedUserAgent ?? "")
             } else {
-                Text(AccessTokensList.neverUsed)
+                Text(l10n.t(OrbitL10n.Settings.accessTokensNeverUsed))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(minHeight: 19, alignment: .leading)
@@ -1303,11 +1314,13 @@ struct SettingsMacAccessTokensPage: View {
     /// The web's Created cell: the day, and where it was issued (`CREATED_VIA`).
     @ViewBuilder private func createdCell(_ token: AccessToken, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(AccessTokensList.fullDate(token.createdAt) ?? token.createdAt)
+            Text(AccessTokensList.fullDate(token.createdAt, l10n: l10n) ?? token.createdAt)
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
                 .frame(minHeight: 22, alignment: .leading)
-            Text(token.createdVia == "CLI_DEVICE" ? "by orbit login" : "in Settings")
+            Text(token.createdVia == "CLI_DEVICE"
+                 ? l10n.t(OrbitL10n.Settings.accessTokensCreatedCli)
+                 : l10n.t(OrbitL10n.Settings.accessTokensCreatedWeb))
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .frame(minHeight: 19, alignment: .leading)
@@ -1321,7 +1334,8 @@ struct SettingsMacAccessTokensPage: View {
 
     private func revoke(_ token: AccessToken) async {
         guard let accessTokens = model.accessTokens else { return }
-        outcome = await accessTokens.revoke(token).map(AccessTokensList.notRevoked) ?? AccessTokensList.revoked
+        outcome = await accessTokens.revoke(token).map { AccessTokensList.notRevoked($0, l10n: l10n) }
+            ?? l10n.t(OrbitL10n.Settings.accessTokensRevoked)
     }
 }
 

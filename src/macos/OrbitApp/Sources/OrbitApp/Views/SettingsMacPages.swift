@@ -366,6 +366,7 @@ struct SettingsMacAppearancePage: View {
 /// ⋯ whose last item turns the link off. A press on an active link opens its Share panel.
 struct SettingsMacSharedLinksPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var tab: SharedLinksList.Tab = .active
     @State private var pendingTurnOff: OrbitKit.ShareLink?
     @State private var sharing: OrbitKit.ShareLink?
@@ -375,22 +376,23 @@ struct SettingsMacSharedLinksPage: View {
         let shown = SharedLinksList.links(links, in: tab)
         SettingsMacPageBody {
             VStack(alignment: .leading, spacing: 14) {
-                SettingsMacTabs(tabs: SharedLinksList.Tab.allCases.map { (value: $0, label: $0.label, count: SharedLinksList.links(links, in: $0).count) },
+                SettingsMacTabs(tabs: SharedLinksList.Tab.allCases.map { (value: $0, label: $0.label(l10n: l10n), count: SharedLinksList.links(links, in: $0).count) },
                                 selection: $tab)
                 switch LoadFailureLogic.presentation(model.sharedLinks?.loadState ?? ListLoadState(), isEmpty: links.isEmpty) {
                 case .loading:
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32)
                 case .failed:
                     HStack(spacing: 8) {
-                        Text(model.sharedLinks?.errorText ?? SharedLinksList.couldNotLoad)
-                        Button(SharePanelCopy.retry) { Task { await model.sharedLinks?.load() } }
+                        Text(model.sharedLinks?.errorReason.map { "\(l10n.t(OrbitL10n.Settings.sharedLinksCouldNotLoad)) \($0)" }
+                             ?? l10n.t(OrbitL10n.Settings.sharedLinksCouldNotLoad))
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.sharedLinks?.load() } }
                             .buttonStyle(MacWebButtonStyle(small: true))
                     }
                     .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(maxWidth: .infinity).padding(.vertical, 32)
                 case .empty, .content:
                     if shown.isEmpty {
-                        Text(tab.empty)
+                        Text(tab.empty(l10n: l10n))
                             .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                             .frame(maxWidth: .infinity).padding(.vertical, 32)
                     } else {
@@ -408,11 +410,11 @@ struct SettingsMacSharedLinksPage: View {
                 ShareSheet(kind: link.kind, rootID: link.root.id, baseURL: base, tokenStore: model.tokenStore)
             }
         }
-        .orbitConfirmation({ _ in SharePanelCopy.turnOffTitle }, isPresented: turnOffAsked, presenting: pendingTurnOff) { link in
-            Button(SharePanelCopy.turnOff, role: .destructive) { Task { await turnOff(link) } }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+        .orbitConfirmation({ _ in l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle) }, isPresented: turnOffAsked, presenting: pendingTurnOff) { link in
+            Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { Task { await turnOff(link) } }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { _ in
-            Text(SharePanelCopy.turnOffDetail)
+            Text(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffDetail))
         }
     }
 
@@ -426,8 +428,12 @@ struct SettingsMacSharedLinksPage: View {
     }
 
     private var head: some View {
-        columns(kind: { Color.clear }, item: { Text("Shared item") }, includes: { Text("Includes") },
-                updates: { Text("Updates") }, views: { Text("Views") }, actions: { Color.clear.frame(height: 1) })
+        columns(kind: { Color.clear },
+                item: { Text(l10n.t(OrbitL10n.Settings.sharedLinksColItem)) },
+                includes: { Text(l10n.t(OrbitL10n.Settings.sharedLinksColIncludes)) },
+                updates: { Text(l10n.t(OrbitL10n.Settings.sharedLinksColUpdates)) },
+                views: { Text(l10n.t(OrbitL10n.Settings.sharedLinksColViews)) },
+                actions: { Color.clear.frame(height: 1) })
             .font(.orbitLabel)
             .foregroundStyle(OrbitTokens.Palette.text3)
             .padding(.horizontal, 12)
@@ -454,7 +460,7 @@ struct SettingsMacSharedLinksPage: View {
             kind: { kindBadge(link.kind) },
             item: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(link.root.title ?? SharedLinksList.kindWord(link.kind))
+                    Text(link.root.title ?? SharedLinksList.kindWord(link.kind, l10n: l10n))
                         .font(.orbitListTitle.weight(.semibold))
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .lineLimit(1)
@@ -466,7 +472,7 @@ struct SettingsMacSharedLinksPage: View {
             },
             includes: {
                 HStack(spacing: 4) {
-                    ForEach(Self.includeChips(link), id: \.label) { chip in
+                    ForEach(Self.includeChips(link, l10n: l10n), id: \.label) { chip in
                         Text(chip.label)
                             .font(.orbitLabel)
                             .foregroundStyle(chip.warn ? OrbitTokens.Palette.warningSolid : OrbitTokens.Palette.text2)
@@ -478,13 +484,14 @@ struct SettingsMacSharedLinksPage: View {
             },
             updates: {
                 Text(link.expiresAt != nil && link.state != .ended
-                     ? "Live · until \(link.expiresAt.flatMap(SharePanelCopy.shortDate) ?? "")" : "Live")
+                     ? l10n.t(OrbitL10n.Settings.sharedLinksLiveUntil, ["date": .text(link.expiresAt.flatMap { SharePanelCopy.shortDate($0, l10n: l10n) } ?? "")])
+                     : l10n.t(OrbitL10n.Settings.sharedLinksLive))
                     .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text1)
             },
             views: {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(Self.views(link)).foregroundStyle(OrbitTokens.Palette.text1)
-                    Text("since \(SharePanelCopy.shortDate(link.createdAt) ?? "")").foregroundStyle(OrbitTokens.Palette.text3)
+                    Text(l10n.t(OrbitL10n.Settings.sharedLinksSince, ["date": .text(SharePanelCopy.shortDate(link.createdAt, l10n: l10n) ?? "")])).foregroundStyle(OrbitTokens.Palette.text3)
                 }
                 .font(.orbitLabel)
             },
@@ -500,10 +507,24 @@ struct SettingsMacSharedLinksPage: View {
 
     @ViewBuilder private func whereLine(_ link: OrbitKit.ShareLink) -> some View {
         if link.state == .paused {
-            Text("Paused · in Trash").foregroundColor(OrbitTokens.Palette.warningSolid).fontWeight(.semibold)
-                + Text(" — restoring the session turns this link back on")
+            pausedText
         } else {
-            Text(SharedLinksList.whereLine(link))
+            Text(SharedLinksList.whereLine(link, l10n: l10n))
+        }
+    }
+
+    private var pausedText: Text {
+        l10n.segments(OrbitL10n.Settings.sharedLinksPausedDetail).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let value):
+                return acc + Text(value)
+            case .tag(_, let children):
+                let inner = children.map { child -> String in
+                    if case .text(let value) = child { return value }
+                    return ""
+                }.joined()
+                return acc + Text(inner).foregroundColor(OrbitTokens.Palette.warningSolid).fontWeight(.semibold)
+            }
         }
     }
 
@@ -515,29 +536,29 @@ struct SettingsMacSharedLinksPage: View {
                 }
                 .buttonStyle(MacWebButtonStyle(kind: .text, small: true))
                 .foregroundStyle(OrbitTokens.Palette.text3)
-                .help("Copy link")
-                .accessibilityLabel("Copy link")
+                .help(l10n.t(OrbitL10n.Settings.sharedLinksCopyLink))
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.sharedLinksCopyLink))
             }
             if link.state == .ended, link.stateReason == "EXPIRED", !openRoots.contains(link.root.id) {
-                Button("Share again") { Task { await shareAgain(link) } }
+                Button(l10n.t(OrbitL10n.Settings.sharedLinksShareAgain)) { Task { await shareAgain(link) } }
                     .buttonStyle(MacWebButtonStyle(small: true))
             }
             if SharedLinksList.canTurnOff(link) {
                 OrbitMenu(align: .trailing, minWidth: 190) {
                     if link.state == .active, let base = model.baseURL {
                         OrbitMenuSection {
-                            OrbitMenuAction("Copy link", systemImage: "link") {
+                            OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksCopyLink), systemImage: "link") {
                                 copy(SharedLinksList.publicURL(link, base: base))
                             }
                             if opens {
-                                OrbitMenuAction(SharedLinksList.settings, systemImage: "gearshape") {
+                                OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksSettingsMenu), systemImage: "gearshape") {
                                     sharing = link
                                 }
                             }
                         }
                     }
                     OrbitMenuSection {
-                        OrbitMenuAction(SharedLinksList.turnOffMenu, systemImage: "link.badge.plus", role: .destructive) {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffMenu), systemImage: "link.badge.plus", role: .destructive) {
                             pendingTurnOff = link
                         }
                     }
@@ -546,7 +567,7 @@ struct SettingsMacSharedLinksPage: View {
                                        foreground: isOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                 }
                 .fixedSize()
-                .accessibilityLabel(SharedLinksList.moreLabel(link))
+                .accessibilityLabel(SharedLinksList.moreLabel(link, l10n: l10n))
             }
             Image(systemName: "chevron.right")
                 .font(.orbitBadge)
@@ -573,18 +594,20 @@ struct SettingsMacSharedLinksPage: View {
     }
 
     /// web `includeChips` (lib/shareLinks.ts): what a link shows, a risky layer in amber.
-    static func includeChips(_ link: OrbitKit.ShareLink) -> [(label: String, warn: Bool)] {
+    static func includeChips(_ link: OrbitKit.ShareLink, l10n: OrbitL10n = OrbitL10n(.en)) -> [(label: String, warn: Bool)] {
         let i = link.include
         switch link.kind {
         case .session:
-            return [("Messages", false)] + ((i.toolOutput ?? true) ? [("Tool output", false)] : [])
+            return [(l10n.t(OrbitL10n.Settings.shareLayerMessages), false)]
+                + ((i.toolOutput ?? true) ? [(l10n.t(OrbitL10n.Settings.shareLayerToolOutputChip), false)] : [])
         case .wiki:
-            return [("Documents", false)] + ((i.footnotes ?? false) ? [("Footnotes", true)] : [])
+            return [(l10n.t(OrbitL10n.Settings.shareLayerDocuments), false)]
+                + ((i.footnotes ?? false) ? [(l10n.t(OrbitL10n.Settings.shareLayerFootnotes), true)] : [])
         case .task, .project:
-            var chips: [(label: String, warn: Bool)] = [("Overview", false)]
-            if link.kind == .project, i.taskPages ?? true { chips.append(("Task pages", false)) }
-            if i.commentsAndFiles ?? false { chips.append(("Comments", false)) }
-            if i.conversations ?? false { chips.append(("Conversations", true)) }
+            var chips: [(label: String, warn: Bool)] = [(l10n.t(OrbitL10n.Settings.shareLayerOverview), false)]
+            if link.kind == .project, i.taskPages ?? true { chips.append((l10n.t(OrbitL10n.Settings.shareLayerTaskPages), false)) }
+            if i.commentsAndFiles ?? false { chips.append((l10n.t(OrbitL10n.Settings.shareLayerCommentsChip), false)) }
+            if i.conversations ?? false { chips.append((l10n.t(OrbitL10n.Settings.shareLayerConversations), true)) }
             return chips
         }
     }
@@ -599,15 +622,16 @@ struct SettingsMacSharedLinksPage: View {
     private func copy(_ url: URL) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        model.showToast("Link copied")
+        model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))
     }
 
     private func turnOff(_ link: OrbitKit.ShareLink) async {
         guard let count = await model.sharedLinks?.turnOff([link.id]) else {
-            model.showToast("Couldn't turn off the link", subtitle: model.sharedLinks?.errorText, tone: .error)
+            model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffFailed, ["count": .number(1)]),
+                            subtitle: model.sharedLinks?.errorReason, tone: .error)
             return
         }
-        model.showToast(SharedLinksList.turnedOff(count))
+        model.showToast(SharedLinksList.turnedOff(count, l10n: l10n))
     }
 
     private func shareAgain(_ link: OrbitKit.ShareLink) async {
@@ -616,9 +640,10 @@ struct SettingsMacSharedLinksPage: View {
             _ = try await APIClient(baseURL: base, tokenStore: model.tokenStore)
                 .putShareLink(link.kind, link.root.id, PutShareLinkRequest(include: link.include))
             await model.sharedLinks?.load()
-            model.showToast("Shared again — with a new link")
+            model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksSharedAgain))
         } catch {
-            model.showToast("Couldn't share the \(SharedLinksList.kindWord(link.kind).lowercased()) again",
+            model.showToast(l10n.t(OrbitL10n.Settings.sharedLinksShareAgainFailed,
+                                   ["kind": .text(SharedLinksList.kindWord(link.kind, l10n: l10n).lowercased())]),
                             subtitle: APIClient.failureReason(error), tone: .error)
         }
     }

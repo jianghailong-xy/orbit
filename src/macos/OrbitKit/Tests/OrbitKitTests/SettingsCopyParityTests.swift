@@ -228,93 +228,132 @@ final class SettingsCopyParityTests: XCTestCase {
         }
     }
 
-    /// Shared links: the web page's tabs, lines and words.
+    /// Shared links: web and native share the same `OrbitL10n.Settings` catalog keys (en + zh-Hans).
     func testSharedLinksSayWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.sharedLinks)
-        for tab in SharedLinksList.Tab.allCases {
-            assertSays(page, "label: '\(tab.label)'", in: Self.sharedLinks)
-            assertSays(page, "empty: '\(tab.empty)'", in: Self.sharedLinks)
+        for (tab, labelKey, emptyKey) in [
+            (SharedLinksList.Tab.active, OrbitL10n.Settings.sharedLinksTabActive, OrbitL10n.Settings.sharedLinksEmptyActive),
+            (.paused, OrbitL10n.Settings.sharedLinksTabPaused, OrbitL10n.Settings.sharedLinksEmptyPaused),
+            (.ended, OrbitL10n.Settings.sharedLinksTabEnded, OrbitL10n.Settings.sharedLinksEmptyEnded),
+        ] {
+            assertSays(page, "labelKey: '\(labelKey)'", in: Self.sharedLinks)
+            assertSays(page, "emptyKey: '\(emptyKey)'", in: Self.sharedLinks)
+            XCTAssertEqual(en.t(labelKey), tab.label)
+            XCTAssertEqual(en.t(emptyKey), tab.empty)
+            XCTAssertFalse(zh.t(labelKey).isEmpty)
+            XCTAssertFalse(zh.t(emptyKey).isEmpty)
         }
-        assertSays(page, "<SettingsHeader title=\"\(SharedLinksList.title)\" description=\"\(SharedLinksList.subtitle)\"",
+        assertSays(page, "<SettingsHeader title={t('settings.pageSharedLinks')} description={t('settings.sharedLinksSubtitle')}",
                    in: Self.sharedLinks)
-        assertSays(page, "\(SharedLinksList.couldNotLoad) {linksQ.error.message}", in: Self.sharedLinks)
-        assertSays(page, "{ SESSION: '\(SharedLinksList.kindWord(.session))', TASK: '\(SharedLinksList.kindWord(.task))', PROJECT: '\(SharedLinksList.kindWord(.project))', WIKI: '\(SharedLinksList.kindWord(.wiki))' }",
-                   in: Self.sharedLinks)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.pageSharedLinks), SharedLinksList.title)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksSubtitle), SharedLinksList.subtitle)
+        assertSays(page, "{t('settings.sharedLinksCouldNotLoad')} {linksQ.error.message}", in: Self.sharedLinks)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksCouldNotLoad), SharedLinksList.couldNotLoad)
+        for (kind, key) in [
+            (ShareRootKind.session, OrbitL10n.Settings.sharedLinksKindSession),
+            (.task, OrbitL10n.Settings.sharedLinksKindTask),
+            (.project, OrbitL10n.Settings.sharedLinksKindProject),
+            (.wiki, OrbitL10n.Settings.sharedLinksKindWiki),
+        ] {
+            assertSays(page, "'\(key)'", in: Self.sharedLinks)
+            XCTAssertEqual(en.t(key), SharedLinksList.kindWord(kind))
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
         // A wiki has no status: its line is the kind alone, as the web's `rootWhere` says it.
         assertSays(page, "if (link.kind === 'WIKI') return kind;", in: Self.sharedLinks)
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .wiki, token: "t",
                                                            root: ShareRootSummary(id: "w", title: "orbit", slug: "orbit"))),
                        SharedLinksList.kindWord(.wiki))
-        // The paused line is one sentence on the phone; the web sets its first words apart in a span.
+        assertSays(page, "segments('settings.sharedLinksPausedDetail')", in: Self.sharedLinks)
         let paused = SharedLinksList.whereLine(ShareLink(id: "l", kind: .session, token: "t", state: .paused,
                                                          root: ShareRootSummary(id: "r")))
-        assertSays(page, paused.replacingOccurrences(of: "Paused · in Trash", with: "Paused · in Trash</span>"),
-                   in: Self.sharedLinks)
-        assertSays(page, "'EXPIRED' ? 'Expired' : 'Turned off'", in: Self.sharedLinks)
-        assertSays(page, "count === 1 ? '\(SharedLinksList.turnedOff(1))' : `${count} links turned off`",
-                   in: Self.sharedLinks)
+        XCTAssertEqual(paused, en.t(OrbitL10n.Settings.sharedLinksPausedDetail))
+        assertSays(page, "t('settings.sharedLinksExpiredWord')", in: Self.sharedLinks)
+        assertSays(page, "t('settings.sharedLinksTurnedOffWord')", in: Self.sharedLinks)
+        assertSays(page, "t('settings.sharedLinksTurnedOffCount', { count })", in: Self.sharedLinks)
+        XCTAssertEqual(SharedLinksList.turnedOff(1), "Link turned off")
         XCTAssertEqual(SharedLinksList.turnedOff(7), "7 links turned off")
-        // The row's ⋯ (board 13): the web's words for its two items, and its name.
-        assertSays(page, "label: '\(SharedLinksList.settings)'", in: Self.sharedLinks)
-        assertSays(page, "label: '\(SharedLinksList.turnOffMenu)'", in: Self.sharedLinks)
-        assertSays(page, "aria-label={`More for ${link.root.title}`}", in: Self.sharedLinks)
+        assertSays(page, "label: t('settings.sharedLinksSettingsMenu')", in: Self.sharedLinks)
+        assertSays(page, "label: t('settings.sharedLinksTurnOffMenu')", in: Self.sharedLinks)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksSettingsMenu), SharedLinksList.settings)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksTurnOffMenu), SharedLinksList.turnOffMenu)
+        assertSays(page, "aria-label={t('settings.moreForItem',", in: Self.sharedLinks)
     }
 
-    /// Access tokens: the web page's tabs and words, the table's lines, and how `lib/accessTokens.ts`
-    /// sums a token's scopes and says when it stops. The apps' one sentence of their own is where to
-    /// issue a token, since only the web does (docs/personal-access-token-design.md §9).
+    /// Access tokens: web and native share the same `OrbitL10n.Settings` catalog keys (en + zh-Hans).
     func testAccessTokensSayWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.accessTokens)
-        assertSays(page, "<SettingsHeader title=\"\(AccessTokensList.title)\" description=\"\(AccessTokensList.subtitle)\"",
+        assertSays(page, "<SettingsHeader title={t('settings.pageAccessTokens')} description={t('settings.subtitleAccessTokens')}",
                    in: Self.accessTokens)
-        assertSays(page, "['active', '\(AccessTokensList.Tab.active.label)', active.length]", in: Self.accessTokens)
-        assertSays(page, "['ended', '\(AccessTokensList.Tab.ended.label)', ended.length]", in: Self.accessTokens)
-        assertSays(page, "? '\(AccessTokensList.Tab.active.empty)'", in: Self.accessTokens)
-        assertSays(page, ": '\(AccessTokensList.Tab.ended.empty)'", in: Self.accessTokens)
-        assertSays(page, "\(AccessTokensList.couldNotLoad) {tokensQ.error.message}", in: Self.accessTokens)
-        assertSays(page, "message.success('\(AccessTokensList.revoked)'", in: Self.accessTokens)
-        assertSays(page, "message.error(\"\(AccessTokensList.couldNotRevoke)\", e.message)", in: Self.accessTokens)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.pageAccessTokens), AccessTokensList.title)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.subtitleAccessTokens), AccessTokensList.subtitle)
+        for (key, value) in [
+            (OrbitL10n.Settings.accessTokensTabActive, AccessTokensList.Tab.active.label),
+            (OrbitL10n.Settings.accessTokensTabEnded, AccessTokensList.Tab.ended.label),
+            (OrbitL10n.Settings.accessTokensEmptyActive, AccessTokensList.Tab.active.empty),
+            (OrbitL10n.Settings.accessTokensEmptyEnded, AccessTokensList.Tab.ended.empty),
+            (OrbitL10n.Settings.accessTokensCouldNotLoad, AccessTokensList.couldNotLoad),
+            (OrbitL10n.Settings.accessTokensRevoked, AccessTokensList.revoked),
+            (OrbitL10n.Settings.accessTokensRevokeFailed, AccessTokensList.couldNotRevoke),
+        ] {
+            assertSays(page, "t('\(key)'", in: Self.accessTokens)
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
 
         let table = try web(Self.accessTokenTable)
         let token = AccessToken(id: "t", name: "NAME", tokenHint: "HINT")
-        assertSays(table, "title={`\(AccessTokensList.revokeTitle(token).replacingOccurrences(of: "NAME", with: "${token.name}"))`}",
-                   in: Self.accessTokenTable)
-        assertSays(table, "description=\"\(AccessTokensList.revokeDetail)\"", in: Self.accessTokenTable)
-        assertSays(table, "confirmText=\"\(AccessTokensList.revoke)\"", in: Self.accessTokenTable)
+        for (key, args) in [
+            (OrbitL10n.Settings.accessTokensRevokeTitle, ["name": OrbitL10n.Argument.text("NAME")]),
+            (OrbitL10n.Settings.accessTokensRevokeDetail, [:]),
+            (OrbitL10n.Settings.accessTokensRevoke, [:]),
+            (OrbitL10n.Settings.accessTokensAllWorkspaces, [:]),
+            (OrbitL10n.Settings.accessTokensDeletedWorkspaces, ["count": .number(2)]),
+            (OrbitL10n.Settings.accessTokensNeverUsed, [:]),
+            (OrbitL10n.Settings.accessTokensAddressUnknown, [:]),
+            (OrbitL10n.Settings.accessTokensColLastUsed, [:]),
+        ] as [(String, [String: OrbitL10n.Argument])] {
+            assertSays(table, "t('\(key)'", in: Self.accessTokenTable)
+            XCTAssertFalse(zh.t(key, args).isEmpty)
+        }
         assertSays(table, AccessTokensList.hint(token).replacingOccurrences(of: "HINT", with: "{token.tokenHint}"),
                    in: Self.accessTokenTable)
-        assertSays(table, "return '\(AccessTokensList.workspacesLine(token))'", in: Self.accessTokenTable)
-        assertSays(table, "gone === 1 ? 'a deleted workspace' : `${gone} deleted workspaces`", in: Self.accessTokenTable)
-        assertSays(table, ">\(AccessTokensList.neverUsed)</span>", in: Self.accessTokenTable)
-        assertSays(table, "?? '\(AccessTokensList.addressUnknown)'", in: Self.accessTokenTable)
-        assertSays(table, "title: 'Last used'", in: Self.accessTokenTable)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accessTokensAllWorkspaces), AccessTokensList.workspacesLine(token))
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accessTokensNeverUsed), AccessTokensList.neverUsed)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accessTokensAddressUnknown), AccessTokensList.addressUnknown)
 
         let words = try web(Self.accessTokenWords)
         for group in AccessTokensList.scopeGroups {
-            let write = group.write.map { ", write: '\($0)'" } ?? ""
-            assertSays(words, "{ resource: '\(group.resource)', read: '\(group.read)'\(write) }", in: Self.accessTokenWords)
+            assertSays(words, "resourceKey: '\(group.resourceKey)'", in: Self.accessTokenWords)
+            assertSays(words, "read: '\(group.read)'", in: Self.accessTokenWords)
+            if let write = group.write { assertSays(words, "write: '\(write)'", in: Self.accessTokenWords) }
+            XCTAssertFalse(zh.t(group.resourceKey).isEmpty)
         }
-        assertSays(words, "return '\(AccessTokensList.scopeSummary(AccessTokensList.allScopes))';", in: Self.accessTokenWords)
-        assertSays(words, "return '\(AccessTokensList.scopeSummary(AccessTokensList.readScopes))';", in: Self.accessTokenWords)
-        assertSays(words, "[`${group.resource}: read & write`]", in: Self.accessTokenWords)
-        // Files and Notifications (b2cd7e7ee5, 50efbb7f28) are held to the web's words too: the Files group, the
-        // Notifications part after the resources, and both inside Read & write.
+        for (key, args) in [
+            (OrbitL10n.Settings.accessTokensScopeAll, [:]),
+            (OrbitL10n.Settings.accessTokensScopeReadAll, [:]),
+            (OrbitL10n.Settings.accessTokensScopeReadWrite, ["resource": .text("Tasks")]),
+            (OrbitL10n.Settings.accessTokensScopeNotify, [:]),
+            (OrbitL10n.Settings.accessTokensNeverExpires, [:]),
+            (OrbitL10n.Settings.accessTokensInLessThanHour, [:]),
+            (OrbitL10n.Settings.accessTokensInHours, ["count": .number(3)]),
+            (OrbitL10n.Settings.accessTokensInDays, ["count": .number(5)]),
+            (OrbitL10n.Settings.accessTokensExpiredAt, ["date": .text("Oct 6, 2026")]),
+            (OrbitL10n.Settings.accessTokensRevokedAdminAt, ["date": .text("Oct 6, 2026")]),
+            (OrbitL10n.Settings.accessTokensRevokedPwdAt, ["date": .text("Oct 6, 2026")]),
+        ] as [(String, [String: OrbitL10n.Argument])] {
+            assertSays(words, "'\(key)'", in: Self.accessTokenWords)
+            XCTAssertFalse(zh.t(key, args).isEmpty)
+        }
         assertSays(words, "export const FILES_SCOPE = '\(AccessTokensList.filesScope)';", in: Self.accessTokenWords)
         assertSays(words, "export const NOTIFY_SCOPE = '\(AccessTokensList.notifyScope)';", in: Self.accessTokenWords)
-        assertSays(words, "const FILES_GROUP = { resource: '\(AccessTokensList.filesGroup.resource)', read: FILES_SCOPE, write: FILES_SCOPE };",
-                   in: Self.accessTokenWords)
-        assertSays(words, "}).concat(scopes.includes(NOTIFY_SCOPE) ? ['\(AccessTokensList.scopeSummary([AccessTokensList.notifyScope]))'] : []).join(' · ');",
-                   in: Self.accessTokenWords)
+        assertSays(words, "formatUiDate(", in: Self.accessTokenWords)
         XCTAssertEqual(AccessTokensList.scopeSummary(["tasks:read", "drive", "notify"]), "Tasks: read · Drive: read & write · Notifications: send")
-        assertSays(words, "export const NEVER_EXPIRES = '\(AccessTokensList.neverExpires)';", in: Self.accessTokenWords)
-        assertSays(words, "return 'in less than an hour';", in: Self.accessTokenWords)
-        assertSays(words, "hours === 1 ? 'in 1 hour' : `in ${hours} hours`", in: Self.accessTokenWords)
-        assertSays(words, "days === 1 ? 'in 1 day' : `in ${days} days`", in: Self.accessTokenWords)
-        assertSays(words, "at ? `Expired ${fullDate(at)}` : 'Expired'", in: Self.accessTokenWords)
-        assertSays(words, "return `Revoked by an administrator${at}`;", in: Self.accessTokenWords)
-        assertSays(words, "return `Revoked with a password change${at}`;", in: Self.accessTokenWords)
-        assertSays(words, "toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })",
-                   in: Self.accessTokenWords)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accessTokensNeverExpires), AccessTokensList.neverExpires)
     }
 
     /// Machines & models: what the web's Infrastructure page said — Machines & models' footer here — its

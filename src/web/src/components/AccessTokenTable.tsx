@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import type { AccessToken } from '../api';
 import {
-  CREATED_VIA,
-  NEVER_EXPIRES,
+  createdViaLabel,
   endedLine,
   fullDate,
   scopeSummary,
   untilLine,
 } from '../lib/accessTokens';
+import { useLocale, type Translator } from '../lib/locale';
 import { ago } from '../lib/watches';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -16,11 +16,11 @@ import { TableScroll } from './ui/Table';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /** Which workspaces a token reaches: all of them, or those it is confined to. */
-function workspacesLine(token: AccessToken): string {
-  if (token.workspaceIds.length === 0) return 'All workspaces';
+function workspacesLine(token: AccessToken, t: Translator['t']): string {
+  if (token.workspaceIds.length === 0) return t('settings.accessTokensAllWorkspaces');
   const gone = token.workspaceIds.length - token.workspaces.length;
   const names = token.workspaces.map((workspace) => workspace.name);
-  if (gone > 0) names.push(gone === 1 ? 'a deleted workspace' : `${gone} deleted workspaces`);
+  if (gone > 0) names.push(t('settings.accessTokensDeletedWorkspaces', { count: gone }));
   return names.join(', ');
 }
 
@@ -45,9 +45,10 @@ export function AccessTokenTable({
   revokingId?: string | null;
   emptyText: string;
 }) {
+  const { t, locale } = useLocale();
   const columns: { title: string; cell: (token: AccessToken) => ReactNode; end?: boolean }[] = [
     {
-      title: 'Name',
+      title: t('settings.accessTokensColName'),
       cell: (token) => (
         <>
           <div className="access-token-title">{token.name}</div>
@@ -55,46 +56,53 @@ export function AccessTokenTable({
         </>
       ),
     },
-    { title: 'Access', cell: (token) => <Tooltip content={token.scopes.join(', ')} delay={TEXT_TOOLTIP_DELAY_MS}><span>{scopeSummary(token.scopes)}</span></Tooltip> },
-    { title: 'Workspaces', cell: workspacesLine },
     {
-      title: 'Expires',
+      title: t('settings.accessTokensColAccess'),
+      cell: (token) => (
+        <Tooltip content={token.scopes.join(', ')} delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span>{scopeSummary(token.scopes, t)}</span>
+        </Tooltip>
+      ),
+    },
+    { title: t('settings.accessTokensColWorkspaces'), cell: (token) => workspacesLine(token, t) },
+    {
+      title: t('settings.accessTokensColExpires'),
       cell: (token) =>
         token.state !== 'ACTIVE' ? (
-          <span className="access-token-ended-line">{endedLine(token)}</span>
+          <span className="access-token-ended-line">{endedLine(token, t, locale)}</span>
         ) : token.expiresAt === null ? (
           <Badge tone="warning" className="access-token-never">
-            {NEVER_EXPIRES}
+            {t('settings.accessTokensNeverExpires')}
           </Badge>
         ) : (
           <>
-            <div>{fullDate(token.expiresAt)}</div>
-            <div className="access-token-sub">{untilLine(token.expiresAt, now)}</div>
+            <div>{fullDate(token.expiresAt, locale)}</div>
+            <div className="access-token-sub">{untilLine(token.expiresAt, now, t)}</div>
           </>
         ),
     },
     {
-      title: 'Last used',
+      title: t('settings.accessTokensColLastUsed'),
       cell: (token) =>
         token.lastUsedAt ? (
           <>
             <div>{ago(token.lastUsedAt, now)}</div>
             <Tooltip content={token.lastUsedUserAgent ?? undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
               <div className="access-token-sub">
-                {token.lastUsedIp ?? 'Address unknown'}
+                {token.lastUsedIp ?? t('settings.accessTokensAddressUnknown')}
               </div>
             </Tooltip>
           </>
         ) : (
-          <span className="access-token-sub">Never used</span>
+          <span className="access-token-sub">{t('settings.accessTokensNeverUsed')}</span>
         ),
     },
     {
-      title: 'Created',
+      title: t('settings.accessTokensColCreated'),
       cell: (token) => (
         <>
-          <div>{fullDate(token.createdAt)}</div>
-          <div className="access-token-sub">{CREATED_VIA[token.createdVia]}</div>
+          <div>{fullDate(token.createdAt, locale)}</div>
+          <div className="access-token-sub">{createdViaLabel(token.createdVia, t)}</div>
         </>
       ),
     },
@@ -108,14 +116,14 @@ export function AccessTokenTable({
           <Popconfirm
             trigger={
               <Button size="small" danger loading={revokingId === token.id}>
-                Revoke
+                {t('settings.accessTokensRevoke')}
               </Button>
             }
-            title={`Revoke “${token.name}”?`}
-            description="Anything using it stops working at once. This can’t be undone."
-            confirmText="Revoke"
+            title={t('settings.accessTokensRevokeTitle', { name: token.name })}
+            description={t('settings.accessTokensRevokeDetail')}
+            confirmText={t('settings.accessTokensRevoke')}
             danger
-            cancelText="Cancel"
+            cancelText={t('common.cancel')}
             onConfirm={() => onRevoke(token)}
           />
         ),

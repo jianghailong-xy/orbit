@@ -6,6 +6,7 @@ import OrbitKit
 /// stops working (one that never does is marked, as the web marks it), and when and from where it
 /// was last used. Never the token itself: Orbit does not keep it. The words are `AccessTokensList`'s.
 struct AccessTokenRow: View {
+    @Environment(\.l10n) private var l10n
     let token: AccessToken
     let now: Date
 
@@ -21,18 +22,18 @@ struct AccessTokenRow: View {
                     .lineLimit(1)
                     .layoutPriority(1)
             }
-            line(AccessTokensList.accessLine(token))
+            line(AccessTokensList.accessLine(token, l10n: l10n))
             if AccessTokensList.isNeverExpiring(token) {
-                Text(AccessTokensList.neverExpires)
+                Text(l10n.t(OrbitL10n.Settings.accessTokensNeverExpires))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(Color.orange)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .background(Color.orange.opacity(0.14), in: Capsule())
             } else {
-                line(AccessTokensList.expiryLine(token, now: now))
+                line(AccessTokensList.expiryLine(token, now: now, l10n: l10n))
             }
-            line(AccessTokensList.lastUsedLine(token, now: now))
+            line(AccessTokensList.lastUsedLine(token, now: now, l10n: l10n))
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)

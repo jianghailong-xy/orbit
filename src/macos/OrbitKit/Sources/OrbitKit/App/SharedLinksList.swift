@@ -1,20 +1,24 @@
 import Foundation
 
-/// Settings → Shared links on iOS: every public link this account has made, filed by where it
-/// stands — web's `SharedLinksPage`, word for word (`SettingsCopyParityTests` reads the words back
-/// out of it). Active opens for anyone who has it; Paused is a session in the Trash, which opens
-/// again once restored; Ended is turned off or expired, for good.
+/// Settings → Shared links on iOS and macOS: every public link this account has made, filed by where
+/// it stands — backed by shared `OrbitL10n.Settings` keys matching web's `SharedLinksPage`. Active
+/// opens for anyone who has it; Paused is a session in the Trash, which opens again once restored;
+/// Ended is turned off or expired, for good.
 public enum SharedLinksList {
+    private static let en = OrbitL10n(.en)
+
     public enum Tab: String, CaseIterable, Sendable, Identifiable {
         case active, paused, ended
 
         public var id: String { rawValue }
 
-        public var label: String {
+        public var label: String { label(l10n: SharedLinksList.en) }
+
+        public func label(l10n: OrbitL10n) -> String {
             switch self {
-            case .active: return "Active"
-            case .paused: return "Paused"
-            case .ended:  return "Ended"
+            case .active: return l10n.t(OrbitL10n.Settings.sharedLinksTabActive)
+            case .paused: return l10n.t(OrbitL10n.Settings.sharedLinksTabPaused)
+            case .ended:  return l10n.t(OrbitL10n.Settings.sharedLinksTabEnded)
             }
         }
 
@@ -27,18 +31,20 @@ public enum SharedLinksList {
         }
 
         /// What the tab says when it holds nothing.
-        public var empty: String {
+        public var empty: String { empty(l10n: SharedLinksList.en) }
+
+        public func empty(l10n: OrbitL10n) -> String {
             switch self {
-            case .active: return "Nothing is shared right now. Share a session from its ⋯ menu."
-            case .paused: return "No link is paused. A session’s link pauses while the session is in Trash."
-            case .ended:  return "No link has ended yet."
+            case .active: return l10n.t(OrbitL10n.Settings.sharedLinksEmptyActive)
+            case .paused: return l10n.t(OrbitL10n.Settings.sharedLinksEmptyPaused)
+            case .ended:  return l10n.t(OrbitL10n.Settings.sharedLinksEmptyEnded)
             }
         }
     }
 
-    public static let title = "Shared links"
-    public static let subtitle = "Everything you’ve made viewable by link. Anyone who has one of these links can open what it includes — no sign-in."
-    public static let couldNotLoad = "Couldn’t load your links:"
+    public static var title: String { en.t(OrbitL10n.Settings.pageSharedLinks) }
+    public static var subtitle: String { en.t(OrbitL10n.Settings.sharedLinksSubtitle) }
+    public static var couldNotLoad: String { en.t(OrbitL10n.Settings.sharedLinksCouldNotLoad) }
 
     /// The links in one tab, in the order the server answered them.
     public static func links(_ all: [ShareLink], in tab: Tab) -> [ShareLink] {
@@ -58,12 +64,16 @@ public enum SharedLinksList {
     }
 
     /// The row's ⋯, as the web names it: Settings… opens the Share panel, Turn off… asks first.
-    public static let settings = "Settings…"
-    public static let turnOffMenu = "Turn off…"
+    public static var settings: String { en.t(OrbitL10n.Settings.sharedLinksSettingsMenu) }
+    public static var turnOffMenu: String { en.t(OrbitL10n.Settings.sharedLinksTurnOffMenu) }
 
     /// The ⋯'s name for a screen reader, which lists every ⋯ on the page: "More for <title>".
     public static func moreLabel(_ link: ShareLink) -> String {
-        "More for \(link.root.title ?? kindWord(link.kind))"
+        moreLabel(link, l10n: en)
+    }
+
+    public static func moreLabel(_ link: ShareLink, l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Settings.moreForItem, ["title": .text(link.root.title ?? kindWord(link.kind, l10n: l10n))])
     }
 
     /// `<baseURL>/s/<token>` — the address a visitor opens, the same one the Share panel copies.
@@ -73,69 +83,94 @@ public enum SharedLinksList {
 
     /// "Link turned off", "3 links turned off".
     public static func turnedOff(_ count: Int) -> String {
-        count == 1 ? "Link turned off" : "\(count) links turned off"
+        turnedOff(count, l10n: en)
+    }
+
+    public static func turnedOff(_ count: Int, l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Settings.sharedLinksTurnedOffCount, ["count": .number(count)])
     }
 
     /// The line under a link's title: what it is and where it stands. "Session · Completed Sep 22",
     /// "Task · Done", "Paused · in Trash — …", "Project · Turned off Sep 24". A wiki has no status:
     /// "Wiki".
     public static func whereLine(_ link: ShareLink) -> String {
-        let kind = kindWord(link.kind)
+        whereLine(link, l10n: en)
+    }
+
+    public static func whereLine(_ link: ShareLink, l10n: OrbitL10n) -> String {
+        let kind = kindWord(link.kind, l10n: l10n)
         switch link.state {
         case .paused:
-            return "Paused · in Trash — restoring the session turns this link back on"
+            return l10n.t(OrbitL10n.Settings.sharedLinksPausedDetail)
         case .ended:
-            let word = link.stateReason == "EXPIRED" ? "Expired" : "Turned off"
-            let day = (link.revokedAt ?? link.expiresAt).flatMap(SharePanelCopy.shortDate)
+            let word = link.stateReason == "EXPIRED"
+                ? l10n.t(OrbitL10n.Settings.sharedLinksExpiredWord)
+                : l10n.t(OrbitL10n.Settings.sharedLinksTurnedOffWord)
+            let day = (link.revokedAt ?? link.expiresAt).flatMap { SharePanelCopy.shortDate($0, l10n: l10n) }
             return "\(kind) · " + (day.map { "\(word) \($0)" } ?? word)
         case .active, .unknown:
-            return link.kind == .wiki ? kind : "\(kind) · \(rootStatus(link))"
+            return link.kind == .wiki ? kind : "\(kind) · \(rootStatus(link, l10n: l10n))"
         }
     }
 
     public static func kindWord(_ kind: ShareRootKind) -> String {
+        kindWord(kind, l10n: en)
+    }
+
+    public static func kindWord(_ kind: ShareRootKind, l10n: OrbitL10n) -> String {
         switch kind {
-        case .session: return "Session"
-        case .task:    return "Task"
-        case .project: return "Project"
-        case .wiki:    return "Wiki"
+        case .session: return l10n.t(OrbitL10n.Settings.sharedLinksKindSession)
+        case .task:    return l10n.t(OrbitL10n.Settings.sharedLinksKindTask)
+        case .project: return l10n.t(OrbitL10n.Settings.sharedLinksKindProject)
+        case .wiki:    return l10n.t(OrbitL10n.Settings.sharedLinksKindWiki)
         }
     }
 
     /// Where the root itself stands, in the words each root's own pages use.
-    private static func rootStatus(_ link: ShareLink) -> String {
+    private static func rootStatus(_ link: ShareLink, l10n: OrbitL10n) -> String {
         let status = link.root.status ?? ""
         switch link.kind {
         case .task:
-            return taskStatusLabel[status] ?? status
+            return taskStatusKey[status].map { l10n.t($0) } ?? status
         case .project:
-            return projectStatusLabel[status] ?? status
+            return projectStatusKey[status].map { l10n.t($0) } ?? status
         case .session:
-            let lifecycle = sessionLifecycle(link.root)
-            if lifecycle == "Completed", let day = link.root.completedAt.flatMap(SharePanelCopy.shortDate) {
-                return "\(lifecycle) \(day)"
+            let key = sessionLifecycleKey(link.root)
+            let label = l10n.t(key)
+            if key == OrbitL10n.Common.statusCompleted,
+               let day = link.root.completedAt.flatMap({ SharePanelCopy.shortDate($0, l10n: l10n) }) {
+                return "\(label) \(day)"
             }
-            return lifecycle
+            return label
         case .wiki:
             return ""
         }
     }
 
     /// web `TaskStatusPill`'s labels.
-    private static let taskStatusLabel = ["DONE": "Done", "IN_PROGRESS": "In progress", "OPEN": "Open",
-                                          "FAILED": "Failed", "CANCELLED": "Cancelled"]
+    private static let taskStatusKey = [
+        "DONE": OrbitL10n.Common.statusDone,
+        "IN_PROGRESS": OrbitL10n.Common.statusInProgress,
+        "OPEN": OrbitL10n.Common.statusOpen,
+        "FAILED": OrbitL10n.Common.statusFailed,
+        "CANCELLED": OrbitL10n.Common.statusCancelled,
+    ]
     /// web `ProjectsPage`'s status words.
-    private static let projectStatusLabel = ["OPEN": "Open", "DONE": "Completed", "CANCELLED": "Cancelled"]
+    private static let projectStatusKey = [
+        "OPEN": OrbitL10n.Common.statusOpen,
+        "DONE": OrbitL10n.Common.statusCompleted,
+        "CANCELLED": OrbitL10n.Common.statusCancelled,
+    ]
 
     /// web `sessionLifecycleStateOf` + `sessionLifecycleLabel`: the root's own lifecycle when it says
     /// one (the pre-Completed `ARCHIVED` spelling reads as Completed), else Completed once it has a
     /// completion time, else Open.
-    private static func sessionLifecycle(_ root: ShareRootSummary) -> String {
+    private static func sessionLifecycleKey(_ root: ShareRootSummary) -> String {
         switch root.lifecycleState?.uppercased() {
-        case "COMPLETED", "ARCHIVED": return "Completed"
-        case "TRASH": return "Trash"
-        case "OPEN": return "Open"
-        default: return root.completedAt == nil ? "Open" : "Completed"
+        case "COMPLETED", "ARCHIVED": return OrbitL10n.Common.statusCompleted
+        case "TRASH": return OrbitL10n.Common.statusTrash
+        case "OPEN": return OrbitL10n.Common.statusOpen
+        default: return root.completedAt == nil ? OrbitL10n.Common.statusOpen : OrbitL10n.Common.statusCompleted
         }
     }
 }

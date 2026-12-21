@@ -181,6 +181,14 @@ object Common {
     const val shareTextItem = "common.shareTextItem"
     const val shareLinkItem = "common.shareLinkItem"
     const val shareFileItem = "common.shareFileItem"
+    const val unknown = "common.unknown"
+    const val statusOpen = "common.statusOpen"
+    const val statusInProgress = "common.statusInProgress"
+    const val statusDone = "common.statusDone"
+    const val statusCompleted = "common.statusCompleted"
+    const val statusFailed = "common.statusFailed"
+    const val statusCancelled = "common.statusCancelled"
+    const val statusTrash = "common.statusTrash"
 }
 
 internal val commonEn: Map<String, List<Node>> = mapOf(
@@ -361,6 +369,14 @@ internal val commonEn: Map<String, List<Node>> = mapOf(
     "common.shareTextItem" to listOf(Node.Text("Text")),
     "common.shareLinkItem" to listOf(Node.Text("Link")),
     "common.shareFileItem" to listOf(Node.Text("File")),
+    "common.unknown" to listOf(Node.Text("unknown")),
+    "common.statusOpen" to listOf(Node.Text("Open")),
+    "common.statusInProgress" to listOf(Node.Text("In progress")),
+    "common.statusDone" to listOf(Node.Text("Done")),
+    "common.statusCompleted" to listOf(Node.Text("Completed")),
+    "common.statusFailed" to listOf(Node.Text("Failed")),
+    "common.statusCancelled" to listOf(Node.Text("Cancelled")),
+    "common.statusTrash" to listOf(Node.Text("Trash")),
 )
 
 internal val commonZhHans: Map<String, List<Node>> = mapOf(
@@ -541,4 +557,12 @@ internal val commonZhHans: Map<String, List<Node>> = mapOf(
     "common.shareTextItem" to listOf(Node.Text("文本")),
     "common.shareLinkItem" to listOf(Node.Text("链接")),
     "common.shareFileItem" to listOf(Node.Text("文件")),
+    "common.unknown" to listOf(Node.Text("未知")),
+    "common.statusOpen" to listOf(Node.Text("开启")),
+    "common.statusInProgress" to listOf(Node.Text("进行中")),
+    "common.statusDone" to listOf(Node.Text("已完成")),
+    "common.statusCompleted" to listOf(Node.Text("已完成")),
+    "common.statusFailed" to listOf(Node.Text("失败")),
+    "common.statusCancelled" to listOf(Node.Text("已取消")),
+    "common.statusTrash" to listOf(Node.Text("废纸篓")),
 )

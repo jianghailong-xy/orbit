@@ -120,6 +120,197 @@ object Settings {
     const val disconnectGoogleDetail = "settings.disconnectGoogleDetail"
     const val googleOnlyWayIn = "settings.googleOnlyWayIn"
     const val googleOff = "settings.googleOff"
+    const val moreForItem = "settings.moreForItem"
+    const val accessTokensNewButton = "settings.accessTokensNewButton"
+    const val accessTokensTabActive = "settings.accessTokensTabActive"
+    const val accessTokensTabEnded = "settings.accessTokensTabEnded"
+    const val accessTokensEmptyActive = "settings.accessTokensEmptyActive"
+    const val accessTokensEmptyEnded = "settings.accessTokensEmptyEnded"
+    const val accessTokensIssuedOnWeb = "settings.accessTokensIssuedOnWeb"
+    const val accessTokensCouldNotLoad = "settings.accessTokensCouldNotLoad"
+    const val accessTokensCreateFailed = "settings.accessTokensCreateFailed"
+    const val accessTokensRevoked = "settings.accessTokensRevoked"
+    const val accessTokensRevokedDetail = "settings.accessTokensRevokedDetail"
+    const val accessTokensRevokeFailed = "settings.accessTokensRevokeFailed"
+    const val accessTokensRevokeFailedReason = "settings.accessTokensRevokeFailedReason"
+    const val accessTokensShownOnce = "settings.accessTokensShownOnce"
+    const val accessTokensTokenCopied = "settings.accessTokensTokenCopied"
+    const val accessTokensCopyFailed = "settings.accessTokensCopyFailed"
+    const val accessTokensNewRegion = "settings.accessTokensNewRegion"
+    const val accessTokensNameReady = "settings.accessTokensNameReady"
+    const val accessTokensCopy = "settings.accessTokensCopy"
+    const val accessTokensColName = "settings.accessTokensColName"
+    const val accessTokensColAccess = "settings.accessTokensColAccess"
+    const val accessTokensColWorkspaces = "settings.accessTokensColWorkspaces"
+    const val accessTokensColExpires = "settings.accessTokensColExpires"
+    const val accessTokensColLastUsed = "settings.accessTokensColLastUsed"
+    const val accessTokensColCreated = "settings.accessTokensColCreated"
+    const val accessTokensAllWorkspaces = "settings.accessTokensAllWorkspaces"
+    const val accessTokensDeletedWorkspaces = "settings.accessTokensDeletedWorkspaces"
+    const val accessTokensNeverExpires = "settings.accessTokensNeverExpires"
+    const val accessTokensAddressUnknown = "settings.accessTokensAddressUnknown"
+    const val accessTokensNeverUsed = "settings.accessTokensNeverUsed"
+    const val accessTokensLastUsedLine = "settings.accessTokensLastUsedLine"
+    const val accessTokensRevoke = "settings.accessTokensRevoke"
+    const val accessTokensRevokeTitle = "settings.accessTokensRevokeTitle"
+    const val accessTokensRevokeDetail = "settings.accessTokensRevokeDetail"
+    const val accessTokensPresetRead = "settings.accessTokensPresetRead"
+    const val accessTokensPresetReadWrite = "settings.accessTokensPresetReadWrite"
+    const val accessTokensPresetCustom = "settings.accessTokensPresetCustom"
+    const val accessTokensScopeAll = "settings.accessTokensScopeAll"
+    const val accessTokensScopeReadAll = "settings.accessTokensScopeReadAll"
+    const val accessTokensScopeReadWrite = "settings.accessTokensScopeReadWrite"
+    const val accessTokensScopeRead = "settings.accessTokensScopeRead"
+    const val accessTokensScopeWrite = "settings.accessTokensScopeWrite"
+    const val accessTokensScopeNotify = "settings.accessTokensScopeNotify"
+    const val accessTokensScopeIn = "settings.accessTokensScopeIn"
+    const val accessTokensResourceTasks = "settings.accessTokensResourceTasks"
+    const val accessTokensResourceProjects = "settings.accessTokensResourceProjects"
+    const val accessTokensResourceSessions = "settings.accessTokensResourceSessions"
+    const val accessTokensResourceWorkspaces = "settings.accessTokensResourceWorkspaces"
+    const val accessTokensResourceRunners = "settings.accessTokensResourceRunners"
+    const val accessTokensResourceWiki = "settings.accessTokensResourceWiki"
+    const val accessTokensResourceEvents = "settings.accessTokensResourceEvents"
+    const val accessTokensResourceDrive = "settings.accessTokensResourceDrive"
+    const val accessTokensResourceNotifications = "settings.accessTokensResourceNotifications"
+    const val accessTokensExpiry30 = "settings.accessTokensExpiry30"
+    const val accessTokensExpiry90 = "settings.accessTokensExpiry90"
+    const val accessTokensExpiry365 = "settings.accessTokensExpiry365"
+    const val accessTokensExpiryNever = "settings.accessTokensExpiryNever"
+    const val accessTokensNeverWarning = "settings.accessTokensNeverWarning"
+    const val accessTokensInLessThanHour = "settings.accessTokensInLessThanHour"
+    const val accessTokensInHours = "settings.accessTokensInHours"
+    const val accessTokensInDays = "settings.accessTokensInDays"
+    const val accessTokensExpiresDate = "settings.accessTokensExpiresDate"
+    const val accessTokensExpiresDateUntil = "settings.accessTokensExpiresDateUntil"
+    const val accessTokensCreatedWeb = "settings.accessTokensCreatedWeb"
+    const val accessTokensCreatedCli = "settings.accessTokensCreatedCli"
+    const val accessTokensExpired = "settings.accessTokensExpired"
+    const val accessTokensExpiredAt = "settings.accessTokensExpiredAt"
+    const val accessTokensRevokedAdmin = "settings.accessTokensRevokedAdmin"
+    const val accessTokensRevokedAdminAt = "settings.accessTokensRevokedAdminAt"
+    const val accessTokensRevokedPwd = "settings.accessTokensRevokedPwd"
+    const val accessTokensRevokedPwdAt = "settings.accessTokensRevokedPwdAt"
+    const val accessTokensRevokedLabel = "settings.accessTokensRevokedLabel"
+    const val accessTokensRevokedAt = "settings.accessTokensRevokedAt"
+    const val accessTokensDialogTitle = "settings.accessTokensDialogTitle"
+    const val accessTokensNamePlaceholder = "settings.accessTokensNamePlaceholder"
+    const val accessTokensScopesLabel = "settings.accessTokensScopesLabel"
+    const val accessTokensPermRead = "settings.accessTokensPermRead"
+    const val accessTokensPermWrite = "settings.accessTokensPermWrite"
+    const val accessTokensPermSend = "settings.accessTokensPermSend"
+    const val accessTokensReadHelp = "settings.accessTokensReadHelp"
+    const val accessTokensReadWriteHelp = "settings.accessTokensReadWriteHelp"
+    const val accessTokensNoApprovalHelp = "settings.accessTokensNoApprovalHelp"
+    const val accessTokensWorkspacesHelp = "settings.accessTokensWorkspacesHelp"
+    const val accessTokensStopsWorkingOn = "settings.accessTokensStopsWorkingOn"
+    const val accessTokensCreateButton = "settings.accessTokensCreateButton"
+    const val sharedLinksSubtitle = "settings.sharedLinksSubtitle"
+    const val sharedLinksTabActive = "settings.sharedLinksTabActive"
+    const val sharedLinksTabPaused = "settings.sharedLinksTabPaused"
+    const val sharedLinksTabEnded = "settings.sharedLinksTabEnded"
+    const val sharedLinksEmptyActive = "settings.sharedLinksEmptyActive"
+    const val sharedLinksEmptyPaused = "settings.sharedLinksEmptyPaused"
+    const val sharedLinksEmptyEnded = "settings.sharedLinksEmptyEnded"
+    const val sharedLinksCouldNotLoad = "settings.sharedLinksCouldNotLoad"
+    const val sharedLinksColItem = "settings.sharedLinksColItem"
+    const val sharedLinksColIncludes = "settings.sharedLinksColIncludes"
+    const val sharedLinksColUpdates = "settings.sharedLinksColUpdates"
+    const val sharedLinksColViews = "settings.sharedLinksColViews"
+    const val sharedLinksKindSession = "settings.sharedLinksKindSession"
+    const val sharedLinksKindTask = "settings.sharedLinksKindTask"
+    const val sharedLinksKindProject = "settings.sharedLinksKindProject"
+    const val sharedLinksKindWiki = "settings.sharedLinksKindWiki"
+    const val sharedLinksPausedDetail = "settings.sharedLinksPausedDetail"
+    const val sharedLinksTurnedOffCount = "settings.sharedLinksTurnedOffCount"
+    const val sharedLinksTurnOffFailed = "settings.sharedLinksTurnOffFailed"
+    const val sharedLinksCouldNotTurnOff = "settings.sharedLinksCouldNotTurnOff"
+    const val sharedLinksSharedAgain = "settings.sharedLinksSharedAgain"
+    const val sharedLinksShareAgainFailed = "settings.sharedLinksShareAgainFailed"
+    const val sharedLinksLinkCopied = "settings.sharedLinksLinkCopied"
+    const val sharedLinksCopyFailed = "settings.sharedLinksCopyFailed"
+    const val sharedLinksLive = "settings.sharedLinksLive"
+    const val sharedLinksLiveUntil = "settings.sharedLinksLiveUntil"
+    const val sharedLinksSince = "settings.sharedLinksSince"
+    const val sharedLinksCopyLink = "settings.sharedLinksCopyLink"
+    const val sharedLinksCopyLinkTitle = "settings.sharedLinksCopyLinkTitle"
+    const val sharedLinksShareLinkTitle = "settings.sharedLinksShareLinkTitle"
+    const val sharedLinksShareAgain = "settings.sharedLinksShareAgain"
+    const val sharedLinksSettingsMenu = "settings.sharedLinksSettingsMenu"
+    const val sharedLinksTurnOffMenu = "settings.sharedLinksTurnOffMenu"
+    const val sharedLinksTurnOffTitle = "settings.sharedLinksTurnOffTitle"
+    const val sharedLinksTurnOffDetail = "settings.sharedLinksTurnOffDetail"
+    const val sharedLinksTurnOff = "settings.sharedLinksTurnOff"
+    const val sharedLinksTurnedOffWord = "settings.sharedLinksTurnedOffWord"
+    const val sharedLinksExpiredWord = "settings.sharedLinksExpiredWord"
+    const val shareTitleSession = "settings.shareTitleSession"
+    const val shareTitleTask = "settings.shareTitleTask"
+    const val shareTitleProject = "settings.shareTitleProject"
+    const val shareTitleWiki = "settings.shareTitleWiki"
+    const val sharePublicDetailSession = "settings.sharePublicDetailSession"
+    const val sharePublicDetailOther = "settings.sharePublicDetailOther"
+    const val shareAccess = "settings.shareAccess"
+    const val shareOnlyYou = "settings.shareOnlyYou"
+    const val shareOnlyYouDetail = "settings.shareOnlyYouDetail"
+    const val shareAnyoneWithLink = "settings.shareAnyoneWithLink"
+    const val shareAnyoneWithLinkDetail = "settings.shareAnyoneWithLinkDetail"
+    const val sharePrivateDetail = "settings.sharePrivateDetail"
+    const val sharePrivateWithGuestsDetail = "settings.sharePrivateWithGuestsDetail"
+    const val shareCopied = "settings.shareCopied"
+    const val sharePublicLinkInput = "settings.sharePublicLinkInput"
+    const val shareIncludes = "settings.shareIncludes"
+    const val shareConversationsRisk = "settings.shareConversationsRisk"
+    const val shareFootnotesDetail = "settings.shareFootnotesDetail"
+    const val shareAlways = "settings.shareAlways"
+    const val shareUpdates = "settings.shareUpdates"
+    const val shareLiveLine = "settings.shareLiveLine"
+    const val shareExpires = "settings.shareExpires"
+    const val shareExpiry1Day = "settings.shareExpiry1Day"
+    const val shareExpiry7Days = "settings.shareExpiry7Days"
+    const val shareExpiry30Days = "settings.shareExpiry30Days"
+    const val shareUntilDate = "settings.shareUntilDate"
+    const val shareStopsWorkingDate = "settings.shareStopsWorkingDate"
+    const val shareNotOpenedYet = "settings.shareNotOpenedYet"
+    const val shareViewedCount = "settings.shareViewedCount"
+    const val shareViewedCountLast = "settings.shareViewedCountLast"
+    const val shareCouldNotLoad = "settings.shareCouldNotLoad"
+    const val shareNotCurrent = "settings.shareNotCurrent"
+    const val shareUpdateIncludeFailed = "settings.shareUpdateIncludeFailed"
+    const val shareUpdateExpiryFailed = "settings.shareUpdateExpiryFailed"
+    const val shareTurnOnFailed = "settings.shareTurnOnFailed"
+    const val shareFootSelfLink = "settings.shareFootSelfLink"
+    const val shareFootGuestsLink = "settings.shareFootGuestsLink"
+    const val shareLayerMessages = "settings.shareLayerMessages"
+    const val shareLayerMessagesDetail = "settings.shareLayerMessagesDetail"
+    const val shareLayerToolOutput = "settings.shareLayerToolOutput"
+    const val shareLayerToolOutputChip = "settings.shareLayerToolOutputChip"
+    const val shareLayerToolOutputDetail = "settings.shareLayerToolOutputDetail"
+    const val shareLayerOverview = "settings.shareLayerOverview"
+    const val shareLayerOverviewTaskDetail = "settings.shareLayerOverviewTaskDetail"
+    const val shareLayerOverviewProjectDetail = "settings.shareLayerOverviewProjectDetail"
+    const val shareLayerTaskPages = "settings.shareLayerTaskPages"
+    const val shareLayerTaskPagesDetail = "settings.shareLayerTaskPagesDetail"
+    const val shareLayerCommentsFiles = "settings.shareLayerCommentsFiles"
+    const val shareLayerCommentsChip = "settings.shareLayerCommentsChip"
+    const val shareLayerCommentsFilesDetail = "settings.shareLayerCommentsFilesDetail"
+    const val shareLayerConversations = "settings.shareLayerConversations"
+    const val shareLayerDocuments = "settings.shareLayerDocuments"
+    const val shareLayerDocumentsDetail = "settings.shareLayerDocumentsDetail"
+    const val shareLayerFootnotes = "settings.shareLayerFootnotes"
+    const val shareCountMessages = "settings.shareCountMessages"
+    const val shareCountCalls = "settings.shareCountCalls"
+    const val shareCountComments = "settings.shareCountComments"
+    const val shareCountFiles = "settings.shareCountFiles"
+    const val shareCountTranscripts = "settings.shareCountTranscripts"
+    const val shareCountTasks = "settings.shareCountTasks"
+    const val shareCountRuns = "settings.shareCountRuns"
+    const val shareCountRunsCoordinator = "settings.shareCountRunsCoordinator"
+    const val shareCountDocuments = "settings.shareCountDocuments"
+    const val shareCountFootnotes = "settings.shareCountFootnotes"
+    const val shareMenuAction = "settings.shareMenuAction"
+    const val shareLiveLink = "settings.shareLiveLink"
+    const val shareCopyAsMarkdown = "settings.shareCopyAsMarkdown"
+    const val shareMarkdownCopied = "settings.shareMarkdownCopied"
     const val addMachine = "settings.addMachine"
     const val connectProvider = "settings.connectProvider"
     const val newWorkspace = "settings.newWorkspace"
@@ -364,6 +555,197 @@ internal val settingsEn: Map<String, List<Node>> = mapOf(
     "settings.disconnectGoogleDetail" to listOf(Node.Text("You won't be able to sign in with "), Node.Arg("email"), Node.Text(" any more. You can connect it again later.")),
     "settings.googleOnlyWayIn" to listOf(Node.Text("Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.")),
     "settings.googleOff" to listOf(Node.Text("Google sign-in is turned off on this server.")),
+    "settings.moreForItem" to listOf(Node.Text("More for "), Node.Arg("title")),
+    "settings.accessTokensNewButton" to listOf(Node.Text("New token")),
+    "settings.accessTokensTabActive" to listOf(Node.Text("Active")),
+    "settings.accessTokensTabEnded" to listOf(Node.Text("Revoked & expired")),
+    "settings.accessTokensEmptyActive" to listOf(Node.Text("No active tokens. Create one to use the API or the orbit CLI as yourself.")),
+    "settings.accessTokensEmptyEnded" to listOf(Node.Text("No token has been revoked or has expired.")),
+    "settings.accessTokensIssuedOnWeb" to listOf(Node.Text("New tokens are created in Settings → Access tokens on the web.")),
+    "settings.accessTokensCouldNotLoad" to listOf(Node.Text("Couldn’t load your tokens:")),
+    "settings.accessTokensCreateFailed" to listOf(Node.Text("Couldn't create the token")),
+    "settings.accessTokensRevoked" to listOf(Node.Text("Token revoked")),
+    "settings.accessTokensRevokedDetail" to listOf(Node.Text("“"), Node.Arg("name"), Node.Text("” stopped working.")),
+    "settings.accessTokensRevokeFailed" to listOf(Node.Text("Couldn't revoke the token")),
+    "settings.accessTokensRevokeFailedReason" to listOf(Node.Text("Couldn't revoke the token: "), Node.Arg("reason")),
+    "settings.accessTokensShownOnce" to listOf(Node.Text("Copy it now — this is the only time it is shown. Once you leave this page, it can’t be seen again.")),
+    "settings.accessTokensTokenCopied" to listOf(Node.Text("Token copied")),
+    "settings.accessTokensCopyFailed" to listOf(Node.Text("Couldn't copy the token")),
+    "settings.accessTokensNewRegion" to listOf(Node.Text("New access token")),
+    "settings.accessTokensNameReady" to listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" is ready")),
+    "settings.accessTokensCopy" to listOf(Node.Text("Copy")),
+    "settings.accessTokensColName" to listOf(Node.Text("Name")),
+    "settings.accessTokensColAccess" to listOf(Node.Text("Access")),
+    "settings.accessTokensColWorkspaces" to listOf(Node.Text("Workspaces")),
+    "settings.accessTokensColExpires" to listOf(Node.Text("Expires")),
+    "settings.accessTokensColLastUsed" to listOf(Node.Text("Last used")),
+    "settings.accessTokensColCreated" to listOf(Node.Text("Created")),
+    "settings.accessTokensAllWorkspaces" to listOf(Node.Text("All workspaces")),
+    "settings.accessTokensDeletedWorkspaces" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("a deleted workspace")), "other" to listOf(Node.Arg("count"), Node.Text(" deleted workspaces"))))),
+    "settings.accessTokensNeverExpires" to listOf(Node.Text("Never expires")),
+    "settings.accessTokensAddressUnknown" to listOf(Node.Text("Address unknown")),
+    "settings.accessTokensNeverUsed" to listOf(Node.Text("Never used")),
+    "settings.accessTokensLastUsedLine" to listOf(Node.Text("Last used "), Node.Arg("when"), Node.Text(" · "), Node.Arg("ip")),
+    "settings.accessTokensRevoke" to listOf(Node.Text("Revoke")),
+    "settings.accessTokensRevokeTitle" to listOf(Node.Text("Revoke “"), Node.Arg("name"), Node.Text("”?")),
+    "settings.accessTokensRevokeDetail" to listOf(Node.Text("Anything using it stops working at once. This can’t be undone.")),
+    "settings.accessTokensPresetRead" to listOf(Node.Text("Read-only")),
+    "settings.accessTokensPresetReadWrite" to listOf(Node.Text("Read & write")),
+    "settings.accessTokensPresetCustom" to listOf(Node.Text("Custom")),
+    "settings.accessTokensScopeAll" to listOf(Node.Text("Read & write · everything")),
+    "settings.accessTokensScopeReadAll" to listOf(Node.Text("Read-only · everything")),
+    "settings.accessTokensScopeReadWrite" to listOf(Node.Arg("resource"), Node.Text(": read & write")),
+    "settings.accessTokensScopeRead" to listOf(Node.Arg("resource"), Node.Text(": read")),
+    "settings.accessTokensScopeWrite" to listOf(Node.Arg("resource"), Node.Text(": write")),
+    "settings.accessTokensScopeNotify" to listOf(Node.Text("Notifications: send")),
+    "settings.accessTokensScopeIn" to listOf(Node.Arg("summary"), Node.Text(" · in "), Node.Arg("workspaces")),
+    "settings.accessTokensResourceTasks" to listOf(Node.Text("Tasks")),
+    "settings.accessTokensResourceProjects" to listOf(Node.Text("Projects")),
+    "settings.accessTokensResourceSessions" to listOf(Node.Text("Sessions")),
+    "settings.accessTokensResourceWorkspaces" to listOf(Node.Text("Workspaces")),
+    "settings.accessTokensResourceRunners" to listOf(Node.Text("Runners")),
+    "settings.accessTokensResourceWiki" to listOf(Node.Text("Wiki")),
+    "settings.accessTokensResourceEvents" to listOf(Node.Text("Events")),
+    "settings.accessTokensResourceDrive" to listOf(Node.Text("Drive")),
+    "settings.accessTokensResourceNotifications" to listOf(Node.Text("Notifications")),
+    "settings.accessTokensExpiry30" to listOf(Node.Text("30 days")),
+    "settings.accessTokensExpiry90" to listOf(Node.Text("90 days")),
+    "settings.accessTokensExpiry365" to listOf(Node.Text("1 year")),
+    "settings.accessTokensExpiryNever" to listOf(Node.Text("Never")),
+    "settings.accessTokensNeverWarning" to listOf(Node.Text("This token never expires. If it leaks, it keeps working until you revoke it.")),
+    "settings.accessTokensInLessThanHour" to listOf(Node.Text("in less than an hour")),
+    "settings.accessTokensInHours" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in 1 hour")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" hours"))))),
+    "settings.accessTokensInDays" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("in 1 day")), "other" to listOf(Node.Text("in "), Node.Arg("count"), Node.Text(" days"))))),
+    "settings.accessTokensExpiresDate" to listOf(Node.Text("Expires "), Node.Arg("date")),
+    "settings.accessTokensExpiresDateUntil" to listOf(Node.Text("Expires "), Node.Arg("date"), Node.Text(" · "), Node.Arg("until")),
+    "settings.accessTokensCreatedWeb" to listOf(Node.Text("in Settings")),
+    "settings.accessTokensCreatedCli" to listOf(Node.Text("by orbit login")),
+    "settings.accessTokensExpired" to listOf(Node.Text("Expired")),
+    "settings.accessTokensExpiredAt" to listOf(Node.Text("Expired "), Node.Arg("date")),
+    "settings.accessTokensRevokedAdmin" to listOf(Node.Text("Revoked by an administrator")),
+    "settings.accessTokensRevokedAdminAt" to listOf(Node.Text("Revoked by an administrator "), Node.Arg("date")),
+    "settings.accessTokensRevokedPwd" to listOf(Node.Text("Revoked with a password change")),
+    "settings.accessTokensRevokedPwdAt" to listOf(Node.Text("Revoked with a password change "), Node.Arg("date")),
+    "settings.accessTokensRevokedLabel" to listOf(Node.Text("Revoked")),
+    "settings.accessTokensRevokedAt" to listOf(Node.Text("Revoked "), Node.Arg("date")),
+    "settings.accessTokensDialogTitle" to listOf(Node.Text("New access token")),
+    "settings.accessTokensNamePlaceholder" to listOf(Node.Text("What it’s for, e.g. Nightly report script")),
+    "settings.accessTokensScopesLabel" to listOf(Node.Text("Scopes")),
+    "settings.accessTokensPermRead" to listOf(Node.Text("Read")),
+    "settings.accessTokensPermWrite" to listOf(Node.Text("Write")),
+    "settings.accessTokensPermSend" to listOf(Node.Text("Send")),
+    "settings.accessTokensReadHelp" to listOf(Node.Text("Reads tasks, projects, sessions, workspaces, runners, the wiki and live events. Changes nothing.")),
+    "settings.accessTokensReadWriteHelp" to listOf(Node.Text("Reads and changes tasks, projects, sessions, workspaces, the wiki and Files, reads runners and live events, and sends notifications to your Orbit apps.")),
+    "settings.accessTokensNoApprovalHelp" to listOf(Node.Text("No token can confirm, approve or decide anything for you — those stay with you, signed in to Orbit.")),
+    "settings.accessTokensWorkspacesHelp" to listOf(Node.Text("Leave empty for all of them. A token limited to workspaces reaches only their tasks, their sessions and the workspaces themselves.")),
+    "settings.accessTokensStopsWorkingOn" to listOf(Node.Text("Stops working on "), Node.Arg("date"), Node.Text(".")),
+    "settings.accessTokensCreateButton" to listOf(Node.Text("Create token")),
+    "settings.sharedLinksSubtitle" to listOf(Node.Text("Everything you’ve made viewable by link. Anyone who has one of these links can open what it includes — no sign-in.")),
+    "settings.sharedLinksTabActive" to listOf(Node.Text("Active")),
+    "settings.sharedLinksTabPaused" to listOf(Node.Text("Paused")),
+    "settings.sharedLinksTabEnded" to listOf(Node.Text("Ended")),
+    "settings.sharedLinksEmptyActive" to listOf(Node.Text("Nothing is shared right now. Share a session from its ⋯ menu.")),
+    "settings.sharedLinksEmptyPaused" to listOf(Node.Text("No link is paused. A session’s link pauses while the session is in Trash.")),
+    "settings.sharedLinksEmptyEnded" to listOf(Node.Text("No link has ended yet.")),
+    "settings.sharedLinksCouldNotLoad" to listOf(Node.Text("Couldn’t load your links:")),
+    "settings.sharedLinksColItem" to listOf(Node.Text("Shared item")),
+    "settings.sharedLinksColIncludes" to listOf(Node.Text("Includes")),
+    "settings.sharedLinksColUpdates" to listOf(Node.Text("Updates")),
+    "settings.sharedLinksColViews" to listOf(Node.Text("Views")),
+    "settings.sharedLinksKindSession" to listOf(Node.Text("Session")),
+    "settings.sharedLinksKindTask" to listOf(Node.Text("Task")),
+    "settings.sharedLinksKindProject" to listOf(Node.Text("Project")),
+    "settings.sharedLinksKindWiki" to listOf(Node.Text("Wiki")),
+    "settings.sharedLinksPausedDetail" to listOf(Node.Tag(0, listOf(Node.Text("Paused · in Trash"))), Node.Text(" — restoring the session turns this link back on")),
+    "settings.sharedLinksTurnedOffCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Link turned off")), "other" to listOf(Node.Arg("count"), Node.Text(" links turned off"))))),
+    "settings.sharedLinksTurnOffFailed" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Couldn't turn off the link")), "other" to listOf(Node.Text("Couldn't turn off the links"))))),
+    "settings.sharedLinksCouldNotTurnOff" to listOf(Node.Text("Couldn’t turn that off: "), Node.Arg("reason")),
+    "settings.sharedLinksSharedAgain" to listOf(Node.Text("Shared again — with a new link")),
+    "settings.sharedLinksShareAgainFailed" to listOf(Node.Text("Couldn't share the "), Node.Arg("kind"), Node.Text(" again")),
+    "settings.sharedLinksLinkCopied" to listOf(Node.Text("Link copied")),
+    "settings.sharedLinksCopyFailed" to listOf(Node.Text("Couldn't copy the link")),
+    "settings.sharedLinksLive" to listOf(Node.Text("Live")),
+    "settings.sharedLinksLiveUntil" to listOf(Node.Text("Live · until "), Node.Arg("date")),
+    "settings.sharedLinksSince" to listOf(Node.Text("since "), Node.Arg("date")),
+    "settings.sharedLinksCopyLink" to listOf(Node.Text("Copy link")),
+    "settings.sharedLinksCopyLinkTitle" to listOf(Node.Text("Copy Link")),
+    "settings.sharedLinksShareLinkTitle" to listOf(Node.Text("Share Link…")),
+    "settings.sharedLinksShareAgain" to listOf(Node.Text("Share again")),
+    "settings.sharedLinksSettingsMenu" to listOf(Node.Text("Settings…")),
+    "settings.sharedLinksTurnOffMenu" to listOf(Node.Text("Turn off…")),
+    "settings.sharedLinksTurnOffTitle" to listOf(Node.Text("Turn off this link?")),
+    "settings.sharedLinksTurnOffDetail" to listOf(Node.Text("Anyone who has it loses access right away.")),
+    "settings.sharedLinksTurnOff" to listOf(Node.Text("Turn off")),
+    "settings.sharedLinksTurnedOffWord" to listOf(Node.Text("Turned off")),
+    "settings.sharedLinksExpiredWord" to listOf(Node.Text("Expired")),
+    "settings.shareTitleSession" to listOf(Node.Text("Share session")),
+    "settings.shareTitleTask" to listOf(Node.Text("Share task")),
+    "settings.shareTitleProject" to listOf(Node.Text("Share project")),
+    "settings.shareTitleWiki" to listOf(Node.Text("Share wiki")),
+    "settings.sharePublicDetailSession" to listOf(Node.Text("Anyone with the link can view — no sign-in. They can’t reply or change anything.")),
+    "settings.sharePublicDetailOther" to listOf(Node.Text("Anyone with the link can view — no sign-in. They can’t change anything.")),
+    "settings.shareAccess" to listOf(Node.Text("Access")),
+    "settings.shareOnlyYou" to listOf(Node.Text("Only you")),
+    "settings.shareOnlyYouDetail" to listOf(Node.Text("Turns the link off. Turning it on again makes a new link.")),
+    "settings.shareAnyoneWithLink" to listOf(Node.Text("Anyone with the link")),
+    "settings.shareAnyoneWithLinkDetail" to listOf(Node.Text("No sign-in needed to view.")),
+    "settings.sharePrivateDetail" to listOf(Node.Text("Only you can open it, signed in. Choose “Anyone with the link” to make a public link.")),
+    "settings.sharePrivateWithGuestsDetail" to listOf(Node.Text("No public link. People you invite below can still open and reply.")),
+    "settings.shareCopied" to listOf(Node.Text("Copied")),
+    "settings.sharePublicLinkInput" to listOf(Node.Text("Public link")),
+    "settings.shareIncludes" to listOf(Node.Text("Includes")),
+    "settings.shareConversationsRisk" to listOf(Node.Text("Can include command output and file contents.")),
+    "settings.shareFootnotesDetail" to listOf(Node.Text("The quotes and code each sentence cites, with file paths and lines.")),
+    "settings.shareAlways" to listOf(Node.Text("Always")),
+    "settings.shareUpdates" to listOf(Node.Text("Updates")),
+    "settings.shareLiveLine" to listOf(Node.Text("Live — viewers see changes as they happen")),
+    "settings.shareExpires" to listOf(Node.Text("Expires")),
+    "settings.shareExpiry1Day" to listOf(Node.Text("1 day")),
+    "settings.shareExpiry7Days" to listOf(Node.Text("7 days")),
+    "settings.shareExpiry30Days" to listOf(Node.Text("30 days")),
+    "settings.shareUntilDate" to listOf(Node.Text("Until "), Node.Arg("date")),
+    "settings.shareStopsWorkingDate" to listOf(Node.Text("Stops working "), Node.Arg("date")),
+    "settings.shareNotOpenedYet" to listOf(Node.Text("Not opened yet")),
+    "settings.shareViewedCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Viewed once")), "other" to listOf(Node.Text("Viewed "), Node.Arg("count"), Node.Text(" times"))))),
+    "settings.shareViewedCountLast" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Viewed once · last "), Node.Arg("ago")), "other" to listOf(Node.Text("Viewed "), Node.Arg("count"), Node.Text(" times · last "), Node.Arg("ago"))))),
+    "settings.shareCouldNotLoad" to listOf(Node.Text("Couldn’t load this link:")),
+    "settings.shareNotCurrent" to listOf(Node.Text("Not up to date — sharing can’t be changed until Orbit reconnects.")),
+    "settings.shareUpdateIncludeFailed" to listOf(Node.Text("Couldn't change what the link includes")),
+    "settings.shareUpdateExpiryFailed" to listOf(Node.Text("Couldn't change when the link expires")),
+    "settings.shareTurnOnFailed" to listOf(Node.Text("Couldn't turn on the link")),
+    "settings.shareFootSelfLink" to listOf(Node.Text("— the signed-in link, for yourself")),
+    "settings.shareFootGuestsLink" to listOf(Node.Text("— works for you and the people you invite")),
+    "settings.shareLayerMessages" to listOf(Node.Text("Messages")),
+    "settings.shareLayerMessagesDetail" to listOf(Node.Text("What you and the agent wrote")),
+    "settings.shareLayerToolOutput" to listOf(Node.Text("Tool calls and output")),
+    "settings.shareLayerToolOutputChip" to listOf(Node.Text("Tool output")),
+    "settings.shareLayerToolOutputDetail" to listOf(Node.Text("Commands, file reads and what they returned. Off shows only which tools ran.")),
+    "settings.shareLayerOverview" to listOf(Node.Text("Overview")),
+    "settings.shareLayerOverviewTaskDetail" to listOf(Node.Text("Description, acceptance, dependencies and runs")),
+    "settings.shareLayerOverviewProjectDetail" to listOf(Node.Text("Goal, work overview, acceptance criteria and task graph")),
+    "settings.shareLayerTaskPages" to listOf(Node.Text("Task pages")),
+    "settings.shareLayerTaskPagesDetail" to listOf(Node.Text("Description, acceptance and runs for each task")),
+    "settings.shareLayerCommentsFiles" to listOf(Node.Text("Comments & files")),
+    "settings.shareLayerCommentsChip" to listOf(Node.Text("Comments")),
+    "settings.shareLayerCommentsFilesDetail" to listOf(Node.Text("Written by agents and people")),
+    "settings.shareLayerConversations" to listOf(Node.Text("Conversations")),
+    "settings.shareLayerDocuments" to listOf(Node.Text("Documents")),
+    "settings.shareLayerDocumentsDetail" to listOf(Node.Text("The wiki’s home and every document written so far")),
+    "settings.shareLayerFootnotes" to listOf(Node.Text("Footnotes")),
+    "settings.shareCountMessages" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" message")), "other" to listOf(Node.Arg("count"), Node.Text(" messages"))))),
+    "settings.shareCountCalls" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" call")), "other" to listOf(Node.Arg("count"), Node.Text(" calls"))))),
+    "settings.shareCountComments" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" comment")), "other" to listOf(Node.Arg("count"), Node.Text(" comments"))))),
+    "settings.shareCountFiles" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" file")), "other" to listOf(Node.Arg("count"), Node.Text(" files"))))),
+    "settings.shareCountTranscripts" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" transcript")), "other" to listOf(Node.Arg("count"), Node.Text(" transcripts"))))),
+    "settings.shareCountTasks" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" task")), "other" to listOf(Node.Arg("count"), Node.Text(" tasks"))))),
+    "settings.shareCountRuns" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run")), "other" to listOf(Node.Arg("count"), Node.Text(" runs"))))),
+    "settings.shareCountRunsCoordinator" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" run and the coordinator")), "other" to listOf(Node.Arg("count"), Node.Text(" runs and the coordinator"))))),
+    "settings.shareCountDocuments" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" document")), "other" to listOf(Node.Arg("count"), Node.Text(" documents"))))),
+    "settings.shareCountFootnotes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" footnote")), "other" to listOf(Node.Arg("count"), Node.Text(" footnotes"))))),
+    "settings.shareMenuAction" to listOf(Node.Text("Share…")),
+    "settings.shareLiveLink" to listOf(Node.Text("Live link")),
+    "settings.shareCopyAsMarkdown" to listOf(Node.Text("Copy as Markdown")),
+    "settings.shareMarkdownCopied" to listOf(Node.Text("Markdown copied")),
     "settings.addMachine" to listOf(Node.Text("Add a machine")),
     "settings.connectProvider" to listOf(Node.Text("Connect a provider")),
     "settings.newWorkspace" to listOf(Node.Text("New workspace")),
@@ -608,6 +990,197 @@ internal val settingsZhHans: Map<String, List<Node>> = mapOf(
     "settings.disconnectGoogleDetail" to listOf(Node.Text("之后你将无法使用 "), Node.Arg("email"), Node.Text(" 登录，但随时可以重新关联。")),
     "settings.googleOnlyWayIn" to listOf(Node.Text("Google 是你唯一的登录方式。解除关联前请先让管理员为你设置密码。")),
     "settings.googleOff" to listOf(Node.Text("此服务器已关闭 Google 登录。")),
+    "settings.moreForItem" to listOf(Node.Arg("title"), Node.Text(" 的更多操作")),
+    "settings.accessTokensNewButton" to listOf(Node.Text("新建令牌")),
+    "settings.accessTokensTabActive" to listOf(Node.Text("有效")),
+    "settings.accessTokensTabEnded" to listOf(Node.Text("已吊销和过期")),
+    "settings.accessTokensEmptyActive" to listOf(Node.Text("暂无有效令牌。创建一个即可用你的身份调用 API 或 orbit CLI。")),
+    "settings.accessTokensEmptyEnded" to listOf(Node.Text("暂无已吊销或已过期的令牌。")),
+    "settings.accessTokensIssuedOnWeb" to listOf(Node.Text("新令牌需在网页端的「设置 → 访问令牌」中创建。")),
+    "settings.accessTokensCouldNotLoad" to listOf(Node.Text("无法加载你的令牌：")),
+    "settings.accessTokensCreateFailed" to listOf(Node.Text("无法创建令牌")),
+    "settings.accessTokensRevoked" to listOf(Node.Text("令牌已吊销")),
+    "settings.accessTokensRevokedDetail" to listOf(Node.Text("“"), Node.Arg("name"), Node.Text("”已停止生效。")),
+    "settings.accessTokensRevokeFailed" to listOf(Node.Text("无法吊销令牌")),
+    "settings.accessTokensRevokeFailedReason" to listOf(Node.Text("无法吊销令牌："), Node.Arg("reason")),
+    "settings.accessTokensShownOnce" to listOf(Node.Text("请立即复制 — 此令牌仅显示这一次，离开此页面后将无法再次查看。")),
+    "settings.accessTokensTokenCopied" to listOf(Node.Text("已复制令牌")),
+    "settings.accessTokensCopyFailed" to listOf(Node.Text("无法复制令牌")),
+    "settings.accessTokensNewRegion" to listOf(Node.Text("新建访问令牌")),
+    "settings.accessTokensNameReady" to listOf(Node.Tag(0, listOf(Node.Arg("name"))), Node.Text(" 已就绪")),
+    "settings.accessTokensCopy" to listOf(Node.Text("复制")),
+    "settings.accessTokensColName" to listOf(Node.Text("名称")),
+    "settings.accessTokensColAccess" to listOf(Node.Text("权限")),
+    "settings.accessTokensColWorkspaces" to listOf(Node.Text("工作区")),
+    "settings.accessTokensColExpires" to listOf(Node.Text("过期时间")),
+    "settings.accessTokensColLastUsed" to listOf(Node.Text("上次使用")),
+    "settings.accessTokensColCreated" to listOf(Node.Text("创建时间")),
+    "settings.accessTokensAllWorkspaces" to listOf(Node.Text("全部工作区")),
+    "settings.accessTokensDeletedWorkspaces" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 个已删除的工作区")), "other" to listOf(Node.Arg("count"), Node.Text(" 个已删除的工作区"))))),
+    "settings.accessTokensNeverExpires" to listOf(Node.Text("永不过期")),
+    "settings.accessTokensAddressUnknown" to listOf(Node.Text("地址未知")),
+    "settings.accessTokensNeverUsed" to listOf(Node.Text("从未用过")),
+    "settings.accessTokensLastUsedLine" to listOf(Node.Text("上次使用于 "), Node.Arg("when"), Node.Text(" · "), Node.Arg("ip")),
+    "settings.accessTokensRevoke" to listOf(Node.Text("吊销")),
+    "settings.accessTokensRevokeTitle" to listOf(Node.Text("吊销“"), Node.Arg("name"), Node.Text("”？")),
+    "settings.accessTokensRevokeDetail" to listOf(Node.Text("所有使用它的脚本或工具将立即失效，此操作无法撤销。")),
+    "settings.accessTokensPresetRead" to listOf(Node.Text("只读")),
+    "settings.accessTokensPresetReadWrite" to listOf(Node.Text("读写")),
+    "settings.accessTokensPresetCustom" to listOf(Node.Text("自定义")),
+    "settings.accessTokensScopeAll" to listOf(Node.Text("读写 · 全部权限")),
+    "settings.accessTokensScopeReadAll" to listOf(Node.Text("只读 · 全部权限")),
+    "settings.accessTokensScopeReadWrite" to listOf(Node.Arg("resource"), Node.Text("：读写")),
+    "settings.accessTokensScopeRead" to listOf(Node.Arg("resource"), Node.Text("：只读")),
+    "settings.accessTokensScopeWrite" to listOf(Node.Arg("resource"), Node.Text("：写入")),
+    "settings.accessTokensScopeNotify" to listOf(Node.Text("通知：发送")),
+    "settings.accessTokensScopeIn" to listOf(Node.Arg("summary"), Node.Text(" · 限于 "), Node.Arg("workspaces")),
+    "settings.accessTokensResourceTasks" to listOf(Node.Text("任务")),
+    "settings.accessTokensResourceProjects" to listOf(Node.Text("项目")),
+    "settings.accessTokensResourceSessions" to listOf(Node.Text("会话")),
+    "settings.accessTokensResourceWorkspaces" to listOf(Node.Text("工作区")),
+    "settings.accessTokensResourceRunners" to listOf(Node.Text("运行器")),
+    "settings.accessTokensResourceWiki" to listOf(Node.Text("知识库")),
+    "settings.accessTokensResourceEvents" to listOf(Node.Text("事件")),
+    "settings.accessTokensResourceDrive" to listOf(Node.Text("网盘")),
+    "settings.accessTokensResourceNotifications" to listOf(Node.Text("通知")),
+    "settings.accessTokensExpiry30" to listOf(Node.Text("30 天")),
+    "settings.accessTokensExpiry90" to listOf(Node.Text("90 天")),
+    "settings.accessTokensExpiry365" to listOf(Node.Text("1 年")),
+    "settings.accessTokensExpiryNever" to listOf(Node.Text("永不")),
+    "settings.accessTokensNeverWarning" to listOf(Node.Text("此令牌永不过期。一旦泄露，在您手动吊销前将一直有效。")),
+    "settings.accessTokensInLessThanHour" to listOf(Node.Text("不足 1 小时后")),
+    "settings.accessTokensInHours" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 小时后")), "other" to listOf(Node.Arg("count"), Node.Text(" 小时后"))))),
+    "settings.accessTokensInDays" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("1 天后")), "other" to listOf(Node.Arg("count"), Node.Text(" 天后"))))),
+    "settings.accessTokensExpiresDate" to listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 过期")),
+    "settings.accessTokensExpiresDateUntil" to listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 过期 · "), Node.Arg("until")),
+    "settings.accessTokensCreatedWeb" to listOf(Node.Text("在设置中创建")),
+    "settings.accessTokensCreatedCli" to listOf(Node.Text("通过 orbit login 创建")),
+    "settings.accessTokensExpired" to listOf(Node.Text("已过期")),
+    "settings.accessTokensExpiredAt" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 过期")),
+    "settings.accessTokensRevokedAdmin" to listOf(Node.Text("已被管理员吊销")),
+    "settings.accessTokensRevokedAdminAt" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 被管理员吊销")),
+    "settings.accessTokensRevokedPwd" to listOf(Node.Text("因修改密码已吊销")),
+    "settings.accessTokensRevokedPwdAt" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 因修改密码吊销")),
+    "settings.accessTokensRevokedLabel" to listOf(Node.Text("已吊销")),
+    "settings.accessTokensRevokedAt" to listOf(Node.Text("已于 "), Node.Arg("date"), Node.Text(" 吊销")),
+    "settings.accessTokensDialogTitle" to listOf(Node.Text("新建访问令牌")),
+    "settings.accessTokensNamePlaceholder" to listOf(Node.Text("用途说明，例如：夜间报告脚本")),
+    "settings.accessTokensScopesLabel" to listOf(Node.Text("权限范围")),
+    "settings.accessTokensPermRead" to listOf(Node.Text("读取")),
+    "settings.accessTokensPermWrite" to listOf(Node.Text("写入")),
+    "settings.accessTokensPermSend" to listOf(Node.Text("发送")),
+    "settings.accessTokensReadHelp" to listOf(Node.Text("仅读取任务、项目、会话、工作区、运行器、知识库和实时事件，不做任何修改。")),
+    "settings.accessTokensReadWriteHelp" to listOf(Node.Text("读取和修改任务、项目、会话、工作区、知识库和网盘，读取运行器和实时事件，并向你的 Orbit 应用发送通知。")),
+    "settings.accessTokensNoApprovalHelp" to listOf(Node.Text("任何令牌都无法代你确认、审批或决策 — 这些操作必须由你本人登录 Orbit 完成。")),
+    "settings.accessTokensWorkspacesHelp" to listOf(Node.Text("留空表示适用于全部工作区。限定工作区的令牌仅可访问这些工作区及其任务和会话。")),
+    "settings.accessTokensStopsWorkingOn" to listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 停止生效。")),
+    "settings.accessTokensCreateButton" to listOf(Node.Text("创建令牌")),
+    "settings.sharedLinksSubtitle" to listOf(Node.Text("你通过链接公开分享的所有内容。拥有链接的任何人无需登录即可打开其包含的内容。")),
+    "settings.sharedLinksTabActive" to listOf(Node.Text("有效")),
+    "settings.sharedLinksTabPaused" to listOf(Node.Text("已暂停")),
+    "settings.sharedLinksTabEnded" to listOf(Node.Text("已结束")),
+    "settings.sharedLinksEmptyActive" to listOf(Node.Text("当前没有分享中的内容。可在会话的 ⋯ 菜单中创建分享。")),
+    "settings.sharedLinksEmptyPaused" to listOf(Node.Text("没有已暂停的链接。当会话移入回收站时，其链接会暂停。")),
+    "settings.sharedLinksEmptyEnded" to listOf(Node.Text("还没有已结束的链接。")),
+    "settings.sharedLinksCouldNotLoad" to listOf(Node.Text("无法加载你的链接：")),
+    "settings.sharedLinksColItem" to listOf(Node.Text("分享内容")),
+    "settings.sharedLinksColIncludes" to listOf(Node.Text("包含内容")),
+    "settings.sharedLinksColUpdates" to listOf(Node.Text("更新方式")),
+    "settings.sharedLinksColViews" to listOf(Node.Text("查看次数")),
+    "settings.sharedLinksKindSession" to listOf(Node.Text("会话")),
+    "settings.sharedLinksKindTask" to listOf(Node.Text("任务")),
+    "settings.sharedLinksKindProject" to listOf(Node.Text("项目")),
+    "settings.sharedLinksKindWiki" to listOf(Node.Text("知识库")),
+    "settings.sharedLinksPausedDetail" to listOf(Node.Tag(0, listOf(Node.Text("已暂停 · 在回收站中"))), Node.Text(" — 恢复会话后此链接将重新生效")),
+    "settings.sharedLinksTurnedOffCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已关闭链接")), "other" to listOf(Node.Text("已关闭 "), Node.Arg("count"), Node.Text(" 个链接"))))),
+    "settings.sharedLinksTurnOffFailed" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("无法关闭链接")), "other" to listOf(Node.Text("无法关闭链接"))))),
+    "settings.sharedLinksCouldNotTurnOff" to listOf(Node.Text("无法关闭此链接："), Node.Arg("reason")),
+    "settings.sharedLinksSharedAgain" to listOf(Node.Text("已重新分享 — 生成了新链接")),
+    "settings.sharedLinksShareAgainFailed" to listOf(Node.Text("无法重新分享该"), Node.Arg("kind")),
+    "settings.sharedLinksLinkCopied" to listOf(Node.Text("链接已复制")),
+    "settings.sharedLinksCopyFailed" to listOf(Node.Text("无法复制链接")),
+    "settings.sharedLinksLive" to listOf(Node.Text("实时")),
+    "settings.sharedLinksLiveUntil" to listOf(Node.Text("实时 · 截至 "), Node.Arg("date")),
+    "settings.sharedLinksSince" to listOf(Node.Text("创建于 "), Node.Arg("date")),
+    "settings.sharedLinksCopyLink" to listOf(Node.Text("复制链接")),
+    "settings.sharedLinksCopyLinkTitle" to listOf(Node.Text("复制链接")),
+    "settings.sharedLinksShareLinkTitle" to listOf(Node.Text("分享链接…")),
+    "settings.sharedLinksShareAgain" to listOf(Node.Text("重新分享")),
+    "settings.sharedLinksSettingsMenu" to listOf(Node.Text("设置…")),
+    "settings.sharedLinksTurnOffMenu" to listOf(Node.Text("关闭…")),
+    "settings.sharedLinksTurnOffTitle" to listOf(Node.Text("关闭此链接？")),
+    "settings.sharedLinksTurnOffDetail" to listOf(Node.Text("拥有此链接的人将立即失去访问权限。")),
+    "settings.sharedLinksTurnOff" to listOf(Node.Text("关闭")),
+    "settings.sharedLinksTurnedOffWord" to listOf(Node.Text("已关闭")),
+    "settings.sharedLinksExpiredWord" to listOf(Node.Text("已过期")),
+    "settings.shareTitleSession" to listOf(Node.Text("分享会话")),
+    "settings.shareTitleTask" to listOf(Node.Text("分享任务")),
+    "settings.shareTitleProject" to listOf(Node.Text("分享项目")),
+    "settings.shareTitleWiki" to listOf(Node.Text("分享知识库")),
+    "settings.sharePublicDetailSession" to listOf(Node.Text("拥有此链接的任何人无需登录即可查看，但无法回复或修改任何内容。")),
+    "settings.sharePublicDetailOther" to listOf(Node.Text("拥有此链接的任何人无需登录即可查看，但无法修改任何内容。")),
+    "settings.shareAccess" to listOf(Node.Text("访问权限")),
+    "settings.shareOnlyYou" to listOf(Node.Text("仅限你本人")),
+    "settings.shareOnlyYouDetail" to listOf(Node.Text("关闭当前链接。重新开启时将生成新链接。")),
+    "settings.shareAnyoneWithLink" to listOf(Node.Text("拥有链接的任何人")),
+    "settings.shareAnyoneWithLinkDetail" to listOf(Node.Text("无需登录即可查看。")),
+    "settings.sharePrivateDetail" to listOf(Node.Text("仅限你本人登录后打开。选择“拥有链接的任何人”即可创建公开链接。")),
+    "settings.sharePrivateWithGuestsDetail" to listOf(Node.Text("没有公开链接。你在下方邀请的人仍可打开并回复。")),
+    "settings.shareCopied" to listOf(Node.Text("已复制")),
+    "settings.sharePublicLinkInput" to listOf(Node.Text("公开链接")),
+    "settings.shareIncludes" to listOf(Node.Text("包含内容")),
+    "settings.shareConversationsRisk" to listOf(Node.Text("可能包含命令输出和文件内容。")),
+    "settings.shareFootnotesDetail" to listOf(Node.Text("每句话引用的原文和代码，包含文件路径与行号。")),
+    "settings.shareAlways" to listOf(Node.Text("始终包含")),
+    "settings.shareUpdates" to listOf(Node.Text("更新")),
+    "settings.shareLiveLine" to listOf(Node.Text("实时 — 查看者会即时看到最新变化")),
+    "settings.shareExpires" to listOf(Node.Text("有效期")),
+    "settings.shareExpiry1Day" to listOf(Node.Text("1 天")),
+    "settings.shareExpiry7Days" to listOf(Node.Text("7 天")),
+    "settings.shareExpiry30Days" to listOf(Node.Text("30 天")),
+    "settings.shareUntilDate" to listOf(Node.Text("截至 "), Node.Arg("date")),
+    "settings.shareStopsWorkingDate" to listOf(Node.Text("将于 "), Node.Arg("date"), Node.Text(" 失效")),
+    "settings.shareNotOpenedYet" to listOf(Node.Text("尚未被打开")),
+    "settings.shareViewedCount" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已查看 1 次")), "other" to listOf(Node.Text("已查看 "), Node.Arg("count"), Node.Text(" 次"))))),
+    "settings.shareViewedCountLast" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("已查看 1 次 · 最近一次 "), Node.Arg("ago")), "other" to listOf(Node.Text("已查看 "), Node.Arg("count"), Node.Text(" 次 · 最近一次 "), Node.Arg("ago"))))),
+    "settings.shareCouldNotLoad" to listOf(Node.Text("无法加载此链接：")),
+    "settings.shareNotCurrent" to listOf(Node.Text("数据未同步 — 在 Orbit 重新连接前无法更改分享设置。")),
+    "settings.shareUpdateIncludeFailed" to listOf(Node.Text("无法更改链接包含的内容")),
+    "settings.shareUpdateExpiryFailed" to listOf(Node.Text("无法更改链接有效期")),
+    "settings.shareTurnOnFailed" to listOf(Node.Text("无法开启链接")),
+    "settings.shareFootSelfLink" to listOf(Node.Text("— 登录后可用的链接，仅限本人")),
+    "settings.shareFootGuestsLink" to listOf(Node.Text("— 适用于你本人及你邀请的人")),
+    "settings.shareLayerMessages" to listOf(Node.Text("消息")),
+    "settings.shareLayerMessagesDetail" to listOf(Node.Text("你和代理之间的对话内容")),
+    "settings.shareLayerToolOutput" to listOf(Node.Text("工具调用与输出")),
+    "settings.shareLayerToolOutputChip" to listOf(Node.Text("工具输出")),
+    "settings.shareLayerToolOutputDetail" to listOf(Node.Text("命令、文件读取及其返回结果。关闭时仅显示运行了哪些工具。")),
+    "settings.shareLayerOverview" to listOf(Node.Text("概览")),
+    "settings.shareLayerOverviewTaskDetail" to listOf(Node.Text("任务描述、验收标准、依赖与运行记录")),
+    "settings.shareLayerOverviewProjectDetail" to listOf(Node.Text("目标、工作概览、验收标准与任务图")),
+    "settings.shareLayerTaskPages" to listOf(Node.Text("任务页面")),
+    "settings.shareLayerTaskPagesDetail" to listOf(Node.Text("每个任务的描述、验收标准与运行记录")),
+    "settings.shareLayerCommentsFiles" to listOf(Node.Text("评论与文件")),
+    "settings.shareLayerCommentsChip" to listOf(Node.Text("评论")),
+    "settings.shareLayerCommentsFilesDetail" to listOf(Node.Text("由代理和成员撰写的内容")),
+    "settings.shareLayerConversations" to listOf(Node.Text("对话记录")),
+    "settings.shareLayerDocuments" to listOf(Node.Text("文档")),
+    "settings.shareLayerDocumentsDetail" to listOf(Node.Text("知识库主页及目前已撰写的所有文档")),
+    "settings.shareLayerFootnotes" to listOf(Node.Text("脚注")),
+    "settings.shareCountMessages" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条消息")), "other" to listOf(Node.Arg("count"), Node.Text(" 条消息"))))),
+    "settings.shareCountCalls" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次调用")), "other" to listOf(Node.Arg("count"), Node.Text(" 次调用"))))),
+    "settings.shareCountComments" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条评论")), "other" to listOf(Node.Arg("count"), Node.Text(" 条评论"))))),
+    "settings.shareCountFiles" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个文件")), "other" to listOf(Node.Arg("count"), Node.Text(" 个文件"))))),
+    "settings.shareCountTranscripts" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条对话记录")), "other" to listOf(Node.Arg("count"), Node.Text(" 条对话记录"))))),
+    "settings.shareCountTasks" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务"))))),
+    "settings.shareCountRuns" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行"))))),
+    "settings.shareCountRunsCoordinator" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 次运行及协调者")), "other" to listOf(Node.Arg("count"), Node.Text(" 次运行及协调者"))))),
+    "settings.shareCountDocuments" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 篇文档")), "other" to listOf(Node.Arg("count"), Node.Text(" 篇文档"))))),
+    "settings.shareCountFootnotes" to listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 条脚注")), "other" to listOf(Node.Arg("count"), Node.Text(" 条脚注"))))),
+    "settings.shareMenuAction" to listOf(Node.Text("分享…")),
+    "settings.shareLiveLink" to listOf(Node.Text("公开链接")),
+    "settings.shareCopyAsMarkdown" to listOf(Node.Text("复制为 Markdown")),
+    "settings.shareMarkdownCopied" to listOf(Node.Text("已复制 Markdown")),
     "settings.addMachine" to listOf(Node.Text("添加机器")),
     "settings.connectProvider" to listOf(Node.Text("连接提供商")),
     "settings.newWorkspace" to listOf(Node.Text("新建工作区")),

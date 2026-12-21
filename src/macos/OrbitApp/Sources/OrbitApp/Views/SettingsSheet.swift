@@ -1782,6 +1782,7 @@ private func poolAccessActions(_ pools: SharedPoolsModel, _ pool: SharedPool) ->
 /// first: whoever has the link loses it at once.
 private struct SharedLinksSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var tab: SharedLinksList.Tab = .active
     @State private var pendingTurnOff: OrbitKit.ShareLink?
@@ -1793,16 +1794,16 @@ private struct SharedLinksSettingsPage: View {
         let shown = SharedLinksList.links(links, in: tab)
         List {
             Section {
-                Picker(SharedLinksList.title, selection: $tab) {
+                Picker(l10n.t(OrbitL10n.Settings.pageSharedLinks), selection: $tab) {
                     ForEach(SharedLinksList.Tab.allCases) { tab in
-                        Text("\(tab.label) \(SharedLinksList.links(links, in: tab).count)").tag(tab)
+                        Text("\(tab.label(l10n: l10n)) \(SharedLinksList.links(links, in: tab).count)").tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } footer: {
-                Text(SharedLinksList.subtitle)
+                Text(l10n.t(OrbitL10n.Settings.sharedLinksSubtitle))
             }
 
             Section {
@@ -1812,13 +1813,14 @@ private struct SharedLinksSettingsPage: View {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 case .failed:
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(model.sharedLinks?.errorText ?? SharedLinksList.couldNotLoad)
+                        Text(model.sharedLinks?.errorReason.map { "\(l10n.t(OrbitL10n.Settings.sharedLinksCouldNotLoad)) \($0)" }
+                             ?? l10n.t(OrbitL10n.Settings.sharedLinksCouldNotLoad))
                             .foregroundStyle(.secondary)
-                        Button(SharePanelCopy.retry) { Task { await model.sharedLinks?.load() } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.sharedLinks?.load() } }
                     }
                 case .empty, .content:
                     if shown.isEmpty {
-                        Text(tab.empty).foregroundStyle(.secondary)
+                        Text(tab.empty(l10n: l10n)).foregroundStyle(.secondary)
                     }
                     ForEach(shown) { link in
                         row(link)
@@ -1826,7 +1828,7 @@ private struct SharedLinksSettingsPage: View {
                 }
             }
         }
-        .navigationTitle(SharedLinksList.title)
+        .navigationTitle(l10n.t(OrbitL10n.Settings.pageSharedLinks))
         .task { await model.sharedLinks?.load() }
         .refreshable { await model.sharedLinks?.load() }
         // A row's press and its ⋯ → Settings… open the link's own Share panel; what changed there is
@@ -1874,7 +1876,7 @@ private struct SharedLinksSettingsPage: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(SharePanelCopy.copyLink)
+                .accessibilityLabel(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle))
             }
             if SharedLinksList.canTurnOff(link) {
                 Menu { menuItems(link, url: url) } label: {
@@ -1884,35 +1886,35 @@ private struct SharedLinksSettingsPage: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(SharedLinksList.moreLabel(link))
+                .accessibilityLabel(SharedLinksList.moreLabel(link, l10n: l10n))
             }
         }
         .padding(.vertical, 2)
         .swipeActions(edge: .trailing) {
             if SharedLinksList.canTurnOff(link) {
-                Button(SharePanelCopy.turnOff, role: .destructive) { pendingTurnOff = link }
+                Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { pendingTurnOff = link }
             }
         }
         .contextMenu { menuItems(link, url: url) }
         // On the link's own row — the swipe, the ⋯ and the long-press menu all raise it — so the panel opens
         // against that row rather than at the top of the page.
-        .orbitConfirmation({ _ in SharePanelCopy.turnOffTitle },
+        .orbitConfirmation({ _ in l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle) },
                            isPresented: turnOffAsked, presenting: pendingTurnOff) { link in
-            Button(SharePanelCopy.turnOff, role: .destructive) { Task { await turnOff(link) } }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { Task { await turnOff(link) } }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { _ in
-            Text(SharePanelCopy.turnOffDetail)
+            Text(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffDetail))
         }
     }
 
     private func words(_ link: OrbitKit.ShareLink) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(link.root.title ?? SharedLinksList.kindWord(link.kind))
+            Text(link.root.title ?? SharedLinksList.kindWord(link.kind, l10n: l10n))
                 .lineLimit(2)
-            Text(SharedLinksList.whereLine(link))
+            Text(SharedLinksList.whereLine(link, l10n: l10n))
                 .font(.orbitListSubtitle)
                 .foregroundStyle(.secondary)
-            Text(SharePanelCopy.viewsLine(viewCount: link.viewCount, lastViewedAt: link.lastViewedAt, now: Date()))
+            Text(SharePanelCopy.viewsLine(viewCount: link.viewCount, lastViewedAt: link.lastViewedAt, now: Date(), l10n: l10n))
                 .font(.orbitListSubtitle)
                 .foregroundStyle(.secondary)
         }
@@ -1926,34 +1928,35 @@ private struct SharedLinksSettingsPage: View {
     private func menuItems(_ link: OrbitKit.ShareLink, url: URL?) -> some View {
         if let url {
             Button { copy(url) } label: {
-                Label(SharePanelCopy.copyLink, systemImage: "doc.on.doc")
+                Label(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle), systemImage: "doc.on.doc")
             }
             SwiftUI.ShareLink(item: url) {
-                Label(SharePanelCopy.shareLink, systemImage: "square.and.arrow.up")
+                Label(l10n.t(OrbitL10n.Settings.sharedLinksShareLinkTitle), systemImage: "square.and.arrow.up")
             }
             Button { sharing = link } label: {
-                Label(SharedLinksList.settings, systemImage: "slider.horizontal.3")
+                Label(l10n.t(OrbitL10n.Settings.sharedLinksSettingsMenu), systemImage: "slider.horizontal.3")
             }
         }
         if SharedLinksList.canTurnOff(link) {
             if url != nil { Divider() }
             Button(role: .destructive) { pendingTurnOff = link } label: {
-                Label(SharedLinksList.turnOffMenu, systemImage: "xmark.circle")
+                Label(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffMenu), systemImage: "xmark.circle")
             }
         }
     }
 
     private func copy(_ url: URL) {
         UIPasteboard.general.url = url
-        show(SharePanelCopy.linkCopied)
+        show(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))
     }
 
     private func turnOff(_ link: OrbitKit.ShareLink) async {
         guard let count = await model.sharedLinks?.turnOff([link.id]) else {
-            show(model.sharedLinks?.errorText ?? SharePanelCopy.turnOff)
+            show(model.sharedLinks?.errorReason.map { l10n.t(OrbitL10n.Settings.sharedLinksCouldNotTurnOff, ["reason": .text($0)]) }
+                 ?? l10n.t(OrbitL10n.Settings.sharedLinksTurnOff))
             return
         }
-        show(SharedLinksList.turnedOff(count))
+        show(SharedLinksList.turnedOff(count, l10n: l10n))
     }
 
     /// A line over the list's foot for a moment — the app's toast lives under this sheet.
@@ -1974,6 +1977,7 @@ private struct SharedLinksSettingsPage: View {
 /// (docs/personal-access-token-design.md §9), which the page's footer says.
 private struct AccessTokensSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var tab: AccessTokensList.Tab = .active
     @State private var pendingRevoke: AccessToken?
@@ -1984,16 +1988,16 @@ private struct AccessTokensSettingsPage: View {
         let shown = AccessTokensList.tokens(tokens, in: tab)
         List {
             Section {
-                Picker(AccessTokensList.title, selection: $tab) {
+                Picker(l10n.t(OrbitL10n.Settings.pageAccessTokens), selection: $tab) {
                     ForEach(AccessTokensList.Tab.allCases) { tab in
-                        Text("\(tab.label) \(AccessTokensList.tokens(tokens, in: tab).count)").tag(tab)
+                        Text("\(tab.label(l10n: l10n)) \(AccessTokensList.tokens(tokens, in: tab).count)").tag(tab)
                     }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } footer: {
-                Text(AccessTokensList.subtitle + " " + AccessTokensList.issuedOnTheWeb)
+                Text(l10n.t(OrbitL10n.Settings.subtitleAccessTokens) + " " + l10n.t(OrbitL10n.Settings.accessTokensIssuedOnWeb))
             }
 
             Section {
@@ -2003,13 +2007,14 @@ private struct AccessTokensSettingsPage: View {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 case .failed:
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(model.accessTokens?.errorText ?? AccessTokensList.couldNotLoad)
+                        Text(model.accessTokens?.errorReason.map { "\(l10n.t(OrbitL10n.Settings.accessTokensCouldNotLoad)) \($0)" }
+                             ?? l10n.t(OrbitL10n.Settings.accessTokensCouldNotLoad))
                             .foregroundStyle(.secondary)
-                        Button(SharePanelCopy.retry) { Task { await model.accessTokens?.load() } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.accessTokens?.load() } }
                     }
                 case .empty, .content:
                     if shown.isEmpty {
-                        Text(tab.empty).foregroundStyle(.secondary)
+                        Text(tab.empty(l10n: l10n)).foregroundStyle(.secondary)
                     }
                     ForEach(shown) { token in
                         row(token)
@@ -2017,15 +2022,15 @@ private struct AccessTokensSettingsPage: View {
                 }
             }
         }
-        .navigationTitle(AccessTokensList.title)
+        .navigationTitle(l10n.t(OrbitL10n.Settings.pageAccessTokens))
         .task { await model.accessTokens?.load() }
         .refreshable { await model.accessTokens?.load() }
-        .orbitConfirmation(AccessTokensList.revokeTitle, isPresented: revokeAsked,
+        .orbitConfirmation({ AccessTokensList.revokeTitle($0, l10n: l10n) }, isPresented: revokeAsked,
                            presenting: pendingRevoke) { token in
-            Button(AccessTokensList.revoke, role: .destructive) { Task { await revoke(token) } }
-            Button(SharePanelCopy.cancel, role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke), role: .destructive) { Task { await revoke(token) } }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { _ in
-            Text(AccessTokensList.revokeDetail)
+            Text(l10n.t(OrbitL10n.Settings.accessTokensRevokeDetail))
         }
         .overlay(alignment: .bottom) {
             if let notice {
@@ -2050,13 +2055,13 @@ private struct AccessTokensSettingsPage: View {
             .opacity(model.accessTokens?.revokingID == token.id ? 0.5 : 1)
             .swipeActions(edge: .trailing) {
                 if AccessTokensList.canRevoke(token) {
-                    Button(AccessTokensList.revoke, role: .destructive) { pendingRevoke = token }
+                    Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke), role: .destructive) { pendingRevoke = token }
                 }
             }
             .contextMenu {
                 if AccessTokensList.canRevoke(token) {
                     Button(role: .destructive) { pendingRevoke = token } label: {
-                        Label(AccessTokensList.revoke, systemImage: "xmark.circle")
+                        Label(l10n.t(OrbitL10n.Settings.accessTokensRevoke), systemImage: "xmark.circle")
                     }
                 }
             }
@@ -2065,9 +2070,9 @@ private struct AccessTokensSettingsPage: View {
     private func revoke(_ token: AccessToken) async {
         guard let accessTokens = model.accessTokens else { return }
         if let reason = await accessTokens.revoke(token) {
-            show(AccessTokensList.notRevoked(reason))
+            show(AccessTokensList.notRevoked(reason, l10n: l10n))
         } else {
-            show(AccessTokensList.revoked)
+            show(l10n.t(OrbitL10n.Settings.accessTokensRevoked))
         }
     }
 

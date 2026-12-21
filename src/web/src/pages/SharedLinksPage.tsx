@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CopyOutlined, EllipsisOutlined, RightOutlined } from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
+import type { UiLanguage } from '@orbit/shared';
 import { putShareLink, turnOffShareLinks, type ShareLink, type ShareLinkState } from '../api';
 import { SettingsHeader } from '../components/settings';
 import { canShareKind, ShareModal } from '../components/ShareModal';
@@ -13,6 +14,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { Tooltip } from '../components/ui/Tooltip';
 import { copyText } from '../lib/clipboard';
 import { foldFromAnywhere } from '../lib/foldHead';
+import { renderSegments, useLocale, type Translator } from '../lib/locale';
 import { shareLinksQuery } from '../lib/queries';
 import { includeChips, publicLinkUrl, shortDate } from '../lib/shareLinks';
 import { sessionLifecycleLabel, sessionLifecycleStateOf } from '../lib/sessionState';
@@ -22,53 +24,77 @@ import { ago } from '../lib/watches';
 
 type Tab = 'active' | 'paused' | 'ended';
 
-const TABS: readonly { key: Tab; state: ShareLinkState; label: string; empty: string }[] = [
+const TABS: readonly {
+  key: Tab;
+  state: ShareLinkState;
+  labelKey: 'settings.sharedLinksTabActive' | 'settings.sharedLinksTabPaused' | 'settings.sharedLinksTabEnded';
+  emptyKey: 'settings.sharedLinksEmptyActive' | 'settings.sharedLinksEmptyPaused' | 'settings.sharedLinksEmptyEnded';
+}[] = [
   {
     key: 'active',
     state: 'ACTIVE',
-    label: 'Active',
-    empty: 'Nothing is shared right now. Share a session from its ⋯ menu.',
+    labelKey: 'settings.sharedLinksTabActive',
+    emptyKey: 'settings.sharedLinksEmptyActive',
   },
   {
     key: 'paused',
     state: 'PAUSED',
-    label: 'Paused',
-    empty: 'No link is paused. A session’s link pauses while the session is in Trash.',
+    labelKey: 'settings.sharedLinksTabPaused',
+    emptyKey: 'settings.sharedLinksEmptyPaused',
   },
-  { key: 'ended', state: 'ENDED', label: 'Ended', empty: 'No link has ended yet.' },
+  {
+    key: 'ended',
+    state: 'ENDED',
+    labelKey: 'settings.sharedLinksTabEnded',
+    emptyKey: 'settings.sharedLinksEmptyEnded',
+  },
 ];
 
 const isTab = (value: string | null): value is Tab => TABS.some((tab) => tab.key === value);
 
-const KIND_WORD: Record<ShareLink['kind'], string> = { SESSION: 'Session', TASK: 'Task', PROJECT: 'Project', WIKI: 'Wiki' };
+const KIND_WORD_KEY: Record<
+  ShareLink['kind'],
+  | 'settings.sharedLinksKindSession'
+  | 'settings.sharedLinksKindTask'
+  | 'settings.sharedLinksKindProject'
+  | 'settings.sharedLinksKindWiki'
+> = {
+  SESSION: 'settings.sharedLinksKindSession',
+  TASK: 'settings.sharedLinksKindTask',
+  PROJECT: 'settings.sharedLinksKindProject',
+  WIKI: 'settings.sharedLinksKindWiki',
+};
 const KIND_LETTER: Record<ShareLink['kind'], string> = { SESSION: 'S', TASK: 'T', PROJECT: 'P', WIKI: 'W' };
 /** A project's status in the words the projects pages use (ProjectsPage STATUS_LABEL). */
-const PROJECT_WORD: Record<string, string> = { OPEN: 'Open', DONE: 'Completed', CANCELLED: 'Cancelled' };
-
-// The contract's words for turning a link off (§8).
-const TURN_OFF_TITLE = 'Turn off this link?';
-const TURN_OFF_DETAIL = 'Anyone who has it loses access right away.';
+const PROJECT_WORD_KEY: Record<string, 'common.statusOpen' | 'common.statusCompleted' | 'common.statusCancelled'> = {
+  OPEN: 'common.statusOpen',
+  DONE: 'common.statusCompleted',
+  CANCELLED: 'common.statusCancelled',
+};
 
 /** Where the root stands, after what it is: "Session · Completed Sep 22", "Task · Done". A wiki has
  *  no status: "Wiki". */
-function rootWhere(link: ShareLink): string {
-  const kind = KIND_WORD[link.kind];
+function rootWhere(link: ShareLink, t: Translator['t'], locale: UiLanguage): string {
+  const kind = t(KIND_WORD_KEY[link.kind]);
   if (link.kind === 'WIKI') return kind;
   const status = link.root.status ?? '';
   if (link.kind === 'TASK') return `${kind} · ${taskStatusLabel(status)}`;
-  if (link.kind === 'PROJECT') return `${kind} · ${PROJECT_WORD[status] ?? status}`;
+  if (link.kind === 'PROJECT') {
+    const key = PROJECT_WORD_KEY[status];
+    return `${kind} · ${key ? t(key) : status}`;
+  }
   const lifecycle = sessionLifecycleStateOf(link.root);
   const label = sessionLifecycleLabel(lifecycle);
   return lifecycle === 'COMPLETED' && link.root.completedAt
-    ? `${kind} · ${label} ${shortDate(link.root.completedAt)}`
+    ? `${kind} · ${label} ${shortDate(link.root.completedAt, locale)}`
     : `${kind} · ${label}`;
 }
 
 /** Why an ended link ended, and when. */
-function endedWhy(link: ShareLink): string {
+function endedWhy(link: ShareLink, t: Translator['t'], locale: UiLanguage): string {
   const at = link.revokedAt ?? link.expiresAt;
-  const word = link.stateReason === 'EXPIRED' ? 'Expired' : 'Turned off';
-  return at ? `${word} ${shortDate(at)}` : word;
+  const word = link.stateReason === 'EXPIRED' ? t('settings.sharedLinksExpiredWord') : t('settings.sharedLinksTurnedOffWord');
+  return at ? `${word} ${shortDate(at, locale)}` : word;
 }
 
 /**
@@ -80,6 +106,7 @@ function endedWhy(link: ShareLink): string {
  * sharing). docs/share-links-design.md §3, §8; docs/mocks/share-links/06-manage-and-entry.
  */
 export function SharedLinksPage() {
+  const { t, segments, locale } = useLocale();
   const [params, setParams] = useSearchParams();
   const qc = useQueryClient();
   const message = useToast();
@@ -88,7 +115,7 @@ export function SharedLinksPage() {
   const now = Date.now();
   const tabParam = params.get('tab');
   const tab: Tab = isTab(tabParam) ? tabParam : 'active';
-  const current = TABS.find((t) => t.key === tab)!;
+  const current = TABS.find((tabItem) => tabItem.key === tab)!;
   const byState = (state: ShareLinkState) => links.filter((link) => link.state === state);
   const shown = byState(current.state);
   // A root with a link that has not ended: ending one of its older links again, or sharing it
@@ -104,35 +131,35 @@ export function SharedLinksPage() {
     mutationFn: (ids: string[]) => turnOffShareLinks(ids),
     onSuccess: ({ count }) => {
       refresh();
-      message.success(count === 1 ? 'Link turned off' : `${count} links turned off`);
+      message.success(t('settings.sharedLinksTurnedOffCount', { count }));
     },
     onError: (e: Error, ids) =>
-      message.error(ids.length === 1 ? "Couldn't turn off the link" : "Couldn't turn off the links", e.message),
+      message.error(t('settings.sharedLinksTurnOffFailed', { count: ids.length }), e.message),
   });
   const shareAgain = useMutation({
     mutationFn: (link: ShareLink) => putShareLink(link.kind, link.root.id, { include: link.include }),
     onSuccess: () => {
       refresh();
-      message.success('Shared again — with a new link');
+      message.success(t('settings.sharedLinksSharedAgain'));
     },
     onError: (e: Error, link) =>
-      message.error(`Couldn't share the ${KIND_WORD[link.kind].toLowerCase()} again`, e.message),
+      message.error(
+        t('settings.sharedLinksShareAgainFailed', { kind: t(KIND_WORD_KEY[link.kind]).toLowerCase() }),
+        e.message,
+      ),
   });
 
   const copy = (link: ShareLink) => {
     void copyText(publicLinkUrl(link.token)).then((ok) =>
-      ok ? message.success('Link copied') : message.error("Couldn't copy the link"),
+      ok ? message.success(t('settings.sharedLinksLinkCopied')) : message.error(t('settings.sharedLinksCopyFailed')),
     );
   };
 
   return (
     <div className="settings-page settings-page--wide shared-links-page">
-      <SettingsHeader
-        title="Shared links"
-        description="Everything you’ve made viewable by link. Anyone who has one of these links can open what it includes — no sign-in."
-      />
-      <div className="following-tabs" role="tablist" aria-label="Shared links">
-        {TABS.map(({ key, state, label }) => (
+      <SettingsHeader title={t('settings.pageSharedLinks')} description={t('settings.sharedLinksSubtitle')} />
+      <div className="following-tabs" role="tablist" aria-label={t('settings.pageSharedLinks')}>
+        {TABS.map(({ key, state, labelKey }) => (
           <button
             key={key}
             type="button"
@@ -141,7 +168,7 @@ export function SharedLinksPage() {
             className={`following-tab${tab === key ? ' is-on' : ''}`}
             onClick={() => setParams({ tab: key }, { replace: true })}
           >
-            {label}
+            {t(labelKey)}
             <span className="following-count">{byState(state).length}</span>
           </button>
         ))}
@@ -153,21 +180,21 @@ export function SharedLinksPage() {
           </div>
         ) : linksQ.isError ? (
           <div className="following-empty">
-            Couldn’t load your links: {linksQ.error.message}{' '}
+            {t('settings.sharedLinksCouldNotLoad')} {linksQ.error.message}{' '}
             <Button size="small" onClick={() => void linksQ.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           </div>
         ) : shown.length === 0 ? (
-          <div className="following-empty">{current.empty}</div>
+          <div className="following-empty">{t(current.emptyKey)}</div>
         ) : (
           <div className="shared-links-list">
             <div className="shared-link-row is-head" aria-hidden>
               <span />
-              <span>Shared item</span>
-              <span>Includes</span>
-              <span>Updates</span>
-              <span>Views</span>
+              <span>{t('settings.sharedLinksColItem')}</span>
+              <span>{t('settings.sharedLinksColIncludes')}</span>
+              <span>{t('settings.sharedLinksColUpdates')}</span>
+              <span>{t('settings.sharedLinksColViews')}</span>
               <span />
             </div>
             {shown.map((link) => {
@@ -190,49 +217,50 @@ export function SharedLinksPage() {
                   <div className="shared-link-item">
                     <div className="shared-link-title">{link.root.title}</div>
                     <div className="shared-link-where">
-                      {link.state === 'PAUSED' ? (
-                        <>
-                          <span className="shared-link-paused">Paused · in Trash</span> — restoring the session turns
-                          this link back on
-                        </>
-                      ) : link.state === 'ENDED' ? (
-                        `${KIND_WORD[link.kind]} · ${endedWhy(link)}`
-                      ) : (
-                        rootWhere(link)
-                      )}
+                      {link.state === 'PAUSED'
+                        ? renderSegments(segments('settings.sharedLinksPausedDetail'), {
+                            0: (c) => <span className="shared-link-paused">{c}</span>,
+                          })
+                        : link.state === 'ENDED'
+                          ? `${t(KIND_WORD_KEY[link.kind])} · ${endedWhy(link, t, locale)}`
+                          : rootWhere(link, t, locale)}
                     </div>
                   </div>
                   <div className="shared-link-includes">
-                    {includeChips(link).map((chip) => (
+                    {includeChips(link, t).map((chip) => (
                       <span key={chip.label} className={`shared-link-chip${chip.warn ? ' is-warn' : ''}`}>
                         {chip.label}
                       </span>
                     ))}
                   </div>
                   <div className="shared-link-updates">
-                    {link.expiresAt && link.state !== 'ENDED' ? `Live · until ${shortDate(link.expiresAt)}` : 'Live'}
+                    {link.expiresAt && link.state !== 'ENDED'
+                      ? t('settings.sharedLinksLiveUntil', { date: shortDate(link.expiresAt, locale) })
+                      : t('settings.sharedLinksLive')}
                   </div>
                   <div className="shared-link-views">
                     {link.viewCount > 0
                       ? `${link.viewCount}${link.lastViewedAt ? ` · ${ago(link.lastViewedAt, now)}` : ''}`
                       : '—'}
-                    <div className="shared-link-since">since {shortDate(link.createdAt)}</div>
+                    <div className="shared-link-since">
+                      {t('settings.sharedLinksSince', { date: shortDate(link.createdAt, locale) })}
+                    </div>
                   </div>
                   <div className="shared-link-actions">
                     {link.state === 'ACTIVE' && (
-                      <Tooltip content="Copy link">
+                      <Tooltip content={t('settings.sharedLinksCopyLink')}>
                         <Button
                           size="small"
                           variant="text"
                           icon={<CopyOutlined />}
-                          aria-label="Copy link"
+                          aria-label={t('settings.sharedLinksCopyLink')}
                           onClick={() => copy(link)}
                         />
                       </Tooltip>
                     )}
                     {link.state === 'ENDED' && link.stateReason === 'EXPIRED' && !openRoots.has(link.root.id) && (
                       <Button size="small" loading={shareAgain.isPending} onClick={() => shareAgain.mutate(link)}>
-                        Share again
+                        {t('settings.sharedLinksShareAgain')}
                       </Button>
                     )}
                     {link.state !== 'ENDED' && (
@@ -241,9 +269,15 @@ export function SharedLinksPage() {
                         items={[
                           ...(link.state === 'ACTIVE'
                             ? [
-                                { key: 'copy', label: 'Copy link', onSelect: () => copy(link) },
+                                { key: 'copy', label: t('settings.sharedLinksCopyLink'), onSelect: () => copy(link) },
                                 ...(opens
-                                  ? [{ key: 'settings', label: 'Settings…', onSelect: () => setSettingsFor(link) }]
+                                  ? [
+                                      {
+                                        key: 'settings',
+                                        label: t('settings.sharedLinksSettingsMenu'),
+                                        onSelect: () => setSettingsFor(link),
+                                      },
+                                    ]
                                   : []),
                                 { type: 'separator' as const, key: 'sep' },
                               ]
@@ -277,26 +311,35 @@ export function SharedLinksPage() {
  *  asks the contract's question (§8) beside the ⋯ before it ends the link. Named after the link, where a
  *  screen reader lists every ⋯ on the page. */
 function LinkMenu({ link, items, onTurnOff }: { link: ShareLink; items: MenuItem[]; onTurnOff: () => void }) {
+  const { t } = useLocale();
   const anchor = useRef<HTMLSpanElement>(null);
   const [asking, setAsking] = useState(false);
   return (
     <span ref={anchor} className="shared-link-more">
       <Menu
         align="end"
-        items={[...items, { key: 'turn-off', label: 'Turn off…', danger: true, onSelect: () => setAsking(true) }]}
+        items={[
+          ...items,
+          { key: 'turn-off', label: t('settings.sharedLinksTurnOffMenu'), danger: true, onSelect: () => setAsking(true) },
+        ]}
         trigger={
-          <Button size="small" variant="text" icon={<EllipsisOutlined />} aria-label={`More for ${link.root.title}`} />
+          <Button
+            size="small"
+            variant="text"
+            icon={<EllipsisOutlined />}
+            aria-label={t('settings.moreForItem', { title: link.root.title })}
+          />
         }
       />
       <Popconfirm
         anchor={anchor}
         open={asking}
         onOpenChange={setAsking}
-        title={TURN_OFF_TITLE}
-        description={TURN_OFF_DETAIL}
-        confirmText="Turn off"
+        title={t('settings.sharedLinksTurnOffTitle')}
+        description={t('settings.sharedLinksTurnOffDetail')}
+        confirmText={t('settings.sharedLinksTurnOff')}
         danger
-        cancelText="Cancel"
+        cancelText={t('common.cancel')}
         onConfirm={onTurnOff}
       />
     </span>

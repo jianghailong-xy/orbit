@@ -117,6 +117,197 @@ extension OrbitL10n {
         public static let disconnectGoogleDetail = "settings.disconnectGoogleDetail"
         public static let googleOnlyWayIn = "settings.googleOnlyWayIn"
         public static let googleOff = "settings.googleOff"
+        public static let moreForItem = "settings.moreForItem"
+        public static let accessTokensNewButton = "settings.accessTokensNewButton"
+        public static let accessTokensTabActive = "settings.accessTokensTabActive"
+        public static let accessTokensTabEnded = "settings.accessTokensTabEnded"
+        public static let accessTokensEmptyActive = "settings.accessTokensEmptyActive"
+        public static let accessTokensEmptyEnded = "settings.accessTokensEmptyEnded"
+        public static let accessTokensIssuedOnWeb = "settings.accessTokensIssuedOnWeb"
+        public static let accessTokensCouldNotLoad = "settings.accessTokensCouldNotLoad"
+        public static let accessTokensCreateFailed = "settings.accessTokensCreateFailed"
+        public static let accessTokensRevoked = "settings.accessTokensRevoked"
+        public static let accessTokensRevokedDetail = "settings.accessTokensRevokedDetail"
+        public static let accessTokensRevokeFailed = "settings.accessTokensRevokeFailed"
+        public static let accessTokensRevokeFailedReason = "settings.accessTokensRevokeFailedReason"
+        public static let accessTokensShownOnce = "settings.accessTokensShownOnce"
+        public static let accessTokensTokenCopied = "settings.accessTokensTokenCopied"
+        public static let accessTokensCopyFailed = "settings.accessTokensCopyFailed"
+        public static let accessTokensNewRegion = "settings.accessTokensNewRegion"
+        public static let accessTokensNameReady = "settings.accessTokensNameReady"
+        public static let accessTokensCopy = "settings.accessTokensCopy"
+        public static let accessTokensColName = "settings.accessTokensColName"
+        public static let accessTokensColAccess = "settings.accessTokensColAccess"
+        public static let accessTokensColWorkspaces = "settings.accessTokensColWorkspaces"
+        public static let accessTokensColExpires = "settings.accessTokensColExpires"
+        public static let accessTokensColLastUsed = "settings.accessTokensColLastUsed"
+        public static let accessTokensColCreated = "settings.accessTokensColCreated"
+        public static let accessTokensAllWorkspaces = "settings.accessTokensAllWorkspaces"
+        public static let accessTokensDeletedWorkspaces = "settings.accessTokensDeletedWorkspaces"
+        public static let accessTokensNeverExpires = "settings.accessTokensNeverExpires"
+        public static let accessTokensAddressUnknown = "settings.accessTokensAddressUnknown"
+        public static let accessTokensNeverUsed = "settings.accessTokensNeverUsed"
+        public static let accessTokensLastUsedLine = "settings.accessTokensLastUsedLine"
+        public static let accessTokensRevoke = "settings.accessTokensRevoke"
+        public static let accessTokensRevokeTitle = "settings.accessTokensRevokeTitle"
+        public static let accessTokensRevokeDetail = "settings.accessTokensRevokeDetail"
+        public static let accessTokensPresetRead = "settings.accessTokensPresetRead"
+        public static let accessTokensPresetReadWrite = "settings.accessTokensPresetReadWrite"
+        public static let accessTokensPresetCustom = "settings.accessTokensPresetCustom"
+        public static let accessTokensScopeAll = "settings.accessTokensScopeAll"
+        public static let accessTokensScopeReadAll = "settings.accessTokensScopeReadAll"
+        public static let accessTokensScopeReadWrite = "settings.accessTokensScopeReadWrite"
+        public static let accessTokensScopeRead = "settings.accessTokensScopeRead"
+        public static let accessTokensScopeWrite = "settings.accessTokensScopeWrite"
+        public static let accessTokensScopeNotify = "settings.accessTokensScopeNotify"
+        public static let accessTokensScopeIn = "settings.accessTokensScopeIn"
+        public static let accessTokensResourceTasks = "settings.accessTokensResourceTasks"
+        public static let accessTokensResourceProjects = "settings.accessTokensResourceProjects"
+        public static let accessTokensResourceSessions = "settings.accessTokensResourceSessions"
+        public static let accessTokensResourceWorkspaces = "settings.accessTokensResourceWorkspaces"
+        public static let accessTokensResourceRunners = "settings.accessTokensResourceRunners"
+        public static let accessTokensResourceWiki = "settings.accessTokensResourceWiki"
+        public static let accessTokensResourceEvents = "settings.accessTokensResourceEvents"
+        public static let accessTokensResourceDrive = "settings.accessTokensResourceDrive"
+        public static let accessTokensResourceNotifications = "settings.accessTokensResourceNotifications"
+        public static let accessTokensExpiry30 = "settings.accessTokensExpiry30"
+        public static let accessTokensExpiry90 = "settings.accessTokensExpiry90"
+        public static let accessTokensExpiry365 = "settings.accessTokensExpiry365"
+        public static let accessTokensExpiryNever = "settings.accessTokensExpiryNever"
+        public static let accessTokensNeverWarning = "settings.accessTokensNeverWarning"
+        public static let accessTokensInLessThanHour = "settings.accessTokensInLessThanHour"
+        public static let accessTokensInHours = "settings.accessTokensInHours"
+        public static let accessTokensInDays = "settings.accessTokensInDays"
+        public static let accessTokensExpiresDate = "settings.accessTokensExpiresDate"
+        public static let accessTokensExpiresDateUntil = "settings.accessTokensExpiresDateUntil"
+        public static let accessTokensCreatedWeb = "settings.accessTokensCreatedWeb"
+        public static let accessTokensCreatedCli = "settings.accessTokensCreatedCli"
+        public static let accessTokensExpired = "settings.accessTokensExpired"
+        public static let accessTokensExpiredAt = "settings.accessTokensExpiredAt"
+        public static let accessTokensRevokedAdmin = "settings.accessTokensRevokedAdmin"
+        public static let accessTokensRevokedAdminAt = "settings.accessTokensRevokedAdminAt"
+        public static let accessTokensRevokedPwd = "settings.accessTokensRevokedPwd"
+        public static let accessTokensRevokedPwdAt = "settings.accessTokensRevokedPwdAt"
+        public static let accessTokensRevokedLabel = "settings.accessTokensRevokedLabel"
+        public static let accessTokensRevokedAt = "settings.accessTokensRevokedAt"
+        public static let accessTokensDialogTitle = "settings.accessTokensDialogTitle"
+        public static let accessTokensNamePlaceholder = "settings.accessTokensNamePlaceholder"
+        public static let accessTokensScopesLabel = "settings.accessTokensScopesLabel"
+        public static let accessTokensPermRead = "settings.accessTokensPermRead"
+        public static let accessTokensPermWrite = "settings.accessTokensPermWrite"
+        public static let accessTokensPermSend = "settings.accessTokensPermSend"
+        public static let accessTokensReadHelp = "settings.accessTokensReadHelp"
+        public static let accessTokensReadWriteHelp = "settings.accessTokensReadWriteHelp"
+        public static let accessTokensNoApprovalHelp = "settings.accessTokensNoApprovalHelp"
+        public static let accessTokensWorkspacesHelp = "settings.accessTokensWorkspacesHelp"
+        public static let accessTokensStopsWorkingOn = "settings.accessTokensStopsWorkingOn"
+        public static let accessTokensCreateButton = "settings.accessTokensCreateButton"
+        public static let sharedLinksSubtitle = "settings.sharedLinksSubtitle"
+        public static let sharedLinksTabActive = "settings.sharedLinksTabActive"
+        public static let sharedLinksTabPaused = "settings.sharedLinksTabPaused"
+        public static let sharedLinksTabEnded = "settings.sharedLinksTabEnded"
+        public static let sharedLinksEmptyActive = "settings.sharedLinksEmptyActive"
+        public static let sharedLinksEmptyPaused = "settings.sharedLinksEmptyPaused"
+        public static let sharedLinksEmptyEnded = "settings.sharedLinksEmptyEnded"
+        public static let sharedLinksCouldNotLoad = "settings.sharedLinksCouldNotLoad"
+        public static let sharedLinksColItem = "settings.sharedLinksColItem"
+        public static let sharedLinksColIncludes = "settings.sharedLinksColIncludes"
+        public static let sharedLinksColUpdates = "settings.sharedLinksColUpdates"
+        public static let sharedLinksColViews = "settings.sharedLinksColViews"
+        public static let sharedLinksKindSession = "settings.sharedLinksKindSession"
+        public static let sharedLinksKindTask = "settings.sharedLinksKindTask"
+        public static let sharedLinksKindProject = "settings.sharedLinksKindProject"
+        public static let sharedLinksKindWiki = "settings.sharedLinksKindWiki"
+        public static let sharedLinksPausedDetail = "settings.sharedLinksPausedDetail"
+        public static let sharedLinksTurnedOffCount = "settings.sharedLinksTurnedOffCount"
+        public static let sharedLinksTurnOffFailed = "settings.sharedLinksTurnOffFailed"
+        public static let sharedLinksCouldNotTurnOff = "settings.sharedLinksCouldNotTurnOff"
+        public static let sharedLinksSharedAgain = "settings.sharedLinksSharedAgain"
+        public static let sharedLinksShareAgainFailed = "settings.sharedLinksShareAgainFailed"
+        public static let sharedLinksLinkCopied = "settings.sharedLinksLinkCopied"
+        public static let sharedLinksCopyFailed = "settings.sharedLinksCopyFailed"
+        public static let sharedLinksLive = "settings.sharedLinksLive"
+        public static let sharedLinksLiveUntil = "settings.sharedLinksLiveUntil"
+        public static let sharedLinksSince = "settings.sharedLinksSince"
+        public static let sharedLinksCopyLink = "settings.sharedLinksCopyLink"
+        public static let sharedLinksCopyLinkTitle = "settings.sharedLinksCopyLinkTitle"
+        public static let sharedLinksShareLinkTitle = "settings.sharedLinksShareLinkTitle"
+        public static let sharedLinksShareAgain = "settings.sharedLinksShareAgain"
+        public static let sharedLinksSettingsMenu = "settings.sharedLinksSettingsMenu"
+        public static let sharedLinksTurnOffMenu = "settings.sharedLinksTurnOffMenu"
+        public static let sharedLinksTurnOffTitle = "settings.sharedLinksTurnOffTitle"
+        public static let sharedLinksTurnOffDetail = "settings.sharedLinksTurnOffDetail"
+        public static let sharedLinksTurnOff = "settings.sharedLinksTurnOff"
+        public static let sharedLinksTurnedOffWord = "settings.sharedLinksTurnedOffWord"
+        public static let sharedLinksExpiredWord = "settings.sharedLinksExpiredWord"
+        public static let shareTitleSession = "settings.shareTitleSession"
+        public static let shareTitleTask = "settings.shareTitleTask"
+        public static let shareTitleProject = "settings.shareTitleProject"
+        public static let shareTitleWiki = "settings.shareTitleWiki"
+        public static let sharePublicDetailSession = "settings.sharePublicDetailSession"
+        public static let sharePublicDetailOther = "settings.sharePublicDetailOther"
+        public static let shareAccess = "settings.shareAccess"
+        public static let shareOnlyYou = "settings.shareOnlyYou"
+        public static let shareOnlyYouDetail = "settings.shareOnlyYouDetail"
+        public static let shareAnyoneWithLink = "settings.shareAnyoneWithLink"
+        public static let shareAnyoneWithLinkDetail = "settings.shareAnyoneWithLinkDetail"
+        public static let sharePrivateDetail = "settings.sharePrivateDetail"
+        public static let sharePrivateWithGuestsDetail = "settings.sharePrivateWithGuestsDetail"
+        public static let shareCopied = "settings.shareCopied"
+        public static let sharePublicLinkInput = "settings.sharePublicLinkInput"
+        public static let shareIncludes = "settings.shareIncludes"
+        public static let shareConversationsRisk = "settings.shareConversationsRisk"
+        public static let shareFootnotesDetail = "settings.shareFootnotesDetail"
+        public static let shareAlways = "settings.shareAlways"
+        public static let shareUpdates = "settings.shareUpdates"
+        public static let shareLiveLine = "settings.shareLiveLine"
+        public static let shareExpires = "settings.shareExpires"
+        public static let shareExpiry1Day = "settings.shareExpiry1Day"
+        public static let shareExpiry7Days = "settings.shareExpiry7Days"
+        public static let shareExpiry30Days = "settings.shareExpiry30Days"
+        public static let shareUntilDate = "settings.shareUntilDate"
+        public static let shareStopsWorkingDate = "settings.shareStopsWorkingDate"
+        public static let shareNotOpenedYet = "settings.shareNotOpenedYet"
+        public static let shareViewedCount = "settings.shareViewedCount"
+        public static let shareViewedCountLast = "settings.shareViewedCountLast"
+        public static let shareCouldNotLoad = "settings.shareCouldNotLoad"
+        public static let shareNotCurrent = "settings.shareNotCurrent"
+        public static let shareUpdateIncludeFailed = "settings.shareUpdateIncludeFailed"
+        public static let shareUpdateExpiryFailed = "settings.shareUpdateExpiryFailed"
+        public static let shareTurnOnFailed = "settings.shareTurnOnFailed"
+        public static let shareFootSelfLink = "settings.shareFootSelfLink"
+        public static let shareFootGuestsLink = "settings.shareFootGuestsLink"
+        public static let shareLayerMessages = "settings.shareLayerMessages"
+        public static let shareLayerMessagesDetail = "settings.shareLayerMessagesDetail"
+        public static let shareLayerToolOutput = "settings.shareLayerToolOutput"
+        public static let shareLayerToolOutputChip = "settings.shareLayerToolOutputChip"
+        public static let shareLayerToolOutputDetail = "settings.shareLayerToolOutputDetail"
+        public static let shareLayerOverview = "settings.shareLayerOverview"
+        public static let shareLayerOverviewTaskDetail = "settings.shareLayerOverviewTaskDetail"
+        public static let shareLayerOverviewProjectDetail = "settings.shareLayerOverviewProjectDetail"
+        public static let shareLayerTaskPages = "settings.shareLayerTaskPages"
+        public static let shareLayerTaskPagesDetail = "settings.shareLayerTaskPagesDetail"
+        public static let shareLayerCommentsFiles = "settings.shareLayerCommentsFiles"
+        public static let shareLayerCommentsChip = "settings.shareLayerCommentsChip"
+        public static let shareLayerCommentsFilesDetail = "settings.shareLayerCommentsFilesDetail"
+        public static let shareLayerConversations = "settings.shareLayerConversations"
+        public static let shareLayerDocuments = "settings.shareLayerDocuments"
+        public static let shareLayerDocumentsDetail = "settings.shareLayerDocumentsDetail"
+        public static let shareLayerFootnotes = "settings.shareLayerFootnotes"
+        public static let shareCountMessages = "settings.shareCountMessages"
+        public static let shareCountCalls = "settings.shareCountCalls"
+        public static let shareCountComments = "settings.shareCountComments"
+        public static let shareCountFiles = "settings.shareCountFiles"
+        public static let shareCountTranscripts = "settings.shareCountTranscripts"
+        public static let shareCountTasks = "settings.shareCountTasks"
+        public static let shareCountRuns = "settings.shareCountRuns"
+        public static let shareCountRunsCoordinator = "settings.shareCountRunsCoordinator"
+        public static let shareCountDocuments = "settings.shareCountDocuments"
+        public static let shareCountFootnotes = "settings.shareCountFootnotes"
+        public static let shareMenuAction = "settings.shareMenuAction"
+        public static let shareLiveLink = "settings.shareLiveLink"
+        public static let shareCopyAsMarkdown = "settings.shareCopyAsMarkdown"
+        public static let shareMarkdownCopied = "settings.shareMarkdownCopied"
         public static let addMachine = "settings.addMachine"
         public static let connectProvider = "settings.connectProvider"
         public static let newWorkspace = "settings.newWorkspace"
@@ -361,6 +552,197 @@ extension OrbitL10n {
         "settings.disconnectGoogleDetail": [.text("You won't be able to sign in with "), .arg("email"), .text(" any more. You can connect it again later.")],
         "settings.googleOnlyWayIn": [.text("Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.")],
         "settings.googleOff": [.text("Google sign-in is turned off on this server.")],
+        "settings.moreForItem": [.text("More for "), .arg("title")],
+        "settings.accessTokensNewButton": [.text("New token")],
+        "settings.accessTokensTabActive": [.text("Active")],
+        "settings.accessTokensTabEnded": [.text("Revoked & expired")],
+        "settings.accessTokensEmptyActive": [.text("No active tokens. Create one to use the API or the orbit CLI as yourself.")],
+        "settings.accessTokensEmptyEnded": [.text("No token has been revoked or has expired.")],
+        "settings.accessTokensIssuedOnWeb": [.text("New tokens are created in Settings → Access tokens on the web.")],
+        "settings.accessTokensCouldNotLoad": [.text("Couldn’t load your tokens:")],
+        "settings.accessTokensCreateFailed": [.text("Couldn't create the token")],
+        "settings.accessTokensRevoked": [.text("Token revoked")],
+        "settings.accessTokensRevokedDetail": [.text("“"), .arg("name"), .text("” stopped working.")],
+        "settings.accessTokensRevokeFailed": [.text("Couldn't revoke the token")],
+        "settings.accessTokensRevokeFailedReason": [.text("Couldn't revoke the token: "), .arg("reason")],
+        "settings.accessTokensShownOnce": [.text("Copy it now — this is the only time it is shown. Once you leave this page, it can’t be seen again.")],
+        "settings.accessTokensTokenCopied": [.text("Token copied")],
+        "settings.accessTokensCopyFailed": [.text("Couldn't copy the token")],
+        "settings.accessTokensNewRegion": [.text("New access token")],
+        "settings.accessTokensNameReady": [.tag(0, [.arg("name")]), .text(" is ready")],
+        "settings.accessTokensCopy": [.text("Copy")],
+        "settings.accessTokensColName": [.text("Name")],
+        "settings.accessTokensColAccess": [.text("Access")],
+        "settings.accessTokensColWorkspaces": [.text("Workspaces")],
+        "settings.accessTokensColExpires": [.text("Expires")],
+        "settings.accessTokensColLastUsed": [.text("Last used")],
+        "settings.accessTokensColCreated": [.text("Created")],
+        "settings.accessTokensAllWorkspaces": [.text("All workspaces")],
+        "settings.accessTokensDeletedWorkspaces": [.plural("count", ["one": [.text("a deleted workspace")], "other": [.arg("count"), .text(" deleted workspaces")]])],
+        "settings.accessTokensNeverExpires": [.text("Never expires")],
+        "settings.accessTokensAddressUnknown": [.text("Address unknown")],
+        "settings.accessTokensNeverUsed": [.text("Never used")],
+        "settings.accessTokensLastUsedLine": [.text("Last used "), .arg("when"), .text(" · "), .arg("ip")],
+        "settings.accessTokensRevoke": [.text("Revoke")],
+        "settings.accessTokensRevokeTitle": [.text("Revoke “"), .arg("name"), .text("”?")],
+        "settings.accessTokensRevokeDetail": [.text("Anything using it stops working at once. This can’t be undone.")],
+        "settings.accessTokensPresetRead": [.text("Read-only")],
+        "settings.accessTokensPresetReadWrite": [.text("Read & write")],
+        "settings.accessTokensPresetCustom": [.text("Custom")],
+        "settings.accessTokensScopeAll": [.text("Read & write · everything")],
+        "settings.accessTokensScopeReadAll": [.text("Read-only · everything")],
+        "settings.accessTokensScopeReadWrite": [.arg("resource"), .text(": read & write")],
+        "settings.accessTokensScopeRead": [.arg("resource"), .text(": read")],
+        "settings.accessTokensScopeWrite": [.arg("resource"), .text(": write")],
+        "settings.accessTokensScopeNotify": [.text("Notifications: send")],
+        "settings.accessTokensScopeIn": [.arg("summary"), .text(" · in "), .arg("workspaces")],
+        "settings.accessTokensResourceTasks": [.text("Tasks")],
+        "settings.accessTokensResourceProjects": [.text("Projects")],
+        "settings.accessTokensResourceSessions": [.text("Sessions")],
+        "settings.accessTokensResourceWorkspaces": [.text("Workspaces")],
+        "settings.accessTokensResourceRunners": [.text("Runners")],
+        "settings.accessTokensResourceWiki": [.text("Wiki")],
+        "settings.accessTokensResourceEvents": [.text("Events")],
+        "settings.accessTokensResourceDrive": [.text("Drive")],
+        "settings.accessTokensResourceNotifications": [.text("Notifications")],
+        "settings.accessTokensExpiry30": [.text("30 days")],
+        "settings.accessTokensExpiry90": [.text("90 days")],
+        "settings.accessTokensExpiry365": [.text("1 year")],
+        "settings.accessTokensExpiryNever": [.text("Never")],
+        "settings.accessTokensNeverWarning": [.text("This token never expires. If it leaks, it keeps working until you revoke it.")],
+        "settings.accessTokensInLessThanHour": [.text("in less than an hour")],
+        "settings.accessTokensInHours": [.plural("count", ["one": [.text("in 1 hour")], "other": [.text("in "), .arg("count"), .text(" hours")]])],
+        "settings.accessTokensInDays": [.plural("count", ["one": [.text("in 1 day")], "other": [.text("in "), .arg("count"), .text(" days")]])],
+        "settings.accessTokensExpiresDate": [.text("Expires "), .arg("date")],
+        "settings.accessTokensExpiresDateUntil": [.text("Expires "), .arg("date"), .text(" · "), .arg("until")],
+        "settings.accessTokensCreatedWeb": [.text("in Settings")],
+        "settings.accessTokensCreatedCli": [.text("by orbit login")],
+        "settings.accessTokensExpired": [.text("Expired")],
+        "settings.accessTokensExpiredAt": [.text("Expired "), .arg("date")],
+        "settings.accessTokensRevokedAdmin": [.text("Revoked by an administrator")],
+        "settings.accessTokensRevokedAdminAt": [.text("Revoked by an administrator "), .arg("date")],
+        "settings.accessTokensRevokedPwd": [.text("Revoked with a password change")],
+        "settings.accessTokensRevokedPwdAt": [.text("Revoked with a password change "), .arg("date")],
+        "settings.accessTokensRevokedLabel": [.text("Revoked")],
+        "settings.accessTokensRevokedAt": [.text("Revoked "), .arg("date")],
+        "settings.accessTokensDialogTitle": [.text("New access token")],
+        "settings.accessTokensNamePlaceholder": [.text("What it’s for, e.g. Nightly report script")],
+        "settings.accessTokensScopesLabel": [.text("Scopes")],
+        "settings.accessTokensPermRead": [.text("Read")],
+        "settings.accessTokensPermWrite": [.text("Write")],
+        "settings.accessTokensPermSend": [.text("Send")],
+        "settings.accessTokensReadHelp": [.text("Reads tasks, projects, sessions, workspaces, runners, the wiki and live events. Changes nothing.")],
+        "settings.accessTokensReadWriteHelp": [.text("Reads and changes tasks, projects, sessions, workspaces, the wiki and Files, reads runners and live events, and sends notifications to your Orbit apps.")],
+        "settings.accessTokensNoApprovalHelp": [.text("No token can confirm, approve or decide anything for you — those stay with you, signed in to Orbit.")],
+        "settings.accessTokensWorkspacesHelp": [.text("Leave empty for all of them. A token limited to workspaces reaches only their tasks, their sessions and the workspaces themselves.")],
+        "settings.accessTokensStopsWorkingOn": [.text("Stops working on "), .arg("date"), .text(".")],
+        "settings.accessTokensCreateButton": [.text("Create token")],
+        "settings.sharedLinksSubtitle": [.text("Everything you’ve made viewable by link. Anyone who has one of these links can open what it includes — no sign-in.")],
+        "settings.sharedLinksTabActive": [.text("Active")],
+        "settings.sharedLinksTabPaused": [.text("Paused")],
+        "settings.sharedLinksTabEnded": [.text("Ended")],
+        "settings.sharedLinksEmptyActive": [.text("Nothing is shared right now. Share a session from its ⋯ menu.")],
+        "settings.sharedLinksEmptyPaused": [.text("No link is paused. A session’s link pauses while the session is in Trash.")],
+        "settings.sharedLinksEmptyEnded": [.text("No link has ended yet.")],
+        "settings.sharedLinksCouldNotLoad": [.text("Couldn’t load your links:")],
+        "settings.sharedLinksColItem": [.text("Shared item")],
+        "settings.sharedLinksColIncludes": [.text("Includes")],
+        "settings.sharedLinksColUpdates": [.text("Updates")],
+        "settings.sharedLinksColViews": [.text("Views")],
+        "settings.sharedLinksKindSession": [.text("Session")],
+        "settings.sharedLinksKindTask": [.text("Task")],
+        "settings.sharedLinksKindProject": [.text("Project")],
+        "settings.sharedLinksKindWiki": [.text("Wiki")],
+        "settings.sharedLinksPausedDetail": [.tag(0, [.text("Paused · in Trash")]), .text(" — restoring the session turns this link back on")],
+        "settings.sharedLinksTurnedOffCount": [.plural("count", ["one": [.text("Link turned off")], "other": [.arg("count"), .text(" links turned off")]])],
+        "settings.sharedLinksTurnOffFailed": [.plural("count", ["one": [.text("Couldn't turn off the link")], "other": [.text("Couldn't turn off the links")]])],
+        "settings.sharedLinksCouldNotTurnOff": [.text("Couldn’t turn that off: "), .arg("reason")],
+        "settings.sharedLinksSharedAgain": [.text("Shared again — with a new link")],
+        "settings.sharedLinksShareAgainFailed": [.text("Couldn't share the "), .arg("kind"), .text(" again")],
+        "settings.sharedLinksLinkCopied": [.text("Link copied")],
+        "settings.sharedLinksCopyFailed": [.text("Couldn't copy the link")],
+        "settings.sharedLinksLive": [.text("Live")],
+        "settings.sharedLinksLiveUntil": [.text("Live · until "), .arg("date")],
+        "settings.sharedLinksSince": [.text("since "), .arg("date")],
+        "settings.sharedLinksCopyLink": [.text("Copy link")],
+        "settings.sharedLinksCopyLinkTitle": [.text("Copy Link")],
+        "settings.sharedLinksShareLinkTitle": [.text("Share Link…")],
+        "settings.sharedLinksShareAgain": [.text("Share again")],
+        "settings.sharedLinksSettingsMenu": [.text("Settings…")],
+        "settings.sharedLinksTurnOffMenu": [.text("Turn off…")],
+        "settings.sharedLinksTurnOffTitle": [.text("Turn off this link?")],
+        "settings.sharedLinksTurnOffDetail": [.text("Anyone who has it loses access right away.")],
+        "settings.sharedLinksTurnOff": [.text("Turn off")],
+        "settings.sharedLinksTurnedOffWord": [.text("Turned off")],
+        "settings.sharedLinksExpiredWord": [.text("Expired")],
+        "settings.shareTitleSession": [.text("Share session")],
+        "settings.shareTitleTask": [.text("Share task")],
+        "settings.shareTitleProject": [.text("Share project")],
+        "settings.shareTitleWiki": [.text("Share wiki")],
+        "settings.sharePublicDetailSession": [.text("Anyone with the link can view — no sign-in. They can’t reply or change anything.")],
+        "settings.sharePublicDetailOther": [.text("Anyone with the link can view — no sign-in. They can’t change anything.")],
+        "settings.shareAccess": [.text("Access")],
+        "settings.shareOnlyYou": [.text("Only you")],
+        "settings.shareOnlyYouDetail": [.text("Turns the link off. Turning it on again makes a new link.")],
+        "settings.shareAnyoneWithLink": [.text("Anyone with the link")],
+        "settings.shareAnyoneWithLinkDetail": [.text("No sign-in needed to view.")],
+        "settings.sharePrivateDetail": [.text("Only you can open it, signed in. Choose “Anyone with the link” to make a public link.")],
+        "settings.sharePrivateWithGuestsDetail": [.text("No public link. People you invite below can still open and reply.")],
+        "settings.shareCopied": [.text("Copied")],
+        "settings.sharePublicLinkInput": [.text("Public link")],
+        "settings.shareIncludes": [.text("Includes")],
+        "settings.shareConversationsRisk": [.text("Can include command output and file contents.")],
+        "settings.shareFootnotesDetail": [.text("The quotes and code each sentence cites, with file paths and lines.")],
+        "settings.shareAlways": [.text("Always")],
+        "settings.shareUpdates": [.text("Updates")],
+        "settings.shareLiveLine": [.text("Live — viewers see changes as they happen")],
+        "settings.shareExpires": [.text("Expires")],
+        "settings.shareExpiry1Day": [.text("1 day")],
+        "settings.shareExpiry7Days": [.text("7 days")],
+        "settings.shareExpiry30Days": [.text("30 days")],
+        "settings.shareUntilDate": [.text("Until "), .arg("date")],
+        "settings.shareStopsWorkingDate": [.text("Stops working "), .arg("date")],
+        "settings.shareNotOpenedYet": [.text("Not opened yet")],
+        "settings.shareViewedCount": [.plural("count", ["one": [.text("Viewed once")], "other": [.text("Viewed "), .arg("count"), .text(" times")]])],
+        "settings.shareViewedCountLast": [.plural("count", ["one": [.text("Viewed once · last "), .arg("ago")], "other": [.text("Viewed "), .arg("count"), .text(" times · last "), .arg("ago")]])],
+        "settings.shareCouldNotLoad": [.text("Couldn’t load this link:")],
+        "settings.shareNotCurrent": [.text("Not up to date — sharing can’t be changed until Orbit reconnects.")],
+        "settings.shareUpdateIncludeFailed": [.text("Couldn't change what the link includes")],
+        "settings.shareUpdateExpiryFailed": [.text("Couldn't change when the link expires")],
+        "settings.shareTurnOnFailed": [.text("Couldn't turn on the link")],
+        "settings.shareFootSelfLink": [.text("— the signed-in link, for yourself")],
+        "settings.shareFootGuestsLink": [.text("— works for you and the people you invite")],
+        "settings.shareLayerMessages": [.text("Messages")],
+        "settings.shareLayerMessagesDetail": [.text("What you and the agent wrote")],
+        "settings.shareLayerToolOutput": [.text("Tool calls and output")],
+        "settings.shareLayerToolOutputChip": [.text("Tool output")],
+        "settings.shareLayerToolOutputDetail": [.text("Commands, file reads and what they returned. Off shows only which tools ran.")],
+        "settings.shareLayerOverview": [.text("Overview")],
+        "settings.shareLayerOverviewTaskDetail": [.text("Description, acceptance, dependencies and runs")],
+        "settings.shareLayerOverviewProjectDetail": [.text("Goal, work overview, acceptance criteria and task graph")],
+        "settings.shareLayerTaskPages": [.text("Task pages")],
+        "settings.shareLayerTaskPagesDetail": [.text("Description, acceptance and runs for each task")],
+        "settings.shareLayerCommentsFiles": [.text("Comments & files")],
+        "settings.shareLayerCommentsChip": [.text("Comments")],
+        "settings.shareLayerCommentsFilesDetail": [.text("Written by agents and people")],
+        "settings.shareLayerConversations": [.text("Conversations")],
+        "settings.shareLayerDocuments": [.text("Documents")],
+        "settings.shareLayerDocumentsDetail": [.text("The wiki’s home and every document written so far")],
+        "settings.shareLayerFootnotes": [.text("Footnotes")],
+        "settings.shareCountMessages": [.plural("count", ["one": [.arg("count"), .text(" message")], "other": [.arg("count"), .text(" messages")]])],
+        "settings.shareCountCalls": [.plural("count", ["one": [.arg("count"), .text(" call")], "other": [.arg("count"), .text(" calls")]])],
+        "settings.shareCountComments": [.plural("count", ["one": [.arg("count"), .text(" comment")], "other": [.arg("count"), .text(" comments")]])],
+        "settings.shareCountFiles": [.plural("count", ["one": [.arg("count"), .text(" file")], "other": [.arg("count"), .text(" files")]])],
+        "settings.shareCountTranscripts": [.plural("count", ["one": [.arg("count"), .text(" transcript")], "other": [.arg("count"), .text(" transcripts")]])],
+        "settings.shareCountTasks": [.plural("count", ["one": [.arg("count"), .text(" task")], "other": [.arg("count"), .text(" tasks")]])],
+        "settings.shareCountRuns": [.plural("count", ["one": [.arg("count"), .text(" run")], "other": [.arg("count"), .text(" runs")]])],
+        "settings.shareCountRunsCoordinator": [.plural("count", ["one": [.arg("count"), .text(" run and the coordinator")], "other": [.arg("count"), .text(" runs and the coordinator")]])],
+        "settings.shareCountDocuments": [.plural("count", ["one": [.arg("count"), .text(" document")], "other": [.arg("count"), .text(" documents")]])],
+        "settings.shareCountFootnotes": [.plural("count", ["one": [.arg("count"), .text(" footnote")], "other": [.arg("count"), .text(" footnotes")]])],
+        "settings.shareMenuAction": [.text("Share…")],
+        "settings.shareLiveLink": [.text("Live link")],
+        "settings.shareCopyAsMarkdown": [.text("Copy as Markdown")],
+        "settings.shareMarkdownCopied": [.text("Markdown copied")],
         "settings.addMachine": [.text("Add a machine")],
         "settings.connectProvider": [.text("Connect a provider")],
         "settings.newWorkspace": [.text("New workspace")],
@@ -605,6 +987,197 @@ extension OrbitL10n {
         "settings.disconnectGoogleDetail": [.text("之后你将无法使用 "), .arg("email"), .text(" 登录，但随时可以重新关联。")],
         "settings.googleOnlyWayIn": [.text("Google 是你唯一的登录方式。解除关联前请先让管理员为你设置密码。")],
         "settings.googleOff": [.text("此服务器已关闭 Google 登录。")],
+        "settings.moreForItem": [.arg("title"), .text(" 的更多操作")],
+        "settings.accessTokensNewButton": [.text("新建令牌")],
+        "settings.accessTokensTabActive": [.text("有效")],
+        "settings.accessTokensTabEnded": [.text("已吊销和过期")],
+        "settings.accessTokensEmptyActive": [.text("暂无有效令牌。创建一个即可用你的身份调用 API 或 orbit CLI。")],
+        "settings.accessTokensEmptyEnded": [.text("暂无已吊销或已过期的令牌。")],
+        "settings.accessTokensIssuedOnWeb": [.text("新令牌需在网页端的「设置 → 访问令牌」中创建。")],
+        "settings.accessTokensCouldNotLoad": [.text("无法加载你的令牌：")],
+        "settings.accessTokensCreateFailed": [.text("无法创建令牌")],
+        "settings.accessTokensRevoked": [.text("令牌已吊销")],
+        "settings.accessTokensRevokedDetail": [.text("“"), .arg("name"), .text("”已停止生效。")],
+        "settings.accessTokensRevokeFailed": [.text("无法吊销令牌")],
+        "settings.accessTokensRevokeFailedReason": [.text("无法吊销令牌："), .arg("reason")],
+        "settings.accessTokensShownOnce": [.text("请立即复制 — 此令牌仅显示这一次，离开此页面后将无法再次查看。")],
+        "settings.accessTokensTokenCopied": [.text("已复制令牌")],
+        "settings.accessTokensCopyFailed": [.text("无法复制令牌")],
+        "settings.accessTokensNewRegion": [.text("新建访问令牌")],
+        "settings.accessTokensNameReady": [.tag(0, [.arg("name")]), .text(" 已就绪")],
+        "settings.accessTokensCopy": [.text("复制")],
+        "settings.accessTokensColName": [.text("名称")],
+        "settings.accessTokensColAccess": [.text("权限")],
+        "settings.accessTokensColWorkspaces": [.text("工作区")],
+        "settings.accessTokensColExpires": [.text("过期时间")],
+        "settings.accessTokensColLastUsed": [.text("上次使用")],
+        "settings.accessTokensColCreated": [.text("创建时间")],
+        "settings.accessTokensAllWorkspaces": [.text("全部工作区")],
+        "settings.accessTokensDeletedWorkspaces": [.plural("count", ["one": [.text("1 个已删除的工作区")], "other": [.arg("count"), .text(" 个已删除的工作区")]])],
+        "settings.accessTokensNeverExpires": [.text("永不过期")],
+        "settings.accessTokensAddressUnknown": [.text("地址未知")],
+        "settings.accessTokensNeverUsed": [.text("从未用过")],
+        "settings.accessTokensLastUsedLine": [.text("上次使用于 "), .arg("when"), .text(" · "), .arg("ip")],
+        "settings.accessTokensRevoke": [.text("吊销")],
+        "settings.accessTokensRevokeTitle": [.text("吊销“"), .arg("name"), .text("”？")],
+        "settings.accessTokensRevokeDetail": [.text("所有使用它的脚本或工具将立即失效，此操作无法撤销。")],
+        "settings.accessTokensPresetRead": [.text("只读")],
+        "settings.accessTokensPresetReadWrite": [.text("读写")],
+        "settings.accessTokensPresetCustom": [.text("自定义")],
+        "settings.accessTokensScopeAll": [.text("读写 · 全部权限")],
+        "settings.accessTokensScopeReadAll": [.text("只读 · 全部权限")],
+        "settings.accessTokensScopeReadWrite": [.arg("resource"), .text("：读写")],
+        "settings.accessTokensScopeRead": [.arg("resource"), .text("：只读")],
+        "settings.accessTokensScopeWrite": [.arg("resource"), .text("：写入")],
+        "settings.accessTokensScopeNotify": [.text("通知：发送")],
+        "settings.accessTokensScopeIn": [.arg("summary"), .text(" · 限于 "), .arg("workspaces")],
+        "settings.accessTokensResourceTasks": [.text("任务")],
+        "settings.accessTokensResourceProjects": [.text("项目")],
+        "settings.accessTokensResourceSessions": [.text("会话")],
+        "settings.accessTokensResourceWorkspaces": [.text("工作区")],
+        "settings.accessTokensResourceRunners": [.text("运行器")],
+        "settings.accessTokensResourceWiki": [.text("知识库")],
+        "settings.accessTokensResourceEvents": [.text("事件")],
+        "settings.accessTokensResourceDrive": [.text("网盘")],
+        "settings.accessTokensResourceNotifications": [.text("通知")],
+        "settings.accessTokensExpiry30": [.text("30 天")],
+        "settings.accessTokensExpiry90": [.text("90 天")],
+        "settings.accessTokensExpiry365": [.text("1 年")],
+        "settings.accessTokensExpiryNever": [.text("永不")],
+        "settings.accessTokensNeverWarning": [.text("此令牌永不过期。一旦泄露，在您手动吊销前将一直有效。")],
+        "settings.accessTokensInLessThanHour": [.text("不足 1 小时后")],
+        "settings.accessTokensInHours": [.plural("count", ["one": [.text("1 小时后")], "other": [.arg("count"), .text(" 小时后")]])],
+        "settings.accessTokensInDays": [.plural("count", ["one": [.text("1 天后")], "other": [.arg("count"), .text(" 天后")]])],
+        "settings.accessTokensExpiresDate": [.text("将于 "), .arg("date"), .text(" 过期")],
+        "settings.accessTokensExpiresDateUntil": [.text("将于 "), .arg("date"), .text(" 过期 · "), .arg("until")],
+        "settings.accessTokensCreatedWeb": [.text("在设置中创建")],
+        "settings.accessTokensCreatedCli": [.text("通过 orbit login 创建")],
+        "settings.accessTokensExpired": [.text("已过期")],
+        "settings.accessTokensExpiredAt": [.text("已于 "), .arg("date"), .text(" 过期")],
+        "settings.accessTokensRevokedAdmin": [.text("已被管理员吊销")],
+        "settings.accessTokensRevokedAdminAt": [.text("已于 "), .arg("date"), .text(" 被管理员吊销")],
+        "settings.accessTokensRevokedPwd": [.text("因修改密码已吊销")],
+        "settings.accessTokensRevokedPwdAt": [.text("已于 "), .arg("date"), .text(" 因修改密码吊销")],
+        "settings.accessTokensRevokedLabel": [.text("已吊销")],
+        "settings.accessTokensRevokedAt": [.text("已于 "), .arg("date"), .text(" 吊销")],
+        "settings.accessTokensDialogTitle": [.text("新建访问令牌")],
+        "settings.accessTokensNamePlaceholder": [.text("用途说明，例如：夜间报告脚本")],
+        "settings.accessTokensScopesLabel": [.text("权限范围")],
+        "settings.accessTokensPermRead": [.text("读取")],
+        "settings.accessTokensPermWrite": [.text("写入")],
+        "settings.accessTokensPermSend": [.text("发送")],
+        "settings.accessTokensReadHelp": [.text("仅读取任务、项目、会话、工作区、运行器、知识库和实时事件，不做任何修改。")],
+        "settings.accessTokensReadWriteHelp": [.text("读取和修改任务、项目、会话、工作区、知识库和网盘，读取运行器和实时事件，并向你的 Orbit 应用发送通知。")],
+        "settings.accessTokensNoApprovalHelp": [.text("任何令牌都无法代你确认、审批或决策 — 这些操作必须由你本人登录 Orbit 完成。")],
+        "settings.accessTokensWorkspacesHelp": [.text("留空表示适用于全部工作区。限定工作区的令牌仅可访问这些工作区及其任务和会话。")],
+        "settings.accessTokensStopsWorkingOn": [.text("将于 "), .arg("date"), .text(" 停止生效。")],
+        "settings.accessTokensCreateButton": [.text("创建令牌")],
+        "settings.sharedLinksSubtitle": [.text("你通过链接公开分享的所有内容。拥有链接的任何人无需登录即可打开其包含的内容。")],
+        "settings.sharedLinksTabActive": [.text("有效")],
+        "settings.sharedLinksTabPaused": [.text("已暂停")],
+        "settings.sharedLinksTabEnded": [.text("已结束")],
+        "settings.sharedLinksEmptyActive": [.text("当前没有分享中的内容。可在会话的 ⋯ 菜单中创建分享。")],
+        "settings.sharedLinksEmptyPaused": [.text("没有已暂停的链接。当会话移入回收站时，其链接会暂停。")],
+        "settings.sharedLinksEmptyEnded": [.text("还没有已结束的链接。")],
+        "settings.sharedLinksCouldNotLoad": [.text("无法加载你的链接：")],
+        "settings.sharedLinksColItem": [.text("分享内容")],
+        "settings.sharedLinksColIncludes": [.text("包含内容")],
+        "settings.sharedLinksColUpdates": [.text("更新方式")],
+        "settings.sharedLinksColViews": [.text("查看次数")],
+        "settings.sharedLinksKindSession": [.text("会话")],
+        "settings.sharedLinksKindTask": [.text("任务")],
+        "settings.sharedLinksKindProject": [.text("项目")],
+        "settings.sharedLinksKindWiki": [.text("知识库")],
+        "settings.sharedLinksPausedDetail": [.tag(0, [.text("已暂停 · 在回收站中")]), .text(" — 恢复会话后此链接将重新生效")],
+        "settings.sharedLinksTurnedOffCount": [.plural("count", ["one": [.text("已关闭链接")], "other": [.text("已关闭 "), .arg("count"), .text(" 个链接")]])],
+        "settings.sharedLinksTurnOffFailed": [.plural("count", ["one": [.text("无法关闭链接")], "other": [.text("无法关闭链接")]])],
+        "settings.sharedLinksCouldNotTurnOff": [.text("无法关闭此链接："), .arg("reason")],
+        "settings.sharedLinksSharedAgain": [.text("已重新分享 — 生成了新链接")],
+        "settings.sharedLinksShareAgainFailed": [.text("无法重新分享该"), .arg("kind")],
+        "settings.sharedLinksLinkCopied": [.text("链接已复制")],
+        "settings.sharedLinksCopyFailed": [.text("无法复制链接")],
+        "settings.sharedLinksLive": [.text("实时")],
+        "settings.sharedLinksLiveUntil": [.text("实时 · 截至 "), .arg("date")],
+        "settings.sharedLinksSince": [.text("创建于 "), .arg("date")],
+        "settings.sharedLinksCopyLink": [.text("复制链接")],
+        "settings.sharedLinksCopyLinkTitle": [.text("复制链接")],
+        "settings.sharedLinksShareLinkTitle": [.text("分享链接…")],
+        "settings.sharedLinksShareAgain": [.text("重新分享")],
+        "settings.sharedLinksSettingsMenu": [.text("设置…")],
+        "settings.sharedLinksTurnOffMenu": [.text("关闭…")],
+        "settings.sharedLinksTurnOffTitle": [.text("关闭此链接？")],
+        "settings.sharedLinksTurnOffDetail": [.text("拥有此链接的人将立即失去访问权限。")],
+        "settings.sharedLinksTurnOff": [.text("关闭")],
+        "settings.sharedLinksTurnedOffWord": [.text("已关闭")],
+        "settings.sharedLinksExpiredWord": [.text("已过期")],
+        "settings.shareTitleSession": [.text("分享会话")],
+        "settings.shareTitleTask": [.text("分享任务")],
+        "settings.shareTitleProject": [.text("分享项目")],
+        "settings.shareTitleWiki": [.text("分享知识库")],
+        "settings.sharePublicDetailSession": [.text("拥有此链接的任何人无需登录即可查看，但无法回复或修改任何内容。")],
+        "settings.sharePublicDetailOther": [.text("拥有此链接的任何人无需登录即可查看，但无法修改任何内容。")],
+        "settings.shareAccess": [.text("访问权限")],
+        "settings.shareOnlyYou": [.text("仅限你本人")],
+        "settings.shareOnlyYouDetail": [.text("关闭当前链接。重新开启时将生成新链接。")],
+        "settings.shareAnyoneWithLink": [.text("拥有链接的任何人")],
+        "settings.shareAnyoneWithLinkDetail": [.text("无需登录即可查看。")],
+        "settings.sharePrivateDetail": [.text("仅限你本人登录后打开。选择“拥有链接的任何人”即可创建公开链接。")],
+        "settings.sharePrivateWithGuestsDetail": [.text("没有公开链接。你在下方邀请的人仍可打开并回复。")],
+        "settings.shareCopied": [.text("已复制")],
+        "settings.sharePublicLinkInput": [.text("公开链接")],
+        "settings.shareIncludes": [.text("包含内容")],
+        "settings.shareConversationsRisk": [.text("可能包含命令输出和文件内容。")],
+        "settings.shareFootnotesDetail": [.text("每句话引用的原文和代码，包含文件路径与行号。")],
+        "settings.shareAlways": [.text("始终包含")],
+        "settings.shareUpdates": [.text("更新")],
+        "settings.shareLiveLine": [.text("实时 — 查看者会即时看到最新变化")],
+        "settings.shareExpires": [.text("有效期")],
+        "settings.shareExpiry1Day": [.text("1 天")],
+        "settings.shareExpiry7Days": [.text("7 天")],
+        "settings.shareExpiry30Days": [.text("30 天")],
+        "settings.shareUntilDate": [.text("截至 "), .arg("date")],
+        "settings.shareStopsWorkingDate": [.text("将于 "), .arg("date"), .text(" 失效")],
+        "settings.shareNotOpenedYet": [.text("尚未被打开")],
+        "settings.shareViewedCount": [.plural("count", ["one": [.text("已查看 1 次")], "other": [.text("已查看 "), .arg("count"), .text(" 次")]])],
+        "settings.shareViewedCountLast": [.plural("count", ["one": [.text("已查看 1 次 · 最近一次 "), .arg("ago")], "other": [.text("已查看 "), .arg("count"), .text(" 次 · 最近一次 "), .arg("ago")]])],
+        "settings.shareCouldNotLoad": [.text("无法加载此链接：")],
+        "settings.shareNotCurrent": [.text("数据未同步 — 在 Orbit 重新连接前无法更改分享设置。")],
+        "settings.shareUpdateIncludeFailed": [.text("无法更改链接包含的内容")],
+        "settings.shareUpdateExpiryFailed": [.text("无法更改链接有效期")],
+        "settings.shareTurnOnFailed": [.text("无法开启链接")],
+        "settings.shareFootSelfLink": [.text("— 登录后可用的链接，仅限本人")],
+        "settings.shareFootGuestsLink": [.text("— 适用于你本人及你邀请的人")],
+        "settings.shareLayerMessages": [.text("消息")],
+        "settings.shareLayerMessagesDetail": [.text("你和代理之间的对话内容")],
+        "settings.shareLayerToolOutput": [.text("工具调用与输出")],
+        "settings.shareLayerToolOutputChip": [.text("工具输出")],
+        "settings.shareLayerToolOutputDetail": [.text("命令、文件读取及其返回结果。关闭时仅显示运行了哪些工具。")],
+        "settings.shareLayerOverview": [.text("概览")],
+        "settings.shareLayerOverviewTaskDetail": [.text("任务描述、验收标准、依赖与运行记录")],
+        "settings.shareLayerOverviewProjectDetail": [.text("目标、工作概览、验收标准与任务图")],
+        "settings.shareLayerTaskPages": [.text("任务页面")],
+        "settings.shareLayerTaskPagesDetail": [.text("每个任务的描述、验收标准与运行记录")],
+        "settings.shareLayerCommentsFiles": [.text("评论与文件")],
+        "settings.shareLayerCommentsChip": [.text("评论")],
+        "settings.shareLayerCommentsFilesDetail": [.text("由代理和成员撰写的内容")],
+        "settings.shareLayerConversations": [.text("对话记录")],
+        "settings.shareLayerDocuments": [.text("文档")],
+        "settings.shareLayerDocumentsDetail": [.text("知识库主页及目前已撰写的所有文档")],
+        "settings.shareLayerFootnotes": [.text("脚注")],
+        "settings.shareCountMessages": [.plural("count", ["one": [.arg("count"), .text(" 条消息")], "other": [.arg("count"), .text(" 条消息")]])],
+        "settings.shareCountCalls": [.plural("count", ["one": [.arg("count"), .text(" 次调用")], "other": [.arg("count"), .text(" 次调用")]])],
+        "settings.shareCountComments": [.plural("count", ["one": [.arg("count"), .text(" 条评论")], "other": [.arg("count"), .text(" 条评论")]])],
+        "settings.shareCountFiles": [.plural("count", ["one": [.arg("count"), .text(" 个文件")], "other": [.arg("count"), .text(" 个文件")]])],
+        "settings.shareCountTranscripts": [.plural("count", ["one": [.arg("count"), .text(" 条对话记录")], "other": [.arg("count"), .text(" 条对话记录")]])],
+        "settings.shareCountTasks": [.plural("count", ["one": [.arg("count"), .text(" 个任务")], "other": [.arg("count"), .text(" 个任务")]])],
+        "settings.shareCountRuns": [.plural("count", ["one": [.arg("count"), .text(" 次运行")], "other": [.arg("count"), .text(" 次运行")]])],
+        "settings.shareCountRunsCoordinator": [.plural("count", ["one": [.arg("count"), .text(" 次运行及协调者")], "other": [.arg("count"), .text(" 次运行及协调者")]])],
+        "settings.shareCountDocuments": [.plural("count", ["one": [.arg("count"), .text(" 篇文档")], "other": [.arg("count"), .text(" 篇文档")]])],
+        "settings.shareCountFootnotes": [.plural("count", ["one": [.arg("count"), .text(" 条脚注")], "other": [.arg("count"), .text(" 条脚注")]])],
+        "settings.shareMenuAction": [.text("分享…")],
+        "settings.shareLiveLink": [.text("公开链接")],
+        "settings.shareCopyAsMarkdown": [.text("复制为 Markdown")],
+        "settings.shareMarkdownCopied": [.text("已复制 Markdown")],
         "settings.addMachine": [.text("添加机器")],
         "settings.connectProvider": [.text("连接提供商")],
         "settings.newWorkspace": [.text("新建工作区")],

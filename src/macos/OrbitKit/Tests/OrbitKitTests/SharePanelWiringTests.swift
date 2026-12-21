@@ -122,7 +122,7 @@ final class SharePanelWiringTests: XCTestCase {
         let sheet = code(try appSource("Views/ShareSheet.swift"))
         for part in ["struct ShareSheet: View", "private var accessSection: some View",
                      "private func linkSection(_ url: URL) -> some View", "private var includesSection: some View",
-                     "private var updatesSection: some View", ".orbitConfirmation(SharePanelCopy.turnOffTitle",
+                     "private var updatesSection: some View", ".orbitConfirmation(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle)",
                      "api.shareLink(kind, rootID)", "api.putShareLink(kind, rootID, request)",
                      "api.turnOffShareLink(kind, rootID)"] {
             XCTAssertEqual(try branches(of: part, in: sheet), [], "`\(part)` is on both platforms")
@@ -143,35 +143,35 @@ final class SharePanelWiringTests: XCTestCase {
 
         let access = try slice(sheet, from: "private var accessSection: some View", to: "private func linkSection(")
         for piece in ["Picker(selection: Binding(get: { panel.access }, set: { choose($0) }))",
-                      "ForEach(SharePanel.Access.allCases)", "Text(access.label).tag(access)",
-                      "Label(SharePanelCopy.access,", "Text(panel.accessDetail)"] {
+                      "ForEach(SharePanel.Access.allCases)", "Text(access.label(l10n: l10n)).tag(access)",
+                      "Label(l10n.t(OrbitL10n.Settings.shareAccess),", "Text(panel.accessDetail(l10n: l10n))"] {
             XCTAssertTrue(access.contains(piece), "Access: \(piece)")
         }
 
         let link = try slice(sheet, from: "private func linkSection(", to: "private var includesSection")
         let presses = try positions(["Text(url.absoluteString)",
-                                     "Label(copied ? SharePanelCopy.copied : SharePanelCopy.copyLink",
-                                     "ShareLink(item: url)", "Label(SharePanelCopy.shareLink"], in: link)
+                                     "Label(copied ? l10n.t(OrbitL10n.Settings.shareCopied) : l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle)",
+                                     "ShareLink(item: url)", "Label(l10n.t(OrbitL10n.Settings.sharedLinksShareLinkTitle)"], in: link)
         XCTAssertEqual(presses, presses.sorted(), "the link, then Copy Link, then Share Link…")
         XCTAssertTrue(link.contains("PlatformPasteboard.copyString(url.absoluteString)"))
 
         let includes = try slice(sheet, from: "private var includesSection: some View", to: "private var updatesSection")
-        for piece in ["ForEach(panel.layers)", "Toggle(isOn: Binding(get: { row.isOn }, set: { on in toggle(row, on: on) }))",
+        for piece in ["ForEach(panel.layers(l10n: l10n))", "Toggle(isOn: Binding(get: { row.isOn }, set: { on in toggle(row, on: on) }))",
                       "Text(row.name)", "Text(row.detail)", "if let count = row.count {", "Text(count)",
                       ".foregroundStyle(row.warns ? Color.orange : Color.secondary)",
                       ".padding(.leading, row.isNested ? 16 : 0)", ".disabled(!row.isEditable || busy)",
-                      "Text(SharePanelCopy.includes)"] {
+                      "Text(l10n.t(OrbitL10n.Settings.shareIncludes))"] {
             XCTAssertTrue(includes.contains(piece), "Includes: \(piece)")
         }
 
         let updates = try slice(sheet, from: "private var updatesSection: some View", to: "private func choose(")
-        let rows = try positions(["Text(SharePanelCopy.updates)", "Text(SharePanelCopy.live)",
-                                  "Picker(SharePanelCopy.expires, selection: Binding(get: { panel.expirySelection },",
-                                  "if let hint = panel.expiryHint { Text(hint) }",
-                                  "if let views = panel.viewsLine(now: Date()) { Text(views) }"], in: updates)
+        let rows = try positions(["Text(l10n.t(OrbitL10n.Settings.shareUpdates))", "Text(l10n.t(OrbitL10n.Settings.shareLiveLine))",
+                                  "Picker(l10n.t(OrbitL10n.Settings.shareExpires), selection: Binding(get: { panel.expirySelection },",
+                                  "if let hint = panel.expiryHint(l10n: l10n) { Text(hint) }",
+                                  "if let views = panel.viewsLine(now: Date(), l10n: l10n) { Text(views) }"], in: updates)
         XCTAssertEqual(rows, rows.sorted(), "Live, Expires, then how long it has left and how often it was opened")
-        XCTAssertTrue(updates.contains("ForEach(panel.expiryOptions)"))
-        XCTAssertTrue(sheet.contains(".navigationTitle(panel.title)"))
+        XCTAssertTrue(updates.contains("ForEach(panel.expiryOptions(l10n: l10n))"))
+        XCTAssertTrue(sheet.contains(".navigationTitle(panel.title(l10n: l10n))"))
     }
 
     func testTurningTheLinkOffGoesThroughTheQuestion() throws {
@@ -181,11 +181,11 @@ final class SharePanelWiringTests: XCTestCase {
                       "choosing Only you asks; it does not turn the link off")
         XCTAssertFalse(choose.contains("turnOff()"))
         XCTAssertEqual(sheet.components(separatedBy: "await turnOff()").count - 1, 1, "one way to turn it off")
-        let question = try slice(sheet, from: ".orbitConfirmation(SharePanelCopy.turnOffTitle",
-                                 to: "Text(SharePanelCopy.turnOffDetail)")
-        XCTAssertTrue(question.contains("Button(SharePanelCopy.turnOff, role: .destructive) { Task { await turnOff() } }"),
+        let question = try slice(sheet, from: ".orbitConfirmation(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle)",
+                                 to: "Text(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffDetail))")
+        XCTAssertTrue(question.contains("Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { Task { await turnOff() } }"),
                       "and that way is the question's yes")
-        XCTAssertTrue(question.contains("Button(SharePanelCopy.cancel, role: .cancel) {}"))
+        XCTAssertTrue(question.contains("Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}"))
         let turnOff = try slice(sheet, from: "private func turnOff() async {", to: "\n    }")
         XCTAssertTrue(turnOff.contains("try await api.turnOffShareLink(kind, rootID)"))
     }
