@@ -1,5 +1,6 @@
 package io.orbitd.android.push
 
+import io.orbitd.android.core.i18n.generated.Notifications
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -41,9 +42,9 @@ class PushNotifications(private val context: Context) {
     fun updateLocale() {
         val l10n = OrbitL10nStore.of(context).l10n
         val channels = listOf(
-            Triple(needsYou, l10n.t("notifications.needsReplyChannel"), NotificationManager.IMPORTANCE_HIGH),
-            Triple(SESSIONS, l10n.t("notifications.sessionsChannel"), NotificationManager.IMPORTANCE_DEFAULT),
-            Triple(UPDATES, l10n.t("notifications.updatesChannel"), NotificationManager.IMPORTANCE_DEFAULT),
+            Triple(needsYou, l10n.t(Notifications.needsReplyChannel), NotificationManager.IMPORTANCE_HIGH),
+            Triple(SESSIONS, l10n.t(Notifications.sessionsChannel), NotificationManager.IMPORTANCE_DEFAULT),
+            Triple(UPDATES, l10n.t(Notifications.updatesChannel), NotificationManager.IMPORTANCE_DEFAULT),
         )
         for ((id, title, importance) in channels) {
             // Keep the channel's id and user-chosen settings; Android allows its name to be updated.
@@ -109,7 +110,7 @@ class PushNotifications(private val context: Context) {
             Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), label,
                 PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
         }
-        val later = Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_clock), l10n.t("notifications.later"),
+        val later = Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_clock), l10n.t(Notifications.later),
             OwnerRequestLaterReceiver.pending(context, OwnerRequestLaterReceiver.LATER, data, "$tag:later")).build()
         return listOfNotNull(primary, later)
     }

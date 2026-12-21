@@ -1,5 +1,6 @@
 package io.orbitd.android.push
 
+import io.orbitd.android.core.i18n.generated.Notifications
 import android.app.Activity
 import android.app.Application
 import android.os.Build
@@ -172,8 +173,8 @@ class PushController(
             val handle = (session.state.value as? AuthState.SignedIn)?.handle ?: return
             if (PushAuthority(session, handle).check(message) == PushCheck.ACTIVE && registration.accepts(message.registrationKey)) {
                 val payload = message.payload.copy(
-                    title = l10n.t("notifications.reminderTitle", mapOf("title" to (message.payload.body ?: ""))),
-                    body = l10n.t("notifications.reminded"),
+                    title = l10n.t(Notifications.reminderTitle, mapOf("title" to (message.payload.body ?: ""))),
+                    body = l10n.t(Notifications.reminded),
                 )
                 notifications.show(message.copy(payload = payload), data)
             }

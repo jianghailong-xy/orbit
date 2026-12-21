@@ -125,7 +125,7 @@ open class OrbitApplication : Application() {
             session.state.collect { state ->
                 when (state) {
                     is AuthState.SignedIn -> l10nStore.activate(state.handle.account)
-                    is AuthState.SignedOut -> l10nStore.activate(null)
+                    is AuthState.SignedOut, is AuthState.SigningIn -> l10nStore.activate(null)
                     else -> Unit
                 }
             }
@@ -134,7 +134,7 @@ open class OrbitApplication : Application() {
         processScope.launch {
             l10nStore.language.collect {
                 push.notifications.updateLocale()
-                io.orbitd.android.drive.DriveUploads.channel(this@OrbitApplication)
+                io.orbitd.android.drive.DriveUploads.channel(this@OrbitApplication, createIfMissing = false)
                 push.registration.updateLocale()
             }
         }

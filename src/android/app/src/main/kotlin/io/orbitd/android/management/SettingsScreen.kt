@@ -37,6 +37,8 @@ import io.orbitd.android.R
 import io.orbitd.android.core.cards.AccountSandbox
 import io.orbitd.android.core.cards.AccountSandboxes
 import io.orbitd.android.core.i18n.UiLanguagePreference
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
@@ -287,6 +289,7 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
  * both account-synced and independent of Session Translation. */
 @Composable
 private fun AppearanceSettingsPage(api: ManagementApi, revision: Long) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -294,16 +297,16 @@ private fun AppearanceSettingsPage(api: ManagementApi, revision: Long) {
     val preferences = user?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
-        SettingsGroup(null, footer = "Synced to your account across devices.") {
-            SettingsPicker("Theme", R.drawable.ic_appearance, preferences.text("theme").ifBlank { "system" },
-                listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
+        SettingsGroup(null, footer = l10n.t(Settings.themeDescription)) {
+            SettingsPicker(l10n.t(Settings.theme), R.drawable.ic_appearance, preferences.text("theme").ifBlank { "system" },
+                listOf("system" to l10n.t(Settings.system), "light" to l10n.t(Settings.light), "dark" to l10n.t(Settings.dark)), record.ready,
                 Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
             SettingChangedLine("theme", user, preference)
         }
-        SettingsGroup(null, footer = "Language used by Orbit.") {
-            SettingsPicker("Language", R.drawable.ic_globe,
+        SettingsGroup(null, footer = l10n.t(Settings.languageDescription)) {
+            SettingsPicker(l10n.t(Settings.language), R.drawable.ic_globe,
                 UiLanguagePreference.fromStored(preferences.text("uiLanguage")).tag,
-                UiLanguagePreference.entries.map { it.tag to it.displayName }, record.ready,
+                UiLanguagePreference.entries.map { it.tag to if (it == UiLanguagePreference.SYSTEM) l10n.t(Settings.system) else it.displayName }, record.ready,
                 Modifier.settingRow("uiLanguage")) { preference("uiLanguage", JsonPrimitive(it)) }
             SettingChangedLine("uiLanguage", user, preference)
         }

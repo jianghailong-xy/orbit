@@ -1,5 +1,6 @@
 package io.orbitd.android.core.drive
 
+import io.orbitd.android.core.i18n.generated.Notifications
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 
@@ -76,8 +77,8 @@ object DriveLogic {
     fun timeLeft(bytesLeft: Long, rate: Double?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         if (rate == null || rate <= 0) return null
         val seconds = maxOf(0L, bytesLeft) / rate
-        if (seconds < 60) return l10n.t("notifications.uploadUnderMinute")
-        return l10n.t("notifications.uploadMinutes", mapOf("count" to (seconds / 60).roundToLong()))
+        if (seconds < 60) return l10n.t(Notifications.uploadUnderMinute)
+        return l10n.t(Notifications.uploadMinutes, mapOf("count" to (seconds / 60).roundToLong()))
     }
 
     /** An ISO-8601 time as the server writes it, with or without fractional seconds. */
@@ -861,21 +862,21 @@ object DriveLogic {
         if (!going) {
             val first = live.first()
             val lost = live.any { it.error == DriveUploadQueue.CONNECTION_LOST }
-            val title = if (live.size == 1) l10n.t("notifications.uploadPaused", mapOf("name" to first.name)) else l10n.t("notifications.uploadsPaused", mapOf("count" to live.size))
-            val kept = l10n.t("notifications.uploadKept", mapOf("sent" to formatSize(live.sumOf { it.sentBytes }), "total" to formatSize(live.sumOf { it.size })))
-            val text = l10n.t(if (lost) "notifications.uploadOffline" else "notifications.uploadResume", mapOf("kept" to kept))
+            val title = if (live.size == 1) l10n.t(Notifications.uploadPaused, mapOf("name" to first.name)) else l10n.t(Notifications.uploadsPaused, mapOf("count" to live.size))
+            val kept = l10n.t(Notifications.uploadKept, mapOf("sent" to formatSize(live.sumOf { it.sentBytes }), "total" to formatSize(live.sumOf { it.size })))
+            val text = l10n.t(if (lost) Notifications.uploadOffline else Notifications.uploadResume, mapOf("kept" to kept))
             return Notice(title, text, null, true)
         }
         // This run's batch: everything not yet cleared, so the count reads "2 of 3" while the third waits.
         val batch = uploads.filter { it.state != DriveUploadState.FAILED }
         val done = batch.count { it.state == DriveUploadState.DONE }
         val folders = batch.map { it.parentName }.distinct()
-        val where = if (folders.size == 1) l10n.t("notifications.uploadTo", mapOf("folder" to folders.single())) else ""
+        val where = if (folders.size == 1) l10n.t(Notifications.uploadTo, mapOf("folder" to folders.single())) else ""
         val sent = batch.sumOf { if (it.state == DriveUploadState.DONE) it.size else it.sentBytes }
         val total = batch.sumOf { it.size }
         val rate = batch.firstOrNull { it.state == DriveUploadState.UPLOADING }?.rate
-        val text = listOfNotNull(l10n.t("notifications.uploadProgress", mapOf("sent" to formatSize(sent), "total" to formatSize(total))), timeLeft(total - sent, rate, l10n)).joinToString(" · ")
-        return Notice(l10n.t("notifications.uploading", mapOf("current" to minOf(done + 1, batch.size), "count" to batch.size, "where" to where)), text,
+        val text = listOfNotNull(l10n.t(Notifications.uploadProgress, mapOf("sent" to formatSize(sent), "total" to formatSize(total))), timeLeft(total - sent, rate, l10n)).joinToString(" · ")
+        return Notice(l10n.t(Notifications.uploading, mapOf("current" to minOf(done + 1, batch.size), "count" to batch.size, "where" to where)), text,
             if (total > 0) sent.toDouble() / total else null, false)
     }
 }

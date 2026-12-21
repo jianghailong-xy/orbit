@@ -1,5 +1,6 @@
 package io.orbitd.android.drive
 
+import io.orbitd.android.core.i18n.generated.Notifications
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -156,14 +157,14 @@ object DriveUploads {
     /** The notification's Show: Drive with its uploads sheet open. */
     const val SHOW_LINK = "orbit://drive/uploads"
 
-    fun channel(context: Context) {
+    fun channel(context: Context, createIfMissing: Boolean = true) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val l10n = OrbitL10nStore.of(context).l10n
-        val title = l10n.t("notifications.uploadsChannel")
+        val title = l10n.t(Notifications.uploadsChannel)
         val channel = manager.getNotificationChannel(CHANNEL)
-            ?: NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) }
+            ?: if (createIfMissing) NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) } else return
         channel.name = title
-        channel.description = l10n.t("notifications.uploadsChannelDescription")
+        channel.description = l10n.t(Notifications.uploadsChannelDescription)
         manager.createNotificationChannel(channel)
     }
 
@@ -175,13 +176,13 @@ object DriveUploads {
         val pause = PendingIntent.getBroadcast(context, 2, Intent(PAUSE_ACTION).setClass(context, DrivePauseReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
-            .setSubText(l10n.t("notifications.drive")).setContentTitle(notice.title).setContentText(notice.text)
+            .setSubText(l10n.t(Notifications.drive)).setContentTitle(notice.title).setContentText(notice.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(notice.text))
             .setOngoing(!notice.paused).setOnlyAlertOnce(true).setSilent(true).setContentIntent(show)
             .apply {
                 notice.progress?.let { setProgress(1000, (it * 1000).toInt(), false) }
-                if (!notice.paused) addAction(0, l10n.t("notifications.pause"), pause)
-                addAction(0, l10n.t("notifications.show"), show)
+                if (!notice.paused) addAction(0, l10n.t(Notifications.pause), pause)
+                addAction(0, l10n.t(Notifications.show), show)
             }.build()
     }
 }

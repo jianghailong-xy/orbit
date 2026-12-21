@@ -1,5 +1,6 @@
 package io.orbitd.android.share
 
+import io.orbitd.android.core.i18n.generated.Notifications
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -81,7 +82,7 @@ class ShareActivity : ComponentActivity() {
     private fun accept(intent: Intent, announce: Boolean) {
         items = ShareIntents.parse(intent)
         if (announce && items.dropped > 0)
-            Toast.makeText(this, (application as OrbitApplication).l10nStore.l10n.t("notifications.shareKeptFirst",
+            Toast.makeText(this, (application as OrbitApplication).l10nStore.l10n.t(Notifications.shareKeptFirst,
                 mapOf("max" to ShareIntents.MAX_ITEMS, "total" to items.count + items.dropped)), Toast.LENGTH_LONG).show()
     }
 }

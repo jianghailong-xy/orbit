@@ -1,6 +1,7 @@
 package io.orbitd.android.management
 
 import android.graphics.Color
+import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivity
@@ -114,7 +115,15 @@ fun AccountAppearance(app: OrbitApplication, content: @Composable () -> Unit) {
     val localizedConfig = remember(configuration, context, resolvedLanguage) {
         OrbitL10nStore.configuration(context, resolvedLanguage)
     }
-    val localizedContext = remember(context, localizedConfig) { context.createConfigurationContext(localizedConfig) }
+    val localizedContext = remember(context, localizedConfig) {
+        val configured = context.createConfigurationContext(localizedConfig)
+        // Keep the Activity in the base-context chain for ActivityResultRegistryOwner and
+        // other Compose integrations while resolving resources in the chosen language.
+        object : ContextWrapper(context) {
+            override fun getResources() = configured.resources
+            override fun getAssets() = configured.assets
+        }
+    }
     var smartSelection by remember(handle) { mutableStateOf(false) }
     var sessionRecaps by remember(handle) { mutableStateOf(true) }
     var appearanceVersion by remember(handle) { mutableLongStateOf(0L) }

@@ -1,5 +1,6 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.generated.Notifications
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 
@@ -180,11 +181,11 @@ object OwnerRequests {
     /** A push's primary action, which opens the card on its input. */
     fun pushAction(kind: String): String? = pushAction(kind, OrbitL10n(UiLanguage.EN))
     fun pushAction(kind: String, l10n: OrbitL10n): String? = when (kind) {
-        SECRET -> l10n.t("notifications.provideKey")
-        DECISION -> l10n.t("notifications.answer")
-        MANUAL_STEP -> l10n.t("notifications.markDone")
-        CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> l10n.t("notifications.review")
-        BROWSER_SIGN_IN -> l10n.t("notifications.signIn")
+        SECRET -> l10n.t(Notifications.provideKey)
+        DECISION -> l10n.t(Notifications.answer)
+        MANUAL_STEP -> l10n.t(Notifications.markDone)
+        CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, CHANGE, PROJECT_REOPEN, GIT_IDENTITY, LANDING_POLICY_CHANGE -> l10n.t(Notifications.review)
+        BROWSER_SIGN_IN -> l10n.t(Notifications.signIn)
         else -> null
     }
     fun declineLabel(kind: String) = if (kind == MANUAL_STEP) "Can’t do this…" else "Decline…"
