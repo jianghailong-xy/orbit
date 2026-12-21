@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.projects.CoordinatorChange
 import io.orbitd.android.projects.ProjectPage
+import io.orbitd.android.projects.ProjectGraphLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -144,7 +145,7 @@ class ProjectPageAgentFirstShellTest {
         shot("android-running-plan-criteria")
         scrollTo("project-graph")
         compose.onNodeWithText("Task graph").assertExists()
-        compose.onNodeWithText(ProjectPage.noGraphTasks).assertDoesNotExist()
+        compose.onNodeWithText(ProjectGraphLayout.empty).assertDoesNotExist()
 
         scrollTo("project-details-nav")
         compose.onNodeWithTag("details-link:tasks").assertExists()

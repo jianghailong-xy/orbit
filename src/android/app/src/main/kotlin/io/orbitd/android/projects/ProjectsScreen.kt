@@ -665,7 +665,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 tracked.add("graph") {
                     SectionHead("Task graph", "Prerequisite → dependent")
                     if (graph.objects("marks").isNotEmpty()) ProjectGraph(graph, openTask)
-                    else Text(ProjectPage.noGraphTasks, Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("project-graph-empty"), textAlign = TextAlign.Center,
+                    else Text(ProjectGraphLayout.empty, Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("project-graph-empty"), textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
