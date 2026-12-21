@@ -97,10 +97,9 @@ const (
 
 	// Since 1.8.2: a runner's own settings are not account Settings. An agent asked to raise a runner's Max Concurrent
 	// told the person it could not, because nothing here said where that change is proposed.
-	agentPrimerSettings = "When a person's problem is one of their own Settings, call settings_get, then settings_propose " +
-		"the change; for a refused key, put its non-null [title](orbit-settings:key) on its own line (do not invent a " +
-		"link when null) instead of describing where it is. A runner's own settings (Max Concurrent) are not account " +
-		"Settings: propose them with request_owner_action kind CHANGE."
+	agentPrimerSettings = "To fix a person's Settings, call settings_get, then settings_propose; for a refused key, put " +
+		"its non-null [title](orbit-settings:key) on its own line, not directions; never invent a link. A runner's own " +
+		"settings (Max Concurrent) are not account Settings: propose them with request_owner_action kind CHANGE."
 
 	agentPrimerRederive = "After compaction or a resume, read before you act -- task_get with no id reads this " +
 		"session's task -- and never rebuild an id, a status or an approval from memory or a summary."

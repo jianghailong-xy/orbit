@@ -86,7 +86,7 @@ var agentPrimerHashes = map[string]string{
 	"1.8.2": "8020f76d2fd2dc3462f3bd9d55d708e1e303320dd511ad3eb723f18653341729",
 	// 1.8.3: the settings paragraph instructs agents to put non-null [title](orbit-settings:key) on its own line
 	// and not to invent a link when null.
-	"1.8.3": "e6b7c7a895522bb39c01250e9dd9f702ca41532f9ef7bc5cce1ad7f7749ef7b5",
+	"1.8.3": "5e42d9973e3457fbb0ded38f0b7f97e69ff3b582e43343063a2dce2ffb67dd5a",
 }
 
 // The snapshots: the primer exactly as `initialize` sends it, and the four shapes of the instructions
