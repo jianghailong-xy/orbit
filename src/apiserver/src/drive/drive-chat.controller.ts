@@ -42,7 +42,7 @@ export class DriveChatController {
     @Body() body: { mode?: string } | undefined,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<DriveSyncFixAnswer> {
-    return this.syncFix.fix(user.userId, id, body, actingSession(request.headers), user.credential);
+    return this.syncFix.fix(user.ownerId, id, body, actingSession(request.headers), user.credential);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
@@ -62,7 +62,7 @@ export class DriveChatController {
     if (typeof attachmentIds === 'string' && attachmentIds.trim() === '') {
       throw new BadRequestException('attachmentIds is a list of the ids of files the owner uploaded, and a blank one names none');
     }
-    return this.chats.create(user.userId, body, actingSession(request.headers), user.credential, {},
+    return this.chats.create(user.ownerId, body, actingSession(request.headers), user.credential, {},
       senderClientOfHeaders(user.credential, request.headers));
   }
 
@@ -75,7 +75,7 @@ export class DriveChatController {
     @Query('offset') offset?: unknown,
     @Query('status') status?: unknown,
   ) {
-    return this.chats.list(user.userId, actingSession(request.headers), chatListPage(q, offset, status));
+    return this.chats.list(user.ownerId, actingSession(request.headers), chatListPage(q, offset, status));
   }
 }
 

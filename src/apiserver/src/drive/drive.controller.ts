@@ -54,14 +54,14 @@ export class DriveController {
   @DRIVE_PAT()
   @Get('syncs')
   listSyncs(@CurrentUser() user: AuthUser): Promise<{ syncs: DriveSyncView[] }> {
-    return this.syncs.list(user.userId);
+    return this.syncs.list(user.ownerId);
   }
 
   /** One agent's sync, whatever its age: the conversation's sync card for the call that started it. */
   @DRIVE_PAT()
   @Get('syncs/:id')
   getSync(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<DriveSyncView> {
-    return this.syncs.get(user.userId, id);
+    return this.syncs.get(user.ownerId, id);
   }
 
   /** The owner has dealt with a sync's failures (the Drive page's Clear): it stops being kept past the day. */
@@ -69,7 +69,7 @@ export class DriveController {
   @Post('syncs/:id/handled')
   @HttpCode(HttpStatus.OK)
   markSyncHandled(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<DriveSyncView> {
-    return this.syncs.markHandled(user.userId, id);
+    return this.syncs.markHandled(user.ownerId, id);
   }
 
   // What Files → Storage shows: the drive's share and the rest, each content once (§2.5), and the Drive's quota when it has one.
@@ -78,7 +78,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Get('usage')
   async usage(@CurrentUser() user: AuthUser): Promise<DriveUsage> {
-    const [stored, quotaBytes] = await Promise.all([this.usageStore.stored(user.userId), this.quota?.limitOf(user.userId) ?? null]);
+    const [stored, quotaBytes] = await Promise.all([this.usageStore.stored(user.ownerId), this.quota?.limitOf(user.ownerId) ?? null]);
     const usage = await this.files.driveUsage(stored);
     return quotaBytes === null ? usage : { ...usage, quotaBytes };
   }
@@ -91,70 +91,70 @@ export class DriveController {
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.drive.list(user.userId, { parentId, cursor, limit: limitOf(limit) });
+    return this.drive.list(user.ownerId, { parentId, cursor, limit: limitOf(limit) });
   }
 
   /** Live entries whose name contains `q`, anywhere in the drive, each with its folder path. */
   @DRIVE_PAT()
   @Get('search')
   search(@CurrentUser() user: AuthUser, @Query('q') q?: string, @Query('cursor') cursor?: string, @Query('limit') limit?: string) {
-    return this.drive.search(user.userId, { q, cursor, limit: limitOf(limit) });
+    return this.drive.search(user.ownerId, { q, cursor, limit: limitOf(limit) });
   }
 
   @DRIVE_PAT()
   @Get('entries/:id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.drive.get(user.userId, id);
+    return this.drive.get(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Get('resolve')
   resolve(@CurrentUser() user: AuthUser, @Query('path') path?: string) {
-    return this.drive.resolve(user.userId, path ?? '');
+    return this.drive.resolve(user.ownerId, path ?? '');
   }
 
   @DRIVE_PAT()
   @Post('folders')
   createFolder(@CurrentUser() user: AuthUser, @Body() dto: CreateDriveFolderDto) {
-    return this.drive.createFolder(user.userId, { parentId: dto.parentId ?? null, name: dto.name, onClash: 'SUFFIX' });
+    return this.drive.createFolder(user.ownerId, { parentId: dto.parentId ?? null, name: dto.name, onClash: 'SUFFIX' });
   }
 
   @DRIVE_PAT()
   @Patch('entries/:id')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateDriveEntryDto) {
-    return this.drive.rename(user.userId, id, { name: dto.name, parentId: dto.parentId, replace: false });
+    return this.drive.rename(user.ownerId, id, { name: dto.name, parentId: dto.parentId, replace: false });
   }
 
   /** Move to Trash; answers the group, which the web's undo restores. */
   @DRIVE_PAT()
   @Delete('entries/:id')
   moveToTrash(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.drive.moveToTrash(user.userId, id);
+    return this.drive.moveToTrash(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Get('entries/:id/versions')
   versions(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.drive.versions(user.userId, id);
+    return this.drive.versions(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Post('versions/:id/restore')
   @HttpCode(HttpStatus.OK)
   restoreVersion(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: RestoreDriveVersionDto) {
-    return this.drive.restoreVersion(user.userId, id, dto.as);
+    return this.drive.restoreVersion(user.ownerId, id, dto.as);
   }
 
   @DRIVE_PAT()
   @Delete('versions/:id')
   deleteVersion(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.drive.deleteVersion(user.userId, id);
+    return this.drive.deleteVersion(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Get('trash')
   trash(@CurrentUser() user: AuthUser, @Query('cursor') cursor?: string, @Query('limit') limit?: string) {
-    return this.drive.trash(user.userId, { cursor, limit: limitOf(limit) });
+    return this.drive.trash(user.ownerId, { cursor, limit: limitOf(limit) });
   }
 
   @DRIVE_PAT()
@@ -166,14 +166,14 @@ export class DriveController {
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.drive.trashGroup(user.userId, id, { parentId, cursor, limit: limitOf(limit) });
+    return this.drive.trashGroup(user.ownerId, id, { parentId, cursor, limit: limitOf(limit) });
   }
 
   @DRIVE_PAT()
   @Post('trash/groups/:id/restore')
   @HttpCode(HttpStatus.OK)
   restoreGroup(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.drive.restoreGroup(user.userId, id);
+    return this.drive.restoreGroup(user.ownerId, id);
   }
 
   /** Restore one item of a group, and what hangs under it, leaving the rest in Trash (board frame 6, rule 3). */
@@ -185,21 +185,21 @@ export class DriveController {
     @Param('id', PublicIdPipe) id: string,
     @Param('entryId', PublicIdPipe) entryId: string,
   ) {
-    return this.drive.restoreItem(user.userId, id, entryId);
+    return this.drive.restoreItem(user.ownerId, id, entryId);
   }
 
   /** Delete a group for good. */
   @DRIVE_PAT()
   @Delete('trash/groups/:id')
   deleteGroup(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.drive.deleteGroup(user.userId, id);
+    return this.drive.deleteGroup(user.ownerId, id);
   }
 
   /** Empty Trash. */
   @DRIVE_PAT()
   @Delete('trash')
   emptyTrash(@CurrentUser() user: AuthUser) {
-    return this.drive.emptyTrash(user.userId);
+    return this.drive.emptyTrash(user.ownerId);
   }
 
   /**
@@ -209,14 +209,14 @@ export class DriveController {
   @DRIVE_PAT()
   @Get('activity')
   activityPage(@CurrentUser() user: AuthUser, @Query('before') before?: string, @Query('tz') tz?: string): Promise<DriveActivityPage> {
-    return this.activity.page(user.userId, { before, tz });
+    return this.activity.page(user.ownerId, { before, tz });
   }
 
   /** The change feed (§5.4): `since` is the cursor the previous call answered. Also announced as `drive.changed`. */
   @DRIVE_PAT()
   @Get('changes')
   changes(@CurrentUser() user: AuthUser, @Query('since') since?: string) {
-    return this.drive.changes(user.userId, since);
+    return this.drive.changes(user.ownerId, since);
   }
 
   // ── uploads and downloads (§4.1) ──────────────────────────────────────────────────────────────
@@ -225,7 +225,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('uploads')
   openUpload(@CurrentUser() user: AuthUser, @Body() dto: OpenDriveUploadDto) {
-    return this.uploads.open(user.userId, {
+    return this.uploads.open(user.ownerId, {
       parentId: dto.parentId ?? null, name: dto.name, size: dto.size, relativePath: dto.relativePath, dropRootId: dto.dropRootId ?? null,
     });
   }
@@ -234,7 +234,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Get('uploads/:id')
   uploadStatus(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.uploads.status(user.userId, id);
+    return this.uploads.status(user.ownerId, id);
   }
 
   /** One chunk, at most 8 MiB, as the raw request body, with its sha256 in `X-Orbit-Chunk-Sha256`. Sent again, it replaces. */
@@ -247,7 +247,7 @@ export class DriveController {
     @Headers('x-orbit-chunk-sha256') sha256: string | undefined,
     @Req() req: Request,
   ) {
-    await this.uploads.assertOpen(user.userId, id);
+    await this.uploads.assertOpen(user.ownerId, id);
     if (Number(req.headers['content-length'] ?? 0) > DRIVE_CHUNK_MAX) {
       req.resume();
       throw new HttpException(
@@ -255,7 +255,7 @@ export class DriveController {
         HttpStatus.PAYLOAD_TOO_LARGE,
       );
     }
-    return this.chunks.putChunk(user.userId, id, idx, (sha256 ?? '').toLowerCase(), req, Number(req.headers['content-length'] ?? 0));
+    return this.chunks.putChunk(user.ownerId, id, idx, (sha256 ?? '').toLowerCase(), req, Number(req.headers['content-length'] ?? 0));
   }
 
   /** Create the file and commit it; sent again after it applied, it answers the same file. */
@@ -263,13 +263,13 @@ export class DriveController {
   @Post('uploads/:id/complete')
   @HttpCode(HttpStatus.OK)
   completeUpload(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.uploads.complete(user.userId, id);
+    return this.uploads.complete(user.ownerId, id);
   }
 
   @DRIVE_PAT()
   @Delete('uploads/:id')
   abandonUpload(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.uploads.abandon(user.userId, id);
+    return this.uploads.abandon(user.ownerId, id);
   }
 
   /** Download the current version, with `Range` (206) and an ETag of `"<versionId>.<seq>"`. */
@@ -283,7 +283,7 @@ export class DriveController {
     @Headers('if-none-match') ifNoneMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return send(await this.content.ofEntry(user.userId, id, { range, ifRange, ifNoneMatch }), res);
+    return send(await this.content.ofEntry(user.ownerId, id, { range, ifRange, ifNoneMatch }), res);
   }
 
   /**
@@ -294,7 +294,7 @@ export class DriveController {
   @Post('entries/:id/download-link')
   @HttpCode(HttpStatus.OK)
   downloadLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: DriveDownloadLinkDto) {
-    return this.downloadLinks.mint(user.userId, id, dto.versionId, dto.play === true);
+    return this.downloadLinks.mint(user.ownerId, id, dto.versionId, dto.play === true);
   }
 
   /** Download one version, current or replaced. */
@@ -308,7 +308,7 @@ export class DriveController {
     @Headers('if-none-match') ifNoneMatch: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return send(await this.content.ofVersion(user.userId, id, { range, ifRange, ifNoneMatch }), res);
+    return send(await this.content.ofVersion(user.ownerId, id, { range, ifRange, ifNoneMatch }), res);
   }
 
   /** The secret scan before sharing a file (§9): warns, naming the shape and line, and never blocks. */
@@ -316,8 +316,8 @@ export class DriveController {
   @Post('entries/:id/share-check')
   @HttpCode(HttpStatus.OK)
   async shareCheck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    const version = await this.drive.shareableVersion(user.userId, id);
-    return { versionId: version.id, ...(await this.content.shareCheck(user.userId, version.id)) };
+    const version = await this.drive.shareableVersion(user.ownerId, id);
+    return { versionId: version.id, ...(await this.content.shareCheck(user.ownerId, version.id)) };
   }
 }
 

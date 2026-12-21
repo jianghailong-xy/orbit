@@ -488,7 +488,7 @@ test('Drive usage: the stored figure, flagged by every writer and kept by the wo
   const store = new HeldStore(db as never);
   /** GET /drive/usage as the route answers it; this harness has no quota, so none is read. */
   const usageRoute = (who: string) =>
-    new DriveController(null!, null!, null!, null!, null!, files, null!, null!, store).usage({ userId: who } as never);
+    new DriveController(null!, null!, null!, null!, null!, files, null!, null!, store).usage({ userId: who, ownerId: who, actorId: who } as never);
   /** An attachment row naming these bytes. */
   const attachment = async (who: string, bytes: Buffer) => {
     await db.fileBlob.upsert({ where: { sha256: sha256(bytes) }, create: { sha256: sha256(bytes), sizeBytes: bytes.length, storage: 'local' }, update: {} });

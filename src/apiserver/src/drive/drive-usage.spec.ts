@@ -15,7 +15,7 @@ const s3Env = {
   ORBIT_DRIVE_S3_ACCESS_KEY_ID: 'key',
   ORBIT_DRIVE_S3_SECRET_ACCESS_KEY: 'secret',
 };
-const user = { userId: '954995fd-cffe-475e-83f3-a41624f6e623' } as AuthUser;
+const user = { userId: '954995fd-cffe-475e-83f3-a41624f6e623', ownerId: '954995fd-cffe-475e-83f3-a41624f6e623', actorId: '954995fd-cffe-475e-83f3-a41624f6e623' } as AuthUser;
 const computedAt = new Date('2026-12-01T14:02:00.000Z');
 const accountUsage = { totalBytes: 30, driveBytes: 20, trashBytes: 2, otherBytes: 10, asOf: computedAt.toISOString(), stale: false };
 

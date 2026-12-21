@@ -25,7 +25,7 @@ export class DriveChatChangesController {
   @DRIVE_PAT()
   @Get('chats/:sessionId/groups')
   groups(@CurrentUser() user: AuthUser, @Param('sessionId', PublicIdPipe) sessionId: string, @Req() request: Headers) {
-    return this.changes.groups(user.userId, sessionId, actingSession(request.headers));
+    return this.changes.groups(user.ownerId, sessionId, actingSession(request.headers));
   }
 
   @DRIVE_PAT()
@@ -36,7 +36,7 @@ export class DriveChatChangesController {
     @Param('groupId', PublicIdPipe) groupId: string,
     @Req() request: Headers,
   ) {
-    return this.changes.group(user.userId, sessionId, groupId, actingSession(request.headers));
+    return this.changes.group(user.ownerId, sessionId, groupId, actingSession(request.headers));
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
@@ -48,7 +48,7 @@ export class DriveChatChangesController {
     @Param('groupId', PublicIdPipe) groupId: string,
     @Req() request: Headers,
   ) {
-    return this.changes.undo(user.userId, sessionId, groupId, actingSession(request.headers));
+    return this.changes.undo(user.ownerId, sessionId, groupId, actingSession(request.headers));
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
@@ -60,13 +60,13 @@ export class DriveChatChangesController {
     @Param('groupId', PublicIdPipe) groupId: string,
     @Req() request: Headers,
   ) {
-    return this.changes.apply(user.userId, sessionId, groupId, actingSession(request.headers));
+    return this.changes.apply(user.ownerId, sessionId, groupId, actingSession(request.headers));
   }
 
   @DRIVE_PAT()
   @Get('chats/:sessionId/questions')
   questions(@CurrentUser() user: AuthUser, @Param('sessionId', PublicIdPipe) sessionId: string, @Req() request: Headers) {
-    return this.changes.questions(user.userId, sessionId, actingSession(request.headers));
+    return this.changes.questions(user.ownerId, sessionId, actingSession(request.headers));
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
@@ -79,6 +79,6 @@ export class DriveChatChangesController {
     @Body() dto: AnswerDriveChatQuestionDto,
     @Req() request: Headers,
   ) {
-    return this.changes.answer(user.userId, sessionId, questionId, dto.choice, actingSession(request.headers));
+    return this.changes.answer(user.ownerId, sessionId, questionId, dto.choice, actingSession(request.headers));
   }
 }
