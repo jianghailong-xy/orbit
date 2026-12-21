@@ -21,7 +21,6 @@ import OrbitKit
 /// Where a press on the settings page goes.
 struct WikiSettingsActions {
     var setMode: (WikiReviewMode) -> Void = { _ in }
-    var setSpotChecks: (Bool) -> Void = { _ in }
     /// A workspace, and whether it is to be in the wiki: a row's Toggle, and Add workspace's menu.
     var setWorkspace: (String, Bool) -> Void = { _, _ in }
     /// Set up… when maintenance is off, Edit… when it is on: the same sheet.
@@ -101,18 +100,6 @@ struct WikiSettingsPage: View {
         case .reviewMode:
             Section {
                 ForEach(WikiModeLogic.modes, id: \.self) { value in modeRow(value) }
-                // Automatic's own switch, in the same section, and greyed while another mode is on.
-                Toggle(isOn: Binding(get: { space.settings?.automaticSpotChecks == true },
-                                     set: { actions.setSpotChecks($0) })) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(WikiModeCopy.spotCheck)
-                        Text(WikiModeCopy.spotCheckNote)
-                            .font(.orbitLabel)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .disabled(mode != .automatic)
             } header: {
                 Text(section.title)
             } footer: {
@@ -722,7 +709,6 @@ struct WikiSettingsView: View {
     private func actions(_ wiki: WikiModel, _ space: WikiSpace) -> WikiSettingsActions {
         WikiSettingsActions(
             setMode: { mode in Task { finish(await wiki.updateSpace(space, WikiSpaceUpdate(reviewMode: mode))) } },
-            setSpotChecks: { on in Task { finish(await wiki.updateSpace(space, WikiSpaceUpdate(automaticSpotChecks: on))) } },
             setWorkspace: { id, inWiki in Task { finish(await wiki.setWorkspace(space, workspaceID: id, inWiki: inWiki)) } },
             setUp: { settingUp = true },
             turnOff: {

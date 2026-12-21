@@ -253,26 +253,16 @@ describe('Wiki settings', () => {
     expect(modes).toEqual(['Manual', 'Tiered', 'Automatic']);
     expect(container.querySelector('.wk-mode.on .wk-mode-t')?.textContent).toBe('Automatic');
     expect(container.querySelector('.wk-mode-tag')?.closest('.wk-mode')?.textContent).toContain('Automatic');
-    expect(page.indexOf('Spot-check Automatic')).toBeGreaterThan(page.indexOf('The System model checks each change'));
+    expect(page).not.toContain('Spot-check Automatic');
     expect(page).toContain('Always asks you, in any mode: principles, anything a session proposed');
   });
 
-  it('switches the mode through the owner’s door, and lets only Automatic take spot checks', async () => {
+  it('switches the mode through the owner’s door, with no separate spot-check switch under Automatic', async () => {
     await mount(space({ reviewMode: 'tiered' }));
-    const spot = container.querySelector<HTMLElement>('[role="switch"]')!;
-    expect(spot.getAttribute('aria-disabled')).toBe('true');
+    expect(container.querySelector('.wk-modes [role="switch"]')).toBeNull();
     await act(async () => radio('Automatic').click());
     await settle();
     expect(patches).toEqual([{ reviewMode: 'automatic' }]);
-  });
-
-  it('turns Automatic’s spot checks on', async () => {
-    await mount(space({ reviewMode: 'automatic', automaticSpotChecks: false }));
-    const spot = container.querySelector<HTMLElement>('[role="switch"]')!;
-    expect(spot.getAttribute('aria-disabled')).not.toBe('true');
-    await act(async () => spot.click());
-    await settle();
-    expect(patches).toEqual([{ automaticSpotChecks: true }]);
   });
 
   it('says when Automatic sent itself back to Tiered, and not once the owner chose again', async () => {

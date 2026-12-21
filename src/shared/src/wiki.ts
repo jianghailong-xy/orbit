@@ -439,7 +439,7 @@ export const WIKI_REVIEW_RULES = {
   breakerMaxChangedPercent: 10,
   /** … once the space holds at least this many. Below it there is no breaker, so an empty space fills. */
   breakerMinActiveEntries: 100,
-  /** Automatic, with `automaticSpotChecks` on: one in this many ops a verdict applies is drawn as a spot check. */
+  /** Automatic: one in this many ops a verdict applies is drawn as a background spot check for maintenance to settle. */
   automaticSpotCheckEvery: 200,
   /** Automatic's fallback: the unsupported rate is read over this many of the latest maintenance add/amend verdicts … */
   verificationWindow: 50,
@@ -1346,9 +1346,6 @@ export interface WikiSpaceSettings {
   /** The owner's, on the owner channel only. A space the spot checks sent back is `manual` again,
    *  and an Automatic one its verification sent back is `tiered`. */
   reviewMode: WikiReviewMode;
-  /** The owner's, on the owner channel only: whether Automatic draws spot checks at all
-   *  (`WIKI_REVIEW_RULES.automaticSpotCheckEvery`). Tiered draws its own whatever this says. */
-  automaticSpotChecks: boolean;
   /** Server-written: when the mode last changed, and who changed it. Absent until it first does. */
   reviewModeChangedAt?: string;
   reviewModeChangedBy?: 'owner' | 'spot_checks' | 'verification';
@@ -1444,7 +1441,6 @@ export const WIKI_DEFAULT_SPACE_SETTINGS: Readonly<WikiSpaceSettings> = {
   push: true,
   autoAcceptReinforce: true,
   reviewMode: 'automatic',
-  automaticSpotChecks: false,
   maintenance: WIKI_DEFAULT_MAINTENANCE_SETTINGS,
   chat: { workspaceId: null },
 };
@@ -1452,7 +1448,9 @@ export const WIKI_DEFAULT_SPACE_SETTINGS: Readonly<WikiSpaceSettings> = {
 /** A stored space's settings as they read: every absent key its default, and an absent or unknown
  *  review mode the one a space had before review modes existed. */
 export function wikiSpaceSettings(stored: unknown): WikiSpaceSettings {
-  const raw = (stored !== null && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}) as Partial<WikiSpaceSettings>;
+  const { automaticSpotChecks: _legacySpotChecks, ...raw } = (
+    stored !== null && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+  ) as Partial<WikiSpaceSettings> & { automaticSpotChecks?: unknown };
   const reviewMode = (WIKI_REVIEW_MODES as readonly unknown[]).includes(raw.reviewMode) ? raw.reviewMode! : WIKI_UNSET_REVIEW_MODE;
   const chatWorkspace = (raw.chat as { workspaceId?: unknown } | undefined)?.workspaceId;
   return {
@@ -2004,7 +2002,7 @@ export type WikiVerificationOutcome =
       entryId: string | null;
       /** applied: the trust it applied with. */
       trust?: 'auto' | 'unreviewed';
-      /** applied: drawn as a spot check (`settings.automaticSpotChecks`). */
+      /** applied: drawn as a background spot check in Automatic. */
       spotCheck?: boolean;
       /** reinforced: false when the space's autoAcceptReinforce held the sources back. */
       reinforced?: boolean;
