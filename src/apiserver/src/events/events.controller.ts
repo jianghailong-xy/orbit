@@ -40,7 +40,7 @@ export class EventsController {
   ): Observable<MessageEvent> {
     // Ends as this apiserver stops, so the client opens it again on another (common/graceful-stop.ts).
     return merge(
-      this.realtime.streamForUser(user.userId, {
+      this.realtime.streamForUser(user.ownerId, {
         listChanged: declaresListChanged(hints),
         listScopes: declaresListScopes(hints),
         ownerRequests: declaresOwnerRequests(hints),
