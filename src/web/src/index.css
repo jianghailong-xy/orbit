@@ -11296,12 +11296,30 @@ button.chat-jump-start:focus-visible {
    sits mid-sentence and must not disturb the line box. */
 /* A reference in a message reads as the composer's chip does: its kind's icon, then the title in the
    link colour, with no pill (`.composer-chip`). */
-.md-reference {
+/* Room on a side only where it touches a word (rehypeReferenceGaps; an inline file takes it on its
+   `.md-link-gap` wrapper), since CJK prose has no spaces to
+   set it off. Hover underlines the name alone, softly, so the line never runs through the icon. Named
+   `a.` so it also wins over `.chat-user a`, which underlines every link in a bubble. */
+a.md-reference {
   color: var(--brand);
   text-decoration: none;
 }
-.md-reference:hover {
+a.md-reference.has-gap-before,
+.md-link-gap.has-gap-before {
+  margin-left: 0.2em;
+}
+a.md-reference.has-gap-after,
+.md-link-gap.has-gap-after {
+  margin-right: 0.2em;
+}
+a.md-reference:hover {
+  text-decoration: none;
+}
+a.md-reference:hover .md-reference-name {
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 .md-reference-icon {
   display: inline-flex;
@@ -11985,7 +12003,14 @@ button.chat-jump-start:focus-visible {
 }
 .chat-file.is-inline:hover {
   background: transparent;
+  text-decoration: none;
+}
+/* As a reference's: the name alone, softly, never through the paperclip. */
+.chat-file.is-inline:hover .chat-file-name {
   text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 .chat-file.is-inline.is-open {
   margin: 0 -2px;
@@ -12008,6 +12033,9 @@ button.chat-jump-start:focus-visible {
 }
 .chat-file.is-inline.is-expired:hover {
   background: transparent;
+  text-decoration: none;
+}
+.chat-file.is-inline.is-expired:hover .chat-file-name {
   text-decoration: none;
 }
 /* A file sent with a message, drawn as a card (docs/mocks/chat-file-attachment, option A): a badge

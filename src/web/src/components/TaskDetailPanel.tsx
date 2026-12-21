@@ -1,6 +1,7 @@
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { SidePanel } from './ui/SidePanel';
 import { useSideFit } from '../lib/panelLayout';
+import { rehypeReferenceGaps } from '../lib/markdownLinks';
 import { useIsMobile } from '../lib/useMediaQuery';
 import {
   ArrowRightOutlined,
@@ -1802,7 +1803,7 @@ export function TaskDetailPanel({
         <div className="tdp-comment-text md">
           <Markdown
             remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeHighlight, mentionPlugin]}
+            rehypePlugins={[rehypeHighlight, mentionPlugin, rehypeReferenceGaps]}
             urlTransform={transcriptUrlTransform}
             components={{ a: MarkdownLink, img: MarkdownImage }}
           >
