@@ -678,11 +678,12 @@ The `win11-dev` image with the `DISK_FULL` fix ([sandbox operations](sandbox-ope
   stayed ready across later releases by other sessions. Two of them rewrote the profile for the Cloud Runner image
   (`0.2.4-beta.14` at 05:41Z, `0.2.4-beta.15` at 08:09Z) and kept the pin. The phone canary failed with
   `PROBE_FAILED` at 01:03:23Z, 01:32:36Z and 05:38:27Z, and was ready at 05:40:21Z. Its cause is a task of its own.
-- **Security (2026-12-21, sandbox `XEA4gCh8tRcST89N5jwcv`).** From 04:28:21Z: the deployed webhook denied all 34
-  tampered or unknown Pods, the 16 CONNECT attempts by anyone but the manager were refused, and the outer Pod had no
-  TCP listener and no unconnected UDP socket. From inside the guest, none of the 31 TCP and 3 UDP private targets
-  connected, and public DNS and HTTPS worked. A screenshot showed the Windows 11 Enterprise Evaluation desktop, with
-  84 days left.
+- **Security (2026-12-21, sandbox `XEA4gCh8tRcST89N5jwcv`).** From 04:28:21Z, 50 of 50: the deployed webhook
+  admitted the valid canary template and denied the 33 tampered or unknown Pods; the manager's two status reads
+  were allowed, and the other 14 CONNECT attempts (the manager's exec, attach and port-forward, and every other
+  account) were refused; the outer Pod had no TCP listener and no unconnected UDP socket. From inside the guest,
+  none of the 31 TCP and 3 UDP private targets connected, and public DNS and HTTPS worked. A screenshot showed the
+  Windows 11 Enterprise Evaluation desktop, with 84 days left.
 - **The Go tests (2026-12-21, sandbox `6tTsh5SNifw8sqYBGmpOf5`).** The agreed root list of `src/runner-go` at
   `a0addc6900` ran as one command through `bg_run {sandbox}` from 07:37:10Z to 08:12:54Z: `ok orbit 1929.343s`, exit 0.
   125 of the 129 names ran and passed; the other four were removed from the code by `c047d3a411`.
