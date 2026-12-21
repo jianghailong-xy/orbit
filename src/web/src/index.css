@@ -32827,6 +32827,39 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-land-action {
+  margin-top: 8px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warning-border);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.project-done-land-action:hover:not(:disabled) { background: var(--surface-2); }
+.project-done-land-action:disabled { opacity: 0.55; cursor: default; }
+.project-done-land-go { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.project-done-not-yet-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.card-action--override {
+  border: 1px solid var(--warning-border);
+  background: var(--surface-1);
+  color: var(--warning-text, var(--text-1));
+}
+.card-action--override:hover:not(:disabled) { background: var(--warning-bg); }
 /* Admin → Email (AdminEmailPage, docs/welcome-email-design.md §3.1): the unreadable-key alert, failed counts and
    the last week's failures. */
 .admin-email-result {

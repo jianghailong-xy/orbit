@@ -1189,6 +1189,18 @@ public final class APIClient: @unchecked Sendable {
                        body: ProjectDoneDeclineBody(note: note, sendAsWritten: sendAsWritten))
     }
 
+    /// Unified owner "Not yet…" door: routes to the item endpoint for a named `DONE_REQUEST` and
+    /// `POST /projects/:id/done/decline` when `requestID` is nil (`RECORD_AS_DONE`).
+    public func declineProjectDone(projectID: String, requestID: String?,
+                                   note: String = "", sendAsWritten: Bool = false) async throws -> ProjectDoneRequestDeclined {
+        if let requestID {
+            return try await declineDoneRequest(projectID: projectID, itemID: requestID,
+                                                note: note, sendAsWritten: sendAsWritten)
+        }
+        return try await post("projects/\(projectID)/done/decline",
+                              body: ProjectDoneUnifiedDeclineBody(requestId: nil, note: note, sendAsWritten: sendAsWritten))
+    }
+
     // MARK: the done card's follow-ups (`ProjectDoneFollowUps.swift`)
 
     /// Move to a follow-up… (`POST /projects/:id/criteria/:criterionKey/move`): one unmet criterion
