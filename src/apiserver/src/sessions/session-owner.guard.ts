@@ -23,7 +23,7 @@ export class SessionOwnerGuard implements CanActivate {
     } catch {
       return true;
     }
-    const ownerId = req.user?.userId;
+    const ownerId = req.user?.ownerId;
     const own = ownerId ? await this.prisma.session.findFirst({ where: { id, ownerId }, select: { id: true } }) : null;
     if (!own) throw new ForbiddenException('session not found');
     return true;

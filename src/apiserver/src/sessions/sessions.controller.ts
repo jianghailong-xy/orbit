@@ -138,7 +138,7 @@ export class SessionsController {
   ) {
     // `agentId` is the pre-rename name every shipped client still sends.
     return this.sessions.create(
-      user.userId,
+      user.ownerId,
       { ...dto, workspaceId: dto.workspaceId ?? dto.agentId },
       // The owner's own words: Settings › Translation applies (sessions/turn-translation.ts), and the opening is
       // their send (session-owner-last-sent.ts). A person in the app, not a token or a session on their behalf, goes
@@ -160,7 +160,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto?: MergeRepairDto,
   ) {
-    return this.sessions.startMergeRepair(user.userId, id, dto?.preparePR === true);
+    return this.sessions.startMergeRepair(user.ownerId, id, dto?.preparePR === true);
   }
 
   /**
@@ -176,7 +176,7 @@ export class SessionsController {
     @Body(PublicIdPipe.forFields('workspaceId'))
     dto: { claudeSessionId: string; workspaceId?: string; title?: string },
   ) {
-    return this.sessions.importSession(user.userId, {
+    return this.sessions.importSession(user.ownerId, {
       claudeSessionId: dto.claudeSessionId,
       workspaceId: dto.workspaceId,
       title: dto.title,
@@ -198,7 +198,7 @@ export class SessionsController {
     @Body(PublicIdPipe.forFields('workspaceId'))
     dto: { workspaceId: string; transcripts: Array<{ claudeSessionId: string; title?: string }> },
   ) {
-    return this.sessions.importBatch(user.userId, dto);
+    return this.sessions.importBatch(user.ownerId, dto);
   }
 
   /** How many of a workspace's sessions arrived as imported transcripts. Declared before the
@@ -209,7 +209,7 @@ export class SessionsController {
     @CurrentUser() user: AuthUser,
     @Query('workspaceId', PublicIdPipe) workspaceId: string,
   ) {
-    return this.sessions.countImported(user.userId, workspaceId);
+    return this.sessions.countImported(user.ownerId, workspaceId);
   }
 
   /** Remove them all again — the promise the import offer's warning line makes. */
@@ -219,7 +219,7 @@ export class SessionsController {
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId')) dto: { workspaceId: string },
   ) {
-    return this.sessions.removeImported(user.userId, dto.workspaceId);
+    return this.sessions.removeImported(user.ownerId, dto.workspaceId);
   }
 
   @PatScope('sessions:read', { workspaceConfinable: 'LIST' })
@@ -256,7 +256,7 @@ export class SessionsController {
     const scheduled = scheduledParam === '1';
     if (!scheduled && since !== undefined && (view === undefined || view === 'open' || view === 'active')) {
       return this.sessions.listOpenSince(
-        user.userId,
+        user.ownerId,
         { runnerId, workspaceId: workspaceId ?? agentId, tagId, projectId, includeLanding: withLanding, confinedTo },
         since,
       );
@@ -289,7 +289,7 @@ export class SessionsController {
     // 304, so it now keeps Express's body-hash ETag like the plain one, and pays no version at all.
     let version: string | undefined;
     if (res && isOpenListView(view) && projectId === undefined && !scheduled) {
-      version = await this.sessions.openListVersion(user.userId);
+      version = await this.sessions.openListVersion(user.ownerId);
       const etag = openListEtag(version, {
         runnerId: filters.runnerId,
         workspaceId: filters.workspaceId,
@@ -304,7 +304,7 @@ export class SessionsController {
       }
     }
     // Built once per version for every read that asks at it (SessionsService.sharedOpenList).
-    return this.sessions.list(user.userId, filters, version);
+    return this.sessions.list(user.ownerId, filters, version);
   }
 
   // Per-workspace Open-session tallies for the nav sidebar's attention badges. Also above
@@ -312,7 +312,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('counts')
   counts(@CurrentUser() user: AuthUser) {
-    return this.sessions.workspaceSessionCounts(user.userId);
+    return this.sessions.workspaceSessionCounts(user.ownerId);
   }
 
   /**
@@ -344,7 +344,7 @@ export class SessionsController {
     }
     const pipe = new PublicIdPipe();
     const projectIds = parts.map((part) => pipe.transform(part, { type: 'query', data: 'projectIds' }) as string);
-    const projects = await this.sessions.projectPlacement(user.userId, {
+    const projects = await this.sessions.projectPlacement(user.ownerId, {
       projectIds, view: lifecycle, confinedTo: workspaceConfinement(user),
     });
     const body = { projects };
@@ -395,8 +395,8 @@ export class SessionsController {
     const confinedTo = workspaceConfinement(user);
     if (res) {
       const [version, folders] = await Promise.all([
-        this.sessions.openListVersion(user.userId),
-        this.sessions.sessionListingFolderMark(user.userId, workspaceId, confinedTo),
+        this.sessions.openListVersion(user.ownerId),
+        this.sessions.sessionListingFolderMark(user.ownerId, workspaceId, confinedTo),
       ]);
       const etag = openListEtag(version, {
         read: 'listing',
@@ -414,7 +414,7 @@ export class SessionsController {
         return undefined;
       }
     }
-    return this.sessions.sessionListing(user.userId, {
+    return this.sessions.sessionListing(user.ownerId, {
       workspaceId, view: lifecycle, folderId: folderId || null, limit, after: cursor, confinedTo,
     });
   }
@@ -434,7 +434,7 @@ export class SessionsController {
     @Query('limit') limit?: string,
     @Query('folderId', PublicIdPipe) folderId?: string,
   ) {
-    return this.sessions.search(user.userId, q, Number(limit) || 20, folderId || null);
+    return this.sessions.search(user.ownerId, q, Number(limit) || 20, folderId || null);
   }
 
   /**
@@ -456,13 +456,13 @@ export class SessionsController {
     // An unknown status is ignored, as on the runner door, rather than handed to Prisma as an enum value
     // it would answer with a 500.
     const known = status && (Object.values(RunStatus) as string[]).includes(status) ? (status as RunStatus) : undefined;
-    return this.sessions.listForOrchestration(user.userId, { status: known, parentSessionId, folderId });
+    return this.sessions.listForOrchestration(user.ownerId, { status: known, parentSessionId, folderId });
   }
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.get(user.userId, id);
+    return this.sessions.get(user.ownerId, id);
   }
 
   /** One session as `orbit session get` prints it when it acts as the person: the narrow detail the
@@ -470,7 +470,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/compact')
   getCompact(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.getForOrchestration(user.userId, id);
+    return this.sessions.getForOrchestration(user.ownerId, id);
   }
 
   /**
@@ -492,7 +492,7 @@ export class SessionsController {
     @Query('check') check?: string,
     @Query('cursor') cursor?: string,
   ) {
-    return this.sessions.landingLog(user.userId, id, {
+    return this.sessions.landingLog(user.ownerId, id, {
       ...(jobId ? { jobId } : {}),
       ...(claim !== undefined ? { claim: SessionsController.landingPageNumber('claim', claim) } : {}),
       ...(round !== undefined ? { round: SessionsController.landingPageNumber('round', round) } : {}),
@@ -517,7 +517,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Query('path') artifactPath?: string,
   ): Promise<StreamableFile> {
-    const { data, mimeType, disposition } = await this.sessions.getLegacyArtifactForOwner(user.userId, id, artifactPath);
+    const { data, mimeType, disposition } = await this.sessions.getLegacyArtifactForOwner(user.ownerId, id, artifactPath);
     return new StreamableFile(data, { type: mimeType, disposition, length: data.length });
   }
 
@@ -529,7 +529,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Query('path') filePath?: string,
   ): Promise<StreamableFile> {
-    const { data, mimeType, disposition } = await this.sessions.getWorktreeFileForOwner(user.userId, id, filePath);
+    const { data, mimeType, disposition } = await this.sessions.getWorktreeFileForOwner(user.ownerId, id, filePath);
     return new StreamableFile(data, { type: mimeType, disposition, length: data.length });
   }
 
@@ -538,7 +538,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/diff')
   diff(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.getDiff(user.userId, id);
+    return this.sessions.getDiff(user.ownerId, id);
   }
 
   // Ask the live runner to recompute the worktree diff now, so an opened file whose stored
@@ -547,7 +547,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/diff/refresh')
   refreshDiff(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.requestDiffRefresh(user.userId, id);
+    return this.sessions.requestDiffRefresh(user.ownerId, id);
   }
 
   /** Rewrite this session's recap now, ignoring the settle hooks' two-minute window. Answers with
@@ -556,7 +556,7 @@ export class SessionsController {
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/recap')
   refreshRecap(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.refreshRecap(user.userId, id);
+    return this.sessions.refreshRecap(user.ownerId, id);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
@@ -570,7 +570,7 @@ export class SessionsController {
   ) {
     assertClientTurnIdNotReserved(dto.clientTurnId);
     // Which client sent it, from the credential and the app's own headers (turn-sender-client.ts), never the body.
-    return this.sessions.createTurn(user.userId, id, dto, {
+    return this.sessions.createTurn(user.ownerId, id, dto, {
       translate: true,
       senderClient: senderClientOfRequest(user.credential, client, device),
       // The owner's own message: the session moves to the top of their list (session.listed_at).
@@ -591,7 +591,7 @@ export class SessionsController {
   ) {
     assertClientTurnIdNotReserved(dto.clientTurnId);
     // Which client sent it, from the credential and the app's own headers (turn-sender-client.ts), never the body.
-    return this.sessions.createTurn(user.userId, id, dto, {
+    return this.sessions.createTurn(user.ownerId, id, dto, {
       translate: true,
       senderClient: senderClientOfRequest(user.credential, client, device),
       // The owner's own message: the session moves to the top of their list (session.listed_at).
@@ -608,8 +608,8 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Query('view') view?: string,
   ) {
-    if (view === 'active') return this.sessions.listQueuedTurns(user.userId, id, 'active');
-    return this.sessions.listQueuedTurns(user.userId, id);
+    if (view === 'active') return this.sessions.listQueuedTurns(user.ownerId, id, 'active');
+    return this.sessions.listQueuedTurns(user.ownerId, id);
   }
 
   // Withdraw a still-queued message (turnId is the raw conversation_turn id returned
@@ -621,7 +621,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('turnId', PublicIdPipe) turnId: string,
   ) {
-    return this.sessions.cancelQueuedTurn(user.userId, id, turnId);
+    return this.sessions.cancelQueuedTurn(user.ownerId, id, turnId);
   }
 
   // Settings › Translation (@orbit/shared translation.ts): translate a held message again — one whose
@@ -633,7 +633,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('turnId', PublicIdPipe) turnId: string,
   ) {
-    return this.sessions.retryTurnTranslation(user.userId, id, turnId);
+    return this.sessions.retryTurnTranslation(user.ownerId, id, turnId);
   }
 
   // ...or deliver it as the owner wrote it, untranslated.
@@ -644,7 +644,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('turnId', PublicIdPipe) turnId: string,
   ) {
-    return this.sessions.sendTurnAsWritten(user.userId, id, turnId);
+    return this.sessions.sendTurnAsWritten(user.ownerId, id, turnId);
   }
 
   // Settings › Translation (@orbit/shared translation.ts, reply-translation.ts): translate an agent reply
@@ -659,7 +659,7 @@ export class SessionsController {
   ) {
     const n = Number(seq);
     if (!Number.isInteger(n) || n < 1) throw new BadRequestException('seq must be a positive integer');
-    return this.sessions.retryReplyTranslation(user.userId, id, n);
+    return this.sessions.retryReplyTranslation(user.ownerId, id, n);
   }
 
   // Send a message queued for the next turn into the one running now (the tray's Steer). The same
@@ -671,7 +671,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('turnId', PublicIdPipe) turnId: string,
   ) {
-    return this.sessions.steerQueuedTurn(user.userId, id, turnId);
+    return this.sessions.steerQueuedTurn(user.ownerId, id, turnId);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' }, body: { stopSessionId: 'session' } } })
@@ -687,7 +687,7 @@ export class SessionsController {
     // The person's door, and the only one that routes a message onto the run that holds this
     // session's task — see SessionsService.resume's `routeToCurrentRun` for why the sweeps and the
     // dispatchers keep the refusal instead.
-    return this.sessions.resume(user.userId, id, dto, {
+    return this.sessions.resume(user.ownerId, id, dto, {
       routeToCurrentRun: true,
       credential: user.credential,
       translate: true,
@@ -709,7 +709,7 @@ export class SessionsController {
     @Headers('x-orbit-session-id') senderSessionId?: string,
   ) {
     // The owner's pick, and the app it came from (turn-sender-client.ts), which the mode change it causes names.
-    return this.sessions.updateConfig(user.userId, id, dto, user.credential, {
+    return this.sessions.updateConfig(user.ownerId, id, dto, user.credential, {
       origin: 'OWNER',
       senderClient: senderClientOfRequest(user.credential, client, device),
       senderSessionId,
@@ -725,7 +725,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() body: SessionSettingsPatch,
   ) {
-    return this.sessions.updateSettings(user.userId, id, body);
+    return this.sessions.updateSettings(user.ownerId, id, body);
   }
 
   /** The Settings panel's Restart: reload the live engine with the session's env, after the turn
@@ -739,7 +739,7 @@ export class SessionsController {
     @Headers('x-orbit-client') client?: string,
     @Headers('x-orbit-device') device?: string,
   ) {
-    return this.sessions.restart(user.userId, id, senderClientOfRequest(user.credential, client, device));
+    return this.sessions.restart(user.ownerId, id, senderClientOfRequest(user.credential, client, device));
   }
 
   /** Which of its runner's Codex or Claude accounts the session runs on — see switchAccount. */
@@ -752,7 +752,7 @@ export class SessionsController {
     @Headers('x-orbit-client') client?: string,
     @Headers('x-orbit-device') device?: string,
   ) {
-    return this.sessions.switchAccount(user.userId, id, dto?.account, senderClientOfRequest(user.credential, client, device));
+    return this.sessions.switchAccount(user.ownerId, id, dto?.account, senderClientOfRequest(user.credential, client, device));
   }
 
   /** Rename a session's display title. Works on any session (live or ended) and never
@@ -764,7 +764,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SessionRenameDto,
   ) {
-    return this.sessions.rename(user.userId, id, dto.title);
+    return this.sessions.rename(user.ownerId, id, dto.title);
   }
 
   /** Stop the running turn. With a body carrying `content`, the follow-up is queued in
@@ -778,13 +778,13 @@ export class SessionsController {
     @Body(PublicIdPipe.forFields('attachmentIds')) dto?: SessionInterruptDto,
   ) {
     assertClientTurnIdNotReserved(dto?.clientTurnId);
-    return this.sessions.interrupt(user.userId, id, dto, { translate: true, listed: true });
+    return this.sessions.interrupt(user.ownerId, id, dto, { translate: true, listed: true });
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/end')
   end(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.end(user.userId, id);
+    return this.sessions.end(user.ownerId, id);
   }
 
   /** Ask the runner that ran this session to merge its worktree branch into a target branch
@@ -802,7 +802,7 @@ export class SessionsController {
     // The owner's own Merge menu: the one door whose explicit pick becomes the workspace default.
     // Who pressed is recorded with the operation (§10.6 O-R3): the owner's credential with no acting
     // session is the owner; a request made from a session is not, whatever credential it carries.
-    return this.sessions.mergeToMain(user.userId, id, dto?.targetBranch, dto?.waitSeconds, {
+    return this.sessions.mergeToMain(user.ownerId, id, dto?.targetBranch, dto?.waitSeconds, {
       rememberTarget: true, recoveryAction: dto?.recoveryAction, previewId: dto?.previewId,
       requestedBy: actingSessionId?.trim() ? 'AGENT' : 'USER',
     });
@@ -822,7 +822,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: RecordMergeReceiptDto,
   ) {
-    return this.mergeReceipts.record(user.userId, id, dto, 'USER');
+    return this.mergeReceipts.record(user.ownerId, id, dto, 'USER');
   }
 
   /** Every merge recorded against this session's branch, newest first. */
@@ -833,14 +833,14 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Query('limit') limit?: string,
   ) {
-    return this.mergeReceipts.list(user.userId, id, limit ? Number(limit) : undefined);
+    return this.mergeReceipts.list(user.ownerId, id, limit ? Number(limit) : undefined);
   }
 
   /** Ask the runner to commit this live session's uncommitted worktree changes onto its branch. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/commit')
   commitWorktree(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.commitWorktree(user.userId, id);
+    return this.sessions.commitWorktree(user.ownerId, id);
   }
 
   /** Adopt the worktree's actual HEAD branch (after an in-worktree `git checkout -b`) as the
@@ -848,7 +848,7 @@ export class SessionsController {
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/adopt-branch')
   adoptWorktreeBranch(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.adoptWorktreeBranch(user.userId, id);
+    return this.sessions.adoptWorktreeBranch(user.ownerId, id);
   }
 
   /** Close a failed merge's strip: clear the stored conflict or error so the bar shows Merge (or
@@ -856,7 +856,7 @@ export class SessionsController {
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/merge-failure/dismiss')
   dismissMergeFailure(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.dismissMergeFailure(user.userId, id);
+    return this.sessions.dismissMergeFailure(user.ownerId, id);
   }
 
   // A session's public link — `GET | PUT | POST | DELETE /sessions/:id/share` — is served by
@@ -868,7 +868,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/retry-message')
   retryMessage(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.autoRetry.retryMessage(user.userId, id);
+    return this.autoRetry.retryMessage(user.ownerId, id);
   }
 
   /** Re-send that message now, the way the auto-retry does: the Retry button's door when the message
@@ -889,7 +889,7 @@ export class SessionsController {
     // a resume, and what they chose has to travel with it. Absent, the retry runs where it did.
     @Body() dto: RetryIdentityDto,
   ) {
-    return this.autoRetry.resendRetryMessage(user.userId, id, dto);
+    return this.autoRetry.resendRetryMessage(user.ownerId, id, dto);
   }
 
   /** Turn off the pending auto-retry on this session. Arming happens by itself when a quota or a
@@ -898,7 +898,7 @@ export class SessionsController {
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id/auto-retry')
   cancelAutoRetry(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.cancelAutoRetry(user.userId, id);
+    return this.sessions.cancelAutoRetry(user.ownerId, id);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
@@ -908,7 +908,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SessionArmRetryDto,
   ) {
-    return this.sessions.armAutoRetry(user.userId, id, dto.retryAt);
+    return this.sessions.armAutoRetry(user.ownerId, id, dto.retryAt);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
@@ -918,27 +918,27 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto?: SessionCompleteDto,
   ) {
-    return this.sessions.complete(user.userId, id, { withdrawPendingQuestions: dto?.withdrawPendingQuestions === true });
+    return this.sessions.complete(user.ownerId, id, { withdrawPendingQuestions: dto?.withdrawPendingQuestions === true });
   }
 
   /** @deprecated Compatibility route for clients deployed before Complete was canonical. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/archive')
   archiveCompatibility(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.complete(user.userId, id);
+    return this.sessions.complete(user.ownerId, id);
   }
 
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/restore')
   restore(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.restore(user.userId, id);
+    return this.sessions.restore(user.ownerId, id);
   }
 
   /** Pin this session to the top of the list (personal ordering). */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/pin')
   pin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.pin(user.userId, id);
+    return this.sessions.pin(user.ownerId, id);
   }
 
   /**
@@ -955,7 +955,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.sessions.runNow(user.userId, id, actingSession(request.headers));
+    return this.sessions.runNow(user.ownerId, id, actingSession(request.headers));
   }
 
   /**
@@ -972,14 +972,14 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    return this.sessions.startAnyway(user.userId, id, actingSession(request.headers));
+    return this.sessions.startAnyway(user.ownerId, id, actingSession(request.headers));
   }
 
   /** Remove this session's pin. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id/pin')
   unpin(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.unpin(user.userId, id);
+    return this.sessions.unpin(user.ownerId, id);
   }
 
   /** What the Move panel shows: this workspace's folders, the other workspaces the session can or
@@ -987,7 +987,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id/move-targets')
   moveTargets(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.moveTargets(user.userId, id);
+    return this.sessions.moveTargets(user.ownerId, id);
   }
 
   /** File this session in one of its workspace's folders, or in none (`folderId` null or omitted);
@@ -1000,7 +1000,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: MoveSessionDto,
   ) {
-    return this.sessions.move(user.userId, id, dto);
+    return this.sessions.move(user.ownerId, id, dto);
   }
 
   /** Replace the set of personal colored tags applied to this session (picker sends the full
@@ -1012,7 +1012,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: SetSessionTagsDto,
   ) {
-    return this.tags.setForSession(user.userId, id, dto.tagIds);
+    return this.tags.setForSession(user.ownerId, id, dto.tagIds);
   }
 
   // Empty Trash: permanently remove every session one workspace's Trash lists (irreversible). Above
@@ -1024,17 +1024,17 @@ export class SessionsController {
     @Query('workspaceId', PublicIdPipe) workspaceId: string,
   ) {
     if (!workspaceId) throw new BadRequestException('workspaceId is required');
-    return this.sessions.emptyTrash(user.userId, workspaceId);
+    return this.sessions.emptyTrash(user.ownerId, workspaceId);
   }
 
   // Soft-delete: moves the session to the trash (deletedAt), retaining all data.
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id')
   async remove(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    const removed = await this.sessions.remove(user.userId, id);
+    const removed = await this.sessions.remove(user.ownerId, id);
     // A trashed coordinator of an OPEN project is replaced at once (`reopenTrashedCoordinator`).
     const projects = this.moduleRef?.get(ProjectsService, { strict: false });
-    await projects?.reopenTrashedCoordinator(user.userId, id);
+    await projects?.reopenTrashedCoordinator(user.ownerId, id);
     return removed;
   }
 
@@ -1042,7 +1042,7 @@ export class SessionsController {
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id/purge')
   purge(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.purge(user.userId, id);
+    return this.sessions.purge(user.ownerId, id);
   }
 
   /** Tool-permission approvals for this session (optionally filtered by status and tool name). */
@@ -1054,7 +1054,7 @@ export class SessionsController {
     @Query('status') status?: string,
     @Query('toolName') toolName?: string,
   ) {
-    return this.sessions.listApprovals(user.userId, id, status, toolName);
+    return this.sessions.listApprovals(user.ownerId, id, status, toolName);
   }
 
   /** Allow or deny a pending tool-permission approval. */
@@ -1066,7 +1066,7 @@ export class SessionsController {
     @Param('approvalId', PublicIdPipe) approvalId: string,
     @Body() dto: ApprovalDecisionRequest,
   ) {
-    return this.sessions.decideApproval(user.userId, id, approvalId, dto, user.credential);
+    return this.sessions.decideApproval(user.ownerId, id, approvalId, dto, user.credential);
   }
 
   /**
@@ -1076,7 +1076,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/subagents')
   subagentRuns(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.listSubagentRuns(user.userId, id);
+    return this.sessions.listSubagentRuns(user.ownerId, id);
   }
 
   /**
@@ -1092,7 +1092,7 @@ export class SessionsController {
     @Param('id', PublicIdPipe) id: string,
     @Param('runId', PublicIdPipe) runId: string,
   ) {
-    return this.sessions.stopSubagentRun(user.userId, id, runId);
+    return this.sessions.stopSubagentRun(user.ownerId, id, runId);
   }
 
   /**
@@ -1103,7 +1103,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/workflows')
   workflowRuns(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.listWorkflowRuns(user.userId, id);
+    return this.sessions.listWorkflowRuns(user.ownerId, id);
   }
 
   /**
@@ -1116,7 +1116,7 @@ export class SessionsController {
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
   @Get(':id/background')
   backgroundShells(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.getBackgroundShells(user.userId, id);
+    return this.sessions.getBackgroundShells(user.ownerId, id);
   }
 
   /**
@@ -1143,7 +1143,7 @@ export class SessionsController {
     @Param('jobId') jobId: string,
     @Query('lines') lines?: string,
   ) {
-    return this.sessions.readBackgroundJobTail(user.userId, id, jobId, parseTailLines(lines));
+    return this.sessions.readBackgroundJobTail(user.ownerId, id, jobId, parseTailLines(lines));
   }
 
   /**
@@ -1160,7 +1160,7 @@ export class SessionsController {
     @Param('jobId') jobId: string,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const answer = await this.sessions.stopBackgroundJob(user.userId, id, jobId);
+    const answer = await this.sessions.stopBackgroundJob(user.ownerId, id, jobId);
     res.status(answer.status === 'stopping' ? 202 : 200);
     return answer;
   }
@@ -1196,7 +1196,7 @@ export class SessionsController {
       return s !== undefined && s !== '' && Number.isFinite(n) ? n : undefined;
     };
     if (around !== undefined) {
-      return this.sessions.getEventPageAround(user.userId, id, {
+      return this.sessions.getEventPageAround(user.ownerId, id, {
         around,
         limit: num(limit),
         maxPayload: parseMaxPayload(maxPayload),
@@ -1204,13 +1204,13 @@ export class SessionsController {
     }
     const newerThan = num(after);
     if (newerThan !== undefined) {
-      return this.sessions.getEventPageAfter(user.userId, id, {
+      return this.sessions.getEventPageAfter(user.ownerId, id, {
         after: newerThan,
         limit: num(limit),
         maxPayload: parseMaxPayload(maxPayload),
       });
     }
-    return this.sessions.getEventPage(user.userId, id, {
+    return this.sessions.getEventPage(user.ownerId, id, {
       tail: num(tail),
       before: num(before),
       limit: num(limit),
@@ -1236,7 +1236,7 @@ export class SessionsController {
       const n = Number(s);
       return s !== undefined && s !== '' && Number.isFinite(n) ? n : undefined;
     };
-    return this.sessions.getPermissionModeChangePage(user.userId, id, { before: num(before), limit: num(limit) });
+    return this.sessions.getPermissionModeChangePage(user.ownerId, id, { before: num(before), limit: num(limit) });
   }
 
   /**
@@ -1254,7 +1254,7 @@ export class SessionsController {
     @Query('limit') limit?: string,
   ) {
     const n = Number(limit);
-    return this.sessions.searchEvents(user.userId, id, q, Number.isFinite(n) ? n : undefined);
+    return this.sessions.searchEvents(user.ownerId, id, q, Number.isFinite(n) ? n : undefined);
   }
 
   /** One event's untrimmed payload — what a client fetches when the user expands a card that
@@ -1269,7 +1269,7 @@ export class SessionsController {
   ) {
     const n = Number(seq);
     if (!Number.isFinite(n)) throw new BadRequestException('seq must be a number');
-    return this.sessions.getEventFull(user.userId, id, Math.trunc(n));
+    return this.sessions.getEventFull(user.ownerId, id, Math.trunc(n));
   }
 
   /** The live `translation` events of the newest replies translated at or before `since`, oldest
@@ -1313,7 +1313,7 @@ export class SessionsController {
     // subscribed, so a non-owner can never see another user's transcript.
     const events$ = from(
       this.prisma.session.findFirst({
-        where: { id, ownerId: user.userId },
+        where: { id, ownerId: user.ownerId },
         select: { id: true },
       }),
     ).pipe(

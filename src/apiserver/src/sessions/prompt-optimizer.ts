@@ -469,6 +469,6 @@ export class PromptOptimizerController {
   @Post()
   @HttpCode(200)
   optimize(@CurrentUser() user: AuthUser, @Body() dto: PromptOptimizationDto): Promise<PromptOptimization> {
-    return this.optimizer.optimize(user.userId, dto);
+    return this.optimizer.optimize(user.ownerId, dto);
   }
 }

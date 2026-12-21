@@ -22,6 +22,6 @@ export class SessionRequestsController {
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.requests.view(user.userId, id);
+    return this.requests.view(user.ownerId, id);
   }
 }
