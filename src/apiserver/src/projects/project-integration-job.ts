@@ -458,6 +458,15 @@ export function integrationJobLimitSeconds(
 /** How many jobs one runner is handed per heartbeat (J-T2's dispatch). */
 export const INTEGRATION_JOBS_PER_HEARTBEAT = 2;
 
+/**
+ * Maximum concurrent RUNNING integration jobs (LANDING_STEP_SHELL, PREPARE_CANDIDATE, LAND_TASK, etc.)
+ * on a runner at once. Each LANDING_STEP_SHELL step has a distinct serial key so parallel steps can run
+ * together, but without a runner-level ceiling, 7+ concurrent worktree checkouts and builds can pile onto
+ * one 4-core / 8 GiB Cloud Runner and saturate its memory and network-backed XFS volume.
+ */
+export const MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS = 2;
+export const SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS = 4;
+
 /** The capability a runner declares before it is handed any of this (J-T2). */
 export const INTEGRATION_JOB_CLAIM = 'integration-job/v1';
 
