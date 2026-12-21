@@ -556,6 +556,7 @@ func TestContractServerRefusalsCarryTheirCodeAndRetryRule(t *testing.T) {
 	}{
 		{"forbidden", 403, `{"code":"PROJECT_SCOPE_MISMATCH","message":"another project","requiredAction":"FILE_IN_OWN_PROJECT_OR_REQUEST_HANDOFF"}`, "", outcomeRefused, "PROJECT_SCOPE_MISMATCH", retryDoNot, false},
 		{"conflict", 409, `{"code":"TASK_ALREADY_RUNNING","message":"running"}`, "", outcomeRefused, "TASK_ALREADY_RUNNING", retryRereadFirst, false},
+		{"landing policy", 409, `{"code":"MERGE_REFUSED_LANDING_POLICY","message":"This project has a sealed PLATFORM landing policy; agents cannot merge directly into main. Submit a landing candidate with landing_submit_candidate instead."}`, "", outcomeRefused, "MERGE_REFUSED_LANDING_POLICY", retryRereadFirst, false},
 		{"bad request", 400, `{"message":["title must be a string"]}`, "", outcomeRefused, "HTTP_400", retryFixInput, false},
 		{"rate limited", 429, `{"code":"RATE_LIMITED","message":"slow down"}`, "30", outcomeRefused, "RATE_LIMITED", retryResend, true},
 		{"server error", 503, `upstream unavailable`, "", outcomeUnknown, "HTTP_503", retryResend, true},
