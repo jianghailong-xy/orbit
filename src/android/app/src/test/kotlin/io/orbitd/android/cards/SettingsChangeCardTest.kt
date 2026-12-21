@@ -201,7 +201,7 @@ class SettingsChangeCardTest {
 
     private fun linkTags(label: String): List<String> =
         compose.onNodeWithText(label, substring = true, useUnmergedTree = true).fetchSemanticsNode()
-            .config.getOrNull(SemanticsProperties.Text).orEmpty()
+            .config[SemanticsProperties.Text]
             .flatMap { text -> text.getLinkAnnotations(0, text.length) }
             .mapNotNull { (it.item as? LinkAnnotation.Clickable)?.tag }
 
