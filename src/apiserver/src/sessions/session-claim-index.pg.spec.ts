@@ -441,6 +441,9 @@ test('the one-live-run-per-task index, release A (migration 1426)', {
     // A table shaped as production's: ten released runs a task, a live run on one task in twenty, a turn each.
     const big = await owner(sql, 'claim-index-explain');
     const ids = await tasks(sql, big, 10_000);
+    // The session triggers' plans on this connection were made while task held a few dozen rows (subtest 4): planned
+    // again on the grown table, they look a task up by its key instead of scanning all 10,000 for each of 100,000 runs.
+    await sql.query('ANALYZE task');
     await sql.query(
       `INSERT INTO session (id, title, prompt, owner_id, creator_id, updated_at, task_id, turn_state, finished_at, starts_task_work)
        SELECT gen_random_uuid(), 'released run', 'p', $1::uuid, $1::uuid, now(), t::uuid, NULL,

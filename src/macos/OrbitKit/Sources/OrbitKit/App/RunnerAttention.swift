@@ -82,14 +82,44 @@ public struct RunnerAttentionWorkspace: Decodable, Equatable, Sendable {
     public let repoHealth: RunnerRepoHealth?
 
     public init(_ workspace: Agent) {
+        self.init(workspace, runnerID: nil)
+    }
+
+    /// Project `workspace` as seen on `runnerID` (when given). On a multi-machine workspace,
+    /// top-level `workDir`, `workDirFreeBytes`, `workDirTotalBytes` and `repoHealth` mirror only
+    /// the primary machine; each attached machine carries its own path and disk probe in
+    /// `machines[]`, so reading top-level fields for a secondary attachment would attribute another
+    /// machine's full disk or stuck checkout to this runner.
+    public init(_ workspace: Agent, runnerID: String?) {
         id = workspace.id
         name = workspace.name
         lastEngine = workspace.lastEngine
         lastProvider = workspace.lastProvider
-        workDir = workspace.workDir
-        workDirFreeBytes = workspace.workDirFreeBytes
-        workDirTotalBytes = workspace.workDirTotalBytes
-        repoHealth = workspace.repoHealth
+        if let runnerID {
+            let runnerKey = PublicID.storageKey(runnerID)
+            let isPrimary = workspace.runnerId.map { PublicID.storageKey($0) == runnerKey } ?? false
+            if let machine = workspace.attachedMachine(forRunner: runnerID) {
+                workDir = machine.workDir ?? (isPrimary ? workspace.workDir : nil)
+                workDirFreeBytes = isPrimary ? (machine.workDirFreeBytes ?? workspace.workDirFreeBytes) : machine.workDirFreeBytes
+                workDirTotalBytes = isPrimary ? (machine.workDirTotalBytes ?? workspace.workDirTotalBytes) : machine.workDirTotalBytes
+                repoHealth = isPrimary ? workspace.repoHealth : nil
+            } else if workspace.machines != nil || (workspace.runnerId != nil && !isPrimary) {
+                workDir = nil
+                workDirFreeBytes = nil
+                workDirTotalBytes = nil
+                repoHealth = nil
+            } else {
+                workDir = workspace.workDir
+                workDirFreeBytes = workspace.workDirFreeBytes
+                workDirTotalBytes = workspace.workDirTotalBytes
+                repoHealth = workspace.repoHealth
+            }
+        } else {
+            workDir = workspace.workDir
+            workDirFreeBytes = workspace.workDirFreeBytes
+            workDirTotalBytes = workspace.workDirTotalBytes
+            repoHealth = workspace.repoHealth
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -121,7 +151,7 @@ public struct RunnerAttentionInput: Decodable, Equatable, Sendable {
 
     public init(runner: Runner, workspaces: [Agent], nowMs: Int64, latestVersion: String?, managed: Bool = false) {
         self.runner = RunnerAttentionRunner(runner)
-        self.workspaces = workspaces.map(RunnerAttentionWorkspace.init)
+        self.workspaces = workspaces.map { RunnerAttentionWorkspace($0, runnerID: runner.id) }
         self.nowMs = nowMs
         self.latestVersion = latestVersion
         self.managed = managed
@@ -339,7 +369,11 @@ public enum RunnerAttention {
     }
 
     public static func runnerDisk(_ workspaces: [Agent]) -> RunnerDisk? {
-        runnerDisk(workspaces.map(RunnerAttentionWorkspace.init))
+        runnerDisk(workspaces, forRunner: nil)
+    }
+
+    public static func runnerDisk(_ workspaces: [Agent], forRunner runnerID: String?) -> RunnerDisk? {
+        runnerDisk(workspaces.map { RunnerAttentionWorkspace($0, runnerID: runnerID) })
     }
 
     /// Bytes in GB the way `df -h` counts them (1024³): whole from 10 GB up, one decimal below.
@@ -547,7 +581,7 @@ public enum RunnerAttention {
     }
 
     public static func noCliSignedIn(_ runner: Runner, workspaces: [Agent]) -> [LoginEngine]? {
-        noCliSignedIn(engines: runner.engines, workspaces: workspaces.map(RunnerAttentionWorkspace.init),
+        noCliSignedIn(engines: runner.engines, workspaces: workspaces.map { RunnerAttentionWorkspace($0, runnerID: runner.id) },
                       region: runner.region)
     }
 

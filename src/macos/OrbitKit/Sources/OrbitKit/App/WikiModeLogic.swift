@@ -289,7 +289,7 @@ public enum WikiModeLogic {
     /// The three modes, in the order both clients list them (`WIKI_MODE_ORDER`).
     public static let modes: [WikiReviewMode] = [.manual, .tiered, .automatic]
     /// The mode a space is made with, which the list tags `default` (`WIKI_DEFAULT_REVIEW_MODE`).
-    public static let defaultMode: WikiReviewMode = .tiered
+    public static let defaultMode: WikiReviewMode = .automatic
 
     /// The mode a space runs in: the one its settings name, and `manual` for one that names none — a
     /// space made before review modes existed (contract `space.settings.reviewMode.unset`).

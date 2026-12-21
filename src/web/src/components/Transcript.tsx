@@ -3918,9 +3918,6 @@ function AutoRetryCard({
   const armed = !!retryAt && msLeft > 0;
   const firing = !!retryAt && msLeft <= 0;
   const gaveUp = live && !retryAt && (help?.attempts ?? 0) >= MAX_ATTEMPTS[variant];
-  // Escalate only when this outage is still open AND nothing is going to move it. A stale
-  // card (the session went on) and a share-page one (no context) are history, not an alarm.
-  const needsYou = live && !armed && !firing;
   const quota = variant === 'quota';
   // Nothing for a re-send to carry: the failure landed on a turn nobody sent (a background job's
   // wake, a turn the runtime started for itself) and the person's own message was answered long
@@ -3947,6 +3944,12 @@ function AutoRetryCard({
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();
   const onModel = quota && window.model ? (help?.retryOnModel?.(window.model) ?? null) : null;
+  // A model's own limit with another model on offer (docs/mocks/quota-model-limit).
+  const offersModel = quota && !!window.model && (!!onModel || !!help?.onOtherModel);
+  // Escalate only when this outage is still open AND nothing is going to move it. A stale
+  // card (the session went on) and a share-page one (no context) are history, not an alarm. Nor is a
+  // model's own limit: it starts unarmed by design, and the way on is the button on the card.
+  const needsYou = live && !armed && !firing && (gaveUp || !offersModel);
   // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
   // card names the machine and its network instead of blaming the provider's API.
   const dropped = !quota && isDroppedConnectionErrorText(message);
@@ -3961,6 +3964,17 @@ function AutoRetryCard({
   // The next model runs on the same engine and checkout on this runner: no model fixes its network, process or disk.
   const runnerLocal = dropped || unreachable || exited || checkoutInspect;
   const onNextModel = !quota && !runnerLocal ? (help?.retryOnNextModel ?? null) : null;
+  const canResend = !takenOver && live && !firing && !!help?.onRetry && (!!help.retryText || continues);
+  // Quoted for the same reason as the sign-in card's: by now it has scrolled away, and on a
+  // first-turn limit it was never in the transcript at all. When the bubble is the line directly
+  // above, it is neither — see `afterUserMsg`. Never for a continue: the platform's sentence is not
+  // something the reader wrote.
+  const willResend = !afterUserMsg && !!help?.retryText && (
+    <>
+      <div className="chat-quota-lastl">Will re-send:</div>
+      <div className="chat-quota-last">{help.retryText}</div>
+    </>
+  );
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -4068,6 +4082,31 @@ function AutoRetryCard({
           )}
         </div>
       )}
+      {/* Above the switch: carrying on with another model is the answer here, and waiting the alternative.
+          The same words go out, and the session stays on that model. */}
+      {offersModel && canResend && (
+        <>
+          {willResend}
+          <div className="chat-quota-actions">
+            {onModel && (
+              <button
+                className="chat-quota-retry"
+                data-primary="true"
+                onClick={onModel.run}
+                disabled={help?.retryDisabled}
+                type="button"
+              >
+                {continues ? 'Continue' : 'Retry'} on {onModel.label}
+              </button>
+            )}
+            {help?.onOtherModel && (
+              <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                Other model…
+              </button>
+            )}
+          </div>
+        </>
+      )}
       {(armed || canArm) && (
         <div className="chat-quota-auto">
           <div className="chat-quota-auto-txt">
@@ -4118,40 +4157,10 @@ function AutoRetryCard({
       {takenOver ? (
         <TaskRunHandoffNotice className="chat-quota-handoff" conflict={takenOver} />
       ) : null}
-      {!takenOver && live && !firing && help?.onRetry && (help.retryText || continues) && (
+      {canResend && help && (
         <>
-          {/* Quoted for the same reason as the sign-in card's: by now it has scrolled away,
-              and on a first-turn limit it was never in the transcript at all. When the bubble
-              is the line directly above, it is neither — see `afterUserMsg`. Never for a
-              continue: the platform's sentence is not something the reader wrote. */}
-          {!afterUserMsg && !!help.retryText && (
-            <>
-              <div className="chat-quota-lastl">Will re-send:</div>
-              <div className="chat-quota-last">{help.retryText}</div>
-            </>
-          )}
-          {window.model && quota && (onModel || help.onOtherModel) ? (
-            // A model's own limit: the account's other models still run, so the press is one of them
-            // (docs/mocks/quota-model-limit). The same words go out; the session stays on that model.
-            <div className="chat-quota-actions">
-              {onModel && (
-                <button
-                  className="chat-quota-retry"
-                  data-primary="true"
-                  onClick={onModel.run}
-                  disabled={help.retryDisabled}
-                  type="button"
-                >
-                  {continues ? 'Continue' : 'Retry'} on {onModel.label}
-                </button>
-              )}
-              {help.onOtherModel && (
-                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
-                  Other model…
-                </button>
-              )}
-            </div>
-          ) : (
+          {!offersModel && willResend}
+          {!offersModel && (
           <div className="chat-quota-actions">
             <button
               className="chat-quota-retry"
@@ -4803,7 +4812,19 @@ function resolveAttachmentName(label: string, headerFileName: string | null): st
 // message (`card`), it is drawn as a file card instead — a badge for its kind, the name, and the
 // kind or its state under it (docs/mocks/chat-file-attachment, option A); a link in a reply's
 // text keeps the inline chip.
-export function AttachmentFile({ id, name, mime, card = false }: { id: string; name?: string; mime?: string; card?: boolean }) {
+export function AttachmentFile({
+  id,
+  name,
+  mime,
+  card = false,
+  inline = false,
+}: {
+  id: string;
+  name?: string;
+  mime?: string;
+  card?: boolean;
+  inline?: boolean;
+}) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
   const panel = useHtmlFilePanelAvailable();
@@ -4835,12 +4856,12 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
       </span>
     </>
   );
-  const cardClass = kind ? ' is-card' : '';
+  const surfaceClass = kind ? ' is-card' : inline ? ' is-inline' : '';
   // Static export: the download endpoint is bearer-guarded and non-image files aren't
   // embedded, so surface the attachment's name as an inert chip rather than a dead button.
   if (exp) {
     return (
-      <span className={`chat-file${cardClass}`} title={label}>
+      <span className={`chat-file${surfaceClass}`} title={label}>
         {kind ? cardFace(kind.kind) : <><PaperClipOutlined /><span className="chat-file-name">{label}</span></>}
       </span>
     );
@@ -4849,7 +4870,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
   if (expired) {
     return (
       <Tooltip content={label} truncatedOnly>
-        <span className={`chat-file is-expired${cardClass}`}>
+        <span className={`chat-file is-expired${surfaceClass}`}>
           {kind ? cardFace(evidenceFileExpiredLine(expired.at)) : (
             <>
               <PaperClipOutlined />
@@ -4878,7 +4899,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
         mime={effectiveMime}
         previewKind={previewKind}
         face={kind ? cardFace(kind.kind) : undefined}
-        cardClass={cardClass}
+        cardClass={surfaceClass}
         open={previewing}
         onOpenChange={setPreviewing}
         load={hit ? hit.load : () => resolveFileObjectUrl(resolve, id)}
@@ -4957,7 +4978,7 @@ export function AttachmentFile({ id, name, mime, card = false }: { id: string; n
     <Tooltip content={actionLabel}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}${cardClass}`}
+        className={`chat-file${failed ? ' is-error' : ''}${surfaceClass}`}
         onClick={download}
         aria-label={actionLabel}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
@@ -4997,7 +5018,7 @@ function AttachmentLink({ id, name }: { id: string; name?: string }) {
       active = false;
     };
   }, [id, readFolder, exp]);
-  if (!folder || exp) return <AttachmentFile id={id} name={name} />;
+  if (!folder || exp) return <AttachmentFile id={id} name={name} inline />;
   return <AttachmentFolderView folder={folder} title={name || folder.label || folder.name || 'Folder'} />;
 }
 
@@ -5450,10 +5471,12 @@ function LocalArtifactFile({
   artifactPath,
   label,
   downloadName,
+  inline = false,
 }: {
   artifactPath: string;
   label?: string;
   downloadName?: string;
+  inline?: boolean;
 }) {
   const resolve = useContext(ArtifactResolverContext);
   const exp = useContext(ExportCtx);
@@ -5465,9 +5488,9 @@ function LocalArtifactFile({
   if (!resolve || exp) {
     return (
       <Tooltip content={artifactPath} delay={TEXT_TOOLTIP_DELAY_MS}>
-        <span className="md-image-unavailable">
+        <span className={`md-image-unavailable${inline ? ' is-inline' : ''}`}>
           <PaperClipOutlined />
-          <code>{shown}</code>
+          {inline ? <span className="chat-file-name">{shown}</span> : <code>{shown}</code>}
         </span>
       </Tooltip>
     );
@@ -5495,6 +5518,7 @@ function LocalArtifactFile({
         label={shown}
         path={artifactPath}
         previewKind={previewKind}
+        cardClass={inline ? ' is-inline' : ''}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, artifactPath)}
@@ -5505,7 +5529,7 @@ function LocalArtifactFile({
     <Tooltip content={failed ? `Retry download ${filename}` : `Download ${filename}`}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}`}
+        className={`chat-file${failed ? ' is-error' : ''}${inline ? ' is-inline' : ''}`}
         onClick={download}
         aria-label={failed ? `Retry download ${filename}` : `Download ${filename}`}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
@@ -5652,6 +5676,7 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
         artifactPath={artifactPath}
         label={label}
         downloadName={fileLabel(artifactPath)}
+        inline
       />
     );
   }
@@ -5661,14 +5686,14 @@ export function MarkdownLink({ node: _node, href, title, children, ...rest }: an
     if (looksLikeImagePath(relativePath)) {
       return <LocalArtifactImage artifactPath={relativePath} alt={label} />;
     }
-    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} />;
+    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} inline />;
   }
   if (typeof href === 'string' && isLocalFileSrc(href)) {
     return (
       <Tooltip content={href} delay={TEXT_TOOLTIP_DELAY_MS} mono>
-        <span className="md-image-unavailable">
+        <span className="md-image-unavailable is-inline">
           <PaperClipOutlined />
-          <code>{fileLabel(href)}</code>
+          <span className="chat-file-name">{fileLabel(href)}</span>
         </span>
       </Tooltip>
     );

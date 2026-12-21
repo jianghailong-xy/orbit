@@ -11198,6 +11198,32 @@ button.chat-jump-start:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* An unreachable local file link written inline in prose reads quietly beside `.chat-file.is-inline`
+   (paperclip icon + secondary ink, no pill or nested code box). */
+.md-image-unavailable.is-inline {
+  display: inline;
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  line-height: inherit;
+}
+.md-image-unavailable.is-inline .anticon {
+  display: inline-flex;
+  margin-right: 3px;
+  color: var(--text-3);
+  font-size: 0.87em;
+  vertical-align: -0.1em;
+}
+.md-image-unavailable.is-inline .chat-file-name {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
 /* A `#`-reference in a message, styled to read as the same object the composer chipped — the
    user typed a pill and should recognise it in their own bubble. Inline, not a block chip: it
    sits mid-sentence and must not disturb the line box. */
@@ -11861,6 +11887,61 @@ button.chat-jump-start:focus-visible {
 .chat-file-expired {
   flex: none;
   white-space: nowrap;
+}
+/* An inline file link in prose matches task/object citations (`.md-reference`): paperclip icon +
+   brand link colour with no pill, keeping the icon glued to the name across wraps. Standalone
+   attachment cards (`.chat-file.is-card`) and folder lists keep their surface. */
+.chat-file.is-inline {
+  display: inline;
+  max-width: none;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  vertical-align: baseline;
+}
+.chat-file.is-inline .anticon {
+  display: inline-flex;
+  margin-right: 3px;
+  font-size: 0.87em;
+  vertical-align: -0.1em;
+}
+.chat-file.is-inline .chat-file-name {
+  display: inline;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+.chat-file.is-inline:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+.chat-file.is-inline.is-open {
+  margin: 0 -2px;
+  padding: 1px 4px;
+  border: none;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.chat-file.is-inline.is-error {
+  border: none;
+  color: var(--error);
+}
+.chat-file.is-inline.is-error:hover {
+  background: transparent;
+}
+.chat-file.is-inline.is-expired {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+}
+.chat-file.is-inline.is-expired:hover {
+  background: transparent;
+  text-decoration: none;
 }
 /* A file sent with a message, drawn as a card (docs/mocks/chat-file-attachment, option A): a badge
    for its kind, the name, and the kind — or what is happening to it — under the name. */
@@ -13421,6 +13502,11 @@ button.chat-jump-start:focus-visible {
 }
 .sw[data-on='true']::after {
   left: 21px;
+}
+/* Off on the neutral card, where a model's own limit starts: --fill-muted is the row's own grey in
+   light, and the knob was left standing on nothing. */
+.chat-quota-auto .sw[data-on='false'] {
+  background: var(--text-4);
 }
 /* The message the retry would re-send, quoted — same panel and same reason as
    .chat-authfix-last: by now it has scrolled away, and on a first-turn limit it was never in
@@ -31403,13 +31489,11 @@ button.project-open-item-action:disabled {
 .wk-home-sk .wk-pl-doc .main > .wk-sk:first-child { height: 12px; margin-top: 4px; }
 .wk-home-sk .wk-pl-doc .main > .wk-sk:nth-child(2) { margin-top: 8px; }
 
-/* Activity: the Plan card by Review, and the phone's plan banners — another space's on a desktop too, over
-   the cards, which are this space's alone (design §12.3.3) */
+/* Activity: the Plan card by Review, and the phone's plan banners (this space's alone) */
 .wk-plan-card-text { font-size: 13px; line-height: 1.6; color: var(--text-2); }
 .wk-plan-card-link { font-size: 12.5px; color: var(--brand); text-decoration: none; }
 .wk-rv-row .wk-op.plan { font-size: 10px; }
 .wk-banner.wk-plan-banner { margin-top: 10px; }
-.wk-banner.wk-plan-banner.elsewhere { display: flex; }
 .wk-banner.wk-plan-banner.blue { border-color: var(--brand-border); background: var(--brand-tint); }
 .wk-banner.wk-plan-banner.blue .wk-dot { background: var(--brand); }
 

@@ -124,7 +124,7 @@ save();
 // ── the owner's Wiki space ────────────────────────────────────────────────────────────────────────
 const W = (path) => `/wiki${path}`;
 const space = await call('POST', W('/spaces'), T, { title: 'A12 live wiki', slug: 'a12-live' });
-check('a new space is Tiered (the default)', space.settings?.reviewMode === 'tiered', space.settings);
+check('a new space is Automatic (the default)', space.settings?.reviewMode === 'automatic', space.settings);
 await call('PATCH', W(`/spaces/${space.id}`), T, { reviewMode: 'manual' });
 let spaceBack = await call('GET', W(`/spaces/${space.id}`), T);
 check('the space reads back Manual: an agent\'s proposal waits for the owner', spaceBack.settings?.reviewMode === 'manual', spaceBack.settings);

@@ -8,7 +8,7 @@ import type { WikiChangeset, WikiEntry, WikiSpaceWithUsage, WikiTimeline } from 
 import { WIKI_DISABLED_NOTE, WIKI_NO_ENTRIES, WIKI_NO_SPACES, WIKI_NO_SUCH_SPACE } from '../lib/wiki';
 import { wikiBrowseCategories } from '../lib/wikiArticles';
 import { WIKI_NO_DOCUMENTS } from '../lib/wikiDocs';
-import { WIKI_FROM_WORKSPACE_KEY, WIKI_LAST_SPACE_KEY, wikiWaiting } from '../lib/wikiSpace';
+import { WIKI_FROM_WORKSPACE_KEY, WIKI_LAST_SPACE_KEY, wikiWaiting, wikiWaitingIn } from '../lib/wikiSpace';
 import { WikiPage } from './WikiPage';
 
 // The app Tooltip draws its words only while open: this file reads them off the trigger, as `data-tip`.
@@ -552,7 +552,7 @@ describe('the Wiki head', () => {
     expect(html).not.toContain('wk-space-tag');
   });
 
-  it('puts Contents, Activity and Settings in that order, with no New entry (board 45), Activity carrying every space’s number', () => {
+  it('puts Contents, Activity and Settings in that order, with no New entry (board 45), Activity carrying this space’s number alone', () => {
     const html = paint('home', '/wiki/orbit', { spaces: THREE_SPACES });
     const at = (needle: string) => html.indexOf(needle);
     expect(at('wk-contents-btn')).toBeGreaterThan(-1);
@@ -560,7 +560,9 @@ describe('the Wiki head', () => {
     expect(at('aria-label="Settings"')).toBeGreaterThan(at('wk-activity-btn'));
     expect(html).not.toContain('New entry');
     expect(wikiWaiting(THREE_SPACES)).toBe(7);
-    expect(html).toMatch(/class="tp-rail-badge needs-you" aria-label="7 waiting on you"[^>]*>7<\/span>/);
+    expect(wikiWaitingIn(THREE_SPACES[0])).toBe(3);
+    expect(html).toMatch(/class="tp-rail-badge needs-you" aria-label="3 waiting on you"[^>]*>3<\/span>/);
+    expect(html).not.toContain('aria-label="7 waiting on you"');
   });
 
   it('heads the directory column and the head row with the space’s name alone: no Wiki title, no search line in the column (board wiki-rail-name B)', () => {

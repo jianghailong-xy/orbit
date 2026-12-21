@@ -1443,7 +1443,7 @@ export function wikiMaintenanceSettings(stored: unknown): WikiMaintenanceSetting
 export const WIKI_DEFAULT_SPACE_SETTINGS: Readonly<WikiSpaceSettings> = {
   push: true,
   autoAcceptReinforce: true,
-  reviewMode: 'tiered',
+  reviewMode: 'automatic',
   automaticSpotChecks: false,
   maintenance: WIKI_DEFAULT_MAINTENANCE_SETTINGS,
   chat: { workspaceId: null },

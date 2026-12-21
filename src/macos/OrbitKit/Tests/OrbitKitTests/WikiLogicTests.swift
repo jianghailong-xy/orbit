@@ -251,10 +251,9 @@ final class WikiLogicTests: XCTestCase {
     }
 
     /// Activity's blocks, top to bottom (mock 31 ②): the home's management blocks in their order, the
-    /// other spaces' plan banners after the space's own, the server's runs after them (mock 35 ④), and
-    /// Principles not among them — it is content.
+    /// server's runs after Review and Plan (mock 35 ④), and Principles not among them — it is content.
     func testTheActivityBandsOrder() {
-        XCTAssertEqual(WikiLogic.ActivityBand.allCases, [.status, .reviewBanner, .planBanners, .otherPlanBanners, .runs,
+        XCTAssertEqual(WikiLogic.ActivityBand.allCases, [.status, .reviewBanner, .planBanners, .runs,
                                                          .recentDecisions, .recentlyChanged, .agentsUsed])
         XCTAssertEqual(WikiLogic.ActivityBand.allCases.compactMap(\.title),
                        ["Runs", "Recent decisions", "Recently changed", "Agents used the wiki"])

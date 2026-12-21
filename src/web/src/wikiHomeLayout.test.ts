@@ -105,9 +105,9 @@ describe('Activity on a desktop', () => {
     expect(wide).toContain('.wk-act-cards > .wk-decisions-card, .wk-act-cards > .wk-changed-card { grid-column: auto; grid-row: 2; }');
   });
 
-  it('draws another space’s plan banners on a desktop too, where the cards stand for its own banners', () => {
+  it('hides the phone’s banners on a desktop, where the cards stand for them', () => {
     expect(css).toContain('\n.wk-banner { display: none;');
-    expect(css).toContain('\n.wk-banner.wk-plan-banner.elsewhere { display: flex; }');
+    expect(css).not.toContain('.wk-banner.wk-plan-banner.elsewhere');
   });
 
   it('breaks a long word in a Review row where the card ends, rather than cutting it off', () => {

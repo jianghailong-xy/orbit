@@ -133,7 +133,7 @@
       },
       "reviewMode": {
         "type": "one of reviewModes.values",
-        "default": "tiered",
+        "default": "automatic",
         "unset": "manual",
         "means": "Which of what the effect policy holds back the space applies at once (reviewModes). A space is created with the default; a stored space whose settings name no mode was made before review modes existed and reads as unset, so none of them changes behaviour until the owner can see the setting in Wiki settings and chooses another.",
         "channel": "Written only by PATCH /api/wiki/spaces/:id on the user door, with no session header (WIKI_OWNER_CHANNEL_ONLY otherwise), by the spot checks sending the space back to manual, and by the verification sending an automatic space back to tiered."
