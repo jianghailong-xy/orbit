@@ -41,8 +41,8 @@
   .cnt .a { color: #1a7f37; } .cnt .r { color: #cf3b35; } .cnt .c { color: #c2710c; }
   .fold { font-size: 11.5px; color: #8f959e; font-style: italic; padding: 2px 8px 2px 42px; }
 
-  .main { padding: 0 22px; overflow: hidden; }
-  .bar { margin: 14px 0 12px; background: #fff4e6; border: 1px solid #ffd591; border-radius: 10px; padding: 9px 12px; display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
+  .main { position: relative; padding: 14px 22px 0; overflow: hidden; }
+  .bar { position: absolute; left: 22px; right: 22px; bottom: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.14); background: #fff4e6; border: 1px solid #ffd591; border-radius: 10px; padding: 9px 12px; display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
   .bar b { color: #c2710c; }
   .bar .sp { flex: 1; }
   .btn { font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 1px solid #dee0e3; background: #fff; white-space: nowrap; }
@@ -101,8 +101,6 @@
           <div class="doc add"><span class="n"><span class="mk">+</span>7.1</span><span class="t">两阶段发布</span><span class="w cnt">new · 5 §</span></div>
         </div>
         <div class="main">
-          <div class="bar"><b>Previewing a chat draft</b> <span class="dim">over plan v46 · 0 kept · 0 dropped · 7 left</span><span class="sp"></span><span class="step"><span>‹ Previous</span><span>Change 1 of 7</span><span>Next ›</span></span>
-            <span class="btn">Drop</span><span class="btn keep">Keep</span><span class="btn">Discard</span><span class="btn pri">Apply &amp; rebuild</span><span style="color:#3370ff">Close</span></div>
           <div class="pdoc">
             <h3>3.1 Session 运行与恢复</h3>
             <div class="dim">Sections, new order · 3 moved to 3.5</div>
@@ -117,6 +115,8 @@
             <div class="row add"><span>+</span><span>§3 phase 旁边的事实：released、turn_state</span><span class="w">new</span></div>
             <div class="dim" style="padding:4px 8px">… 5 more</div>
           </div>
+          <div class="bar"><b>Previewing a chat draft</b> <span class="dim">over plan v46 · 0 kept · 0 dropped · 7 left</span><span class="sp"></span><span class="step"><span>‹ Previous</span><span>Change 1 of 7</span><span>Next ›</span></span>
+            <span class="btn">Drop</span><span class="btn keep">Keep</span><span class="btn">Discard</span><span class="btn pri">Apply &amp; rebuild</span><span style="color:#3370ff">Close</span></div>
         </div>
       </div>
     </div>
@@ -128,6 +128,7 @@
       <div><span class="ann">d</span><span><b>A new category</b> gets its own green heading, last, where the change puts it (category 7 here).</span></div>
       <div><span class="ann">e</span><span><b>Unchanged runs fold</b> in a category with no change ("2.1–2.4 · 4 unchanged"), so the changes of a 35-document plan fit without scrolling. Categories the change touches show every document, since a number shifting there matters.</span></div>
       <div><span class="ann">f</span><span><b>It is the preview's map.</b> The document of the current change wears the blue bar and moves with Next / Previous. Clicking a changed document jumps to its first change; clicking an unchanged one does nothing while previewing.</span></div>
+      <div><span class="ann">i</span><span><b>The preview bar floats at the bottom</b> of the page, over the documents as they scroll; a refused Drop shows just above it.</span></div>
       <div><span class="ann">g</span><span><b>The strip</b> at the top says it is the draft: "2 documents change, 1 new". Hide gives the normal sidebar back for the rest of the preview. Close and Apply end it either way.</span></div>
       <div><span class="ann">h</span><span><b>Dropping a change</b> updates it: drop the whole new document and 3.5 leaves the sidebar, and 3.1's counts go back.</span></div>
     </div>
