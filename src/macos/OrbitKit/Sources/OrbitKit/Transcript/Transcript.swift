@@ -221,10 +221,21 @@ public struct TurnAttachment: Equatable, Sendable, Codable, Identifiable {
     public let id: String
     public let mime: String?
     public let name: String?
-    public init(id: String, mime: String? = nil, name: String? = nil) {
+    /// The picture's size in pixels, upright, when the server knows it (an image uploaded since it
+    /// was kept). nil on older events, other files and optimistic bubbles.
+    public let width: Int?
+    public let height: Int?
+    public init(id: String, mime: String? = nil, name: String? = nil, width: Int? = nil, height: Int? = nil) {
         self.id = id
         self.mime = mime
         self.name = name
+        self.width = width
+        self.height = height
+    }
+    /// `width` × `height`, when both are there and positive.
+    public var size: ImageSize? {
+        guard let width, let height else { return nil }
+        return ImageSize(width: width, height: height)
     }
     /// Inline-renderable image. An unknown mime (optimistic bubble, before the durable event lands)
     /// is treated as an image — the common case (the composer's primary attach path) — and the
