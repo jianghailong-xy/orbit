@@ -223,8 +223,13 @@ no host path of the volume, no key (§8: "The Pod gets only the socket").
   retries never succeed, and the Pod waits for a person.
 - `Unavailable`: a holder exists (step 5), the record create conflicts, the Pod/claim/PV cannot be read
   yet, the daemon did not produce exactly one watcher, a systemd or daemon start failure that may be
-  transient. The kubelet retries with its backoff; the manager's startup deadline bounds the Pod's wait
-  as it does today.
+  transient. The kubelet retries with its backoff. The manager shows the latest failure in the runner's
+  `lastError` (`VOLUME_NOT_MOUNTED`), and its startup deadline bounds the wait: past it the runner is FAILED
+  `STARTUP_TIMEOUT` with that failure, and its Pod stays.
+- `FailedPrecondition`, "generation N's record is sealed; a new generation is needed": this generation's
+  record is final (`STOPPED`), because its daemon was started once and stopped. Permanent for this generation:
+  the plugin starts nothing and leaves the record as it is. The manager reads the same record and retires the
+  generation (§3, "A failed start").
 - `Internal`: the record could not be written after the daemon started (the daemon is stopped first), or
   another step failed after side effects began.
 
@@ -357,6 +362,15 @@ start part's client address and nonce among `blocklistedClients`, persistent, `e
 whose record is missing, malformed, unbound or has no unit/PID identity still needs `NODE_POWER_OFF` of the
 node the mapping recorded for its Pod (the record section, "A generation with no usable record or daemon
 identity"). A staged identity without a watcher instead follows its `rbdOpen` proof above.
+
+**A failed start.** When a publish fails after the record's start part was written, the plugin stops the daemon
+and judges the stop. If that seals the record `STOPPED`, the generation can never start, however long the kubelet
+tries. The manager therefore looks at the record while the Pod is Pending on its node with the volume not mounted.
+Once the record meets the condition above for this Pod, it deletes the Pod by UID, waits for the kubelet's terminal
+report, and retires the generation through the same gate as any stop. The next generation starts with an attempt
+spent and the profile's backoff (`POD_RESTARTING_VOLUME_FAILED`). After `maxAttempts` in a row the runner is FAILED
+`POD_VOLUME_FAILED` with the mount failure as its reason, and only the slow retry or its owner starts it again. A
+record that is absent, `NOT_STOPPED`, unbound or malformed ends no wait: that Pod is left to the kubelet's retries.
 
 ## 4. The read-only config disk
 

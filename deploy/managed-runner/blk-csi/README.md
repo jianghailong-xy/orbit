@@ -13,7 +13,7 @@ runner. With either off, every runner is the runc Pod it was.
 | [render.sh](render.sh) | Fills the manifests from that copy and prints them. Talks to no cluster. |
 | [namespace.yaml](namespace.yaml) | `orbit-blk-system`, Pod Security `privileged`: the plugin, its records and the image pin only. |
 | [csidriver.yaml](csidriver.yaml) | `blk.orbit.dev`: inline volumes only, no attach. |
-| [rbac.yaml](rbac.yaml) | The plugin's ServiceAccount writes ConfigMaps in `orbit-blk-system` alone. The manager may `get` them there and nothing more. |
+| [rbac.yaml](rbac.yaml) | The plugin's ServiceAccount writes ConfigMaps in `orbit-blk-system` alone. The manager may `get` them there and nothing more. In the runner namespace it may also `list` events, where the kubelet says why a volume does not mount. |
 | [admission-policy.yaml](admission-policy.yaml) | Ties each daemon record to the node of the plugin that writes it. |
 | [daemonset.yaml](daemonset.yaml) | The storage plugin ([src/blk-csi](../../../src/blk-csi/README.md)) on every VM runner node. |
 | [network-policy.yaml](network-policy.yaml) | The plugin's Pods reach the API server, the monitors and the OSDs, nothing else. |
@@ -134,6 +134,9 @@ amd64 with KVM, already joined to the cluster, and its CPU has one thread per co
 
    Of the plugin it may print only `orbit-blk-system` with `get list create update delete`. Of the manager only `get`,
    there and in its own namespace.
+
+   `$K auth can-i list events -n "$MANAGED_RUNNER_NAMESPACE" --as $MANAGER` must print `yes`. Without it VM runners start
+   and recover all the same, but `lastError` does not say why a volume does not mount.
 
 7. **The runners' NetworkPolicy covers VM Pods as it is**: it selects every Pod of the namespace, and a guest's traffic
    leaves as its Pod's. What changes is the blocked list. Add the new node's public addresses to it, render and apply
@@ -268,7 +271,18 @@ ends with the launcher's reason. The common ones:
 | `cpu-mismatch`, `memory-mismatch` | The guest saw other CPUs or memory than it was given | A wrong guest kernel: go back to the previous VM image |
 
 A Pod that stays `Pending` has no node with the label, or no free KVM slot. One in `CreateContainerError` misses a passt
-profile. One in `ContainerCreating` is waiting for the plugin: `$K describe pod` shows its answer.
+profile. One in `ContainerCreating` is pulling the image or waiting for the plugin. The plugin's answer is in `lastError`,
+for the owner and in the admin view, shortened and without addresses or keys; `$K describe pod` has it in full:
+
+| `lastError.code` | What happened | What to do |
+| --- | --- | --- |
+| `VOLUME_NOT_MOUNTED` | The volume does not mount yet, for the reason in `detail`. The kubelet tries again by itself | Repair what `detail` names: the monitors, the key, the plugin. The Pod then starts by itself |
+| `POD_RESTARTING_VOLUME_FAILED` | The storage daemon failed to start and its record is sealed `STOPPED`. That generation can never start, so the manager deletes its Pod and starts the next one, with an attempt spent and the usual backoff | Nothing for one |
+| `POD_VOLUME_FAILED` | The same, `maxAttempts` times in a row. The runner is `FAILED`, and is tried again later while work waits for it | Repair what `detail` names, then retry the runner |
+| `STARTUP_TIMEOUT` with a mount failure in `detail` | The volume still did not mount at the startup deadline, and no record was sealed. The Pod stays | Repair what `detail` names. The Pod then starts, and the runner is taken up again by itself |
+
+`generation N's record is sealed; a new generation is needed` in the Pod's events is the plugin's answer to every further
+try of a sealed generation. It is not the cause: `lastError.detail` keeps the failure that came before it.
 
 ### 5. Clear a record stuck at NOT_STOPPED
 
@@ -280,8 +294,8 @@ within about 30 seconds and finishes the record by itself.
 One failed start does not by itself lead here. QSD starts without an RBD device or export, and the plugin records its
 unit identity before requesting the open. If an unreachable monitor or wrong key makes QSD reject that request and QSD
 then shows no `vol0` block node, stopping the unit leaves no client and no writer. The plugin seals `STOPPED` with proof
-`BEFORE_RBD_OPEN`, using the unit, recorded PID, process scan and empty cgroup; the gate accepts it with no receipt and
-the next generation can start after its own holder checks. A replaced plugin recovers the same way before the open
+`BEFORE_RBD_OPEN`, using the unit, recorded PID, process scan and empty cgroup; the gate accepts it with no receipt, and
+the manager deletes the Pod and starts the next generation by itself, after that one's own holder checks. A replaced plugin recovers the same way before the open
 intent. After the intent, `rbdOpen:true` requires the usual fresh no-watcher observation (`NODE_AND_CEPH`), including
 when the client nonce was never recorded. A missing unit/PID identity, an uncertain observation, a live process or a
 lingering watcher stays held as below.

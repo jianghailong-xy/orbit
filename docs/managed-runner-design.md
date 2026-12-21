@@ -422,6 +422,9 @@ receipt for an unreachable node.
   3. Ceph must list exactly one watcher, and the unit, invocation, PID and start time must still be those recorded. The
      plugin adds that watcher's address and nonce before publishing the socket. Anything else stops the daemon and fails
      the publish. A generation's daemon still starts at most once.
+
+  Once the generation's record is sealed `STOPPED`, every later publish for it answers `FailedPrecondition`,
+  "generation N's record is sealed; a new generation is needed". It starts nothing and leaves the record as it is.
 - **NodeUnpublish (stop).** It stops the unit: SIGTERM to its whole cgroup, then SIGKILL after the unit's stop timeout.
   It then judges the stop and writes the record's stop part, and returns an error, so that the kubelet calls it again,
   until the verdict is `STOPPED`. The plugin also stops a daemon whose Pod is no longer on its node, for an unpublish the
@@ -459,6 +462,21 @@ share and its Pod, not from the shape selected for the next one, which may alrea
 No time, retry or owner action turns a waiting record into a pass. A record that stays `NOT_STOPPED` after an observed
 stop leaves the mapping waiting, with the record's holders as its cause. The operator's receipt is then accepted in its
 place, on the terms below.
+
+**A start that failed.** A failed publish usually ends with its record sealed `STOPPED`, and its Pod would then wait on the
+mount for good. While a VM Pod is Pending on its node with its volume not mounted, the manager reads that generation's
+record on every look (`whileMounting`):
+- **Sealed, and bound to this Pod as above.** The manager deletes the Pod by UID. It never ran, so there is nothing to
+  drain. The kubelet's terminal report and the Pod's removal are still waited for, and the gate is the same as for any
+  other stop. The stop spends an attempt and waits the backoff like a crash (`POD_RESTARTING_VOLUME_FAILED`); at
+  `maxAttempts` the runner is FAILED `POD_VOLUME_FAILED` and has the slow retry.
+- **Anything else.** The kubelet is still trying, and the Pod is left alone. If the failure lasts past the startup
+  deadline, the runner is FAILED `STARTUP_TIMEOUT` and its Pod stays, so it is taken up again once the cause is gone.
+
+In each case the reason names the Pod's latest `FailedMount` event for that volume, shortened to 300 characters, with
+addresses, node and volume names and keys taken out (`volumeMountFailure`). The owner and the admin view read it in
+`lastError`; while the wait lasts its code is `VOLUME_NOT_MOUNTED`. The reason is only for people: the decision is made on
+the record alone, so a manager that may not list events recovers the same way without it.
 
 **Why a still-running old daemon cannot pass.**
 - **It cannot write the record.** The daemon runs as a dynamic user with no capabilities, no Kubernetes credential, and
