@@ -3,7 +3,7 @@
 
 /** How many of a folder's sessions show under its open row on the web; more than this, and the last row
  *  is Show all. */
-export const FOLDER_PREVIEW_CAP = 5;
+export const FOLDER_PREVIEW_CAP = 8;
 
 /**
  * A folder's rows in preview order: the ones waiting on you first, the rest in the folder page's order.

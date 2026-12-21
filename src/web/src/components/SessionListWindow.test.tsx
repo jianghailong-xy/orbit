@@ -90,7 +90,7 @@ describe('SessionListWindow', () => {
     expect(shown).not.toContain(4);
     expect(shown.length).toBeLessThanOrEqual(2 * 10 + 2 + 2);
     // Each item sits at its offset in the column.
-    expect(host.querySelector<HTMLElement>('[data-index="700"]')!.style.transform).toBe(`translateY(${700 * ROW}px)`);
+    expect(host.querySelector<HTMLElement>('[data-index="700"]')!.style.top).toBe(`${700 * ROW}px`);
   });
 
   it('says which item a scroll brought to the end of the view, and scrolls an item into view by its index', async () => {
