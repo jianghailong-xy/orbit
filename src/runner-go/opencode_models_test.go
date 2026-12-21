@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -170,11 +172,22 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// The host may already run `opencode serve`: only a server of the probe's own shape that
-	// appears during the probe counts as leaked.
+	// The host may already run `opencode serve`, and another session may start a probe of the same
+	// shape meanwhile: only a new server that carries this test's HOME counts as leaked. Without
+	// /proc to read that from, any new server of the probe's shape does.
 	probeServers := func() []string {
 		out, _ := exec.Command("pgrep", "-f", bin+" serve --hostname 127.0.0.1 --port 0").Output()
-		return strings.Fields(string(out))
+		var pids []string
+		for _, pid := range strings.Fields(string(out)) {
+			if runtime.GOOS == "linux" {
+				environ, err := os.ReadFile(filepath.Join("/proc", pid, "environ"))
+				if err != nil || !slices.Contains(strings.Split(string(environ), "\x00"), "HOME="+home) {
+					continue
+				}
+			}
+			pids = append(pids, pid)
+		}
+		return pids
 	}
 	before := map[string]bool{}
 	for _, pid := range probeServers() {
