@@ -8538,16 +8538,16 @@ export class SessionsService {
     // before Drive.
     if (sameSessionCopyOf.size > 0) {
       await tx.$executeRaw`
-        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, sha256, data)
-        SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.file_name, a.sha256, a.data
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, width, height, file_name, sha256, data)
+        SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.width, a.height, a.file_name, a.sha256, a.data
           FROM unnest(ARRAY[${Prisma.join([...sameSessionCopyOf.keys()])}]::uuid[],
                       ARRAY[${Prisma.join([...sameSessionCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
           JOIN "attachment" a ON a.id = c.source_id`;
     }
     if (verifierCopyOf.size > 0) {
       await tx.$executeRaw`
-        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, label, sha256, data)
-        SELECT c.copy_id, a.owner_id, ${sessionId}::uuid, a.mime_type, a.size_bytes, a.file_name, a.label, a.sha256, a.data
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, width, height, file_name, label, sha256, data)
+        SELECT c.copy_id, a.owner_id, ${sessionId}::uuid, a.mime_type, a.size_bytes, a.width, a.height, a.file_name, a.label, a.sha256, a.data
           FROM unnest(ARRAY[${Prisma.join([...verifierCopyOf.keys()])}]::uuid[],
                       ARRAY[${Prisma.join([...verifierCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
           JOIN "attachment" a ON a.id = c.source_id
