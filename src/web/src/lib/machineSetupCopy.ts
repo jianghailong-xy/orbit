@@ -4,11 +4,10 @@
  * Backed by shared `settings.machineSetup*` catalog keys across Web, macOS/iOS, and Android.
  */
 
-import { formatUiDate, type UiLanguage } from '@orbit/shared';
-import { englishTranslator, type Translator } from './locale';
+import { createTranslator, englishMessages, formatUiDate, type UiLanguage } from '@orbit/shared';
 
-type TranslateFn = Translator['t'];
-const enT = englishTranslator.t;
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+const enT = createTranslator('en', englishMessages).t;
 const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : enT);
 const pickLocale = (locale?: UiLanguage): UiLanguage => (locale === 'en' || locale === 'zh-Hans' ? locale : 'en');
 

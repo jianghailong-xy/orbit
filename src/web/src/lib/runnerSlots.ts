@@ -1,6 +1,6 @@
+import { createTranslator, englishMessages } from '@orbit/shared';
 import { capacityHeldTitle, isCapacityHeld } from './queuedCapacity';
 import { CLONE_STARTS_WHEN_DONE } from './machineSetupCopy';
-import { englishTranslator, type Translator } from './locale';
 import {
   sessionIsStarting,
   sessionRunStateOf,
@@ -9,8 +9,8 @@ import {
   type SessionStateSource,
 } from './sessionState';
 
-type TranslateFn = Translator['t'];
-const enT = englishTranslator.t;
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+const enT = createTranslator('en', englishMessages).t;
 const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : enT);
 
 export interface SlotSession {

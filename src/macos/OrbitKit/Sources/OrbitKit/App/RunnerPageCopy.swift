@@ -1,398 +1,547 @@
 import Foundation
 
-/// Every sentence shared by the runner list and runner page. Names intentionally match
-/// `src/web/src/lib/runnerCopy.ts`; `RunnerPageCopyParityTests` holds every declaration to it.
+/// Every sentence shared by the runner list and runner page.
+/// Backed by shared `OrbitL10n.Settings.runner*` / `attention*` / `managed*` / `engineKeys*` /
+/// `agentFix*` catalog keys across Web, macOS/iOS, and Android (`RunnerPageCopyParityTests`).
 public enum RunnerPageCopy {
-    public static let RUNNER_ONLINE = "Online"
-    public static let RUNNER_OFFLINE = "Offline"
-    public static let RUNNER_LINE_SEPARATOR = " · "
-    public static let RUNNER_ENGINE_USES_API_KEYS = "Uses API keys"
-    public static let RUNNER_ENGINE_NO_PROVIDER_KEY = "No provider key"
+    private static let en = OrbitL10n(.en)
 
-    public static func runnerOfflineLastSeen(when: String) -> String { "Offline · last seen \(when)" }
-    /// The country a machine's IP is in, first in the line under a machine page's title: `📍 Japan`.
-    public static func runnerLocation(place: String) -> String { "📍 \(place)" }
-    /// The same, when the check went through a proxy: the country is the proxy's, not the machine's.
-    public static func runnerLocationViaProxy(place: String) -> String { "📍 \(place) (via proxy)" }
-    public static func runnerVersionTag(version: String) -> String { "v\(version)" }
-    public static func runnerRunningOf(active: Int, max: Int) -> String { "\(active) of \(max) running" }
-    public static func runnerSlots(active: Int, max: Int) -> String { "\(active)/\(max)" }
+    public static func online(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerOnline) }
+    public static var RUNNER_ONLINE: String { online(en) }
+    public static func offline(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerOffline) }
+    public static var RUNNER_OFFLINE: String { offline(en) }
+    public static func lineSeparator(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerLineSeparator) }
+    public static var RUNNER_LINE_SEPARATOR: String { lineSeparator(en) }
+    public static func engineUsesApiKeys(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineUsesApiKeys) }
+    public static var RUNNER_ENGINE_USES_API_KEYS: String { engineUsesApiKeys(en) }
+    public static func engineNoProviderKey(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineNoProviderKey) }
+    public static var RUNNER_ENGINE_NO_PROVIDER_KEY: String { engineNoProviderKey(en) }
 
-    public static let RUNNER_ADD = "Add a machine"
-    public static let RUNNER_ADD_FOOTER =
-        "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
+    public static func runnerOfflineLastSeen(when: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerOfflineLastSeen, ["when": .text(when)])
+    }
+    public static func runnerLocation(place: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerLocation, ["place": .text(place)])
+    }
+    public static func runnerLocationViaProxy(place: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerLocationViaProxy, ["place": .text(place)])
+    }
+    public static func runnerVersionTag(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerVersionTag, ["version": .text(version)])
+    }
+    public static func runnerRunningOf(active: Int, max: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerRunningOf, ["active": .text("\(active)"), "max": .text("\(max)")])
+    }
+    public static func runnerSlots(active: Int, max: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerSlots, ["active": .text("\(active)"), "max": .text("\(max)")])
+    }
 
-    public static let RUNNER_NEEDS_ATTENTION = "Needs Attention"
-    public static let RUNNER_CAPACITY = "Capacity"
-    public static let RUNNER_ENGINES = "Engines"
-    public static let RUNNER_WORKSPACES = "Workspaces"
-    public static let RUNNER_ABOUT = "About This Runner"
+    public static func add(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAdd) }
+    public static var RUNNER_ADD: String { add(en) }
+    public static func addFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAddFooter) }
+    public static var RUNNER_ADD_FOOTER: String { addFooter(en) }
+
+    public static func needsAttention(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerNeedsAttention) }
+    public static var RUNNER_NEEDS_ATTENTION: String { needsAttention(en) }
+    public static func capacity(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerCapacity) }
+    public static var RUNNER_CAPACITY: String { capacity(en) }
+    public static func engines(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngines) }
+    public static var RUNNER_ENGINES: String { engines(en) }
+    public static func workspaces(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerWorkspaces) }
+    public static var RUNNER_WORKSPACES: String { workspaces(en) }
+    public static func about(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAbout) }
+    public static var RUNNER_ABOUT: String { about(en) }
 
     // MARK: Resources
 
-    public static let RUNNER_RESOURCES = "Resources"
-    /// A managed runner that has not reported yet (preparing, waiting): its Resources and Engines say only this.
-    public static let MANAGED_RUNNER_NOT_REPORTED = "Available once the runner is ready."
-    public static let RUNNER_RESOURCES_CPU = "CPU"
-    public static let RUNNER_RESOURCES_MEMORY = "Memory"
-    public static let RUNNER_RESOURCES_LIVE = "Live · every 30 s · last hour"
-    public static let RUNNER_RESOURCES_OFFLINE = "Offline"
-    public static let RUNNER_RESOURCES_DISK_ONLY = "Disk is read from your workspaces"
-    public static let RUNNER_RESOURCES_UPDATE = "Update runner"
-    public static let RUNNER_RESOURCES_NO_READING = "No reading yet"
-    public static let RUNNER_RESOURCES_MEMORY_FULL = "Nearly full — new sessions may be slow to start."
+    public static func resources(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResources) }
+    public static var RUNNER_RESOURCES: String { resources(en) }
+    public static func managedNotReported(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedRunnerNotReported) }
+    public static var MANAGED_RUNNER_NOT_REPORTED: String { managedNotReported(en) }
+    public static func resourcesCpu(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResourcesCpu) }
+    public static var RUNNER_RESOURCES_CPU: String { resourcesCpu(en) }
+    public static func resourcesMemory(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResourcesMemory) }
+    public static var RUNNER_RESOURCES_MEMORY: String { resourcesMemory(en) }
+    public static func resourcesLive(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResourcesLive) }
+    public static var RUNNER_RESOURCES_LIVE: String { resourcesLive(en) }
+    public static func resourcesOffline(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResourcesOffline) }
+    public static var RUNNER_RESOURCES_OFFLINE: String { resourcesOffline(en) }
+    public static func resourcesDiskOnly(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResourcesDiskOnly) }
+    public static var RUNNER_RESOURCES_DISK_ONLY: String { resourcesDiskOnly(en) }
+    public static func resourcesUpdate(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResourcesUpdate) }
+    public static var RUNNER_RESOURCES_UPDATE: String { resourcesUpdate(en) }
+    public static func resourcesNoReading(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResourcesNoReading) }
+    public static var RUNNER_RESOURCES_NO_READING: String { resourcesNoReading(en) }
+    public static func resourcesMemoryFull(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerResourcesMemoryFull) }
+    public static var RUNNER_RESOURCES_MEMORY_FULL: String { resourcesMemoryFull(en) }
 
-    /// The header of an offline machine's Resources: when its last reading came, as `ago` says it (`14m ago`).
-    public static func runnerResourcesLastReading(ago: String) -> String { "Offline · last reading \(ago)" }
-    /// A runner too old to report CPU or memory; `what` is the tile's own name (`CPU`, `memory`).
-    public static func runnerResourcesPredates(what: String) -> String { "This runner predates \(what) readings." }
-
-    public static let RUNNER_CPU_ONE_CORE = "1 core"
-
-    public static func runnerCpuCores(count: String) -> String { "\(count) cores" }
-    /// The one-minute load average, already formatted (`3.0`).
-    public static func runnerCpuLoad(load: String) -> String { "load \(load)" }
-    public static func runnerDiskFree(free: String) -> String { "\(free) GB free" }
-
-    public static let RUNNER_MAX_CONCURRENT = "Max Concurrent"
-    /// After the dialog's number: what it counts.
-    public static let RUNNER_MAX_CONCURRENT_UNIT = "sessions at once"
-    /// The web dialog's − and + beside its field.
-    public static let RUNNER_MAX_CONCURRENT_DECREASE = "Decrease Max Concurrent"
-    public static let RUNNER_MAX_CONCURRENT_INCREASE = "Increase Max Concurrent"
-    /// The web dialog's sessions running now, while the machine is online.
-    public static func runnerRunningNow(active: Int) -> String { "\(active) running" }
-    /// Under the web dialog's field when the new limit is below what runs now: a lower limit stops nothing.
-    public static func runnerMaxBelowRunning(active: Int, max: Int) -> String {
-        "The \(active) running now carry on; new ones wait until fewer than \(max) are running."
+    public static func runnerResourcesLastReading(ago: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerResourcesLastReading, ["ago": .text(ago)])
     }
-    public static let RUNNER_EDIT = "Edit"
-    public static let RUNNER_DISK = "Disk"
-    public static let RUNNER_KEEP_FREE = "Keep Free"
-    public static let RUNNER_KEEP_FREE_OFF = "Off"
-    public static let RUNNER_KEEP_FREE_10_GB = "10 GB"
-    public static let RUNNER_KEEP_FREE_20_GB = "20 GB"
-    public static let RUNNER_KEEP_FREE_50_GB = "50 GB"
-    public static let RUNNER_CAPACITY_FOOTER =
-        "Below Keep Free, new sessions and "
-        + "task runs wait until space frees up, and finished worktrees are cleaned up sooner."
-
-    public static func runnerGb(amount: String) -> String { "\(amount) GB" }
-    public static func runnerDiskUsed(used: String, total: String) -> String {
-        "\(used) of \(total) GB used"
+    public static func runnerResourcesPredates(what: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerResourcesPredates, ["what": .text(what)])
     }
 
-    public static let RUNNER_ENGINE_SIGNED_IN = "Signed in"
-    public static let RUNNER_ENGINE_SIGNED_OUT = "Signed out"
-    public static let RUNNER_ENGINE_NOT_INSTALLED = "Not installed"
-    public static let RUNNER_ENGINE_UP_TO_DATE = "up to date"
-    public static let RUNNER_ENGINE_NO_QUOTA = "No quota reported"
-    /// A Kimi login whose plan carries no quota limit: its quota was read and held no window at all —
-    /// not a read that failed or never ran (RUNNER_ENGINE_NO_QUOTA).
-    public static let RUNNER_ENGINE_NO_QUOTA_LIMIT = "No quota limit"
-    /// The sign-in check got no answer: a failed check, not a sign-out, and never drawn as signed in
-    /// (the probe has three states for exactly this).
-    public static let RUNNER_ENGINE_COULDNT_CHECK = "Couldn’t check"
-    /// The quota line when the sign-in check gave no answer — no reading at all, rather than a zero.
-    public static let RUNNER_ENGINE_NO_READING = "No reading"
-    /// An Antigravity account whose quota read ended without an answer (board 08), in place of its
-    /// buckets; `RUNNER_ENGINE_QUOTA_NO_ANSWER` when agy's error reads as the network.
-    public static let RUNNER_ENGINE_QUOTA_UNREAD = "Couldn’t read quota"
-    public static let RUNNER_ENGINE_QUOTA_NO_ANSWER = "Couldn’t read quota — Google didn’t answer"
-    /// Under agy's own error when it reads as the network, before when the read was tried.
-    public static let RUNNER_ENGINE_QUOTA_CHECK_NETWORK = "Check this machine’s network or proxy for googleapis.com"
-    public static func runnerEngineQuotaTried(when: String) -> String { "Tried \(when)" }
-    public static let RUNNER_SIGN_IN = "Sign In"
-    public static let RUNNER_UPDATE_ENGINES_NOW = "Update Engines Now"
-    public static let RUNNER_REFRESH_MODEL_LISTS = "Refresh Model Lists"
-    public static let RUNNER_ENGINES_FOOTER =
-        "Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends "
-        + "that subscription, nothing to paste."
-    /// The foot of a machine's Engines card (web's EngineKeysFooter): with no key on the account, the other way
-    /// to run the engines above.
-    public static let ENGINE_KEYS_OR = "Or"
-    public static let ENGINE_KEYS_LEAD = "Run any engine above on an API key"
-    public static let ENGINE_KEYS_REST =
-        "instead of a sign-in: keys are on your account, work on every machine, and are billed per token."
-    public static let ENGINE_KEYS_CONNECT = "Connect a provider"
-    /// With keys on the account: how many, whose, and which engines installed here they run.
-    public static let ENGINE_KEYS_TAG = "Keys"
-    public static let ENGINE_KEYS_MANAGE = "Manage"
-    /// A hosted runner's: its CLIs are fixed in Orbit's image, which moves with each Orbit release, not every 30 min.
-    public static let RUNNER_ENGINES_MANAGED_FOOTER =
-        "Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends "
-        + "that subscription, nothing to paste."
-    public static let RUNNER_ENGINES_OFFLINE_FOOTER = "Signing in and updating need the runner online."
-
-    public static let RUNNER_ENGINE_RENEW = "Renew"
-    public static func runnerEngineLoginExpires(count: Int, unit: String) -> String {
-        "Login expires in \(count) \(unit)"
+    public static func cpuOneCore(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerCpuOneCore) }
+    public static var RUNNER_CPU_ONE_CORE: String { cpuOneCore(en) }
+    public static func runnerCpuCores(count: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerCpuCores, ["count": .text(count)])
     }
-    public static let RUNNER_ENGINE_ACCOUNT_SIGNED_OUT_NOTE = "Sessions can’t use this account until you sign in again."
-    public static func runnerEngineSignedOutAlone(engine: String) -> String {
-        "Sessions on this runner can’t use \(engine) until you sign in again."
+    public static func runnerCpuLoad(load: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerCpuLoad, ["load": .text(load)])
+    }
+    public static func runnerDiskFree(free: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerDiskFree, ["free": .text(free)])
     }
 
-    public static func runnerEnginesChecked(when: String) -> String { "Checked \(when)" }
-    public static func runnerEnginesReported(when: String) -> String { "Reported \(when)" }
-    public static func runnerEngineAccountsSignedIn(count: Int) -> String { "\(count) accounts signed in" }
-    /// A row's count when the sign-in check answered for none of its accounts — said instead of
-    /// "0 of N accounts available", which reads as "nothing is logged in".
-    public static func runnerEngineCouldntCheckAccounts(count: Int) -> String { "couldn’t check \(count) accounts" }
-    /// The tail of that count when the check answered for some of the accounts only.
-    public static func runnerEngineAccountsUnchecked(count: Int) -> String { "\(count) couldn’t be checked" }
-    /// Under a row whose accounts' sign-in check got no answer: what happened, that it retries, and
-    /// that nothing is blocked in the meantime.
-    public static func runnerEngineCouldntCheckNote() -> String {
-        "The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start."
+    public static func maxConcurrent(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerMaxConcurrent) }
+    public static var RUNNER_MAX_CONCURRENT: String { maxConcurrent(en) }
+    public static func maxConcurrentUnit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerMaxConcurrentUnit) }
+    public static var RUNNER_MAX_CONCURRENT_UNIT: String { maxConcurrentUnit(en) }
+    public static func maxConcurrentDecrease(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerMaxConcurrentDecrease) }
+    public static var RUNNER_MAX_CONCURRENT_DECREASE: String { maxConcurrentDecrease(en) }
+    public static func maxConcurrentIncrease(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerMaxConcurrentIncrease) }
+    public static var RUNNER_MAX_CONCURRENT_INCREASE: String { maxConcurrentIncrease(en) }
+    public static func runnerRunningNow(active: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerRunningNow, ["active": .text("\(active)")])
     }
-    /// Under an account whose check came back unknown because the Mac's login Keychain would not open:
-    /// what happened, the fix, and that it retries (web `RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE`).
-    public static let RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE =
-        "The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes."
-    public static func runnerEngineNext(account: String) -> String { "Next: \(account)" }
-    public static func runnerEngineUpdateFailed(version: String, when: String) -> String {
-        "Update to \(version) failed \(when)"
+    public static func runnerMaxBelowRunning(active: Int, max: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerMaxBelowRunning, ["active": .text("\(active)"), "max": .text("\(max)")])
+    }
+    public static func edit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEdit) }
+    public static var RUNNER_EDIT: String { edit(en) }
+    public static func disk(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDisk) }
+    public static var RUNNER_DISK: String { disk(en) }
+    public static func keepFree(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerKeepFree) }
+    public static var RUNNER_KEEP_FREE: String { keepFree(en) }
+    public static func keepFreeOff(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerKeepFreeOff) }
+    public static var RUNNER_KEEP_FREE_OFF: String { keepFreeOff(en) }
+    public static func keepFree10Gb(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerKeepFree10Gb) }
+    public static var RUNNER_KEEP_FREE_10_GB: String { keepFree10Gb(en) }
+    public static func keepFree20Gb(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerKeepFree20Gb) }
+    public static var RUNNER_KEEP_FREE_20_GB: String { keepFree20Gb(en) }
+    public static func keepFree50Gb(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerKeepFree50Gb) }
+    public static var RUNNER_KEEP_FREE_50_GB: String { keepFree50Gb(en) }
+    public static func capacityFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerCapacityFooter) }
+    public static var RUNNER_CAPACITY_FOOTER: String { capacityFooter(en) }
+
+    public static func runnerGb(amount: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerGb, ["amount": .text(amount)])
+    }
+    public static func runnerDiskUsed(used: String, total: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerDiskUsed, ["used": .text(used), "total": .text(total)])
     }
 
-    public static let RUNNER_WORKSPACE_WORKTREES = "Worktrees"
-    public static func runnerWorkspaceRunning(count: Int) -> String { "\(count) running" }
+    public static func engineSignedIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineSignedIn) }
+    public static var RUNNER_ENGINE_SIGNED_IN: String { engineSignedIn(en) }
+    public static func engineSignedOut(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineSignedOut) }
+    public static var RUNNER_ENGINE_SIGNED_OUT: String { engineSignedOut(en) }
+    public static func engineNotInstalled(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineNotInstalled) }
+    public static var RUNNER_ENGINE_NOT_INSTALLED: String { engineNotInstalled(en) }
+    public static func engineUpToDate(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineUpToDate) }
+    public static var RUNNER_ENGINE_UP_TO_DATE: String { engineUpToDate(en) }
+    public static func engineNoQuota(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineNoQuota) }
+    public static var RUNNER_ENGINE_NO_QUOTA: String { engineNoQuota(en) }
+    public static func engineNoQuotaLimit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineNoQuotaLimit) }
+    public static var RUNNER_ENGINE_NO_QUOTA_LIMIT: String { engineNoQuotaLimit(en) }
+    public static func engineCouldntCheck(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineCouldntCheck) }
+    public static var RUNNER_ENGINE_COULDNT_CHECK: String { engineCouldntCheck(en) }
+    public static func engineNoReading(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineNoReading) }
+    public static var RUNNER_ENGINE_NO_READING: String { engineNoReading(en) }
+    public static func engineQuotaUnread(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineQuotaUnread) }
+    public static var RUNNER_ENGINE_QUOTA_UNREAD: String { engineQuotaUnread(en) }
+    public static func engineQuotaNoAnswer(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineQuotaNoAnswer) }
+    public static var RUNNER_ENGINE_QUOTA_NO_ANSWER: String { engineQuotaNoAnswer(en) }
+    public static func engineQuotaCheckNetwork(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineQuotaCheckNetwork) }
+    public static var RUNNER_ENGINE_QUOTA_CHECK_NETWORK: String { engineQuotaCheckNetwork(en) }
+    public static func runnerEngineQuotaTried(when: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineQuotaTried, ["when": .text(when)])
+    }
+    public static func signIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerSignIn) }
+    public static var RUNNER_SIGN_IN: String { signIn(en) }
+    public static func updateEnginesNow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateEnginesNow) }
+    public static var RUNNER_UPDATE_ENGINES_NOW: String { updateEnginesNow(en) }
+    public static func refreshModelLists(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRefreshModelLists) }
+    public static var RUNNER_REFRESH_MODEL_LISTS: String { refreshModelLists(en) }
+    public static func enginesFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnginesFooter) }
+    public static var RUNNER_ENGINES_FOOTER: String { enginesFooter(en) }
+    public static func engineKeysOr(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.engineKeysOr) }
+    public static var ENGINE_KEYS_OR: String { engineKeysOr(en) }
+    public static func engineKeysLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.engineKeysLead) }
+    public static var ENGINE_KEYS_LEAD: String { engineKeysLead(en) }
+    public static func engineKeysRest(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.engineKeysRest) }
+    public static var ENGINE_KEYS_REST: String { engineKeysRest(en) }
+    public static func engineKeysConnect(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.engineKeysConnect) }
+    public static var ENGINE_KEYS_CONNECT: String { engineKeysConnect(en) }
+    public static func engineKeysTag(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.engineKeysTag) }
+    public static var ENGINE_KEYS_TAG: String { engineKeysTag(en) }
+    public static func engineKeysManage(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.engineKeysManage) }
+    public static var ENGINE_KEYS_MANAGE: String { engineKeysManage(en) }
+    public static func enginesManagedFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnginesManagedFooter) }
+    public static var RUNNER_ENGINES_MANAGED_FOOTER: String { enginesManagedFooter(en) }
+    public static func enginesOfflineFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnginesOfflineFooter) }
+    public static var RUNNER_ENGINES_OFFLINE_FOOTER: String { enginesOfflineFooter(en) }
 
-    public static let RUNNER_ABOUT_NAME = "Name"
-    public static let RUNNER_ABOUT_HOSTNAME = "Hostname"
-    public static let RUNNER_ABOUT_VERSION = "Version"
-    public static let RUNNER_ABOUT_RUNS_AS = "Runs As"
-    public static let RUNNER_ABOUT_REPOS_FOLDER = "Repos Folder"
-    public static let RUNNER_ABOUT_LAST_CHECK_IN = "Last Check-in"
-    public static let RUNNER_ABOUT_REGISTERED = "Registered"
-    public static let RUNNER_ABOUT_LAST_UPDATE = "Last Update"
-    public static let RUNNER_VERSION_LATEST = "Latest"
-    public static let RUNNER_VERSION_INSTALLS_WHEN_IDLE = "installs when no turn is running"
-    /// The same, from a runner that reports its quiet window (`selfUpdate.quietWindowSeconds`, in whole minutes here).
-    public static func runnerVersionInstallsWhenQuiet(minutes: Int) -> String {
-        "installs when the runner has been idle for \(minutes) min"
+    public static func engineRenew(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineRenew) }
+    public static var RUNNER_ENGINE_RENEW: String { engineRenew(en) }
+    public static func runnerEngineLoginExpires(count: Int, unit: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineLoginExpires, ["count": .text("\(count)"), "unit": .text(unit)])
     }
-    public static let RUNNER_VERSION_NOT_ROLLED_OUT = "not rolled out to it yet"
-    /// A managed runner — the machine Orbit runs for the account — wherever its name is shown, unless the
-    /// owner renamed it. Its stored name (`orbit-managed` on a server before migration 1250) is the server's, not a word for anyone to read.
-    public static let MANAGED_RUNNER_LABEL = "Orbit Cloud"
-    /// A managed runner's version, when it reports none that is a release (its image is `managed-<sha>`).
-    public static let MANAGED_RUNNER_KEPT_UP_TO_DATE = "Kept up to date by Orbit"
-    /// About's Version note on a managed runner: Orbit rolls its image, so it neither updates itself nor needs to.
-    public static let MANAGED_RUNNER_UPDATED_BY_ORBIT = "Orbit moves it to each new build."
-    public static let RUNNER_RUNS_AS_ROOT = "root"
-    public static let RUNNER_RUNS_AS_REGULAR_USER = "regular user"
-    public static let RUNNER_ROOT_NO_BYPASS =
-        "Runs as root, so sessions here can’t use Bypass permissions."
-    public static func runnerUpdatedFromTo(from: String, to: String) -> String { "\(from) → \(to)" }
-    public static func runnerVersionUpdatingTo(version: String) -> String { "updating to \(version)" }
-
-    // MARK: Orbit Cloud's Update card (docs/managed-runner-update-now-design.md), the web's managed* sentences
-
-    /// About's Version on Orbit Cloud: the build it runs, with the day it was built when known.
-    public static func managedBuildLine(sha: String) -> String { "Build \(sha)" }
-    public static func managedBuildLineBuilt(sha: String, built: String) -> String { "Build \(sha) · \(built)" }
-    /// A build named by the day it was built: `the Nov 18 build`.
-    public static func managedBuildNamed(name: String) -> String { "the \(name) build" }
-    /// `build` is the build's name with its first letter capital: `The Nov 18 build`.
-    public static func managedUpdateAvailableTitle(build: String) -> String { "\(build) is available" }
-    /// A runner the account's Beta updates holds back from a newer beta (`betaHeld`, docs/runner-beta-updates-design.md): the
-    /// line in its Update card's place, and the button that opens the Beta updates row.
-    public static func runnerBetaHeldTitle(latest: String) -> String {
-        "Beta \(latest) available · Beta updates are off"
-    }
-    public static let RUNNER_BETA_HELD_ACTION = "Beta updates…"
-    /// Orbit Cloud's machine row while a newer build waits: the update dot's word and its tooltip.
-    public static let MANAGED_UPDATE_ROW_LABEL = "Update"
-    public static let MANAGED_UPDATE_ROW_TITLE = "A new build is available"
-    public static let MANAGED_UPDATE_AVAILABLE_BODY =
-        "It moves the next time this runner is idle. Update Now restarts it on the new build now — usually under a minute. Your files, sign-ins and sessions stay."
-    public static func managedUpdateRestartingTitle(build: String) -> String { "Restarting on \(build)…" }
-    public static func managedUpdateUpdatedTitle(build: String) -> String { "Updated to \(build)" }
-    public static let MANAGED_UPDATE_TAG_UPDATED = "Updated"
-    public static func managedUpdateNowBodyNone(build: String) -> String {
-        "No turn is running. It restarts on \(build) — usually under a minute. Your files, sign-ins and sessions stay."
-    }
-    public static func managedUpdateNowBodyOne(build: String) -> String {
-        "It stops this turn and restarts on \(build) — usually under a minute. It then continues where it stopped, with a note that the update interrupted it."
-    }
-    public static func managedUpdateNowBodyMany(build: String) -> String {
-        "It stops these turns and restarts on \(build) — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it."
-    }
-    /// Below the turns: a new container ends background jobs and the services they started.
-    public static func managedUpdateNowJobs(jobs: Int, noun: String) -> String {
-        "\(jobs) \(noun) in these sessions stop, and so do the services they started. Waiting work starts once it is back."
-    }
-    public static let MANAGED_UPDATE_NOW_SERVICES =
-        "Services started in these sessions stop. Waiting work starts once it is back."
-
-    // MARK: the Update card (docs/runner-update-drain-design.md, board 4)
-
-    public static let RUNNER_UPDATE_TAG_AVAILABLE = "Available"
-    public static let RUNNER_UPDATE_TAG_DRAINING = "Not taking new work"
-    public static let RUNNER_UPDATE_TAG_RESTARTING = "Restarting"
-    public static let RUNNER_UPDATE_TAG_POSTPONED = "Postponed"
-    public static func runnerUpdateAvailableTitle(version: String) -> String { "\(version) is available" }
-    public static let RUNNER_UPDATE_AVAILABLE_BODY =
-        "It installs when no turn is running. If turns keep running for an hour, it stops taking new "
-        + "work so they can finish."
-    /// The Available card's body for a runner that reports its quiet window; unit is RUNNER_UNIT_MINUTE(S).
-    public static func runnerUpdateAvailableBodyQuiet(minutes: Int, unit: String) -> String {
-        "It installs once the runner has been idle for \(minutes) \(unit). If it stays busy for an hour, "
-            + "it stops taking new work so its turns can finish."
-    }
-    public static func runnerUpdateDrainingTitle(version: String) -> String { "Updating to \(version)" }
-    public static func runnerUpdateDrainingBody(version: String, since: String) -> String {
-        "\(version) has been waiting since \(since). After an hour it stopped taking new work so the turns "
-            + "in flight can finish; then it installs and restarts."
-    }
-    public static let RUNNER_UPDATE_DRAINING_BODY_NO_SINCE =
-        "It stopped taking new work so the turns in flight can finish; then it installs and restarts."
-    public static let RUNNER_UPDATE_TURN = "turn"
-    public static let RUNNER_UPDATE_TURNS = "turns"
-    public static func runnerUpdateWaitingForOf(left: Int, of: Int, unit: String) -> String {
-        "Waiting for \(left) of \(of) \(unit)"
-    }
-    public static func runnerUpdateWaitingFor(left: Int, unit: String) -> String { "Waiting for \(left) \(unit)" }
-    public static func runnerUpdateWaitedMinutes(minutes: Int) -> String { "\(minutes) min" }
-    public static func runnerUpdateWaitedHoursMinutes(hours: Int, minutes: Int) -> String {
-        "\(hours) h \(minutes) min"
-    }
-    public static func runnerUpdateWaitedHours(hours: Int) -> String { "\(hours) h" }
-    public static func runnerUpdateTurnRunning(duration: String) -> String { "running \(duration)" }
-    public static let RUNNER_UPDATE_UNTITLED_TURN = "Untitled session"
-    public static func runnerUpdateRestartingTitle(version: String) -> String { "Restarting into \(version)…" }
-    public static let RUNNER_UPDATE_RESTARTING_BODY = "Usually under a minute."
-    /// Restarting for the owner's Update Now, which interrupted one turn — or several.
-    public static let RUNNER_UPDATE_RESTARTING_BODY_ONE = "1 interrupted turn continues once it is back. Usually under a minute."
-    public static func runnerUpdateRestartingBodyMany(turns: Int) -> String {
-        "\(turns) interrupted turns continue once it is back. Usually under a minute."
+    public static func engineAccountSignedOutNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineAccountSignedOutNote) }
+    public static var RUNNER_ENGINE_ACCOUNT_SIGNED_OUT_NOTE: String { engineAccountSignedOutNote(en) }
+    public static func runnerEngineSignedOutAlone(engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineSignedOutAlone, ["engine": .text(engine)])
     }
 
-    // The Updated card (board 4): shown for a day after the update, then About's Last Update says it.
-    public static func runnerUpdateUpdatedTitle(version: String) -> String { "Updated to \(version)" }
-    /// How long the restart took: `34 s`, `1 min 12 s`, `2 min` (chosen by `runnerUpdateTook`).
-    public static func runnerUpdateTookSeconds(seconds: Int) -> String { "\(seconds) s" }
-    public static func runnerUpdateTookMinutesSeconds(minutes: Int, seconds: Int) -> String { "\(minutes) min \(seconds) s" }
-    public static func runnerUpdateTookMinutes(minutes: Int) -> String { "\(minutes) min" }
-    /// The Updated card's body: `Took 34 s.`, then what became of the turns Update Now interrupted.
-    public static func runnerUpdateUpdatedTook(took: String) -> String { "Took \(took)." }
-    public static let RUNNER_UPDATE_RESUMED_ONE = "1 interrupted turn resumed."
-    public static func runnerUpdateResumedMany(turns: Int) -> String { "\(turns) interrupted turns resumed." }
-
-    // Update Now… (board 3 ⑧ on the web; board 5's confirmation on iOS): install the waiting release
-    // now, interrupting the turns in flight, which continue once the runner is back.
-    public static func runnerUpdateNowTitle(runner: String) -> String { "Update \(runner) now?" }
-    /// The confirmation's first paragraph, by how many turns it interrupts: none, one, several.
-    public static func runnerUpdateNowBodyNone(version: String) -> String {
-        "No turn is running. It installs \(version) and restarts — usually under a minute."
+    public static func runnerEnginesChecked(when: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEnginesChecked, ["when": .text(when)])
     }
-    public static func runnerUpdateNowBodyOne(version: String) -> String {
-        "It stops this turn, installs \(version) and restarts — usually under a minute. It then continues where it stopped, with a note that the update interrupted it."
+    public static func runnerEnginesReported(when: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEnginesReported, ["when": .text(when)])
     }
-    public static func runnerUpdateNowBodyMany(version: String) -> String {
-        "It stops these turns, installs \(version) and restarts — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it."
+    public static func runnerEngineAccountsSignedIn(count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineAccountsSignedIn, ["count": .text("\(count)")])
     }
-    /// Below the turns. A self-update re-execs the runner, which hands background jobs on; services stop.
-    public static let RUNNER_UPDATE_NOW_JOBS_NOTE =
-        "Background jobs in those sessions keep running; services they started are stopped. Waiting work starts once it is back."
-    /// The red button: `Interrupt 1 Turn and Update`, `Interrupt 2 Turns and Update`; with nothing running, RUNNER_UPDATE_NOW_CONFIRM.
-    public static let RUNNER_UPDATE_NOW_CONFIRM_ONE = "Interrupt 1 Turn and Update"
-    public static func runnerUpdateNowConfirmMany(turns: Int) -> String { "Interrupt \(turns) Turns and Update" }
-    public static let RUNNER_UPDATE_NOW_FAILED = "Couldn’t update the runner"
-    /// The toast once the server took it.
-    public static func runnerUpdateNowToast(version: String) -> String { "Restarting into \(version)…" }
-
-    // The transcript (D4): the interrupt the update made, naming the release where the runner did.
-    public static func runnerUpdateInterruptedTo(version: String) -> String { "⊘ interrupted — the runner updated to \(version)" }
-    public static let RUNNER_UPDATE_INTERRUPTED = "⊘ interrupted — the runner updated"
-    public static func runnerUpdatePostponedTitle(version: String, until: String) -> String {
-        "\(version) postponed until \(until)"
+    public static func runnerEngineCouldntCheckAccounts(count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineCouldntCheckAccounts, ["count": .text("\(count)")])
     }
-    public static let RUNNER_UPDATE_LATER = "Later"
-    public static let RUNNER_UPDATE_CHANGE = "Change"
-    public static let RUNNER_UPDATE_LATER_HOUR = "Postpone 1 hour"
-    public static let RUNNER_UPDATE_LATER_TONIGHT = "Postpone until tonight"
-    public static let RUNNER_UPDATE_LATER_TOMORROW = "Postpone until tomorrow"
-    public static func runnerUpdateLaterUntil(clock: String) -> String { "until \(clock)" }
-    public static func runnerUpdatePostponedToast(clock: String) -> String {
-        "Update postponed until \(clock) — the runner takes work again."
+    public static func runnerEngineAccountsUnchecked(count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineAccountsUnchecked, ["count": .text("\(count)")])
     }
-    public static let RUNNER_UPDATE_POSTPONE_FAILED = "Couldn’t postpone the update"
-    public static let RUNNER_UPDATE_NOW = "Update Now…"
-    public static func runnerUpdateNowConfirmTitle(version: String) -> String { "Update to \(version) now?" }
-    public static let RUNNER_UPDATE_NOW_CONFIRM_BODY =
-        "The postponement ends. It installs as soon as no turn is running; if turns keep running for an hour, it stops taking new work so they can finish."
-    public static let RUNNER_UPDATE_NOW_CONFIRM = "Update Now"
-    public static func runnerUpdatePostponedBody(until: String) -> String {
-        "Taking work as usual. At \(until) it waits for the turns in flight again, for up to an hour."
+    public static func runnerEngineCouldntCheckNote(l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineCouldntCheckNote)
+    }
+    public static func engineKeychainUnreadableNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineKeychainUnreadableNote) }
+    public static var RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE: String { engineKeychainUnreadableNote(en) }
+    public static func runnerEngineNext(account: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineNext, ["account": .text(account)])
+    }
+    public static func runnerEngineUpdateFailed(version: String, when: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerEngineUpdateFailed, ["version": .text(version), "when": .text(when)])
     }
 
-    public static let RUNNER_ROTATE_TOKEN = "Rotate Token…"
-    public static let RUNNER_ROTATE_TOKEN_FOOTER =
-        "Replaces this runner’s credential. It stays offline until the new token is in its "
-        + "~/.orbit/config.json and it restarts."
-    public static let RUNNER_REMOVE = "Remove Runner"
-    public static let RUNNER_REMOVE_FOOTER =
-        "Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. "
-        + "If it was the last machine, attach another to start new sessions."
-
-    /// The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and
-    /// Copy prompt are `WelcomeCopy`'s.
-    public static let RUNNER_ASK_AGENT = "Ask the agent on that machine"
-    public static let RUNNER_ASK_AGENT_HELP =
-        "Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you."
-    public static let RUNNER_RUN_YOURSELF = "Or run the command yourself"
-    public static let RUNNER_ADD_LEAD =
-        "Run this on the machine you want to add. It installs Orbit, then asks you to confirm the "
-        + "machine is yours."
-    public static let RUNNER_PLATFORM_MACOS = "macOS"
-    public static let RUNNER_PLATFORM_LINUX = "Linux"
-    public static let RUNNER_PLATFORM_WINDOWS = "Windows"
-    public static let RUNNER_COPY = "Copy"
-    public static let RUNNER_SHARE = "Share"
-    public static let RUNNER_WAITING_FOR_NEW = "Waiting for a new runner to check in…"
-    public static let RUNNER_NO_BROWSER = "No browser on that machine?"
-    public static let RUNNER_DEVICE_CODE = "Code"
-    public static let RUNNER_DEVICE_CODE_PLACEHOLDER = "ABCD-1234"
-    public static let RUNNER_DEVICE_CODE_FOOTER =
-        "orbit register prints a code there. Enter it to approve the machine from this phone — its "
-        + "name and hostname show before you confirm."
-    public static let RUNNER_APPROVE = "Approve"
-    /// Approve, for a request whose name a runner of this account already has.
-    public static let RUNNER_REREGISTER = "Re-register"
-    public static let RUNNER_DENY = "Deny"
-
-    // What became of a request looked up by its code, and a runner already of its name: the web
-    // /enroll page's words.
-    public static let RUNNER_DEVICE_APPROVED = "Machine registered"
-    public static func runnerDeviceApprovedDetail(name: String) -> String {
-        "\(name) is on your account. Go back to the terminal — it finishes setting up by itself."
+    public static func workspaceWorktrees(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerWorkspaceWorktrees) }
+    public static var RUNNER_WORKSPACE_WORKTREES: String { workspaceWorktrees(en) }
+    public static func runnerWorkspaceRunning(count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerWorkspaceRunning, ["count": .text("\(count)")])
     }
-    public static let RUNNER_DEVICE_DENIED = "Request denied"
-    public static let RUNNER_DEVICE_DENIED_DETAIL =
-        "Nothing was added to your account. orbit register in that terminal stops and says the request "
-        + "was denied."
-    public static func runnerDeviceNameTaken(name: String) -> String { "\"\(name)\" is already on your account" }
-    /// When the runner already of that name last checked in: `3d ago`.
-    public static func runnerDeviceLastOnline(when: String) -> String { "Last online \(when)." }
-    public static let RUNNER_DEVICE_NAME_TAKEN_DETAIL =
-        "Approving gives it a new credential and the old one stops working; its workspaces and history "
-        + "stay. A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
 
-    // The request a register link opened, drawn as the web /enroll page draws it: its title, the
-    // lines under it, and the page a link past its ten minutes opens on.
-    public static let RUNNER_ENROLL_TITLE = "Approve this machine?"
-    public static let RUNNER_ENROLL_REREGISTER_TITLE = "Re-register this machine?"
-    public static let RUNNER_ENROLL_LEAD =
-        "A terminal ran orbit register and is waiting. Approve only if that was you, just now."
-    public static let RUNNER_ENROLL_CODE_HINT = "It should match the code in your terminal."
-    public static let RUNNER_ENROLL_NOTE =
-        "Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any "
-        + "time in Settings → Machines & models."
-    public static let RUNNER_ENROLL_EXPIRED = "This link has expired"
-    public static let RUNNER_ENROLL_EXPIRED_DETAIL =
-        "A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one."
+    public static func aboutName(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAboutName) }
+    public static var RUNNER_ABOUT_NAME: String { aboutName(en) }
+    public static func aboutHostname(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAboutHostname) }
+    public static var RUNNER_ABOUT_HOSTNAME: String { aboutHostname(en) }
+    public static func aboutVersion(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAboutVersion) }
+    public static var RUNNER_ABOUT_VERSION: String { aboutVersion(en) }
+    public static func aboutRunsAs(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAboutRunsAs) }
+    public static var RUNNER_ABOUT_RUNS_AS: String { aboutRunsAs(en) }
+    public static func aboutReposFolder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAboutReposFolder) }
+    public static var RUNNER_ABOUT_REPOS_FOLDER: String { aboutReposFolder(en) }
+    public static func aboutLastCheckIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAboutLastCheckIn) }
+    public static var RUNNER_ABOUT_LAST_CHECK_IN: String { aboutLastCheckIn(en) }
+    public static func aboutRegistered(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAboutRegistered) }
+    public static var RUNNER_ABOUT_REGISTERED: String { aboutRegistered(en) }
+    public static func aboutLastUpdate(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAboutLastUpdate) }
+    public static var RUNNER_ABOUT_LAST_UPDATE: String { aboutLastUpdate(en) }
+    public static func versionLatest(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerVersionLatest) }
+    public static var RUNNER_VERSION_LATEST: String { versionLatest(en) }
+    public static func versionInstallsWhenIdle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerVersionInstallsWhenIdle) }
+    public static var RUNNER_VERSION_INSTALLS_WHEN_IDLE: String { versionInstallsWhenIdle(en) }
+    public static func runnerVersionInstallsWhenQuiet(minutes: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerVersionInstallsWhenQuiet, ["minutes": .text("\(minutes)")])
+    }
+    public static func versionNotRolledOut(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerVersionNotRolledOut) }
+    public static var RUNNER_VERSION_NOT_ROLLED_OUT: String { versionNotRolledOut(en) }
+    public static func managedRunnerLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedRunnerLabel) }
+    public static var MANAGED_RUNNER_LABEL: String { managedRunnerLabel(en) }
+    public static func managedRunnerKeptUpToDate(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedRunnerKeptUpToDate) }
+    public static var MANAGED_RUNNER_KEPT_UP_TO_DATE: String { managedRunnerKeptUpToDate(en) }
+    public static func managedRunnerUpdatedByOrbit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedRunnerUpdatedByOrbit) }
+    public static var MANAGED_RUNNER_UPDATED_BY_ORBIT: String { managedRunnerUpdatedByOrbit(en) }
+    public static func runsAsRoot(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRunsAsRoot) }
+    public static var RUNNER_RUNS_AS_ROOT: String { runsAsRoot(en) }
+    public static func runsAsRegularUser(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRunsAsRegularUser) }
+    public static var RUNNER_RUNS_AS_REGULAR_USER: String { runsAsRegularUser(en) }
+    public static func rootNoBypass(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRootNoBypass) }
+    public static var RUNNER_ROOT_NO_BYPASS: String { rootNoBypass(en) }
+    public static func runnerUpdatedFromTo(from: String, to: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdatedFromTo, ["from": .text(from), "to": .text(to)])
+    }
+    public static func runnerVersionUpdatingTo(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerVersionUpdatingTo, ["version": .text(version)])
+    }
+
+    // MARK: Orbit Cloud's Update card
+
+    public static func managedBuildLine(sha: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedBuildLine, ["sha": .text(sha)])
+    }
+    public static func managedBuildLineBuilt(sha: String, built: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedBuildLineBuilt, ["sha": .text(sha), "built": .text(built)])
+    }
+    public static func managedBuildNamed(name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedBuildNamed, ["name": .text(name)])
+    }
+    public static func managedUpdateAvailableTitle(build: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedUpdateAvailableTitle, ["build": .text(build)])
+    }
+    public static func runnerBetaHeldTitle(latest: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerBetaHeldTitle, ["latest": .text(latest)])
+    }
+    public static func betaHeldAction(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerBetaHeldAction) }
+    public static var RUNNER_BETA_HELD_ACTION: String { betaHeldAction(en) }
+    public static func managedUpdateRowLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedUpdateRowLabel) }
+    public static var MANAGED_UPDATE_ROW_LABEL: String { managedUpdateRowLabel(en) }
+    public static func managedUpdateRowTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedUpdateRowTitle) }
+    public static var MANAGED_UPDATE_ROW_TITLE: String { managedUpdateRowTitle(en) }
+    public static func managedUpdateAvailableBody(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedUpdateAvailableBody) }
+    public static var MANAGED_UPDATE_AVAILABLE_BODY: String { managedUpdateAvailableBody(en) }
+    public static func managedUpdateRestartingTitle(build: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedUpdateRestartingTitle, ["build": .text(build)])
+    }
+    public static func managedUpdateUpdatedTitle(build: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedUpdateUpdatedTitle, ["build": .text(build)])
+    }
+    public static func managedUpdateTagUpdated(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedUpdateTagUpdated) }
+    public static var MANAGED_UPDATE_TAG_UPDATED: String { managedUpdateTagUpdated(en) }
+    public static func managedUpdateNowBodyNone(build: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedUpdateNowBodyNone, ["build": .text(build)])
+    }
+    public static func managedUpdateNowBodyOne(build: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedUpdateNowBodyOne, ["build": .text(build)])
+    }
+    public static func managedUpdateNowBodyMany(build: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedUpdateNowBodyMany, ["build": .text(build)])
+    }
+    public static func managedUpdateNowJobs(jobs: Int, noun: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.managedUpdateNowJobs, ["jobs": .text("\(jobs)"), "noun": .text(noun)])
+    }
+    public static func managedUpdateNowServices(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.managedUpdateNowServices) }
+    public static var MANAGED_UPDATE_NOW_SERVICES: String { managedUpdateNowServices(en) }
+
+    // MARK: the Update card
+
+    public static func updateTagAvailable(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateTagAvailable) }
+    public static var RUNNER_UPDATE_TAG_AVAILABLE: String { updateTagAvailable(en) }
+    public static func updateTagDraining(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateTagDraining) }
+    public static var RUNNER_UPDATE_TAG_DRAINING: String { updateTagDraining(en) }
+    public static func updateTagRestarting(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateTagRestarting) }
+    public static var RUNNER_UPDATE_TAG_RESTARTING: String { updateTagRestarting(en) }
+    public static func updateTagPostponed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateTagPostponed) }
+    public static var RUNNER_UPDATE_TAG_POSTPONED: String { updateTagPostponed(en) }
+    public static func runnerUpdateAvailableTitle(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateAvailableTitle, ["version": .text(version)])
+    }
+    public static func updateAvailableBody(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateAvailableBody) }
+    public static var RUNNER_UPDATE_AVAILABLE_BODY: String { updateAvailableBody(en) }
+    public static func runnerUpdateAvailableBodyQuiet(minutes: Int, unit: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateAvailableBodyQuiet, ["minutes": .text("\(minutes)"), "unit": .text(unit)])
+    }
+    public static func runnerUpdateDrainingTitle(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateDrainingTitle, ["version": .text(version)])
+    }
+    public static func runnerUpdateDrainingBody(version: String, since: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateDrainingBody, ["version": .text(version), "since": .text(since)])
+    }
+    public static func updateDrainingBodyNoSince(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateDrainingBodyNoSince) }
+    public static var RUNNER_UPDATE_DRAINING_BODY_NO_SINCE: String { updateDrainingBodyNoSince(en) }
+    public static func updateTurn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateTurn) }
+    public static var RUNNER_UPDATE_TURN: String { updateTurn(en) }
+    public static func updateTurns(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateTurns) }
+    public static var RUNNER_UPDATE_TURNS: String { updateTurns(en) }
+    public static func runnerUpdateWaitingForOf(left: Int, of: Int, unit: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateWaitingForOf, ["left": .text("\(left)"), "of": .text("\(of)"), "unit": .text(unit)])
+    }
+    public static func runnerUpdateWaitingFor(left: Int, unit: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateWaitingFor, ["left": .text("\(left)"), "unit": .text(unit)])
+    }
+    public static func runnerUpdateWaitedMinutes(minutes: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateWaitedMinutes, ["minutes": .text("\(minutes)")])
+    }
+    public static func runnerUpdateWaitedHoursMinutes(hours: Int, minutes: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateWaitedHoursMinutes, ["hours": .text("\(hours)"), "minutes": .text("\(minutes)")])
+    }
+    public static func runnerUpdateWaitedHours(hours: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateWaitedHours, ["hours": .text("\(hours)")])
+    }
+    public static func runnerUpdateTurnRunning(duration: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateTurnRunning, ["duration": .text(duration)])
+    }
+    public static func updateUntitledTurn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateUntitledTurn) }
+    public static var RUNNER_UPDATE_UNTITLED_TURN: String { updateUntitledTurn(en) }
+    public static func runnerUpdateRestartingTitle(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateRestartingTitle, ["version": .text(version)])
+    }
+    public static func updateRestartingBody(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateRestartingBody) }
+    public static var RUNNER_UPDATE_RESTARTING_BODY: String { updateRestartingBody(en) }
+    public static func updateRestartingBodyOne(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateRestartingBodyOne) }
+    public static var RUNNER_UPDATE_RESTARTING_BODY_ONE: String { updateRestartingBodyOne(en) }
+    public static func runnerUpdateRestartingBodyMany(turns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateRestartingBodyMany, ["turns": .text("\(turns)")])
+    }
+
+    public static func runnerUpdateUpdatedTitle(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateUpdatedTitle, ["version": .text(version)])
+    }
+    public static func runnerUpdateTookSeconds(seconds: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateTookSeconds, ["seconds": .text("\(seconds)")])
+    }
+    public static func runnerUpdateTookMinutesSeconds(minutes: Int, seconds: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateTookMinutesSeconds, ["minutes": .text("\(minutes)"), "seconds": .text("\(seconds)")])
+    }
+    public static func runnerUpdateTookMinutes(minutes: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateTookMinutes, ["minutes": .text("\(minutes)")])
+    }
+    public static func runnerUpdateUpdatedTook(took: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateUpdatedTook, ["took": .text(took)])
+    }
+    public static func updateResumedOne(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateResumedOne) }
+    public static var RUNNER_UPDATE_RESUMED_ONE: String { updateResumedOne(en) }
+    public static func runnerUpdateResumedMany(turns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateResumedMany, ["turns": .text("\(turns)")])
+    }
+
+    public static func runnerUpdateNowTitle(runner: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateNowTitle, ["runner": .text(runner)])
+    }
+    public static func runnerUpdateNowBodyNone(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateNowBodyNone, ["version": .text(version)])
+    }
+    public static func runnerUpdateNowBodyOne(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateNowBodyOne, ["version": .text(version)])
+    }
+    public static func runnerUpdateNowBodyMany(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateNowBodyMany, ["version": .text(version)])
+    }
+    public static func updateNowJobsNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateNowJobsNote) }
+    public static var RUNNER_UPDATE_NOW_JOBS_NOTE: String { updateNowJobsNote(en) }
+    public static func updateNowConfirmOne(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateNowConfirmOne) }
+    public static var RUNNER_UPDATE_NOW_CONFIRM_ONE: String { updateNowConfirmOne(en) }
+    public static func runnerUpdateNowConfirmMany(turns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateNowConfirmMany, ["turns": .text("\(turns)")])
+    }
+    public static func updateNowFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateNowFailed) }
+    public static var RUNNER_UPDATE_NOW_FAILED: String { updateNowFailed(en) }
+    public static func runnerUpdateNowToast(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateNowToast, ["version": .text(version)])
+    }
+
+    public static func runnerUpdateInterruptedTo(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateInterruptedTo, ["version": .text(version)])
+    }
+    public static func updateInterrupted(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateInterrupted) }
+    public static var RUNNER_UPDATE_INTERRUPTED: String { updateInterrupted(en) }
+    public static func runnerUpdatePostponedTitle(version: String, until: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdatePostponedTitle, ["version": .text(version), "until": .text(until)])
+    }
+    public static func updateLater(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateLater) }
+    public static var RUNNER_UPDATE_LATER: String { updateLater(en) }
+    public static func updateChange(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateChange) }
+    public static var RUNNER_UPDATE_CHANGE: String { updateChange(en) }
+    public static func updateLaterHour(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateLaterHour) }
+    public static var RUNNER_UPDATE_LATER_HOUR: String { updateLaterHour(en) }
+    public static func updateLaterTonight(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateLaterTonight) }
+    public static var RUNNER_UPDATE_LATER_TONIGHT: String { updateLaterTonight(en) }
+    public static func updateLaterTomorrow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateLaterTomorrow) }
+    public static var RUNNER_UPDATE_LATER_TOMORROW: String { updateLaterTomorrow(en) }
+    public static func runnerUpdateLaterUntil(clock: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateLaterUntil, ["clock": .text(clock)])
+    }
+    public static func runnerUpdatePostponedToast(clock: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdatePostponedToast, ["clock": .text(clock)])
+    }
+    public static func updatePostponeFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdatePostponeFailed) }
+    public static var RUNNER_UPDATE_POSTPONE_FAILED: String { updatePostponeFailed(en) }
+    public static func updateNow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateNow) }
+    public static var RUNNER_UPDATE_NOW: String { updateNow(en) }
+    public static func runnerUpdateNowConfirmTitle(version: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdateNowConfirmTitle, ["version": .text(version)])
+    }
+    public static func updateNowConfirmBody(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateNowConfirmBody) }
+    public static var RUNNER_UPDATE_NOW_CONFIRM_BODY: String { updateNowConfirmBody(en) }
+    public static func updateNowConfirm(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateNowConfirm) }
+    public static var RUNNER_UPDATE_NOW_CONFIRM: String { updateNowConfirm(en) }
+    public static func runnerUpdatePostponedBody(until: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdatePostponedBody, ["until": .text(until)])
+    }
+
+    public static func rotateToken(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRotateToken) }
+    public static var RUNNER_ROTATE_TOKEN: String { rotateToken(en) }
+    public static func rotateTokenFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRotateTokenFooter) }
+    public static var RUNNER_ROTATE_TOKEN_FOOTER: String { rotateTokenFooter(en) }
+    public static func remove(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRemove) }
+    public static var RUNNER_REMOVE: String { remove(en) }
+    public static func removeFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRemoveFooterApple) }
+    public static var RUNNER_REMOVE_FOOTER: String { removeFooter(en) }
+
+    public static func askAgent(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAskAgent) }
+    public static var RUNNER_ASK_AGENT: String { askAgent(en) }
+    public static func askAgentHelp(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAskAgentHelp) }
+    public static var RUNNER_ASK_AGENT_HELP: String { askAgentHelp(en) }
+    public static func runYourself(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRunYourself) }
+    public static var RUNNER_RUN_YOURSELF: String { runYourself(en) }
+    public static func addLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerAddLead) }
+    public static var RUNNER_ADD_LEAD: String { addLead(en) }
+    public static func platformMacos(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerPlatformMacos) }
+    public static var RUNNER_PLATFORM_MACOS: String { platformMacos(en) }
+    public static func platformLinux(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerPlatformLinux) }
+    public static var RUNNER_PLATFORM_LINUX: String { platformLinux(en) }
+    public static func platformWindows(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerPlatformWindows) }
+    public static var RUNNER_PLATFORM_WINDOWS: String { platformWindows(en) }
+    public static func copy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerCopy) }
+    public static var RUNNER_COPY: String { copy(en) }
+    public static func share(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerShare) }
+    public static var RUNNER_SHARE: String { share(en) }
+    public static func waitingForNew(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerWaitingForNew) }
+    public static var RUNNER_WAITING_FOR_NEW: String { waitingForNew(en) }
+    public static func noBrowser(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerNoBrowser) }
+    public static var RUNNER_NO_BROWSER: String { noBrowser(en) }
+    public static func deviceCode(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDeviceCode) }
+    public static var RUNNER_DEVICE_CODE: String { deviceCode(en) }
+    public static func deviceCodePlaceholder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDeviceCodePlaceholder) }
+    public static var RUNNER_DEVICE_CODE_PLACEHOLDER: String { deviceCodePlaceholder(en) }
+    public static func deviceCodeFooter(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDeviceCodeFooter) }
+    public static var RUNNER_DEVICE_CODE_FOOTER: String { deviceCodeFooter(en) }
+    public static func approve(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerApprove) }
+    public static var RUNNER_APPROVE: String { approve(en) }
+    public static func reregister(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerReregister) }
+    public static var RUNNER_REREGISTER: String { reregister(en) }
+    public static func deny(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDeny) }
+    public static var RUNNER_DENY: String { deny(en) }
+
+    public static func deviceApproved(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDeviceApproved) }
+    public static var RUNNER_DEVICE_APPROVED: String { deviceApproved(en) }
+    public static func runnerDeviceApprovedDetail(name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerDeviceApprovedDetail, ["name": .text(name)])
+    }
+    public static func deviceDenied(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDeviceDenied) }
+    public static var RUNNER_DEVICE_DENIED: String { deviceDenied(en) }
+    public static func deviceDeniedDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerDeviceDeniedDetail) }
+    public static var RUNNER_DEVICE_DENIED_DETAIL: String { deviceDeniedDetail(en) }
+    public static func runnerDeviceNameTaken(name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerDeviceNameTaken, ["name": .text(name)])
+    }
+    public static func runnerDeviceLastOnline(when: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerDeviceLastOnline, ["when": .text(when)])
+    }
+    public static func deviceNameTakenDetail(_ l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Settings.runnerDeviceNameTakenDetail, ["command": .text("orbit register --name <new-name>")])
+    }
+    public static var RUNNER_DEVICE_NAME_TAKEN_DETAIL: String { deviceNameTakenDetail(en) }
+
+    public static func enrollTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnrollTitle) }
+    public static var RUNNER_ENROLL_TITLE: String { enrollTitle(en) }
+    public static func enrollReregisterTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnrollReregisterTitle) }
+    public static var RUNNER_ENROLL_REREGISTER_TITLE: String { enrollReregisterTitle(en) }
+    public static func enrollLead(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnrollLead) }
+    public static var RUNNER_ENROLL_LEAD: String { enrollLead(en) }
+    public static func enrollCodeHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnrollCodeHint) }
+    public static var RUNNER_ENROLL_CODE_HINT: String { enrollCodeHint(en) }
+    public static func enrollNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnrollNote) }
+    public static var RUNNER_ENROLL_NOTE: String { enrollNote(en) }
+    public static func enrollExpired(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnrollExpired) }
+    public static var RUNNER_ENROLL_EXPIRED: String { enrollExpired(en) }
+    public static func enrollExpiredDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEnrollExpiredDetail) }
+    public static var RUNNER_ENROLL_EXPIRED_DETAIL: String { enrollExpiredDetail(en) }
 
     public static func runnerInstallCommandUnix(origin: String) -> String {
         "curl -fsSL \(origin)/install.sh | bash"
@@ -400,176 +549,214 @@ public enum RunnerPageCopy {
     public static func runnerInstallCommandWindows(origin: String) -> String {
         "irm \(origin)/install.ps1 | iex"
     }
-    /// Under the Windows tab, outside the command box: where to run it, and the Git for Windows requirement.
-    public static let RUNNER_WINDOWS_NOTE = "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing."
+    public static func windowsNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerWindowsNote) }
+    public static var RUNNER_WINDOWS_NOTE: String { windowsNote(en) }
 
-    public static let RUNNER_LOGIN_CLAUDE = "Claude"
-    public static let RUNNER_LOGIN_CODEX = "Codex"
-    public static let RUNNER_LOGIN_KIMI = "Kimi"
+    public static func loginClaude(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerLoginClaude) }
+    public static var RUNNER_LOGIN_CLAUDE: String { loginClaude(en) }
+    public static func loginCodex(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerLoginCodex) }
+    public static var RUNNER_LOGIN_CODEX: String { loginCodex(en) }
+    public static func loginKimi(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerLoginKimi) }
+    public static var RUNNER_LOGIN_KIMI: String { loginKimi(en) }
 
-    public static func runnerNamesTwo(first: String, second: String) -> String {
-        "\(first) and \(second)"
+    public static func runnerNamesTwo(first: String, second: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerNamesTwo, ["first": .text(first), "second": .text(second)])
     }
-    public static func runnerNamesMore(first: String, others: Int) -> String {
-        "\(first) and \(others) more"
+    public static func runnerNamesMore(first: String, others: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.runnerNamesMore, ["first": .text(first), "others": .text("\(others)")])
     }
-    /// Between names that are all listed, but before the last: `Claude Code, Codex and Kimi Code`.
-    public static let RUNNER_NAMES_COMMA = ", "
+    public static func namesComma(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerNamesComma) }
+    public static var RUNNER_NAMES_COMMA: String { namesComma(en) }
 
-    public static let RUNNER_UNIT_MINUTE = "minute"
-    public static let RUNNER_UNIT_MINUTES = "minutes"
-    public static let RUNNER_UNIT_HOUR = "hour"
-    public static let RUNNER_UNIT_HOURS = "hours"
-    public static let RUNNER_UNIT_DAY = "day"
-    public static let RUNNER_UNIT_DAYS = "days"
-    public static let ATTENTION_NEVER_CHECKED_IN = "Never checked in"
-    public static let ATTENTION_OFFLINE_ONE_SESSION_WAITS =
-        "Its 1 session waits until it checks in again."
-    public static let ATTENTION_OFFLINE_WAKE =
-        "Start the runner on that machine — it reconnects within 30 seconds."
+    public static func unitMinute(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUnitMinute) }
+    public static var RUNNER_UNIT_MINUTE: String { unitMinute(en) }
+    public static func unitMinutes(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUnitMinutes) }
+    public static var RUNNER_UNIT_MINUTES: String { unitMinutes(en) }
+    public static func unitHour(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUnitHour) }
+    public static var RUNNER_UNIT_HOUR: String { unitHour(en) }
+    public static func unitHours(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUnitHours) }
+    public static var RUNNER_UNIT_HOURS: String { unitHours(en) }
+    public static func unitDay(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUnitDay) }
+    public static var RUNNER_UNIT_DAY: String { unitDay(en) }
+    public static func unitDays(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUnitDays) }
+    public static var RUNNER_UNIT_DAYS: String { unitDays(en) }
+    public static func attentionNeverCheckedIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionNeverCheckedIn) }
+    public static var ATTENTION_NEVER_CHECKED_IN: String { attentionNeverCheckedIn(en) }
+    public static func attentionOfflineOneSessionWaits(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionOfflineOneSessionWaits) }
+    public static var ATTENTION_OFFLINE_ONE_SESSION_WAITS: String { attentionOfflineOneSessionWaits(en) }
+    public static func attentionOfflineWake(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionOfflineWake) }
+    public static var ATTENTION_OFFLINE_WAKE: String { attentionOfflineWake(en) }
 
-    public static func attentionOfflineFor(count: Int, unit: String) -> String {
-        "Offline for \(count) \(unit)"
+    public static func attentionOfflineFor(count: Int, unit: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionOfflineFor, ["count": .text("\(count)"), "unit": .text(unit)])
     }
-    public static func attentionOfflineSessionsWait(count: Int) -> String {
-        "Its \(count) sessions wait until it checks in again."
-    }
-
-    public static let ATTENTION_NO_CLI_SIGNED_IN_SHORT = "No coding CLI signed in"
-    public static let ATTENTION_NO_CLI_SIGNED_IN = "No coding CLI is signed in"
-    /// `cli` is the one login CLI installed there, by its own name: `Claude Code`.
-    public static func attentionNoCliSignedInDetail(cli: String) -> String {
-        "Nothing can run on this machine until one is. \(cli) is installed here."
-    }
-    /// `clis` names every login CLI installed there: `Claude Code and Codex`.
-    public static func attentionNoCliSignedInDetailMany(clis: String) -> String {
-        "Nothing can run on this machine until one is. \(clis) are installed here."
-    }
-
-    public static func attentionSignedOutShort(engine: String) -> String { "\(engine) signed out" }
-    public static func attentionSignedOutTitle(engine: String) -> String { "\(engine) is signed out" }
-    public static func attentionSignedOutDetail(workspace: String, engine: String) -> String {
-        "\(workspace) runs on this machine’s \(engine) login — its sessions fail until you sign in again."
-    }
-    public static func attentionSignedOutDetailMany(workspaces: String, engine: String) -> String {
-        "\(workspaces) run on this machine’s \(engine) login — their sessions fail until you sign in again."
+    public static func attentionOfflineSessionsWait(count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionOfflineSessionsWait, ["count": .text("\(count)")])
     }
 
-    public static let RUNNER_REPAIR = "Repair"
-    public static let RUNNER_GIT_MERGE = "a merge"
-    public static let RUNNER_GIT_REBASE = "a rebase"
-    public static let RUNNER_GIT_CHERRY_PICK = "a cherry-pick"
-    public static let RUNNER_GIT_REVERT = "a revert"
-    public static let RUNNER_GIT_CONFLICT = "a conflict"
-    public static let ATTENTION_CHECKOUT_DETAIL =
-        "Nothing can merge into it until it’s cleaned up. Repair saves everything it holds to an "
-        + "orbit/rescue-… branch, then returns it to its last commit."
-
-    public static func attentionCheckoutStuck(workspace: String, operation: String) -> String {
-        "\(workspace) checkout stuck in \(operation)"
+    public static func attentionNoCliSignedInShort(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionNoCliSignedInShort) }
+    public static var ATTENTION_NO_CLI_SIGNED_IN_SHORT: String { attentionNoCliSignedInShort(en) }
+    public static func attentionNoCliSignedIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionNoCliSignedIn) }
+    public static var ATTENTION_NO_CLI_SIGNED_IN: String { attentionNoCliSignedIn(en) }
+    public static func attentionNoCliSignedInDetail(cli: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionNoCliSignedInDetail, ["cli": .text(cli)])
+    }
+    public static func attentionNoCliSignedInDetailMany(clis: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionNoCliSignedInDetailMany, ["clis": .text(clis)])
     }
 
-    public static let RUNNER_QUOTA_FIVE_HOUR = "5-hour limit"
-    public static let RUNNER_QUOTA_DAILY = "daily limit"
-    public static let RUNNER_QUOTA_WEEKLY = "weekly limit"
-    public static let RUNNER_QUOTA_WEEKLY_OPUS = "weekly Opus limit"
-    public static let RUNNER_QUOTA_WEEKLY_SONNET = "weekly Sonnet limit"
-    public static let RUNNER_QUOTA_MONTHLY = "monthly limit"
-    public static let RUNNER_QUOTA_ANNUAL = "annual limit"
-    public static let RUNNER_QUOTA_OTHER = "usage limit"
-
-    public static func attentionQuotaShort(engine: String, window: String, percent: Int) -> String {
-        "\(engine) \(window) \(percent)%"
+    public static func attentionSignedOutShort(engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionSignedOutShort, ["engine": .text(engine)])
     }
-    public static func attentionQuotaTitle(engine: String, window: String, percent: Int) -> String {
-        "\(engine) \(window) at \(percent)%"
+    public static func attentionSignedOutTitle(engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionSignedOutTitle, ["engine": .text(engine)])
     }
-    public static func attentionQuotaResets(when: String) -> String { "Resets \(when)." }
-    public static func attentionQuotaDetail(workspace: String, engine: String) -> String {
-        "\(workspace) runs on this machine’s \(engine) login — its sessions pause if the limit runs out."
+    public static func attentionSignedOutDetail(workspace: String, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionSignedOutDetail, ["workspace": .text(workspace), "engine": .text(engine)])
     }
-    public static func attentionQuotaDetailMany(workspaces: String, engine: String) -> String {
-        "\(workspaces) run on this machine’s \(engine) login — their sessions pause if the limit runs out."
+    public static func attentionSignedOutDetailMany(workspaces: String, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionSignedOutDetailMany, ["workspaces": .text(workspaces), "engine": .text(engine)])
     }
 
-    public static let RUNNER_SET_A_RESERVE = "Set a Reserve…"
-    public static func attentionDiskFull(percent: Int) -> String { "Disk \(percent)% full" }
-    public static func attentionDiskNoReserve(free: String, total: String) -> String {
-        "\(free) GB free of \(total) GB. No reserve is set, so task runs keep landing here until the disk fills."
-    }
-    public static func attentionDiskBelowReserve(free: String, total: String,
-                                                  reserve: String) -> String {
-        "\(free) GB free of \(total) GB, under the \(reserve) GB it keeps free — new sessions and task runs wait until space frees up."
+    public static func repair(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerRepair) }
+    public static var RUNNER_REPAIR: String { repair(en) }
+    public static func gitMerge(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerGitMerge) }
+    public static var RUNNER_GIT_MERGE: String { gitMerge(en) }
+    public static func gitRebase(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerGitRebase) }
+    public static var RUNNER_GIT_REBASE: String { gitRebase(en) }
+    public static func gitCherryPick(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerGitCherryPick) }
+    public static var RUNNER_GIT_CHERRY_PICK: String { gitCherryPick(en) }
+    public static func gitRevert(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerGitRevert) }
+    public static var RUNNER_GIT_REVERT: String { gitRevert(en) }
+    public static func gitConflict(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerGitConflict) }
+    public static var RUNNER_GIT_CONFLICT: String { gitConflict(en) }
+    public static func attentionCheckoutDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionCheckoutDetail) }
+    public static var ATTENTION_CHECKOUT_DETAIL: String { attentionCheckoutDetail(en) }
+    public static func attentionCheckoutStuck(workspace: String, operation: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionCheckoutStuck, ["workspace": .text(workspace), "operation": .text(operation)])
     }
 
-    public static let ATTENTION_CANT_UPDATE_ITSELF = "Can’t update itself"
-    public static let RUNNER_COPY_COMMAND = "Copy Command"
-    /// The upgrade command when the runner doesn't say where it is installed: one too old to report it.
+    public static func quotaFiveHour(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerQuotaFiveHour) }
+    public static var RUNNER_QUOTA_FIVE_HOUR: String { quotaFiveHour(en) }
+    public static func quotaDaily(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerQuotaDaily) }
+    public static var RUNNER_QUOTA_DAILY: String { quotaDaily(en) }
+    public static func quotaWeekly(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerQuotaWeekly) }
+    public static var RUNNER_QUOTA_WEEKLY: String { quotaWeekly(en) }
+    public static func quotaWeeklyOpus(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerQuotaWeeklyOpus) }
+    public static var RUNNER_QUOTA_WEEKLY_OPUS: String { quotaWeeklyOpus(en) }
+    public static func quotaWeeklySonnet(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerQuotaWeeklySonnet) }
+    public static var RUNNER_QUOTA_WEEKLY_SONNET: String { quotaWeeklySonnet(en) }
+    public static func quotaMonthly(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerQuotaMonthly) }
+    public static var RUNNER_QUOTA_MONTHLY: String { quotaMonthly(en) }
+    public static func quotaAnnual(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerQuotaAnnual) }
+    public static var RUNNER_QUOTA_ANNUAL: String { quotaAnnual(en) }
+    public static func quotaOther(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerQuotaOther) }
+    public static var RUNNER_QUOTA_OTHER: String { quotaOther(en) }
+
+    public static func attentionQuotaShort(engine: String, window: String, percent: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionQuotaShort, ["engine": .text(engine), "window": .text(window), "percent": .text("\(percent)")])
+    }
+    public static func attentionQuotaTitle(engine: String, window: String, percent: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionQuotaTitle, ["engine": .text(engine), "window": .text(window), "percent": .text("\(percent)")])
+    }
+    public static func attentionQuotaResets(when: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionQuotaResets, ["when": .text(when)])
+    }
+    public static func attentionQuotaDetail(workspace: String, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionQuotaDetail, ["workspace": .text(workspace), "engine": .text(engine)])
+    }
+    public static func attentionQuotaDetailMany(workspaces: String, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionQuotaDetailMany, ["workspaces": .text(workspaces), "engine": .text(engine)])
+    }
+
+    public static func setAReserve(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerSetAReserve) }
+    public static var RUNNER_SET_A_RESERVE: String { setAReserve(en) }
+    public static func attentionDiskFull(percent: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionDiskFull, ["percent": .text("\(percent)")])
+    }
+    public static func attentionDiskNoReserve(free: String, total: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionDiskNoReserve, ["free": .text(free), "total": .text(total)])
+    }
+    public static func attentionDiskBelowReserve(free: String, total: String, reserve: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionDiskBelowReserve, ["free": .text(free), "total": .text(total), "reserve": .text(reserve)])
+    }
+
+    public static func attentionCantUpdateItself(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionCantUpdateItself) }
+    public static var ATTENTION_CANT_UPDATE_ITSELF: String { attentionCantUpdateItself(en) }
+    public static func copyCommand(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerCopyCommand) }
+    public static var RUNNER_COPY_COMMAND: String { copyCommand(en) }
     public static let RUNNER_UPGRADE_COMMAND = "sudo orbit upgrade"
-    /// The upgrade command for a runner that reports its install folder (`selfUpdate.installDir`). sudo runs
-    /// the binary by its path: it looks a bare `orbit` up only on its secure_path, which an account's own
-    /// ~/.orbit/bin is never on.
     public static func runnerUpgradeCommandIn(folder: String) -> String { "sudo \(folder)/orbit upgrade" }
-    public static func attentionCantUpdateItselfDetail(version: String, latest: String,
-                                                        command: String) -> String {
-        "It runs as a regular user, so it can’t replace its own binary — still on \(version), latest is \(latest). On that machine, run \(command)."
+    public static func attentionCantUpdateItselfDetail(version: String, latest: String, command: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionCantUpdateItselfDetail, ["version": .text(version), "latest": .text(latest), "command": .text(command)])
     }
 
-    public static let ATTENTION_INSTALL_FOLDER_NOT_WRITABLE = "Install folder isn’t writable"
-    public static let RUNNER_INSTALL_FOLDER = "its install folder"
-    public static let ATTENTION_UPDATES_TURNED_OFF = "Updates are turned off"
-    public static let ATTENTION_UPDATER_OFF = "Its updater is switched off"
-    public static let ATTENTION_UPDATES_TURN_ON =
-        "To turn them back on, remove ORBIT_NO_SELFUPDATE from the runner’s environment and restart it — "
-        + "on a Mac, opening the latest Orbit app does this."
-    public static let ATTENTION_RUNNER_UPDATE_FAILED = "Runner update failed"
-    public static let ATTENTION_UPDATE_DIDNT_GO_THROUGH = "Its last update didn’t go through"
-    public static let RUNNER_UPDATE_RUNNER_NOW = "Update Runner Now"
-    public static let RUNNER_UPDATE_RUNNER_REQUESTED =
-        "Checking for a runner release now — a new one installs once no turn is running."
-    public static func attentionInstallFolderNotWritableDetail(folder: String, version: String,
-                                                                latest: String, command: String) -> String {
-        "It can’t write to \(folder), so it can’t replace its own binary — still on \(version), latest is \(latest). On that machine, run \(command) once; after that it updates itself."
+    public static func attentionInstallFolderNotWritable(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionInstallFolderNotWritable) }
+    public static var ATTENTION_INSTALL_FOLDER_NOT_WRITABLE: String { attentionInstallFolderNotWritable(en) }
+    public static func installFolder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerInstallFolder) }
+    public static var RUNNER_INSTALL_FOLDER: String { installFolder(en) }
+    public static func attentionUpdatesTurnedOff(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionUpdatesTurnedOff) }
+    public static var ATTENTION_UPDATES_TURNED_OFF: String { attentionUpdatesTurnedOff(en) }
+    public static func attentionUpdaterOff(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionUpdaterOff) }
+    public static var ATTENTION_UPDATER_OFF: String { attentionUpdaterOff(en) }
+    public static func attentionUpdatesTurnOn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionUpdatesTurnOn) }
+    public static var ATTENTION_UPDATES_TURN_ON: String { attentionUpdatesTurnOn(en) }
+    public static func attentionRunnerUpdateFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionRunnerUpdateFailed) }
+    public static var ATTENTION_RUNNER_UPDATE_FAILED: String { attentionRunnerUpdateFailed(en) }
+    public static func attentionUpdateDidntGoThrough(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.attentionUpdateDidntGoThrough) }
+    public static var ATTENTION_UPDATE_DIDNT_GO_THROUGH: String { attentionUpdateDidntGoThrough(en) }
+    public static func updateRunnerNow(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateRunnerNow) }
+    public static var RUNNER_UPDATE_RUNNER_NOW: String { updateRunnerNow(en) }
+    public static func updateRunnerRequested(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdateRunnerRequested) }
+    public static var RUNNER_UPDATE_RUNNER_REQUESTED: String { updateRunnerRequested(en) }
+    public static func attentionInstallFolderNotWritableDetail(folder: String, version: String, latest: String, command: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionInstallFolderNotWritableDetail, [
+            "folder": .text(folder),
+            "version": .text(version),
+            "latest": .text(latest),
+            "command": .text(command),
+        ])
     }
-    public static func attentionUpdatesTurnedOffDetail(reason: String, version: String, latest: String) -> String {
-        "\(reason), so it doesn’t update itself — still on \(version), latest is \(latest)."
+    public static func attentionUpdatesTurnedOffDetail(reason: String, version: String, latest: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionUpdatesTurnedOffDetail, ["reason": .text(reason), "version": .text(version), "latest": .text(latest)])
     }
-    public static func attentionRunnerUpdateFailedDetail(reason: String, version: String,
-                                                          latest: String) -> String {
-        "\(reason). Still on \(version), latest is \(latest). It retries every 10 min — Update Runner Now tries again right away."
+    public static func attentionRunnerUpdateFailedDetail(reason: String, version: String, latest: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionRunnerUpdateFailedDetail, ["reason": .text(reason), "version": .text(version), "latest": .text(latest)])
     }
 
-    public static func attentionEngineUpdateFailed(engine: String) -> String {
-        "\(engine) update failed"
+    public static func attentionEngineUpdateFailed(engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionEngineUpdateFailed, ["engine": .text(engine)])
     }
-    public static func attentionEngineUpdateDetail(note: String) -> String {
-        "\(note). Orbit retries every 30 min — Update Engines Now tries again right away."
+    public static func attentionEngineUpdateDetail(note: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionEngineUpdateDetail, ["note": .text(note)])
     }
-    /// Fix with an agent: one press starts a session on that machine (`RunnerAgentFixLogic`).
-    public static let AGENT_FIX_BUTTON = "Fix with an agent"
-    /// In place of the button while that session is open; the link after it opens it.
-    public static func agentFixFixing(workspace: String) -> String { "An agent is fixing this in \(workspace) · " }
-    /// A transcript's history row, after the agent it was handed to finished; the link opens it.
-    public static func agentFixFixed(workspace: String) -> String { "Fixed by an agent in \(workspace) · " }
-    public static let AGENT_FIX_OPEN_SESSION = "Open session"
-    /// Under the button on an Install failed panel: where the session would run.
-    public static func agentFixStartsIn(workspace: String, engine: String) -> String {
-        "Starts a session in \(workspace) on this machine, with \(engine)."
+    public static func agentFixButton(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.agentFixButton) }
+    public static var AGENT_FIX_BUTTON: String { agentFixButton(en) }
+    public static func agentFixFixing(workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.agentFixFixing, ["workspace": .text(workspace)])
     }
-    /// After a signed-out reason on an Install failed panel, whose engine's Sign In is above it.
-    public static func agentFixSignInAbove(engine: String) -> String { " Sign in to \(engine) above to use this." }
-    /// The same, after a signed-out reason on the web's Update engines report, which sits above its engine rows.
-    public static func agentFixSignInBelow(engine: String) -> String { " Sign in to \(engine) below to use this." }
-    /// The same, after a signed-out reason in a transcript, which has no engine list of its own.
-    public static func agentFixSignInOnMachinePage(engine: String) -> String {
-        " Sign in to \(engine) on the machine page to use this."
+    public static func agentFixFixed(workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.agentFixFixed, ["workspace": .text(workspace)])
     }
-    /// The head of what a press that didn't start a session says, before the server's own sentence.
-    public static let AGENT_FIX_FAILED = "Couldn’t start the agent"
-    /// The Needs Attention card's second action, beside Update Engines Now; `engine` is the CLI's own name.
-    public static func attentionDismissUntilNextRelease(engine: String) -> String {
-        "Dismiss until next \(engine) release"
+    public static func agentFixOpenSession(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.agentFixOpenSession) }
+    public static var AGENT_FIX_OPEN_SESSION: String { agentFixOpenSession(en) }
+    public static func agentFixStartsIn(workspace: String, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.agentFixStartsIn, ["workspace": .text(workspace), "engine": .text(engine)])
     }
-    /// The engine page's warning: the same dismissal, after its failed-update line.
-    public static let RUNNER_ENGINE_UPDATE_DISMISS = "Dismiss"
+    public static func agentFixSignInAbove(engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.agentFixSignInAbove, ["engine": .text(engine)])
+    }
+    public static func agentFixSignInBelow(engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.agentFixSignInBelow, ["engine": .text(engine)])
+    }
+    public static func agentFixSignInOnMachinePage(engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.agentFixSignInOnMachinePage, ["engine": .text(engine)])
+    }
+    public static func agentFixFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.agentFixFailed) }
+    public static var AGENT_FIX_FAILED: String { agentFixFailed(en) }
+    public static func attentionDismissUntilNextRelease(engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.attentionDismissUntilNextRelease, ["engine": .text(engine)])
+    }
+    public static func engineUpdateDismiss(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerEngineUpdateDismiss) }
+    public static var RUNNER_ENGINE_UPDATE_DISMISS: String { engineUpdateDismiss(en) }
 }

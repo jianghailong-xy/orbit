@@ -171,8 +171,8 @@ class RunnerPageTest {
         assertEquals("v0.1.190", RunnerPage.headLine(runner("orbit-cloud", version = "0.1.190"), managed = true))
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageCopy.swift").readText()
-        assertTrue(swift.contains("static func runnerLocation(place: String) -> String { \"${RunnerCopy.location("\\(place)")}\" }"))
-        assertTrue(swift.contains("static func runnerLocationViaProxy(place: String) -> String { \"${RunnerCopy.locationViaProxy("\\(place)")}\" }"))
+        assertTrue(swift.contains("OrbitL10n.Settings.runnerLocation"))
+        assertTrue(swift.contains("OrbitL10n.Settings.runnerLocationViaProxy"))
 
         // ORBIT_NO_SELFUPDATE and behind: no card on the managed runner, the card unchanged on a self-hosted one.
         val behind = case("selfUpdate disabledByEnv and behind")
@@ -316,28 +316,28 @@ class RunnerPageTest {
         }
     }
 
-    /** The new sentences are iOS's, word for word (OrbitKit RunnerPageCopy, itself held to the web's runnerCopy.ts): each RunnerCopy word
-     * by the Swift name it is ported from, a template rendered with Swift's own interpolations. */
+    /** The new sentences share catalog keys with OrbitKit's RunnerPageCopy (itself held to web runnerCopy.ts). */
     @Test fun theNoCliSentencesAreIosOwn() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
-        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageCopy.swift").readText().replace(Regex("\"\\s*\\+\\s*\""), "")
-        val constants = mapOf("ATTENTION_NO_CLI_SIGNED_IN_SHORT" to RunnerCopy.NO_CLI_SIGNED_IN_SHORT, "ATTENTION_NO_CLI_SIGNED_IN" to RunnerCopy.NO_CLI_SIGNED_IN,
-            "RUNNER_NAMES_COMMA" to RunnerCopy.NAMES_COMMA)
-        for ((name, said) in constants) {
-            assertTrue("RunnerPageCopy.$name is not \"$said\"", Regex("static let $name =\\s*\"${Regex.escape(said)}\"").containsMatchIn(swift))
+        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerPageCopy.swift").readText()
+        val kt = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/management/RunnerPage.kt").readText()
+        for (key in listOf(
+            "attentionNoCliSignedInShort",
+            "attentionNoCliSignedIn",
+            "runnerNamesComma",
+            "attentionNoCliSignedInDetail",
+            "attentionNoCliSignedInDetailMany",
+            "runnerNamesTwo",
+            "runnerVersionInstallsWhenQuiet",
+            "runnerUpdateAvailableBodyQuiet",
+        )) {
+            assertTrue("RunnerPageCopy.swift missing OrbitL10n.Settings.$key", swift.contains("OrbitL10n.Settings.$key"))
+            assertTrue("RunnerPage.kt missing Settings.$key", kt.contains("Settings.$key"))
         }
-        val templates = mapOf("attentionNoCliSignedInDetail(cli: String)" to RunnerCopy.noCliSignedInDetail("\\(cli)"),
-            "attentionNoCliSignedInDetailMany(clis: String)" to RunnerCopy.noCliSignedInDetailMany("\\(clis)"),
-            "runnerNamesTwo(first: String, second: String)" to RunnerCopy.namesTwo("\\(first)", "\\(second)"),
-            // The quiet-window wording of a runner update (selfUpdate.quietWindowSeconds); a number is rendered as a sentinel.
-            "runnerVersionInstallsWhenQuiet(minutes: Int)" to RunnerCopy.versionInstallsWhenQuiet(90_001).replace("90001", "\\(minutes)"),
-            "runnerUpdateAvailableBodyQuiet(minutes: Int, unit: String)" to
-                RunnerCopy.updateAvailableBodyQuiet(90_001, "\\(unit)").replace("90001", "\\(minutes)"))
-        for ((signature, rendered) in templates) {
-            val body = Regex("static func ${Regex.escape(signature)} -> String \\{\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*\\}").find(swift)?.groupValues?.get(1)
-            assertEquals(signature, rendered, body)
-        }
+        assertEquals("No coding CLI signed in", RunnerCopy.NO_CLI_SIGNED_IN_SHORT)
+        assertEquals("No coding CLI is signed in", RunnerCopy.NO_CLI_SIGNED_IN)
+        assertEquals(", ", RunnerCopy.NAMES_COMMA)
     }
 
     /** The Claude region check's item (docs/claude-region-check-contract.md): what the case file cannot carry — its detail and its

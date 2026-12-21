@@ -1892,6 +1892,374 @@ extension OrbitL10n {
         public static let machineSetupRunnerWorkspacesTap = "settings.machineSetupRunnerWorkspacesTap"
         public static let machineSetupNoWorkspacesYet = "settings.machineSetupNoWorkspacesYet"
         public static let machineSetupNoWorkspacesDetail = "settings.machineSetupNoWorkspacesDetail"
+        public static let runnerOnline = "settings.runnerOnline"
+        public static let runnerOffline = "settings.runnerOffline"
+        public static let runnerLineSeparator = "settings.runnerLineSeparator"
+        public static let runnerOfflineLastSeen = "settings.runnerOfflineLastSeen"
+        public static let runnerLocation = "settings.runnerLocation"
+        public static let runnerLocationViaProxy = "settings.runnerLocationViaProxy"
+        public static let runnerVersionTag = "settings.runnerVersionTag"
+        public static let runnerRunningOf = "settings.runnerRunningOf"
+        public static let runnerSlots = "settings.runnerSlots"
+        public static let runnerAdd = "settings.runnerAdd"
+        public static let runnerAddFooter = "settings.runnerAddFooter"
+        public static let runnerNeedsAttention = "settings.runnerNeedsAttention"
+        public static let runnerCapacity = "settings.runnerCapacity"
+        public static let runnerEngines = "settings.runnerEngines"
+        public static let runnerWorkspaces = "settings.runnerWorkspaces"
+        public static let runnerAbout = "settings.runnerAbout"
+        public static let runnerResources = "settings.runnerResources"
+        public static let managedRunnerNotReported = "settings.managedRunnerNotReported"
+        public static let runnerResourcesCpu = "settings.runnerResourcesCpu"
+        public static let runnerResourcesMemory = "settings.runnerResourcesMemory"
+        public static let runnerResourcesLive = "settings.runnerResourcesLive"
+        public static let runnerResourcesOffline = "settings.runnerResourcesOffline"
+        public static let runnerResourcesDiskOnly = "settings.runnerResourcesDiskOnly"
+        public static let runnerResourcesUpdate = "settings.runnerResourcesUpdate"
+        public static let runnerResourcesNoReading = "settings.runnerResourcesNoReading"
+        public static let runnerResourcesMemoryFull = "settings.runnerResourcesMemoryFull"
+        public static let runnerResourcesLastReading = "settings.runnerResourcesLastReading"
+        public static let runnerResourcesPredates = "settings.runnerResourcesPredates"
+        public static let runnerCpuOneCore = "settings.runnerCpuOneCore"
+        public static let runnerCpuCores = "settings.runnerCpuCores"
+        public static let runnerCpuLoad = "settings.runnerCpuLoad"
+        public static let runnerDiskFree = "settings.runnerDiskFree"
+        public static let runnerMaxConcurrent = "settings.runnerMaxConcurrent"
+        public static let runnerMaxConcurrentHint = "settings.runnerMaxConcurrentHint"
+        public static let runnerMaxConcurrentUnit = "settings.runnerMaxConcurrentUnit"
+        public static let runnerMaxConcurrentDecrease = "settings.runnerMaxConcurrentDecrease"
+        public static let runnerMaxConcurrentIncrease = "settings.runnerMaxConcurrentIncrease"
+        public static let runnerRunningNow = "settings.runnerRunningNow"
+        public static let runnerMaxBelowRunning = "settings.runnerMaxBelowRunning"
+        public static let runnerEdit = "settings.runnerEdit"
+        public static let runnerDisk = "settings.runnerDisk"
+        public static let runnerKeepFree = "settings.runnerKeepFree"
+        public static let runnerKeepFreeOff = "settings.runnerKeepFreeOff"
+        public static let runnerKeepFree10Gb = "settings.runnerKeepFree10Gb"
+        public static let runnerKeepFree20Gb = "settings.runnerKeepFree20Gb"
+        public static let runnerKeepFree50Gb = "settings.runnerKeepFree50Gb"
+        public static let runnerCapacityFooter = "settings.runnerCapacityFooter"
+        public static let runnerGb = "settings.runnerGb"
+        public static let runnerDiskUsed = "settings.runnerDiskUsed"
+        public static let runnerEngineSignedIn = "settings.runnerEngineSignedIn"
+        public static let runnerEngineSignedOut = "settings.runnerEngineSignedOut"
+        public static let runnerEngineNotInstalled = "settings.runnerEngineNotInstalled"
+        public static let runnerEngineUpToDate = "settings.runnerEngineUpToDate"
+        public static let runnerEngineNoQuota = "settings.runnerEngineNoQuota"
+        public static let runnerEngineNoQuotaLimit = "settings.runnerEngineNoQuotaLimit"
+        public static let runnerEngineCouldntCheck = "settings.runnerEngineCouldntCheck"
+        public static let runnerEngineNoReading = "settings.runnerEngineNoReading"
+        public static let runnerEngineQuotaUnread = "settings.runnerEngineQuotaUnread"
+        public static let runnerEngineQuotaNoAnswer = "settings.runnerEngineQuotaNoAnswer"
+        public static let runnerEngineQuotaCheckNetwork = "settings.runnerEngineQuotaCheckNetwork"
+        public static let runnerEngineUsesApiKeys = "settings.runnerEngineUsesApiKeys"
+        public static let runnerEngineNoProviderKey = "settings.runnerEngineNoProviderKey"
+        public static let runnerSignIn = "settings.runnerSignIn"
+        public static let runnerUpdateEnginesNow = "settings.runnerUpdateEnginesNow"
+        public static let runnerRefreshModelLists = "settings.runnerRefreshModelLists"
+        public static let runnerEnginesFooter = "settings.runnerEnginesFooter"
+        public static let engineKeysOr = "settings.engineKeysOr"
+        public static let engineKeysLead = "settings.engineKeysLead"
+        public static let engineKeysRest = "settings.engineKeysRest"
+        public static let engineKeysConnect = "settings.engineKeysConnect"
+        public static let engineKeysTag = "settings.engineKeysTag"
+        public static let engineKeysManage = "settings.engineKeysManage"
+        public static let runnerEnginesManagedFooter = "settings.runnerEnginesManagedFooter"
+        public static let runnerEnginesOfflineFooter = "settings.runnerEnginesOfflineFooter"
+        public static let runnerAddKey = "settings.runnerAddKey"
+        public static let runnerDshReady = "settings.runnerDshReady"
+        public static let runnerDshFooter = "settings.runnerDshFooter"
+        public static let runnerDshManagedFooter = "settings.runnerDshManagedFooter"
+        public static let runnerEngineRenew = "settings.runnerEngineRenew"
+        public static let runnerEngineLoginExpires = "settings.runnerEngineLoginExpires"
+        public static let runnerEngineAccountSignedOutNote = "settings.runnerEngineAccountSignedOutNote"
+        public static let runnerEngineSignedOutAlone = "settings.runnerEngineSignedOutAlone"
+        public static let runnerEnginesChecked = "settings.runnerEnginesChecked"
+        public static let runnerEnginesReported = "settings.runnerEnginesReported"
+        public static let runnerEngineAccountsSignedIn = "settings.runnerEngineAccountsSignedIn"
+        public static let runnerEngineCouldntCheckAccounts = "settings.runnerEngineCouldntCheckAccounts"
+        public static let runnerEngineQuotaTried = "settings.runnerEngineQuotaTried"
+        public static let runnerEngineAccountsUnchecked = "settings.runnerEngineAccountsUnchecked"
+        public static let runnerEngineCouldntCheckNote = "settings.runnerEngineCouldntCheckNote"
+        public static let runnerEngineKeychainUnreadableNote = "settings.runnerEngineKeychainUnreadableNote"
+        public static let runnerEngineNext = "settings.runnerEngineNext"
+        public static let runnerEngineUpdateFailed = "settings.runnerEngineUpdateFailed"
+        public static let runnerEngineUpdateWarningDismissed = "settings.runnerEngineUpdateWarningDismissed"
+        public static let runnerEngineUpdateDismissFailed = "settings.runnerEngineUpdateDismissFailed"
+        public static let runnerWorkspaceWorktrees = "settings.runnerWorkspaceWorktrees"
+        public static let runnerWorkspaceRunning = "settings.runnerWorkspaceRunning"
+        public static let runnerAboutName = "settings.runnerAboutName"
+        public static let runnerAboutHostname = "settings.runnerAboutHostname"
+        public static let runnerAboutVersion = "settings.runnerAboutVersion"
+        public static let runnerAboutRunsAs = "settings.runnerAboutRunsAs"
+        public static let runnerAboutReposFolder = "settings.runnerAboutReposFolder"
+        public static let runnerAboutLastCheckIn = "settings.runnerAboutLastCheckIn"
+        public static let runnerAboutRegistered = "settings.runnerAboutRegistered"
+        public static let runnerAboutLastUpdate = "settings.runnerAboutLastUpdate"
+        public static let runnerVersionLatest = "settings.runnerVersionLatest"
+        public static let runnerVersionInstallsWhenIdle = "settings.runnerVersionInstallsWhenIdle"
+        public static let runnerVersionInstallsWhenQuiet = "settings.runnerVersionInstallsWhenQuiet"
+        public static let runnerVersionNotRolledOut = "settings.runnerVersionNotRolledOut"
+        public static let runnerVersionUpdatingTo = "settings.runnerVersionUpdatingTo"
+        public static let managedRunnerLabel = "settings.managedRunnerLabel"
+        public static let managedRunnerKeptUpToDate = "settings.managedRunnerKeptUpToDate"
+        public static let managedRunnerUpdatedByOrbit = "settings.managedRunnerUpdatedByOrbit"
+        public static let managedBuildLine = "settings.managedBuildLine"
+        public static let managedBuildLineBuilt = "settings.managedBuildLineBuilt"
+        public static let managedBuildNamed = "settings.managedBuildNamed"
+        public static let managedUpdateAvailableTitle = "settings.managedUpdateAvailableTitle"
+        public static let runnerBetaHeldTitle = "settings.runnerBetaHeldTitle"
+        public static let runnerBetaHeldAction = "settings.runnerBetaHeldAction"
+        public static let managedUpdateRowLabel = "settings.managedUpdateRowLabel"
+        public static let managedUpdateRowTitle = "settings.managedUpdateRowTitle"
+        public static let managedUpdateAvailableBody = "settings.managedUpdateAvailableBody"
+        public static let managedUpdateRestartingTitle = "settings.managedUpdateRestartingTitle"
+        public static let managedUpdateUpdatedTitle = "settings.managedUpdateUpdatedTitle"
+        public static let managedUpdateTagUpdated = "settings.managedUpdateTagUpdated"
+        public static let managedUpdateNowBodyNone = "settings.managedUpdateNowBodyNone"
+        public static let managedUpdateNowBodyOne = "settings.managedUpdateNowBodyOne"
+        public static let managedUpdateNowBodyMany = "settings.managedUpdateNowBodyMany"
+        public static let managedUpdateNowJobs = "settings.managedUpdateNowJobs"
+        public static let managedUpdateNowServices = "settings.managedUpdateNowServices"
+        public static let runnerRunsAsRoot = "settings.runnerRunsAsRoot"
+        public static let runnerRunsAsRegularUser = "settings.runnerRunsAsRegularUser"
+        public static let runnerRootNoBypass = "settings.runnerRootNoBypass"
+        public static let runnerUpdatedFromTo = "settings.runnerUpdatedFromTo"
+        public static let runnerRotateToken = "settings.runnerRotateToken"
+        public static let runnerRotateTokenFooter = "settings.runnerRotateTokenFooter"
+        public static let runnerRemove = "settings.runnerRemove"
+        public static let runnerRemoveFooter = "settings.runnerRemoveFooter"
+        public static let runnerRemoveFooterApple = "settings.runnerRemoveFooterApple"
+        public static let runnerAskAgent = "settings.runnerAskAgent"
+        public static let runnerAskAgentHelp = "settings.runnerAskAgentHelp"
+        public static let runnerRunYourself = "settings.runnerRunYourself"
+        public static let runnerAddLead = "settings.runnerAddLead"
+        public static let runnerPlatformMacos = "settings.runnerPlatformMacos"
+        public static let runnerPlatformLinux = "settings.runnerPlatformLinux"
+        public static let runnerPlatformWindows = "settings.runnerPlatformWindows"
+        public static let runnerCopy = "settings.runnerCopy"
+        public static let runnerShare = "settings.runnerShare"
+        public static let runnerWaitingForNew = "settings.runnerWaitingForNew"
+        public static let runnerNoBrowser = "settings.runnerNoBrowser"
+        public static let runnerDeviceCode = "settings.runnerDeviceCode"
+        public static let runnerDeviceCodePlaceholder = "settings.runnerDeviceCodePlaceholder"
+        public static let runnerDeviceCodeFooter = "settings.runnerDeviceCodeFooter"
+        public static let runnerApprove = "settings.runnerApprove"
+        public static let runnerReregister = "settings.runnerReregister"
+        public static let runnerDeny = "settings.runnerDeny"
+        public static let runnerDeviceApproved = "settings.runnerDeviceApproved"
+        public static let runnerDeviceApprovedDetail = "settings.runnerDeviceApprovedDetail"
+        public static let runnerDeviceDenied = "settings.runnerDeviceDenied"
+        public static let runnerDeviceDeniedDetail = "settings.runnerDeviceDeniedDetail"
+        public static let runnerDeviceNameTaken = "settings.runnerDeviceNameTaken"
+        public static let runnerDeviceLastOnline = "settings.runnerDeviceLastOnline"
+        public static let runnerDeviceNameTakenDetail = "settings.runnerDeviceNameTakenDetail"
+        public static let runnerEnrollTitle = "settings.runnerEnrollTitle"
+        public static let runnerEnrollReregisterTitle = "settings.runnerEnrollReregisterTitle"
+        public static let runnerEnrollLead = "settings.runnerEnrollLead"
+        public static let runnerEnrollCodeHint = "settings.runnerEnrollCodeHint"
+        public static let runnerEnrollNote = "settings.runnerEnrollNote"
+        public static let runnerEnrollExpired = "settings.runnerEnrollExpired"
+        public static let runnerEnrollExpiredDetail = "settings.runnerEnrollExpiredDetail"
+        public static let runnerWindowsNote = "settings.runnerWindowsNote"
+        public static let runnerLoginClaude = "settings.runnerLoginClaude"
+        public static let runnerLoginCodex = "settings.runnerLoginCodex"
+        public static let runnerLoginKimi = "settings.runnerLoginKimi"
+        public static let runnerNamesTwo = "settings.runnerNamesTwo"
+        public static let runnerNamesMore = "settings.runnerNamesMore"
+        public static let runnerNamesComma = "settings.runnerNamesComma"
+        public static let runnerUnitMinute = "settings.runnerUnitMinute"
+        public static let runnerUnitMinutes = "settings.runnerUnitMinutes"
+        public static let runnerUnitHour = "settings.runnerUnitHour"
+        public static let runnerUnitHours = "settings.runnerUnitHours"
+        public static let runnerUnitDay = "settings.runnerUnitDay"
+        public static let runnerUnitDays = "settings.runnerUnitDays"
+        public static let attentionNeverCheckedIn = "settings.attentionNeverCheckedIn"
+        public static let attentionOfflineOneSessionWaits = "settings.attentionOfflineOneSessionWaits"
+        public static let attentionOfflineWake = "settings.attentionOfflineWake"
+        public static let attentionOfflineFor = "settings.attentionOfflineFor"
+        public static let attentionOfflineSessionsWait = "settings.attentionOfflineSessionsWait"
+        public static let attentionNoCliSignedInShort = "settings.attentionNoCliSignedInShort"
+        public static let attentionNoCliSignedIn = "settings.attentionNoCliSignedIn"
+        public static let attentionNoCliSignedInDetail = "settings.attentionNoCliSignedInDetail"
+        public static let attentionNoCliSignedInDetailMany = "settings.attentionNoCliSignedInDetailMany"
+        public static let attentionSignedOutShort = "settings.attentionSignedOutShort"
+        public static let attentionSignedOutTitle = "settings.attentionSignedOutTitle"
+        public static let attentionSignedOutDetail = "settings.attentionSignedOutDetail"
+        public static let attentionSignedOutDetailMany = "settings.attentionSignedOutDetailMany"
+        public static let runnerRepair = "settings.runnerRepair"
+        public static let runnerGitMerge = "settings.runnerGitMerge"
+        public static let runnerGitRebase = "settings.runnerGitRebase"
+        public static let runnerGitCherryPick = "settings.runnerGitCherryPick"
+        public static let runnerGitRevert = "settings.runnerGitRevert"
+        public static let runnerGitConflict = "settings.runnerGitConflict"
+        public static let attentionCheckoutDetail = "settings.attentionCheckoutDetail"
+        public static let attentionCheckoutStuck = "settings.attentionCheckoutStuck"
+        public static let runnerQuotaFiveHour = "settings.runnerQuotaFiveHour"
+        public static let runnerQuotaDaily = "settings.runnerQuotaDaily"
+        public static let runnerQuotaWeekly = "settings.runnerQuotaWeekly"
+        public static let runnerQuotaWeeklyOpus = "settings.runnerQuotaWeeklyOpus"
+        public static let runnerQuotaWeeklySonnet = "settings.runnerQuotaWeeklySonnet"
+        public static let runnerQuotaMonthly = "settings.runnerQuotaMonthly"
+        public static let runnerQuotaAnnual = "settings.runnerQuotaAnnual"
+        public static let runnerQuotaOther = "settings.runnerQuotaOther"
+        public static let attentionQuotaShort = "settings.attentionQuotaShort"
+        public static let attentionQuotaTitle = "settings.attentionQuotaTitle"
+        public static let attentionQuotaResets = "settings.attentionQuotaResets"
+        public static let attentionQuotaDetail = "settings.attentionQuotaDetail"
+        public static let attentionQuotaDetailMany = "settings.attentionQuotaDetailMany"
+        public static let runnerSetAReserve = "settings.runnerSetAReserve"
+        public static let attentionDiskFull = "settings.attentionDiskFull"
+        public static let attentionDiskNoReserve = "settings.attentionDiskNoReserve"
+        public static let attentionDiskBelowReserve = "settings.attentionDiskBelowReserve"
+        public static let attentionCantUpdateItself = "settings.attentionCantUpdateItself"
+        public static let runnerCopyCommand = "settings.runnerCopyCommand"
+        public static let attentionCantUpdateItselfDetail = "settings.attentionCantUpdateItselfDetail"
+        public static let attentionInstallFolderNotWritable = "settings.attentionInstallFolderNotWritable"
+        public static let runnerInstallFolder = "settings.runnerInstallFolder"
+        public static let attentionUpdatesTurnedOff = "settings.attentionUpdatesTurnedOff"
+        public static let attentionUpdaterOff = "settings.attentionUpdaterOff"
+        public static let attentionUpdatesTurnOn = "settings.attentionUpdatesTurnOn"
+        public static let attentionRunnerUpdateFailed = "settings.attentionRunnerUpdateFailed"
+        public static let attentionUpdateDidntGoThrough = "settings.attentionUpdateDidntGoThrough"
+        public static let runnerUpdateRunnerNow = "settings.runnerUpdateRunnerNow"
+        public static let runnerUpdateRunnerRequested = "settings.runnerUpdateRunnerRequested"
+        public static let attentionInstallFolderNotWritableDetail = "settings.attentionInstallFolderNotWritableDetail"
+        public static let attentionUpdatesTurnedOffDetail = "settings.attentionUpdatesTurnedOffDetail"
+        public static let attentionRunnerUpdateFailedDetail = "settings.attentionRunnerUpdateFailedDetail"
+        public static let attentionEngineUpdateFailed = "settings.attentionEngineUpdateFailed"
+        public static let attentionEngineUpdateDetail = "settings.attentionEngineUpdateDetail"
+        public static let agentFixButton = "settings.agentFixButton"
+        public static let agentFixFixing = "settings.agentFixFixing"
+        public static let agentFixOpenSession = "settings.agentFixOpenSession"
+        public static let agentFixFixed = "settings.agentFixFixed"
+        public static let agentFixStartsIn = "settings.agentFixStartsIn"
+        public static let agentFixSignInAbove = "settings.agentFixSignInAbove"
+        public static let agentFixSignInBelow = "settings.agentFixSignInBelow"
+        public static let agentFixSignInOnMachinePage = "settings.agentFixSignInOnMachinePage"
+        public static let agentFixFailed = "settings.agentFixFailed"
+        public static let attentionDismissUntilNextRelease = "settings.attentionDismissUntilNextRelease"
+        public static let runnerEngineUpdateDismiss = "settings.runnerEngineUpdateDismiss"
+        public static let runnerUpdateTagAvailable = "settings.runnerUpdateTagAvailable"
+        public static let runnerUpdateTagDraining = "settings.runnerUpdateTagDraining"
+        public static let runnerUpdateTagRestarting = "settings.runnerUpdateTagRestarting"
+        public static let runnerUpdateTagPostponed = "settings.runnerUpdateTagPostponed"
+        public static let runnerUpdateAvailableTitle = "settings.runnerUpdateAvailableTitle"
+        public static let runnerUpdateAvailableBody = "settings.runnerUpdateAvailableBody"
+        public static let runnerUpdateAvailableBodyQuiet = "settings.runnerUpdateAvailableBodyQuiet"
+        public static let runnerUpdateDrainingTitle = "settings.runnerUpdateDrainingTitle"
+        public static let runnerUpdateDrainingBody = "settings.runnerUpdateDrainingBody"
+        public static let runnerUpdateDrainingBodyNoSince = "settings.runnerUpdateDrainingBodyNoSince"
+        public static let runnerUpdateTurn = "settings.runnerUpdateTurn"
+        public static let runnerUpdateTurns = "settings.runnerUpdateTurns"
+        public static let runnerUpdateWaitingForOf = "settings.runnerUpdateWaitingForOf"
+        public static let runnerUpdateWaitingFor = "settings.runnerUpdateWaitingFor"
+        public static let runnerUpdateWaitedMinutes = "settings.runnerUpdateWaitedMinutes"
+        public static let runnerUpdateWaitedHoursMinutes = "settings.runnerUpdateWaitedHoursMinutes"
+        public static let runnerUpdateWaitedHours = "settings.runnerUpdateWaitedHours"
+        public static let runnerUpdateTurnRunning = "settings.runnerUpdateTurnRunning"
+        public static let runnerUpdateUntitledTurn = "settings.runnerUpdateUntitledTurn"
+        public static let runnerUpdateRestartingTitle = "settings.runnerUpdateRestartingTitle"
+        public static let runnerUpdateRestartingBody = "settings.runnerUpdateRestartingBody"
+        public static let runnerUpdateRestartingBodyOne = "settings.runnerUpdateRestartingBodyOne"
+        public static let runnerUpdateRestartingBodyMany = "settings.runnerUpdateRestartingBodyMany"
+        public static let runnerUpdateUpdatedTitle = "settings.runnerUpdateUpdatedTitle"
+        public static let runnerUpdateTookSeconds = "settings.runnerUpdateTookSeconds"
+        public static let runnerUpdateTookMinutesSeconds = "settings.runnerUpdateTookMinutesSeconds"
+        public static let runnerUpdateTookMinutes = "settings.runnerUpdateTookMinutes"
+        public static let runnerUpdateUpdatedTook = "settings.runnerUpdateUpdatedTook"
+        public static let runnerUpdateResumedOne = "settings.runnerUpdateResumedOne"
+        public static let runnerUpdateResumedMany = "settings.runnerUpdateResumedMany"
+        public static let runnerUpdateNowTitle = "settings.runnerUpdateNowTitle"
+        public static let runnerUpdateNowBodyNone = "settings.runnerUpdateNowBodyNone"
+        public static let runnerUpdateNowBodyOne = "settings.runnerUpdateNowBodyOne"
+        public static let runnerUpdateNowBodyMany = "settings.runnerUpdateNowBodyMany"
+        public static let runnerUpdateNowJobsNote = "settings.runnerUpdateNowJobsNote"
+        public static let runnerUpdateNowConfirmOne = "settings.runnerUpdateNowConfirmOne"
+        public static let runnerUpdateNowConfirmMany = "settings.runnerUpdateNowConfirmMany"
+        public static let runnerUpdateNowFailed = "settings.runnerUpdateNowFailed"
+        public static let runnerUpdateNowToast = "settings.runnerUpdateNowToast"
+        public static let runnerUpdateInterruptedTo = "settings.runnerUpdateInterruptedTo"
+        public static let runnerUpdateInterrupted = "settings.runnerUpdateInterrupted"
+        public static let runnerUpdatePostponedTitle = "settings.runnerUpdatePostponedTitle"
+        public static let runnerUpdateLater = "settings.runnerUpdateLater"
+        public static let runnerUpdateChange = "settings.runnerUpdateChange"
+        public static let runnerUpdateLaterHour = "settings.runnerUpdateLaterHour"
+        public static let runnerUpdateLaterTonight = "settings.runnerUpdateLaterTonight"
+        public static let runnerUpdateLaterTomorrow = "settings.runnerUpdateLaterTomorrow"
+        public static let runnerUpdateLaterUntil = "settings.runnerUpdateLaterUntil"
+        public static let runnerUpdatePostponedToast = "settings.runnerUpdatePostponedToast"
+        public static let runnerUpdatePostponeFailed = "settings.runnerUpdatePostponeFailed"
+        public static let runnerUpdateNow = "settings.runnerUpdateNow"
+        public static let runnerUpdateNowConfirmTitle = "settings.runnerUpdateNowConfirmTitle"
+        public static let runnerUpdateNowConfirmBody = "settings.runnerUpdateNowConfirmBody"
+        public static let runnerUpdateNowConfirm = "settings.runnerUpdateNowConfirm"
+        public static let runnerUpdatePostponedBody = "settings.runnerUpdatePostponedBody"
+        public static let accountCopySignInAgain = "settings.accountCopySignInAgain"
+        public static let accountCopySignInWithGoogle = "settings.accountCopySignInWithGoogle"
+        public static let accountCopyEnvKey = "settings.accountCopyEnvKey"
+        public static let accountCopyEnvKeyLine = "settings.accountCopyEnvKeyLine"
+        public static let accountCopyHintUpdate = "settings.accountCopyHintUpdate"
+        public static let accountCopyGoogleTermsWarning = "settings.accountCopyGoogleTermsWarning"
+        public static let accountCopyGoogleTerms = "settings.accountCopyGoogleTerms"
+        public static let accountCopyRename = "settings.accountCopyRename"
+        public static let accountCopyPause = "settings.accountCopyPause"
+        public static let accountCopyResumeNow = "settings.accountCopyResumeNow"
+        public static let accountCopyChangeDuration = "settings.accountCopyChangeDuration"
+        public static let accountCopyRemove = "settings.accountCopyRemove"
+        public static let accountCopyAddAccount = "settings.accountCopyAddAccount"
+        public static let accountCopyEnterCode = "settings.accountCopyEnterCode"
+        public static let accountCopyCopyCodeAndOpen = "settings.accountCopyCopyCodeAndOpen"
+        public static let accountCopyCopied = "settings.accountCopyCopied"
+        public static let accountCopyOpenPage = "settings.accountCopyOpenPage"
+        public static let accountCopyPasteTheCode = "settings.accountCopyPasteTheCode"
+        public static let accountCopyApproveThenPaste = "settings.accountCopyApproveThenPaste"
+        public static let accountCopySubmit = "settings.accountCopySubmit"
+        public static let accountCopyWaitingForApproval = "settings.accountCopyWaitingForApproval"
+        public static let accountHealthTheProvider = "settings.accountHealthTheProvider"
+        public static let accountHealthCheckingAgain = "settings.accountHealthCheckingAgain"
+        public static let accountHealthCheckFailed = "settings.accountHealthCheckFailed"
+        public static let accountHealthNeedsActionSaid = "settings.accountHealthNeedsActionSaid"
+        public static let accountHealthNeedsActionRefused = "settings.accountHealthNeedsActionRefused"
+        public static let accountHealthNotUsedFailedRuns = "settings.accountHealthNotUsedFailedRuns"
+        public static let accountHealthTryingNow = "settings.accountHealthTryingNow"
+        public static let accountHealthTriedAgainAt = "settings.accountHealthTriedAgainAt"
+        public static let accountHealthSince = "settings.accountHealthSince"
+        public static let accountPauseLeftHoursMinutes = "settings.accountPauseLeftHoursMinutes"
+        public static let accountPauseLeftHours = "settings.accountPauseLeftHours"
+        public static let accountPauseLeftMinutes = "settings.accountPauseLeftMinutes"
+        public static let storageFilesPastedImage = "settings.storageFilesPastedImage"
+        public static let storageFilesExpiredOn = "settings.storageFilesExpiredOn"
+        public static let storageFilesPinned = "settings.storageFilesPinned"
+        public static let storageFilesKeptByEvidence = "settings.storageFilesKeptByEvidence"
+        public static let storageFilesKeptWithSession = "settings.storageFilesKeptWithSession"
+        public static let storageFilesKeptWithTask = "settings.storageFilesKeptWithTask"
+        public static let storageFilesCannotDeleteExpired = "settings.storageFilesCannotDeleteExpired"
+        public static let storageFilesCannotDeleteEvidence = "settings.storageFilesCannotDeleteEvidence"
+        public static let storageFilesCannotDeleteConversation = "settings.storageFilesCannotDeleteConversation"
+        public static let storageFilesAddedOn = "settings.storageFilesAddedOn"
+        public static let storageFilesAlsoIn = "settings.storageFilesAlsoIn"
+        public static let storageFilesDeleteThis = "settings.storageFilesDeleteThis"
+        public static let storageFilesDeleteEverywhere = "settings.storageFilesDeleteEverywhere"
+        public static let storageFilesDownload = "settings.storageFilesDownload"
+        public static let storageFilesPin = "settings.storageFilesPin"
+        public static let storageFilesUnpin = "settings.storageFilesUnpin"
+        public static let storageFilesGoToSession = "settings.storageFilesGoToSession"
+        public static let storageFilesDeleteEllipsis = "settings.storageFilesDeleteEllipsis"
+        public static let storageFilesMoreFor = "settings.storageFilesMoreFor"
+        public static let storageFilesDeleteTitle = "settings.storageFilesDeleteTitle"
+        public static let storageFilesUnpinFailed = "settings.storageFilesUnpinFailed"
+        public static let storageFilesPinFailed = "settings.storageFilesPinFailed"
+        public static let storageFilesDownloadFailed = "settings.storageFilesDownloadFailed"
+        public static let storageFilesWeekOf = "settings.storageFilesWeekOf"
+        public static let storageFilesSummary = "settings.storageFilesSummary"
+        public static let storageFilesLoadError = "settings.storageFilesLoadError"
+        public static let storageFilesSectionDrive = "settings.storageFilesSectionDrive"
+        public static let storageFilesOrderAria = "settings.storageFilesOrderAria"
+        public static let storageFilesOrderLargest = "settings.storageFilesOrderLargest"
+        public static let storageFilesOrderNewest = "settings.storageFilesOrderNewest"
+        public static let storageFilesShowMore = "settings.storageFilesShowMore"
+        public static let storageFilesEmpty = "settings.storageFilesEmpty"
     }
 
     static let settingsEn: [String: [Node]] = [
@@ -3786,6 +4154,374 @@ extension OrbitL10n {
         "settings.machineSetupRunnerWorkspacesTap": [.text("Tap a workspace to open its sessions.")],
         "settings.machineSetupNoWorkspacesYet": [.text("No workspaces yet")],
         "settings.machineSetupNoWorkspacesDetail": [.text("A session makes its workspace as it starts.")],
+        "settings.runnerOnline": [.text("Online")],
+        "settings.runnerOffline": [.text("Offline")],
+        "settings.runnerLineSeparator": [.text(" · ")],
+        "settings.runnerOfflineLastSeen": [.text("Offline · last seen "), .arg("when")],
+        "settings.runnerLocation": [.text("📍 "), .arg("place")],
+        "settings.runnerLocationViaProxy": [.text("📍 "), .arg("place"), .text(" (via proxy)")],
+        "settings.runnerVersionTag": [.text("v"), .arg("version")],
+        "settings.runnerRunningOf": [.arg("active"), .text(" of "), .arg("max"), .text(" running")],
+        "settings.runnerSlots": [.arg("active"), .text("/"), .arg("max")],
+        "settings.runnerAdd": [.text("Add a machine")],
+        "settings.runnerAddFooter": [.text("Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours.")],
+        "settings.runnerNeedsAttention": [.text("Needs Attention")],
+        "settings.runnerCapacity": [.text("Capacity")],
+        "settings.runnerEngines": [.text("Engines")],
+        "settings.runnerWorkspaces": [.text("Workspaces")],
+        "settings.runnerAbout": [.text("About This Runner")],
+        "settings.runnerResources": [.text("Resources")],
+        "settings.managedRunnerNotReported": [.text("Available once the runner is ready.")],
+        "settings.runnerResourcesCpu": [.text("CPU")],
+        "settings.runnerResourcesMemory": [.text("Memory")],
+        "settings.runnerResourcesLive": [.text("Live · every 30 s · last hour")],
+        "settings.runnerResourcesOffline": [.text("Offline")],
+        "settings.runnerResourcesDiskOnly": [.text("Disk is read from your workspaces")],
+        "settings.runnerResourcesUpdate": [.text("Update runner")],
+        "settings.runnerResourcesNoReading": [.text("No reading yet")],
+        "settings.runnerResourcesMemoryFull": [.text("Nearly full — new sessions may be slow to start.")],
+        "settings.runnerResourcesLastReading": [.text("Offline · last reading "), .arg("ago")],
+        "settings.runnerResourcesPredates": [.text("This runner predates "), .arg("what"), .text(" readings.")],
+        "settings.runnerCpuOneCore": [.text("1 core")],
+        "settings.runnerCpuCores": [.arg("count"), .text(" cores")],
+        "settings.runnerCpuLoad": [.text("load "), .arg("load")],
+        "settings.runnerDiskFree": [.arg("free"), .text(" GB free")],
+        "settings.runnerMaxConcurrent": [.text("Max Concurrent")],
+        "settings.runnerMaxConcurrentHint": [.text("How many sessions this machine runs at once.")],
+        "settings.runnerMaxConcurrentUnit": [.text("sessions at once")],
+        "settings.runnerMaxConcurrentDecrease": [.text("Decrease Max Concurrent")],
+        "settings.runnerMaxConcurrentIncrease": [.text("Increase Max Concurrent")],
+        "settings.runnerRunningNow": [.arg("active"), .text(" running")],
+        "settings.runnerMaxBelowRunning": [.text("The "), .arg("active"), .text(" running now carry on; new ones wait until fewer than "), .arg("max"), .text(" are running.")],
+        "settings.runnerEdit": [.text("Edit")],
+        "settings.runnerDisk": [.text("Disk")],
+        "settings.runnerKeepFree": [.text("Keep Free")],
+        "settings.runnerKeepFreeOff": [.text("Off")],
+        "settings.runnerKeepFree10Gb": [.text("10 GB")],
+        "settings.runnerKeepFree20Gb": [.text("20 GB")],
+        "settings.runnerKeepFree50Gb": [.text("50 GB")],
+        "settings.runnerCapacityFooter": [.text("Below Keep Free, new sessions and task runs wait until space frees up, and finished worktrees are cleaned up sooner.")],
+        "settings.runnerGb": [.arg("amount"), .text(" GB")],
+        "settings.runnerDiskUsed": [.arg("used"), .text(" of "), .arg("total"), .text(" GB used")],
+        "settings.runnerEngineSignedIn": [.text("Signed in")],
+        "settings.runnerEngineSignedOut": [.text("Signed out")],
+        "settings.runnerEngineNotInstalled": [.text("Not installed")],
+        "settings.runnerEngineUpToDate": [.text("up to date")],
+        "settings.runnerEngineNoQuota": [.text("No quota reported")],
+        "settings.runnerEngineNoQuotaLimit": [.text("No quota limit")],
+        "settings.runnerEngineCouldntCheck": [.text("Couldn’t check")],
+        "settings.runnerEngineNoReading": [.text("No reading")],
+        "settings.runnerEngineQuotaUnread": [.text("Couldn’t read quota")],
+        "settings.runnerEngineQuotaNoAnswer": [.text("Couldn’t read quota — Google didn’t answer")],
+        "settings.runnerEngineQuotaCheckNetwork": [.text("Check this machine’s network or proxy for googleapis.com")],
+        "settings.runnerEngineUsesApiKeys": [.text("Uses API keys")],
+        "settings.runnerEngineNoProviderKey": [.text("No provider key")],
+        "settings.runnerSignIn": [.text("Sign In")],
+        "settings.runnerUpdateEnginesNow": [.text("Update Engines Now")],
+        "settings.runnerRefreshModelLists": [.text("Refresh Model Lists")],
+        "settings.runnerEnginesFooter": [.text("Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends that subscription, nothing to paste.")],
+        "settings.engineKeysOr": [.text("Or")],
+        "settings.engineKeysLead": [.text("Run any engine above on an API key")],
+        "settings.engineKeysRest": [.text("instead of a sign-in: keys are on your account, work on every machine, and are billed per token.")],
+        "settings.engineKeysConnect": [.text("Connect a provider")],
+        "settings.engineKeysTag": [.text("Keys")],
+        "settings.engineKeysManage": [.text("Manage")],
+        "settings.runnerEnginesManagedFooter": [.text("Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends that subscription, nothing to paste.")],
+        "settings.runnerEnginesOfflineFooter": [.text("Signing in and updating need the runner online.")],
+        "settings.runnerAddKey": [.text("Add key")],
+        "settings.runnerDshReady": [.text("Ready · each session uses the DeepSeek key it was started with")],
+        "settings.runnerDshFooter": [.text("Orbit keeps DeepSeek Harness updated every 30 min. It has no sign-in: every session runs on a DeepSeek key.")],
+        "settings.runnerDshManagedFooter": [.text("Orbit updates DeepSeek Harness with each Orbit release. It has no sign-in: every session runs on a DeepSeek key.")],
+        "settings.runnerEngineRenew": [.text("Renew")],
+        "settings.runnerEngineLoginExpires": [.text("Login expires in "), .arg("count"), .text(" "), .arg("unit")],
+        "settings.runnerEngineAccountSignedOutNote": [.text("Sessions can’t use this account until you sign in again.")],
+        "settings.runnerEngineSignedOutAlone": [.text("Sessions on this runner can’t use "), .arg("engine"), .text(" until you sign in again.")],
+        "settings.runnerEnginesChecked": [.text("Checked "), .arg("when")],
+        "settings.runnerEnginesReported": [.text("Reported "), .arg("when")],
+        "settings.runnerEngineAccountsSignedIn": [.arg("count"), .text(" accounts signed in")],
+        "settings.runnerEngineCouldntCheckAccounts": [.text("couldn’t check "), .arg("count"), .text(" accounts")],
+        "settings.runnerEngineQuotaTried": [.text("Tried "), .arg("when")],
+        "settings.runnerEngineAccountsUnchecked": [.arg("count"), .text(" couldn’t be checked")],
+        "settings.runnerEngineCouldntCheckNote": [.text("The runner didn’t answer the sign-in check this time. It tries again every 5 minutes; sessions can still start.")],
+        "settings.runnerEngineKeychainUnreadableNote": [.text("The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.")],
+        "settings.runnerEngineNext": [.text("Next: "), .arg("account")],
+        "settings.runnerEngineUpdateFailed": [.text("Update to "), .arg("version"), .text(" failed "), .arg("when")],
+        "settings.runnerEngineUpdateWarningDismissed": [.text(" · warning dismissed")],
+        "settings.runnerEngineUpdateDismissFailed": [.text("Couldn’t dismiss the warning")],
+        "settings.runnerWorkspaceWorktrees": [.text("Worktrees")],
+        "settings.runnerWorkspaceRunning": [.arg("count"), .text(" running")],
+        "settings.runnerAboutName": [.text("Name")],
+        "settings.runnerAboutHostname": [.text("Hostname")],
+        "settings.runnerAboutVersion": [.text("Version")],
+        "settings.runnerAboutRunsAs": [.text("Runs As")],
+        "settings.runnerAboutReposFolder": [.text("Repos Folder")],
+        "settings.runnerAboutLastCheckIn": [.text("Last Check-in")],
+        "settings.runnerAboutRegistered": [.text("Registered")],
+        "settings.runnerAboutLastUpdate": [.text("Last Update")],
+        "settings.runnerVersionLatest": [.text("Latest")],
+        "settings.runnerVersionInstallsWhenIdle": [.text("installs when no turn is running")],
+        "settings.runnerVersionInstallsWhenQuiet": [.text("installs when the runner has been idle for "), .arg("minutes"), .text(" min")],
+        "settings.runnerVersionNotRolledOut": [.text("not rolled out to it yet")],
+        "settings.runnerVersionUpdatingTo": [.text("updating to "), .arg("version")],
+        "settings.managedRunnerLabel": [.text("Orbit Cloud")],
+        "settings.managedRunnerKeptUpToDate": [.text("Kept up to date by Orbit")],
+        "settings.managedRunnerUpdatedByOrbit": [.text("Orbit moves it to each new build.")],
+        "settings.managedBuildLine": [.text("Build "), .arg("sha")],
+        "settings.managedBuildLineBuilt": [.text("Build "), .arg("sha"), .text(" · "), .arg("built")],
+        "settings.managedBuildNamed": [.text("the "), .arg("name"), .text(" build")],
+        "settings.managedUpdateAvailableTitle": [.arg("build"), .text(" is available")],
+        "settings.runnerBetaHeldTitle": [.text("Beta "), .arg("latest"), .text(" available · Beta updates are off")],
+        "settings.runnerBetaHeldAction": [.text("Beta updates…")],
+        "settings.managedUpdateRowLabel": [.text("Update")],
+        "settings.managedUpdateRowTitle": [.text("A new build is available")],
+        "settings.managedUpdateAvailableBody": [.text("It moves the next time this runner is idle. Update Now restarts it on the new build now — usually under a minute. Your files, sign-ins and sessions stay.")],
+        "settings.managedUpdateRestartingTitle": [.text("Restarting on "), .arg("build"), .text("…")],
+        "settings.managedUpdateUpdatedTitle": [.text("Updated to "), .arg("build")],
+        "settings.managedUpdateTagUpdated": [.text("Updated")],
+        "settings.managedUpdateNowBodyNone": [.text("No turn is running. It restarts on "), .arg("build"), .text(" — usually under a minute. Your files, sign-ins and sessions stay.")],
+        "settings.managedUpdateNowBodyOne": [.text("It stops this turn and restarts on "), .arg("build"), .text(" — usually under a minute. It then continues where it stopped, with a note that the update interrupted it.")],
+        "settings.managedUpdateNowBodyMany": [.text("It stops these turns and restarts on "), .arg("build"), .text(" — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it.")],
+        "settings.managedUpdateNowJobs": [.arg("jobs"), .text(" "), .arg("noun"), .text(" in these sessions stop, and so do the services they started. Waiting work starts once it is back.")],
+        "settings.managedUpdateNowServices": [.text("Services started in these sessions stop. Waiting work starts once it is back.")],
+        "settings.runnerRunsAsRoot": [.text("root")],
+        "settings.runnerRunsAsRegularUser": [.text("regular user")],
+        "settings.runnerRootNoBypass": [.text("Runs as root, so sessions here can’t use Bypass permissions.")],
+        "settings.runnerUpdatedFromTo": [.arg("from"), .text(" → "), .arg("to")],
+        "settings.runnerRotateToken": [.text("Rotate Token…")],
+        "settings.runnerRotateTokenFooter": [.text("Replaces this runner’s credential. It stays offline until the new token is in its ~/.orbit/config.json and it restarts.")],
+        "settings.runnerRemove": [.text("Remove Runner")],
+        "settings.runnerRemoveFooter": [.text("Removes it and its workspaces from your account. Register the machine again to add it back.")],
+        "settings.runnerRemoveFooterApple": [.text("Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.")],
+        "settings.runnerAskAgent": [.text("Ask the agent on that machine")],
+        "settings.runnerAskAgentHelp": [.text("Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you.")],
+        "settings.runnerRunYourself": [.text("Or run the command yourself")],
+        "settings.runnerAddLead": [.text("Run this on the machine you want to add. It installs Orbit, then asks you to confirm the machine is yours.")],
+        "settings.runnerPlatformMacos": [.text("macOS")],
+        "settings.runnerPlatformLinux": [.text("Linux")],
+        "settings.runnerPlatformWindows": [.text("Windows")],
+        "settings.runnerCopy": [.text("Copy")],
+        "settings.runnerShare": [.text("Share")],
+        "settings.runnerWaitingForNew": [.text("Waiting for a new runner to check in…")],
+        "settings.runnerNoBrowser": [.text("No browser on that machine?")],
+        "settings.runnerDeviceCode": [.text("Code")],
+        "settings.runnerDeviceCodePlaceholder": [.text("ABCD-1234")],
+        "settings.runnerDeviceCodeFooter": [.text("orbit register prints a code there. Enter it to approve the machine from this phone — its name and hostname show before you confirm.")],
+        "settings.runnerApprove": [.text("Approve")],
+        "settings.runnerReregister": [.text("Re-register")],
+        "settings.runnerDeny": [.text("Deny")],
+        "settings.runnerDeviceApproved": [.text("Machine registered")],
+        "settings.runnerDeviceApprovedDetail": [.arg("name"), .text(" is on your account. Go back to the terminal — it finishes setting up by itself.")],
+        "settings.runnerDeviceDenied": [.text("Request denied")],
+        "settings.runnerDeviceDeniedDetail": [.text("Nothing was added to your account. orbit register in that terminal stops and says the request was denied.")],
+        "settings.runnerDeviceNameTaken": [.text("\""), .arg("name"), .text("\" is already on your account")],
+        "settings.runnerDeviceLastOnline": [.text("Last online "), .arg("when"), .text(".")],
+        "settings.runnerDeviceNameTakenDetail": [.text("Approving gives it a new credential and the old one stops working; its workspaces and history stay. A different computer with the same name? Deny, then run "), .arg("command"), .text(" on it.")],
+        "settings.runnerEnrollTitle": [.text("Approve this machine?")],
+        "settings.runnerEnrollReregisterTitle": [.text("Re-register this machine?")],
+        "settings.runnerEnrollLead": [.text("A terminal ran orbit register and is waiting. Approve only if that was you, just now.")],
+        "settings.runnerEnrollCodeHint": [.text("It should match the code in your terminal.")],
+        "settings.runnerEnrollNote": [.text("Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any time in Settings → Machines & models.")],
+        "settings.runnerEnrollExpired": [.text("This link has expired")],
+        "settings.runnerEnrollExpiredDetail": [.text("A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one.")],
+        "settings.runnerWindowsNote": [.text("Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.")],
+        "settings.runnerLoginClaude": [.text("Claude")],
+        "settings.runnerLoginCodex": [.text("Codex")],
+        "settings.runnerLoginKimi": [.text("Kimi")],
+        "settings.runnerNamesTwo": [.arg("first"), .text(" and "), .arg("second")],
+        "settings.runnerNamesMore": [.arg("first"), .text(" and "), .arg("others"), .text(" more")],
+        "settings.runnerNamesComma": [.text(", ")],
+        "settings.runnerUnitMinute": [.text("minute")],
+        "settings.runnerUnitMinutes": [.text("minutes")],
+        "settings.runnerUnitHour": [.text("hour")],
+        "settings.runnerUnitHours": [.text("hours")],
+        "settings.runnerUnitDay": [.text("day")],
+        "settings.runnerUnitDays": [.text("days")],
+        "settings.attentionNeverCheckedIn": [.text("Never checked in")],
+        "settings.attentionOfflineOneSessionWaits": [.text("Its 1 session waits until it checks in again.")],
+        "settings.attentionOfflineWake": [.text("Start the runner on that machine — it reconnects within 30 seconds.")],
+        "settings.attentionOfflineFor": [.text("Offline for "), .arg("count"), .text(" "), .arg("unit")],
+        "settings.attentionOfflineSessionsWait": [.text("Its "), .arg("count"), .text(" sessions wait until it checks in again.")],
+        "settings.attentionNoCliSignedInShort": [.text("No coding CLI signed in")],
+        "settings.attentionNoCliSignedIn": [.text("No coding CLI is signed in")],
+        "settings.attentionNoCliSignedInDetail": [.text("Nothing can run on this machine until one is. "), .arg("cli"), .text(" is installed here.")],
+        "settings.attentionNoCliSignedInDetailMany": [.text("Nothing can run on this machine until one is. "), .arg("clis"), .text(" are installed here.")],
+        "settings.attentionSignedOutShort": [.arg("engine"), .text(" signed out")],
+        "settings.attentionSignedOutTitle": [.arg("engine"), .text(" is signed out")],
+        "settings.attentionSignedOutDetail": [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions fail until you sign in again.")],
+        "settings.attentionSignedOutDetailMany": [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions fail until you sign in again.")],
+        "settings.runnerRepair": [.text("Repair")],
+        "settings.runnerGitMerge": [.text("a merge")],
+        "settings.runnerGitRebase": [.text("a rebase")],
+        "settings.runnerGitCherryPick": [.text("a cherry-pick")],
+        "settings.runnerGitRevert": [.text("a revert")],
+        "settings.runnerGitConflict": [.text("a conflict")],
+        "settings.attentionCheckoutDetail": [.text("Nothing can merge into it until it’s cleaned up. Repair saves everything it holds to an orbit/rescue-… branch, then returns it to its last commit.")],
+        "settings.attentionCheckoutStuck": [.arg("workspace"), .text(" checkout stuck in "), .arg("operation")],
+        "settings.runnerQuotaFiveHour": [.text("5-hour limit")],
+        "settings.runnerQuotaDaily": [.text("daily limit")],
+        "settings.runnerQuotaWeekly": [.text("weekly limit")],
+        "settings.runnerQuotaWeeklyOpus": [.text("weekly Opus limit")],
+        "settings.runnerQuotaWeeklySonnet": [.text("weekly Sonnet limit")],
+        "settings.runnerQuotaMonthly": [.text("monthly limit")],
+        "settings.runnerQuotaAnnual": [.text("annual limit")],
+        "settings.runnerQuotaOther": [.text("usage limit")],
+        "settings.attentionQuotaShort": [.arg("engine"), .text(" "), .arg("window"), .text(" "), .arg("percent"), .text("%")],
+        "settings.attentionQuotaTitle": [.arg("engine"), .text(" "), .arg("window"), .text(" at "), .arg("percent"), .text("%")],
+        "settings.attentionQuotaResets": [.text("Resets "), .arg("when"), .text(".")],
+        "settings.attentionQuotaDetail": [.arg("workspace"), .text(" runs on this machine’s "), .arg("engine"), .text(" login — its sessions pause if the limit runs out.")],
+        "settings.attentionQuotaDetailMany": [.arg("workspaces"), .text(" run on this machine’s "), .arg("engine"), .text(" login — their sessions pause if the limit runs out.")],
+        "settings.runnerSetAReserve": [.text("Set a Reserve…")],
+        "settings.attentionDiskFull": [.text("Disk "), .arg("percent"), .text("% full")],
+        "settings.attentionDiskNoReserve": [.arg("free"), .text(" GB free of "), .arg("total"), .text(" GB. No reserve is set, so task runs keep landing here until the disk fills.")],
+        "settings.attentionDiskBelowReserve": [.arg("free"), .text(" GB free of "), .arg("total"), .text(" GB, under the "), .arg("reserve"), .text(" GB it keeps free — new sessions and task runs wait until space frees up.")],
+        "settings.attentionCantUpdateItself": [.text("Can’t update itself")],
+        "settings.runnerCopyCommand": [.text("Copy Command")],
+        "settings.attentionCantUpdateItselfDetail": [.text("It runs as a regular user, so it can’t replace its own binary — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". On that machine, run "), .arg("command"), .text(".")],
+        "settings.attentionInstallFolderNotWritable": [.text("Install folder isn’t writable")],
+        "settings.runnerInstallFolder": [.text("its install folder")],
+        "settings.attentionUpdatesTurnedOff": [.text("Updates are turned off")],
+        "settings.attentionUpdaterOff": [.text("Its updater is switched off")],
+        "settings.attentionUpdatesTurnOn": [.text("To turn them back on, remove ORBIT_NO_SELFUPDATE from the runner’s environment and restart it — on a Mac, opening the latest Orbit app does this.")],
+        "settings.attentionRunnerUpdateFailed": [.text("Runner update failed")],
+        "settings.attentionUpdateDidntGoThrough": [.text("Its last update didn’t go through")],
+        "settings.runnerUpdateRunnerNow": [.text("Update Runner Now")],
+        "settings.runnerUpdateRunnerRequested": [.text("Checking for a runner release now — a new one installs once no turn is running.")],
+        "settings.attentionInstallFolderNotWritableDetail": [.text("It can’t write to "), .arg("folder"), .text(", so it can’t replace its own binary — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". On that machine, run "), .arg("command"), .text(" once; after that it updates itself.")],
+        "settings.attentionUpdatesTurnedOffDetail": [.arg("reason"), .text(", so it doesn’t update itself — still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(".")],
+        "settings.attentionRunnerUpdateFailedDetail": [.arg("reason"), .text(". Still on "), .arg("version"), .text(", latest is "), .arg("latest"), .text(". It retries every 10 min — Update Runner Now tries again right away.")],
+        "settings.attentionEngineUpdateFailed": [.arg("engine"), .text(" update failed")],
+        "settings.attentionEngineUpdateDetail": [.arg("note"), .text(". Orbit retries every 30 min — Update Engines Now tries again right away.")],
+        "settings.agentFixButton": [.text("Fix with an agent")],
+        "settings.agentFixFixing": [.text("An agent is fixing this in "), .arg("workspace"), .text(" · ")],
+        "settings.agentFixOpenSession": [.text("Open session")],
+        "settings.agentFixFixed": [.text("Fixed by an agent in "), .arg("workspace"), .text(" · ")],
+        "settings.agentFixStartsIn": [.text("Starts a session in "), .arg("workspace"), .text(" on this machine, with "), .arg("engine"), .text(".")],
+        "settings.agentFixSignInAbove": [.text(" Sign in to "), .arg("engine"), .text(" above to use this.")],
+        "settings.agentFixSignInBelow": [.text(" Sign in to "), .arg("engine"), .text(" below to use this.")],
+        "settings.agentFixSignInOnMachinePage": [.text(" Sign in to "), .arg("engine"), .text(" on the machine page to use this.")],
+        "settings.agentFixFailed": [.text("Couldn’t start the agent")],
+        "settings.attentionDismissUntilNextRelease": [.text("Dismiss until next "), .arg("engine"), .text(" release")],
+        "settings.runnerEngineUpdateDismiss": [.text("Dismiss")],
+        "settings.runnerUpdateTagAvailable": [.text("Available")],
+        "settings.runnerUpdateTagDraining": [.text("Not taking new work")],
+        "settings.runnerUpdateTagRestarting": [.text("Restarting")],
+        "settings.runnerUpdateTagPostponed": [.text("Postponed")],
+        "settings.runnerUpdateAvailableTitle": [.arg("version"), .text(" is available")],
+        "settings.runnerUpdateAvailableBody": [.text("It installs when no turn is running. If turns keep running for an hour, it stops taking new work so they can finish.")],
+        "settings.runnerUpdateAvailableBodyQuiet": [.text("It installs once the runner has been idle for "), .arg("minutes"), .text(" "), .arg("unit"), .text(". If it stays busy for an hour, it stops taking new work so its turns can finish.")],
+        "settings.runnerUpdateDrainingTitle": [.text("Updating to "), .arg("version")],
+        "settings.runnerUpdateDrainingBody": [.arg("version"), .text(" has been waiting since "), .arg("since"), .text(". After an hour it stopped taking new work so the turns in flight can finish; then it installs and restarts.")],
+        "settings.runnerUpdateDrainingBodyNoSince": [.text("It stopped taking new work so the turns in flight can finish; then it installs and restarts.")],
+        "settings.runnerUpdateTurn": [.text("turn")],
+        "settings.runnerUpdateTurns": [.text("turns")],
+        "settings.runnerUpdateWaitingForOf": [.text("Waiting for "), .arg("left"), .text(" of "), .arg("of"), .text(" "), .arg("unit")],
+        "settings.runnerUpdateWaitingFor": [.text("Waiting for "), .arg("left"), .text(" "), .arg("unit")],
+        "settings.runnerUpdateWaitedMinutes": [.arg("minutes"), .text(" min")],
+        "settings.runnerUpdateWaitedHoursMinutes": [.arg("hours"), .text(" h "), .arg("minutes"), .text(" min")],
+        "settings.runnerUpdateWaitedHours": [.arg("hours"), .text(" h")],
+        "settings.runnerUpdateTurnRunning": [.text("running "), .arg("duration")],
+        "settings.runnerUpdateUntitledTurn": [.text("Untitled session")],
+        "settings.runnerUpdateRestartingTitle": [.text("Restarting into "), .arg("version"), .text("…")],
+        "settings.runnerUpdateRestartingBody": [.text("Usually under a minute.")],
+        "settings.runnerUpdateRestartingBodyOne": [.text("1 interrupted turn continues once it is back. Usually under a minute.")],
+        "settings.runnerUpdateRestartingBodyMany": [.arg("turns"), .text(" interrupted turns continue once it is back. Usually under a minute.")],
+        "settings.runnerUpdateUpdatedTitle": [.text("Updated to "), .arg("version")],
+        "settings.runnerUpdateTookSeconds": [.arg("seconds"), .text(" s")],
+        "settings.runnerUpdateTookMinutesSeconds": [.arg("minutes"), .text(" min "), .arg("seconds"), .text(" s")],
+        "settings.runnerUpdateTookMinutes": [.arg("minutes"), .text(" min")],
+        "settings.runnerUpdateUpdatedTook": [.text("Took "), .arg("took"), .text(".")],
+        "settings.runnerUpdateResumedOne": [.text("1 interrupted turn resumed.")],
+        "settings.runnerUpdateResumedMany": [.arg("turns"), .text(" interrupted turns resumed.")],
+        "settings.runnerUpdateNowTitle": [.text("Update "), .arg("runner"), .text(" now?")],
+        "settings.runnerUpdateNowBodyNone": [.text("No turn is running. It installs "), .arg("version"), .text(" and restarts — usually under a minute.")],
+        "settings.runnerUpdateNowBodyOne": [.text("It stops this turn, installs "), .arg("version"), .text(" and restarts — usually under a minute. It then continues where it stopped, with a note that the update interrupted it.")],
+        "settings.runnerUpdateNowBodyMany": [.text("It stops these turns, installs "), .arg("version"), .text(" and restarts — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it.")],
+        "settings.runnerUpdateNowJobsNote": [.text("Background jobs in those sessions keep running; services they started are stopped. Waiting work starts once it is back.")],
+        "settings.runnerUpdateNowConfirmOne": [.text("Interrupt 1 Turn and Update")],
+        "settings.runnerUpdateNowConfirmMany": [.text("Interrupt "), .arg("turns"), .text(" Turns and Update")],
+        "settings.runnerUpdateNowFailed": [.text("Couldn’t update the runner")],
+        "settings.runnerUpdateNowToast": [.text("Restarting into "), .arg("version"), .text("…")],
+        "settings.runnerUpdateInterruptedTo": [.text("⊘ interrupted — the runner updated to "), .arg("version")],
+        "settings.runnerUpdateInterrupted": [.text("⊘ interrupted — the runner updated")],
+        "settings.runnerUpdatePostponedTitle": [.arg("version"), .text(" postponed until "), .arg("until")],
+        "settings.runnerUpdateLater": [.text("Later")],
+        "settings.runnerUpdateChange": [.text("Change")],
+        "settings.runnerUpdateLaterHour": [.text("Postpone 1 hour")],
+        "settings.runnerUpdateLaterTonight": [.text("Postpone until tonight")],
+        "settings.runnerUpdateLaterTomorrow": [.text("Postpone until tomorrow")],
+        "settings.runnerUpdateLaterUntil": [.text("until "), .arg("clock")],
+        "settings.runnerUpdatePostponedToast": [.text("Update postponed until "), .arg("clock"), .text(" — the runner takes work again.")],
+        "settings.runnerUpdatePostponeFailed": [.text("Couldn’t postpone the update")],
+        "settings.runnerUpdateNow": [.text("Update Now…")],
+        "settings.runnerUpdateNowConfirmTitle": [.text("Update to "), .arg("version"), .text(" now?")],
+        "settings.runnerUpdateNowConfirmBody": [.text("The postponement ends. It installs as soon as no turn is running; if turns keep running for an hour, it stops taking new work so they can finish.")],
+        "settings.runnerUpdateNowConfirm": [.text("Update Now")],
+        "settings.runnerUpdatePostponedBody": [.text("Taking work as usual. At "), .arg("until"), .text(" it waits for the turns in flight again, for up to an hour.")],
+        "settings.accountCopySignInAgain": [.text("Sign In Again")],
+        "settings.accountCopySignInWithGoogle": [.text("Sign in with Google")],
+        "settings.accountCopyEnvKey": [.text("env key")],
+        "settings.accountCopyEnvKeyLine": [.text("env key · runs on your Gemini key")],
+        "settings.accountCopyHintUpdate": [.text("Update this runner to sign in with Google.")],
+        "settings.accountCopyGoogleTermsWarning": [.text("Google terms restrict personal account sign-in through third-party tools; your account may be suspended.")],
+        "settings.accountCopyGoogleTerms": [.text("Google terms")],
+        "settings.accountCopyRename": [.text("Rename…")],
+        "settings.accountCopyPause": [.text("Pause…")],
+        "settings.accountCopyResumeNow": [.text("Resume Now")],
+        "settings.accountCopyChangeDuration": [.text("Change Duration…")],
+        "settings.accountCopyRemove": [.text("Remove…")],
+        "settings.accountCopyAddAccount": [.text("Add Account")],
+        "settings.accountCopyEnterCode": [.text("Enter this one-time code on the sign-in page:")],
+        "settings.accountCopyCopyCodeAndOpen": [.text("Copy Code & Open Sign-In Page")],
+        "settings.accountCopyCopied": [.text("Copied")],
+        "settings.accountCopyOpenPage": [.text("Open the sign-in page")],
+        "settings.accountCopyPasteTheCode": [.text("Paste the code")],
+        "settings.accountCopyApproveThenPaste": [.text("Approve it there, then paste the code the page gives you:")],
+        "settings.accountCopySubmit": [.text("Submit")],
+        "settings.accountCopyWaitingForApproval": [.text("Waiting for you to approve it…")],
+        "settings.accountHealthTheProvider": [.text("The provider")],
+        "settings.accountHealthCheckingAgain": [.text("Checking again: Orbit will use this account for the next run")],
+        "settings.accountHealthCheckFailed": [.text("Couldn't check again")],
+        "settings.accountHealthNeedsActionSaid": [.text("Needs action · "), .arg("product"), .text(" said \""), .arg("said"), .text("\"")],
+        "settings.accountHealthNeedsActionRefused": [.text("Needs action · "), .arg("product"), .text(" refused this account")],
+        "settings.accountHealthNotUsedFailedRuns": [.text("Not used for now · failed to start "), .arg("count"), .text(" runs")],
+        "settings.accountHealthTryingNow": [.text("trying it now")],
+        "settings.accountHealthTriedAgainAt": [.text("tried again at "), .arg("time")],
+        "settings.accountHealthSince": [.text("since "), .arg("since")],
+        "settings.accountPauseLeftHoursMinutes": [.arg("hours"), .text("h "), .arg("minutes"), .text("m left")],
+        "settings.accountPauseLeftHours": [.arg("hours"), .text("h left")],
+        "settings.accountPauseLeftMinutes": [.arg("minutes"), .text("m left")],
+        "settings.storageFilesPastedImage": [.text("Pasted image")],
+        "settings.storageFilesExpiredOn": [.text("Expired "), .arg("date")],
+        "settings.storageFilesPinned": [.text("Pinned")],
+        "settings.storageFilesKeptByEvidence": [.text("Kept by evidence")],
+        "settings.storageFilesKeptWithSession": [.text("Kept with its session")],
+        "settings.storageFilesKeptWithTask": [.text("Kept with its task")],
+        "settings.storageFilesCannotDeleteExpired": [.text("It has expired already.")],
+        "settings.storageFilesCannotDeleteEvidence": [.text("Evidence cites it. It can go 30 days after that evidence is sent back or replaced.")],
+        "settings.storageFilesCannotDeleteConversation": [.text("It is part of a conversation, and goes when the session is deleted.")],
+        "settings.storageFilesAddedOn": [.text("Added "), .arg("date")],
+        "settings.storageFilesAlsoIn": [.plural("count", ["one": [.text("Also in "), .arg("count"), .text(" other place")], "other": [.text("Also in "), .arg("count"), .text(" other places")]])],
+        "settings.storageFilesDeleteThis": [.text("This frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")],
+        "settings.storageFilesDeleteEverywhere": [.plural("count", ["one": [.text("It goes from here and from the other place that keeps it, which frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")], "other": [.text("It goes from here and from the "), .arg("count"), .text(" other places that keep it, which frees "), .arg("size"), .text(". Where it was shown, Orbit says it was deleted.")]])],
+        "settings.storageFilesDownload": [.text("Download")],
+        "settings.storageFilesPin": [.text("Pin")],
+        "settings.storageFilesUnpin": [.text("Unpin")],
+        "settings.storageFilesGoToSession": [.text("Go to session")],
+        "settings.storageFilesDeleteEllipsis": [.text("Delete…")],
+        "settings.storageFilesMoreFor": [.text("More for "), .arg("name")],
+        "settings.storageFilesDeleteTitle": [.text("Delete "), .arg("name"), .text("?")],
+        "settings.storageFilesUnpinFailed": [.text("Couldn't unpin the file")],
+        "settings.storageFilesPinFailed": [.text("Couldn't pin the file")],
+        "settings.storageFilesDownloadFailed": [.text("Couldn't download the file")],
+        "settings.storageFilesWeekOf": [.text("Week of "), .arg("week")],
+        "settings.storageFilesSummary": [.plural("count", ["one": [.arg("size"), .text(" · "), .arg("formatted"), .text(" file")], "other": [.arg("size"), .text(" · "), .arg("formatted"), .text(" files")]])],
+        "settings.storageFilesLoadError": [.text("Could not read these files.")],
+        "settings.storageFilesSectionDrive": [.text("Drive")],
+        "settings.storageFilesOrderAria": [.text("Order")],
+        "settings.storageFilesOrderLargest": [.text("Largest")],
+        "settings.storageFilesOrderNewest": [.text("Newest")],
+        "settings.storageFilesShowMore": [.text("Show more")],
+        "settings.storageFilesEmpty": [.text("Nothing here is kept any more.")],
     ]
 
     static let settingsZhHans: [String: [Node]] = [
@@ -5680,5 +6416,373 @@ extension OrbitL10n {
         "settings.machineSetupRunnerWorkspacesTap": [.text("点按工作区即可打开其会话。")],
         "settings.machineSetupNoWorkspacesYet": [.text("还没有工作区")],
         "settings.machineSetupNoWorkspacesDetail": [.text("会话启动时会自动创建对应的工作区。")],
+        "settings.runnerOnline": [.text("在线")],
+        "settings.runnerOffline": [.text("离线")],
+        "settings.runnerLineSeparator": [.text(" · ")],
+        "settings.runnerOfflineLastSeen": [.text("离线 · 上次在线 "), .arg("when")],
+        "settings.runnerLocation": [.text("📍 "), .arg("place")],
+        "settings.runnerLocationViaProxy": [.text("📍 "), .arg("place"), .text("（经代理）")],
+        "settings.runnerVersionTag": [.text("v"), .arg("version")],
+        "settings.runnerRunningOf": [.text("运行中 "), .arg("active"), .text("/"), .arg("max")],
+        "settings.runnerSlots": [.arg("active"), .text("/"), .arg("max")],
+        "settings.runnerAdd": [.text("添加机器")],
+        "settings.runnerAddFooter": [.text("在新机器上运行一条命令 — 它会安装 Orbit，然后让你确认该机器归你所有。")],
+        "settings.runnerNeedsAttention": [.text("需要注意")],
+        "settings.runnerCapacity": [.text("容量")],
+        "settings.runnerEngines": [.text("引擎")],
+        "settings.runnerWorkspaces": [.text("工作区")],
+        "settings.runnerAbout": [.text("关于此运行器")],
+        "settings.runnerResources": [.text("资源")],
+        "settings.managedRunnerNotReported": [.text("运行器就绪后即可查看。")],
+        "settings.runnerResourcesCpu": [.text("CPU")],
+        "settings.runnerResourcesMemory": [.text("内存")],
+        "settings.runnerResourcesLive": [.text("实时 · 每 30 秒 · 最近 1 小时")],
+        "settings.runnerResourcesOffline": [.text("离线")],
+        "settings.runnerResourcesDiskOnly": [.text("磁盘数据读取自你的工作区")],
+        "settings.runnerResourcesUpdate": [.text("更新运行器")],
+        "settings.runnerResourcesNoReading": [.text("暂无读数")],
+        "settings.runnerResourcesMemoryFull": [.text("内存将满 — 新会话启动可能会变慢。")],
+        "settings.runnerResourcesLastReading": [.text("离线 · 上次读数 "), .arg("ago")],
+        "settings.runnerResourcesPredates": [.text("此运行器版本过旧，不支持 "), .arg("what"), .text(" 读数。")],
+        "settings.runnerCpuOneCore": [.text("1 核")],
+        "settings.runnerCpuCores": [.arg("count"), .text(" 核")],
+        "settings.runnerCpuLoad": [.text("负载 "), .arg("load")],
+        "settings.runnerDiskFree": [.text("剩余 "), .arg("free"), .text(" GB")],
+        "settings.runnerMaxConcurrent": [.text("最大并发数")],
+        "settings.runnerMaxConcurrentHint": [.text("此机器同时运行的最大会话数。")],
+        "settings.runnerMaxConcurrentUnit": [.text("个同时会话")],
+        "settings.runnerMaxConcurrentDecrease": [.text("减少最大并发数")],
+        "settings.runnerMaxConcurrentIncrease": [.text("增加最大并发数")],
+        "settings.runnerRunningNow": [.arg("active"), .text(" 个运行中")],
+        "settings.runnerMaxBelowRunning": [.text("当前运行中的 "), .arg("active"), .text(" 个会话会继续；新会话需等待运行数少于 "), .arg("max"), .text(" 时才会启动。")],
+        "settings.runnerEdit": [.text("编辑")],
+        "settings.runnerDisk": [.text("磁盘")],
+        "settings.runnerKeepFree": [.text("保留可用空间")],
+        "settings.runnerKeepFreeOff": [.text("关闭")],
+        "settings.runnerKeepFree10Gb": [.text("10 GB")],
+        "settings.runnerKeepFree20Gb": [.text("20 GB")],
+        "settings.runnerKeepFree50Gb": [.text("50 GB")],
+        "settings.runnerCapacityFooter": [.text("可用空间低于保留阈值时，新会话和任务运行会等待空间释放，且已结束的工作树会更早清理。")],
+        "settings.runnerGb": [.arg("amount"), .text(" GB")],
+        "settings.runnerDiskUsed": [.text("已用 "), .arg("used"), .text(" / "), .arg("total"), .text(" GB")],
+        "settings.runnerEngineSignedIn": [.text("已登录")],
+        "settings.runnerEngineSignedOut": [.text("未登录")],
+        "settings.runnerEngineNotInstalled": [.text("未安装")],
+        "settings.runnerEngineUpToDate": [.text("已是最新")],
+        "settings.runnerEngineNoQuota": [.text("未上报配额")],
+        "settings.runnerEngineNoQuotaLimit": [.text("无配额限制")],
+        "settings.runnerEngineCouldntCheck": [.text("无法检查")],
+        "settings.runnerEngineNoReading": [.text("无读数")],
+        "settings.runnerEngineQuotaUnread": [.text("无法读取配额")],
+        "settings.runnerEngineQuotaNoAnswer": [.text("无法读取配额 — Google 未响应")],
+        "settings.runnerEngineQuotaCheckNetwork": [.text("请检查此机器访问 googleapis.com 的网络或代理设置")],
+        "settings.runnerEngineUsesApiKeys": [.text("使用 API 密钥")],
+        "settings.runnerEngineNoProviderKey": [.text("未配置提供商密钥")],
+        "settings.runnerSignIn": [.text("登录")],
+        "settings.runnerUpdateEnginesNow": [.text("立即更新引擎")],
+        "settings.runnerRefreshModelLists": [.text("刷新模型列表")],
+        "settings.runnerEnginesFooter": [.text("Orbit 每 30 分钟自动更新这些 CLI。登录状态保存在此机器上 — 会话直接消耗该订阅，无需粘贴密钥。")],
+        "settings.engineKeysOr": [.text("或")],
+        "settings.engineKeysLead": [.text("使用 API 密钥运行以上任意引擎")],
+        "settings.engineKeysRest": [.text("以代替登录：密钥保存在你的账号中，可在所有机器上通用，按 token 计费。")],
+        "settings.engineKeysConnect": [.text("连接提供商")],
+        "settings.engineKeysTag": [.text("密钥")],
+        "settings.engineKeysManage": [.text("管理")],
+        "settings.runnerEnginesManagedFooter": [.text("Orbit 会随每次版本发布更新这些 CLI。登录状态保存在此运行器上 — 会话直接消耗该订阅，无需粘贴密钥。")],
+        "settings.runnerEnginesOfflineFooter": [.text("登录和更新需要运行器在线。")],
+        "settings.runnerAddKey": [.text("添加密钥")],
+        "settings.runnerDshReady": [.text("就绪 · 每个会话使用启动时所选的 DeepSeek 密钥")],
+        "settings.runnerDshFooter": [.text("Orbit 每 30 分钟自动更新 DeepSeek Harness。它无需登录：每个会话均使用 DeepSeek 密钥运行。")],
+        "settings.runnerDshManagedFooter": [.text("Orbit 会随每次版本发布更新 DeepSeek Harness。它无需登录：每个会话均使用 DeepSeek 密钥运行。")],
+        "settings.runnerEngineRenew": [.text("续期")],
+        "settings.runnerEngineLoginExpires": [.text("登录将在 "), .arg("count"), .text(" "), .arg("unit"), .text(" 后过期")],
+        "settings.runnerEngineAccountSignedOutNote": [.text("重新登录前，会话无法使用此账号。")],
+        "settings.runnerEngineSignedOutAlone": [.text("重新登录前，此运行器上的会话无法使用 "), .arg("engine"), .text("。")],
+        "settings.runnerEnginesChecked": [.text("已检查于 "), .arg("when")],
+        "settings.runnerEnginesReported": [.text("已上报于 "), .arg("when")],
+        "settings.runnerEngineAccountsSignedIn": [.text("已登录 "), .arg("count"), .text(" 个账号")],
+        "settings.runnerEngineCouldntCheckAccounts": [.text("无法检查 "), .arg("count"), .text(" 个账号")],
+        "settings.runnerEngineQuotaTried": [.text("上次尝试 "), .arg("when")],
+        "settings.runnerEngineAccountsUnchecked": [.arg("count"), .text(" 个无法检查")],
+        "settings.runnerEngineCouldntCheckNote": [.text("运行器此次未响应登录状态检查。它会每 5 分钟重试一次，会话仍可正常启动。")],
+        "settings.runnerEngineKeychainUnreadableNote": [.text("运行器无法打开此 Mac 的登录钥匙串（Claude Code 将登录凭据存放在此处）。请在 Mac 屏幕登录以解锁钥匙串。运行器会每 5 分钟重新检查一次。")],
+        "settings.runnerEngineNext": [.text("下一个："), .arg("account")],
+        "settings.runnerEngineUpdateFailed": [.text("更新至 "), .arg("version"), .text(" 失败（"), .arg("when"), .text("）")],
+        "settings.runnerEngineUpdateWarningDismissed": [.text(" · 已忽略警告")],
+        "settings.runnerEngineUpdateDismissFailed": [.text("无法忽略该警告")],
+        "settings.runnerWorkspaceWorktrees": [.text("工作树")],
+        "settings.runnerWorkspaceRunning": [.arg("count"), .text(" 个运行中")],
+        "settings.runnerAboutName": [.text("名称")],
+        "settings.runnerAboutHostname": [.text("主机名")],
+        "settings.runnerAboutVersion": [.text("版本")],
+        "settings.runnerAboutRunsAs": [.text("运行用户")],
+        "settings.runnerAboutReposFolder": [.text("仓库文件夹")],
+        "settings.runnerAboutLastCheckIn": [.text("上次心跳")],
+        "settings.runnerAboutRegistered": [.text("注册时间")],
+        "settings.runnerAboutLastUpdate": [.text("上次更新")],
+        "settings.runnerVersionLatest": [.text("最新")],
+        "settings.runnerVersionInstallsWhenIdle": [.text("将在无轮次运行时安装")],
+        "settings.runnerVersionInstallsWhenQuiet": [.text("将在运行器空闲 "), .arg("minutes"), .text(" 分钟后安装")],
+        "settings.runnerVersionNotRolledOut": [.text("尚未灰度推送至此运行器")],
+        "settings.runnerVersionUpdatingTo": [.text("正在更新至 "), .arg("version")],
+        "settings.managedRunnerLabel": [.text("Orbit Cloud")],
+        "settings.managedRunnerKeptUpToDate": [.text("由 Orbit 保持最新")],
+        "settings.managedRunnerUpdatedByOrbit": [.text("Orbit 会自动将其升级至每个新构建。")],
+        "settings.managedBuildLine": [.text("构建 "), .arg("sha")],
+        "settings.managedBuildLineBuilt": [.text("构建 "), .arg("sha"), .text(" · "), .arg("built")],
+        "settings.managedBuildNamed": [.arg("name"), .text(" 构建")],
+        "settings.managedUpdateAvailableTitle": [.arg("build"), .text(" 已可用")],
+        "settings.runnerBetaHeldTitle": [.text("测试版 "), .arg("latest"), .text(" 可用 · 测试版更新已关闭")],
+        "settings.runnerBetaHeldAction": [.text("测试版更新…")],
+        "settings.managedUpdateRowLabel": [.text("更新")],
+        "settings.managedUpdateRowTitle": [.text("有新构建可用")],
+        "settings.managedUpdateAvailableBody": [.text("它将在下次空闲时自动切换。“立即更新”会现在就以新构建重启（通常不到 1 分钟）。你的文件、登录状态和会话都会保留。")],
+        "settings.managedUpdateRestartingTitle": [.text("正在以 "), .arg("build"), .text(" 重启…")],
+        "settings.managedUpdateUpdatedTitle": [.text("已更新至 "), .arg("build")],
+        "settings.managedUpdateTagUpdated": [.text("已更新")],
+        "settings.managedUpdateNowBodyNone": [.text("当前无正在运行的轮次。将以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。你的文件、登录状态和会话都会保留。")],
+        "settings.managedUpdateNowBodyOne": [.text("这将中断当前轮次并以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。随后会从中断处继续，并附带更新中断说明。")],
+        "settings.managedUpdateNowBodyMany": [.text("这将中断这些轮次并以 "), .arg("build"), .text(" 重启（通常不到 1 分钟）。随后每个轮次都会从中断处继续，并附带更新中断说明。")],
+        "settings.managedUpdateNowJobs": [.text("这些会话中的 "), .arg("jobs"), .text(" 个 "), .arg("noun"), .text(" 以及它们启动的服务将会停止。等待中的任务将在恢复后启动。")],
+        "settings.managedUpdateNowServices": [.text("这些会话中启动的服务将会停止。等待中的任务将在恢复后启动。")],
+        "settings.runnerRunsAsRoot": [.text("root")],
+        "settings.runnerRunsAsRegularUser": [.text("普通用户")],
+        "settings.runnerRootNoBypass": [.text("以 root 身份运行，因此此处的会话无法使用绕过权限模式。")],
+        "settings.runnerUpdatedFromTo": [.arg("from"), .text(" → "), .arg("to")],
+        "settings.runnerRotateToken": [.text("轮换令牌…")],
+        "settings.runnerRotateTokenFooter": [.text("替换此运行器的凭据。在将新令牌写入其 ~/.orbit/config.json 并重启前，它将保持离线。")],
+        "settings.runnerRemove": [.text("移除运行器")],
+        "settings.runnerRemoveFooter": [.text("从你的账号中移除此运行器及其工作区。重新注册该机器即可再次添加。")],
+        "settings.runnerRemoveFooterApple": [.text("删除此机器会删除其本地文件夹工作区，并将其与 GitHub 工作区解绑。如果这是最后一台机器，请绑定另一台机器以启动新会话。")],
+        "settings.runnerAskAgent": [.text("让该机器上的代理代为配置")],
+        "settings.runnerAskAgentHelp": [.text("将此内容粘贴到你要添加的电脑上的 Claude Code、Codex 或 Kimi 中。它会自动安装 Orbit、在后台启动，并打开浏览器请你确认机器归属。")],
+        "settings.runnerRunYourself": [.text("或者自行运行命令")],
+        "settings.runnerAddLead": [.text("在你要添加的机器上运行此命令。它会安装 Orbit，然后让你确认该机器归你所有。")],
+        "settings.runnerPlatformMacos": [.text("macOS")],
+        "settings.runnerPlatformLinux": [.text("Linux")],
+        "settings.runnerPlatformWindows": [.text("Windows")],
+        "settings.runnerCopy": [.text("复制")],
+        "settings.runnerShare": [.text("分享")],
+        "settings.runnerWaitingForNew": [.text("正在等待新运行器上线…")],
+        "settings.runnerNoBrowser": [.text("那台机器没有浏览器？")],
+        "settings.runnerDeviceCode": [.text("验证码")],
+        "settings.runnerDeviceCodePlaceholder": [.text("ABCD-1234")],
+        "settings.runnerDeviceCodeFooter": [.text("orbit register 会在那里输出一个验证码。输入它即可在此手机上批准该机器 — 确认前会显示其名称和主机名。")],
+        "settings.runnerApprove": [.text("批准")],
+        "settings.runnerReregister": [.text("重新注册")],
+        "settings.runnerDeny": [.text("拒绝")],
+        "settings.runnerDeviceApproved": [.text("机器已注册")],
+        "settings.runnerDeviceApprovedDetail": [.arg("name"), .text(" 已添加到你的账号。请返回终端 — 它会自动完成剩余配置。")],
+        "settings.runnerDeviceDenied": [.text("请求已拒绝")],
+        "settings.runnerDeviceDeniedDetail": [.text("未向你的账号添加任何内容。该终端中的 orbit register 会停止并提示请求已被拒绝。")],
+        "settings.runnerDeviceNameTaken": [.text("你的账号中已存在“"), .arg("name"), .text("”")],
+        "settings.runnerDeviceLastOnline": [.text("上次在线于 "), .arg("when"), .text("。")],
+        "settings.runnerDeviceNameTakenDetail": [.text("批准会为它发放新凭据并使旧凭据失效；其工作区和历史记录会保留。如果这是另一台同名电脑，请拒绝并在该机器上运行 "), .arg("command"), .text("。")],
+        "settings.runnerEnrollTitle": [.text("批准此机器？")],
+        "settings.runnerEnrollReregisterTitle": [.text("重新注册此机器？")],
+        "settings.runnerEnrollLead": [.text("有终端运行了 orbit register 并正在等待确认。仅当这是你刚刚本人操作时才批准。")],
+        "settings.runnerEnrollCodeHint": [.text("应与终端中显示的验证码一致。")],
+        "settings.runnerEnrollNote": [.text("批准后，它将使用其上已登录的编程 CLI 为你的工作区运行代理。你随时可以在“设置 → 机器与模型”中将其移除。")],
+        "settings.runnerEnrollExpired": [.text("此链接已过期")],
+        "settings.runnerEnrollExpiredDetail": [.text("注册链接仅一次有效，有效期 10 分钟。请在该机器上重新运行 orbit register 以生成新链接。")],
+        "settings.runnerWindowsNote": [.text("请在 PowerShell 中运行。需要 Git for Windows，如未安装则会提示你安装。")],
+        "settings.runnerLoginClaude": [.text("Claude")],
+        "settings.runnerLoginCodex": [.text("Codex")],
+        "settings.runnerLoginKimi": [.text("Kimi")],
+        "settings.runnerNamesTwo": [.arg("first"), .text(" 和 "), .arg("second")],
+        "settings.runnerNamesMore": [.arg("first"), .text(" 等其余 "), .arg("others"), .text(" 个")],
+        "settings.runnerNamesComma": [.text("、")],
+        "settings.runnerUnitMinute": [.text("分钟")],
+        "settings.runnerUnitMinutes": [.text("分钟")],
+        "settings.runnerUnitHour": [.text("小时")],
+        "settings.runnerUnitHours": [.text("小时")],
+        "settings.runnerUnitDay": [.text("天")],
+        "settings.runnerUnitDays": [.text("天")],
+        "settings.attentionNeverCheckedIn": [.text("从未上线")],
+        "settings.attentionOfflineOneSessionWaits": [.text("其 1 个会话将等待它重新上线。")],
+        "settings.attentionOfflineWake": [.text("在该机器上启动运行器 — 它会在 30 秒内重新连接。")],
+        "settings.attentionOfflineFor": [.text("已离线 "), .arg("count"), .text(" "), .arg("unit")],
+        "settings.attentionOfflineSessionsWait": [.text("其 "), .arg("count"), .text(" 个会话将等待它重新上线。")],
+        "settings.attentionNoCliSignedInShort": [.text("未登录任何编程 CLI")],
+        "settings.attentionNoCliSignedIn": [.text("未登录任何编程 CLI")],
+        "settings.attentionNoCliSignedInDetail": [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("cli"), .text("。")],
+        "settings.attentionNoCliSignedInDetailMany": [.text("在至少登录一个之前，此机器无法运行任务。这里已安装 "), .arg("clis"), .text("。")],
+        "settings.attentionSignedOutShort": [.arg("engine"), .text(" 未登录")],
+        "settings.attentionSignedOutTitle": [.arg("engine"), .text(" 已退出登录")],
+        "settings.attentionSignedOutDetail": [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")],
+        "settings.attentionSignedOutDetailMany": [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 重新登录前其会话将会失败。")],
+        "settings.runnerRepair": [.text("修复")],
+        "settings.runnerGitMerge": [.text("合并操作")],
+        "settings.runnerGitRebase": [.text("变基操作")],
+        "settings.runnerGitCherryPick": [.text("cherry-pick 操作")],
+        "settings.runnerGitRevert": [.text("回滚操作")],
+        "settings.runnerGitConflict": [.text("冲突状态")],
+        "settings.attentionCheckoutDetail": [.text("清理之前无法合并到此检出目录。点击“修复”会将其中内容保存到 orbit/rescue-… 分支，然后恢复至最新提交。")],
+        "settings.attentionCheckoutStuck": [.arg("workspace"), .text(" 的检出目录卡在"), .arg("operation"), .text("中")],
+        "settings.runnerQuotaFiveHour": [.text("5 小时限额")],
+        "settings.runnerQuotaDaily": [.text("每日限额")],
+        "settings.runnerQuotaWeekly": [.text("每周限额")],
+        "settings.runnerQuotaWeeklyOpus": [.text("Opus 每周限额")],
+        "settings.runnerQuotaWeeklySonnet": [.text("Sonnet 每周限额")],
+        "settings.runnerQuotaMonthly": [.text("每月限额")],
+        "settings.runnerQuotaAnnual": [.text("年度限额")],
+        "settings.runnerQuotaOther": [.text("用量限额")],
+        "settings.attentionQuotaShort": [.arg("engine"), .text(" "), .arg("window"), .text(" "), .arg("percent"), .text("%")],
+        "settings.attentionQuotaTitle": [.arg("engine"), .text(" "), .arg("window"), .text("已达 "), .arg("percent"), .text("%")],
+        "settings.attentionQuotaResets": [.text("将于 "), .arg("when"), .text(" 重置。")],
+        "settings.attentionQuotaDetail": [.arg("workspace"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 如果限额耗尽，其会话将会暂停。")],
+        "settings.attentionQuotaDetailMany": [.arg("workspaces"), .text(" 使用此机器的 "), .arg("engine"), .text(" 登录 — 如果限额耗尽，其会话将会暂停。")],
+        "settings.runnerSetAReserve": [.text("设置保留空间…")],
+        "settings.attentionDiskFull": [.text("磁盘已用 "), .arg("percent"), .text("%")],
+        "settings.attentionDiskNoReserve": [.text("可用 "), .arg("free"), .text(" GB / 共 "), .arg("total"), .text(" GB。未设置保留空间，任务运行会继续分配至此直到磁盘写满。")],
+        "settings.attentionDiskBelowReserve": [.text("可用 "), .arg("free"), .text(" GB / 共 "), .arg("total"), .text(" GB，低于保留空间 "), .arg("reserve"), .text(" GB — 新会话和任务运行将等待空间释放。")],
+        "settings.attentionCantUpdateItself": [.text("无法自动更新")],
+        "settings.runnerCopyCommand": [.text("复制命令")],
+        "settings.attentionCantUpdateItselfDetail": [.text("它以普通用户身份运行，无法替换自身二进制文件 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。请在该机器上运行 "), .arg("command"), .text("。")],
+        "settings.attentionInstallFolderNotWritable": [.text("安装目录不可写")],
+        "settings.runnerInstallFolder": [.text("其安装目录")],
+        "settings.attentionUpdatesTurnedOff": [.text("自动更新已关闭")],
+        "settings.attentionUpdaterOff": [.text("自动更新程序已关闭")],
+        "settings.attentionUpdatesTurnOn": [.text("要重新开启，请从运行器环境变量中移除 ORBIT_NO_SELFUPDATE 并重启它 — 在 Mac 上直接打开最新版 Orbit 应用即可。")],
+        "settings.attentionRunnerUpdateFailed": [.text("运行器更新失败")],
+        "settings.attentionUpdateDidntGoThrough": [.text("上次更新未能完成")],
+        "settings.runnerUpdateRunnerNow": [.text("立即更新运行器")],
+        "settings.runnerUpdateRunnerRequested": [.text("正在检查运行器新版本 — 无轮次运行时将自动安装。")],
+        "settings.attentionInstallFolderNotWritableDetail": [.text("无法写入 "), .arg("folder"), .text("，因此无法替换自身二进制文件 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。请在该机器上运行一次 "), .arg("command"), .text("，之后即可自动更新。")],
+        "settings.attentionUpdatesTurnedOffDetail": [.arg("reason"), .text("，因此不会自动更新 — 当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。")],
+        "settings.attentionRunnerUpdateFailedDetail": [.arg("reason"), .text("。当前仍为 "), .arg("version"), .text("，最新为 "), .arg("latest"), .text("。每 10 分钟重试一次 — 点击“立即更新运行器”可马上重试。")],
+        "settings.attentionEngineUpdateFailed": [.arg("engine"), .text(" 更新失败")],
+        "settings.attentionEngineUpdateDetail": [.arg("note"), .text("。Orbit 每 30 分钟重试一次 — 点击“立即更新引擎”可马上重试。")],
+        "settings.agentFixButton": [.text("让代理修复")],
+        "settings.agentFixFixing": [.text("代理正在 "), .arg("workspace"), .text(" 中修复此问题 · ")],
+        "settings.agentFixOpenSession": [.text("打开会话")],
+        "settings.agentFixFixed": [.text("已由代理在 "), .arg("workspace"), .text(" 中修复 · ")],
+        "settings.agentFixStartsIn": [.text("将使用 "), .arg("engine"), .text(" 在此机器的 "), .arg("workspace"), .text(" 中启动一个会话。")],
+        "settings.agentFixSignInAbove": [.text(" 请先在上方登录 "), .arg("engine"), .text(" 以使用此功能。")],
+        "settings.agentFixSignInBelow": [.text(" 请先在下方登录 "), .arg("engine"), .text(" 以使用此功能。")],
+        "settings.agentFixSignInOnMachinePage": [.text(" 请先在机器页面登录 "), .arg("engine"), .text(" 以使用此功能。")],
+        "settings.agentFixFailed": [.text("无法启动代理")],
+        "settings.attentionDismissUntilNextRelease": [.text("在下次 "), .arg("engine"), .text(" 发布前忽略")],
+        "settings.runnerEngineUpdateDismiss": [.text("忽略")],
+        "settings.runnerUpdateTagAvailable": [.text("有可用更新")],
+        "settings.runnerUpdateTagDraining": [.text("暂不接收新任务")],
+        "settings.runnerUpdateTagRestarting": [.text("正在重启")],
+        "settings.runnerUpdateTagPostponed": [.text("已推迟")],
+        "settings.runnerUpdateAvailableTitle": [.arg("version"), .text(" 已可用")],
+        "settings.runnerUpdateAvailableBody": [.text("将在无轮次运行时自动安装。如果轮次持续运行满 1 小时，它将停止接收新任务以便现有轮次结束。")],
+        "settings.runnerUpdateAvailableBodyQuiet": [.text("将在运行器空闲 "), .arg("minutes"), .text(" "), .arg("unit"), .text(" 后自动安装。如果持续繁忙满 1 小时，它将停止接收新任务以便现有轮次结束。")],
+        "settings.runnerUpdateDrainingTitle": [.text("正在更新至 "), .arg("version")],
+        "settings.runnerUpdateDrainingBody": [.arg("version"), .text(" 自 "), .arg("since"), .text(" 起一直等待安装。满 1 小时后它已停止接收新任务，待运行中的轮次结束后立即安装并重启。")],
+        "settings.runnerUpdateDrainingBodyNoSince": [.text("它已停止接收新任务，待运行中的轮次结束后立即安装并重启。")],
+        "settings.runnerUpdateTurn": [.text("个轮次")],
+        "settings.runnerUpdateTurns": [.text("个轮次")],
+        "settings.runnerUpdateWaitingForOf": [.text("正在等待 "), .arg("left"), .text("/"), .arg("of"), .text(" "), .arg("unit")],
+        "settings.runnerUpdateWaitingFor": [.text("正在等待 "), .arg("left"), .text(" "), .arg("unit")],
+        "settings.runnerUpdateWaitedMinutes": [.arg("minutes"), .text(" 分钟")],
+        "settings.runnerUpdateWaitedHoursMinutes": [.arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
+        "settings.runnerUpdateWaitedHours": [.arg("hours"), .text(" 小时")],
+        "settings.runnerUpdateTurnRunning": [.text("已运行 "), .arg("duration")],
+        "settings.runnerUpdateUntitledTurn": [.text("未命名会话")],
+        "settings.runnerUpdateRestartingTitle": [.text("正在重启至 "), .arg("version"), .text("…")],
+        "settings.runnerUpdateRestartingBody": [.text("通常不到 1 分钟。")],
+        "settings.runnerUpdateRestartingBodyOne": [.text("恢复后将继续执行 1 个被中断的轮次。通常不到 1 分钟。")],
+        "settings.runnerUpdateRestartingBodyMany": [.text("恢复后将继续执行 "), .arg("turns"), .text(" 个被中断的轮次。通常不到 1 分钟。")],
+        "settings.runnerUpdateUpdatedTitle": [.text("已更新至 "), .arg("version")],
+        "settings.runnerUpdateTookSeconds": [.arg("seconds"), .text(" 秒")],
+        "settings.runnerUpdateTookMinutesSeconds": [.arg("minutes"), .text(" 分 "), .arg("seconds"), .text(" 秒")],
+        "settings.runnerUpdateTookMinutes": [.arg("minutes"), .text(" 分钟")],
+        "settings.runnerUpdateUpdatedTook": [.text("耗时 "), .arg("took"), .text("。")],
+        "settings.runnerUpdateResumedOne": [.text("已恢复 1 个被中断的轮次。")],
+        "settings.runnerUpdateResumedMany": [.text("已恢复 "), .arg("turns"), .text(" 个被中断的轮次。")],
+        "settings.runnerUpdateNowTitle": [.text("立即更新 "), .arg("runner"), .text("？")],
+        "settings.runnerUpdateNowBodyNone": [.text("当前无正在运行的轮次。将安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。")],
+        "settings.runnerUpdateNowBodyOne": [.text("这将中断当前轮次、安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。随后会从中断处继续，并附带更新中断说明。")],
+        "settings.runnerUpdateNowBodyMany": [.text("这将中断这些轮次、安装 "), .arg("version"), .text(" 并重启（通常不到 1 分钟）。随后每个轮次都会从中断处继续，并附带更新中断说明。")],
+        "settings.runnerUpdateNowJobsNote": [.text("这些会话中的后台任务会继续运行；它们启动的服务会被停止。等待中的任务将在恢复后启动。")],
+        "settings.runnerUpdateNowConfirmOne": [.text("中断 1 个轮次并更新")],
+        "settings.runnerUpdateNowConfirmMany": [.text("中断 "), .arg("turns"), .text(" 个轮次并更新")],
+        "settings.runnerUpdateNowFailed": [.text("无法更新运行器")],
+        "settings.runnerUpdateNowToast": [.text("正在重启至 "), .arg("version"), .text("…")],
+        "settings.runnerUpdateInterruptedTo": [.text("⊘ 已中断 — 运行器已更新至 "), .arg("version")],
+        "settings.runnerUpdateInterrupted": [.text("⊘ 已中断 — 运行器已更新")],
+        "settings.runnerUpdatePostponedTitle": [.arg("version"), .text(" 已推迟至 "), .arg("until")],
+        "settings.runnerUpdateLater": [.text("稍后")],
+        "settings.runnerUpdateChange": [.text("更改")],
+        "settings.runnerUpdateLaterHour": [.text("推迟 1 小时")],
+        "settings.runnerUpdateLaterTonight": [.text("推迟至今晚")],
+        "settings.runnerUpdateLaterTomorrow": [.text("推迟至明天")],
+        "settings.runnerUpdateLaterUntil": [.text("至 "), .arg("clock")],
+        "settings.runnerUpdatePostponedToast": [.text("更新已推迟至 "), .arg("clock"), .text(" — 运行器已恢复接收任务。")],
+        "settings.runnerUpdatePostponeFailed": [.text("无法推迟更新")],
+        "settings.runnerUpdateNow": [.text("立即更新…")],
+        "settings.runnerUpdateNowConfirmTitle": [.text("立即更新至 "), .arg("version"), .text("？")],
+        "settings.runnerUpdateNowConfirmBody": [.text("推迟将被取消。无轮次运行时会立即安装；如果轮次持续运行满 1 小时，它将停止接收新任务以便现有轮次结束。")],
+        "settings.runnerUpdateNowConfirm": [.text("立即更新")],
+        "settings.runnerUpdatePostponedBody": [.text("照常接收任务。到 "), .arg("until"), .text(" 时将再次等待运行中的轮次完成，最长等待 1 小时。")],
+        "settings.accountCopySignInAgain": [.text("重新登录")],
+        "settings.accountCopySignInWithGoogle": [.text("使用 Google 登录")],
+        "settings.accountCopyEnvKey": [.text("环境密钥")],
+        "settings.accountCopyEnvKeyLine": [.text("环境密钥 · 使用你的 Gemini 密钥运行")],
+        "settings.accountCopyHintUpdate": [.text("请更新此运行器以使用 Google 登录。")],
+        "settings.accountCopyGoogleTermsWarning": [.text("Google 条款限制通过第三方工具登录个人账号，你的账号可能会被暂停。")],
+        "settings.accountCopyGoogleTerms": [.text("Google 条款")],
+        "settings.accountCopyRename": [.text("重命名…")],
+        "settings.accountCopyPause": [.text("暂停…")],
+        "settings.accountCopyResumeNow": [.text("立即恢复")],
+        "settings.accountCopyChangeDuration": [.text("更改时长…")],
+        "settings.accountCopyRemove": [.text("移除…")],
+        "settings.accountCopyAddAccount": [.text("添加账号")],
+        "settings.accountCopyEnterCode": [.text("在登录页面输入此一次性验证码：")],
+        "settings.accountCopyCopyCodeAndOpen": [.text("复制验证码并打开登录页")],
+        "settings.accountCopyCopied": [.text("已复制")],
+        "settings.accountCopyOpenPage": [.text("打开登录页")],
+        "settings.accountCopyPasteTheCode": [.text("粘贴验证码")],
+        "settings.accountCopyApproveThenPaste": [.text("在页面中批准后，粘贴页面给出的验证码：")],
+        "settings.accountCopySubmit": [.text("提交")],
+        "settings.accountCopyWaitingForApproval": [.text("正在等待你批准…")],
+        "settings.accountHealthTheProvider": [.text("该提供商")],
+        "settings.accountHealthCheckingAgain": [.text("正在重新检查：Orbit 将在下次运行中使用此账号")],
+        "settings.accountHealthCheckFailed": [.text("无法重新检查")],
+        "settings.accountHealthNeedsActionSaid": [.text("需要处理 · "), .arg("product"), .text(" 返回：“"), .arg("said"), .text("”")],
+        "settings.accountHealthNeedsActionRefused": [.text("需要处理 · "), .arg("product"), .text(" 拒绝了此账号")],
+        "settings.accountHealthNotUsedFailedRuns": [.text("暂时停用 · 连续 "), .arg("count"), .text(" 次启动运行失败")],
+        "settings.accountHealthTryingNow": [.text("正在尝试")],
+        "settings.accountHealthTriedAgainAt": [.text("将于 "), .arg("time"), .text(" 重试")],
+        "settings.accountHealthSince": [.text("始于 "), .arg("since")],
+        "settings.accountPauseLeftHoursMinutes": [.text("剩余 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")],
+        "settings.accountPauseLeftHours": [.text("剩余 "), .arg("hours"), .text(" 小时")],
+        "settings.accountPauseLeftMinutes": [.text("剩余 "), .arg("minutes"), .text(" 分钟")],
+        "settings.storageFilesPastedImage": [.text("粘贴的图片")],
+        "settings.storageFilesExpiredOn": [.text("已于 "), .arg("date"), .text(" 过期")],
+        "settings.storageFilesPinned": [.text("已固定")],
+        "settings.storageFilesKeptByEvidence": [.text("由证据保留")],
+        "settings.storageFilesKeptWithSession": [.text("随会话保留")],
+        "settings.storageFilesKeptWithTask": [.text("随任务保留")],
+        "settings.storageFilesCannotDeleteExpired": [.text("此文件已过期。")],
+        "settings.storageFilesCannotDeleteEvidence": [.text("证据引用了此文件。该证据被退回或替换满 30 天后方可删除。")],
+        "settings.storageFilesCannotDeleteConversation": [.text("此文件属于某个对话，将在删除该会话时一并清除。")],
+        "settings.storageFilesAddedOn": [.text("添加于 "), .arg("date")],
+        "settings.storageFilesAlsoIn": [.plural("count", ["one": [.text("同时存在于另 "), .arg("count"), .text(" 处")], "other": [.text("同时存在于另 "), .arg("count"), .text(" 处")]])],
+        "settings.storageFilesDeleteThis": [.text("这将释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")],
+        "settings.storageFilesDeleteEverywhere": [.plural("count", ["one": [.text("它将从此处以及另一处保留它的位置一并移除，释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")], "other": [.text("它将从此处以及另外 "), .arg("count"), .text(" 处保留它的位置一并移除，释放 "), .arg("size"), .text("。此前展示过它的地方会提示文件已删除。")]])],
+        "settings.storageFilesDownload": [.text("下载")],
+        "settings.storageFilesPin": [.text("固定")],
+        "settings.storageFilesUnpin": [.text("取消固定")],
+        "settings.storageFilesGoToSession": [.text("前往会话")],
+        "settings.storageFilesDeleteEllipsis": [.text("删除…")],
+        "settings.storageFilesMoreFor": [.arg("name"), .text(" 的更多操作")],
+        "settings.storageFilesDeleteTitle": [.text("删除 "), .arg("name"), .text("？")],
+        "settings.storageFilesUnpinFailed": [.text("无法取消固定文件")],
+        "settings.storageFilesPinFailed": [.text("无法固定文件")],
+        "settings.storageFilesDownloadFailed": [.text("无法下载文件")],
+        "settings.storageFilesWeekOf": [.arg("week"), .text(" 当周")],
+        "settings.storageFilesSummary": [.plural("count", ["one": [.arg("size"), .text(" · "), .arg("formatted"), .text(" 个文件")], "other": [.arg("size"), .text(" · "), .arg("formatted"), .text(" 个文件")]])],
+        "settings.storageFilesLoadError": [.text("无法读取这些文件。")],
+        "settings.storageFilesSectionDrive": [.text("云盘")],
+        "settings.storageFilesOrderAria": [.text("排序")],
+        "settings.storageFilesOrderLargest": [.text("按大小")],
+        "settings.storageFilesOrderNewest": [.text("按最新")],
+        "settings.storageFilesShowMore": [.text("显示更多")],
+        "settings.storageFilesEmpty": [.text("这里已经没有保留的文件了。")],
     ]
 }

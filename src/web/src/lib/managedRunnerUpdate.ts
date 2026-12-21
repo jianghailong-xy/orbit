@@ -1,8 +1,7 @@
 // Orbit Cloud's Update card (docs/managed-runner-update-now-design.md, "Clients"): the self-managed runner's card,
 // driven by the managed status's `update` instead of a runner's `selfUpdate`.
 
-import type { ManagedRunnerBuild, ManagedRunnerBusyTurn, ManagedRunnerStatus, ManagedRunnerUpdateNowRequest } from '@orbit/shared';
-import { MANAGED_RUNNER_BUSY } from '@orbit/shared';
+import { formatUiDate, MANAGED_RUNNER_BUSY, type ManagedRunnerBuild, type ManagedRunnerBusyTurn, type ManagedRunnerStatus, type ManagedRunnerUpdateNowRequest, type UiLanguage } from '@orbit/shared';
 import { api, ApiError } from '../api';
 import type { ManagedRunner } from './managedRunner';
 import {
@@ -34,9 +33,9 @@ import { RUNNER_UPDATE_UPDATED_HOURS, runnerUpdateTook, runnerUpdateUpdatedBody,
 export const buildSha7 = (sha: string): string => sha.slice(0, 7);
 
 /** `Nov 16`, or null when the build has no (readable) build time. */
-export function buildDay(builtAt: string | undefined): string | null {
+export function buildDay(builtAt: string | undefined, locale: UiLanguage = 'en'): string | null {
   const at = builtAt ? Date.parse(builtAt) : NaN;
-  return Number.isNaN(at) ? null : new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return Number.isNaN(at) ? null : formatUiDate(new Date(at), locale, { month: 'short', day: 'numeric' });
 }
 
 /** The release version (`0.1.261-beta.83`) when the build has one, as a self-managed runner's version reads;

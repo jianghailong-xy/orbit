@@ -6,10 +6,10 @@
  * catalog keys across Web, macOS/iOS, and Android.
  */
 
-import { englishTranslator, type Translator } from './locale';
+import { createTranslator, englishMessages } from '@orbit/shared';
 
-type TranslateFn = Translator['t'];
-const enT = englishTranslator.t;
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+const enT = createTranslator('en', englishMessages).t;
 const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : enT);
 
 /** The question in front of an account's Remove account: Default's, and an added account's. */

@@ -101,17 +101,28 @@ class RunnerUpdateNowTest {
             dir = dir.parentFile
         }
         val copy = web!!
-        for (words in listOf(RunnerUpdateNow.title("\${runner}"), RunnerUpdateNow.message("\${version}", 0), RunnerUpdateNow.message("\${version}", 1),
-            RunnerUpdateNow.message("\${version}", 2), RunnerUpdateNow.JOBS_NOTE, RunnerUpdateNow.confirm(0), RunnerUpdateNow.confirm(1),
-            RunnerUpdateNow.FAILED, RunnerUpdateNow.toast("\${version}"), RunnerUpdateNow.UPDATE_NOW,
-            RunnerCopy.updateUpdatedTitle("\${version}"), "1 interrupted turn continues once it is back. ", "1 interrupted turn resumed.")) {
-            assertTrue("runnerCopy.ts does not say \"$words\"", copy.contains(words))
+        for (key in listOf(
+            "runnerUpdateNowTitle",
+            "runnerUpdateNowBodyNone",
+            "runnerUpdateNowBodyOne",
+            "runnerUpdateNowBodyMany",
+            "runnerUpdateNowJobsNote",
+            "runnerUpdateNowConfirm",
+            "runnerUpdateNowConfirmOne",
+            "runnerUpdateNowConfirmMany",
+            "runnerUpdateNowFailed",
+            "runnerUpdateNowToast",
+            "runnerUpdateNow",
+            "runnerUpdateUpdatedTitle",
+            "runnerUpdateRestartingBodyOne",
+            "runnerUpdateRestartingBodyMany",
+            "runnerUpdateResumedOne",
+            "runnerUpdateResumedMany",
+            "runnerUpdateInterruptedTo",
+            "runnerUpdateInterrupted",
+        )) {
+            assertTrue("runnerCopy.ts missing settings.$key", copy.contains("settings.$key"))
         }
-        assertTrue(copy.contains("`Interrupt \${turns} Turns and Update`"))
-        assertTrue(copy.contains("`\${turns} interrupted turns continue once it is back. Usually under a minute.`"))
-        assertTrue(copy.contains("`\${turns} interrupted turns resumed.`"))
-        // Android titles its interrupt rows (`Interrupted — the runner restarted`, as iOS does); the web's `⊘ interrupted — …` line says the same.
-        assertTrue(copy.contains("`⊘ interrupted — the runner updated to \${version}`") && copy.contains("'⊘ interrupted — the runner updated'"))
     }
 
     @Test fun theRequestIsTheOwnersInterruptTheseTurns() {

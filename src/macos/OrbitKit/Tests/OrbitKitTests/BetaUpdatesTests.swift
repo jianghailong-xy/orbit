@@ -90,8 +90,8 @@ final class BetaUpdatesTests: XCTestCase {
         XCTAssertEqual(RunnerPageCopy.runnerBetaHeldTitle(latest: "0.2.2-beta.7"), "Beta 0.2.2-beta.7 available · Beta updates are off")
         XCTAssertEqual(RunnerPageCopy.RUNNER_BETA_HELD_ACTION, "Beta updates…")
         let web = try source("src/web/src/lib/runnerCopy.ts")
-        XCTAssertTrue(web.contains("return `Beta ${latest} available · Beta updates are off`;"))
-        XCTAssertTrue(web.contains("export const RUNNER_BETA_HELD_ACTION = '\(RunnerPageCopy.RUNNER_BETA_HELD_ACTION)';"))
+        XCTAssertTrue(web.contains("settings.runnerBetaHeldTitle"))
+        XCTAssertTrue(web.contains("settings.runnerBetaHeldAction"))
     }
 
     /// The row's words are the shared table's (`PERSONAL_SETTINGS.acceptBetaUpdates`), which web and Android draw too.

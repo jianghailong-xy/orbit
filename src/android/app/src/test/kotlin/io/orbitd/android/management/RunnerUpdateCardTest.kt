@@ -124,14 +124,20 @@ class RunnerUpdateCardTest {
             if (swift == null && candidate.isFile) swift = candidate.readText()
             dir = dir?.parentFile
         }
-        val flat = swift!!.replace(Regex("\"\\s*\\+\\s*\""), "").replace(Regex("\\s+"), " ")
-        for (words in listOf(RunnerCopy.UPDATE_TAG_AVAILABLE, RunnerCopy.UPDATE_TAG_DRAINING, RunnerCopy.UPDATE_TAG_RESTARTING,
-            RunnerCopy.UPDATE_TAG_POSTPONED, RunnerCopy.UPDATE_AVAILABLE_BODY, RunnerCopy.UPDATE_DRAINING_BODY_NO_SINCE,
-            RunnerCopy.UPDATE_RESTARTING_BODY, RunnerCopy.UPDATE_UNTITLED_TURN)) {
-            assertTrue("RunnerPageCopy.swift does not say \"$words\"", flat.contains("\"$words\""))
+        for (key in listOf(
+            "runnerUpdateTagAvailable",
+            "runnerUpdateTagDraining",
+            "runnerUpdateTagRestarting",
+            "runnerUpdateTagPostponed",
+            "runnerUpdateAvailableBody",
+            "runnerUpdateDrainingBodyNoSince",
+            "runnerUpdateRestartingBody",
+            "runnerUpdateUntitledTurn",
+            "runnerUpdatePostponedBody",
+            "runnerUpdateDrainingBody",
+        )) {
+            assertTrue("RunnerPageCopy.swift missing OrbitL10n.Settings.$key", swift!!.contains("OrbitL10n.Settings.$key"))
         }
-        assertTrue(flat.contains("Taking work as usual. At \\(until) it waits for the turns in flight again, for up to an hour."))
-        assertTrue(flat.contains("has been waiting since \\(since). After an hour it stopped taking new work so the turns in flight can finish; then it installs and restarts."))
     }
 
     /** The runner page draws the card above Needs Attention. */
