@@ -721,6 +721,14 @@ public struct ProjectDoneRequestSuperseded: Codable, Equatable, Sendable {
     public let supersededAt: String
 }
 
+public struct RecordAsDoneEscalation: Codable, Equatable, Sendable {
+    public let escalatedAt: String
+
+    public init(escalatedAt: String) {
+        self.escalatedAt = escalatedAt
+    }
+}
+
 public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
     public let needsYou: [ProjectOpenItemRow]
     public let withCoordinator: [ProjectOpenItemRow]
@@ -743,6 +751,8 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
     /// beside the groups for the reason `startRequest` is. Absent from a server that predates done
     /// requests.
     public let doneRequest: ProjectOpenItemRow?
+    /// Present while Orbit escalated this project as `RECORD_AS_DONE` with no open `DONE_REQUEST`.
+    public let recordAsDone: RecordAsDoneEscalation?
     public let latestDoneRequestSuperseded: ProjectDoneRequestSuperseded?
     /// Kept until a newer done request is filed.
     public let latestDoneRequestDecline: ProjectDoneRequestDecline?
@@ -756,6 +766,7 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
                 withWorkSession: [ProjectOpenItemRow] = [],
                 closedQuestions: [ProjectClosedQuestion] = [],
                 startRequest: ProjectOpenItemRow? = nil, doneRequest: ProjectOpenItemRow? = nil,
+                recordAsDone: RecordAsDoneEscalation? = nil,
                 latestDoneRequestSuperseded: ProjectDoneRequestSuperseded? = nil,
                 latestDoneRequestDecline: ProjectDoneRequestDecline? = nil,
                 awaitingLandingCandidate: ProjectLandingCandidate? = nil) {
@@ -766,6 +777,7 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         self.startRequest = startRequest
         self.latestDoneRequestDecline = latestDoneRequestDecline
         self.doneRequest = doneRequest
+        self.recordAsDone = recordAsDone
         self.latestDoneRequestSuperseded = latestDoneRequestSuperseded
         self.awaitingLandingCandidate = awaitingLandingCandidate
     }
@@ -784,6 +796,7 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         latestDoneRequestSuperseded = try c.decodeIfPresent(ProjectDoneRequestSuperseded.self, forKey: .latestDoneRequestSuperseded)
         latestDoneRequestDecline = try c.decodeIfPresent(ProjectDoneRequestDecline.self, forKey: .latestDoneRequestDecline)
         doneRequest = (try? c.decodeIfPresent(ProjectOpenItemRow.self, forKey: .doneRequest)) ?? nil
+        recordAsDone = (try? c.decodeIfPresent(RecordAsDoneEscalation.self, forKey: .recordAsDone)) ?? nil
         awaitingLandingCandidate = (try? c.decodeIfPresent(ProjectLandingCandidate.self,
                                                            forKey: .awaitingLandingCandidate)) ?? nil
     }

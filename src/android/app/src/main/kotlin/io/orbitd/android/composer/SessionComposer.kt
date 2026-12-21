@@ -12,6 +12,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -45,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -418,6 +424,12 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     Box(Modifier.weight(1f)) {
                         SuggestionTaps(suggestion != null, inputFocused, focusField, useSuggestion) { taps ->
                             val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+                            val chipBrand = MaterialTheme.colorScheme.primary
+                            var chipTextLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+                            val visualChips = remember(field.text, refs) { ChipTransformation.visualChips(field.text, refs) }
+                            val sessionIcon = painterResource(R.drawable.ic_chat)
+                            val projectIcon = painterResource(R.drawable.ic_project)
+                            val taskIcon = painterResource(R.drawable.ic_square_check)
                             BasicTextField(field, onValueChange = changeText,
                                 modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { inputFocused = it.isFocused; inputFocusChanged(it.isFocused) }
                                     .testTag("composer-input")
@@ -431,12 +443,43 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                             send(false); true
                                         } else false
                                     }, enabled = state.loaded && !handingOver,
-                                textStyle = textStyle, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                visualTransformation = ChipTransformation(refs, MaterialTheme.colorScheme.primary),
+                                textStyle = textStyle, cursorBrush = SolidColor(chipBrand),
+                                visualTransformation = ChipTransformation(refs, chipBrand),
+                                onTextLayout = { chipTextLayout = it },
                                 minLines = 1, maxLines = 6,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                                 decorationBox = { inner ->
-                                    Box {
+                                    Box(Modifier.drawWithContent {
+                                        drawContent()
+                                        val layout = chipTextLayout ?: return@drawWithContent
+                                        if (visualChips.isEmpty()) return@drawWithContent
+                                        val textLen = layout.layoutInput.text.length
+                                        val iconPx = textStyle.fontSize.toPx() * 0.87f
+                                        val gapPx = 3.dp.toPx()
+                                        val filter = ColorFilter.tint(chipBrand)
+                                        clipRect {
+                                            for (chip in visualChips) {
+                                                if (chip.sigilEnd > textLen) continue
+                                                val startBox = layout.getBoundingBox(chip.sigilStart)
+                                                val endBox = layout.getBoundingBox(chip.sigilEnd - 1)
+                                                val line = layout.getLineForOffset(chip.sigilStart)
+                                                val lineTop = layout.getLineTop(line)
+                                                val lineBottom = layout.getLineBottom(line)
+                                                val baseline = layout.getLineBaseline(line)
+                                                val left = (endBox.right - gapPx - iconPx).coerceAtLeast(startBox.left)
+                                                val top = (baseline - iconPx * 0.86f)
+                                                    .coerceIn(lineTop, (lineBottom - iconPx).coerceAtLeast(lineTop))
+                                                val painter = when (chip.kind) {
+                                                    ReferenceKind.SESSION -> sessionIcon
+                                                    ReferenceKind.PROJECT -> projectIcon
+                                                    ReferenceKind.TASK -> taskIcon
+                                                }
+                                                translate(left = left, top = top) {
+                                                    with(painter) { draw(Size(iconPx, iconPx), colorFilter = filter) }
+                                                }
+                                            }
+                                        }
+                                    }) {
                                         if (field.text.isEmpty()) CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
                                             LocalTextStyle provides textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
                                             if (suggestion != null) SuggestionPlaceholder(suggestion)

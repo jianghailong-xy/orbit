@@ -6956,7 +6956,7 @@ final class ConsoleModel {
         let live = ProjectDone.live(openItems: openItems, status: projectDone?.status)
         doneRequestRow = live
         switch ProjectDone.slot(subject: projectDone, request: live, waitingKind: sessionWaitingKind,
-                                record: doneRecord) {
+                                record: doneRecord, recordAsDone: openItems?.recordAsDone != nil) {
         case .none:
             if projectDone != nil {
                 decisionCards.removeAll { $0.kind == .projectDone || $0.kind == .projectNotDone }
@@ -6968,10 +6968,10 @@ final class ConsoleModel {
     }
 
     /// Whether the done card is asking the owner right now: the project is not recorded done, and the
-    /// coordinator's request stands or the row says Record as done….
+    /// coordinator's request stands or Orbit escalated Record as done….
     private var doneCardAsking: Bool {
         guard let subject = projectDone, !ProjectDone.recorded(subject, record: doneRecord) else { return false }
-        return doneRequestRow != nil || sessionWaitingKind == .recordAsDone
+        return doneRequestRow != nil || openItems?.recordAsDone != nil || sessionWaitingKind == .recordAsDone
     }
 
     /// Where the done card goes when it arrives: a request — the question — where it arrived, like
@@ -7012,11 +7012,19 @@ final class ConsoleModel {
     /// conversation's agent with the card's facts; the card gives way to why the project is not done.
     /// Says whether the note went.
     func declineDoneRequest(note: String, sendAsWritten: Bool = false) async -> Bool {
-        guard let projectID, let row = doneRequestRow else { return false }
+        guard let projectID else { return false }
+        let requestID = doneRequestRow?.itemId
+        if requestID == nil && openItems?.recordAsDone == nil && sessionWaitingKind != .recordAsDone {
+            return false
+        }
         do {
-            _ = try await api.declineDoneRequest(projectID: projectID, itemID: row.itemId, note: note,
+            _ = try await api.declineProjectDone(projectID: projectID, requestID: requestID, note: note,
                                                  sendAsWritten: sendAsWritten)
             doneDeclineRefusedUntranslated = nil
+            if requestID == nil {
+                // Immediately clear the local RECORD_AS_DONE card while the server refresh catches up.
+                decisionCards.removeAll { $0.kind == .projectDone }
+            }
         } catch {
             // A note that could not be translated was not sent: the card says why, with Retry and Send as written.
             doneDeclineRefusedUntranslated = OwnerCardTranslations.refused(error)

@@ -351,8 +351,8 @@ class AntigravityAccountsTest {
         fun quotaItems(runner: JsonObject) = RunnerPage.attention(runner, listOf(workspace), now, null).filter { it.kind == "quotaNearLimit" }
         val workOnly = runner(engine(auth = "no", accounts = listOf(Triple("default", null, "no"), Triple(work, "Work", "yes")), others = mapOf(work to workBuckets)))
         val item = quotaItems(workOnly).single()
-        assertEquals("4% left is 96% used", "Antigravity 5-hour limit at 96%", item.title)
-        assertEquals("Antigravity 5-hour limit 96%", item.short)
+        assertEquals("4% left is 96% used", "Antigravity Gemini 5-hour limit at 96%", item.title)
+        assertEquals("Antigravity Gemini 5-hour limit 96%", item.short)
         assertEquals("2026-10-06T11:40:00Z", item.resetsAt)
         val both = runner(engine(accounts = listOf(Triple("default", null, "yes"), Triple(work, "Work", "yes")), defaultBuckets = defaultBuckets, others = mapOf(work to workBuckets)))
         assertEquals("Default has room, so the machine is not short", emptyList<AttentionItem>(), quotaItems(both))

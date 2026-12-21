@@ -282,7 +282,8 @@ final class SessionMoveWiringTests: XCTestCase {
         // then New Folder…. A tap closes the panel and files the session; the ticked row only closes.
         XCTAssertTrue(sheet.contains("Text(SessionMoveCopy.folderGroup(workspace: workspace.name))"))
         XCTAssertTrue(sheet.contains("SessionMoveLogic.folderOptions(for: session, workspaceID: workspace.id,"))
-        XCTAssertTrue(sheet.contains("folders: app.sessionFolders, listed: listed)"))
+        XCTAssertTrue(sheet.contains("folders: app.sessionFolders, listed: listed,"))
+        XCTAssertTrue(sheet.contains("folderCounts: folderCounts)"))
         let choose = try slice(sheet, from: "private func choose(_ option: SessionMoveFolderOption) {", to: "\n    }")
         let steps = try positions(["dismiss()", "guard !option.isCurrent else { return }",
                                    "app.moveSession(session.id, toFolder: option.folder?.id)"], in: choose)
@@ -304,11 +305,14 @@ final class SessionMoveWiringTests: XCTestCase {
         // panel resolves the handed session's workspace and counts its folders over the full list.
         let agents = code(try appSource("Views/AgentsView.swift"))
         let presented = try slice(agents, from: ".sheet(item: $movingSession) { s in",
-                                  to: "SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions)")
+                                  to: "SessionMoveSheet(session: s, workspace: workspace, listed: agents.allSessions,")
         XCTAssertTrue(presented.contains("if let workspace = agents.agent(s.agent?.id ?? s.agentId ?? agent.id)"),
                       "the moved session owns the workspace, with the current workspace as a legacy fallback")
         XCTAssertEqual(presented.components(separatedBy: ".sheet(").count, 2, "one sheet, the list's own")
         XCTAssertEqual(agents.components(separatedBy: "SessionMoveSheet(").count - 1, 1)
+        // In Completed and All the folders count as the list's folder rows do: the workspace list's tallies.
+        XCTAssertTrue(agents.contains(
+            "folderCounts: agents.pages(SessionListScope(agentID: workspace.id, view: view))?.folderCounts)"))
     }
 
     // MARK: the app

@@ -719,7 +719,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
             assertSays(notes, "\(mode.rawValue): '\(WikiModeCopy.modeNote(mode))'", in: Self.lib)
         }
         assertSays(lib, "export const WIKI_MODE_ORDER: readonly WikiReviewMode[] = ['manual', 'tiered', 'automatic'];", in: Self.lib)
-        assertSays(lib, "export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'tiered';", in: Self.lib)
+        assertSays(lib, "export const WIKI_DEFAULT_REVIEW_MODE: WikiReviewMode = 'automatic';", in: Self.lib)
         let verdicts = try slice(lib, from: "export const WIKI_VERDICT_WORDS", to: "};")
         for verdict in WikiVerificationVerdict.allCases where verdict != .unknown {
             assertSays(verdicts, "\(verdict.rawValue): '\(WikiModeCopy.verdictWord(verdict))'", in: Self.lib)

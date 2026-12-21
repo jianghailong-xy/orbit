@@ -238,7 +238,7 @@ import {
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
-import { folderPreview, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
+import { folderPreview, folderPreviewOrder, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
@@ -440,20 +440,16 @@ import {
   updateSessionConfig,
   switchSessionAccount,
   uploadAttachment,
-  retryTurnTranslation,
-  sendTurnAsWritten,
-  retryReplyTranslation,
   stopSubagentRun,
 } from '../api';
 import { DshRepairCard } from './Transcript';
 import { useAgentFix } from './AgentFix';
 import { sandboxFixTarget } from '../lib/agentFix';
-import type { SessionSearchHit, TranslationActionResponse } from '@orbit/shared';
+import type { SessionSearchHit } from '@orbit/shared';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import {
   agentLanguageOf,
   answerRefusedUntranslated,
-  bilingualOn,
   heldForTranslation,
   translationLanguageOf,
   translationOn,
@@ -461,8 +457,8 @@ import {
   unavailableTranslationTag,
   useTranslationUnavailable,
 } from '../lib/translation';
-import { QuestionTranslationsCtx, RefusedSendBack, TranslationCtx, type TranslationActions } from './TranslationParts';
-import { useQuestionTranslations } from '../lib/questionTranslations';
+import { RefusedSendBack, TranslationCtx } from './TranslationParts';
+import { mergeQueuedTurn, useSessionTranslation } from '../lib/useSessionTranslation';
 import type { RunnerLoginState } from '@orbit/shared';
 import {
   RunNeverStartedCard,
@@ -6496,49 +6492,15 @@ export function WorkspaceView({
   // retry a held message's translation or send it as written (1A), retry a reply's (2A) — and whether
   // the account translates now, which greys a streaming reply. The queue is refetched on the stream's
   // `queued_turns_changed` either way; the answer is written into the row so the chip moves at once.
-  const translationIsOn = translationOn(me.data);
-  const translationBilingual = bilingualOn(me.data);
-  const translationAgentLanguage = agentLanguageOf(me.data);
-  const questionTranslations = useQuestionTranslations(selectedId ?? null, approvals, translationIsOn);
   // Declared further down (it needs the composer); the failed message's Cancel reads it when pressed.
   const restoreUndeliveredRef = useRef<typeof restoreUndelivered>(null);
-  const translationActions = useMemo<TranslationActions>(() => {
-    const settle = (res: TranslationActionResponse) =>
-      setQueued((current) =>
-        current.map((turn) => (turn.turnId === res.turnId ? { ...turn, translation: res.translation } : turn)),
-      );
-    const failed = (what: string) => (e: unknown) =>
-      message.error(what, e instanceof Error ? e.message : undefined);
-    return {
-      on: translationIsOn,
-      bilingual: translationBilingual,
-      agentLanguage: translationAgentLanguage,
-      retryTurn: (turnId) =>
-        selectedId
-          ? retryTurnTranslation(selectedId, turnId).then(settle, failed("Couldn't retry the translation"))
-          : Promise.resolve(),
-      sendAsWritten: (turnId) =>
-        selectedId
-          ? sendTurnAsWritten(selectedId, turnId).then(settle, failed("Couldn't send the message"))
-          : Promise.resolve(),
-      // Withdraw a message held because its translation failed: gone from the conversation, and what
-      // the owner wrote (not a translation) goes back into the composer, as a withdrawn queued message does.
-      cancelTurn: (turnId) => {
-        if (!selectedId) return Promise.resolve();
-        const held = queued.find((turn) => turn.turnId === turnId);
-        return cancelQueuedTurn(selectedId, turnId).then(() => {
-          setQueued((current) => current.filter((turn) => turn.turnId !== turnId));
-          const body = held ? (held.translation?.original ?? held.content) : '';
-          restoreUndeliveredRef.current?.(held?.shell ? `!${body}` : body, held?.attachments);
-        }, failed("Couldn't cancel the message"));
-      },
-      canCancelTurn: (turnId) => queued.some((turn) => turn.turnId === turnId && !turn.opening),
-      retryReply: (seq) =>
-        selectedId
-          ? retryReplyTranslation(selectedId, seq).catch(failed("Couldn't retry the translation"))
-          : Promise.resolve(),
-    };
-  }, [translationIsOn, translationBilingual, translationAgentLanguage, selectedId, queued, setQueued, message]);
+  const translationActions = useSessionTranslation({
+    sessionId: selectedId ?? null,
+    me: me.data,
+    queued,
+    setQueued,
+    onRestoreUndelivered: (text, files) => restoreUndeliveredRef.current?.(text, files),
+  });
   // Walk the pages back until the session's first message is loaded, then sit at the top.
   //
   // Scrolling up alone can't get there: each page lands with the reader's position anchored
@@ -8545,19 +8507,7 @@ export function WorkspaceView({
             current.filter((turn) => !(turn.sessionId === id && turn.source === 'activeSnapshot')),
           );
         }
-        setQueued((current) =>
-          current.some((turn) => turn.turnId === queuedItem.turnId)
-            ? current.map((turn) => {
-                if (turn.turnId !== queuedItem.turnId) return turn;
-                // The active snapshot can see the translation settle before the send returns.
-                if (
-                  queuedItem.translation?.state === 'TRANSLATING' &&
-                  turn.translation && turn.translation.state !== 'TRANSLATING'
-                ) return turn;
-                return { ...turn, ...queuedItem };
-              })
-            : [...current, queuedItem],
-        );
+        setQueued((current) => mergeQueuedTurn(current, queuedItem));
       } else {
         setIdle(false); // a turn is now starting
         // Shell sends settle into a Bash card rather than a user bubble. Ordinary accepted sends
@@ -8841,20 +8791,84 @@ export function WorkspaceView({
       onUndo: () => restoreMut.mutate({ ...session, notify: false }),
     });
   };
+  const folderListingEntries = (folderId: string, pages: readonly SessionListingPage[]) =>
+    sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
+      ...listingOptions,
+      view: listingView,
+      folderId,
+      motion: (s) => statusGlyphMotion(s),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
+    }).entries;
+  // A row currently shown inside an inline-expanded folder on the workspace list.
+  const inOpenFolder = (id: string): SessionListItem | undefined => {
+    for (const [folderId, sessions] of folderSteps.current) {
+      if (!openFolders.ids.has(folderId)) continue;
+      const found = sessions.find((s) => s.id === id);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  // When `id` belongs to an inline-expanded folder on the workspace list, return that folder's
+  // sessions in preview order (needs-you first, then listing order — including loaded rows past
+  // the preview cap so completing the last previewed row advances to the row sliding into view).
+  const openFolderSessionsOf = (id: string): SessionListItem[] | null => {
+    if (openFolder) return null;
+    const fromSteps = [...folderSteps.current.entries()]
+      .find(([folderId, sessions]) => openFolders.ids.has(folderId) && sessions.some((s) => s.id === id))?.[0];
+    const folderId = fromSteps ?? (
+      selectedSession?.id === id && selectedSession.folderId && openFolders.ids.has(selectedSession.folderId)
+        ? selectedSession.folderId
+        : null
+    );
+    if (!folderId) return null;
+    const cached = qc.getQueryData(
+      sessionListingQuery({ runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId }).queryKey,
+    );
+    if (cached?.pages.length) {
+      const ordered = folderPreviewOrder(
+        folderListingEntries(folderId, cached.pages),
+        (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)),
+      );
+      const sessions = ordered.flatMap((e): SessionListItem[] =>
+        e.kind === 'project' ? (e.coordinator ? [e.coordinator] : []) : [e],
+      );
+      if (sessions.some((s) => s.id === id)) return sessions;
+    }
+    return folderSteps.current.get(folderId) ?? null;
+  };
   // Completing/trashing the Open session drops it from the Open list. Keep the
   // selection at the same row: step to the next session down (or the previous one
   // when we just completed the last row) so the cursor stays put instead of jumping
-  // to the top of the list. With nothing left to land on, fall back to the workspace's
+  // to the top of the list. Inside an inline-expanded folder, stay inside that folder
+  // until no sessions remain there, then step to the nearest visible session in the list.
+  // With nothing left to land on, fall back to the workspace's
   // list (same move as the tab switcher) — that re-scopes the left column (a null
   // `selected` would collapse `scopeWorkspaceId` and leak every workspace's sessions) and
   // shows its empty/compose state. A non-open row leaves the conversation untouched.
   const leaveIfOpen = (id: string): void => {
     if (id !== selectedId) return;
-    const idx = orderedSessions.findIndex((s) => s.id === id);
-    const next = idx >= 0 ? (orderedSessions[idx + 1] ?? orderedSessions[idx - 1]) : null;
-    if (next) {
-      navigate(sessionPath(next.id));
-      return;
+    const inFolder = openFolderSessionsOf(id);
+    if (inFolder) {
+      const fIdx = inFolder.findIndex((s) => s.id === id);
+      const nextInFolder = fIdx >= 0 ? (inFolder[fIdx + 1] ?? inFolder[fIdx - 1]) : null;
+      if (nextInFolder) {
+        navigate(sessionPath(nextInFolder.id));
+        return;
+      }
+      const visible = stepLines().flatMap((line) => ('session' in line ? [line.session] : []));
+      const vIdx = visible.findIndex((s) => s.id === id);
+      const nextVisible = vIdx >= 0 ? (visible[vIdx + 1] ?? visible[vIdx - 1]) : (orderedSessions[0] ?? null);
+      if (nextVisible) {
+        navigate(sessionPath(nextVisible.id));
+        return;
+      }
+    } else {
+      const idx = orderedSessions.findIndex((s) => s.id === id);
+      const next = idx >= 0 ? (orderedSessions[idx + 1] ?? orderedSessions[idx - 1]) : null;
+      if (next) {
+        navigate(sessionPath(next.id));
+        return;
+      }
     }
     const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
     navigate(a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`);
@@ -9023,7 +9037,7 @@ export function WorkspaceView({
           if (completeFinishedProject(project)) setMenuOpenId(null);
           return;
         }
-        const row = orderedSessions.find((s) => s.id === menuOpenId);
+        const row = orderedSessions.find((s) => s.id === menuOpenId) ?? inOpenFolder(menuOpenId);
         const source = selectedSession?.id === menuOpenId ? selectedSession : row;
         const sourceView = source ? sessionRowView(source) : rowView;
         if (
@@ -9056,13 +9070,14 @@ export function WorkspaceView({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [menuOpenId, orderedSessions, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
+  }, [menuOpenId, orderedSessions, openFolders, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
     folderListing.projects, effectiveView, completeProjectMut]);
   useEffect(() => {
     if (menuOpenId && !orderedSessions.some((s) => s.id === menuOpenId) &&
+      !inOpenFolder(menuOpenId) &&
       !folderListing.projects.some((p) => p.id === menuOpenId) &&
       !(projectColumnOpen && projectMembers.some((s) => s.id === menuOpenId))) setMenuOpenId(null);
-  }, [menuOpenId, orderedSessions, folderListing.projects, projectColumnOpen, projectMembers]);
+  }, [menuOpenId, orderedSessions, openFolders, folderListing.projects, projectColumnOpen, projectMembers]);
   const deleteMut = useMutation({
     mutationFn: (session: SessionToastTarget) => deleteSession(session.id),
     onSuccess: (_d, session) => {
@@ -12073,13 +12088,7 @@ export function WorkspaceView({
             view={listingView}
             selectedId={selectedId}
             poll={(query) => listPollMs(controlLive, query)}
-            entries={(pages) => sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
-              ...listingOptions,
-              view: listingView,
-              folderId: row.folder.id,
-              motion: (s) => statusGlyphMotion(s),
-              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
-            }).entries}
+            entries={(pages) => folderListingEntries(row.folder.id, pages)}
             renderEntry={(entry) => entryRow(entry, null)}
             onShown={(folderId, sessions) => {
               if (sessions) folderSteps.current.set(folderId, sessions);
@@ -14646,7 +14655,6 @@ export function WorkspaceView({
           ) : selectedId ? (
             <div className="workspace-sessions" ref={scrollRef}>
               <TranslationCtx.Provider value={translationActions}>
-              <QuestionTranslationsCtx.Provider value={questionTranslations}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
               {/* The way back up and the way to the person's last message live in the header's
@@ -15108,7 +15116,6 @@ export function WorkspaceView({
               )}
               </ExchangeTreeCtx.Provider>
               </WatchWakeNamesCtx.Provider>
-              </QuestionTranslationsCtx.Provider>
               </TranslationCtx.Provider>
             </div>
           ) : setupCardPage ? (

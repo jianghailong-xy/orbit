@@ -271,7 +271,7 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
         assertOrder(create, ["if let create = wikiChat?.create {",
                              "guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }",
                              "let made = await create(WikiChatLogic.FirstMessage(",
-                             "words: composerText, attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
+                             "words: withDriveVideoPaths(composerText), attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
                              "permissionMode: permissionMode.rawValue,",
                              "effort: effort.rawValue, fastMode: fastMode, assignedRunnerId: explicitMachine?.runnerId))", "guard made else { return }",
                              "composerText = \"\"", "pendingAttachments = []"], "a new chat's first message")
@@ -459,11 +459,11 @@ final class WikiChatWiringTests: XCTestCase, WiringTestCase {
                     "the composer, or the line once the chat ended")
     }
 
-    /// W's chat part is one amber line on Activity, after the proposals', opening the chat that holds the rewrite.
+    /// This space's chat part of W is one amber line on Activity, after the proposals', opening this space's chat.
     func testActivityDrawsTheChatsLineOfW() throws {
         let activity = code(try appSource("Views/WikiActivityView.swift"))
-        XCTAssertTrue(activity.contains(".environment(\\.wikiChatBanner, WikiChatLogic.waitingBanner(WikiSpaceLogic.chatWaiting(wiki.spaces)))"))
-        let bands = try slice(activity, from: "case .reviewBanner, .planBanners, .otherPlanBanners:", to: "case .runs:")
+        XCTAssertTrue(activity.contains(".environment(\\.wikiChatBanner, WikiChatLogic.waitingBanner(max(0, space.chatWaiting ?? 0)))"))
+        let bands = try slice(activity, from: "case .reviewBanner, .planBanners:", to: "case .runs:")
         assertOrder(bands, ["WikiActivityBannerRow(banner: banner) { actions.openBanner(banner) }",
                             "if band == .reviewBanner, let chatBanner {",
                             "WikiActivityBannerRow(text: chatBanner, amber: true) { actions.openChat() }"], "Activity's banners")

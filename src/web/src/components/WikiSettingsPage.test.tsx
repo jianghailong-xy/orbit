@@ -236,8 +236,8 @@ function button(label: string, scope: ParentNode = document.body): HTMLButtonEle
 }
 
 describe('Wiki settings', () => {
-  it('draws Review mode, Workspaces, Maintenance, then Danger Zone, the three modes in order with Tiered the default', async () => {
-    await mount(space({ reviewMode: 'tiered' }));
+  it('draws Review mode, Workspaces, Maintenance, then Danger Zone, the three modes in order with Automatic the default', async () => {
+    await mount(space({ reviewMode: 'automatic' }));
     const page = text();
     // A page of Settings → Wikis: the wiki's name and repository, and the way back to the wiki itself.
     expect(container.querySelector('.settings-header-title')?.textContent).toBe('orbit');
@@ -251,8 +251,8 @@ describe('Wiki settings', () => {
     expect(page).toContain('Only you can switch it');
     const modes = [...container.querySelectorAll('.wk-mode .wk-mode-t')].map((node) => node.textContent);
     expect(modes).toEqual(['Manual', 'Tiered', 'Automatic']);
-    expect(container.querySelector('.wk-mode.on .wk-mode-t')?.textContent).toBe('Tiered');
-    expect(container.querySelector('.wk-mode-tag')?.closest('.wk-mode')?.textContent).toContain('Tiered');
+    expect(container.querySelector('.wk-mode.on .wk-mode-t')?.textContent).toBe('Automatic');
+    expect(container.querySelector('.wk-mode-tag')?.closest('.wk-mode')?.textContent).toContain('Automatic');
     expect(page.indexOf('Spot-check Automatic')).toBeGreaterThan(page.indexOf('The System model checks each change'));
     expect(page).toContain('Always asks you, in any mode: principles, anything a session proposed');
   });

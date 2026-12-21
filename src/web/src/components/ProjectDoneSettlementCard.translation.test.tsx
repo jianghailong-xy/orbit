@@ -204,7 +204,7 @@ describe('the done card’s title and Done when, over the served read', () => {
     expect(metaTitle()).toBe(words.title);
     expect(texts('.project-done-criterion-text')).toEqual(translated);
     expect(h.text()).toContain(`${TRANSLATION_COPY.translated}·${TRANSLATION_COPY.showOriginal}`);
-    expect(h.text()).toContain(PROJECT_DONE_COPY.noRequestMeta);
+    expect(h.text()).toContain(PROJECT_DONE_COPY.ownerCheckMeta);
 
     await h.press(TRANSLATION_COPY.showOriginal);
     expect(metaTitle()).toBe(served.title);

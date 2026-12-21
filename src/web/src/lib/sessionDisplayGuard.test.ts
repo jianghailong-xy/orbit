@@ -21,7 +21,7 @@ import { asksDisplayFirst, sevenStateReads, type ReadSite } from './sessionDispl
 const DRAWN_FROM_FACTS_FIRST: Record<string, string[]> = {
   'components/WorkspaceView.tsx': ['StatusIcon', 'statusLabel', 'orbitLinkStateWord', 'statusGlyphMotion', 'downloadHtml'],
   'components/TaskDetailPanel.tsx': ['sessionStatusMeta', 'runRow', 'TaskDetailPanel'],
-  'components/OrbitLinkCard.tsx': ['OrbitLinkCard'],
+  'components/OrbitLinkCard.tsx': ['OrbitLinkCard', 'OrbitCreatedToolCard'],
   'lib/sessionState.ts': ['sessionStateWord'],
   'pages/SharedSessionPage.tsx': ['sharedStateTone'],
 };

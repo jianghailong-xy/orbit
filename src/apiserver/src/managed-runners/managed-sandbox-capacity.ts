@@ -7,7 +7,7 @@ import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@or
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
 import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue } from './sandbox-queue';
-import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
+import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_MEMORY_REQUEST_FACTOR, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
  * Orbit Cloud sandbox admission (docs/sandbox-design.md §5): what each sandbox holds, and the per-account caps.
@@ -75,7 +75,7 @@ export function isSandboxUnkept(row: Pick<ManagedSandbox, 'state' | 'hasRun'>): 
 /** Terminal or stopped states that hold no compute reservation. */
 export const SANDBOX_NO_COMPUTE_STATES: readonly ManagedSandboxState[] = ['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'];
 
-export { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, sandboxSizes };
+export { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_MEMORY_REQUEST_FACTOR, sandboxSizes };
 export type { SandboxSize, SandboxSizes };
 
 const logger = new Logger('Sandboxes');

@@ -32,9 +32,8 @@ import java.time.Instant
 // `WikiLogic.ActivityBand` holds to the web's `WikiActivityPage.tsx`. Its bar is Review's: the title, and the space's name
 // as its second line. The screen reads the store and decides where a press goes; the page draws what it is given.
 
-/** Activity over the store: the space's own five reads, its plan and the documents its blue banner counts, and the plans
- * of the other spaces where something waits — and when the reader last looked, read as the page opens from before the
- * home moved it, then moved to now. */
+/** Activity over the store: the space's own five reads, its plan and the documents its blue banner counts — and when
+ * the reader last looked, read as the page opens from before the home moved it, then moved to now. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiActivityScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
@@ -49,7 +48,7 @@ internal fun WikiActivityScreen(store: WikiStore, route: OrbitRoute, data: Direc
         space?.slug?.let { slug -> seen = store.seenBefore(slug); store.moveSeen(slug) }
         val held = store.state.value.activity
         if (held == null || !sameWikiId(held.space.id, store.state.value.currentSpace?.id)) store.loadActivity()
-        store.loadPlan(); store.loadDocsDirectory(); store.loadOtherPlans()
+        store.loadPlan(); store.loadDocsDirectory()
     }
     PageBar.Bind(route, title = WikiCopy.activity, subtitle = space?.let { WikiSpaceLogic.name(it, state.spaces) })
     val content = state.activity
@@ -66,11 +65,11 @@ internal fun WikiActivityScreen(store: WikiStore, route: OrbitRoute, data: Direc
         }
         return
     }
-    val plans = state.otherPlans + (state.plan?.let { mapOf(space.id to it) } ?: emptyMap())
+    val plans = state.plan?.let { mapOf(space.id to it) } ?: emptyMap()
     val docs = state.docsDirectory?.takeIf { it.plan != null }?.docs?.let { it.written to it.total }
     val banners = WikiSpaceLogic.activityBanners(state.spaces, space, plans, now, docs) { wikiMaintenanceRunnerOnline(it, data) }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = {
-        scope.launch { refreshing = true; try { store.loadActivity(); store.loadPlan(); store.loadOtherPlans() } finally { refreshing = false } }
+        scope.launch { refreshing = true; try { store.loadActivity(); store.loadPlan() } finally { refreshing = false } }
     }, modifier = Modifier.fillMaxSize().testTag("wiki-activity")) {
         WikiActivityPage(content, banners, seen, now, state.currentJobs,
             openEntry = nav::entry,
@@ -94,9 +93,8 @@ private fun openActivityBanner(to: WikiSpaceLogic.ActivityBanner.To, store: Wiki
     nav.open(OrbitRoute(destination))
 }
 
-/** Activity's page: the status line; the banners — this space's proposals, the space's plan, the plans of the other spaces
- * that wait on the owner; then Recent decisions, Recently changed with what came after the reader last looked, and
- * Agents used the wiki. */
+/** Activity's page: the status line; the banners — this space's proposals and plan; then Recent decisions, Recently
+ * changed with what came after the reader last looked, and Agents used the wiki. */
 @Composable
 internal fun WikiActivityPage(content: WikiHomeContent, banners: List<WikiSpaceLogic.ActivityBanner>, seen: Double?, now: Instant,
     jobs: List<WikiJob>?, openEntry: (String) -> Unit, openRun: (String) -> Unit, openSettings: () -> Unit, openSession: (String) -> Unit,
@@ -116,7 +114,7 @@ internal fun WikiActivityPage(content: WikiHomeContent, banners: List<WikiSpaceL
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("wiki-status-line"),
                         style = WikiType.label, color = WikiPalette.secondary)
                 }
-                WikiLogic.ActivityBand.REVIEW_BANNER, WikiLogic.ActivityBand.PLAN_BANNERS, WikiLogic.ActivityBand.OTHER_PLAN_BANNERS ->
+                WikiLogic.ActivityBand.REVIEW_BANNER, WikiLogic.ActivityBand.PLAN_BANNERS ->
                     items(banners.filter { it.band == band }, key = { "banner:${it.id}" }) { banner ->
                         WikiBannerRow(banner.text, banner.amber,
                             if (banner.band == WikiLogic.ActivityBand.REVIEW_BANNER) "wiki-review-banner" else "wiki-activity-banner:${banner.id}") { openBanner(banner) }

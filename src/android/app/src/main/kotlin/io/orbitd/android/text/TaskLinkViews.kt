@@ -1,5 +1,6 @@
 package io.orbitd.android.text
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,10 +11,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -163,7 +170,14 @@ fun TaskLinkList(refs: List<TaskLinkRef>, open: (String) -> Unit, modifier: Modi
 }
 
 @Composable
-private fun TaskLinkRow(cards: TaskLinkCards, ref: TaskLinkRef, answer: TaskLinkCards.Answer?, shared: String?, open: (String) -> Unit) {
+private fun TaskLinkRow(
+    cards: TaskLinkCards,
+    ref: TaskLinkRef,
+    answer: TaskLinkCards.Answer?,
+    shared: String?,
+    open: (String) -> Unit,
+    showChevron: Boolean = false,
+) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var failure by remember(ref.id) { mutableStateOf<String?>(null) }
     Row(Modifier.fillMaxWidth().opens(ref, open).padding(horizontal = 12.dp, vertical = 8.dp).testTag("task-link-row"),
@@ -192,6 +206,262 @@ private fun TaskLinkRow(cards: TaskLinkCards, ref: TaskLinkRef, answer: TaskLink
         if (task != null && state != null) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(state.word, style = MaterialTheme.typography.labelMedium, color = toneColor(state.tone), maxLines = 1)
             TaskLinkCopy.time(task)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
+        }
+        if (showChevron && task != null) {
+            Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(11.dp), tint = muted)
+        }
+    }
+}
+
+/**
+ * Unified create-tool card (docs/mocks/task-create-card-polish, Option A): replaces the stacked tool row +
+ * 45dp-indented card with one purple-railed card for Create task, Create project and Create tasks.
+ */
+@Composable
+fun UnifiedCreateToolCard(
+    label: String,
+    @DrawableRes iconRes: Int,
+    toneColor: Color,
+    fallbackTitle: String?,
+    batchSummary: String?,
+    refs: List<TaskLinkRef>,
+    hasDetail: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    open: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    detailContent: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val cards = LocalTaskLinkCards.current ?: return
+    Registered(cards, refs)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val line = MaterialTheme.colorScheme.outlineVariant
+    val isBatch = refs.size > 1 && refs.all { it.kind == "task" }
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, line, cardShape)
+            .drawBehind { drawRect(toneColor, size = size.copy(width = 3.dp.toPx())) }
+            .testTag("unified-create-card"),
+    ) {
+        if (isBatch) {
+            val answers = refs.map { cards.answer(it.id) }
+            val loadedTasks = answers.map { (it as? TaskLinkCards.Ready)?.task }
+            val shared = TaskLinkCopy.sharedProject(loadedTasks)
+            val agg = TaskLinkCopy.batchAggregate(loadedTasks, refs.size)
+            val metaText = listOfNotNull(
+                shared,
+                TaskLinkCopy.taskCount(refs.size),
+                agg?.doneSummary ?: batchSummary?.takeIf { agg == null && it.isNotEmpty() },
+            ).joinToString(TaskLinkCopy.SEPARATOR)
+            CreateCardHeader(
+                label = label,
+                iconRes = iconRes,
+                toneColor = toneColor,
+                hasDetail = hasDetail,
+                expanded = expanded,
+                onToggle = onToggle,
+                meta = {
+                    Text(metaText, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                trailing = {
+                    if (agg != null && agg.label.isNotEmpty()) {
+                        val color = toneColor(agg.tone)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StateGlyph(agg.glyph, color)
+                            Text(agg.label, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+                        }
+                    }
+                },
+            )
+            refs.forEachIndexed { index, ref ->
+                HorizontalDivider(color = line, thickness = 0.5.dp)
+                TaskLinkRow(cards, ref, answers[index], shared, open, showChevron = true)
+            }
+        } else {
+            val ref = refs.first()
+            val answer = cards.answer(ref.id)
+            if (ref.kind == "project") {
+                val project = (answer as? TaskLinkCards.ReadyProject)?.project
+                val loading = answer == null
+                val title = project?.title?.ifBlank { ref.reference.substringAfter(':') } ?: fallbackTitle ?: TaskLinkCopy.NOT_AVAILABLE
+                val clickable = project != null || loading
+                CreateCardHeader(
+                    label = label,
+                    iconRes = iconRes,
+                    toneColor = toneColor,
+                    hasDetail = hasDetail,
+                    expanded = expanded,
+                    onToggle = onToggle,
+                    meta = {
+                        when {
+                            loading -> SkeletonBar(0.55f)
+                            project != null -> {
+                                val time = project.coordinatorAt?.let { io.orbitd.android.tasks.TaskTime.relative(it) }
+                                Text(TaskLinkCopy.projectHeaderFacts(project, time), style = MaterialTheme.typography.bodySmall,
+                                    color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            else -> Text(TaskLinkCopy.UNAVAILABLE_REASON, style = MaterialTheme.typography.bodySmall,
+                                color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    trailing = {
+                        when {
+                            project?.coordinatorWord != null -> {
+                                val color = toneColor(project.coordinatorTone)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (project.coordinatorGlyph != Glyph.EMPTY) StateGlyph(project.coordinatorGlyph, color)
+                                    Text(project.coordinatorWord, style = MaterialTheme.typography.labelMedium, color = color,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
+                                }
+                            }
+                            !loading && project == null -> Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
+                        }
+                    },
+                )
+                HorizontalDivider(color = line, thickness = 0.5.dp)
+                CreateCardTitleRow(title = title, clickable = clickable, onClick = { open(ref.reference) })
+                if (project?.stalled == true) {
+                    val amber = LocalOrbitColors.current.needsYou
+                    Row(
+                        Modifier.padding(start = 14.dp, end = 12.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(12.dp), tint = amber)
+                        Text(TaskLinkCopy.stalled(project.ready), style = MaterialTheme.typography.bodySmall, color = amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else {
+                val task = (answer as? TaskLinkCards.Ready)?.task
+                val loading = answer == null
+                val title = task?.title?.ifBlank { ref.reference.substringAfter(':') } ?: fallbackTitle ?: TaskLinkCopy.NOT_AVAILABLE
+                val clickable = task != null || loading
+                var failure by remember(ref.id) { mutableStateOf<String?>(null) }
+                CreateCardHeader(
+                    label = label,
+                    iconRes = iconRes,
+                    toneColor = toneColor,
+                    hasDetail = hasDetail,
+                    expanded = expanded,
+                    onToggle = onToggle,
+                    meta = {
+                        when {
+                            loading -> SkeletonBar(0.55f)
+                            task != null -> Text(TaskLinkCopy.cardLine(task, TaskLinkCopy.time(task)),
+                                style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            else -> Text(TaskLinkCopy.UNAVAILABLE_REASON, style = MaterialTheme.typography.bodySmall,
+                                color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (task != null) {
+                                RunPress(cards, ref, task) { failure = it }
+                                val state = TaskLinkCopy.state(task)
+                                val color = toneColor(state.tone)
+                                StateGlyph(state.glyph, color)
+                                Text(state.word, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+                            } else if (!loading) {
+                                Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
+                            }
+                        }
+                    },
+                )
+                HorizontalDivider(color = line, thickness = 0.5.dp)
+                CreateCardTitleRow(title = title, clickable = clickable, onClick = { open(ref.reference) })
+                RunFailure(failure, Modifier.padding(start = 14.dp, end = 12.dp, bottom = 8.dp))
+            }
+        }
+        if (detailContent != null) {
+            HorizontalDivider(color = line, thickness = 0.5.dp)
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp), content = detailContent)
+        }
+    }
+}
+
+@Composable
+private fun CreateCardHeader(
+    label: String,
+    @DrawableRes iconRes: Int,
+    toneColor: Color,
+    hasDetail: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    meta: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    val toggleModifier = if (hasDetail) {
+        Modifier
+            .clickable(onClickLabel = if (expanded) "Hide details" else "Show details", role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+    } else Modifier
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(toggleModifier)
+            .padding(start = 11.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
+            .testTag("tool-row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        if (hasDetail) {
+            Icon(
+                painterResource(R.drawable.ic_chevron_forward),
+                null,
+                Modifier.size(11.dp).rotate(if (expanded) 90f else 0f).clearAndSetSemantics {},
+                tint = MaterialTheme.colorScheme.outline,
+            )
+        }
+        Box(
+            Modifier.size(20.dp).background(toneColor.copy(alpha = 0.14f), RoundedCornerShape(5.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(iconRes), null, Modifier.size(12.dp).clearAndSetSemantics {}, tint = toneColor)
+        }
+        Text(
+            label,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text("·", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { meta() }
+        trailing()
+    }
+}
+
+@Composable
+private fun CreateCardTitleRow(title: String, clickable: Boolean, onClick: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (clickable) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(start = 14.dp, end = 12.dp, top = 9.dp, bottom = 9.dp)
+            .testTag("unified-create-title"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            title,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (clickable) FontWeight.Medium else FontWeight.Normal,
+            color = if (clickable) MaterialTheme.colorScheme.onSurface else muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (clickable) {
+            Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(11.dp), tint = muted)
         }
     }
 }

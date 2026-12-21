@@ -242,11 +242,11 @@ internal object WikiLogic {
     // MARK: Activity
 
     /** Activity's blocks, top to bottom (design §12.3.2, mock 31 ②) — the home's management blocks, moved in their order,
-     * as the web's `WikiActivityPage.tsx` draws them: the status line, the proposals' banner, the space's plan banners,
-     * the other spaces' plan banners that wait on the owner, Recent decisions, Recently changed and Agents used the wiki
+     * as the web's `WikiActivityPage.tsx` draws them: the status line, this space's proposals' banner, this space's
+     * plan banners, the server's runs, Recent decisions, Recently changed and Agents used the wiki
      * (OrbitKit `WikiLogic.ActivityBand`). The page lays its rows out in this order. */
     enum class ActivityBand(val title: String?) {
-        STATUS(null), REVIEW_BANNER(null), PLAN_BANNERS(null), OTHER_PLAN_BANNERS(null),
+        STATUS(null), REVIEW_BANNER(null), PLAN_BANNERS(null),
         // The server's runs (mock 35 ④, P9): after Review and Plan, drawn only while the server executes the account's
         // wiki (iOS's `.runs`, the web's `WikiRunsCard`).
         RUNS(WikiRunsCopy.runs),
@@ -532,7 +532,7 @@ internal object WikiModeLogic {
     /** The settings page's sections, top to bottom — the web's order (`WIKI_SETTINGS_SECTIONS`). */
     enum class SettingsSection(val title: String) { REVIEW_MODE(WikiModeCopy.reviewMode), WORKSPACES(WikiModeCopy.workspaces), MAINTENANCE(WikiModeCopy.maintenance), TRASH(WikiModeCopy.dangerZone) }
     val modes = listOf("manual", "tiered", "automatic")
-    const val defaultMode = "tiered"
+    const val defaultMode = "automatic"
     fun mode(settings: WikiSpaceSettings?): String = settings?.reviewMode?.takeIf { it in modes } ?: "manual"
     fun modeFallback(settings: WikiSpaceSettings?, zone: ZoneId = ZoneId.systemDefault()): String? {
         val mode = mode(settings)

@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import type { ManagedRunnerManager, TransientWaitClearance, TransientWaitKind } from './managed-runner-manager';
 
 /** Mappings visited per pass. */
@@ -172,19 +173,24 @@ export class ManagedRunnerWorker {
 
   /** One pass: wake the sleeping mappings that work is waiting for, then every mapping that is due. */
   async drain(): Promise<void> {
+    await timeLoopTick('managed_runner_worker', (tick) => this.runPass(tick));
+  }
+
+  private async runPass(tick: LoopTick): Promise<void> {
     const passWaits = new Map<string, TransientWaitKind>();
     this.activePassWaits = passWaits;
     try {
-      await this.drainExpedited();
+      await this.drainExpedited(tick);
       // The sweep reads every sleeping runner, whatever its host: once a pass is enough.
       try {
         await this.managers[0].sweepDemand();
       } catch (error) {
+        tick.failed();
         this.log.error(`managed runner demand sweep failed: ${(error as Error).message}`);
       }
       if (this.managers.length === 1) {
-        await this.drainOne(this.managers[0]);
-        await this.drainExpedited();
+        await this.drainOne(this.managers[0], tick);
+        await this.drainExpedited(tick);
         return;
       }
       for (const manager of this.managers) {
@@ -195,44 +201,47 @@ export class ManagedRunnerWorker {
           // drops packets take until their connect timeout, which the other hosts' share would wait out.
           await manager.backend.recheckReachability?.();
           if (manager.backend.unreachable) continue;
-          await this.drainOne(manager);
+          await this.drainOne(manager, tick);
         } catch (error) {
           const { clusterKey, namespace } = manager.backend.location;
+          tick.failed();
           this.log.error(`managed runner pass failed on ${clusterKey}/${namespace}: ${(error as Error).message}`);
         }
       }
-      await this.drainExpedited();
+      await this.drainExpedited(tick);
     } finally {
       this.activePassWaits = undefined;
       this.applyTransientWaits(passWaits);
     }
   }
 
-  private async drainOne(manager: ManagedRunnerManager): Promise<void> {
+  private async drainOne(manager: ManagedRunnerManager, tick: LoopTick): Promise<void> {
     for (const id of await manager.dueMappings(MANAGED_RUNNER_PASS_BATCH)) {
       // A wait that cleared while this pass went round goes before the rest of it.
-      await this.drainExpedited();
-      await this.reconcileOne(manager, id);
+      await this.drainExpedited(tick);
+      await this.reconcileOne(manager, id, tick);
     }
     // The pool of blank volumes, where the profile keeps one, after the mappings: a fill never delays a runner.
-    await this.drainExpedited();
+    await this.drainExpedited(tick);
     try {
       await manager.replenishVolumePool?.();
     } catch (error) {
+      tick.failed();
       this.log.error(`managed runner volume pool: ${(error as Error).message}`);
     }
   }
 
   /** The expedited mappings, each once, until none is left. */
-  private async drainExpedited(): Promise<void> {
+  private async drainExpedited(tick: LoopTick): Promise<void> {
     for (let next = this.expedited.entries().next(); !next.done; next = this.expedited.entries().next()) {
       const [id, manager] = next.value;
       this.expedited.delete(id);
-      await this.reconcileOne(manager, id);
+      await this.reconcileOne(manager, id, tick);
     }
   }
 
-  private async reconcileOne(manager: ManagedRunnerManager, id: string): Promise<void> {
+  private async reconcileOne(manager: ManagedRunnerManager, id: string, tick: LoopTick): Promise<void> {
+    tick.handled(1);
     try {
       await manager.reconcile(id);
     } catch (error) {

@@ -1,5 +1,5 @@
-import type { LoginEngine, ReportedEngine, RunnerEngineHealth, RunnerRepoHealth } from '@orbit/shared';
-import { codexAccountSnapshot, withEnginePlanUsage } from '@orbit/shared';
+import type { LoginEngine, PlanUsageBucket, PlanUsageSnapshot, ReportedEngine, RunnerEngineHealth, RunnerRepoHealth } from '@orbit/shared';
+import { antigravitySpentBuckets, codexAccountSnapshot, withEnginePlanUsage } from '@orbit/shared';
 import type { Runner } from '../components/TasksSidePanel';
 import { CLAUDE_REGION_ATTENTION, claudeRegionAttentionDetail } from './claudeRegionCopy';
 import { engineKeepsAccounts, runsOnEnvKey } from './engineAccounts';
@@ -141,6 +141,9 @@ export interface AttentionWorkspace {
    *  or a key or pool, which the runner's sign-in and quota have nothing to do with. */
   lastEngine?: string | null;
   lastProvider?: string | null;
+  /** The model its last interactive session ran on (null when nobody can tell). Used to scope
+   *  Antigravity quota warnings to the model group that workspace actually spends. */
+  lastModel?: string | null;
   workDir?: string | null;
   /** BIGINT columns, which the API sends as strings (main.ts BigInt.toJSON); numbers work too. */
   workDirFreeBytes?: string | number | null;
@@ -561,17 +564,121 @@ function checkoutItems(workspaces: ReadonlyArray<AttentionWorkspace>): Attention
   });
 }
 
-function quotaWindow(row: PlanUsageDisplayRow): string {
+/** The model group an Antigravity bucket belongs to, from its id (`<group>-<window>`). */
+function antigravityBucketGroup(id: string, window: string): string {
+  const lower = id.toLowerCase();
+  const suffix = `-${window.toLowerCase()}`;
+  return lower.endsWith(suffix) ? lower.slice(0, -suffix.length) : lower;
+}
+
+/** The model group of an Antigravity PlanUsageDisplayRow. */
+function antigravityRowGroup(row: PlanUsageDisplayRow): string {
+  const win = row.label === 'Weekly' ? 'weekly' : row.label === '5-hour' ? '5h' : row.label;
+  return antigravityBucketGroup(row.key, win);
+}
+
+/** What a quota sentence calls an Antigravity bucket group (mirrors shared `antigravityGroupName`). */
+function antigravityGroupName(group: string): string {
+  if (group === 'gemini') return 'Gemini';
+  if (group === '3p') return 'third-party';
+  return group;
+}
+
+function quotaWindow(row: PlanUsageDisplayRow, engine?: LoginEngine): string {
   const claude = CLAUDE_WINDOW.get(row.key);
   if (claude) return claude;
-  // An Antigravity bucket, by the window agy names for it.
-  const antigravity = ANTIGRAVITY_WINDOW.get(row.label);
-  if (antigravity) return antigravity;
+  // An Antigravity bucket belongs to a model group (`gemini`, `3p`, …), never the whole engine.
+  if (engine === 'antigravity' || ANTIGRAVITY_WINDOW.has(row.label)) {
+    const base = ANTIGRAVITY_WINDOW.get(row.label) ?? RUNNER_QUOTA_OTHER;
+    const groupName = antigravityGroupName(antigravityRowGroup(row));
+    return groupName ? `${groupName} ${base}` : base;
+  }
   return CODEX_WINDOW.find(([label]) => row.label.endsWith(label))?.[1] ?? RUNNER_QUOTA_OTHER;
 }
 
 /** How much of a window is used, whichever way its row counts: Cursor's allowance says what is left. */
 const usedPercent = (row: PlanUsageDisplayRow): number => (row.remaining ? 100 - row.percent : row.percent);
+
+function quotaAttentionItem(engine: LoginEngine, fullest: PlanUsageDisplayRow, users: string[]): AttentionItem {
+  const name = LOGIN_NAME[engine];
+  const window = quotaWindow(fullest, engine);
+  const percent = usedPercent(fullest);
+  return {
+    kind: 'quotaNearLimit',
+    tone: 'warn',
+    short: attentionQuotaShort(name, window, percent),
+    title: attentionQuotaTitle(name, window, percent),
+    detail:
+      users.length === 1
+        ? attentionQuotaDetail(users[0], name)
+        : attentionQuotaDetailMany(namesPhrase(users), name),
+    params: {
+      engine,
+      window,
+      percent,
+      resetsAt: fullest.window.resetsAt ?? null,
+      workspaces: users,
+    },
+  };
+}
+
+/** Antigravity reports independent per-model-group buckets (`gemini`, `3p`, …), never an account
+ *  total: evaluate each group independently across all candidate accounts and scope workspaces with
+ *  a `lastModel` strictly to the buckets that model spends. */
+function antigravityQuotaItems(
+  snapshots: ReadonlyArray<PlanUsageSnapshot | null | undefined>,
+  engineWorkspaces: ReadonlyArray<AttentionWorkspace>,
+  nowMs: number,
+): AttentionItem[] {
+  if (snapshots.length === 0 || snapshots.some((s) => !s)) return [];
+  const valid = snapshots as PlanUsageSnapshot[];
+  const roomiestNear = (selectBuckets: (snapshot: PlanUsageSnapshot) => PlanUsageBucket[]): PlanUsageDisplayRow | undefined => {
+    let fullest: PlanUsageDisplayRow | undefined;
+    for (const snapshot of valid) {
+      const near = planUsageRows({ ...snapshot, buckets: selectBuckets(snapshot) }).filter(
+        (row) => row.nearLimit && !(Date.parse(row.window.resetsAt ?? '') <= nowMs),
+      );
+      if (near.length === 0) return undefined;
+      const accountFullest = near.reduce((top, row) => (usedPercent(row) > usedPercent(top) ? row : top));
+      if (!fullest || usedPercent(accountFullest) < usedPercent(fullest)) fullest = accountFullest;
+    }
+    return fullest;
+  };
+  const allGroups: string[] = [];
+  for (const snapshot of valid) {
+    for (const bucket of snapshot.buckets ?? []) {
+      const group = antigravityBucketGroup(bucket.id, bucket.window);
+      if (!allGroups.includes(group)) allGroups.push(group);
+    }
+  }
+  const byGroup = new Map<string, { fullest: PlanUsageDisplayRow; users: string[] }>();
+  const record = (group: string, row: PlanUsageDisplayRow, workspaceName: string) => {
+    const existing = byGroup.get(group);
+    if (!existing) {
+      byGroup.set(group, { fullest: row, users: [workspaceName] });
+    } else if (!existing.users.includes(workspaceName)) {
+      existing.users.push(workspaceName);
+    }
+  };
+  for (const ws of engineWorkspaces) {
+    const model = ws.lastModel?.trim() ?? '';
+    if (model) {
+      const row = roomiestNear((snapshot) => antigravitySpentBuckets(snapshot.buckets ?? [], model));
+      if (row) record(antigravityRowGroup(row), row, ws.name);
+    } else {
+      for (const group of allGroups) {
+        const row = roomiestNear((snapshot) =>
+          (snapshot.buckets ?? []).filter((b) => antigravityBucketGroup(b.id, b.window) === group),
+        );
+        if (row) record(group, row, ws.name);
+      }
+    }
+  }
+  return allGroups.flatMap((group): AttentionItem[] => {
+    const entry = byGroup.get(group);
+    return entry ? [quotaAttentionItem('antigravity', entry.fullest, entry.users)] : [];
+  });
+}
 
 /** Warn only when every candidate account is near its limit. Show the fullest window of the
  *  account with the most room; an unread account cannot establish an engine-wide shortage — and
@@ -583,7 +690,8 @@ function quotaItems(
   nowMs: number,
 ): AttentionItem[] {
   return LOGIN_ENGINES.flatMap((engine): AttentionItem[] => {
-    const users = workspacesOn(workspaces, engine);
+    const engineWorkspaces = workspaces.filter((w) => w.lastProvider === engine && (w.lastEngine ?? engine) === engine);
+    const users = engineWorkspaces.map((w) => w.name);
     if (users.length === 0) return [];
     // No Anthropic account runs on a machine blocked for the region, nor is its usage read there.
     if (engine === 'claude' && regionBlocked(runner)) return [];
@@ -597,6 +705,7 @@ function quotaItems(
             .filter((account) => account.auth !== 'no' || runsOnEnvKey(health, account))
             .map((account) => (runsOnEnvKey(health, account) ? undefined : usage && codexAccountSnapshot(usage, account.id)))
         : [usage];
+    if (engine === 'antigravity') return antigravityQuotaItems(snapshots, engineWorkspaces, nowMs);
     let fullest: PlanUsageDisplayRow | undefined;
     for (const snapshot of snapshots) {
       const near = snapshot
@@ -609,28 +718,7 @@ function quotaItems(
       if (!fullest || usedPercent(accountFullest) < usedPercent(fullest)) fullest = accountFullest;
     }
     if (!fullest) return [];
-    const name = LOGIN_NAME[engine];
-    const window = quotaWindow(fullest);
-    const percent = usedPercent(fullest);
-    return [
-      {
-        kind: 'quotaNearLimit',
-        tone: 'warn',
-        short: attentionQuotaShort(name, window, percent),
-        title: attentionQuotaTitle(name, window, percent),
-        detail:
-          users.length === 1
-            ? attentionQuotaDetail(users[0], name)
-            : attentionQuotaDetailMany(namesPhrase(users), name),
-        params: {
-          engine,
-          window,
-          percent,
-          resetsAt: fullest.window.resetsAt ?? null,
-          workspaces: users,
-        },
-      },
-    ];
+    return [quotaAttentionItem(engine, fullest, users)];
   });
 }
 
