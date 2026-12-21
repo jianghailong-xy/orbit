@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -304,6 +305,40 @@ func TestStopProof(t *testing.T) {
 	}
 }
 
+func TestUnpublishAfterPrunedStoppedRecord(t *testing.T) {
+	d, h := testDriver(t)
+	f := h.f
+	publish(t, d, f)
+	old := f.read(t, 1)
+	oldRequest := f.unpublish()
+	// The plugin sweep observes that the old Pod is gone and seals its record.
+	f.podMeta["name"] = "missing"
+	d.sweep(t.Context())
+	f.podMeta["name"] = "mr-" + runner
+	f.generation("2")
+	f.source["capacity"] = "20Gi"
+	publish(t, d, f)
+	newer := f.read(t, 2)
+	unitBefore, launches, cleanups := h.u, h.launches, h.cleanups
+	cmBefore := f.cm[newer.Start.name()]
+	dataBefore := maps.Clone(cmBefore.Data)
+	dirBefore := h.cleanups
+	_, err := d.NodeUnpublishVolume(t.Context(), oldRequest)
+	if status.Code(err) != codes.OK || !reflect.DeepEqual(h.u, unitBefore) || h.launches != launches || h.cleanups != cleanups || dirBefore != 1 ||
+		!reflect.DeepEqual(f.cm[newer.Start.name()].Metadata, cmBefore.Metadata) || !maps.Equal(f.cm[newer.Start.name()].Data, dataBefore) {
+		t.Fatal("old target unpublish touched the newer generation")
+	}
+	if _, exists := f.cm[old.Start.name()]; exists {
+		t.Fatal("old record was not pruned")
+	}
+	// The current generation's request still follows the normal reconcile path.
+	writes := f.writes
+	unpublish(t, d, f, codes.OK)
+	if h.cleanups != cleanups+1 || f.writes <= writes {
+		t.Fatal("current target did not reconcile")
+	}
+}
+
 func TestStopFailures(t *testing.T) {
 	for _, fault := range []string{"systemd", "Ceph", "lock list", "update", "list", "get", "new invocation", "wrong unit", "wrong node", "wrong target", "no id", "no path", "cleanup", "corrupt"} {
 		t.Run(fault, func(t *testing.T) {
@@ -446,6 +481,12 @@ func TestUnboundStopProof(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUnpublishListFailure(t *testing.T) {
+	d, h := testDriver(t)
+	h.f.fail = "GET " + recordsPath
+	unpublish(t, d, h.f, codes.Unavailable)
 }
 
 func TestFailedStartRelease(t *testing.T) {

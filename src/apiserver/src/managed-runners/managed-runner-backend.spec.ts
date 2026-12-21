@@ -9,15 +9,15 @@ import type { ManagedRunner } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { FakeKubeCluster, tripwireKubeClientFactory } from '../test-support/fake-kube-client';
 import { MemoryRunBackend } from '../test-support/memory-run-backend';
-import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
-import { KubeAmbiguousError, KubeApiError, KubeUnreachableError, type PersistentVolumeClaim, type Pod } from './kube-client';
+import { TEST_VM_CONFIG, testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
+import { KubeAmbiguousError, KubeApiError, KubeUnreachableError, type PersistentVolumeClaim, type Pod, type Secret } from './kube-client';
 import { KubernetesBackend, shouldOmitVolumeInit } from './kubernetes-backend';
 import { LEGACY_MANAGED_ADMISSION_DENIAL_MARKER, MANAGED_ADMISSION_DENIAL_MARKER } from './managed-runner-admission';
 import { MANAGED_RUNNER_BACKENDS, ManagedRunnerConflict } from './managed-runner-backend';
 import { capacityBudget, computeShare, storageShare } from './managed-runner-capacity';
 import { ManagedRunnerManager } from './managed-runner-manager';
 import { parseManagedRunnerProfile, type ManagedRunnerProfile } from './managed-runner-profile';
-import { MANAGED_POD_TERMINATION_GRACE_SECONDS, MANAGED_STOP_REPORT_FINALIZER, managedAdmissionProbeName, managedPodName, managedPvcName, managedSecretName } from './managed-runner-resources';
+import { MANAGED_POD_TERMINATION_GRACE_SECONDS, MANAGED_STOP_REPORT_FINALIZER, managedAdmissionProbeName, managedPodName, managedPvcName, managedSecretName, managedVmSecretName } from './managed-runner-resources';
 import { createManagedRunnerRuntime } from './managed-runner-runtime';
 import { ManagedRunnerService } from './managed-runner.service';
 
@@ -117,6 +117,45 @@ test('a Kubernetes profile, with the field or without it, runs on KubernetesBack
     assert.deepEqual(runtime.manager.backend.location, { clusterKey: profile.clusterKey, namespace: profile.kubernetes.namespace });
     assert.deepEqual(cluster.calls, [], 'building it calls nothing');
   }
+});
+
+test('KubernetesBackend reads a credential left under a name the next Pod does not read as retired, across generations and shapes', async () => {
+  const profile = testManagedRunnerProfile();
+  profile.runner.vm = TEST_VM_CONFIG;
+  const cluster = new FakeKubeCluster(profile.kubernetes.namespace);
+  const backend = new KubernetesBackend(cluster.client(), profile);
+  const names = () => cluster.all<Secret>('secrets').map((secret) => secret.metadata.name);
+  /** What the manager does with one: removed, by UID, before the mapping's own is issued. */
+  const retire = async (row: ManagedRunner) => {
+    const found = (await backend.readCredential(row))!;
+    assert.equal(found.retired, true);
+    await backend.removeCredential(row, found);
+    assert.equal(await backend.readCredential(row), null);
+    return found;
+  };
+  const vm = (generation: number) => mapping({ generation, vmShape: true });
+
+  await backend.issueCredential(vm(1), 'first', 'drive-1');
+  assert.deepEqual(names(), [managedVmSecretName(RUNNER, 1)]);
+  assert.equal((await backend.readCredential(vm(1)))!.retired, undefined);
+
+  // The next VM generation, then the runc shape, then the VM shape again, chosen before any Pod of that generation.
+  assert.equal((await retire(vm(2))).token, 'first');
+  await backend.issueCredential(vm(2), 'second', 'drive-2');
+  assert.deepEqual(names(), [managedVmSecretName(RUNNER, 2)]);
+  const runc = mapping({ generation: 3, vmShape: false });
+  assert.equal((await retire(runc)).token, 'second');
+  await backend.issueCredential(runc, 'third');
+  assert.deepEqual(names(), [managedSecretName(RUNNER)]);
+  assert.equal((await backend.readCredential(runc))!.retired, undefined);
+  assert.equal((await retire(vm(3))).token, 'third');
+  await backend.issueCredential(vm(3), 'fourth', 'drive-3');
+  assert.equal((await retire(runc)).token, 'fourth');
+
+  // A recorded Pod keeps the one it was made with, whatever shape the mapping has now.
+  await backend.issueCredential(runc, 'fifth');
+  const recorded = (await backend.readCredential({ ...vm(3), podUid: 'pod-uid' }))!;
+  assert.deepEqual([recorded.token, recorded.retired], ['fifth', undefined]);
 });
 
 test('the manager runs on the backend it is given, and on KubernetesBackend over a bare Kubernetes client', () => {

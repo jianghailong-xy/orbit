@@ -959,7 +959,7 @@ option A). Everything in §6.1 holds for the runc shape unchanged; for the VM sh
 
 - **No CSI volume.** The VM Pod has no `drive.orbit.dev` volume, and admission refuses one on that shape. A restart or
   upgrade of the plugin never touches a VM runner; the client is upgraded with the guest image, at the next wake.
-- **The credential** is the `drive-token` key of the generation's bootstrap Secret `mr-boot-<runner uuid>`, not Secret
+- **The credential** is the `drive-token` key of the generation's bootstrap Secret `mr-boot-<runner uuid>-<generation>`, not Secret
   `mrf-<runner uuid>`; the launcher puts it on the config disk with the generation and the Pod UID (the contract §4).
   The rule of §4.3 that it never enters the user's container does not hold on this shape (§4.3 says what replaces it).
 - **The parent** is `orbit-drive-mount guest`, run as guest root by the guest's init (`src/vm-init`), which starts it

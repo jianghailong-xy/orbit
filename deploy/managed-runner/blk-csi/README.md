@@ -326,7 +326,33 @@ place of the record, which stays as it is:
 record: its `start.daemon.watcher` address and nonce must be in `blocklistedClients`. For a missing, malformed or
 identity-free record, or an uncertain open whose watcher was never recorded, only `NODE_POWER_OFF` counts.
 
-### 6. Remove everything
+### 6. A generation refused for another generation's credential
+
+The runner ends in `FAILED` after its attempts, and each attempt's `lastError.detail` and launcher log say:
+
+```
+config-disk: the credential was issued for generation 8, this Pod is generation 9
+```
+
+The launcher exits 70. The Pod mounted an earlier generation's bootstrap Secret. A kubelet reads an immutable Secret once
+and serves that copy for as long as any Pod on its node refers to the name, so this happened when every generation's
+Secret was `mr-boot-<runner uuid>` and an old Pod lingered on the node. A VM generation's Secret is now
+`mr-boot-<runner uuid>-<generation>`, and the admission guard refuses a VM Pod that names another, so it should not
+appear again. If it does:
+
+```bash
+R=<runner uuid>; NS=$MANAGED_RUNNER_NAMESPACE
+$K -n "$NS" get pod "mr-$R" -o jsonpath='{.metadata.annotations.orbit\.dev/generation} {.spec.volumes[?(@.name=="bootstrap")].secret.secretName}{"\n"}'
+$K -n "$NS" get secrets -o custom-columns='NAME:.metadata.name,GENERATION:.metadata.annotations.orbit\.dev/generation' | grep "$R"
+```
+
+- The Pod's Secret name ends in another number than its generation, or in none: an apiserver from before this naming made
+  it. Deploy the current one.
+- The name and the Secret's generation are right: the kubelet serves an old copy. Restart the node's k3s agent
+  (`systemctl restart k3s-agent` on the node; its containers keep running), then retry the runner. Find out why the old
+  Pod did not leave: `journalctl -u k3s-agent | grep -i unpublish`.
+
+### 7. Remove everything
 
 Runners first, the manifests last. Taking the plugin away while a daemon runs leaves nobody to stop it.
 

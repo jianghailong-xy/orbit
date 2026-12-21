@@ -104,7 +104,7 @@ refuses to start when it asks for more.
 
 **Volumes the Pod carries** — and the one it never carries:
 
-- `bootstrap`: the Secret `mr-boot-<runner uuid>`, read-only, defaultMode 0444, at
+- `bootstrap`: the Secret `mr-boot-<runner uuid>-<generation>`, read-only, defaultMode 0444, at
   `/run/orbit-bootstrap` — the launcher's source for the config disk (§4), with the keys §4 lists.
 - `vm`: an `emptyDir` of medium `Memory`, sizeLimit 16Mi, at `/run/vm` in both containers: the passt
   socket, the Cloud Hypervisor API socket, the file the guest's verdict comes in (§5), and the config disk
@@ -369,7 +369,7 @@ reaches the guest on the read-only config disk, readable by guest root").
 
 | File | Content | Source in the Pod |
 | --- | --- | --- |
-| `/bootstrap/token` | the runner credential of this generation | Secret `mr-boot-<runner uuid>`, key `token` |
+| `/bootstrap/token` | the runner credential of this generation | Secret `mr-boot-<runner uuid>-<generation>`, key `token` |
 | `/bootstrap/generation` | the generation that credential was issued for | the same Secret, key `generation` |
 | `/drive/token` | the Drive mount credential of this generation; no file where the profile has no Drive | the same Secret, key `drive-token` (VM shape only) |
 | `/instance/generation` | this Pod's generation | the Downward API (`metadata.annotations['orbit.dev/generation']`) |
@@ -378,8 +378,11 @@ reaches the guest on the read-only config disk, readable by guest root").
 | `/hosts` | the profile's `runner.hostAliases`, as lines of a hosts file; no file where the profile has none | the Pod's `/etc/hosts`, below the kubelet's `# Entries added by HostAliases.` |
 
 **How the values get from the Secrets to the disk without reaching a log or the kernel command line.** The
-manager writes both credentials into the one bootstrap Secret `mr-boot-<runner uuid>` — per generation,
-immutable, replaced when the generation advances, exactly as it writes the bootstrap credential today. For
+manager writes both credentials into the one bootstrap Secret `mr-boot-<runner uuid>-<generation>` — immutable,
+and removed by UID before the next generation's is created. Its name carries the generation, and admission
+refuses a VM Pod that names another's: a kubelet serves an immutable Secret from its first read for as long as
+any Pod on the node refers to the name, so under one name a Pod that lingered on a node gave its credentials to
+every generation after it. The runc shape's Secret keeps its one name, `mr-boot-<runner uuid>`. For
 a VM-shaped runner the mount credential is the Secret's third key `drive-token`; no Secret `mrf-<runner
 uuid>` is written for it (§8.1: the token goes "on the config disk for the VM shape instead of Secret
 `mrf-<id>`"). The Pod mounts the Secret read-only at `/run/orbit-bootstrap` as the runc Pod does. At boot,
@@ -631,7 +634,7 @@ Marked by the task; no product code is written here. New components are named fo
   direct-attached counterpart of `volumeHolders`.
 - `kubernetes-backend.ts`: for a VM-shaped generation, `storageDaemonHolders` reads the ConfigMap
   `blk-<runner>-<generation>` in `orbit-blk-system` and judges it by §3 (new client verb: get
-  ConfigMaps there); `driveMount` delivery branches — VM shape: the `drive-token` key in `mr-boot-<uuid>`;
+  ConfigMaps there); `driveMount` delivery branches — VM shape: the `drive-token` key in `mr-boot-<uuid>-<generation>`;
   runc: Secret `mrf-<uuid>` as today; Pod creation calls `buildManagedVmPod`.
 - `kube-client.ts`, `kube-http-client.ts`: the ConfigMap reads.
 - `managed-runner-size-admin.controller.ts`, `managed-runner-size.ts`, `managed-runner-capacity.ts`: the

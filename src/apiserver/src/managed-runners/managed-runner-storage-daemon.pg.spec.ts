@@ -38,6 +38,7 @@ import {
   managedFencingReceiptName,
   managedPodName,
   managedSecretName,
+  managedVmSecretName,
   storageDaemonRecordName,
 } from './managed-runner-resources';
 import { managedRunnerHeartbeat } from './managed-runner-sleep';
@@ -158,7 +159,7 @@ test('storage daemon stop record: a direct-attached generation is retired only o
       assert.match(said.detail, cause, label);
       assert.deepEqual([now.generation, now.podUid, now.pvcUid], [mapping.generation, mapping.podUid, mapping.pvcUid], `${label}: the predecessor stays recorded`);
       assert.equal(w.cluster.calls.filter((c) => c.op === 'create' && c.kind === 'pods').length, 1, `${label}: no other Pod`);
-      const secret = w.cluster.object<Secret>('secrets', managedSecretName(mapping.runnerId))!;
+      const secret = w.cluster.object<Secret>('secrets', vm ? managedVmSecretName(mapping.runnerId, mapping.generation) : managedSecretName(mapping.runnerId))!;
       assert.equal(secret.metadata.annotations![GENERATION_ANNOTATION], String(mapping.generation), `${label}: no credential for another generation`);
       assert.equal((await w.service.status(ownerId)).actions.canRetry, false, `${label}: nothing for the owner to retry`);
       await assert.rejects(w.service.retry(ownerId, randomUUID(), now.revision), (e: any) => e.getStatus() === 409, label);
