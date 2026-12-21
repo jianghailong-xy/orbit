@@ -312,7 +312,12 @@ func (d *driver) NodeUnpublishVolume(ctx context.Context, req *csi.NodeUnpublish
 		}
 		return &csi.NodeUnpublishVolumeResponse{}, nil
 	}
-	return nil, status.Error(codes.Unavailable, "no daemon record for the target")
+	// Staged start writes a record before a daemon can start. Pruning happens
+	// only after a later publish, which the manager permits once the earlier
+	// generation was judged STOPPED. A successful complete list with no matching
+	// record therefore proves this driver cannot still be live for this target.
+	// List/decode errors above remain Unavailable because they leave ambiguity.
+	return &csi.NodeUnpublishVolumeResponse{}, nil
 }
 
 func (d *driver) sweep(ctx context.Context) {

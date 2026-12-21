@@ -304,6 +304,27 @@ func TestStopProof(t *testing.T) {
 	}
 }
 
+func TestUnpublishAfterPrunedStoppedRecord(t *testing.T) {
+	d, h := testDriver(t)
+	f := h.f
+	publish(t, d, f)
+	old := f.read(t, 1)
+	unpublish(t, d, f, codes.OK)
+	f.generation("2")
+	f.source["capacity"] = "20Gi"
+	publish(t, d, f)
+	newer := f.read(t, 2)
+	unitBefore, launches := h.u, h.launches
+	cmBefore := f.cm[newer.Start.name()]
+	unpublish(t, d, f, codes.OK)
+	if h.u != unitBefore || h.launches != launches || f.cm[newer.Start.name()] != cmBefore || h.cleanups != 1 {
+		t.Fatal("old target unpublish touched the newer generation")
+	}
+	if _, exists := f.cm[old.Start.name()]; exists {
+		t.Fatal("old record was not pruned")
+	}
+}
+
 func TestStopFailures(t *testing.T) {
 	for _, fault := range []string{"systemd", "Ceph", "lock list", "update", "list", "get", "new invocation", "wrong unit", "wrong node", "wrong target", "no id", "no path", "cleanup", "corrupt"} {
 		t.Run(fault, func(t *testing.T) {
@@ -446,6 +467,12 @@ func TestUnboundStopProof(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUnpublishListFailure(t *testing.T) {
+	d, h := testDriver(t)
+	h.f.fail = "GET " + recordsPath
+	unpublish(t, d, h.f, codes.Unavailable)
 }
 
 func TestFailedStartRelease(t *testing.T) {

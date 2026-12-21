@@ -18,6 +18,11 @@ monitor addresses, a Ceph config file or a Ceph network route. The deployment mu
 existing runner egress exclusions to the Pod, including passt. The storage driver cannot enforce
 guest network policy.
 
+`NodeUnpublishVolume` is idempotent: when a successful daemon-record list has no entry for
+the volume, it returns success. A later successful publish prunes only records of generations
+already judged stopped, so the missing record cannot refer to a live daemon. List failures
+remain unavailable; an existing record with a different target remains permission denied.
+
 ## Deployment interface
 
 The manifests and the runbook are in
