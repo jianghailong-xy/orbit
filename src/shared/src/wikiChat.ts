@@ -8,6 +8,7 @@
 
 import type { WikiRefusal, WikiSimilar } from './wiki';
 import type { WikiJobKind } from './wikiJobs';
+import type { WikiPlanCategory, WikiPlanDocInput } from './wikiPlan';
 import type { WikiRepoLook } from './wikiRepoOps';
 import type { WikiSystemModelReadState } from './wikiSystemModel';
 
@@ -662,7 +663,33 @@ export interface WikiChatPlanChangeView {
   version: number | null;
   docs: WikiChatPlanDocChange[];
   moves: WikiChatPlanMove[];
+  /**
+   * The documents as the change has them, whole and keyed, and the categories it opens: what Preview in wiki lays over
+   * the version the card was drafted on. Once pressed, what the press applied. Absent from a server older than it.
+   */
+  draft?: { docs: WikiPlanDocInput[]; categories: WikiPlanCategory[] };
+  /** The changes (`wikiPlanChangeIds`) the owner dropped at the press; empty until then, and for a press that kept them all. */
+  dropped?: string[];
 }
+
+/**
+ * The changes of a plan card the owner keeps or drops one at a time (contract `chat.presses.apply`, dropped): a
+ * document's own fields as one (`doc:<slug>`), each section it adds, changes or removes (`sec:<slug>:<key>`), and each
+ * section it moves between its documents (`move:<doc>:<key>`, where it was), in the order the card lists them.
+ */
+export function wikiPlanChangeIds(change: Pick<WikiChatPlanChangeView, 'docs' | 'moves'>): string[] {
+  const ids: string[] = [];
+  for (const doc of change.docs) {
+    if (doc.fields.length > 0) ids.push(wikiPlanFieldsId(doc.slug));
+    for (const section of doc.sections) ids.push(wikiPlanSectionId(doc.slug, section.key));
+  }
+  for (const move of change.moves) ids.push(wikiPlanMoveId(move.from.doc, move.from.key));
+  return ids;
+}
+
+export const wikiPlanFieldsId = (slug: string): string => `doc:${slug}`;
+export const wikiPlanSectionId = (slug: string, key: string): string => `sec:${slug}:${key}`;
+export const wikiPlanMoveId = (slug: string, key: string): string => `move:${slug}:${key}`;
 
 /** One row of a card's face: its label and what it says. */
 export interface WikiChatFaceRow {
