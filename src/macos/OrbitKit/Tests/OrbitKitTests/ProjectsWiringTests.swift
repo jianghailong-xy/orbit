@@ -479,7 +479,7 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(row.contains("private func startItem(_ row: ProjectOpenItemRow,"))
         XCTAssertTrue(row.contains("StartProject.requestSummary($0.settings, main: StartProject.mainBranch("),
                       "the request's row says directly into the main branch the start card opens with")
-        XCTAssertTrue(row.contains("suggested: $0.settings.upstreamRef, standing: store.integration))"))
+        XCTAssertTrue(row.contains("suggested: $0.settings.upstreamRef, standing: store.integration), l10n: l10n)"))
         XCTAssertTrue(row.contains("reviewStart(store)"))
         XCTAssertFalse(row.contains("StartProject.rowOwn"), "the owner's own start is not a row any more")
         XCTAssertFalse(row.contains("StartProjectCard("),
@@ -577,7 +577,7 @@ final class ProjectsWiringTests: XCTestCase {
         let pause = try slice(view, from: "private func pauseSetting(", to: "private func goalSection(")
         XCTAssertTrue(pause.contains("Button(paused ? RunSettings.resume : RunSettings.pause)"))
         XCTAssertTrue(pause.contains("store.setPaused(!paused)"))
-        XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main)"),
+        XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main, l10n: l10n)"),
                       "and what a pause stops is merges into the main branch the project stands on")
 
         // The writes: landing policy, integration fallback, concurrency limit, and pause/resume.

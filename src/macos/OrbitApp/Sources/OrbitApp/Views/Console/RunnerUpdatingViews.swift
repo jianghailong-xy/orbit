@@ -447,8 +447,8 @@ struct DiskLowCardView: View {
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(QueuedDiskLow.title).font(.subheadline.weight(.semibold))
-                Text(QueuedDiskLow.wait).font(.footnote).foregroundStyle(.secondary)
+                Text(QueuedDiskLow.title(l10n)).font(.subheadline.weight(.semibold))
+                Text(QueuedDiskLow.wait(l10n)).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -459,7 +459,7 @@ struct DiskLowCardView: View {
                     busy = false
                 }
             } label: {
-                if busy { ProgressView().controlSize(.small) } else { Text(QueuedDiskLow.startAnyway) }
+                if busy { ProgressView().controlSize(.small) } else { Text(QueuedDiskLow.startAnyway(l10n)) }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -471,7 +471,7 @@ struct DiskLowCardView: View {
         .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.35)))
         .accessibilityIdentifier("disk-low-card")
-        .alert(QueuedDiskLow.startAnywayFailed, isPresented: Binding(
+        .alert(QueuedDiskLow.startAnywayFailed(l10n), isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { failure = nil }
         } message: {
@@ -484,6 +484,7 @@ struct DiskLowCardView: View {
 /// warning look, with Switch to <account> for each account that can take it, Resume, or — where neither is on
 /// offer — the runner's accounts.
 struct AccountPausedCardView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
     @State private var resuming = false
@@ -496,14 +497,14 @@ struct AccountPausedCardView: View {
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(QueuedAccountPaused.title).font(.subheadline.weight(.semibold))
-                Text(QueuedAccountPaused.text(account: choices.account)).font(.footnote).foregroundStyle(.secondary)
+                Text(QueuedAccountPaused.title(l10n)).font(.subheadline.weight(.semibold))
+                Text(QueuedAccountPaused.text(account: choices.account, l10n: l10n)).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 6) {
                 ForEach(switches, id: \.id) { other in
-                    Button(QueuedAccountPaused.switchLabel(other.label)) {
+                    Button(QueuedAccountPaused.switchLabel(other.label, l10n: l10n)) {
                         Task { await console.switchAccount(other.id) }
                     }
                     .buttonStyle(.borderedProminent)
@@ -517,13 +518,13 @@ struct AccountPausedCardView: View {
                             resuming = false
                         }
                     } label: {
-                        if resuming { ProgressView().controlSize(.small) } else { Text(QueuedAccountPaused.resume) }
+                        if resuming { ProgressView().controlSize(.small) } else { Text(QueuedAccountPaused.resume(l10n)) }
                     }
                     .buttonStyle(.bordered)
                     .disabled(console.switchingAccountID != nil || resuming)
                 }
                 if switches.isEmpty && !choices.canResume, let runnerID = console.runnerID {
-                    Button(QueuedAccountPaused.settings) { app.route(to: .runner(runnerID)) }
+                    Button(QueuedAccountPaused.settings(l10n)) { app.route(to: .runner(runnerID)) }
                         .buttonStyle(.bordered)
                 }
             }
@@ -542,21 +543,22 @@ struct AccountPausedCardView: View {
 /// under both lines. Before git has said a percentage a segment slides along the bar. `compact` is the one under a
 /// transcript; the full-height one stands alone on an empty conversation.
 struct CloneWaitCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: QueuedClone.Card
     let machine: String?
     var compact = false
 
     var body: some View {
         VStack(spacing: compact ? 4 : 10) {
-            Text(card.title).font(compact ? .subheadline.weight(.semibold) : .headline)
+            Text(card.title(l10n)).font(compact ? .subheadline.weight(.semibold) : .headline)
                 .multilineTextAlignment(.center)
-            Text(QueuedClone.sentence(machine: machine))
+            Text(QueuedClone.sentence(machine: machine, l10n: l10n))
                 .font(compact ? .footnote : .callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             VStack(spacing: 6) {
                 HStack {
-                    Text(card.stage)
+                    Text(card.stage(l10n))
                     Spacer(minLength: 8)
                     if let progress = card.progress { Text(verbatim: "\(progress)%").monospacedDigit() }
                 }
@@ -564,8 +566,8 @@ struct CloneWaitCardView: View {
                 .foregroundStyle(.secondary)
                 CloneBar(progress: card.progress)
                     .accessibilityElement()
-                    .accessibilityLabel(card.title)
-                    .accessibilityValue(card.progress.map { "\($0)%" } ?? card.stage)
+                    .accessibilityLabel(card.title(l10n))
+                    .accessibilityValue(card.progress.map { "\($0)%" } ?? card.stage(l10n))
             }
             .frame(maxWidth: 280)
             .padding(.top, compact ? 4 : 2)

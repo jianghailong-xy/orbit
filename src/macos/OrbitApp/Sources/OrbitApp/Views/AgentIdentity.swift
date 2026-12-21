@@ -155,6 +155,7 @@ struct EngineSwitchPopover: View {
 
 /// One hoverable row inside `EngineSwitchPopover`, isolated so pointer hover updates only this row.
 private struct EnginePopoverRow: View {
+    @Environment(\.l10n) private var l10n
     let engine: EngineChoice
     let selected: Bool
     let onTap: () -> Void
@@ -164,8 +165,8 @@ private struct EnginePopoverRow: View {
     private var reasonBelow: Bool { SessionProviderChoices.engineReasonBelowName(engine) }
     private var trailingText: String {
         guard let provider = engine.provider, !reasonBelow else { return "" }
-        if let reason = SessionProviderChoices.engineReasonText(engine) { return reason }
-        return provider.note ?? provider.modelLabel
+        if let reason = SessionProviderChoices.engineReasonText(engine, l10n: l10n) { return reason }
+        return provider.note.map(ComposerWords(l10n).word) ?? ComposerWords(l10n).model(provider.modelLabel)
     }
 
     private var rowFill: Color {
@@ -188,7 +189,7 @@ private struct EnginePopoverRow: View {
                             .font(.orbitSubtext.weight(selected ? .semibold : .regular))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                        if reasonBelow, let text = SessionProviderChoices.engineReasonText(engine) {
+                        if reasonBelow, let text = SessionProviderChoices.engineReasonText(engine, l10n: l10n) {
                             Text(text)
                                 .font(.orbitLabel)
                                 .foregroundStyle(greyed ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
@@ -395,7 +396,7 @@ struct EngineSwitchSheet: View {
                         // DeepSeek Harness with no DeepSeek key to run on, or Cursor CLI with a long
                         // reason ("Not signed in, sign in →"): the way there goes under the name,
                         // while short reasons ("Not installed →") stay inline with sibling rows.
-                        if reasonBelow, let text = SessionProviderChoices.engineReasonText(engine) {
+                        if reasonBelow, let text = SessionProviderChoices.engineReasonText(engine, l10n: l10n) {
                             Text(text)
                                 .font(.orbitListSubtitle)
                                 .foregroundStyle(greyed ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
@@ -430,8 +431,8 @@ struct EngineSwitchSheet: View {
 
     private func trailing(_ engine: EngineChoice) -> String {
         guard let provider = engine.provider, !SessionProviderChoices.engineReasonBelowName(engine) else { return "" }
-        if let reason = SessionProviderChoices.engineReasonText(engine) { return reason }
-        return provider.note ?? provider.modelLabel
+        if let reason = SessionProviderChoices.engineReasonText(engine, l10n: l10n) { return reason }
+        return provider.note.map(ComposerWords(l10n).word) ?? ComposerWords(l10n).model(provider.modelLabel)
     }
 }
 

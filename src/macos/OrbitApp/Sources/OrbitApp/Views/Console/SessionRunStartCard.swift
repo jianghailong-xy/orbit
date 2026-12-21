@@ -19,7 +19,7 @@ struct SessionRunStartCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(SessionRunStart.title, systemImage: "exclamationmark.triangle.fill")
+            Label(SessionRunStart.title(l10n), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange).font(.orbitProse.bold())
             VStack(alignment: .leading, spacing: 4) {
                 Text(card.why).font(.orbitLabel.weight(.semibold))

@@ -179,14 +179,14 @@ struct SettingsMacSidebar: View {
         let runners = RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)
         let cloudRunner = runners.first.flatMap { RunnerPageFormat.isManaged($0, managedRunnerID: managedID) ? $0 : nil }
         let cloud = cloudRunner.flatMap {
-            LocalMacSidebarState.matchesRunner($0, query: nav.search, managedRunnerID: managedID) ? $0 : nil
+            LocalMacSidebarState.matchesRunner($0, query: nav.search, managedRunnerID: managedID, l10n: l10n) ? $0 : nil
         }
         let control = model.runnerControl
         let nonCloud = cloudRunner == nil ? runners : Array(runners.dropFirst())
         let localRunner = control.flatMap { c in nonCloud.first { c.matchesLocalRunner($0.id) } }
         let own = nonCloud.filter { runner in
             !(control?.matchesLocalRunner(runner.id) ?? false)
-                && LocalMacSidebarState.matchesRunner(runner, query: nav.search, managedRunnerID: managedID)
+                && LocalMacSidebarState.matchesRunner(runner, query: nav.search, managedRunnerID: managedID, l10n: l10n)
         }
         let localAttention = localRunner.map { runnerHasAttention($0, now: now) } ?? false
         let localState = LocalMacSidebarState.resolve(
@@ -206,7 +206,8 @@ struct SettingsMacSidebar: View {
         let showLocalMac = LocalMacSidebarState.matches(
             query: nav.search,
             title: localState.title,
-            hostname: localHostname
+            hostname: localHostname,
+            l10n: l10n
         )
         if cloud != nil || showLocalMac || !own.isEmpty {
             // Orbit Cloud leads the Machines group (main c8f511c6b6), as on the web. This Mac sits
@@ -240,7 +241,7 @@ struct SettingsMacSidebar: View {
                         || (model.selectedSection == .runners
                             && model.selectedRunnerID.map { control?.matchesLocalRunner($0) ?? false } == true)
                     let openLocalSubpage = LocalMacSidebarState.prefersLocalSubpage(
-                        query: nav.search, title: localState.title, hostname: localHostname
+                        query: nav.search, title: localState.title, hostname: localHostname, l10n: l10n
                     )
                     machineRow(
                         os: "darwin",

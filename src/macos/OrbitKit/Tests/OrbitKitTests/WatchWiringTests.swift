@@ -66,13 +66,13 @@ final class WatchWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("WatchProjection.stripLabel"))
         XCTAssertTrue(card.contains("WatchProjection.targetTitle(kind:"))
         XCTAssertTrue(card.contains("summary.lineParts"))
-        XCTAssertTrue(card.contains("WatchProjection.stripPill(target)"))
-        XCTAssertTrue(card.contains("WatchProjection.stripGlyph(target)"))
+        XCTAssertTrue(card.contains("WatchProjection.stripPill(target, l10n: l10n)"))
+        XCTAssertTrue(card.contains("WatchProjection.stripGlyph(target, l10n: l10n)"))
         // Opened, the card lists targets and only adds the freshness line while unchecked; the
         // long resume sentence is intentionally omitted.
         XCTAssertFalse(card.contains("WatchProjection.stripSentence(for: watch, now: now)"),
                        "the card should not repeat the resume sentence above every target")
-        XCTAssertTrue(card.contains("WatchProjection.stripStaleLine(for: watch, now: now)"))
+        XCTAssertTrue(card.contains("WatchProjection.stripStaleLine(for: watch, now: now, l10n: l10n)"))
         for borrowed in ["BackgroundTrayView", "bgRunningLabel", "Background process", "\"terminal\""] {
             XCTAssertFalse(card.contains(borrowed), "the Watching card borrows \(borrowed)")
         }

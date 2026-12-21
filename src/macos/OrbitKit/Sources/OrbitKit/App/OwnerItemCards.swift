@@ -1070,21 +1070,132 @@ public enum OwnerItemStanding: Equatable, Sendable {
 /// somebody's work in progress, and a second copy of that work on the owner's phone would be the
 /// same list drawn twice.
 public enum ExceptionCards {
+    typealias P = OrbitL10n.Projects
+    typealias S = OrbitL10n.Sessions
+    typealias C = OrbitL10n.Common
+
+    /// Every fixed sentence this card draws, in one UI language. The statics below are the English
+    /// ones, which the parity tests and the English-only callers keep reading.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        func w(_ key: String) -> String { l10n.t(key) }
+
+        public var escalatedTitle: String { w(S.lineEscalated) }
+        public var pauseTitle: String { w(S.linePaused) }
+        public var landedTitle: String { w(S.lineLandedUnconfirmed) }
+        public var provenance: String { w(P.projectFromOrbit) }
+        public var provenanceTitle: String { w(P.projectFromOrbitTitle) }
+        public var askCoordinatorAgain: String { w(P.projectActionAskAgain) }
+        public var resume: String { w(P.projectActionResume) }
+        public var chatPlaceholder: String { w(S.composerReplyCoordinator) }
+        public var gone: String { w(P.projectExceptionGone) }
+        public var unreadable: String { w(P.projectExceptionUnreadable) }
+        public var returned: String { w(P.projectExceptionReturned) }
+        public var resumed: String { w(S.projectResumedTitle) }
+        public var notResumed: String { w(P.projectNotResumed) }
+        public var notReturned: String { w(P.projectExceptionNotReturned) }
+        public var showLess: String { w(C.showLess) }
+        public var landingFactLabel: String { w(P.projectFactLanding) }
+        public var runnerFactLabel: String { w(P.projectFactRunner) }
+        public var stepFactLabel: String { w(P.projectFactStep) }
+        public var theRunnerWord: String { w(P.projectLeaseTheRunner) }
+        public var taskLabel: String { w(P.projectFactTask) }
+        public var intoLabel: String { w(P.projectFactInto) }
+        public var filesLabel: String { w(P.projectFactFiles) }
+        public var afterAFixLabel: String { w(P.projectFactAfterFix) }
+        public var checkLabel: String { w(P.projectFactCheck) }
+        public var branchLabel: String { w(P.projectFactBranch) }
+        public var howLabel: String { w(P.projectFactHow) }
+        public var retriesLabel: String { w(P.projectFactRetries) }
+        public var errorLabel: String { w(P.projectFactError) }
+        public var nothingLandedWord: String { w(P.projectFactNothingLanded) }
+        public var afterAFix: String { w(P.projectFactAfterFixBody) }
+        public var branchUnchanged: String { w(P.projectBranchUnchanged) }
+        public var openTaskSession: String { w(P.projectActionOpenTaskSession) }
+        public var openLanding: String { w(P.projectActionOpenLanding) }
+        public var abandon: String { w(P.projectActionAbandon) }
+        public var accept: String { w(P.projectActionAccept) }
+        public var observeAgain: String { w(P.projectActionObserve) }
+        public var retry: String { w(C.retry) }
+        public var rerunCheck: String { w(P.projectActionRerunCheck) }
+        public var abandonMayHavePushed: String { w(P.projectWhyAbandonMayHavePushed) }
+        public var abandonFailed: String { w(P.projectAbandonFailed) }
+        public var promotionRetryConsequence: String { w(P.projectWhyPromotionRetry) }
+        public var taskRunAgainConsequence: String { w(P.projectWhyTaskRunAgain) }
+        public var markHandledConsequence: String { w(P.projectWhyMarkHandled) }
+        public var markHandled: String { w(P.projectMarkHandled) }
+        public var markHandledTitle: String { w(P.projectMarkHandledTitle) }
+        public var markHandledBody: String { w(P.projectMarkHandledBody) }
+        public var markHandledReason: String { w(P.projectWhyNoLongerOpen) }
+        public var notMarkedHandled: String { w(P.projectItemNotClosed) }
+        public var notRerunCheck: String { w(P.projectCheckNotRerun) }
+        public var notRetriedLanding: String { w(P.projectIntegrationNotRetried) }
+        public var notRunAgain: String { w(P.projectTaskNotRunAgain) }
+        public var handled: String { w(P.projectExceptionMarkedHandled) }
+        public var notAccepted: String { w(P.projectAcceptFailed) }
+        public var accepted: String { w(P.taskEvidenceAccepted) }
+        public var observeTitle: String { w(P.projectObserveTitle) }
+        public var observeBody: String { w(P.projectObserveBody) }
+        public var observeReason: String { w(P.projectObserveReason) }
+        public var notObserved: String { w(P.projectObserveFailed) }
+        public var handlingLabel: String { w(P.projectTagHandling) }
+        public var reasonLabel: String { w(P.projectFactReason) }
+        public var escalatedUnreachableHeading: String { w(P.projectYoursUnreachable) }
+        public var escalatedReachableHeading: String { w(P.projectYoursReachable) }
+        public var coordinatorEndedHeading: String { w(P.projectYoursEnded) }
+        public var handedOverHeading: String { w(P.projectYoursHandedOver) }
+        public var noCoordinatorHeading: String { w(P.projectYoursNoCoordinator) }
+        public var noReportHeading: String { w(P.projectYoursNoReport) }
+        public var chainLimitHeading: String { w(P.projectYoursChain) }
+        public var requiredActionFallback: String { w(P.projectRequiredActionFallback) }
+        public var fixingTag: String { w(P.projectTagFixing) }
+        public var beingFixedIn: String { w(P.projectBeingFixedIn) }
+        public var fixingNothingForYou: String { w(P.projectFixingNothing) }
+        public var whoFixesItLabel: String { w(P.projectWhoFixes) }
+        public var whoFixesCoordinator: String { w(P.projectWhoCoordinator) }
+        public var whoFixesYou: String { w(P.projectWhoYou) }
+        public var fixItMyself: String { w(P.projectFixMyself) }
+        public var startNewCoordinator: String { w(S.composerNewCoordinator) }
+        public var setUpCoordinator: String { w(P.projectSetUpCoordinator) }
+        public var chatFirstLink: String { w(P.projectChatFirst) }
+        public var askAgainOnceBack: String { w(P.projectAskAgainOnceBack) }
+        public var runnerDownSentence: String { w(P.projectWhoRunnerDown) }
+        public var coordinatorEndedSentence: String { w(P.projectWhoEnded) }
+        public var noCoordinatorSentence: String { w(P.projectWhoNone) }
+        public var handedOverSentence: String { w(P.projectWhoHandedOver) }
+        public var handoverNoteCaption: String { w(P.projectHandoverCaption) }
+        public var closesByItselfLine: String { w(P.projectClosesByItself) }
+        public var alreadySettled: String { w(P.projectAlreadySettled) }
+        public var markHandledSettledConsequence: String { w(P.projectMarkHandledSettled) }
+        public var detailsLabel: String { w(P.projectDetailsLabel) }
+        public var cameToYouLabel: String { w(P.projectCameToYouLabel) }
+        public var fixItMyselfConflict: String { w(P.projectFixMyselfConflict) }
+        public var fixItMyselfCheck: String { w(P.projectFixMyselfCheck) }
+        public var fixItMyselfDefault: String { w(P.projectFixMyselfDefault) }
+        /// The browser's own fallbacks: a wait no clock could read, and a moment it could not.
+        public var aWhile: String { w(P.projectAWhile) }
+        public var unknown: String { w(C.unknown) }
+    }
+    static let en = Words(OrbitL10n(.en))
+
     /// The card's header, in the words the needs-you banner uses for the same kind, so a person who
     /// pressed the banner finds the card saying what the banner said. `OwnerItemCardsTests` holds
     /// both to `NeedsYouLogic.ownerItemWord` — the banner and the card are the same fact.
-    public static let escalatedTitle = "Escalated to you"
-    public static let pauseTitle = "Paused"
+    public static let escalatedTitle = en.escalatedTitle
+    public static let pauseTitle = en.pauseTitle
     /// Work that reached main without the owner's confirmation (§10.7) is the owner's from birth and
     /// never escalated, so its card wears its own kind word — the banner's, and Android's header.
-    public static let landedTitle = "Landed without your confirmation"
+    public static let landedTitle = en.landedTitle
 
     /// The header a card wears: the pause's, the fifth kind's, or the escalation's — by the item it
     /// was last read as (nil before the first read, which is drawn as an escalation, as every card
     /// that is not a pause always was).
-    public static func title(_ kind: ProjectOpenItemKind?, isPause: Bool) -> String {
-        if isPause { return pauseTitle }
-        return kind == .landedWithoutConfirmation ? landedTitle : escalatedTitle
+    public static func title(_ kind: ProjectOpenItemKind?, isPause: Bool,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
+        if isPause { return w.pauseTitle }
+        return kind == .landedWithoutConfirmation ? w.landedTitle : w.escalatedTitle
     }
 
     /// Whether a row is drawn as the landed card (the browser's `LandedItemCard`): work that reached
@@ -1106,27 +1217,26 @@ public enum ExceptionCards {
     /// A `LANDED_WITHOUT_CONFIRMATION` title — `Reached <branch> without your confirmation: <work>` —
     /// as its card's two lines: the status, and the work it is about. A title that does not read
     /// that way keeps whole as the heading under the kind word. The browser's `landedTitleParts`.
-    public static func landedTitleParts(_ title: String) -> (status: String, subject: String) {
+    public static func landedTitleParts(_ title: String, l10n: OrbitL10n = OrbitL10n(.en))
+        -> (status: String, subject: String) {
         let prefix = "Reached "
         let marker = " without your confirmation: "
         guard title.hasPrefix(prefix), let range = title.range(of: marker),
               range.lowerBound > title.index(title.startIndex, offsetBy: prefix.count),
               range.upperBound < title.endIndex else {
-            return (landedTitle, title)
+            return (Words(l10n).landedTitle, title)
         }
         return (String(title[..<range.lowerBound]) + " without your confirmation",
                 String(title[range.upperBound...]))
     }
     /// §7.5's provenance mark, the same one the merge and question cards carry.
-    public static let provenance = "FROM ORBIT"
-    public static let provenanceTitle =
-        "Orbit filed this from the fact that opened it. It is not something an agent turn wrote "
-        + "into this page."
+    public static let provenance = en.provenance
+    public static let provenanceTitle = en.provenanceTitle
     /// Mock 5's press: the item goes back to the conversation that should have had it (§4.7).
     /// Nothing is retried and nothing ends — what the coordinator does about it is the coordinator's.
-    public static let askCoordinatorAgain = "Ask the coordinator again"
+    public static let askCoordinatorAgain = en.askCoordinatorAgain
     /// Mock 6 ①'s press (§6.3 F-T4): the coordinator stops being paused and starts working again.
-    public static let resume = "Resume"
+    public static let resume = en.resume
     /// What the composer's bar says the reply is about, and what the empty composer asks for —
     /// `Approvals.chatAction` is the button, these are what arming it says (`ComposerView`).
     ///
@@ -1136,30 +1246,34 @@ public enum ExceptionCards {
     public static let chatPrefix = "About this exception: "
     public static let pauseChatPrefix = "About this pause: "
     /// What the armed composer asks for. A message, not an answer: no door is waiting on it.
-    public static let chatPlaceholder = "Say what the coordinator should do…"
+    public static let chatPlaceholder = en.chatPlaceholder
 
-    /// The bar's one line, for one row: the card's own word for what this is, then the item.
-    public static func chatBanner(_ row: ProjectOpenItemRow, isPause: Bool) -> String {
-        (isPause ? pauseChatPrefix : chatPrefix) + row.title
+    /// The bar's one line, for one row: the card's own word for what this is, then the item — one
+    /// catalog sentence per noun (`composerReplyAboutException` / `…AboutPause`), which the two
+    /// prefixes above are the English halves of.
+    public static func chatBanner(_ row: ProjectOpenItemRow, isPause: Bool,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(isPause ? S.composerReplyAboutPause : S.composerReplyAboutException,
+               ["title": .text(row.title)])
     }
     /// What a card whose item the read no longer carries says about itself. Native-only copy, and
     /// deliberately so: the browser re-derives its cards from the read on every render and the card
     /// simply goes, which leaves a reader who just pressed something with nothing to read.
-    public static let gone = "This exception is no longer open."
+    public static let gone = en.gone
     /// The read did not come back. Native-only, like the question card's `unreadable`.
-    public static let unreadable = "Couldn’t read this exception — pull to retry."
+    public static let unreadable = en.unreadable
     /// The receipts, drawn only for a press made on THIS screen: what it sent, and where. All three
     /// are native-only words, and deliberately so — the browser re-derives its cards from the read
     /// and the card simply goes, which leaves a reader who just pressed something with nothing to
     /// read.
-    public static let returned = "Sent back to the coordinator"
-    public static let resumed = "Resumed"
+    public static let returned = en.returned
+    public static let resumed = en.resumed
     /// `Owner: you · waiting 2h 10m` — the browser's `ownerLine`, owner arm.
     public static let ownerPrefix = "Owner: you"
     /// What a refused resume says, in the browser's headline (`FusePauseCard`'s alert).
-    public static let notResumed = "The coordinator was not resumed"
+    public static let notResumed = en.notResumed
     /// What a refused hand-back says. Native-only: the browser draws the server's own sentence.
-    public static let notReturned = "That item was not sent back"
+    public static let notReturned = en.notReturned
 
     /// The items this client draws a card for: the owner's group, minus the two kinds that have
     /// cards of their own (`CoordinatorQuestions.open`, `PromotionCards.stage`). Mirrors the web's
@@ -1267,7 +1381,7 @@ public enum ExceptionCards {
     public struct CheckTail: Equatable, Sendable {
         /// The browser's `CHECK_TAIL_LINES`.
         public static let foldedLines = 6
-        public static let less = "Show less"
+        public static let less = ExceptionCards.en.showLess
 
         /// Every line the check printed, with its ANSI colour codes stripped — the browser's
         /// `stripAnsi`, because those codes are invisible in a native `Text` and what would show is
@@ -1281,7 +1395,10 @@ public enum ExceptionCards {
             hidden == 0 ? lines : Array(lines.suffix(Self.foldedLines))
         }
         /// "Show 3 more lines", or nil when every line is already on screen.
-        public var more: String? { hidden > 0 ? "Show \(hidden) more lines" : nil }
+        public var more: String? { more(OrbitL10n(.en)) }
+        public func more(_ l10n: OrbitL10n) -> String? {
+            hidden > 0 ? l10n.t(OrbitL10n.Projects.projectShowMoreLines, ["count": .number(hidden)]) : nil
+        }
 
         /// The tail as the card draws it, or nil when the check printed nothing (which is what the
         /// browser's `outputTail.trim() !== ''` decides too).
@@ -1330,16 +1447,18 @@ public enum ExceptionCards {
     /// The fact block of §7.5, from the payload the row carries — the browser's `ItemFactRows`,
     /// field for field (`ProjectProgressStatus.tsx`). The one place the two may differ is the font a
     /// row is drawn in; the rows, their order and every word in them are the same.
-    public static func facts(_ row: ProjectOpenItemRow) -> ItemFacts {
+    public static func facts(_ row: ProjectOpenItemRow, l10n: OrbitL10n = OrbitL10n(.en)) -> ItemFacts {
+        let w = Words(l10n)
         if let baseline = row.baseline {
+            let check = LandingCheckCopy.Words(l10n)
             return .rows(FactBlock(rows: [
-                FactRow(label: "", value: LandingCheckCopy.baselineBody),
-                FactRow(label: LandingCheckCopy.held, value: String(row.heldTaskIds.count)),
-                FactRow(label: LandingCheckCopy.upstream, value: baseline.upstreamSha, mono: true),
-                FactRow(label: LandingCheckCopy.tip, value: baseline.targetSha, mono: true),
-                FactRow(label: LandingCheckCopy.baseline, value: baseline.mergeTreeSha, mono: true),
-                FactRow(label: LandingCheckCopy.label, value: baseline.check.command ?? "", mono: true),
-                FactRow(label: "", value: LandingCheckCopy.resumes),
+                FactRow(label: "", value: check.baselineBody),
+                FactRow(label: check.held, value: String(row.heldTaskIds.count)),
+                FactRow(label: check.upstream, value: baseline.upstreamSha, mono: true),
+                FactRow(label: check.tip, value: baseline.targetSha, mono: true),
+                FactRow(label: check.baseline, value: baseline.mergeTreeSha, mono: true),
+                FactRow(label: check.label, value: baseline.check.command ?? "", mono: true),
+                FactRow(label: "", value: check.resumes),
             ]))
         }
         // §4.6 X-E5 draws the claim it is about in three rows (board v4 06 c) instead of the
@@ -1347,118 +1466,139 @@ public enum ExceptionCards {
         // got to. An item an older build opened carries no lease and keeps the sentence it always
         // did. Web: `LeaseFacts`.
         if row.kind == .landingLeaseExpired, let lease = row.lease {
-            return .rows(FactBlock(rows: leaseFacts(row, lease)))
+            return .rows(FactBlock(rows: leaseFacts(row, lease, l10n: l10n)))
         }
         guard let facts = row.facts else { return .detailLine(row.detailLine) }
         var rows: [FactRow] = []
-        if let task = facts.task { rows.append(FactRow(label: taskLabel, value: task.title)) }
+        if let task = facts.task { rows.append(FactRow(label: w.taskLabel, value: task.title)) }
         if let targetRef = facts.targetRef {
             // The branch by its name: `refs/heads/main` is the server's spelling, not a person's.
             var into = targetRef.hasPrefix("refs/heads/")
                 ? String(targetRef.dropFirst("refs/heads/".count)) : targetRef
-            if let sha = facts.targetSha { into += " at \(String(sha.prefix(7)))" }
-            if facts.nothingLanded { into += nothingLanded }
-            rows.append(FactRow(label: intoLabel, value: into))
+            if let sha = facts.targetSha {
+                into += " " + l10n.t(P.projectFactAt, ["sha": .text(String(sha.prefix(7)))])
+            }
+            if facts.nothingLanded { into += " · " + w.nothingLandedWord }
+            rows.append(FactRow(label: w.intoLabel, value: into))
         }
         if !facts.files.isEmpty {
-            rows.append(FactRow(label: filesLabel, value: facts.files.joined(separator: " · "),
+            rows.append(FactRow(label: w.filesLabel, value: facts.files.joined(separator: " · "),
                                 mono: true))
         }
         // Only where the item is about a task: the press this sentence describes is a push to that
         // task's branch, and a promotion's failure has no task branch to push to.
         if facts.task != nil && !facts.files.isEmpty {
-            rows.append(FactRow(label: afterAFixLabel, value: afterAFix))
+            rows.append(FactRow(label: w.afterAFixLabel, value: w.afterAFix))
         }
         if let check = facts.check {
             // The browser's own three runs of this row: the command in its mono face, the verdict in
             // its alert colour, and the measurement between them in prose.
-            rows.append(FactRow(label: checkLabel,
+            rows.append(FactRow(label: w.checkLabel,
                                 runs: [.init(text: check.command, face: .mono),
                                        .init(text: " · "),
-                                       .init(text: checkVerdict(check), face: .bad),
-                                       .init(text: " after \(checkDuration(check.durationMs ?? 0))")],
+                                       .init(text: checkVerdict(check, l10n: l10n), face: .bad),
+                                       .init(text: " " + checkAfter(check, l10n: l10n))],
                                 logTail: CheckTail.of(check.outputTail)))
         }
         if facts.branchUnchanged {
-            rows.append(FactRow(label: branchLabel, value: facts.branchLine ?? branchUnchanged))
+            rows.append(FactRow(label: w.branchLabel, value: facts.branchLine ?? w.branchUnchanged))
         }
         if let failure = facts.failure {
-            rows.append(FactRow(label: howLabel, value: howFailed(failure)))
-            if let standing = chainStanding(failure) {
-                rows.append(FactRow(label: retriesLabel, value: standing))
+            rows.append(FactRow(label: w.howLabel, value: howFailed(failure, l10n: l10n)))
+            if let standing = chainStanding(failure, l10n: l10n) {
+                rows.append(FactRow(label: w.retriesLabel, value: standing))
             }
         }
         if let errorCode = facts.errorCode {
-            rows.append(FactRow(label: errorLabel, value: errorCode, mono: true))
+            rows.append(FactRow(label: w.errorLabel, value: errorCode, mono: true))
         }
         return .rows(FactBlock(rows: rows))
+    }
+
+    /// `after 48s` — how long the check ran, in the reader's words (web's `projectFactAfter` with
+    /// `spanWords`), which is the last run of the Check row.
+    static func checkAfter(_ check: IntegrationCheckResult, l10n: OrbitL10n) -> String {
+        l10n.t(P.projectFactAfter,
+               ["span": .text(l10n.spanWords(checkDuration(check.durationMs ?? 0)))])
     }
 
     /// The X-E5 claim's three rows (web `LeaseFacts`): the landing and its generation, the runner
     /// and the two instants on the reader's own clock, and where the runner had got to.
     static func leaseFacts(_ row: ProjectOpenItemRow,
-                           _ lease: ProjectOpenItemRow.OpenItemLease) -> [FactRow] {
+                           _ lease: ProjectOpenItemRow.OpenItemLease,
+                           l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow] {
+        let w = Words(l10n)
         var rows: [FactRow] = []
-        let generation = lease.generation.map { "\(generationWord) \($0)" }
+        let generation = lease.generation
+            .map { l10n.t(P.projectLeaseGeneration, ["generation": .text(String($0))]) }
         let taskTitle = row.facts?.task?.title
         let landing = [taskTitle, generation].compactMap { $0 }.joined(separator: " · ")
         if !landing.isEmpty {
-            rows.append(FactRow(label: landingFactLabel, value: landing))
+            rows.append(FactRow(label: w.landingFactLabel, value: landing))
         }
         let reported = lease.lastReportAt.flatMap(RelativeTime.parse)
             .map { ProjectPage.landingClockTime($0) }
         let expired = lease.leaseExpiredAt.flatMap(RelativeTime.parse)
             .map { ProjectPage.landingClockTime($0) }
-        let runner = [lease.runner ?? theRunnerWord,
-                      reported.map { "\(lastReportWord) \($0)" },
-                      expired.map { "\(leaseExpiredWord) \($0)" }]
+        let runner = [lease.runner ?? w.theRunnerWord,
+                      reported.map { l10n.t(P.projectLeaseLastReport, ["time": .text($0)]) },
+                      expired.map { l10n.t(P.projectLeaseExpired, ["time": .text($0)]) }]
             .compactMap { $0 }.joined(separator: " · ")
-        if !runner.isEmpty { rows.append(FactRow(label: runnerFactLabel, value: runner)) }
-        let step = lease.phase.flatMap { ProjectPage.integrationPhaseWords[$0] } ?? lease.step
+        if !runner.isEmpty { rows.append(FactRow(label: w.runnerFactLabel, value: runner)) }
+        let phases = ProjectPage.integrationPhaseWords(RunSettings.defaultMainBranch, l10n: l10n)
+        let step = lease.phase.flatMap { phases[$0] } ?? lease.step
         // The M is the job kind's most rounds per claim (§7.2 V6), never `checkCount`.
-        let round = lease.round.map { ProjectPage.landingRoundClause($0, kind: lease.jobKind) }
+        let round = lease.round.map {
+            ProjectPage.landingRoundClause($0, kind: lease.jobKind, l10n: l10n)
+        }
         let stepRow = [step,
-                       lease.claimGeneration.map { "\(ProjectPage.landingClaim) \($0)" },
+                       lease.claimGeneration.map {
+                           l10n.t(P.projectLivenessClaim, ["claim": .text(String($0))])
+                       },
                        round].compactMap { $0 }.joined(separator: " · ")
-        if !stepRow.isEmpty { rows.append(FactRow(label: stepFactLabel, value: stepRow)) }
+        if !stepRow.isEmpty { rows.append(FactRow(label: w.stepFactLabel, value: stepRow)) }
         return rows
     }
 
     /// The lease block's own words, held to the web's `LeaseFacts` by `LandingCopyParityTests`.
-    public static let landingFactLabel = "Landing"
-    public static let runnerFactLabel = "Runner"
-    public static let stepFactLabel = "Step"
+    public static let landingFactLabel = en.landingFactLabel
+    public static let runnerFactLabel = en.runnerFactLabel
+    public static let stepFactLabel = en.stepFactLabel
+    /// The English halves of `projectLeaseGeneration`, `…LastReport` and `…Expired`, which
+    /// `leaseFacts` draws as whole catalog sentences; the word lists are compared by these.
     public static let generationWord = "generation"
     public static let lastReportWord = "last report"
     public static let leaseExpiredWord = "lease expired"
-    public static let theRunnerWord = "The runner"
+    public static let theRunnerWord = en.theRunnerWord
 
     /// The block's labels, in mock 5's words.
-    public static let taskLabel = "Task"
-    public static let intoLabel = "Into"
-    public static let filesLabel = "Files"
-    public static let afterAFixLabel = "After a fix"
-    public static let checkLabel = "Check"
-    public static let branchLabel = "Branch"
-    public static let howLabel = "How"
-    public static let retriesLabel = "Retries"
-    public static let errorLabel = "Error"
-    /// What a conflict's target-branch row says about the branch it could not move.
-    public static let nothingLanded = " · nothing landed"
+    public static let taskLabel = en.taskLabel
+    public static let intoLabel = en.intoLabel
+    public static let filesLabel = en.filesLabel
+    public static let afterAFixLabel = en.afterAFixLabel
+    public static let checkLabel = en.checkLabel
+    public static let branchLabel = en.branchLabel
+    public static let howLabel = en.howLabel
+    public static let retriesLabel = en.retriesLabel
+    public static let errorLabel = en.errorLabel
+    /// What a conflict's target-branch row says about the branch it could not move — the separator
+    /// and `projectFactNothingLanded`, which is what the row composes.
+    public static let nothingLanded = " · " + en.nothingLandedWord
     /// What a fix is expected to do, and the one thing it does not ask the reader to do.
-    public static let afterAFix =
-        "push to the task branch — Orbit re-integrates and re-checks on its own"
+    public static let afterAFix = en.afterAFix
     /// The whole sentence of a check that failed only combined with the task's own branch: a task's
     /// landing. The server writes `branchLine` by the job the check failed in, and this is what a
     /// server older than that field leaves the card to say.
-    public static let branchUnchanged =
-        "unchanged — the task passed on its own branch; it fails only on the combined tree"
+    public static let branchUnchanged = en.branchUnchanged
 
     /// How a check ended, in the words the mock uses for it: the code it returned, or that its budget
     /// ran out while it was still running.
-    public static func checkVerdict(_ check: IntegrationCheckResult) -> String {
-        if let exitCode = check.exitCode { return "exit \(exitCode)" }
-        return check.timedOut == true ? "timed out" : "no exit code"
+    public static func checkVerdict(_ check: IntegrationCheckResult,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let exitCode = check.exitCode {
+            return l10n.t(P.projectCheckExit, ["code": .text(String(exitCode))])
+        }
+        return l10n.t(check.timedOut == true ? P.projectCheckTimedOut : P.projectCheckNoExit)
     }
 
     /// How long a check took, as the browser's `checkDuration` measures it
@@ -1478,43 +1618,50 @@ public enum ExceptionCards {
     /// Why an attempt failed, in the browser's `howFailed` words — the same sentence whether or not
     /// it knows the reason, because a card that went blank on an unknown one would say less than the
     /// row beside it.
-    public static func howFailed(_ failure: OpenItemFacts.Failure) -> String {
-        let how: [String: String] = [
-            "ACCEPTANCE_EXIT_MISMATCH": "the acceptance command exited",
-            "RUN_FAILED": "a turn of the run failed",
-            "RUNNER_FINALIZED_FAILED": "the runner finished the run as failed",
-            "REAPED_API_ERROR": "the run stopped on an API or sign-in error and was reaped",
-            "ATTEMPT_LOST_RUNNER_OFFLINE": "its runner went offline and the attempt was taken back",
-            "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED":
-                "its runtime never started and the attempt was taken back",
-            "REPORTED_FAILED": "somebody filed it as failed",
-        ]
-        let said = failure.how.flatMap { how[$0] } ?? "the task failed"
+    public static let howFailedKeys: [String: String] = [
+        "ACCEPTANCE_EXIT_MISMATCH": P.projectFailedAcceptance,
+        "RUN_FAILED": P.projectFailedTurn,
+        "RUNNER_FINALIZED_FAILED": P.projectFailedFinalized,
+        "REAPED_API_ERROR": P.projectFailedReaped,
+        "ATTEMPT_LOST_RUNNER_OFFLINE": P.projectFailedOffline,
+        "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED": P.projectFailedRuntime,
+        "REPORTED_FAILED": P.projectFailedReported,
+    ]
+
+    public static func howFailed(_ failure: OpenItemFacts.Failure,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let said = l10n.t(failure.how.flatMap { howFailedKeys[$0] } ?? P.projectFailedDefault)
         guard let exitCode = failure.exitCode else { return said }
-        return "\(said) \(exitCode) (expected \(failure.expectedExitCode ?? 0))"
+        return l10n.t(P.projectFailedExit,
+                      ["how": .text(said), "code": .text(String(exitCode)),
+                       "expected": .text(String(failure.expectedExitCode ?? 0))])
     }
 
     /// Where the attempt's chain stands (§4.5): how many failures it has had, and that the last one
     /// is the owner's rather than the coordinator's. Nil when the payload carried no counts — the
     /// browser's row needs both, and a card that guessed "attempt 1 of 3" would be describing a
     /// chain nobody read.
-    public static func chainStanding(_ failure: OpenItemFacts.Failure) -> String? {
+    public static func chainStanding(_ failure: OpenItemFacts.Failure,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let attempt = failure.attempt, let limit = failure.limit else { return nil }
-        let standing = "attempt \(attempt) of \(limit) in this chain"
-        return attempt >= limit
-            ? "\(standing) — this one is the owner's"
-            : "\(standing) — the \(ordinal(limit)) failure goes straight to the owner"
+        let counts: [String: OrbitL10n.Argument] = ["attempt": .text(String(attempt)),
+                                                    "limit": .text(String(limit))]
+        if attempt >= limit { return l10n.t(P.projectChainOwners, counts) }
+        var args = counts
+        args["nth"] = .text(ordinal(limit, l10n: l10n))
+        return l10n.t(P.projectChainStraightToOwner, args)
     }
 
     /// `3rd`, `1st`, `12th` — the mock counts the failure that stops being the coordinator's.
-    public static func ordinal(_ n: Int) -> String {
+    public static func ordinal(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let arg: [String: OrbitL10n.Argument] = ["n": .text(String(n))]
         let teens = n % 100
-        if teens >= 11 && teens <= 13 { return "\(n)th" }
+        if teens >= 11 && teens <= 13 { return l10n.t(P.projectOrdinalTh, arg) }
         switch n % 10 {
-        case 1: return "\(n)st"
-        case 2: return "\(n)nd"
-        case 3: return "\(n)rd"
-        default: return "\(n)th"
+        case 1: return l10n.t(P.projectOrdinalSt, arg)
+        case 2: return l10n.t(P.projectOrdinalNd, arg)
+        case 3: return l10n.t(P.projectOrdinalRd, arg)
+        default: return l10n.t(P.projectOrdinalTh, arg)
         }
     }
 
@@ -1561,86 +1708,90 @@ public enum ExceptionCards {
     /// What the way onto the work is called, in the browser's `ACTION_LABEL` spelling. The other
     /// doors of that map are drawn by cards this one is not: the pause's `Resume`, the merge's
     /// `Review`, and the two the owner's card reaches through its own controls.
-    public static let openTaskSession = "Open task session"
+    public static let openTaskSession = en.openTaskSession
     /// The two landing doors' words (board v4 06, §4.6 X-E5): the way into the landing this item is
     /// about, and the press that ends a timed-out attempt.
-    public static let openLanding = "Open landing"
-    public static let abandon = "Abandon"
+    public static let openLanding = en.openLanding
+    public static let abandon = en.abandon
     /// Revision 29's two doors (§10.8): the owner's answer to work that reached main without their
     /// confirmation, and a look at the project's line once more.
-    public static let accept = "Accept"
-    public static let observeAgain = "Observe again"
+    public static let accept = en.accept
+    public static let observeAgain = en.observeAgain
     /// The door that runs the work again, and the same door said of a candidate's check — the
     /// browser's `RETRY_ACTION_LABEL` and `RERUN_CHECK_ACTION_LABEL`. Which of the two a press
     /// wears depends on what it reruns: a row that names a merge candidate re-runs that candidate's
     /// check, and one that names no candidate retries a task's landing (`actionLabel`).
-    public static let retry = "Retry"
-    public static let rerunCheck = "Re-run the check"
+    public static let retry = en.retry
+    public static let rerunCheck = en.rerunCheck
     /// The label every door of the browser's `ACTION_LABEL` map wears, this client's spelling of it.
     /// A door the map has no label for is not drawn at all on either end.
-    static let actionLabels: [ProjectOpenItemAction: String] = [
-        .review: PromotionCards.review,
-        .answer: "Answer",
-        .resume: resume,
-        .openCoordinator: "Open coordinator",
-        .openTaskSession: openTaskSession,
-        .retry: retry,
-        .cancelTask: "Cancel task",
-        .askCoordinatorAgain: askCoordinatorAgain,
-        .openLanding: openLanding,
-        .abandon: abandon,
-        .accept: accept,
-        .observe: observeAgain,
+    static let actionLabelKeys: [ProjectOpenItemAction: String] = [
+        .review: P.projectActionReview,
+        .answer: P.projectActionAnswer,
+        .resume: P.projectActionResume,
+        .openCoordinator: P.projectOpenCoordinator,
+        .openTaskSession: P.projectActionOpenTaskSession,
+        .retry: C.retry,
+        .cancelTask: P.projectActionCancelTask,
+        .askCoordinatorAgain: P.projectActionAskAgain,
+        .openLanding: P.projectActionOpenLanding,
+        .abandon: P.projectActionAbandon,
+        .accept: P.projectActionAccept,
+        .observe: P.projectActionObserve,
     ]
+    /// The same map in English, which the parity tests and the English-only callers read.
+    static let actionLabels: [ProjectOpenItemAction: String] =
+        actionLabelKeys.mapValues { OrbitL10n(.en).t($0) }
 
     /// One line per door saying what pressing it does — the browser's `ACTION_CONSEQUENCES`, and the
     /// reason a door is never a bare word on either end: a reader weighing "Cancel task" against
     /// "Retry" is being asked to know what each one leaves behind.
-    static let actionConsequences: [ProjectOpenItemAction: String] = [
-        .review: "Open the current merge card.",
-        .answer: "Record your answer on the coordinator question.",
-        .resume: "The coordinator resumes and held work can continue.",
-        .openCoordinator: "Open the coordinator conversation.",
-        .openTaskSession: "Open the task session to repair the branch.",
-        .retry: "A new integration attempt is queued with your reason.",
-        .cancelTask: "The task is cancelled and its open item closes.",
-        .askCoordinatorAgain: "It goes back to the coordinator with a fresh escalation clock.",
-        .openLanding: "Open the landing: every attempt, step by step.",
-        .abandon: "Ends this attempt. Nothing was pushed, and nothing is queued again.",
-        .accept: "You accept the work as it landed, and this item closes.",
-        .observe: "An observation of the line is queued with your reason.",
+    static let actionConsequenceKeys: [ProjectOpenItemAction: String] = [
+        .review: P.projectWhyReview,
+        .answer: P.projectWhyAnswer,
+        .resume: P.projectWhyResume,
+        .openCoordinator: P.projectWhyOpenCoordinator,
+        .openTaskSession: P.projectWhyOpenTaskSession,
+        .retry: P.projectWhyRetry,
+        .cancelTask: P.projectWhyCancelTask,
+        .askCoordinatorAgain: P.projectWhyAskAgain,
+        .openLanding: P.projectWhyOpenLanding,
+        .abandon: P.projectWhyAbandon,
+        .accept: P.projectWhyAccept,
+        .observe: P.projectWhyObserve,
     ]
+    /// The same map in English, which the parity tests and the English-only callers read.
+    static let actionConsequences: [ProjectOpenItemAction: String] =
+        actionConsequenceKeys.mapValues { OrbitL10n(.en).t($0) }
     /// J12's other half, for a claim Orbit cannot prove never pushed (a legacy claim, a v2 one that
     /// recorded a push, or a row that predates the facts) — the browser's
     /// `ABANDON_MAY_HAVE_PUSHED`.
-    public static let abandonMayHavePushed =
-        "Ends this attempt. It may have been pushed, and nothing is queued again."
+    public static let abandonMayHavePushed = en.abandonMayHavePushed
     /// What a refused Abandon says — the browser's `ABANDON_FAILED`.
-    public static let abandonFailed = "The attempt was not ended"
+    public static let abandonFailed = en.abandonFailed
     /// The same press said of a candidate's check: a re-run re-checks the CURRENT candidate with
     /// the reason the reader gives — the browser's `PROMOTION_RETRY_CONSEQUENCE`.
-    public static let promotionRetryConsequence =
-        "The current candidate is checked again with your reason."
+    public static let promotionRetryConsequence = en.promotionRetryConsequence
     /// What a RETRY on a failed task does — the run-again door, not an integration rerun: the task
     /// starts a new run and the item closes with that fact (`taskFailureDoors`, §4.7) — the
     /// browser's `TASK_RUN_AGAIN_CONSEQUENCE`.
-    public static let taskRunAgainConsequence = "The task runs again and this item closes with it."
+    public static let taskRunAgainConsequence = en.taskRunAgainConsequence
     /// What a RETRY press carries as its reason when the row has no `requiredAction` of its own —
     /// the browser's `RETRY_REASON_FALLBACK`. The door requires a reason (`RetryIntegrationDto`), so
     /// a press never travels empty.
     public static let retryReasonFallback = "Retry the integration after the failed check."
     /// The line under the owner's own ending, in the browser's map.
-    public static let markHandledConsequence =
-        "Only if you dealt with it yourself. Your reason goes on the record."
+    public static let markHandledConsequence = en.markHandledConsequence
 
     /// What one door is called: the map above, and — for a RETRY on a row that names a merge
     /// candidate — the re-check wording rather than the task-retry one, which is the same door
     /// wearing the words for what it actually re-runs (the browser's `actionLabel`). Nil for a door
     /// the browser has no label for, which `drawn` leaves undrawn.
     public static func actionLabel(_ row: ProjectOpenItemRow,
-                                   _ action: ProjectOpenItemAction) -> String? {
-        if action == .retry, row.promotionId != nil { return rerunCheck }
-        return actionLabels[action]
+                                   _ action: ProjectOpenItemAction,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if action == .retry, row.promotionId != nil { return Words(l10n).rerunCheck }
+        return actionLabelKeys[action].map { l10n.t($0) }
     }
 
     /// What that door's one line under it says: the map above, the candidate wording for a RETRY
@@ -1648,19 +1799,21 @@ public enum ExceptionCards {
     /// (`actionConsequence`). One word covers three doors; the line is what says which step the
     /// press is. Empty for a door with no label, which is never drawn with a line either.
     public static func actionConsequence(_ row: ProjectOpenItemRow,
-                                         _ action: ProjectOpenItemAction) -> String {
+                                         _ action: ProjectOpenItemAction,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
         if action == .retry {
-            if row.promotionId != nil { return promotionRetryConsequence }
-            if row.kind == .taskFailed { return taskRunAgainConsequence }
+            if row.promotionId != nil { return w.promotionRetryConsequence }
+            if row.kind == .taskFailed { return w.taskRunAgainConsequence }
         }
         // J12 decides the push half of the sentence, from the claim's own two facts — a check never
         // pushes, and a v2 claim that recorded no push proves nothing was pushed. Everything else
         // may have been, and the card says so rather than the softer sentence.
         if action == .abandon {
-            return pushIsImpossible(row.lease) ? actionConsequences[.abandon]!
-                : abandonMayHavePushed
+            return pushIsImpossible(row.lease) ? l10n.t(P.projectWhyAbandon)
+                : w.abandonMayHavePushed
         }
-        return actionConsequences[action] ?? ""
+        return actionConsequenceKeys[action].map { l10n.t($0) } ?? ""
     }
 
     /// J12's rule, read off the claim's own record (§4.6 revision 23 E1): a `CHECK_PROMOTION` never
@@ -1792,7 +1945,8 @@ public enum ExceptionCards {
     /// `Mark as handled` is NOT one of these: see `markable`.
     public static func presses(_ row: ProjectOpenItemRow,
                                mergeCard: String? = nil,
-                               quiet: Bool = false) -> [CardPress] {
+                               quiet: Bool = false,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> [CardPress] {
         let actions = drawn(row, mergeCard: mergeCard)
         let leading = leadingDoors(row, actions)
         let primary = leading.first
@@ -1800,8 +1954,8 @@ public enum ExceptionCards {
         return (leading + actions.filter { !leading.contains($0) }).map { action in
             CardPress(action: action,
                       tier: quiet ? .link : action == primary ? .primary : action == secondary ? .secondary : .link,
-                      label: actionLabel(row, action) ?? action.rawValue,
-                      consequence: quiet ? "" : actionConsequence(row, action))
+                      label: actionLabel(row, action, l10n: l10n) ?? action.rawValue,
+                      consequence: quiet ? "" : actionConsequence(row, action, l10n: l10n))
         }
     }
 
@@ -1809,25 +1963,22 @@ public enum ExceptionCards {
 
     /// The press the card wears, and the dialog it opens. The browser's `MARK_HANDLED` and its two
     /// sentences, verbatim: what the press ends, and why the reason is required.
-    public static let markHandled = "Mark as handled"
-    public static let markHandledTitle = "Mark this item as handled?"
-    public static let markHandledBody =
-        "It stops being something this project owes anyone. The reason is what the record gains, "
-        + "because nothing on the line could verify the ending for itself — the task, its branch and "
-        + "its history stay where they are."
+    public static let markHandled = en.markHandled
+    public static let markHandledTitle = en.markHandledTitle
+    public static let markHandledBody = en.markHandledBody
     /// What the field asks for, in the browser's own label.
-    public static let markHandledReason = "Why is it no longer open?"
+    public static let markHandledReason = en.markHandledReason
     /// What a refused ending says, in the browser's own headline.
-    public static let notMarkedHandled = "The item was not closed"
+    public static let notMarkedHandled = en.notMarkedHandled
     /// What a refused rerun says, in the browser's own headline — three of them, because the three
     /// routes are three different things to have failed to do.
-    public static let notRerunCheck = "The check was not re-run"
-    public static let notRetriedLanding = "The task integration was not retried"
+    public static let notRerunCheck = en.notRerunCheck
+    public static let notRetriedLanding = en.notRetriedLanding
     /// The third: the run-again press on a failed task (the browser's `TASK_RUN_AGAIN_ERROR`).
-    public static let notRunAgain = "The task was not run again"
+    public static let notRunAgain = en.notRunAgain
     /// What the receipt says, for a press made on this screen. Native-only, like the hand-back's:
     /// the browser re-derives its cards from the read and the card simply goes.
-    public static let handled = "Marked as handled"
+    public static let handled = en.handled
     /// The door's own ceiling (`MAX_OPEN_ITEM_RESOLUTION_NOTE`), so the field stops where the
     /// server's validation would.
     public static let markHandledMaxLength = 2_000
@@ -1852,19 +2003,17 @@ public enum ExceptionCards {
     // MARK: - Accept and Observe again (§10.8)
 
     /// What a refused Accept says, over the server's own words — the browser's `ACCEPT_FAILED`.
-    public static let notAccepted = "The work was not accepted"
+    public static let notAccepted = en.notAccepted
     /// The receipt, for an Accept made on this screen. Native-only, like `handled`.
-    public static let accepted = "Accepted"
+    public static let accepted = en.accepted
     /// Observe again's panel — the browser's dialog, asked in place as `Mark as handled` is: the door
     /// requires a reason, and the panel says what the observation does before anything is sent.
-    public static let observeTitle = "Look at the line again?"
-    public static let observeBody =
-        "A runner fetches the line and looks for each finished task’s commit on it. Whatever it finds is "
-        + "recorded as landed, and the tasks waiting on that work start. Your reason goes on the record."
-    public static let observeReason = "Why look again?"
+    public static let observeTitle = en.observeTitle
+    public static let observeBody = en.observeBody
+    public static let observeReason = en.observeReason
     /// What a refused Observe again says, over the server's own words — the browser's
     /// `OBSERVE_FAILED`.
-    public static let notObserved = "No observation was queued"
+    public static let notObserved = en.notObserved
     /// The door's own ceiling, so the field stops where the server's validation would.
     public static let observeMaxLength = 2_000
 
@@ -1879,22 +2028,24 @@ public enum ExceptionCards {
     // MARK: - the handling rows (§4.7 H1, §10.8)
 
     /// The label the in-flight rerun's row wears — the browser's `HANDLING_TAG`.
-    public static let handlingLabel = "Handling"
+    public static let handlingLabel = en.handlingLabel
     /// The row under it: the reason it was asked for, as it was asked.
-    public static let reasonLabel = "Reason"
+    public static let reasonLabel = en.reasonLabel
 
     /// The line a card says while an observation is in flight (§10.8): "Observing main…" — its own
     /// words rather than a rerun's, because an observation lands nothing and re-runs nothing. The
     /// browser's `observingLine`.
-    public static func observingLine(_ branch: String) -> String {
-        "Observing \(branch)…"
+    public static func observingLine(_ branch: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.projectObserving, ["branch": .text(branch)])
     }
 
     /// What the rerun is, in the card's words: a task's landing, or a candidate's check of the merge
     /// into `main` — the browser's `rerunOf`.
-    static func rerunOf(_ row: ProjectOpenItemRow, jobKind: String?, main: String) -> String {
+    static func rerunOf(_ row: ProjectOpenItemRow, jobKind: String?, main: String,
+                        l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let check = jobKind.map { $0 == "CHECK_PROMOTION" } ?? (row.promotionId != nil)
-        return check ? "the re-check of the merge into \(main)" : "the rerun of the landing"
+        return check ? l10n.t(P.projectRerunMerge, ["branch": .text(main)])
+            : l10n.t(P.projectRerunLanding)
     }
 
     /// §4.7 H1 in one line: which rerun, which generation, where it is, and since when it was asked —
@@ -1902,25 +2053,33 @@ public enum ExceptionCards {
     /// rerun, and its generation is the project's count of looks. The browser's `handlingLine`; `main`
     /// is the project's main branch by name, which is the only line an observation looks at.
     public static func handlingLine(_ row: ProjectOpenItemRow, _ handling: OpenItemHandling,
-                                    now: Date = Date(), main: String = RunSettings.defaultMainBranch) -> String {
-        let asked = RelativeTime.ago(handling.startedAt, now: now) ?? "unknown"
+                                    now: Date = Date(), main: String = RunSettings.defaultMainBranch,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let running = handling.state == "RUNNING"
+        let asked = RelativeTime.ago(handling.startedAt, now: now).map { l10n.agoWords($0) }
+            ?? Words(l10n).unknown
         if handling.jobKind == "OBSERVE_LANDING" {
-            return "\(observingLine(main)) — \(handling.state == "RUNNING" ? "running" : "queued") · asked \(asked)"
+            return l10n.t(running ? P.projectHandlingObservingRunning : P.projectHandlingObservingQueued,
+                          ["line": .text(observingLine(main, l10n: l10n)), "ago": .text(asked)])
         }
-        let whereItIs = handling.state == "RUNNING" ? "is running" : "is queued"
-        let generation = handling.generation.map(String.init) ?? "?"
-        return "\(rerunOf(row, jobKind: handling.jobKind, main: main)) — generation \(generation) \(whereItIs) · asked \(asked)"
+        return l10n.t(running ? P.projectHandlingRunning : P.projectHandlingQueued,
+                      ["rerun": .text(rerunOf(row, jobKind: handling.jobKind, main: main, l10n: l10n)),
+                       "generation": .text(handling.generation.map(String.init) ?? "?"),
+                       "ago": .text(asked)])
     }
 
     /// The card's rows about the rerun or observation handling it, while that is in flight — the
     /// handling half of the browser's `ItemHandlingRows`: `Handling` and its line, then the reason it
     /// was asked with. None for an item nobody is handling.
     public static func handlingRows(_ row: ProjectOpenItemRow, now: Date = Date(),
-                                    main: String = RunSettings.defaultMainBranch) -> [FactRow] {
+                                    main: String = RunSettings.defaultMainBranch,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow] {
         guard let handling = row.handling else { return [] }
-        var rows = [FactRow(label: handlingLabel, value: handlingLine(row, handling, now: now, main: main))]
+        let w = Words(l10n)
+        var rows = [FactRow(label: w.handlingLabel,
+                            value: handlingLine(row, handling, now: now, main: main, l10n: l10n))]
         let reason = handling.reason.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !reason.isEmpty { rows.append(FactRow(label: reasonLabel, value: handling.reason)) }
+        if !reason.isEmpty { rows.append(FactRow(label: w.reasonLabel, value: handling.reason)) }
         return rows
     }
 
@@ -1965,44 +2124,48 @@ public enum ExceptionCards {
 
     /// An escalated item's heading while its coordinator cannot be reached — the browser's
     /// `ESCALATED_UNREACHABLE_HEADING` and the push's title, verbatim.
-    public static let escalatedUnreachableHeading = "Now yours — the coordinator can’t take messages"
+    public static let escalatedUnreachableHeading = en.escalatedUnreachableHeading
     /// The same item while its coordinator can be asked again: the clock moved it, and the heading
     /// says so without a number — the card's one clock is the total wait at its top right (board
     /// owner-exception-who-fixes, D3 = A), and how long the coordinator had it is in Details. The
     /// browser's `ESCALATED_REACHABLE_HEADING`.
-    public static let escalatedReachableHeading = "Now yours — the coordinator didn’t get to it"
-    public static let coordinatorEndedHeading = "Now yours — the coordinator conversation ended"
-    public static let handedOverHeading = "Now yours — the coordinator handed it over"
-    public static let noCoordinatorHeading = "Now yours — this project has no coordinator"
+    public static let escalatedReachableHeading = en.escalatedReachableHeading
+    public static let coordinatorEndedHeading = en.coordinatorEndedHeading
+    public static let handedOverHeading = en.handedOverHeading
+    public static let noCoordinatorHeading = en.noCoordinatorHeading
 
     /// §7.5's heading for an item that BECAME the owner's, one per way it happened — the browser's
     /// `escalationHeading`, verbatim. Nil for an item that was the owner's from the start, which is
     /// every other kind this card draws and says so in its own title.
-    public static func heading(_ row: ProjectOpenItemRow, now: Date = Date()) -> String? {
-        if row.baseline != nil { return LandingCheckCopy.title(row.facts?.targetRef?.replacingOccurrences(of: "refs/heads/", with: "") ?? "the project branch") }
+    public static func heading(_ row: ProjectOpenItemRow, now: Date = Date(),
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let w = Words(l10n)
+        if row.baseline != nil {
+            return LandingCheckCopy.Words(l10n).title(
+                row.facts?.targetRef?.replacingOccurrences(of: "refs/heads/", with: "")
+                    ?? l10n.t(P.landingFixTheProjectBranch))
+        }
         // §4.6 X-E5 (revision 23): the item is escalated at birth, so `waitedBeforeEscalation`
         // would only ever say "1s". Its heading is the fact it is about — how long the claim has
         // been silent, counted from the last report the runner made and the moment the clock opened
         // the item (owner 2026-10-19, board v4 06).
         if row.kind == .landingLeaseExpired {
-            guard let silent = leaseSilentMinutes(row) else {
-                return "Now yours — no report from the runner"
-            }
-            return "Now yours — no report from the runner for \(silent)m"
+            guard let silent = leaseSilentMinutes(row) else { return w.noReportHeading }
+            return l10n.t(P.projectYoursNoReportFor, ["count": .text(String(silent))])
         }
         switch row.assigneeReason {
         case .escalated:
             // The clock moved it, but with no coordinator to ask or message — the server's reading,
             // which the doors below already show — "no one acted" would point at somebody who cannot.
-            return row.coordinatorUnreachable ? escalatedUnreachableHeading : escalatedReachableHeading
+            return row.coordinatorUnreachable ? w.escalatedUnreachableHeading : w.escalatedReachableHeading
         case .coordinatorEnded:
-            return coordinatorEndedHeading
+            return w.coordinatorEndedHeading
         case .chainLimit:
-            return "Now yours — the 3rd failure in this chain"
+            return w.chainLimitHeading
         case .handedOver:
-            return handedOverHeading
+            return w.handedOverHeading
         case .noCoordinator:
-            return noCoordinatorHeading
+            return w.noCoordinatorHeading
         case .defaultReason, .unknown:
             return nil
         }
@@ -2011,8 +2174,9 @@ public enum ExceptionCards {
     /// The card's first line: why it is the owner's, or — for an item that carries no escalation
     /// reason — its own title, which is what the browser's plain `OpenItemCard` puts in the heading
     /// slot. One line either way, so the card never opens with a blank.
-    public static func headingLine(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        heading(row, now: now) ?? row.title
+    public static func headingLine(_ row: ProjectOpenItemRow, now: Date = Date(),
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        heading(row, now: now, l10n: l10n) ?? row.title
     }
 
     /// What escalated, under the heading the browser draws it above, for the kinds whose heading is
@@ -2026,22 +2190,23 @@ public enum ExceptionCards {
     /// status. The two fallbacks are the browser's own chain: an item whose payload predates the
     /// field still has its `detailLine` (the fact that opened it), and one with neither gets the
     /// standing sentence rather than a blank line.
-    public static let requiredActionFallback = "Review what needs to happen next."
+    public static let requiredActionFallback = en.requiredActionFallback
 
-    public static func requiredAction(_ row: ProjectOpenItemRow) -> String {
+    public static func requiredAction(_ row: ProjectOpenItemRow,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let said = row.requiredAction { return said }
-        return row.detailLine.isEmpty ? requiredActionFallback : row.detailLine
+        return row.detailLine.isEmpty ? Words(l10n).requiredActionFallback : row.detailLine
     }
 
     // MARK: - a live repair task (board card-ui-polish ①)
 
     /// The tag an item wears while a repair task filed for it is still live — the browser's
     /// `FIXING_TAG`, in the same tone the Handling tag has.
-    public static let fixingTag = "Fixing"
+    public static let fixingTag = en.fixingTag
     /// The one line that replaces the server's sentence and the handled-by sentences: the task and
     /// where its title goes, with nothing for the reader to do under it.
-    public static let beingFixedIn = "Being fixed in"
-    public static let fixingNothingForYou = "In progress · nothing for you to do unless it fails."
+    public static let beingFixedIn = en.beingFixedIn
+    public static let fixingNothingForYou = en.fixingNothingForYou
 
     /// The repair tasks still working on an item: any whose state is not DONE or CANCELLED — the
     /// server's own test (`openItemRequiredAction`'s `hasLiveFix`), so the card and the sentence it
@@ -2063,9 +2228,10 @@ public enum ExceptionCards {
     /// What the card says about the tasks filed as this item's fixes (§4.7): one sentence per task,
     /// so a reader knows somebody is already on it before weighing a press. Nil when none is
     /// linked — the browser draws the line only where there is one to draw.
-    public static func handledByLine(_ row: ProjectOpenItemRow) -> String? {
+    public static func handledByLine(_ row: ProjectOpenItemRow,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let tasks = row.handledBy, !tasks.isEmpty else { return nil }
-        return tasks.map { "The coordinator is fixing this in \($0.title)." }
+        return tasks.map { l10n.t(P.projectCoordinatorFixing, ["title": .text($0.title)]) }
             .joined(separator: " · ")
     }
 
@@ -2082,16 +2248,18 @@ public enum ExceptionCards {
     /// read off the two instants rather than off the setting, so a window that was changed
     /// afterwards cannot make this sentence lie about what happened. `a while` when the read does
     /// not say when it escalated, which is the browser's own fallback.
-    public static func waitedBeforeEscalation(_ row: ProjectOpenItemRow) -> String {
+    public static func waitedBeforeEscalation(_ row: ProjectOpenItemRow,
+                                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let escalated = row.escalatedAt.flatMap(RelativeTime.parse),
-              let since = RelativeTime.parse(row.waitingSince) else { return "a while" }
-        return RelativeTime.span(escalated.timeIntervalSince(since))
+              let since = RelativeTime.parse(row.waitingSince) else { return Words(l10n).aWhile }
+        return l10n.spanWords(RelativeTime.span(escalated.timeIntervalSince(since)))
     }
 
     /// How long it has been waiting: `2h 10m`, in the browser's `formatSpan` words.
-    public static func waited(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        guard let since = RelativeTime.parse(row.waitingSince) else { return "a while" }
-        return RelativeTime.span(now.timeIntervalSince(since))
+    public static func waited(_ row: ProjectOpenItemRow, now: Date = Date(),
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let since = RelativeTime.parse(row.waitingSince) else { return Words(l10n).aWhile }
+        return l10n.spanWords(RelativeTime.span(now.timeIntervalSince(since)))
     }
 
     /// What an escalated row's footer adds after the wait: WHEN the clock handed it over, in the
@@ -2105,13 +2273,17 @@ public enum ExceptionCards {
     /// An item a clock already moved says when it moved: the wait it had BEFORE that is the fact
     /// the escalation heading is about, and the two ends write the same sentence (`ExceptionCardsTests`
     /// reads the browser's own).
-    public static func ownerLine(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        let waited = "\(ownerPrefix) · waiting \(waited(row, now: now))"
+    public static func ownerLine(_ row: ProjectOpenItemRow, now: Date = Date(),
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let waiting = l10n.t(P.projectWaited, ["span": .text(waited(row, now: now, l10n: l10n))])
         // §4.6 X-E5 is escalated at birth: there is no window it waited the coordinator through,
         // so the footer says the wait alone — the heading above it says the fact it is about.
-        if row.kind == .landingLeaseExpired { return waited }
-        guard row.escalatedAt != nil else { return waited }
-        return waited + cameToOwnerAt + waitedBeforeEscalation(row)
+        if row.kind == .landingLeaseExpired || row.escalatedAt == nil {
+            return l10n.t(P.projectOwnerYou, ["waited": .text(waiting)])
+        }
+        return l10n.t(P.projectOwnerYouCameAt,
+                      ["waited": .text(waiting),
+                       "span": .text(waitedBeforeEscalation(row, l10n: l10n))])
     }
 
     /// What the next send carries ahead of the typed sentence: the item as it stands.
@@ -2198,15 +2370,20 @@ public enum CoordinatorRowPress: Equatable, Sendable {
     case startNewCoordinator
     case setUpCoordinator
 
-    /// What the press says.
-    public var label: String {
+    /// What the press says, in English.
+    public var label: String { label(OrbitL10n(.en)) }
+
+    /// What the press says, in the reader's language. A `fix` carries the label it was built with
+    /// (`coordinatorFixLabel`), which is already in that language.
+    public func label(_ l10n: OrbitL10n) -> String {
+        let w = ExceptionCards.Words(l10n)
         switch self {
-        case .askAgain: return ExceptionCards.askCoordinatorAgain
-        case .chatFirst: return ExceptionCards.chatFirstLink
+        case .askAgain: return w.askCoordinatorAgain
+        case .chatFirst: return w.chatFirstLink
         case .fix(let label, _): return label
-        case .changeWorkspace: return CoordinatorChangeCopy.button
-        case .startNewCoordinator: return ExceptionCards.startNewCoordinator
-        case .setUpCoordinator: return ExceptionCards.setUpCoordinator
+        case .changeWorkspace: return CoordinatorChangeCopy.Words(l10n).button
+        case .startNewCoordinator: return w.startNewCoordinator
+        case .setUpCoordinator: return w.setUpCoordinator
         }
     }
 
@@ -2228,59 +2405,59 @@ public enum CoordinatorRowPress: Equatable, Sendable {
 /// that starts `"Who fixes it?"`), held to it by `ExceptionCardsTests`.
 extension ExceptionCards {
     /// The browser's `WHO_FIXES_IT`, `WHO_FIXES_COORDINATOR`, `WHO_FIXES_YOU`.
-    public static let whoFixesItLabel = "Who fixes it?"
-    public static let whoFixesCoordinator = "The coordinator"
-    public static let whoFixesYou = "You"
-    public static let fixItMyself = "Fix it myself"
-    public static let startNewCoordinator = "Start a new coordinator"
-    public static let setUpCoordinator = "Set up a coordinator…"
-    public static let chatFirstLink = "or Chat about this first"
-    public static let askAgainOnceBack =
-        "Once it’s back, Ask the coordinator again hands this to it with a fresh clock."
-    public static let runnerDownSentence =
-        "Its runner is offline. Ask again comes back here as soon as it is."
-    public static let coordinatorEndedSentence = "Its conversation was completed."
-    public static let noCoordinatorSentence = "This project isn’t coordinated."
-    public static let handedOverSentence = "It handed this to you on purpose."
+    public static let whoFixesItLabel = en.whoFixesItLabel
+    public static let whoFixesCoordinator = en.whoFixesCoordinator
+    public static let whoFixesYou = en.whoFixesYou
+    public static let fixItMyself = en.fixItMyself
+    public static let startNewCoordinator = en.startNewCoordinator
+    public static let setUpCoordinator = en.setUpCoordinator
+    public static let chatFirstLink = en.chatFirstLink
+    public static let askAgainOnceBack = en.askAgainOnceBack
+    public static let runnerDownSentence = en.runnerDownSentence
+    public static let coordinatorEndedSentence = en.coordinatorEndedSentence
+    public static let noCoordinatorSentence = en.noCoordinatorSentence
+    public static let handedOverSentence = en.handedOverSentence
     /// The browser's `HANDOVER_NOTE_CAPTION`: the caption over the coordinator's hand-over note.
-    public static let handoverNoteCaption = "Why the coordinator handed it over"
+    public static let handoverNoteCaption = en.handoverNoteCaption
     /// The browser's `CLOSES_BY_ITSELF`: the green line, in place of the old "After a fix" row.
-    public static let closesByItselfLine =
-        "Closes by itself once this work lands — push a fix to the task branch and you’re done."
-    public static let alreadySettled = "Already settled?"
-    public static let markHandledSettledConsequence =
-        "The work landed another way. Your reason goes on the record."
-    public static let detailsLabel = "Details"
+    public static let closesByItselfLine = en.closesByItselfLine
+    public static let alreadySettled = en.alreadySettled
+    public static let markHandledSettledConsequence = en.markHandledSettledConsequence
+    public static let detailsLabel = en.detailsLabel
+    /// The English tail of `projectWhyOpenLanding`, which the Open landing door draws whole.
     public static let openLandingDetail = "every attempt, step by step"
     /// How many files Details lists before "and N more" — the browser's `DETAIL_FILES_SHOWN`.
     public static let detailFilesShown = 5
     /// The Details row that says how long the coordinator had it.
-    public static let cameToYouLabel = "Came to you"
+    public static let cameToYouLabel = en.cameToYouLabel
 
     /// The subline's word for what kind of exception this is — the browser's `WHO_FIXES_KIND`.
-    public static let whoFixesKind: [ProjectOpenItemKind: String] = [
-        .integrationConflict: "Merge conflict",
-        .integrationCheckFailed: "Checks failed",
-        .integrationError: "Integration error",
-        .taskFailed: "Task failed",
-        .deliveryReview: "Delivery review",
+    public static let whoFixesKindKeys: [ProjectOpenItemKind: String] = [
+        .integrationConflict: P.projectBlockerMergeConflict,
+        .integrationCheckFailed: P.projectKindChecksFailed,
+        .integrationError: P.projectItemIntegrationError,
+        .taskFailed: P.projectItemTaskFailed,
+        .deliveryReview: P.projectKindDeliveryReview,
     ]
+    /// The same map in English, which the parity tests and the English-only callers read.
+    public static let whoFixesKind: [ProjectOpenItemKind: String] =
+        whoFixesKindKeys.mapValues { OrbitL10n(.en).t($0) }
 
     /// What "Fix it myself" opens and what the owner does there — the browser's
     /// `FIX_IT_MYSELF_CONSEQUENCE`.
-    public static let fixItMyselfConflict =
-        "Opens the task session. Fix the conflict there and push to the task branch."
-    public static let fixItMyselfCheck =
-        "Opens the task session. Fix the check there and push to the task branch."
-    public static let fixItMyselfDefault = "Opens the task session."
+    public static let fixItMyselfConflict = en.fixItMyselfConflict
+    public static let fixItMyselfCheck = en.fixItMyselfCheck
+    public static let fixItMyselfDefault = en.fixItMyselfDefault
 
     /// The browser's `COORDINATOR_FIX_LABEL` (`lib/coordinatorWorkspace.ts`): the one fix a broken
     /// coordinator workspace has, by what is wrong with it. Nil for a cause that is not a workspace.
-    public static func coordinatorFixLabel(_ cause: CoordinatorCause, workspace: String) -> String? {
+    public static func coordinatorFixLabel(_ cause: CoordinatorCause, workspace: String,
+                                           l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let name: [String: OrbitL10n.Argument] = ["workspace": .text(workspace)]
         switch cause {
-        case .workspaceDisabled: return "Enable \(workspace)"
-        case .workspaceTrashed: return "Restore \(workspace)"
-        case .workspaceUnbound: return "Bind \(workspace) to a runner"
+        case .workspaceDisabled: return l10n.t(P.projectFixEnable, name)
+        case .workspaceTrashed: return l10n.t(P.projectFixRestore, name)
+        case .workspaceUnbound: return l10n.t(P.projectFixBind, name)
         default: return nil
         }
     }
@@ -2349,34 +2526,43 @@ extension ExceptionCards {
 
     /// The card's heading for each cause (board part 6, first column) — the browser's
     /// `whoFixesHeading`.
-    public static func whoFixesHeading(_ cause: CoordinatorCause) -> String {
+    public static func whoFixesHeading(_ cause: CoordinatorCause,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
         switch cause {
-        case .coordinatorEnded: return coordinatorEndedHeading
-        case .noCoordinator: return noCoordinatorHeading
-        case .escalated: return escalatedReachableHeading
-        case .handedOver: return handedOverHeading
+        case .coordinatorEnded: return w.coordinatorEndedHeading
+        case .noCoordinator: return w.noCoordinatorHeading
+        case .escalated: return w.escalatedReachableHeading
+        case .handedOver: return w.handedOverHeading
         case .workspaceDisabled, .workspaceTrashed, .workspaceUnbound, .runnerDown:
-            return escalatedUnreachableHeading
+            return w.escalatedUnreachableHeading
         }
     }
 
     /// The coordinator row's status sentence (board part 6, second column) — the browser's
     /// `coordinatorRowSentence`. The workspace's name is drawn bold (`boldWorkspace`).
     public static func coordinatorRowSentence(_ row: ProjectOpenItemRow,
-                                              _ reading: CoordinatorReading) -> String {
-        let its = reading.workspaceName.map { "Its workspace \($0)" } ?? "Its workspace"
+                                              _ reading: CoordinatorReading,
+                                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
+        let named = reading.workspaceName
+        func say(_ key: String, _ unnamed: String) -> String {
+            guard let named else { return l10n.t(unnamed) }
+            return l10n.t(key, ["workspace": .text(named)])
+        }
         switch reading.cause {
-        case .workspaceDisabled: return "\(its) is disabled, so it can’t take messages."
-        case .workspaceTrashed: return "\(its) is in Trash, so it can’t take messages."
-        case .workspaceUnbound: return "\(its) isn’t bound to a runner."
-        case .runnerDown: return runnerDownSentence
-        case .coordinatorEnded: return coordinatorEndedSentence
-        case .noCoordinator: return noCoordinatorSentence
+        case .workspaceDisabled: return say(P.projectWhoDisabled, P.projectWhoDisabledUnnamed)
+        case .workspaceTrashed: return say(P.projectWhoTrashed, P.projectWhoTrashedUnnamed)
+        case .workspaceUnbound: return say(P.projectWhoUnbound, P.projectWhoUnboundUnnamed)
+        case .runnerDown: return w.runnerDownSentence
+        case .coordinatorEnded: return w.coordinatorEndedSentence
+        case .noCoordinator: return w.noCoordinatorSentence
         case .escalated:
-            return "Reachable. It had this for \(waitedBeforeEscalation(row)) and didn’t get to it."
+            return l10n.t(P.projectWhoEscalated,
+                          ["span": .text(waitedBeforeEscalation(row, l10n: l10n))])
         case .handedOver:
             // The coordinator's own note is drawn under its caption (`shownHandoverNote`), not in here.
-            return handedOverSentence
+            return w.handedOverSentence
         }
     }
 
@@ -2393,11 +2579,12 @@ extension ExceptionCards {
     /// The coordinator row's presses (board part 6, third column), in order, with their weight — the
     /// browser's `coordinatorRowPresses`. D1 = A: a repair only repairs the coordinator; Ask again
     /// is drawn only once the server reads it askable again.
-    public static func coordinatorRowPresses(_ reading: CoordinatorReading) -> [CoordinatorRowPress] {
+    public static func coordinatorRowPresses(_ reading: CoordinatorReading,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> [CoordinatorRowPress] {
         switch reading.cause {
         case .workspaceDisabled, .workspaceTrashed, .workspaceUnbound:
             if let name = reading.workspaceName,
-               let label = coordinatorFixLabel(reading.cause, workspace: name) {
+               let label = coordinatorFixLabel(reading.cause, workspace: name, l10n: l10n) {
                 return [.fix(label: label, detail: reading.cause), .changeWorkspace(.link)]
             }
             return [.changeWorkspace(.secondary)]
@@ -2413,8 +2600,10 @@ extension ExceptionCards {
 
     /// Ask again's consequence with the project's own escalation window in it — the browser's
     /// `askAgainFreshClock`: "It goes back to the coordinator with a fresh 2h clock."
-    public static func askAgainFreshClock(_ escalationSeconds: Int) -> String {
-        "It goes back to the coordinator with a fresh \(RelativeTime.span(TimeInterval(escalationSeconds))) clock."
+    public static func askAgainFreshClock(_ escalationSeconds: Int,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let span = l10n.spanWords(RelativeTime.span(TimeInterval(escalationSeconds)))
+        return l10n.t(P.projectAskAgainClock, ["span": .text(span)])
     }
 
     /// The line under the coordinator row's presses — the browser's `coordinatorRowNote`.
@@ -2422,13 +2611,16 @@ extension ExceptionCards {
     /// again keeps its plain consequence.
     public static func coordinatorRowNote(_ row: ProjectOpenItemRow,
                                           _ reading: CoordinatorReading,
-                                          escalationSeconds: Int? = nil) -> String? {
+                                          escalationSeconds: Int? = nil,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch reading.cause {
         case .escalated, .handedOver:
-            if let escalationSeconds, escalationSeconds > 0 { return askAgainFreshClock(escalationSeconds) }
-            return actionConsequence(row, .askCoordinatorAgain)
+            if let escalationSeconds, escalationSeconds > 0 {
+                return askAgainFreshClock(escalationSeconds, l10n: l10n)
+            }
+            return actionConsequence(row, .askCoordinatorAgain, l10n: l10n)
         case .runnerDown: return nil
-        default: return askAgainOnceBack
+        default: return Words(l10n).askAgainOnceBack
         }
     }
 
@@ -2444,11 +2636,13 @@ extension ExceptionCards {
     }
 
     /// What "Fix it myself" opens and what the owner does there, by kind.
-    public static func fixItMyselfConsequence(_ row: ProjectOpenItemRow) -> String {
+    public static func fixItMyselfConsequence(_ row: ProjectOpenItemRow,
+                                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
         switch row.kind {
-        case .integrationConflict: return fixItMyselfConflict
-        case .integrationCheckFailed: return fixItMyselfCheck
-        default: return fixItMyselfDefault
+        case .integrationConflict: return w.fixItMyselfConflict
+        case .integrationCheckFailed: return w.fixItMyselfCheck
+        default: return w.fixItMyselfDefault
         }
     }
 
@@ -2456,7 +2650,8 @@ extension ExceptionCards {
     /// in the You row after "Fix it myself": the writing doors in the second weight, the rest as
     /// quiet links — the browser's `youDoors`. Ask again, the task session, Cancel task, the landing
     /// and the coordinator each have their own place on this card.
-    public static func youDoors(_ row: ProjectOpenItemRow, mergeCard: String? = nil) -> [CardPress] {
+    public static func youDoors(_ row: ProjectOpenItemRow, mergeCard: String? = nil,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> [CardPress] {
         let placed: Set<ProjectOpenItemAction> = [
             .askCoordinatorAgain, .openTaskSession, .cancelTask, .openLanding, .openCoordinator,
         ]
@@ -2465,8 +2660,8 @@ extension ExceptionCards {
         return drawn(row, mergeCard: mergeCard).filter { !placed.contains($0) }.map { action in
             CardPress(action: action,
                       tier: leadingActions.contains(action) || writes.contains(action) ? .secondary : .link,
-                      label: actionLabel(row, action) ?? action.rawValue,
-                      consequence: actionConsequence(row, action))
+                      label: actionLabel(row, action, l10n: l10n) ?? action.rawValue,
+                      consequence: actionConsequence(row, action, l10n: l10n))
         }
     }
 
@@ -2483,8 +2678,10 @@ extension ExceptionCards {
     /// "<kind> · <task title> → <project name>", from what the row carries — the browser's
     /// `whoFixesSubline`. A delivery review is named by its own heading, which this build reads as
     /// the item's title.
-    public static func whoFixesSubline(_ row: ProjectOpenItemRow, projectName: String?) -> String {
-        let kind = row.kind == .deliveryReview ? row.title : (whoFixesKind[row.kind] ?? row.title)
+    public static func whoFixesSubline(_ row: ProjectOpenItemRow, projectName: String?,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let kind = row.kind == .deliveryReview
+            ? row.title : (whoFixesKindKeys[row.kind].map { l10n.t($0) } ?? row.title)
         guard let task = row.facts?.task?.title else { return kind }
         if let projectName, !projectName.isEmpty { return "\(kind) · \(task) → \(projectName)" }
         return "\(kind) · \(task)"
@@ -2492,16 +2689,20 @@ extension ExceptionCards {
 
     /// The folded Details summary: "Details · 9 files · Open landing" — the browser's
     /// `detailsSummary`.
-    public static func detailsSummary(_ row: ProjectOpenItemRow, landing: Bool) -> String {
+    public static func detailsSummary(_ row: ProjectOpenItemRow, landing: Bool,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
         let files = row.facts?.files.count ?? 0
-        return [detailsLabel,
-                files > 0 ? "\(files) file\(files == 1 ? "" : "s")" : nil,
-                landing ? openLanding : nil].compactMap { $0 }.joined(separator: " · ")
+        return [w.detailsLabel,
+                files > 0 ? l10n.t(P.projectFileCount, ["count": .number(files)]) : nil,
+                landing ? w.openLanding : nil].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The "Came to you" fact: how long the coordinator had it, which the heading no longer says.
-    public static func cameToYouLine(_ row: ProjectOpenItemRow) -> String? {
-        row.escalatedAt == nil ? nil : "after \(waitedBeforeEscalation(row)) with the coordinator"
+    public static func cameToYouLine(_ row: ProjectOpenItemRow,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard row.escalatedAt != nil else { return nil }
+        return l10n.t(P.projectCameToYou, ["span": .text(waitedBeforeEscalation(row, l10n: l10n))])
     }
 
     /// A target ref as Details draws it: the branch name, its long id cut short — the browser's
@@ -2512,60 +2713,75 @@ extension ExceptionCards {
     }
 
     /// The card's one clock (D3 = A): the total wait, from `waitingSince`.
-    public static func whoFixesClock(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        "waiting \(waited(row, now: now))"
+    public static func whoFixesClock(_ row: ProjectOpenItemRow, now: Date = Date(),
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.projectWaited, ["span": .text(waited(row, now: now, l10n: l10n))])
     }
 
     /// Details' rows (board ② 4) — the browser's `ItemFactRows` drawn `folded`: the task is
     /// already on the subline, the branch is the project's by name, the files stop at five, "After a
     /// fix" gives way to the card's own line about how the item ends — then how long the
     /// coordinator had it. The landing link is the view's, after these.
-    public static func detailRows(_ row: ProjectOpenItemRow, projectName: String?) -> [FactRow] {
+    public static func detailRows(_ row: ProjectOpenItemRow, projectName: String?,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow] {
+        let w = Words(l10n)
         var rows: [FactRow] = []
-        switch facts(row) {
+        switch facts(row, l10n: l10n) {
         case .detailLine(let line):
             if !line.isEmpty { rows.append(FactRow(label: "", value: line)) }
         case .rows:
             guard let payload = row.facts else { break }
             if let targetRef = payload.targetRef {
                 var runs: [FactRow.Run] = []
-                if let projectName, !projectName.isEmpty { runs.append(.init(text: "\(projectName)’s branch ")) }
+                if let projectName, !projectName.isEmpty {
+                    runs.append(.init(text: l10n.t(P.projectFactProjectBranch,
+                                                   ["project": .text(projectName)]) + " "))
+                }
                 runs.append(.init(text: detailRef(targetRef), face: .mono))
                 var tail = ""
-                if let sha = payload.targetSha { tail += " at \(String(sha.prefix(7)))" }
-                if payload.nothingLanded { tail += nothingLanded }
+                if let sha = payload.targetSha {
+                    tail += " " + l10n.t(P.projectFactAt, ["sha": .text(String(sha.prefix(7)))])
+                }
+                if payload.nothingLanded { tail += " · " + w.nothingLandedWord }
                 if !tail.isEmpty { runs.append(.init(text: tail)) }
-                rows.append(FactRow(label: intoLabel, runs: runs))
+                rows.append(FactRow(label: w.intoLabel, runs: runs))
             }
             if !payload.files.isEmpty {
                 var runs: [FactRow.Run] = [
                     .init(text: payload.files.prefix(detailFilesShown).joined(separator: " · "), face: .mono),
                 ]
                 if payload.files.count > detailFilesShown {
-                    runs.append(.init(text: " and \(payload.files.count - detailFilesShown) more"))
+                    runs.append(.init(text: " " + l10n.t(P.projectFactFilesMore,
+                                                         ["count": .text(String(payload.files.count - detailFilesShown))])))
                 }
-                rows.append(FactRow(label: "\(filesLabel) (\(payload.files.count))", runs: runs))
+                rows.append(FactRow(label: l10n.t(P.projectFactFilesCount,
+                                                 ["count": .text(String(payload.files.count))]),
+                                    runs: runs))
             }
             if let check = payload.check {
-                rows.append(FactRow(label: checkLabel,
+                rows.append(FactRow(label: w.checkLabel,
                                     runs: [.init(text: check.command, face: .mono),
                                            .init(text: " · "),
-                                           .init(text: checkVerdict(check), face: .bad),
-                                           .init(text: " after \(checkDuration(check.durationMs ?? 0))")],
+                                           .init(text: checkVerdict(check, l10n: l10n), face: .bad),
+                                           .init(text: " " + checkAfter(check, l10n: l10n))],
                                     logTail: CheckTail.of(check.outputTail)))
             }
-            if payload.branchUnchanged { rows.append(FactRow(label: branchLabel, value: payload.branchLine ?? branchUnchanged)) }
+            if payload.branchUnchanged {
+                rows.append(FactRow(label: w.branchLabel, value: payload.branchLine ?? w.branchUnchanged))
+            }
             if let failure = payload.failure {
-                rows.append(FactRow(label: howLabel, value: howFailed(failure)))
-                if let standing = chainStanding(failure) {
-                    rows.append(FactRow(label: retriesLabel, value: standing))
+                rows.append(FactRow(label: w.howLabel, value: howFailed(failure, l10n: l10n)))
+                if let standing = chainStanding(failure, l10n: l10n) {
+                    rows.append(FactRow(label: w.retriesLabel, value: standing))
                 }
             }
             if let errorCode = payload.errorCode {
-                rows.append(FactRow(label: errorLabel, value: errorCode, mono: true))
+                rows.append(FactRow(label: w.errorLabel, value: errorCode, mono: true))
             }
         }
-        if let came = cameToYouLine(row) { rows.append(FactRow(label: cameToYouLabel, value: came)) }
+        if let came = cameToYouLine(row, l10n: l10n) {
+            rows.append(FactRow(label: w.cameToYouLabel, value: came))
+        }
         return rows
     }
 }

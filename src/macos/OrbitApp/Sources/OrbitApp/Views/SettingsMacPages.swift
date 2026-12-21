@@ -1267,6 +1267,7 @@ struct SettingsMacPoolsPage: View {
 /// change written as it is made. What the web edits in a drawer — environment variables and instructions — opens
 /// the Mac's own workspace form; Always allowed opens a sheet of its answers.
 struct SettingsMacWorkspacePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let workspaceID: String
     @State private var name = ""
@@ -1318,16 +1319,16 @@ struct SettingsMacWorkspacePage: View {
             .sheet(isPresented: $managingRules) {
                 SettingsMacAlwaysAllowedSheet(workspaceID: workspace.id, agents: agents, rules: $rules)
             }
-            .orbitConfirmation("Delete workspace “\(workspace.name)”?", isPresented: $confirmingDelete) {
-                Button("Delete", role: .destructive) {
+            .orbitConfirmation(l10n.t(OrbitL10n.Projects.machineDeleteWorkspaceTitle, ["name": .text(workspace.name)]), isPresented: $confirmingDelete) {
+                Button(l10n.t(OrbitL10n.Common.delete), role: .destructive) {
                     Task {
                         await agents.delete(workspace.id)
                         model.selectedSection = .settings
                     }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: {
-                Text(workspace.deleteMessage)
+                Text(workspace.deleteMessage(l10n))
             }
         } else {
             Text("This workspace doesn't exist, or isn't yours.")
@@ -1354,7 +1355,7 @@ struct SettingsMacWorkspacePage: View {
     private func page(_ workspace: Agent, _ agents: AgentsModel) -> some View {
         let machine = workspace.runnerId.flatMap { id in model.runners?.runners.first { $0.id == id } }
         let head = SettingsMacHead(title: workspace.name,
-                                   subtitle: Self.headline(workspace, detail: detail, runners: model.runners?.runners ?? [])) {
+                                   subtitle: Self.headline(workspace, detail: detail, runners: model.runners?.runners ?? [], l10n: l10n)) {
             openConsole(workspace)
         }
         return SettingsMacPageBody(head: AnyView(head)) {
@@ -1383,14 +1384,14 @@ struct SettingsMacWorkspacePage: View {
                         .onSubmit { commit(workspace, agents, UpdateAgentRequest(name: name)) { $0.name != name && !name.isEmpty } }
                 }
                 if workspace.machines == nil {
-                    SettingsMacRow(title: "Machine", description: "A workspace is a folder on one machine.") {
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.secretsColMachine), description: l10n.t(OrbitL10n.Projects.machineWorkspaceNote)) {
                         if let machine {
                             Button {
                                 model.selectedRunnerID = machine.id
                                 model.selectedSection = .runners
                             } label: {
                                 HStack(spacing: 4) {
-                                    Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
+                                    Text(RunnerPageFormat.displayName(machine, l10n: l10n)).font(.orbitTableCell)
                                     Image(systemName: "chevron.right").font(.orbitChevronFine)
                                 }
                                 .foregroundStyle(OrbitTokens.Palette.text2)
@@ -1405,8 +1406,8 @@ struct SettingsMacWorkspacePage: View {
                 // As on the web: a local-folder workspace keeps its folder here; only one from GitHub, whose
                 // checkouts are per machine, leaves it out.
                 if workspace.source != "GITHUB" {
-                    SettingsMacRow(title: "Working directory") {
-                        field("/path/to/project on the runner", text: $workDir, mono: true)
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Sessions.listFormWorkDir)) {
+                        field(l10n.t(OrbitL10n.Projects.machineWorkDirExample), text: $workDir, mono: true)
                             .onSubmit { commit(workspace, agents, UpdateAgentRequest(workDir: workDir)) { ($0.workDir ?? "") != workDir } }
                     }
                 }
@@ -1438,27 +1439,27 @@ struct SettingsMacWorkspacePage: View {
     /// title, the chosen mode's words under it, the two modes side by side at its end — or, for a workspace not from
     /// GitHub, the one line that says how landings push.
     private func landingSection(_ workspace: Agent, _ landing: WorkspaceLandingView) -> some View {
-        SettingsMacSection(title: WorkspaceLandingCopy.section) {
+        SettingsMacSection(title: landingCopy.section) {
             SettingsMacCard {
                 if landing.mode == nil {
-                    Text(WorkspaceLandingCopy.notGithub)
+                    Text(landingCopy.notGithub)
                         .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
                         .frame(minHeight: 20, alignment: .leading)   // the web's 13 px line at 1.6
                         .padding(.vertical, 12)
                 } else {
                     SettingsMacRow(
-                        title: String(WorkspaceLandingCopy.lead.dropLast(WorkspaceLandingCopy.lead.hasSuffix(".") ? 1 : 0)),
-                        description: (landing.mode == "PUSH_AS_ME" ? WorkspaceLandingCopy.pushAsMeBody : WorkspaceLandingCopy.pullRequestBody)
-                            + (landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" ? "\n" + WorkspaceLandingCopy.notConnected : ""),
+                        title: landingCopy.leadTitle,
+                        description: (landing.mode == "PUSH_AS_ME" ? landingCopy.pushAsMeBody : landingCopy.pullRequestBody)
+                            + (landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" ? "\n" + landingCopy.notConnected : ""),
                         first: true
                     ) {
                         landingModes(workspace, landing)
                     }
                     if let pending = landing.permissionsPending {
-                        landingNotice(WorkspaceLandingCopy.permissionsText(account: pending.account)).padding(.bottom, 12)
+                        landingNotice(landingCopy.permissionsText(account: pending.account)).padding(.bottom, 12)
                     }
                     if let refusal = WorkspaceLandingCopy.refusal(landing) {
-                        landingNotice(WorkspaceLandingCopy.refused + " " + WorkspaceLandingCopy.refusalText(
+                        landingNotice(landingCopy.refused + " " + landingCopy.refusalText(
                             branch: refusal.branch, repo: WorkspaceLandingCopy.repoSlug(workspace.repoUrl), message: refusal.message))
                             .padding(.bottom, 12)
                     }
@@ -1470,6 +1471,8 @@ struct SettingsMacWorkspacePage: View {
         }
     }
 
+    private var landingCopy: WorkspaceLandingCopy.Words { WorkspaceLandingCopy.Words(l10n) }
+
     /// The web's `Segmented`: a muted track, the chosen mode raised; Push as me carries its quiet "Default".
     private func landingModes(_ workspace: Agent, _ landing: WorkspaceLandingView) -> some View {
         HStack(spacing: 2) {
@@ -1478,11 +1481,11 @@ struct SettingsMacWorkspacePage: View {
                 let unavailable = mode == "PUSH_AS_ME" && !landing.pushAsMe.available
                 Button { chooseLanding(mode, workspace) } label: {
                     HStack(spacing: 4) {
-                        Text(mode == "PUSH_AS_ME" ? WorkspaceLandingCopy.pushAsMe : WorkspaceLandingCopy.pullRequest)
+                        Text(mode == "PUSH_AS_ME" ? landingCopy.pushAsMe : landingCopy.pullRequest)
                             .font(.orbitSubtext.weight(on ? .medium : .regular))
                             .foregroundStyle(on ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text2)
                         if mode == "PUSH_AS_ME" {
-                            Text(WorkspaceLandingCopy.defaultBadge).font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.text3)
+                            Text(landingCopy.defaultBadge).font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.text3)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -1507,7 +1510,7 @@ struct SettingsMacWorkspacePage: View {
         .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .fixedSize()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(WorkspaceLandingCopy.section)
+        .accessibilityLabel(landingCopy.section)
     }
 
     private func landingNotice(_ text: String) -> some View {
@@ -1533,17 +1536,17 @@ struct SettingsMacWorkspacePage: View {
         let claudeInstalled = machine?.engines?.contains { $0.engine == "claude" && $0.installed == true } ?? false
         let env = workspace.env ?? [:]
         let compact = SessionSettingsPanel.compactValue(env)
-        return SettingsMacSection(title: "Sessions") {
+        return SettingsMacSection(title: l10n.t(OrbitL10n.Sessions.title)) {
             SettingsMacCard {
                 // The web's row: its short line, the long one on hover, the switch at the end.
-                SettingsMacRow(title: WorktreeIsolationDialog.switchLabel, description: "Each session runs in its own git worktree.",
+                SettingsMacRow(title: WorktreeIsolationDialog.Words(l10n).switchLabel, description: l10n.t(OrbitL10n.Projects.worktreeIsolationShortDetail),
                                first: true) {
                     WorktreeIsolationSwitch(workspace: workspace)
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .tint(OrbitTokens.Palette.brand)
                 }
-                .help(WorktreeIsolationDialog.switchDetail)
+                .help(WorktreeIsolationDialog.Words(l10n).switchDetail)
                 SettingsMacRow(title: "Model", detail: Self.modelLine(workspace, agents,
                                                                     smart: model.user?.preferences?.smartModelSelection ?? true)) {
                     EmptyView()
@@ -1642,26 +1645,27 @@ struct SettingsMacWorkspacePage: View {
     /// The line under the page's title, as the web's headline: "On mac-studio · 3 sessions · last used 4m ago", or for a
     /// workspace from GitHub its repository ("acme/orbit · 3 sessions · …"), Machines saying how many it has. The count
     /// is the workspace's own read's; the last use is the list's when that read has not come back.
-    static func headline(_ workspace: Agent, detail: Agent?, runners: [Runner], now: Date = Date()) -> String {
+    static func headline(_ workspace: Agent, detail: Agent?, runners: [Runner], now: Date = Date(), l10n: OrbitL10n) -> String {
         let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }
         let count = detail?.sessionCount
         let lastActive = detail?.lastActiveAt ?? workspace.lastActiveAt
         return [
             workspace.source == "GITHUB" && workspace.machines != nil
                 ? WorkspaceLandingCopy.repoSlug(workspace.repoUrl)
-                : machine.map { "On \(RunnerPageFormat.displayName($0))" } ?? "On no machine",
-            count.map { $0 == 1 ? "1 session" : "\($0) sessions" },
-            lastActive.flatMap { iso in RelativeTime.parse(iso).map { "last used \(ago($0, now: now))" } },
+                : machine.map { l10n.t(OrbitL10n.Sessions.pickerOnRunner, ["runner": .text(RunnerPageFormat.displayName($0, l10n: l10n))]) }
+                    ?? l10n.t(OrbitL10n.Projects.machineOnNone),
+            count.map { l10n.t(OrbitL10n.Sessions.listSessionCount, ["count": .number($0)]) },
+            lastActive.flatMap { iso in RelativeTime.parse(iso).map { l10n.t(OrbitL10n.Settings.providersLastUsed, ["when": .text(ago($0, now: now, l10n: l10n))]) } },
         ].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The web's `ago` (lib/runnerEngines.ts): just now, then minutes, hours and days.
-    static func ago(_ date: Date, now: Date) -> String {
+    static func ago(_ date: Date, now: Date, l10n: OrbitL10n) -> String {
         let diff = now.timeIntervalSince(date)
-        if diff < 60 { return "just now" }
-        if diff < 3600 { return "\(Int(diff / 60))m ago" }
-        if diff < 86_400 { return "\(Int(diff / 3600))h ago" }
-        return "\(Int(diff / 86_400))d ago"
+        if diff < 60 { return l10n.t(OrbitL10n.Settings.deepseekAgoJustNow) }
+        if diff < 3600 { return l10n.t(OrbitL10n.Projects.runnerMinutesAgoShort, ["count": .text("\(Int(diff / 60))")]) }
+        if diff < 86_400 { return l10n.t(OrbitL10n.Projects.runnerHoursAgoShort, ["count": .text("\(Int(diff / 3600))")]) }
+        return l10n.t(OrbitL10n.Projects.runnerDaysAgoShort, ["count": .text("\(Int(diff / 86_400))")])
     }
 
     /// The Model row's line, as the web's: what a new session here starts on — the model by its catalogue name, and the
@@ -2105,7 +2109,7 @@ private struct SettingsMacWorkspaceMachines: View {
     /// `.wm-row`: grip, rank, name and its line, status, routing and ⋯; the subtle line above every row but the first.
     private func row(_ machine: WorkspaceMachine, rank: Int?, first: Bool) -> some View {
         let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
-        let name = runner.map { RunnerPageFormat.displayName($0) } ?? machine.name
+        let name = runner.map { RunnerPageFormat.displayName($0, l10n: l10n) } ?? machine.name
         let online = runner.map(AgentListLogic.isOnline) == true
         let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
             ?? (online ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))

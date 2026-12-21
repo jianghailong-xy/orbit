@@ -219,7 +219,7 @@ private struct MachineSetupCard: View {
 
     private var machine: String { machineLabel(runner) }
     private func machineLabel(_ runner: Runner) -> String {
-        RunnerPageFormat.displayName(runner, managedRunnerID: app.managedRunner?.status?.runnerId)
+        RunnerPageFormat.displayName(runner, managedRunnerID: app.managedRunner?.status?.runnerId, l10n: l10n)
     }
 
     private var offline: Bool { managedState == nil && !AgentListLogic.isOnline(runner) }

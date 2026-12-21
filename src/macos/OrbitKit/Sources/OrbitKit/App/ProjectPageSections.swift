@@ -123,7 +123,7 @@ extension ProjectPage {
             // ABOUT is the code, which rides in the payload. The headline is the session card's,
             // keyed by the same `fixAction`, so the project page and the run's own page cannot
             // tell two stories about one refusal.
-            let prose = SessionRunStart.refusalProse(blocker.detail.fixAction)
+            let prose = SessionRunStart.refusalProse(blocker.detail.fixAction, l10n: l10n)
             return BlockerHeadline(tag: tag.0, tone: tag.1, title: prose.why)
         }
         if let kindTitle = blockerKindTitles[blocker.kind] {

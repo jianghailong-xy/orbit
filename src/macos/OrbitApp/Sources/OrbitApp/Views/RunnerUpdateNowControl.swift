@@ -53,13 +53,13 @@ struct RunnerUpdateNowControl: View {
         .accessibilityIdentifier("runner-update-now")
         .orbitConfirmation({ $0.title }, isPresented: askingShown, presenting: asking) { confirmation in
             Button(confirmation.confirm, role: .destructive) { update(confirmation) }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { confirmation in
             Text(confirmation.message)
         }
         .alert(RunnerPageCopy.updateNowFailed(l10n), isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) { failure = nil }
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { failure = nil }
         } message: {
             Text(failure ?? "")
         }

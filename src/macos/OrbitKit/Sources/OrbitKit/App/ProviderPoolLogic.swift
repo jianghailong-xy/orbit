@@ -93,7 +93,7 @@ public enum ProviderPools {
             guard let date = SharedPoolPage.capReset(resetsAt, l10n: l10n) else { return spentHead(pool, l10n: l10n) }
             return l10n.t(OrbitL10n.Settings.poolSpentResets, ["spent": .text(spentHead(pool, l10n: l10n)), "when": .text(date)])
         }
-        guard let time = formatResetTime(resetsAt, now: now, timeZone: timeZone) else {
+        guard let time = formatResetTime(resetsAt, now: now, timeZone: timeZone, l10n: l10n) else {
             return spentHead(pool, l10n: l10n)
         }
         return l10n.t(OrbitL10n.Settings.poolSpentResets, ["spent": .text(spentHead(pool, l10n: l10n)), "when": .text(time)])
@@ -203,7 +203,7 @@ public enum ProviderPools {
         case .available: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusAvailable), tone: .success)
         case .spent:
             guard let resetsAt = member.resetsAt,
-                  let time = formatResetTime(resetsAt, now: now, timeZone: timeZone) else {
+                  let time = formatResetTime(resetsAt, now: now, timeZone: timeZone, l10n: l10n) else {
                 return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusSpent), tone: .warning)
             }
             return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusSpentResets, ["when": .text(time)]), tone: .warning)
@@ -240,7 +240,7 @@ public enum ProviderPools {
         guard let quota = memberQuota(next) else {
             return PoolStatus(label: next.key != nil ? noLimit(l10n) : CodexLoginPool.noQuota(l10n), tone: .neutral)
         }
-        return PoolStatus(label: quotaReading(quota), tone: quota.nearLimit ? .warning : .neutral)
+        return PoolStatus(label: quotaReading(quota, l10n: l10n), tone: quota.nearLimit ? .warning : .neutral)
     }
 
     /// The head's gauge for a key with no cap: nothing to fill.
@@ -249,15 +249,15 @@ public enum ProviderPools {
 
     /// A window's reading in the words a gauge has room for: its short name and how much of it is used
     /// ("Weekly 97%", "5h 6%").
-    public static func quotaReading(_ row: PlanUsageRow) -> String {
-        "\(SessionProviderChoices.compactWindowLabel(row.label)) \(row.percent)%"
+    public static func quotaReading(_ row: PlanUsageRow, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(ComposerWords(l10n).window(SessionProviderChoices.compactWindowLabel(row.label))) \(row.percent)%"
     }
 
     /// When a window resets, on the one clock every page and client uses (`RunnerPageFormat.resetsWhen`):
     /// `11:59 PM` today, `Thu, Dec 3 at 12:59 AM` on any other day — a weekly limit usually lands days
     /// out, and even tomorrow's bare time would read as today's, already past. Nil for an unreadable time.
     public static func formatResetTime(_ iso: String, now: Date = Date(),
-                                       timeZone: TimeZone = .current) -> String? {
-        RunnerPageFormat.resetsWhen(iso, now: now, timeZone: timeZone)
+                                       timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        RunnerPageFormat.resetsWhen(iso, now: now, timeZone: timeZone, l10n: l10n)
     }
 }

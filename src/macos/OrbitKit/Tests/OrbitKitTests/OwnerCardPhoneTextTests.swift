@@ -159,4 +159,84 @@ final class OwnerCardPhoneTextTests: XCTestCase {
                        "2 settled")
         XCTAssertEqual(SettledExceptionFold.line(receipts: [ExceptionCards.handled]), "1 marked as handled")
     }
+
+    // MARK: the phone's own words, in both languages
+
+    /// The five words and two counts this client adds for the phone, each one catalog key — and
+    /// the fold row, whose English is a lowercased clause and whose Chinese is not.
+    ///
+    /// Written as a key check rather than an English one for the reason the exception card's own
+    /// parity test gives: a word drawn from no key at all still reads right in English and comes
+    /// out English in Chinese, which is the only failure this file's other assertions cannot see.
+    func testThePhonesOwnWordsAreCatalogKeysInBothLanguages() throws {
+        typealias P = OrbitL10n.Projects
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        let enWords = ExceptionCards.Words(en), zhWords = ExceptionCards.Words(zh)
+
+        for (key, word, what) in [
+            (P.worktreeCopyCommandLabel, \ExceptionCards.Words.copyCommand, "Copy command"),
+            (OrbitL10n.Common.statusFailed, \ExceptionCards.Words.failedLabel, "the Failed row's label"),
+            (P.projectExceptionCheckFailedWord, \ExceptionCards.Words.checkFailedWord, "the folded summary's check clause"),
+            (P.mergeRecoveryCheckOutput, \ExceptionCards.Words.outputSheetTitle, "the output sheet's title"),
+            (OrbitL10n.Common.done, \ExceptionCards.Words.doneWord, "the sheet's own dismissal"),
+        ] as [(String, KeyPath<ExceptionCards.Words, String>, String)] {
+            XCTAssertEqual(enWords[keyPath: word], en.t(key), what)
+            XCTAssertEqual(zhWords[keyPath: word], zh.t(key), what)
+            XCTAssertNotEqual(zh.t(key), en.t(key), "\(what) has no Chinese")
+        }
+
+        // The two counts are plurals, so each is checked at one and at many: a catalog whose zh
+        // branch is missing `one` renders the English plural rule instead of the Chinese one.
+        XCTAssertEqual(ExceptionCards.fullOutputLabel(1, l10n: zh),
+                       zh.t(P.projectExceptionFullOutput, ["count": .number(1)]))
+        XCTAssertEqual(ExceptionCards.fullOutputLabel(12, l10n: zh),
+                       zh.t(P.projectExceptionFullOutput, ["count": .number(12)]))
+        XCTAssertEqual(ExceptionCards.failingTestsWord(1, l10n: zh),
+                       zh.t(P.projectExceptionFailingTests, ["count": .number(1)]))
+        XCTAssertEqual(ExceptionCards.failingTestsWord(4, l10n: zh),
+                       zh.t(P.projectExceptionFailingTests, ["count": .number(4)]))
+        XCTAssertNotEqual(zh.t(P.projectExceptionFullOutput, ["count": .number(12)]),
+                          en.t(P.projectExceptionFullOutput, ["count": .number(12)]),
+                          "the full-output label has no Chinese")
+
+        // The folded summary, whole, in the other language.
+        XCTAssertEqual(ExceptionCards.phoneDetailsSummary(try row(), l10n: zh),
+                       [zh.t(P.projectDetailsLabel), zhWords.checkFailedWord,
+                        zhWords.failingTestsWord(4)].joined(separator: " · "))
+        // And the subline, which is the kind word the card shares.
+        XCTAssertEqual(ExceptionCards.phoneSubline(try row(), projectName: nil, l10n: zh),
+                       ExceptionCards.whoFixesSubline(try row(), projectName: nil, l10n: zh),
+                       "the phone's subline is the card's, with its newlines folded away")
+    }
+
+    /// The fold row: one catalog template with the count and the word in it, and a fallback word
+    /// for the cards that ended somewhere else.
+    func testTheFoldRowIsOneTemplateInBothLanguages() {
+        typealias P = OrbitL10n.Projects
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(SettledExceptionFold.noLongerOpenWord, en.t(P.projectExceptionFoldNoLongerOpen))
+        XCTAssertEqual(SettledExceptionFold.Words(zh).noLongerOpenWord,
+                       zh.t(P.projectExceptionFoldNoLongerOpen))
+        XCTAssertNotEqual(zh.t(P.projectExceptionFoldNoLongerOpen),
+                          en.t(P.projectExceptionFoldNoLongerOpen), "the fallback word has no Chinese")
+        XCTAssertEqual(SettledExceptionFold.Words(zh).show, zh.t(P.projectNativeLaneShow))
+        XCTAssertEqual(SettledExceptionFold.Words(zh).hide, zh.t(P.projectNativeLaneHide))
+
+        XCTAssertEqual(SettledExceptionFold.line(receipts: [nil], l10n: zh),
+                       zh.t(P.projectExceptionFoldLine,
+                            ["count": .text("1"), "word": .text(zh.t(P.projectExceptionFoldNoLongerOpen))]))
+        // A receipt goes in as the reader's own language wrote it: in English it is lowercased so
+        // the sentence reads as a clause, and in Chinese — which has no case — it is left alone.
+        let zhReturned = ExceptionCards.Words(zh).returned
+        XCTAssertEqual(SettledExceptionFold.line(receipts: [zhReturned, zhReturned], l10n: zh),
+                       zh.t(P.projectExceptionFoldLine,
+                            ["count": .text("2"), "word": .text(zhReturned)]),
+                       "no lowercasing in Chinese, and still one template")
+        XCTAssertEqual(SettledExceptionFold.line(receipts: [zhReturned, ExceptionCards.Words(zh).handled],
+                                                 l10n: zh),
+                       zh.t(P.projectExceptionFoldLine,
+                            ["count": .text("2"), "word": .text(zh.t(P.criteriaDecisionBadgeSettled))]),
+                       "a mix reads as the shared word, in the other language too")
+    }
+
 }

@@ -17,7 +17,7 @@ struct RunnerNamePage: View {
             RunnerNameForm(runners: runners, runner: runner)
         } else {
             ContentUnavailableView(RunnerPageCopy.aboutName(l10n), systemImage: "desktopcomputer",
-                                   description: Text("This runner is no longer on your account."))
+                                   description: Text(l10n.t(OrbitL10n.Sessions.composerRunnerGone)))
         }
     }
 }
@@ -55,7 +55,7 @@ private struct RunnerNameForm: View {
                         #endif
                     }
             } footer: {
-                Text("Leave empty to use the machine name (\(RunnerPageFormat.defaultName(runner, l10n: l10n))).")
+                Text(l10n.t(OrbitL10n.Projects.machineRenameHint, ["machine": .text(RunnerPageFormat.defaultName(runner, l10n: l10n))]))
             }
         }
         .formStyle(.grouped)

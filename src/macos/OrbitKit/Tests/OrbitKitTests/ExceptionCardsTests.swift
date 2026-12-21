@@ -1654,4 +1654,277 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(try webKey(web, "projects.projectAskAgainClock", ["span": "2h"]),
                        "It goes back to the coordinator with a fresh 2h clock.")
     }
+
+    // MARK: every fixed sentence is ONE catalog key, drawn in both languages
+
+    /// This card's own source, for the half of the parity that reads THIS end.
+    private static let swiftCard = "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift"
+
+    private func swiftSource() throws -> String {
+        try String(contentsOf: try repoRoot().appendingPathComponent(Self.swiftCard), encoding: .utf8)
+    }
+
+    /// Read once per test rather than once per assertion: this is one file read, not ninety-four.
+    private var swiftCardSource = ""
+
+    /// One fixed sentence of the card, held to the catalog at both ends.
+    ///
+    /// An English-only assertion cannot see the half that breaks in a migration like this: a word
+    /// drawn from the wrong key still reads right in English, and a word drawn from no key at all
+    /// comes out English in Chinese. So this checks four things — the web card still names the key
+    /// (where it draws the sentence at all), this end's source still names it, and the words this
+    /// end draws for it are the catalog's in BOTH languages — and then that the key HAS Chinese,
+    /// because a zh value left equal to the English is a sentence nobody translated.
+    private func assertKey(_ web: String?, _ key: String,
+                           _ word: KeyPath<ExceptionCards.Words, String>, _ what: String,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        let dot = key.firstIndex(of: ".")!
+        let alias = ["projects": "P", "sessions": "S", "common": "C"][String(key[..<dot])]!
+        let name = String(key[key.index(after: dot)...])
+        XCTAssertTrue(swiftCardSource.contains("\(alias).\(name))"),
+                      "\(what): OwnerItemCards.swift no longer draws \(key) — either it was renamed, "
+                          + "and this check renames with it, or this client says it alone now",
+                      file: file, line: line)
+        if let web {
+            XCTAssertTrue(web.contains("'\(key)'"),
+                          "\(what): the web card no longer draws \(key)", file: file, line: line)
+        }
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ExceptionCards.Words(en)[keyPath: word], en.t(key), what, file: file, line: line)
+        XCTAssertEqual(ExceptionCards.Words(zh)[keyPath: word], zh.t(key), what, file: file, line: line)
+        XCTAssertNotEqual(zh.t(key), en.t(key), "\(what) has no Chinese", file: file, line: line)
+    }
+
+    /// Every fixed sentence on the card, one key each, in English and in Simplified Chinese.
+    func testEveryFixedSentenceIsOneCatalogKeyInBothLanguages() throws {
+        let web = try webSource()
+        swiftCardSource = try swiftSource()
+
+        // The sentences the web card draws too: both ends name the key.
+        assertKey(web, "projects.projectFromOrbit", \.provenance, "the card's `provenance`")
+        assertKey(web, "projects.projectFromOrbitTitle", \.provenanceTitle, "the card's `provenanceTitle`")
+        assertKey(web, "projects.projectActionAskAgain", \.askCoordinatorAgain, "the card's `askCoordinatorAgain`")
+        assertKey(web, "projects.projectActionResume", \.resume, "the card's `resume`")
+        assertKey(web, "projects.projectNotResumed", \.notResumed, "the card's `notResumed`")
+        assertKey(web, "common.showLess", \.showLess, "the card's `showLess`")
+        assertKey(web, "projects.projectFactLanding", \.landingFactLabel, "the card's `landingFactLabel`")
+        assertKey(web, "projects.projectFactRunner", \.runnerFactLabel, "the card's `runnerFactLabel`")
+        assertKey(web, "projects.projectFactStep", \.stepFactLabel, "the card's `stepFactLabel`")
+        assertKey(web, "projects.projectLeaseTheRunner", \.theRunnerWord, "the card's `theRunnerWord`")
+        assertKey(web, "projects.projectFactTask", \.taskLabel, "the card's `taskLabel`")
+        assertKey(web, "projects.projectFactInto", \.intoLabel, "the card's `intoLabel`")
+        assertKey(web, "projects.projectFactFiles", \.filesLabel, "the card's `filesLabel`")
+        assertKey(web, "projects.projectFactAfterFix", \.afterAFixLabel, "the card's `afterAFixLabel`")
+        assertKey(web, "projects.projectFactCheck", \.checkLabel, "the card's `checkLabel`")
+        assertKey(web, "projects.projectFactBranch", \.branchLabel, "the card's `branchLabel`")
+        assertKey(web, "projects.projectFactHow", \.howLabel, "the card's `howLabel`")
+        assertKey(web, "projects.projectFactRetries", \.retriesLabel, "the card's `retriesLabel`")
+        assertKey(web, "projects.projectFactError", \.errorLabel, "the card's `errorLabel`")
+        assertKey(web, "projects.projectFactNothingLanded", \.nothingLandedWord, "the card's `nothingLandedWord`")
+        assertKey(web, "projects.projectFactAfterFixBody", \.afterAFix, "the card's `afterAFix`")
+        assertKey(web, "projects.projectBranchUnchanged", \.branchUnchanged, "the card's `branchUnchanged`")
+        assertKey(web, "projects.projectActionOpenTaskSession", \.openTaskSession, "the card's `openTaskSession`")
+        assertKey(web, "projects.projectActionAbandon", \.abandon, "the card's `abandon`")
+        assertKey(web, "projects.projectActionAccept", \.accept, "the card's `accept`")
+        assertKey(web, "projects.projectActionObserve", \.observeAgain, "the card's `observeAgain`")
+        assertKey(web, "common.retry", \.retry, "the card's `retry`")
+        assertKey(web, "projects.projectActionRerunCheck", \.rerunCheck, "the card's `rerunCheck`")
+        assertKey(web, "projects.projectWhyAbandonMayHavePushed", \.abandonMayHavePushed, "the card's `abandonMayHavePushed`")
+        assertKey(web, "projects.projectAbandonFailed", \.abandonFailed, "the card's `abandonFailed`")
+        assertKey(web, "projects.projectWhyPromotionRetry", \.promotionRetryConsequence, "the card's `promotionRetryConsequence`")
+        assertKey(web, "projects.projectWhyTaskRunAgain", \.taskRunAgainConsequence, "the card's `taskRunAgainConsequence`")
+        assertKey(web, "projects.projectWhyMarkHandled", \.markHandledConsequence, "the card's `markHandledConsequence`")
+        assertKey(web, "projects.projectMarkHandled", \.markHandled, "the card's `markHandled`")
+        assertKey(web, "projects.projectMarkHandledTitle", \.markHandledTitle, "the card's `markHandledTitle`")
+        assertKey(web, "projects.projectMarkHandledBody", \.markHandledBody, "the card's `markHandledBody`")
+        assertKey(web, "projects.projectWhyNoLongerOpen", \.markHandledReason, "the card's `markHandledReason`")
+        assertKey(web, "projects.projectItemNotClosed", \.notMarkedHandled, "the card's `notMarkedHandled`")
+        assertKey(web, "projects.projectCheckNotRerun", \.notRerunCheck, "the card's `notRerunCheck`")
+        assertKey(web, "projects.projectIntegrationNotRetried", \.notRetriedLanding, "the card's `notRetriedLanding`")
+        assertKey(web, "projects.projectTaskNotRunAgain", \.notRunAgain, "the card's `notRunAgain`")
+        assertKey(web, "projects.projectAcceptFailed", \.notAccepted, "the card's `notAccepted`")
+        assertKey(web, "projects.projectObserveTitle", \.observeTitle, "the card's `observeTitle`")
+        assertKey(web, "projects.projectObserveBody", \.observeBody, "the card's `observeBody`")
+        assertKey(web, "projects.projectObserveReason", \.observeReason, "the card's `observeReason`")
+        assertKey(web, "projects.projectObserveFailed", \.notObserved, "the card's `notObserved`")
+        assertKey(web, "projects.projectTagHandling", \.handlingLabel, "the card's `handlingLabel`")
+        assertKey(web, "projects.projectFactReason", \.reasonLabel, "the card's `reasonLabel`")
+        assertKey(web, "projects.projectYoursUnreachable", \.escalatedUnreachableHeading, "the card's `escalatedUnreachableHeading`")
+        assertKey(web, "projects.projectYoursReachable", \.escalatedReachableHeading, "the card's `escalatedReachableHeading`")
+        assertKey(web, "projects.projectYoursEnded", \.coordinatorEndedHeading, "the card's `coordinatorEndedHeading`")
+        assertKey(web, "projects.projectYoursHandedOver", \.handedOverHeading, "the card's `handedOverHeading`")
+        assertKey(web, "projects.projectYoursNoCoordinator", \.noCoordinatorHeading, "the card's `noCoordinatorHeading`")
+        assertKey(web, "projects.projectYoursNoReport", \.noReportHeading, "the card's `noReportHeading`")
+        assertKey(web, "projects.projectYoursChain", \.chainLimitHeading, "the card's `chainLimitHeading`")
+        assertKey(web, "projects.projectRequiredActionFallback", \.requiredActionFallback, "the card's `requiredActionFallback`")
+        assertKey(web, "projects.projectTagFixing", \.fixingTag, "the card's `fixingTag`")
+        assertKey(web, "projects.projectBeingFixedIn", \.beingFixedIn, "the card's `beingFixedIn`")
+        assertKey(web, "projects.projectFixingNothing", \.fixingNothingForYou, "the card's `fixingNothingForYou`")
+        assertKey(web, "projects.projectWhoFixes", \.whoFixesItLabel, "the card's `whoFixesItLabel`")
+        assertKey(web, "projects.projectWhoCoordinator", \.whoFixesCoordinator, "the card's `whoFixesCoordinator`")
+        assertKey(web, "projects.projectWhoYou", \.whoFixesYou, "the card's `whoFixesYou`")
+        assertKey(web, "projects.projectFixMyself", \.fixItMyself, "the card's `fixItMyself`")
+        assertKey(web, "sessions.composerNewCoordinator", \.startNewCoordinator, "the card's `startNewCoordinator`")
+        assertKey(web, "projects.projectSetUpCoordinator", \.setUpCoordinator, "the card's `setUpCoordinator`")
+        assertKey(web, "projects.projectChatFirst", \.chatFirstLink, "the card's `chatFirstLink`")
+        assertKey(web, "projects.projectAskAgainOnceBack", \.askAgainOnceBack, "the card's `askAgainOnceBack`")
+        assertKey(web, "projects.projectWhoRunnerDown", \.runnerDownSentence, "the card's `runnerDownSentence`")
+        assertKey(web, "projects.projectWhoEnded", \.coordinatorEndedSentence, "the card's `coordinatorEndedSentence`")
+        assertKey(web, "projects.projectWhoNone", \.noCoordinatorSentence, "the card's `noCoordinatorSentence`")
+        assertKey(web, "projects.projectWhoHandedOver", \.handedOverSentence, "the card's `handedOverSentence`")
+        assertKey(web, "projects.projectHandoverCaption", \.handoverNoteCaption, "the card's `handoverNoteCaption`")
+        assertKey(web, "projects.projectClosesByItself", \.closesByItselfLine, "the card's `closesByItselfLine`")
+        assertKey(web, "projects.projectAlreadySettled", \.alreadySettled, "the card's `alreadySettled`")
+        assertKey(web, "projects.projectMarkHandledSettled", \.markHandledSettledConsequence, "the card's `markHandledSettledConsequence`")
+        assertKey(web, "projects.projectDetailsLabel", \.detailsLabel, "the card's `detailsLabel`")
+        assertKey(web, "projects.projectCameToYouLabel", \.cameToYouLabel, "the card's `cameToYouLabel`")
+        assertKey(web, "projects.projectFixMyselfConflict", \.fixItMyselfConflict, "the card's `fixItMyselfConflict`")
+        assertKey(web, "projects.projectFixMyselfCheck", \.fixItMyselfCheck, "the card's `fixItMyselfCheck`")
+        assertKey(web, "projects.projectFixMyselfDefault", \.fixItMyselfDefault, "the card's `fixItMyselfDefault`")
+        assertKey(web, "projects.projectAWhile", \.aWhile, "the card's `aWhile`")
+
+        // Native-only words (the receipts, the kind headers the banner shares, the two
+        // fallbacks): no web counterpart to name, so only this end and both languages.
+        assertKey(nil, "sessions.lineEscalated", \.escalatedTitle, "the card's `escalatedTitle`")
+        assertKey(nil, "sessions.linePaused", \.pauseTitle, "the card's `pauseTitle`")
+        assertKey(nil, "sessions.lineLandedUnconfirmed", \.landedTitle, "the card's `landedTitle`")
+        assertKey(nil, "sessions.composerReplyCoordinator", \.chatPlaceholder, "the card's `chatPlaceholder`")
+        assertKey(nil, "projects.projectExceptionGone", \.gone, "the card's `gone`")
+        assertKey(nil, "projects.projectExceptionUnreadable", \.unreadable, "the card's `unreadable`")
+        assertKey(nil, "projects.projectExceptionReturned", \.returned, "the card's `returned`")
+        assertKey(nil, "sessions.projectResumedTitle", \.resumed, "the card's `resumed`")
+        assertKey(nil, "projects.projectExceptionNotReturned", \.notReturned, "the card's `notReturned`")
+        assertKey(nil, "projects.projectActionOpenLanding", \.openLanding, "the card's `openLanding`")
+        assertKey(nil, "projects.projectExceptionMarkedHandled", \.handled, "the card's `handled`")
+        assertKey(nil, "projects.taskEvidenceAccepted", \.accepted, "the card's `accepted`")
+        assertKey(nil, "common.unknown", \.unknown, "the card's `unknown`")
+    }
+
+    /// The sentences the card COMPOSES — a count, a span, a branch name, a workspace's name put
+    /// into a catalog template. English is pinned next door; what this adds is that each one is
+    /// still ONE template rather than Swift interpolation around translated fragments, which is the
+    /// shape that reads as English-with-Chinese-words in the other language.
+    func testTheComposedSentencesAreTheCatalogsTemplatesInBothLanguages() throws {
+        typealias P = OrbitL10n.Projects
+        let zh = OrbitL10n(.zhHans)
+        let en = OrbitL10n(.en)
+
+        // The footer: the owner, the wait, and when the clock handed it over.
+        XCTAssertEqual(ExceptionCards.ownerLine(row(), now: now, l10n: zh),
+                       zh.t(P.projectOwnerYouCameAt,
+                            ["waited": .text(zh.t(P.projectWaited, ["span": .text(zh.spanWords("1d 16h"))])),
+                             "span": .text(zh.spanWords("2h"))]),
+                       "the footer is one template, the wait and the hand-over span inside it")
+        XCTAssertEqual(ExceptionCards.ownerLine(row { $0.escalatedAt = nil }, now: now, l10n: zh),
+                       zh.t(P.projectOwnerYou,
+                            ["waited": .text(zh.t(P.projectWaited, ["span": .text(zh.spanWords("1d 16h"))]))]),
+                       "and an item no clock moved says the wait alone, in the other template")
+        // The card's one clock, and the Details row saying how long the coordinator had it.
+        XCTAssertEqual(ExceptionCards.whoFixesClock(row(), now: now, l10n: zh),
+                       zh.t(P.projectWaited, ["span": .text(zh.spanWords("1d 16h"))]))
+        XCTAssertEqual(ExceptionCards.cameToYouLine(row(), l10n: zh),
+                       zh.t(P.projectCameToYou, ["span": .text(zh.spanWords("2h"))]))
+        XCTAssertNil(ExceptionCards.cameToYouLine(row { $0.escalatedAt = nil }, l10n: zh),
+                     "and nothing at all for an item no clock moved")
+        XCTAssertEqual(ExceptionCards.waited(row(), now: now, l10n: zh), zh.spanWords("1d 16h"))
+        XCTAssertEqual(ExceptionCards.waitedBeforeEscalation(row { $0.escalatedAt = nil }, l10n: zh),
+                       zh.t(P.projectAWhile), "the fallback for a clock that could not be read")
+
+        // Why an attempt failed, and where its chain stands.
+        let failure = OpenItemFacts.Failure(how: "RUN_FAILED", exitCode: 2, expectedExitCode: 0,
+                                            attempt: 2, limit: 3)
+        XCTAssertEqual(ExceptionCards.howFailed(failure, l10n: zh),
+                       zh.t(P.projectFailedExit, ["how": .text(zh.t(P.projectFailedTurn)),
+                                                  "code": .text("2"), "expected": .text("0")]),
+                       "the exit clause wraps the reason, and both are catalog sentences")
+        XCTAssertEqual(ExceptionCards.chainStanding(failure, l10n: zh),
+                       zh.t(P.projectChainStraightToOwner,
+                            ["attempt": .text("2"), "limit": .text("3"),
+                             "nth": .text(zh.t(P.projectOrdinalRd, ["n": .text("3")]))]))
+        XCTAssertEqual(ExceptionCards.chainStanding(
+                           OpenItemFacts.Failure(how: "RUN_FAILED", attempt: 3, limit: 3), l10n: zh),
+                       zh.t(P.projectChainOwners, ["attempt": .text("3"), "limit": .text("3")]))
+        XCTAssertEqual(ExceptionCards.ordinal(11, l10n: zh), zh.t(P.projectOrdinalTh, ["n": .text("11")]))
+
+        // How a check ended, and how long it ran.
+        let check = IntegrationCheckResult(name: "LANDING_CHECK", command: "npm test",
+                                           exitCode: 1, durationMs: 48_000)
+        XCTAssertEqual(ExceptionCards.checkVerdict(check, l10n: zh),
+                       zh.t(P.projectCheckExit, ["code": .text("1")]))
+        XCTAssertEqual(ExceptionCards.checkVerdict(
+                           IntegrationCheckResult(name: "C", command: "x", exitCode: nil, timedOut: true),
+                           l10n: zh),
+                       zh.t(P.projectCheckTimedOut))
+        XCTAssertEqual(ExceptionCards.checkAfter(check, l10n: zh),
+                       zh.t(P.projectFactAfter, ["span": .text(zh.spanWords("48s"))]))
+
+        // What is handling it: a rerun, and an observation, which is no rerun and says so.
+        let rerun = OpenItemHandling(reason: "again please", startedAt: "2026-09-21T11:58:00Z",
+                                     jobKind: "LAND_TASK", generation: 4, state: "RUNNING")
+        XCTAssertEqual(ExceptionCards.handlingLine(row(), rerun, now: now, main: "main", l10n: zh),
+                       zh.t(P.projectHandlingRunning,
+                            ["rerun": .text(zh.t(P.projectRerunLanding)), "generation": .text("4"),
+                             "ago": .text(zh.agoWords("2m ago"))]))
+        let observing = OpenItemHandling(reason: "look again", startedAt: "2026-09-21T11:58:00Z",
+                                         jobKind: "OBSERVE_LANDING", generation: 1, state: "QUEUED")
+        XCTAssertEqual(ExceptionCards.handlingLine(row(), observing, now: now, main: "main", l10n: zh),
+                       zh.t(P.projectHandlingObservingQueued,
+                            ["line": .text(zh.t(P.projectObserving, ["branch": .text("main")])),
+                             "ago": .text(zh.agoWords("2m ago"))]))
+
+        // The coordinator row: the one repair its workspace has, and the sentence above it.
+        XCTAssertEqual(ExceptionCards.coordinatorFixLabel(.workspaceDisabled, workspace: "ws-1", l10n: zh),
+                       zh.t(P.projectFixEnable, ["workspace": .text("ws-1")]))
+        XCTAssertNil(ExceptionCards.coordinatorFixLabel(.runnerDown, workspace: "ws-1", l10n: zh),
+                     "a cause that is not a workspace has no repair")
+        let named = CoordinatorReading(cause: .workspaceTrashed, workspaceName: "ws-1")
+        XCTAssertEqual(ExceptionCards.coordinatorRowSentence(row(), named, l10n: zh),
+                       zh.t(P.projectWhoTrashed, ["workspace": .text("ws-1")]))
+        XCTAssertEqual(ExceptionCards.coordinatorRowSentence(
+                           row(), CoordinatorReading(cause: .workspaceTrashed), l10n: zh),
+                       zh.t(P.projectWhoTrashedUnnamed),
+                       "and the unnamed template where the read gave no name — never a blank in the sentence")
+        XCTAssertEqual(ExceptionCards.coordinatorRowSentence(
+                           row(), CoordinatorReading(cause: .escalated), l10n: zh),
+                       zh.t(P.projectWhoEscalated, ["span": .text(zh.spanWords("2h"))]))
+        XCTAssertEqual(ExceptionCards.askAgainFreshClock(7_200, l10n: zh),
+                       zh.t(P.projectAskAgainClock, ["span": .text(zh.spanWords("2h"))]))
+
+        // The tasks already fixing it, and the composer's bar.
+        XCTAssertEqual(ExceptionCards.handledByLine(
+                           row { $0.handledBy = [OpenItemFixTask(taskId: "t", title: "Fix it", state: "RUNNING")] },
+                           l10n: zh),
+                       zh.t(P.projectCoordinatorFixing, ["title": .text("Fix it")]))
+        XCTAssertEqual(ExceptionCards.chatBanner(row(), isPause: true, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.composerReplyAboutPause, ["title": .text(row().title)]))
+        XCTAssertEqual(ExceptionCards.chatBanner(row(), isPause: false, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.composerReplyAboutException, ["title": .text(row().title)]))
+
+        // A door's label and its line of consequence, which are two key tables.
+        XCTAssertEqual(ExceptionCards.actionLabel(row(), .cancelTask, l10n: zh),
+                       zh.t(P.projectActionCancelTask))
+        XCTAssertEqual(ExceptionCards.actionConsequence(row(), .cancelTask, l10n: zh),
+                       zh.t(P.projectWhyCancelTask))
+        XCTAssertEqual(ExceptionCards.actionConsequence(row(), .abandon, l10n: zh),
+                       zh.t(P.projectWhyAbandonMayHavePushed),
+                       "J12's softer sentence for a claim Orbit cannot prove never pushed")
+
+        // The subline, and the folded Details summary with nothing to count.
+        XCTAssertEqual(ExceptionCards.whoFixesSubline(row { $0.kind = .integrationConflict },
+                                                      projectName: nil, l10n: zh),
+                       zh.t(P.projectBlockerMergeConflict))
+        XCTAssertEqual(ExceptionCards.detailsSummary(row(), landing: false, l10n: zh),
+                       zh.t(P.projectDetailsLabel), "no files and no landing: the word alone")
+
+        // And English is still byte-identical through every one of those templates.
+        XCTAssertEqual(ExceptionCards.ownerLine(row(), now: now, l10n: en),
+                       "Owner: you · waiting 1d 16h · came to the owner at 2h")
+        XCTAssertEqual(ExceptionCards.howFailed(failure, l10n: en), "a turn of the run failed 2 (expected 0)")
+        XCTAssertEqual(ExceptionCards.handlingLine(row(), rerun, now: now, main: "main", l10n: en),
+                       "the rerun of the landing — generation 4 is running · asked 2m ago")
+        XCTAssertEqual(ExceptionCards.coordinatorRowSentence(row(), named, l10n: en),
+                       "Its workspace ws-1 is in Trash, so it can’t take messages.")
+        XCTAssertEqual(ExceptionCards.detailsSummary(row(), landing: false, l10n: en), "Details")
+    }
+
 }

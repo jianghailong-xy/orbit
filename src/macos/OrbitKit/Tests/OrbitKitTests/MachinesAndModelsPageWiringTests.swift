@@ -204,8 +204,8 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "if let slots = RunnerPageFormat.slots(runner, now: now) {",
                       "RunnerSlotBar(slots: slots)",
                       "Text(RunnerPageCopy.offline(l10n))",
-                      "Text(MachinesAndModels.machineLine(runner, now: now))",
-                      "} else if let line = MachinesAndModels.attentionLine(runner, items: items) {",
+                      "Text(MachinesAndModels.machineLine(runner, now: now, l10n: l10n))",
+                      "} else if let line = MachinesAndModels.attentionLine(runner, items: items, l10n: l10n) {",
                       "RunnerInk.attention(RunnerPageFormat.listTone(items) ?? .warn)",
                       "Text(line.attention).foregroundColor(ink)",
                       "RunnerChevron()"] {
@@ -285,7 +285,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                                  "runnerStyledText(RunnerPageCopy.deviceDeniedDetail(l10n), code: [\"orbit register\"])",
                                  "} else {",
                                  "Text(RunnerPageCopy.runnerDeviceNameTaken(name: name, l10n: l10n))",
-                                 "RunnerPageFormat.deviceNameTakenDetail(device, now: Date())",
+                                 "RunnerPageFormat.deviceNameTakenDetail(device, now: Date(), l10n: l10n)",
                                  "decide(approve: true)",
                                  "RunnerPageCopy.reregister(l10n) : RunnerPageCopy.approve(l10n)",
                                  ".disabled(deciding)",
@@ -787,7 +787,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let row = try slice(page, from: "private func accountRow(", to: "private func withActions<")
         try assertInOrder(row, ["Text(line.name)",
                                 "if RunnerPageFormat.marksNext(runner, engine: engine, account: line.id, now: now) {",
-                                "PoolChip(text: SharedPoolPage.nextChip)",
+                                "PoolChip(text: SharedPoolPage.nextChip(l10n))",
                                 "if let subtitle = line.subtitle {", ".lineLimit(1)", ".truncationMode(.middle)"],
                           "NEXT beside the name, then the line under it")
         XCTAssertTrue(page.contains("RunnerSectionHeader(RunnerPageFormat.accountsTitle(runner, engine: engine, l10n: l10n))"))
@@ -863,9 +863,9 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         let page = try detail()
         XCTAssertTrue(page.contains("Button(RunnerPageCopy.rotateToken(l10n)) { confirmingRotate = true }"))
         XCTAssertTrue(page.contains("Button(role: .destructive) { confirmingRemove = true } label: {"))
-        XCTAssertTrue(page.contains("orbitConfirmation(\"Rotate token for"),
+        XCTAssertTrue(page.contains("orbitConfirmation(l10n.t(OrbitL10n.Projects.runnerTokenRotateTitle"),
                       "the token card asks first, in the shape the width calls for")
-        XCTAssertTrue(page.contains("orbitConfirmation(\"Remove "),
+        XCTAssertTrue(page.contains("orbitConfirmation(l10n.t(OrbitL10n.Projects.runnerRemoveTitle"),
                       "and so does the remove card")
         XCTAssertTrue(page.contains("if let token = rotatedToken {"))
         XCTAssertTrue(page.contains("Button(RunnerPageCopy.copy(l10n)) { copy(token) }"))

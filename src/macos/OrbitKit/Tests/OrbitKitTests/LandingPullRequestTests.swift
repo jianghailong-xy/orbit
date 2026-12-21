@@ -123,11 +123,12 @@ final class LandingPullRequestTests: XCTestCase {
         let landing = try workspace("pullRequest")
         XCTAssertEqual(landing.mode, "PULL_REQUEST")
         XCTAssertTrue(WorkspaceLandingCopy.pushAsMeEnabled(landing))
-        XCTAssertEqual(WorkspaceLandingCopy.pullRequest, "Pull request")
-        XCTAssertEqual(WorkspaceLandingCopy.defaultBadge, "Default")
-        XCTAssertEqual(WorkspaceLandingCopy.pushAsMe, "Push as me")
-        XCTAssertTrue(WorkspaceLandingCopy.pushAsMeBody.contains("doesn't wait for a pull request"))
-        XCTAssertTrue(WorkspaceLandingCopy.pushAsMeBody.contains("Needs the right to push to main."))
+        let words = WorkspaceLandingCopy.Words()
+        XCTAssertEqual(words.pullRequest, "Pull request")
+        XCTAssertEqual(words.defaultBadge, "Default")
+        XCTAssertEqual(words.pushAsMe, "Push as me")
+        XCTAssertTrue(words.pushAsMeBody.contains("doesn't wait for a pull request"))
+        XCTAssertTrue(words.pushAsMeBody.contains("Needs the right to push to main."))
         XCTAssertNil(WorkspaceLandingCopy.refusal(landing))
     }
 
@@ -136,7 +137,7 @@ final class LandingPullRequestTests: XCTestCase {
         let refusal = try XCTUnwrap(WorkspaceLandingCopy.refusal(refused))
         XCTAssertEqual(refusal.branch, "main")
         XCTAssertEqual(
-            WorkspaceLandingCopy.refusalText(branch: "main", repo: "owner/repo", message: "nope"),
+            WorkspaceLandingCopy.Words().refusalText(branch: "main", repo: "owner/repo", message: "nope"),
             "GitHub refused your last push to main on owner/repo: “nope” Landings here open a pull request until GitHub accepts your push. Connect GitHub again if your rights have changed.")
         XCTAssertEqual(WorkspaceLandingCopy.repoSlug("https://github.com/owner/repo.git"), "owner/repo")
         XCTAssertNil(WorkspaceLandingCopy.repoSlug(nil))
@@ -153,7 +154,7 @@ final class LandingPullRequestTests: XCTestCase {
 
     func testPermissionsPending() throws {
         let pending = try XCTUnwrap(try workspace("permissionsPending").permissionsPending)
-        XCTAssertEqual(WorkspaceLandingCopy.permissionsText(account: pending.account),
+        XCTAssertEqual(WorkspaceLandingCopy.Words().permissionsText(account: pending.account),
                        "Landing through pull requests starts once owner accepts Orbit's updated GitHub permissions.")
         XCTAssertTrue(pending.reviewUrl.hasPrefix("https://github.com/settings/installations/"))
     }
@@ -205,10 +206,29 @@ final class LandingPullRequestTests: XCTestCase {
         XCTAssertEqual(words.openSession, zh.t(OrbitL10n.Projects.landingFixOpenSessionLink))
         XCTAssertNotEqual(words.view, LandingPullRequestWords.view)
         let setting = try said(Self.setting)
-        for words in [WorkspaceLandingCopy.lead, WorkspaceLandingCopy.pullRequestBody, WorkspaceLandingCopy.pushAsMeBody,
-                      WorkspaceLandingCopy.notConnected, WorkspaceLandingCopy.connect, WorkspaceLandingCopy.notGithub,
-                      WorkspaceLandingCopy.refused, WorkspaceLandingCopy.connectAgain, WorkspaceLandingCopy.review] {
-            XCTAssertTrue(setting.contains(words), "WorkspaceLandingSetting.tsx no longer says \(words)")
+        // The setting draws the web's keys, one by one, in both languages.
+        let english = WorkspaceLandingCopy.Words(en), chinese = WorkspaceLandingCopy.Words(zh)
+        typealias P = OrbitL10n.Projects
+        typealias W = WorkspaceLandingCopy.Words
+        let drawn: [(String, KeyPath<W, String>)] = [
+            (P.landingWorkspaceSection, \W.section), (P.landingWorkspaceLead, \W.lead),
+            (P.landingWorkspacePullRequest, \W.pullRequest), (P.landingWorkspacePullRequestBody, \W.pullRequestBody),
+            (P.landingSettingsTransportPushAsMe, \W.pushAsMe), (P.landingWorkspacePushAsMeBody, \W.pushAsMeBody),
+            (P.landingWorkspaceDefault, \W.defaultBadge), (P.landingWorkspaceNotConnected, \W.notConnected),
+            (P.landingWorkspaceConnect, \W.connect), (P.landingWorkspaceNotGithub, \W.notGithub),
+            (P.landingWorkspaceRefused, \W.refused), (P.landingWorkspaceConnectAgain, \W.connectAgain),
+            (P.landingPrReview, \W.review),
+        ]
+        for (key, word) in drawn {
+            XCTAssertTrue(setting.contains("t('\(key)')"), "WorkspaceLandingSetting.tsx no longer draws \(key)")
+            XCTAssertEqual(english[keyPath: word], en.t(key), key)
+            XCTAssertEqual(chinese[keyPath: word], zh.t(key), key)
+            XCTAssertNotEqual(chinese[keyPath: word], english[keyPath: word], key)
         }
+        for key in [P.landingWorkspaceRefusal, P.landingWorkspaceRefusalOnRepo, P.landingWorkspacePermissions] {
+            XCTAssertTrue(setting.contains("t('\(key)', {"), "WorkspaceLandingSetting.tsx no longer draws \(key)")
+        }
+        XCTAssertEqual(english.leadTitle + ".", english.lead, "a row's title is the lead without its full stop")
+        XCTAssertNotEqual(chinese.leadTitle.last, chinese.lead.last)
     }
 }

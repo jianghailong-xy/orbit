@@ -427,7 +427,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertFalse(list.contains("InfrastructureModelTiersSection"), "the tiers are Model routing's now")
         XCTAssertTrue(list.contains("model.push(.settingsPage(.modelRouting))"))
         XCTAssertTrue(list.contains("model.nav.replaceTop(with: .settingsPage(.modelRouting))"))
-        XCTAssertTrue(list.contains("Text(ModelRouting.rowValue(model.user?.preferences))"))
+        XCTAssertTrue(list.contains("Text(ModelRouting.rowValue(model.user?.preferences, l10n: l10n))"))
         XCTAssertTrue(code(runners).contains("case .settingsPage(.modelRouting)?:\n            ModelRoutingPage()"),
                       "the three-column pane shows the page in place of a record")
         XCTAssertTrue(code(try appSource("Views/CompactShell.swift")).contains("case .settingsPage(.modelRouting): ModelRoutingPage()"))

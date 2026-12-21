@@ -463,13 +463,13 @@ public enum RunnerPageFormat {
     /// Why the engine page cannot sign `engine` in on this runner, where a sentence says it: Antigravity,
     /// whose Google sign-in an older runner or a macOS one doesn't offer — and Cursor CLI on a runner that
     /// can't run it at all, which says what fixes that (`CursorRuntime.stateHint`).
-    public static func signInHint(_ runner: Runner, engine: String) -> String? {
+    public static func signInHint(_ runner: Runner, engine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if engine == CursorRuntime.engine {
             let state = CursorRuntime.state(of: runner)
             guard state.blocks else { return nil }
-            return CursorRuntime.stateHint(state, installationError: CursorRuntime.health(runner.engines)?.installationError)
+            return CursorRuntime.stateHint(state, installationError: CursorRuntime.health(runner.engines)?.installationError, l10n: l10n)
         }
-        return engine == "antigravity" ? EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin) : nil
+        return engine == "antigravity" ? EngineAuth.antigravityLoginHint(runner.antigravity?.googleLogin, l10n: l10n) : nil
     }
 
     /// Whether the engine page signs an account of `engine` in on this runner: every engine Orbit
@@ -676,7 +676,7 @@ public enum RunnerPageFormat {
         let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
         guard let failed = CodexAccounts.reportedSnapshot(usage, account: account)?.readError,
               !failed.message.isEmpty else { return nil }
-        let tried = RunnerPageCopy.runnerEngineQuotaTried(when: RunnerAttention.ago(failed.at, nowMs: nowMs(now)), l10n: l10n)
+        let tried = RunnerPageCopy.runnerEngineQuotaTried(when: RunnerAttention.ago(failed.at, nowMs: nowMs(now), l10n: l10n), l10n: l10n)
         return QuotaReadFailure(
             title: failed.network ? RunnerPageCopy.engineQuotaNoAnswer(l10n) : RunnerPageCopy.engineQuotaUnread(l10n),
             message: failed.message,
@@ -1519,7 +1519,7 @@ public enum RunnerPageFormat {
         guard let seen = device.existingLastSeenAt, !seen.isEmpty else {
             return RunnerPageCopy.deviceNameTakenDetail(l10n)
         }
-        let lastOnline = RunnerPageCopy.runnerDeviceLastOnline(when: RunnerAttention.ago(seen, nowMs: nowMs(now)), l10n: l10n)
+        let lastOnline = RunnerPageCopy.runnerDeviceLastOnline(when: RunnerAttention.ago(seen, nowMs: nowMs(now), l10n: l10n), l10n: l10n)
         return "\(lastOnline) \(RunnerPageCopy.deviceNameTakenDetail(l10n))"
     }
 }

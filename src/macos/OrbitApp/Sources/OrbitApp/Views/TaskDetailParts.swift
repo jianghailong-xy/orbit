@@ -318,7 +318,7 @@ struct TaskFollowSheet: View {
                 Section {
                     Picker(l10n.taskDetail.waitUntilTheTask, selection: $condition) {
                         ForEach(TaskDetailLogic.followConditions, id: \.self) { predicate in
-                            Text(WatchProjection.condition(predicate, targetCount: 1)).tag(predicate)
+                            Text(WatchProjection.condition(predicate, targetCount: 1, l10n: l10n)).tag(predicate)
                         }
                     }
                     .pickerStyle(.inline)
@@ -334,7 +334,7 @@ struct TaskFollowSheet: View {
                 Section {
                     Picker(l10n.taskDetail.stopWatchingAfter, selection: $ttlSeconds) {
                         ForEach(TaskDetailLogic.followDeadlines, id: \.self) { seconds in
-                            Text(WatchEditing.deadlineTitle(seconds)).tag(seconds)
+                            Text(WatchEditing.deadlineTitle(seconds, l10n: l10n)).tag(seconds)
                         }
                     }
                 } footer: {

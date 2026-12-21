@@ -38,7 +38,7 @@ struct GithubFolderOption: View {
     @State private var answer: (question: Question, outcome: DirProbeRelay.Outcome)?
     @State private var attempt = 0
 
-    private var machine: String { RunnerPageFormat.displayName(runner) }
+    private var machine: String { RunnerPageFormat.displayName(runner, l10n: l10n) }
     private var clones: Bool { !cloneRoot.isEmpty }
     /// Where the server clones it (MachineSetup.cloneRootFor): home on a clone-workdir/v2 runner.
     private var cloneRoot: String { queued ? ManagedRunnerCopy.Setup.home : MachineSetup.cloneRoot(runner) ?? "" }

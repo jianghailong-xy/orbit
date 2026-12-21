@@ -587,7 +587,7 @@ struct AuthErrorCardView: View {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                     Text(signedInTitle).font(.orbitProse.bold())
                 }
-                Text(EngineAuth.signedInBody(continues: continues))
+                Text(EngineAuth.signedInBody(continues: continues, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 if case .signIn(let engine) = remedy, let runnerID = console.runnerID {
                     RunnerSignInView(runnerID: runnerID, engine: engine,
@@ -617,7 +617,7 @@ struct AuthErrorCardView: View {
         if LoginEngine(rawValue: console.provider) != nil || isLocalLogin {
             return EngineAuth.signedInTitle(engine: console.provider,
                                             accountLabel: console.authReadyAccountLabel,
-                                            runnerName: console.runnerName)
+                                            runnerName: console.runnerName, l10n: l10n)
         }
         // Switched from a signed-out local engine onto an API key / pool provider.
         return l10n.t(OrbitL10n.Sessions.transcriptReadyOn, ["provider": .text(console.currentProviderDisplayName)])
@@ -657,9 +657,9 @@ struct AuthErrorCardView: View {
         case .runCommand:
             return l10n.t(OrbitL10n.Sessions.transcriptSignInExpired)
         case .connectGemini:
-            return EngineAuth.antigravityTitle(.needsKey, runnerName: console.runnerName)
+            return EngineAuth.antigravityTitle(.needsKey, runnerName: console.runnerName, l10n: l10n)
         case .piOwnConfig:
-            return EngineAuth.piNoKeyTitle(runnerName: console.runnerName)
+            return EngineAuth.piNoKeyTitle(runnerName: console.runnerName, l10n: l10n)
         case .apiKey:
             return l10n.t(OrbitL10n.Sessions.transcriptProviderAuthFailed)
         }
@@ -688,7 +688,7 @@ struct AuthErrorCardView: View {
         case .connectGemini:
             EmptyView()
         case .piOwnConfig:
-            Text(EngineAuth.piNoKeyBody).font(.orbitLabel).foregroundStyle(.secondary)
+            Text(EngineAuth.piNoKeyBody(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             if let url = console.webFixURL(engine: SessionProviderChoices.piConnectFix) {
                 Button(l10n.t(OrbitL10n.Sessions.transcriptUseApiKey)) { openURL(url) }.buttonStyle(.bordered)
             }
@@ -761,17 +761,17 @@ struct AntigravityRepairCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(EngineAuth.antigravityTitle(repair, runnerName: console.runnerName),
+            Label(EngineAuth.antigravityTitle(repair, runnerName: console.runnerName, l10n: l10n),
                   systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange).font(.orbitProse.bold())
             Text(EngineAuth.antigravityBody(repair, runnerName: console.runnerName,
-                                           runnerVersion: console.runnerVersion))
+                                           runnerVersion: console.runnerVersion, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
             if repair == .needsKey, console.provider == "antigravity" {
                 if console.runnerAntigravity?.googleLogin == .available, let runnerID = console.runnerID {
                     RunnerSignInView(runnerID: runnerID, engine: .antigravity,
                                      onDone: { await console.retryLastMessage() })
-                } else if let hint = EngineAuth.antigravityLoginHint(console.runnerAntigravity?.googleLogin) {
+                } else if let hint = EngineAuth.antigravityLoginHint(console.runnerAntigravity?.googleLogin, l10n: l10n) {
                     Text(hint).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
@@ -834,11 +834,11 @@ struct DshRepairCardView: View {
         let machine = console.runnerName.flatMap { $0.isEmpty ? nil : "“\($0)”" }
         switch repair {
         case .notInstalled:
-            return machine.map { l10n.t(OrbitL10n.Sessions.transcriptDshNotInstalledTitle, ["machine": .text($0)]) } ?? repair.title
+            return machine.map { l10n.t(OrbitL10n.Sessions.transcriptDshNotInstalledTitle, ["machine": .text($0)]) } ?? repair.title(l10n)
         case .unsupportedPlatform:
-            return machine.map { l10n.t(OrbitL10n.Sessions.transcriptDshCantRunTitle, ["machine": .text($0)]) } ?? repair.title
+            return machine.map { l10n.t(OrbitL10n.Sessions.transcriptDshCantRunTitle, ["machine": .text($0)]) } ?? repair.title(l10n)
         default:
-            return repair.title
+            return repair.title(l10n)
         }
     }
 
@@ -848,7 +848,7 @@ struct DshRepairCardView: View {
                 .foregroundStyle(.orange).font(.orbitProse.bold())
             // A rejected key is named — `the DeepSeek key “DeepSeek 2”` — since one DeepSeek key runs on
             // Claude Code, OpenCode and DeepSeek Harness alike, and there can be several (board 8).
-            Text(repair.detail(keyName: console.sessionKeyName))
+            Text(repair.detail(keyName: console.sessionKeyName, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
             HStack {
                 if repair.isKeyProblem {

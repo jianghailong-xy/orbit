@@ -165,9 +165,9 @@ private struct RunnerEngineContent: View {
     @ViewBuilder private func dshSection(offline: Bool) -> some View {
         let state = DshRuntime.state(of: runner)
         Section {
-            Text(state.label ?? DshRuntime.readyLine)
+            Text(state.words(l10n) ?? DshRuntime.readyLineWords(l10n))
                 .foregroundStyle(state == .ready ? Color.secondary : RunnerInk.amber)
-            if let hint = state.hint {
+            if let hint = state.hint(l10n) {
                 Text(hint).font(.orbitLabel).foregroundStyle(Color.secondary)
             }
             if state.installable {
@@ -360,7 +360,7 @@ private struct RunnerEngineContent: View {
                     .disabled(offline || runners.regionChecking.contains(runner.id))
             } else if RunnerPageFormat.canAddAccount(runner, engine: engine) {
                 addAccountRow(health, login: login, offline: offline)
-            } else if let hint = RunnerPageFormat.signInHint(runner, engine: engine) {
+            } else if let hint = RunnerPageFormat.signInHint(runner, engine: engine, l10n: l10n) {
                 Text(hint)
                     .font(.orbitLabel)
                     .foregroundStyle(Color.secondary)
@@ -421,8 +421,8 @@ private struct RunnerEngineContent: View {
         } footer: {
             Text(offline ? RunnerPageCopy.enginesOfflineFooter(l10n)
                  : RunnerPageFormat.isManaged(runner)
-                     ? (engine == "dsh" ? DshRuntime.managedEnginePageFooter : RunnerPageCopy.enginesManagedFooter(l10n))
-                 : engine == "dsh" ? DshRuntime.enginePageFooter : RunnerPageCopy.enginesFooter(l10n))
+                     ? (engine == "dsh" ? DshRuntime.managedEnginePageFooterWords(l10n) : RunnerPageCopy.enginesManagedFooter(l10n))
+                 : engine == "dsh" ? DshRuntime.enginePageFooterWords(l10n) : RunnerPageCopy.enginesFooter(l10n))
         }
     }
 
@@ -461,7 +461,7 @@ private struct RunnerEngineContent: View {
                         // Where Automatic starts the next session — the account pools' mark for the same
                         // thing (web `AccountName`).
                         if RunnerPageFormat.marksNext(runner, engine: engine, account: line.id, now: now) {
-                            PoolChip(text: SharedPoolPage.nextChip)
+                            PoolChip(text: SharedPoolPage.nextChip(l10n))
                         }
                     }
                     if let subtitle = line.subtitle {

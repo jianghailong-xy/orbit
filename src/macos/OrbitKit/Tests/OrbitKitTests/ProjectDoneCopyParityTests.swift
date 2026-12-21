@@ -679,6 +679,14 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         }
         XCTAssertEqual(SessionHeader.waitingWord(for: session(.doneRequest)), ProjectDone.readyToClose)
         XCTAssertEqual(SessionHeader.waitingWord(for: session(.recordAsDone)), ProjectDone.recordAsDoneRow)
+        // …and in the reader's language: the row draws the done card's own words, not English.
+        let zhHeader = OrbitL10n(.zhHans)
+        XCTAssertEqual(SessionHeader.waitingWord(for: session(.doneRequest), l10n: zhHeader),
+                       ProjectDone.Words(zhHeader).readyToClose)
+        XCTAssertEqual(SessionHeader.waitingWord(for: session(.recordAsDone), l10n: zhHeader),
+                       ProjectDone.Words(zhHeader).recordAsDoneRow)
+        XCTAssertNotEqual(SessionHeader.waitingWord(for: session(.doneRequest), l10n: zhHeader),
+                          ProjectDone.readyToClose)
         // An owner request the session filed: the web row says the request kind's word (the shared
         // `ownerRequestRowWord`); with no requests listed beside the kind, both fall back, never to
         // "Waiting on you".

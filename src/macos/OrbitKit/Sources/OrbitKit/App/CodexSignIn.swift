@@ -151,7 +151,7 @@ public enum CodexSignIn {
 
     /// "The code works until 19:50." — nil for a time this build cannot read.
     public static func expiry(_ iso: String, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
-        ProviderPools.formatResetTime(iso, now: now, timeZone: timeZone).map {
+        ProviderPools.formatResetTime(iso, now: now, timeZone: timeZone, l10n: l10n).map {
             l10n.t(OrbitL10n.Settings.codexSignInExpiry, ["time": .text($0)])
         }
     }

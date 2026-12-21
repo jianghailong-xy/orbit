@@ -17,7 +17,7 @@ public struct ComposerWords: Sendable {
         // Why a credential can't run here, and how it signs in (`SessionProviderChoices`, `CursorRuntime.RunnerState`).
         OrbitL10n.Settings.runnerEngineNotInstalled, OrbitL10n.Settings.poolNotSignedIn,
         OrbitL10n.Settings.runnerResourcesUpdate, OrbitL10n.Settings.claudeRegionNotSupported,
-        Key.pickerCursorNotSupported, Key.pickerCursorUnsupportedVersion, Key.pickerNoApiKey,
+        Key.pickerCursorNotSupported, Key.pickerCursorUnsupportedVersion, Key.pickerNoApiKey, Key.pickerConnectDeepSeek,
         Key.pickerEffortDefault, OrbitL10n.Settings.accountCopyEnvKey, Key.pickerGoogleAccount,
         Key.pickerOpenCodeSignIn, Key.pickerPiConfig, Key.pickerOwnSignIn, Key.pickerOwnConfig,
         Key.pickerWorkspaceKey, Key.pickerAutomatic, OrbitL10n.Settings.poolStatusSpent,

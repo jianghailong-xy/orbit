@@ -47,9 +47,16 @@ final class SessionRunStartTests: XCTestCase {
 
     func testARefusedRunDrawsTheNeverStartedCard() throws {
         let card = try XCTUnwrap(SessionRunStart.card(for: refusedBaselineSession()))
-        XCTAssertEqual(SessionRunStart.title, "This run never started")
+        XCTAssertEqual(SessionRunStart.title(), "This run never started")
         XCTAssertEqual(card.why, "Its baseline is a branch that doesn't exist yet")
         XCTAssertEqual(card.body, "This project's integration line has not been created.")
+
+        let zh = OrbitL10n(.zhHans)
+        let read = try XCTUnwrap(SessionRunStart.card(for: refusedBaselineSession(), l10n: zh))
+        XCTAssertNotEqual(SessionRunStart.title(zh), SessionRunStart.title())
+        XCTAssertEqual(read.why, "它的基线分支尚不存在")
+        XCTAssertEqual(read.body, "此项目的集成线尚未创建。")
+        XCTAssertEqual(read.lines.first, "BASE_REF_NOT_FOUND", "the refusal's own code is never translated")
     }
 
     /// What the card was asked to carry beyond its prose: the refusal's own code, the ref it could
@@ -179,7 +186,7 @@ final class SessionRunStartTests: XCTestCase {
                                                       runnerName: "longdeMac-mini.local"))
         XCTAssertEqual(card.why, "OpenCode isn't installed on longdeMac-mini.local")
         XCTAssertEqual(card.body, "Install it from the Machines & models page, then send your message again.")
-        XCTAssertEqual(card.body, SessionRunStart.installAdvice)
+        XCTAssertEqual(card.body, OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptInstallFromMachines))
         XCTAssertEqual(card.actions.map(\.kind), [.openRunner])
     }
 

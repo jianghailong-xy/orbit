@@ -325,6 +325,7 @@ struct WikiChatUpdatedPill: View {
 /// over it, and the session page's composer (board 43).
 struct WikiChatPanel: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let chat: WikiChatModel
     /// The space whose chats it shows, or Drive's one scope (`DriveChatLogic.scope`).
     let scope: String
@@ -391,7 +392,7 @@ struct WikiChatPanel: View {
     private var title: String {
         if chat.history != nil { return WikiChatCopy.historyTitle }
         guard chat.chat != WikiChatLogic.newChat else {
-            return chat.origin == .scheduled ? ScheduledChatCopy.title : WikiChatCopy.newChat
+            return chat.origin == .scheduled ? l10n.t(ScheduledChatCopy.title) : WikiChatCopy.newChat
         }
         let row = chat.openChatRow?.title
         let session = model.session(id: chat.chat)?.title

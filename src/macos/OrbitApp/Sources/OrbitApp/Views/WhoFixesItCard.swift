@@ -17,6 +17,8 @@ import OrbitKit
 /// coordinator) reached from here without leaving the card (D1 = A): once the coordinator is back
 /// the server reads the item askable, and the card turns into the reachable one in place.
 struct WhoFixesItBody: View {
+    @Environment(\.l10n) private var l10n
+    private var cardWords: ExceptionCards.Words { .init(l10n) }
     let console: ConsoleModel
     let row: ProjectOpenItemRow
     /// The host card's in-flight flag.
@@ -74,7 +76,7 @@ struct WhoFixesItBody: View {
 
     /// The server's other doors onto the work, each only where this client can make it.
     private var youDoors: [WhoFixesYouDoor] {
-        ExceptionCards.youDoors(row, mergeCard: console.mergeCardPromotionID).compactMap { press in
+        ExceptionCards.youDoors(row, mergeCard: console.mergeCardPromotionID, l10n: l10n).compactMap { press in
             makePress(press).map { WhoFixesYouDoor(press: press, make: $0) }
         }
     }
@@ -87,25 +89,25 @@ struct WhoFixesItBody: View {
     var body: some View {
         let reading = self.reading
         VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
-            Text(ExceptionCards.whoFixesHeading(reading.cause))
+            Text(ExceptionCards.whoFixesHeading(reading.cause, l10n: l10n))
                 .font(.orbitProse.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             #if os(iOS)
             // One line, cut at its tail; the whole title leads Details (board owner-card-ios-text,
             // rule 4).
-            Text(ExceptionCards.phoneSubline(row, projectName: projectName))
+            Text(ExceptionCards.phoneSubline(row, projectName: projectName, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .lineLimit(ExceptionCards.phoneSublineLines)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             #else
-            Text(ExceptionCards.whoFixesSubline(row, projectName: projectName))
+            Text(ExceptionCards.whoFixesSubline(row, projectName: projectName, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             #endif
-            if let fixing = ExceptionCards.handledByLine(row) {
+            if let fixing = ExceptionCards.handledByLine(row, l10n: l10n) {
                 Text(fixing)
                     .font(.orbitLabel)
                     .foregroundStyle(.tint)
@@ -114,7 +116,7 @@ struct WhoFixesItBody: View {
             }
             whoBlock(reading)
             if ExceptionCards.closesByItself(row) {
-                Text("✓ \(ExceptionCards.closesByItselfLine)")
+                Text("✓ \(cardWords.closesByItselfLine)")
                     .font(.orbitLabel)
                     .foregroundStyle(Color.green)
                     .fixedSize(horizontal: false, vertical: true)
@@ -123,7 +125,7 @@ struct WhoFixesItBody: View {
                     .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             }
             let handling = ExceptionCards.handlingRows(
-                row, main: console.projectDone?.main ?? RunSettings.defaultMainBranch)
+                row, main: console.projectDone?.main ?? RunSettings.defaultMainBranch, l10n: l10n)
             if !handling.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(handling, id: \.label) { fact in factRow(fact) }
@@ -144,18 +146,18 @@ struct WhoFixesItBody: View {
                         HStack(alignment: .firstTextBaseline, spacing: 4) { settledLine }
                         VStack(alignment: .leading, spacing: 3) { settledLine }
                     }
-                    Text(ExceptionCards.markHandledSettledConsequence)
+                    Text(cardWords.markHandledSettledConsequence)
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 #else
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(ExceptionCards.alreadySettled)
+                    Text(cardWords.alreadySettled)
                         .font(.orbitLabel).foregroundStyle(.secondary)
-                    doorRow(ExceptionCards.markHandledSettledConsequence) {
+                    doorRow(cardWords.markHandledSettledConsequence) {
                         Button(action: markHandled) {
-                            Text(ExceptionCards.markHandled)
+                            Text(cardWords.markHandled)
                         }
                         .buttonStyle(.plain)
                         .font(.orbitLabel)
@@ -183,21 +185,21 @@ struct WhoFixesItBody: View {
             }
         }
         // Change workspace's one question, as the project page asks it (04-change).
-        .orbitConfirmation({ CoordinatorChangeCopy.title(project: console.projectTitle, to: $0.row.name) },
+        .orbitConfirmation({ CoordinatorChangeCopy.Words(l10n).title(project: console.projectTitle, to: $0.row.name) },
                            isPresented: Binding(get: { changingTo != nil }, set: { if !$0 { changingTo = nil } }),
                            presenting: changingTo) { pick in
             if pick.row.way == .move, let targets = pick.targets {
-                Button(CoordinatorChangeCopy.move) { moveConversation(to: pick.row, targets: targets) }
+                Button(CoordinatorChangeCopy.Words(l10n).move) { moveConversation(to: pick.row, targets: targets) }
                     .keyboardShortcut(.defaultAction)
-                Button(CoordinatorChangeCopy.startThere) { startNewCoordinator(inWorkspace: pick.row.workspaceId) }
-                Button(CoordinatorChangeCopy.cancel, role: .cancel) {}
+                Button(CoordinatorChangeCopy.Words(l10n).startThere) { startNewCoordinator(inWorkspace: pick.row.workspaceId) }
+                Button(CoordinatorChangeCopy.Words(l10n).cancel, role: .cancel) {}
             } else {
                 let outgoing = OutgoingCoordinator(status)
-                Button(CoordinatorChangeCopy.newAction(pick.row.name, outgoing: outgoing),
+                Button(CoordinatorChangeCopy.Words(l10n).newAction(pick.row.name, outgoing: outgoing),
                        role: outgoing == .open ? .destructive : nil) {
                     startNewCoordinator(inWorkspace: pick.row.workspaceId)
                 }
-                Button(CoordinatorChangeCopy.cancel, role: .cancel) {}
+                Button(CoordinatorChangeCopy.Words(l10n).cancel, role: .cancel) {}
             }
         } message: { pick in
             Text(changeParagraphs(pick).joined(separator: "\n\n"))
@@ -209,7 +211,7 @@ struct WhoFixesItBody: View {
     @ViewBuilder private func whoBlock(_ reading: CoordinatorReading) -> some View {
         let hasYou = taskSessionURL != nil || !youDoors.isEmpty
         VStack(alignment: .leading, spacing: 10) {
-            Text(ExceptionCards.whoFixesItLabel.uppercased())
+            Text(cardWords.whoFixesItLabel.uppercased())
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(Color.orange)
             // D4 = A: a hand-over leads with the owner's own row.
@@ -263,8 +265,8 @@ struct WhoFixesItBody: View {
     }
 
     @ViewBuilder private func coordinatorRow(_ reading: CoordinatorReading) -> some View {
-        let presses = ExceptionCards.coordinatorRowPresses(reading)
-        whoRow(ExceptionCards.whoFixesCoordinator) {
+        let presses = ExceptionCards.coordinatorRowPresses(reading, l10n: l10n)
+        whoRow(cardWords.whoFixesCoordinator) {
             sentence(reading)
                 .font(.orbitLabel)
                 #if os(iOS)
@@ -284,11 +286,12 @@ struct WhoFixesItBody: View {
             if changeMoving {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(SessionMoveCopy.moving).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(SessionMoveCopy.Words(l10n).moving).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
             if let note = ExceptionCards.coordinatorRowNote(row, reading,
-                                                             escalationSeconds: console.projectEscalationSeconds) {
+                                                             escalationSeconds: console.projectEscalationSeconds,
+                                                             l10n: l10n) {
                 Text(note)
                     .font(captionFont).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -303,7 +306,7 @@ struct WhoFixesItBody: View {
         let owner = OwnerCardTranslations.ownerLanguage(model.user)
         if let note = row.shownHandoverNote(owner: owner, showOriginal: showOriginal) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(ExceptionCards.handoverNoteCaption)
+                Text(cardWords.handoverNoteCaption)
                     .font(captionFont.weight(.semibold)).foregroundStyle(.secondary)
                 Text(note)
                     .font(.orbitLabel)
@@ -320,7 +323,7 @@ struct WhoFixesItBody: View {
 
     /// The status sentence, with the workspace's name in bold.
     private func sentence(_ reading: CoordinatorReading) -> Text {
-        let said = ExceptionCards.coordinatorRowSentence(row, reading)
+        let said = ExceptionCards.coordinatorRowSentence(row, reading, l10n: l10n)
         guard let parts = ExceptionCards.boldWorkspace(said, name: reading.workspaceName) else {
             return Text(said)
         }
@@ -332,7 +335,7 @@ struct WhoFixesItBody: View {
         switch press {
         case .askAgain:
             weighted(press.tier) {
-                Button(action: askAgain) { Text(press.label) }
+                Button(action: askAgain) { Text(press.label(l10n)) }
             }
             .disabled(sending)
         case .chatFirst:
@@ -342,7 +345,7 @@ struct WhoFixesItBody: View {
                     Button {
                         PlatformHaptics.tap()
                         chat()
-                    } label: { Text(press.label) }
+                    } label: { Text(press.label(l10n)) }
                 }
                 .disabled(sending)
             }
@@ -354,7 +357,7 @@ struct WhoFixesItBody: View {
                     Button {
                         PlatformHaptics.tap()
                         model.openAgent(workspaceID)
-                    } label: { Text(press.label) }
+                    } label: { Text(press.label(l10n)) }
                 }
             }
         case .changeWorkspace:
@@ -364,13 +367,13 @@ struct WhoFixesItBody: View {
                     Button {
                         PlatformHaptics.tap()
                         changing = true
-                    } label: { Text(press.label) }
+                    } label: { Text(press.label(l10n)) }
                 }
                 .disabled(repairing || changeMoving)
             }
         case .startNewCoordinator:
             weighted(press.tier) {
-                Button { startNewCoordinator(inWorkspace: nil) } label: { Text(press.label) }
+                Button { startNewCoordinator(inWorkspace: nil) } label: { Text(press.label(l10n)) }
             }
             .disabled(repairing || changeMoving)
         case .setUpCoordinator:
@@ -379,7 +382,7 @@ struct WhoFixesItBody: View {
                     Button {
                         PlatformHaptics.tap()
                         model.openProjectFromConversation(projectID, overConsole: overConsole)
-                    } label: { Text(press.label) }
+                    } label: { Text(press.label(l10n)) }
                 }
             }
         }
@@ -387,14 +390,14 @@ struct WhoFixesItBody: View {
 
     @ViewBuilder private func youRow(_ reading: CoordinatorReading) -> some View {
         let doors = youDoors
-        whoRow(ExceptionCards.whoFixesYou) {
+        whoRow(cardWords.whoFixesYou) {
             pressLine {
                 if let url = taskSessionURL {
                     weighted(ExceptionCards.fixItMyselfLeads(reading) ? .primary : .secondary) {
                         Button {
                             PlatformHaptics.tap()
                             openURL(url)
-                        } label: { Text(ExceptionCards.fixItMyself) }
+                        } label: { Text(cardWords.fixItMyself) }
                     }
                 }
                 ForEach(doors) { door in
@@ -405,7 +408,7 @@ struct WhoFixesItBody: View {
                 }
             }
             if taskSessionURL != nil {
-                Text(ExceptionCards.fixItMyselfConsequence(row))
+                Text(ExceptionCards.fixItMyselfConsequence(row, l10n: l10n))
                     .font(captionFont).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -473,14 +476,14 @@ struct WhoFixesItBody: View {
     private var details: some View {
         DisclosureGroup(isExpanded: $detailsOpen) {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(ExceptionCards.detailRows(row, projectName: projectName), id: \.label) { fact in
+                ForEach(ExceptionCards.detailRows(row, projectName: projectName, l10n: l10n), id: \.label) { fact in
                     factRow(fact)
                 }
             }
             .padding(.top, 4)
         } label: {
-            Text(detailsOpen ? ExceptionCards.detailsLabel
-                             : ExceptionCards.detailsSummary(row, landing: false))
+            Text(detailsOpen ? cardWords.detailsLabel
+                             : ExceptionCards.detailsSummary(row, landing: false, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(.secondary)
         }
     }
@@ -522,9 +525,9 @@ struct WhoFixesItBody: View {
 
     /// "Already settled?" and its link-blue Mark as handled.
     @ViewBuilder private var settledLine: some View {
-        Text(ExceptionCards.alreadySettled)
+        Text(cardWords.alreadySettled)
             .font(.orbitLabel).foregroundStyle(.secondary)
-        Button(action: markHandled) { Text(ExceptionCards.markHandled) }
+        Button(action: markHandled) { Text(cardWords.markHandled) }
             .buttonStyle(.plain)
             .font(.orbitLabel)
             .foregroundStyle(.tint)
@@ -539,8 +542,8 @@ struct WhoFixesItBody: View {
         let failing = ExceptionCards.failingLines(check?.outputTail)
         return DisclosureGroup(isExpanded: $detailsOpen) {
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(ExceptionCards.phoneDetailRows(row, projectName: projectName), id: \.label) { fact in
-                    if fact.label == ExceptionCards.checkLabel, let copy = ExceptionCards.commandCopyValue(row) {
+                ForEach(ExceptionCards.phoneDetailRows(row, projectName: projectName, l10n: l10n), id: \.label) { fact in
+                    if fact.label == cardWords.checkLabel, let copy = ExceptionCards.commandCopyValue(row) {
                         phoneFact(fact.label) { commandLine(copy) }
                     } else {
                         phoneFact(fact.label) { factValue(fact) }
@@ -553,7 +556,7 @@ struct WhoFixesItBody: View {
             }
             .padding(.top, 4)
         } label: {
-            Text(detailsOpen ? ExceptionCards.detailsLabel : ExceptionCards.phoneDetailsSummary(row))
+            Text(detailsOpen ? cardWords.detailsLabel : ExceptionCards.phoneDetailsSummary(row, l10n: l10n))
                 .font(.orbitLabel)
                 .lineLimit(1)
         }
@@ -609,7 +612,7 @@ struct WhoFixesItBody: View {
             Button {
                 PlatformHaptics.tap()
                 PlatformPasteboard.copyString(command)
-            } label: { Text(ExceptionCards.copyCommand) }
+            } label: { Text(cardWords.copyCommand) }
             .buttonStyle(.plain)
             .font(.caption)
             .foregroundStyle(.tint)
@@ -644,7 +647,7 @@ struct WhoFixesItBody: View {
             Button {
                 PlatformHaptics.tap()
                 outputOpen = true
-            } label: { Text(ExceptionCards.fullOutputLabel(failing.total)) }
+            } label: { Text(ExceptionCards.fullOutputLabel(failing.total, l10n: l10n)) }
             .buttonStyle(.plain).font(.caption).foregroundStyle(.tint)
         }
     }
@@ -693,11 +696,11 @@ struct WhoFixesItBody: View {
     private func changeParagraphs(_ pick: WhoFixesChangePick) -> [String] {
         let from = status?.coordination.workspaceName
         if pick.row.way == .move, let targets = pick.targets {
-            return CoordinatorChangeCopy.moveParagraphs(
+            return CoordinatorChangeCopy.Words(l10n).moveParagraphs(
                 to: pick.row.name, from: from ?? "",
-                files: SessionMoveCopy.filesSentence(targets, from: from ?? ""))
+                files: SessionMoveCopy.filesSentence(targets, from: from ?? "", l10n: l10n))
         }
-        return CoordinatorChangeCopy.newParagraphs(to: pick.row.name, from: from,
+        return CoordinatorChangeCopy.Words(l10n).newParagraphs(to: pick.row.name, from: from,
                                                    outgoing: OutgoingCoordinator(status),
                                                    reason: pick.row.reason)
     }
@@ -722,6 +725,8 @@ private struct WhoFixesYouDoor: Identifiable {
 private struct CheckOutputSheet: View {
     let lines: [String]
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
+    private var cardWords: ExceptionCards.Words { .init(l10n) }
 
     var body: some View {
         NavigationStack {
@@ -733,11 +738,11 @@ private struct CheckOutputSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
             }
-            .navigationTitle(ExceptionCards.outputSheetTitle)
+            .navigationTitle(cardWords.outputSheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(ExceptionCards.doneWord) { dismiss() }
+                    Button(cardWords.doneWord) { dismiss() }
                 }
             }
         }

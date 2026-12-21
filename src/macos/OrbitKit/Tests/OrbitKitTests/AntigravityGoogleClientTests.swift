@@ -158,7 +158,7 @@ final class AntigravityGoogleClientTests: XCTestCase {
         for piece in ["RunnerPageFormat.accountLines(health, usage:",
                       "RunnerSignInView(runnerID: runner.id, engine: login, account: line.signInAccount, autoStart: true,",
                       "if RunnerPageFormat.canAddAccount(runner, engine: engine) {",
-                      "} else if let hint = RunnerPageFormat.signInHint(runner, engine: engine) {",
+                      "} else if let hint = RunnerPageFormat.signInHint(runner, engine: engine, l10n: l10n) {",
                       "if RunnerPageFormat.canSignIn(runner, engine: engine) && (!line.envKey || alone)",
                       "Button(line.envKey ? l10n.t(OrbitL10n.Settings.accountCopySignInWithGoogle) : line.auth == \"yes\" ? l10n.t(OrbitL10n.Settings.accountCopySignInAgain) : RunnerPageCopy.signIn(l10n)) {",
                       "if engine == \"antigravity\" && RunnerPageFormat.antigravityCanSignIn(runner) {",
@@ -184,7 +184,7 @@ final class AntigravityGoogleClientTests: XCTestCase {
         let start = try XCTUnwrap(rows.range(of: "struct RunnerEngineRow: View {"))
         let end = try XCTUnwrap(rows.range(of: "struct RunnerWorkspaceRow: View {", range: start.upperBound..<rows.endIndex))
         let engineRow = String(rows[start.lowerBound..<end.lowerBound])
-        XCTAssertTrue(engineRow.contains("if let hint = RunnerPageFormat.signInHint(runner, engine: health.engine) {"))
+        XCTAssertTrue(engineRow.contains("if let hint = RunnerPageFormat.signInHint(runner, engine: health.engine, l10n: l10n) {"))
         XCTAssertTrue(engineRow.contains("} else if RunnerPageFormat.needsSignIn(health) {"))
         XCTAssertFalse(engineRow.contains("GoogleSignInTermsView()"), "Google's terms are the engine page's, not the row's")
         XCTAssertFalse(engineRow.contains("Re-sign in"))

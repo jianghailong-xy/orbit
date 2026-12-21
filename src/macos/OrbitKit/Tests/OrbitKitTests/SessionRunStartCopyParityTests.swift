@@ -156,13 +156,16 @@ final class SessionRunStartCopyParityTests: XCTestCase {
         XCTAssertNotEqual(OrbitL10n(.zhHans).t(OrbitL10n.Sessions.consoleDisconnectedTip), SessionStatusGlyph.offlineLabel)
         let card = try XCTUnwrap(SessionRunStart.card(for: session(error: "runner offline")))
         XCTAssertEqual(card.lines, [SessionStatusGlyph.offlineLabel])
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(try XCTUnwrap(SessionRunStart.card(for: session(error: "runner offline"), l10n: zh)).lines,
+                       [zh.t(OrbitL10n.Sessions.consoleDisconnectedTip)])
     }
 
     /// The install advice is the app's existing sentence for this failure, character for character,
     /// so an engine that is missing gives one answer wherever it is drawn.
     func testTheInstallAdviceIsTheAppsOwn() {
         let existing = DshRuntime.Repair.notInstalled.detail
-        XCTAssertEqual(SessionRunStart.installAdvice, existing)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptInstallFromMachines), existing)
         XCTAssertEqual(EngineAuth.antigravityBody(.notInstalled, runnerName: nil, runnerVersion: nil), existing)
         XCTAssertEqual(EngineAuth.antigravityTitle(.updateRunner, runnerName: nil),
                        "Waiting for a newer runner")

@@ -76,7 +76,7 @@ struct CollapsedSidebarRail: View {
                     }
 
                     ForEach(workspaces) { agent in
-                        let runnerLabel = agent.machineCountLabel ?? agents?.runnerLabel(agent.recommendedRunnerID) ?? ""
+                        let runnerLabel = agent.machineCountLabel(l10n) ?? agents?.runnerLabel(agent.recommendedRunnerID) ?? ""
                         let managed = ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID,
                                                              status: model.managedRunner?.status, l10n: l10n)
                         let mark = CollapsedRailLogic.workspaceMark(
@@ -295,7 +295,7 @@ struct CollapsedRailWorkspaceItem: View {
                 .background(OrbitTokens.Palette.canvas, in: Circle())
                 .padding(.trailing, OrbitTextScale.points(2))
                 .padding(.bottom, OrbitTextScale.points(2))
-                .accessibilityLabel(QueuedDiskLow.title)
+                .accessibilityLabel(QueuedDiskLow.title(l10n))
         case .managed(let tone):
             let fill: Color = {
                 switch tone {

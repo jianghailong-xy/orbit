@@ -24,7 +24,7 @@ struct RunnerUpdateLaterControl: View {
             .disabled(busy)
             .alert(RunnerPageCopy.updatePostponeFailed(l10n), isPresented: Binding(
                 get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK", role: .cancel) { failure = nil }
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { failure = nil }
             } message: {
                 Text(failure ?? "")
             }
@@ -42,7 +42,7 @@ struct RunnerUpdateLaterControl: View {
                 ForEach(RunnerUpdateLater.sheetRows(now: Date(), l10n: l10n), id: \.choice) { row in
                     Button(row.label) { postpone(row.until) }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             }
     }
     #else

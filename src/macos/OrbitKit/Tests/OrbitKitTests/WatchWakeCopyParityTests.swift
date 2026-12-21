@@ -451,7 +451,8 @@ final class WatchWakeCopyParityTests: XCTestCase {
             (OrbitL10n.Sessions.consoleKeepQueued, WatchWakeQueue.keep, "the way out of the confirmation"),
         ] {
             XCTAssertTrue(web.contains("'\(key)'"), "\(what) drifted: \(Self.webWorkspace) no longer draws \(key)")
-            XCTAssertEqual(OrbitL10n(.en).t(key), value, what)
+            XCTAssertEqual(value, key, what)
+            XCTAssertNotEqual(OrbitL10n(.zhHans).t(key), OrbitL10n(.en).t(key), what)
         }
     }
 

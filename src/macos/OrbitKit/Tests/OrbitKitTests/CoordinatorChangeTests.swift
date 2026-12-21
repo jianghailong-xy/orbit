@@ -317,7 +317,7 @@ final class CoordinatorChangeTests: XCTestCase {
     /// what it does, on both platforms; the Unavailable and Trash cards open the same Change.
     func testTheProjectPageOffersChangeWorkspace() throws {
         let view = try app("Views/ProjectsView.swift")
-        let macMenuStart = try XCTUnwrap(view.range(of: "OrbitMenu(align: .trailing, minWidth: 300, wrapLabels: true) {\n                    OrbitMenuAction(CoordinatorChangeCopy.button, subtitle: CoordinatorChangeCopy.foot,"),
+        let macMenuStart = try XCTUnwrap(view.range(of: "OrbitMenu(align: .trailing, minWidth: 300, wrapLabels: true) {\n                    OrbitMenuAction(CoordinatorChangeCopy.Words(l10n).button, subtitle: CoordinatorChangeCopy.Words(l10n).foot,"),
                                          "the macOS coordinator menu leads with Change workspace…")
         let macMenuEnd = try XCTUnwrap(view.range(of: "} label: { isOpen in", range: macMenuStart.upperBound..<view.endIndex))
         let macMenu = String(view[macMenuStart.lowerBound..<macMenuEnd.lowerBound])
@@ -329,8 +329,8 @@ final class CoordinatorChangeTests: XCTestCase {
         let popoverEnd = try XCTUnwrap(view.range(of: "private func showsRunFacts(",
                                                   range: popoverStart.upperBound..<view.endIndex))
         let popover = String(view[popoverStart.lowerBound..<popoverEnd.lowerBound])
-        XCTAssertTrue(popover.contains("Text(CoordinatorChangeCopy.button)"))
-        XCTAssertTrue(popover.contains("Text(CoordinatorChangeCopy.foot)"), "as the web's menu says under it")
+        XCTAssertTrue(popover.contains("Text(CoordinatorChangeCopy.Words(l10n).button)"))
+        XCTAssertTrue(popover.contains("Text(CoordinatorChangeCopy.Words(l10n).foot)"), "as the web's menu says under it")
         XCTAssertTrue(popover.contains("Text(ProjectPage.Words(l10n).startNewCoordinator)"))
         XCTAssertTrue(popover.contains("Text(ProjectPage.startNewCoordinatorDetail(finished: finished, l10n: l10n))"))
         XCTAssertEqual(popover.components(separatedBy: "Button {").count - 1, 2, "two iOS items, no more")
@@ -343,18 +343,18 @@ final class CoordinatorChangeTests: XCTestCase {
                      "Text(l10n.t(OrbitL10n.Projects.projectChooseWorkspace))",
                      "currentWorkspaceID: store.coordinator?.coordination.workspaceId\n                                               ?? store.coordinator?.openability.landing?.workspaceId,",
                      "currentWorkspaceName: store.coordinator?.coordination.workspaceName\n                                               ?? store.coordinator?.openability.landing?.workspaceName)",
-                     "if status.state == .unavailable || status.state == .trashed {\n                    Button(CoordinatorChangeCopy.button) { pageSheet = .coordinatorChange }",
+                     "if status.state == .unavailable || status.state == .trashed {\n                    Button(CoordinatorChangeCopy.Words(l10n).button) { pageSheet = .coordinatorChange }",
                      "CoordinatorChangeSheet(projectTitle: document.title,",
                      "sessionID: CoordinatorChangeLogic.conversationID(store.coordinator),",
-                     ".orbitConfirmation({ CoordinatorChangeCopy.title(project: document.title, to: $0.row.name) },",
-                     "Button(CoordinatorChangeCopy.move) { moveCoordinatorConversation(store, to: pick.row, targets: targets) }",
+                     ".orbitConfirmation({ CoordinatorChangeCopy.Words(l10n).title(project: document.title, to: $0.row.name) },",
+                     "Button(CoordinatorChangeCopy.Words(l10n).move) { moveCoordinatorConversation(store, to: pick.row, targets: targets) }",
                      ".keyboardShortcut(.defaultAction)",
-                     "Button(CoordinatorChangeCopy.startThere) { replaceCoordinator(store, inWorkspace: pick.row.workspaceId) }",
-                     "Button(CoordinatorChangeCopy.newAction(pick.row.name, outgoing: outgoing),",
+                     "Button(CoordinatorChangeCopy.Words(l10n).startThere) { replaceCoordinator(store, inWorkspace: pick.row.workspaceId) }",
+                     "Button(CoordinatorChangeCopy.Words(l10n).newAction(pick.row.name, outgoing: outgoing),",
                      "role: outgoing == .open ? .destructive : nil) {",
-                     "Button(CoordinatorChangeCopy.cancel, role: .cancel) {}",
+                     "Button(CoordinatorChangeCopy.Words(l10n).cancel, role: .cancel) {}",
                      "await model.moveSession(sessionID, to: target, folder: nil)",
-                     "files: SessionMoveCopy.filesSentence(targets, from: from ?? \"\"))"] {
+                     "files: SessionMoveCopy.filesSentence(targets, from: from ?? \"\", l10n: l10n))"] {
             XCTAssertTrue(view.contains(part), "ProjectsView lacks `\(part)`")
         }
         let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
@@ -364,6 +364,24 @@ final class CoordinatorChangeTests: XCTestCase {
         XCTAssertEqual(zh.t(OrbitL10n.Common.workspace), "工作区")
         XCTAssertEqual(zh.t(OrbitL10n.Projects.projectCoordinatorOpensIn), "打开位置")
         XCTAssertEqual(zh.t(OrbitL10n.Projects.projectChooseWorkspace), "选择工作区…")
+        let changeEn = CoordinatorChangeCopy.Words(en), changeZh = CoordinatorChangeCopy.Words(zh)
+        XCTAssertEqual(changeEn.button, "Change workspace…")
+        XCTAssertEqual(changeZh.button, "更改工作区…")
+        XCTAssertEqual(changeEn.move, "Move conversation")
+        XCTAssertEqual(changeZh.move, "移动会话")
+        XCTAssertEqual(changeEn.startThere, "Start a new one there")
+        XCTAssertEqual(changeZh.startThere, "在那里新建会话")
+        XCTAssertEqual(changeEn.cancel, "Cancel")
+        XCTAssertEqual(changeZh.cancel, "取消")
+        XCTAssertEqual(changeEn.newAction("ws05", outgoing: .open), "Complete and start in ws05")
+        XCTAssertEqual(changeZh.newAction("ws05", outgoing: .open), "完成并在 ws05 中启动")
+        XCTAssertEqual(changeEn.newAction("ws05", outgoing: .none), "Start in ws05")
+        XCTAssertEqual(changeZh.newAction("ws05", outgoing: .none), "在 ws05 中启动")
+        XCTAssertEqual(changeEn.title(project: "Aurora", to: "ws05"), "Coordinate Aurora from ws05?")
+        XCTAssertEqual(changeZh.title(project: "Aurora", to: "ws05"), "改在 ws05 中协调 Aurora？")
+        // The English statics the rest of the app still reads are the same words.
+        XCTAssertEqual(CoordinatorChangeCopy.button, changeEn.button)
+        XCTAssertEqual(CoordinatorChangeCopy.move, changeEn.move)
         for gone in ["StartCoordinatorCopy", "SessionMoveSheet(", "movingCoordinator"] {
             XCTAssertFalse(view.contains(gone), "ProjectsView still has `\(gone)`")
         }

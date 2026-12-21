@@ -66,7 +66,7 @@ struct WorkspaceMachinesSection: View {
 
     private func row(_ machine: WorkspaceMachine, rank: Int?, index: Int) -> some View {
         let runner = agents.runnerRow(machine.runnerId) ?? machine.runner
-        let name = runner.map { RunnerPageFormat.displayName($0) } ?? machine.name
+        let name = runner.map { RunnerPageFormat.displayName($0, l10n: l10n) } ?? machine.name
         let online = runner.map(AgentListLogic.isOnline) == true
         let presence = ManagedRunnerLogic.row(runnerID: machine.runnerId, status: app.managedRunner?.status, l10n: l10n)?.label
             ?? (online ? RunnerPageCopy.online(l10n) : RunnerPageCopy.offline(l10n))
@@ -259,7 +259,7 @@ struct WorkspaceAttachSheet: View {
             online: AgentListLogic.isOnline(runner),
             managed: ManagedRunnerLogic.row(runnerID: runner.id, status: app.managedRunner?.status, l10n: l10n),
             l10n: l10n)
-        let name = RunnerPageFormat.displayName(runner)
+        let name = RunnerPageFormat.displayName(runner, l10n: l10n)
         return Button { selected = runner.id } label: {
             HStack(spacing: 10) {
                 Image(systemName: picked ? "checkmark.circle.fill" : "circle")

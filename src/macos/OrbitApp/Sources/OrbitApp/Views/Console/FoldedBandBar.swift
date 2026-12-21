@@ -141,7 +141,7 @@ struct FoldedBandBar: View {
                 mark("terminal", processes)
             }
             if let tasks {
-                let part = FoldedBand.tasks(tasks)
+                let part = FoldedBand.tasks(tasks, l10n: l10n)
                 mark("checkmark.square", part.text, tint: part.failed ? .red : nil)
             }
             if let agents {
@@ -189,7 +189,7 @@ struct FoldedBandBar: View {
         FoldedBand.processes(console.state.background,
                              clearedAt: BackgroundRowRule.clearedAt(items: console.state.items,
                                                                     lastAgentTurnStartedAt: console.state.agentTurnStartedAt),
-                             sessionLive: console.isLive)
+                             sessionLive: console.isLive, l10n: l10n)
     }
 
     /// The Agents line's own reading (`AgentsBandRow`).
@@ -241,7 +241,7 @@ struct FoldedBandBar: View {
         guard let d = console.worktree.detail else { return false }
         return d.mergeRecovery != nil
             || WorktreeBarLogic.failureMessage(mergeStatus: d.mergeStatus, mergeError: d.mergeError,
-                                               commitStatus: d.commitStatus, commitError: d.commitError) != nil
+                                               commitStatus: d.commitStatus, commitError: d.commitError, l10n: l10n) != nil
     }
 
     /// What VoiceOver reads for the bar: the draft, then each card's count.
@@ -253,7 +253,7 @@ struct FoldedBandBar: View {
         if needsAttention { parts.append(l10n.t(OrbitL10n.Sessions.transcriptBandAttention)) }
         if let watching { parts.append(counted(OrbitL10n.Sessions.transcriptBandWatching, "\(watching)")) }
         if let processes { parts.append(counted(OrbitL10n.Sessions.transcriptBandProcesses, processes)) }
-        if let tasks { parts.append(counted(OrbitL10n.Sessions.transcriptBandTasks, FoldedBand.tasks(tasks).text)) }
+        if let tasks { parts.append(counted(OrbitL10n.Sessions.transcriptBandTasks, FoldedBand.tasks(tasks, l10n: l10n).text)) }
         if let agents { parts.append(l10n.t(OrbitL10n.Sessions.subagentSpoken, ["band": .text(agents.capsule)])) }
         switch branch {
         case .landed(let words): parts.append(words)

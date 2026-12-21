@@ -89,7 +89,8 @@ final class WatchesModel {
             adopt(WatchIndex.replacing(created, in: watches))
             return (created, nil)
         } catch {
-            return (nil, WatchProjection.failureMessage(error, verb: "follow"))
+            return (nil, WatchProjection.followFailed(
+                error, l10n: OrbitL10n(UiLanguageCache.resolved(for: api.baseURL))))
         }
     }
 

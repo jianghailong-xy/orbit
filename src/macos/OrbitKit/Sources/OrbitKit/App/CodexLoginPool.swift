@@ -116,7 +116,7 @@ public enum CodexLoginPool {
     /// "resets 14:05" under a window's gauge, or nil when it names no reset.
     public static func resets(_ row: PlanUsageRow, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso = row.window.resetsAt,
-              let time = ProviderPools.formatResetTime(iso, now: now, timeZone: timeZone) else { return nil }
+              let time = ProviderPools.formatResetTime(iso, now: now, timeZone: timeZone, l10n: l10n) else { return nil }
         return l10n.t(OrbitL10n.Settings.poolResetsWhen, ["when": .text(time)])
     }
 

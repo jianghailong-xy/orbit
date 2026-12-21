@@ -1008,7 +1008,7 @@ public enum ProjectPage {
     public static func wakeupsLine(_ w: ProjectCoordinatorStatus.Wakeups, now: Date,
                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let word = wakeupWord[w.state].map { l10n.t($0) } ?? w.state
-        guard let at = w.at, let ago = RelativeTime.ago(at, now: now) else { return word }
+        guard let at = w.at, let ago = RelativeTime.ago(at, now: now).map(l10n.agoWords) else { return word }
         return w.state == "DELIVERED" ? "\(word) · \(l10n.t(P.projectWakeupLast, ["ago": .text(ago)]))" : "\(word) · \(ago)"
     }
 
@@ -1156,17 +1156,17 @@ public enum ProjectPage {
     /// How long an item has waited, and — while it is the coordinator's — when it becomes yours.
     public static func waitingLabel(_ row: ProjectOpenItemRow, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let since = RelativeTime.parse(row.waitingSince) ?? now
-        let waited = RelativeTime.span(now.timeIntervalSince(since))
+        let waited = l10n.spanWords(RelativeTime.span(now.timeIntervalSince(since)))
         if row.assignee == .coordinator {
             guard let escalateAt = row.escalateAt.flatMap(RelativeTime.parse) else {
                 return l10n.t(P.projectWaited, ["span": .text(waited)])
             }
             let left = escalateAt.timeIntervalSince(now)
             return left > 0
-                ? l10n.t(P.projectGoesToYouIn, ["span": .text(waited), "left": .text(RelativeTime.span(left))])
+                ? l10n.t(P.projectGoesToYouIn, ["span": .text(waited), "left": .text(l10n.spanWords(RelativeTime.span(left)))])
                 : l10n.t(P.projectDueToYou, ["span": .text(waited)])
         }
-        if let escalatedAt = row.escalatedAt, let ago = RelativeTime.ago(escalatedAt, now: now) {
+        if let escalatedAt = row.escalatedAt, let ago = RelativeTime.ago(escalatedAt, now: now).map(l10n.agoWords) {
             return l10n.t(P.projectEscalatedAgo, ["ago": .text(ago)])
         }
         return l10n.t(P.projectWaited, ["span": .text(waited)])
@@ -1223,11 +1223,11 @@ public enum ProjectPage {
         let branchLine = line == .projectBranch
         let main = RunSettings.mainBranchName(view.upstreamRef)
         // "project branch" names a branch nobody named: a fallback, like `main` beside it.
-        var facts: [String] = [branchLine ? (view.ref ?? "project branch") : (view.upstreamRef ?? "main")]
+        var facts: [String] = [branchLine ? (view.ref ?? l10n.t(P.projectNativeProjectBranch)) : (view.upstreamRef ?? "main")]
         if branchLine, let ahead = view.commitsAheadOfUpstream {
             facts.append(l10n.t(P.projectCommitsAhead, ["count": .number(ahead), "main": .text(main)]))
         }
-        if branchLine, let synced = view.lastUpstreamSyncAt, let ago = RelativeTime.ago(synced, now: now) {
+        if branchLine, let synced = view.lastUpstreamSyncAt, let ago = RelativeTime.ago(synced, now: now).map(l10n.agoWords) {
             facts.append(l10n.t(P.projectSyncedWith, ["main": .text(main), "ago": .text(ago)]))
         }
         facts.append("\(l10n.t(P.projectRunningJobs)) \(view.integratingCount) · "

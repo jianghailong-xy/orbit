@@ -333,12 +333,15 @@ final class ConsoleModel {
     /// machine-side reason with nothing behind it. Nil when this console has nothing to say (see
     /// `SessionRunStart`), which is also how the two engine cards above stay the only card for the
     /// engines they own.
-    var runStart: SessionRunStart.Card? {
+    var runStart: SessionRunStart.Card? { runStart(OrbitL10n(.en)) }
+
+    /// The same card in the reader's language.
+    func runStart(_ l10n: OrbitL10n) -> SessionRunStart.Card? {
         SessionRunStart.card(error: sessionError, sourceState: sessionSourceState,
                              sourceRefusalCode: sessionSourceRefusalCode,
                              sourceRefusalDetail: sessionSourceRefusalDetail,
                              status: sessionStatus, runnerName: runnerName, runnerVersion: runnerVersion,
-                             region: runnerRegion)
+                             region: runnerRegion, l10n: l10n)
     }
 
     /// Held for the Claude region (docs/claude-region-check-contract.md §10–§11): queued with a region
@@ -1318,7 +1321,7 @@ final class ConsoleModel {
     /// unless it is on a built-in engine that keeps accounts (`accountEngine`) and the runner has several.
     var accountLabel: String? {
         guard let engine = accountEngine, engineAccounts(engine).count >= 2 else { return nil }
-        return CodexAccounts.label(account(for: engine), accounts: engineAccounts(engine))
+        return CodexAccounts.label(account(for: engine), accounts: engineAccounts(engine), l10n: l10n)
     }
     /// The same name for a session on a pool (`poolAccount`): the account its last claim recorded,
     /// under the same rule — said only when the pool holds more than one to tell apart. Nil for a
@@ -1390,7 +1393,7 @@ final class ConsoleModel {
             let signedOut = entry.auth == "no" && !envKey
             return PlanUsageOtherAccount(
                 id: entry.id,
-                label: CodexAccounts.label(entry.id, accounts: accounts),
+                label: CodexAccounts.label(entry.id, accounts: accounts, l10n: l10n),
                 usage: entry.auth == "yes" ? CodexAccounts.snapshot(usage, account: entry.id) : nil,
                 signedOut: signedOut
             )
@@ -1418,15 +1421,15 @@ final class ConsoleModel {
             entry.id != own && entry.auth == "yes" && !AccountPause.isPaused(entry.pausedUntil, now: Date())
                 && CursorRuntime.usageLimit(CodexAccounts.reportedSnapshot(usage, account: entry.id)) == nil
         }
-        return AutoRetryLogic.CursorQuota(account: CodexAccounts.label(own, accounts: accounts),
+        return AutoRetryLogic.CursorQuota(account: CodexAccounts.label(own, accounts: accounts, l10n: l10n),
                                           plan: snapshot?.planName, resetsAt: snapshot?.includedUsage?.resetsAt,
-                                          elsewhere: elsewhere.map { CodexAccounts.label($0.id, accounts: accounts) })
+                                          elsewhere: elsewhere.map { CodexAccounts.label($0.id, accounts: accounts, l10n: l10n) })
     }
     /// The id of the account `cursorQuota.elsewhere` names, for the press that starts a session on it.
     var cursorElsewhereAccount: String? {
         guard let name = cursorQuota?.elsewhere else { return nil }
         let accounts = engineAccounts(CursorRuntime.engine)
-        return accounts.first { CodexAccounts.label($0.id, accounts: accounts) == name }?.id
+        return accounts.first { CodexAccounts.label($0.id, accounts: accounts, l10n: l10n) == name }?.id
     }
     /// Another built-in engine's accounts, listed under it in the Provider submenu as the engine's own
     /// are (web parity): a switch onto that engine can land on any of them. Two or more to choose from
@@ -1665,6 +1668,7 @@ final class ConsoleModel {
     let api: APIClient
     /// The account's UI language, for the lines this model writes to the status line and the toasts.
     private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
+    private var cardWords: ExceptionCards.Words { .init(l10n) }
     /// "{headline} — {reason}." for a press the server or the network refused.
     private func failed(_ headline: String, _ error: Error) -> String {
         l10n.t(OrbitL10n.Sessions.approvalPressRefused,
@@ -3783,8 +3787,8 @@ final class ConsoleModel {
         let current = account(for: engine)
         let entry = accounts.first { $0.id == current }
         let others = QueuedAccountPaused.others(accounts, current: current)
-            .map { (id: $0.id, label: CodexAccounts.label($0.id, accounts: accounts)) }
-        return (entry.map { CodexAccounts.label($0.id, accounts: accounts) }, others, canSwitchPlanUsageAccount,
+            .map { (id: $0.id, label: CodexAccounts.label($0.id, accounts: accounts, l10n: l10n)) }
+        return (entry.map { CodexAccounts.label($0.id, accounts: accounts, l10n: l10n) }, others, canSwitchPlanUsageAccount,
                 (entry.map { AccountPause.isPaused($0.pausedUntil) } ?? false) && LoginEngine(rawValue: engine) != nil)
     }
 
@@ -6089,8 +6093,8 @@ final class ConsoleModel {
         replyContext = QuestionReply(
             target: .ownerItem(context: ExceptionCards.chatContext(projectTitle: projectTitle,
                                                                    row: row, isPause: isPause)),
-            banner: ExceptionCards.chatBanner(row, isPause: isPause),
-            placeholder: ExceptionCards.chatPlaceholder)
+            banner: ExceptionCards.chatBanner(row, isPause: isPause, l10n: l10n),
+            placeholder: cardWords.chatPlaceholder)
     }
 
     /// Talk about a request this session filed for the owner instead of answering it: the next
@@ -6108,7 +6112,7 @@ final class ConsoleModel {
     /// buttons. The same bar every other card's Chat about this arms (web: `startMainCheckoutAsk`).
     func startMainCheckoutAsk(banner: String, prompt: String) {
         replyContext = QuestionReply(target: .mainCheckoutAsk(context: prompt), banner: banner,
-                                     placeholder: MainCheckoutCopy.askPlaceholder)
+                                     placeholder: MainCheckoutCopy.Words(l10n).askPlaceholder)
     }
 
     func cancelChatReply() { replyContext = nil }
@@ -8238,11 +8242,11 @@ final class ConsoleModel {
             let receipt = try await api.returnOpenItemToCoordinator(projectID: projectID,
                                                                     itemID: row.itemId)
             // Before the read that drops the item: the settled-items fold names how it ended.
-            ownerItemReceipts[row.itemId] = ExceptionCards.returned
+            ownerItemReceipts[row.itemId] = cardWords.returned
             await refreshRulerQuestions(force: true)
             return receipt
         } catch {
-            statusMessage = "\(ExceptionCards.notReturned) — \(APIClient.failureReason(error))."
+            statusMessage = "\(cardWords.notReturned) — \(APIClient.failureReason(error))."
             return nil
         }
     }
@@ -8274,7 +8278,8 @@ final class ConsoleModel {
             await refreshRulerQuestions(force: true)
             return nil
         } catch {
-            let refused = "No new coordinator was started — \(APIClient.failureReason(error))."
+            let refused = l10n.t(OrbitL10n.Projects.projectReplaceFailed,
+                                 ["reason": .text(APIClient.failureReason(error))]) + "."
             statusMessage = refused
             return refused
         }
@@ -8288,7 +8293,8 @@ final class ConsoleModel {
             await refreshRulerQuestions(force: true)
             return opened.sessionId
         } catch {
-            statusMessage = "No new coordinator was started — \(APIClient.failureReason(error))."
+            statusMessage = l10n.t(OrbitL10n.Projects.projectReplaceFailed,
+                                   ["reason": .text(APIClient.failureReason(error))]) + "."
             return nil
         }
     }
@@ -8327,11 +8333,11 @@ final class ConsoleModel {
             let receipt = try await api.resolveOpenItem(projectID: projectID, itemID: row.itemId,
                                                         request)
             // Before the read that drops the item: the settled-items fold names how it ended.
-            ownerItemReceipts[row.itemId] = ExceptionCards.handled
+            ownerItemReceipts[row.itemId] = cardWords.handled
             await refreshRulerQuestions(force: true)
             return receipt
         } catch {
-            statusMessage = "\(ExceptionCards.notMarkedHandled) — \(APIClient.failureReason(error))."
+            statusMessage = "\(cardWords.notMarkedHandled) — \(APIClient.failureReason(error))."
             return nil
         }
     }
@@ -8359,13 +8365,13 @@ final class ConsoleModel {
                 await refreshRulerQuestions(force: true)
                 return nil
             } catch {
-                statusMessage = "\(ExceptionCards.notRunAgain) — \(APIClient.failureReason(error))."
+                statusMessage = "\(cardWords.notRunAgain) — \(APIClient.failureReason(error))."
                 return nil
             }
         }
         let reason = ExceptionCards.retryReason(row)
-        let headline = row.promotionId != nil ? ExceptionCards.notRerunCheck
-                                              : ExceptionCards.notRetriedLanding
+        let headline = row.promotionId != nil ? cardWords.notRerunCheck
+                                              : cardWords.notRetriedLanding
         do {
             let receipt: IntegrationRetryReceipt
             if let promotionID = row.promotionId {
@@ -8396,7 +8402,7 @@ final class ConsoleModel {
             try await api.abandonIntegrationJob(projectID: projectID, jobID: jobID)
             await refreshRulerQuestions(force: true)
         } catch {
-            statusMessage = "\(ExceptionCards.abandonFailed) — \(APIClient.failureReason(error))."
+            statusMessage = "\(cardWords.abandonFailed) — \(APIClient.failureReason(error))."
         }
     }
 
@@ -8409,11 +8415,11 @@ final class ConsoleModel {
         do {
             try await api.acceptOpenItem(projectID: projectID, itemID: row.itemId)
             // Before the read that drops the item: the settled-items fold names how it ended.
-            ownerItemReceipts[row.itemId] = ExceptionCards.accepted
+            ownerItemReceipts[row.itemId] = cardWords.accepted
             await refreshRulerQuestions(force: true)
             return true
         } catch {
-            statusMessage = "\(ExceptionCards.notAccepted) — \(APIClient.failureReason(error))."
+            statusMessage = "\(cardWords.notAccepted) — \(APIClient.failureReason(error))."
             return false
         }
     }
@@ -8429,7 +8435,7 @@ final class ConsoleModel {
             await refreshRulerQuestions(force: true)
             return true
         } catch {
-            statusMessage = "\(ExceptionCards.notObserved) — \(APIClient.failureReason(error))."
+            statusMessage = "\(cardWords.notObserved) — \(APIClient.failureReason(error))."
             return false
         }
     }
@@ -8481,11 +8487,11 @@ final class ConsoleModel {
         do {
             let resumed = try await api.resumeProjectFuse(projectID: projectID, episodeID: episodeID)
             // Before the read that drops the item: the settled-items fold names how it ended.
-            ownerItemReceipts[row.itemId] = ExceptionCards.resumed
+            ownerItemReceipts[row.itemId] = cardWords.resumed
             await refreshRulerQuestions(force: true)
             return resumed
         } catch {
-            statusMessage = "\(ExceptionCards.notResumed) — \(APIClient.failureReason(error))."
+            statusMessage = "\(cardWords.notResumed) — \(APIClient.failureReason(error))."
             return nil
         }
     }

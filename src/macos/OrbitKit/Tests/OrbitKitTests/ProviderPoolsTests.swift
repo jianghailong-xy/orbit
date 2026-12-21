@@ -334,7 +334,7 @@ final class ProviderPoolsTests: XCTestCase {
                                                            sevenDay: PlanUsageWindow(utilization: 95)),
                               state: .available)
         XCTAssertEqual(ProviderPools.memberQuota(busy).map { [$0.key, "\($0.percent)"] }, ["sevenDay", "95"])
-        XCTAssertEqual(ProviderPools.memberQuota(busy).map(ProviderPools.quotaReading), "Weekly 95%")
+        XCTAssertEqual(ProviderPools.memberQuota(busy).map { ProviderPools.quotaReading($0) }, "Weekly 95%")
     }
 
     /// The 5-hour window when that one is the tighter, and when the two are level: a tie goes to the first.

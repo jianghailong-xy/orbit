@@ -290,7 +290,7 @@ final class CodexSignInCopyParityTests: XCTestCase {
         let two = codexPool("P", [first, CodexLogin(email: "b", fingerprint: "…7QX4")])
         XCTAssertEqual(ProviderPools.headline(two), "Next: a@b.c")
         XCTAssertEqual(ProviderPools.headGauge(two)?.label, "Weekly 97%")
-        assertSays(card, "{`${compactWindowLabel(quota.label)} ${quota.percent}%`}", in: Self.accountPools)
+        assertSays(card, "{`${windowName(compactWindowLabel(quota.label), t)} ${quota.percent}%`}", in: Self.accountPools)
         let unread = codexPool("P", [CodexLogin(email: "e", fingerprint: "…016a")])
         XCTAssertEqual(ProviderPools.headGauge(unread)?.label, CodexLoginPool.noQuota)
         assertSays(card, "'settings.poolNoLimit'", in: Self.accountPools)

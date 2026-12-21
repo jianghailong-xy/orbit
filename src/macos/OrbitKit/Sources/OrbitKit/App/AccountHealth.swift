@@ -60,7 +60,8 @@ public struct AccountHealthAnswer: Codable, Equatable, Sendable {
 
 public enum AccountHealth {
     public static let unclassifiedKind = "UNCLASSIFIED_ADMISSION"
-    public static let checkAgainTitle = "Check again"
+    public static func checkAgainTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.claudeRegionCheckAgain) }
+    public static let checkAgainTitle = checkAgainTitle(OrbitL10n(.en))
     /// The push kind of §8 item 1: a tap opens the machine's page.
     public static let pushKind = "account-needs-action"
 
@@ -99,31 +100,40 @@ public enum AccountHealth {
     /// `Needs action · Cursor said "Add a payment method to continue" · since Nov 22, 17:19 · tried again at 21:19`;
     /// the breaker's guess reads `Not used for now · failed to start 2 runs · since … · tried again at …`.
     public static func line(_ block: AccountHealthBlock, now: Date = Date(), calendar: Calendar = .current,
-                            timeZone: TimeZone = .current) -> String {
-        let name = block.engine.flatMap { product[$0] } ?? "The provider"
+                            timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let name = block.engine.flatMap { product[$0] } ?? l10n.t(OrbitL10n.Settings.accountHealthTheProvider)
         let lead: String
         if !block.line.isEmpty {
             lead = block.line
         } else if isClassified(block) {
-            lead = block.said.map { "Needs action · \(name) said \"\($0)\"" } ?? "Needs action · \(name) refused this account"
+            lead = block.said.map { l10n.t(OrbitL10n.Settings.accountHealthNeedsActionSaid, ["product": .text(name), "said": .text($0)]) }
+                ?? l10n.t(OrbitL10n.Settings.accountHealthNeedsActionRefused, ["product": .text(name)])
         } else {
-            lead = "Not used for now · failed to start \(block.trips + 1) runs"
+            lead = l10n.t(OrbitL10n.Settings.accountHealthNotUsedFailedRuns, ["count": .text(String(block.trips + 1))])
         }
         var parts = [lead]
-        if let since = RelativeTime.parse(block.since) { parts.append("since \(stamp(since, now: nil, timeZone: timeZone))") }
+        if let since = RelativeTime.parse(block.since) {
+            parts.append(l10n.t(OrbitL10n.Settings.accountHealthSince, ["since": .text(stamp(since, now: nil, timeZone: timeZone, l10n: l10n))]))
+        }
         if block.trialRunning {
-            parts.append("trying it now")
+            parts.append(l10n.t(OrbitL10n.Settings.accountHealthTryingNow))
         } else if let next = block.nextTrialAt.flatMap(RelativeTime.parse) {
-            parts.append("tried again at \(stamp(next, now: now, timeZone: timeZone))")
+            parts.append(l10n.t(OrbitL10n.Settings.accountHealthTriedAgainAt, ["time": .text(stamp(next, now: now, timeZone: timeZone, l10n: l10n))]))
         }
         return parts.joined(separator: " · ")
     }
 
-    /// `HH:mm` for today, `Nov 22, 17:19` otherwise; with no `now` always the date form.
-    static func stamp(_ date: Date, now: Date?, timeZone: TimeZone) -> String {
+    /// `HH:mm` for today, `Nov 22, 17:19` otherwise; with no `now` always the date form. Another language writes
+    /// the same two shapes in its own date words (web `pauseResumeTime`).
+    static func stamp(_ date: Date, now: Date?, timeZone: TimeZone, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        if let now, calendar.isDate(date, inSameDayAs: now) {
+        let today = now.map { calendar.isDate(date, inSameDayAs: $0) } ?? false
+        guard l10n.language == .en else {
+            let time = l10n.formatDate(date, template: "HHmm", timeZone: timeZone)
+            return today ? time : "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(time)"
+        }
+        if today {
             return RelativeTime.formatDate(date, format: "HH:mm", locale: "en_US_POSIX", timeZone: timeZone)
         }
         return RelativeTime.formatDate(date, format: "MMM d, HH:mm", locale: "en_US_POSIX", timeZone: timeZone)

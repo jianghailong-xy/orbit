@@ -416,8 +416,8 @@ struct MainCheckoutIdentityForm: View {
 
     private func submit() async {
         tried = true
-        guard MainCheckoutCopy.identityFieldError(.name, name) == nil,
-              MainCheckoutCopy.identityFieldError(.email, email) == nil else { return }
+        guard MainCheckoutCopy.identityFieldError(.name, name, l10n: l10n) == nil,
+              MainCheckoutCopy.identityFieldError(.email, email, l10n: l10n) == nil else { return }
         saving = true
         refusal = nil
         defer { saving = false }
@@ -911,7 +911,7 @@ struct MainCheckoutCommitView: View {
                         Text("+\(stat.add)").foregroundStyle(.green).font(.orbitMono)
                         Text("−\(stat.del)").foregroundStyle(.red).font(.orbitMono)
                         Text("· \(MainCheckoutCopy.filesCount(commit.files.count, l10n: l10n))")
-                        if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) { Text("· \(saved)") }
+                        if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy, l10n: l10n) { Text("· \(saved)") }
                     }
                     .font(.orbitMeta).foregroundStyle(.secondary)
                     if let body = commit.body, !body.isEmpty {
@@ -978,12 +978,12 @@ struct MainCheckoutCommitDiffView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let diff = model.commitDiff(sha: sha, path: path) {
                     if diff.binary {
-                        Text(MainCheckoutCopy.binaryFile).font(.orbitLabel).foregroundStyle(.secondary)
+                        Text(MainCheckoutCopy.Words(l10n).binaryFile).font(.orbitLabel).foregroundStyle(.secondary)
                     } else if let patch = diff.patch, !patch.isEmpty {
                         Text(DiffFileView.colorize(patch).0).font(.orbitDiffLine).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if diff.patchTruncated == true {
-                            Text(MainCheckoutCopy.patchCut).font(.orbitMeta).foregroundStyle(.secondary)
+                            Text(MainCheckoutCopy.Words(l10n).patchCut).font(.orbitMeta).foregroundStyle(.secondary)
                         }
                     }
                 } else if model.isLoadingCommitDiff(sha: sha, path: path) {

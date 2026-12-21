@@ -261,7 +261,7 @@ final class MachineSetupWiringTests: XCTestCase {
                           "the sidebar's + reveals on header hover")
         let page = try slice(try app("Views/SkillsRunnersView.swift"), from: "private func workspacesSection(", to: "} header: {")
         try assertInOrder(page, ["ForEach(workspaces)", "if !workspaces.isEmpty {", "Button { newWorkspace() }",
-                                 "NewWorkspaceCopy.NEW_WORKSPACE"], "the machine page's row, after its workspaces")
+                                 "NewWorkspaceCopy.newWorkspace(l10n)"], "the machine page's row, after its workspaces")
         XCTAssertTrue(try app("Views/SkillsRunnersView.swift").contains("model.openNewWorkspace(runner.id)"))
         let button = try app("Views/NewWorkspaceButton.swift")
         try assertInOrder(button, ["var visible: Bool = true", "if let initial = machines.first {",

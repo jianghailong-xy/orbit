@@ -57,12 +57,12 @@ struct WorkspaceFolderIcon: View {
     private var reasonTitle: String {
         if let managed { return managed.label }
         if offline { return runnerLabel.isEmpty ? l10n.t(OrbitL10n.Common.runnerOffline) : l10n.t(OrbitL10n.Common.runnerIsOffline, ["name": .text(runnerLabel)]) }
-        return QueuedDiskLow.title
+        return QueuedDiskLow.title(l10n)
     }
 
     private var reasonDetail: String? {
         if let managed { return managed.detail }
-        return offline ? nil : QueuedDiskLow.workspaceWait
+        return offline ? nil : QueuedDiskLow.workspaceWait(l10n)
     }
 
     /// A corner badge says why it is there: on hover as the web's tooltip (Mac, iPad pointer), and on
@@ -140,7 +140,7 @@ struct WorkspaceFolderIcon: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? (offline ? l10n.t(OrbitL10n.Common.runnerOffline) : diskHeld ? QueuedDiskLow.title : waitingHint))
+            .accessibilityLabel(managed?.label ?? (offline ? l10n.t(OrbitL10n.Common.runnerOffline) : diskHeld ? QueuedDiskLow.title(l10n) : waitingHint))
             .accessibilityHidden(managed == nil && !offline && !diskHeld && waiting == 0)
     }
 }
@@ -183,7 +183,7 @@ struct WorkspaceNavigationRow: View {
 
     var body: some View {
         let managedRow = managed
-        let warning = agent.machineRoutingWarning(wakeableRunnerID: app.managedRunner?.status?.runnerId)
+        let warning = agent.machineRoutingWarning(wakeableRunnerID: app.managedRunner?.status?.runnerId, l10n: l10n)
         // The heartbeat's offline reading is not said of a managed runner: its shared state is.
         let offlineNow = offline && managedRow == nil
         let status = WorkspaceNavigationStatusLogic.resolve(
@@ -206,7 +206,7 @@ struct WorkspaceNavigationRow: View {
                         .accessibilityLabel(warning)
                         .help(warning)
                 }
-                if showsMachineCount, let count = agent.machineCountLabel {
+                if showsMachineCount, let count = agent.machineCountLabel(l10n) {
                     Text(" · \(count)")
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
@@ -4190,7 +4190,7 @@ struct AgentFormContent: View {
                         }
                         Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) { }
                     } message: {
-                        Text(agent.deleteMessage)
+                        Text(agent.deleteMessage(l10n))
                     }
             } header: {
                 Text(l10n.t(OrbitL10n.Settings.dangerZone)).foregroundStyle(.red)

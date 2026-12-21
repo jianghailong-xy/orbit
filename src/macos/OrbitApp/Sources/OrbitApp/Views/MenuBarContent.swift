@@ -423,6 +423,7 @@ struct MenuBarRunnerSnapshot {
 /// settings. Refreshes its local config and launchd state off-main each time the menu opens without
 /// reading `runner.log` or hitting the server.
 private struct RunnerTraySection: View {
+    @Environment(\.l10n) private var l10n
     let control: RunnerControl
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
@@ -439,7 +440,7 @@ private struct RunnerTraySection: View {
                 installing: control.isStarting,
                 tooltip: LocalRunnerStatus.line(hasConfig: control.hasLocalRunner,
                                                 installed: control.serviceInstalled,
-                                                status: control.status),
+                                                status: control.status, l10n: l10n),
                 stageText: control.enrollStage
             ),
             busy: actionBusy,

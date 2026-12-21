@@ -212,10 +212,10 @@ final class ClaudeRegionCopyParityTests: XCTestCase {
         let card = try flat(Self.card)
         assertSays(card, "waitingFoot: t('projects.runnerNeverWaitingFoot'),", in: Self.card)
         assertSays(card, "endedFoot: t('projects.runnerNeverEndedFoot'),", in: Self.card)
-        XCTAssertEqual(SessionRunStart.waitingFoot, en.t(OrbitL10n.Projects.runnerNeverWaitingFoot))
-        XCTAssertEqual(SessionRunStart.endedFoot, en.t(OrbitL10n.Projects.runnerNeverEndedFoot))
-        XCTAssertNotEqual(zh.t(OrbitL10n.Projects.runnerNeverWaitingFoot), SessionRunStart.waitingFoot)
-        XCTAssertNotEqual(zh.t(OrbitL10n.Projects.runnerNeverEndedFoot), SessionRunStart.endedFoot)
+        XCTAssertEqual(SessionRunStart.waitingFoot, OrbitL10n.Projects.runnerNeverWaitingFoot)
+        XCTAssertEqual(SessionRunStart.endedFoot, OrbitL10n.Projects.runnerNeverEndedFoot)
+        XCTAssertNotEqual(zh.t(SessionRunStart.waitingFoot), en.t(SessionRunStart.waitingFoot))
+        XCTAssertNotEqual(zh.t(SessionRunStart.endedFoot), en.t(SessionRunStart.endedFoot))
     }
 
     /// A runner page's buttons are title case: its Check Again is the web's words, capitalized.

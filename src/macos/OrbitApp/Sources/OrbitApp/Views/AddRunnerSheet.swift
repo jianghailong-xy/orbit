@@ -168,7 +168,7 @@ struct AddRunnerSheet: View {
                         .foregroundStyle(RunnerInk.green)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(l10n.t(OrbitL10n.Projects.machineRunnerOnlineReady,
-                                    ["machine": .text(RunnerPageFormat.displayName(arrived))]))
+                                    ["machine": .text(RunnerPageFormat.displayName(arrived, l10n: l10n))]))
                             .fixedSize(horizontal: false, vertical: true)
                         Text(MachineSetupCopy.registerNext(l10n))
                             .font(.orbitLabel)
@@ -258,7 +258,7 @@ struct AddRunnerSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(RunnerPageCopy.runnerDeviceNameTaken(name: name, l10n: l10n))
                         .font(.orbitListSubtitle.weight(.semibold))
-                    Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date()),
+                    Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date(), l10n: l10n),
                                           code: ["orbit register --name <new-name>"]))
                         .font(.orbitLabel)
                 }
@@ -484,7 +484,7 @@ struct AddRunnerSheet: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(RunnerPageCopy.runnerDeviceNameTaken(name: name, l10n: l10n))
                     .font(.orbitListSubtitle.weight(.semibold))
-                Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date()),
+                Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date(), l10n: l10n),
                                       code: ["orbit register --name <new-name>"]))
                     .font(.orbitLabel)
                     .fixedSize(horizontal: false, vertical: true)

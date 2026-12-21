@@ -246,7 +246,7 @@ public enum WorktreeBarLogic {
                                         detail: pullRequestFallback(target: target, l10n: l10n),
                                         url: nil, tone: .blue)
         }
-        let card = LandingPullRequestCard.make(pr, main: target)
+        let card = LandingPullRequestCard.make(pr, main: target, l10n: l10n)
         let number = card.stage == .merged ? "" : pr.number.map { " #\($0)" } ?? ""
         let right = card.right.map { " · \($0)" } ?? ""
         return MergePullRequestLine(label: card.head + number + right, detail: card.detail,
@@ -259,7 +259,7 @@ public enum WorktreeBarLogic {
         let headline = pr?.number.map {
             l10n.t(OrbitL10n.Sessions.consoleOpenedPrNumber, ["number": .text(String($0)), "target": .text(target)])
         } ?? l10n.t(OrbitL10n.Sessions.consoleOpenedPr, ["target": .text(target)])
-        let detail = pr.map { LandingPullRequestCard.make($0, main: target).detail }
+        let detail = pr.map { LandingPullRequestCard.make($0, main: target, l10n: l10n).detail }
             ?? pullRequestFallback(target: target, l10n: l10n)
         return (headline, detail)
     }

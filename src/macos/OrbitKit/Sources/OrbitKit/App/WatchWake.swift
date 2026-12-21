@@ -301,12 +301,12 @@ public enum WatchWakeCard {
 /// session is not woken this time and the watch does not send it again. That is why it asks first,
 /// and `consequence` is what the asking says.
 public enum WatchWakeQueue {
-    public static let status = "Queued for next turn"
-    public static let withdraw = "Withdraw wake"
-    public static let consequence =
-        "If withdrawn, this session is not woken this time, and the watch won't send it again."
-    public static let confirmTitle = "Withdraw this wake?"
-    public static let keep = "Keep it queued"
+    // Catalog keys, resolved with `OrbitL10n.t`.
+    public static let status = OrbitL10n.Sessions.trayQueued
+    public static let withdraw = OrbitL10n.Sessions.consoleWithdrawWake
+    public static let consequence = OrbitL10n.Sessions.consoleWithdrawWakeDetail
+    public static let confirmTitle = OrbitL10n.Sessions.consoleWithdrawWakeTitle
+    public static let keep = OrbitL10n.Sessions.consoleKeepQueued
 }
 
 private func slice(_ match: NSTextCheckingResult, _ index: Int, in text: String) -> String? {

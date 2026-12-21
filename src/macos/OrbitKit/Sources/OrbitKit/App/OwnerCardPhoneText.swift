@@ -7,23 +7,43 @@ import Foundation
 ///
 /// iOS first (D3 = A): the Mac and Android keep the "Who fixes it?" card as it is, and so does the
 /// browser, so the words here are this client's own — no web string they are held to.
-extension ExceptionCards {
-    // MARK: the words
+extension ExceptionCards.Words {
+    // MARK: the words, in one UI language
 
-    public static let copyCommand = "Copy command"
-    public static let failedLabel = "Failed"
-    public static let checkFailedWord = "check failed"
-    public static let outputSheetTitle = "Check output"
-    public static let doneWord = "Done"
+    public var copyCommand: String { w(OrbitL10n.Projects.worktreeCopyCommandLabel) }
+    public var failedLabel: String { w(OrbitL10n.Common.statusFailed) }
+    public var checkFailedWord: String { w(OrbitL10n.Projects.projectExceptionCheckFailedWord) }
+    public var outputSheetTitle: String { w(OrbitL10n.Projects.mergeRecoveryCheckOutput) }
+    public var doneWord: String { w(OrbitL10n.Common.done) }
 
     /// "Full output (171 lines)" — what opens the sheet with the whole output.
-    public static func fullOutputLabel(_ lines: Int) -> String {
-        "Full output (\(lines) \(lines == 1 ? "line" : "lines"))"
+    public func fullOutputLabel(_ lines: Int) -> String {
+        l10n.t(OrbitL10n.Projects.projectExceptionFullOutput, ["count": .number(lines)])
     }
 
     /// "1 failing test", "3 failing tests".
-    public static func failingTestsWord(_ count: Int) -> String {
-        "\(count) failing \(count == 1 ? "test" : "tests")"
+    public func failingTestsWord(_ count: Int) -> String {
+        l10n.t(OrbitL10n.Projects.projectExceptionFailingTests, ["count": .number(count)])
+    }
+}
+
+extension ExceptionCards {
+    // MARK: the words
+
+    public static let copyCommand = en.copyCommand
+    public static let failedLabel = en.failedLabel
+    public static let checkFailedWord = en.checkFailedWord
+    public static let outputSheetTitle = en.outputSheetTitle
+    public static let doneWord = en.doneWord
+
+    /// "Full output (171 lines)" — what opens the sheet with the whole output.
+    public static func fullOutputLabel(_ lines: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).fullOutputLabel(lines)
+    }
+
+    /// "1 failing test", "3 failing tests".
+    public static func failingTestsWord(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).failingTestsWord(count)
     }
 
     // MARK: D2 = A — the failing lines, not the tail
@@ -70,9 +90,10 @@ extension ExceptionCards {
     }
 
     /// "exit 1 after 6m 12s": the Failed row under the command.
-    public static func failedRuns(_ check: IntegrationCheckResult) -> [FactRow.Run] {
-        [.init(text: checkVerdict(check), face: .bad),
-         .init(text: " after \(checkDuration(check.durationMs ?? 0))")]
+    public static func failedRuns(_ check: IntegrationCheckResult,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow.Run] {
+        [.init(text: checkVerdict(check, l10n: l10n), face: .bad),
+         .init(text: " " + checkAfter(check, l10n: l10n))]
     }
 
     // MARK: rule 4 — clamped facts
@@ -85,8 +106,9 @@ extension ExceptionCards {
 
     /// The subline as a phone draws it: one line, so a title someone wrote over two lines does not
     /// open a second one under the clamp.
-    public static func phoneSubline(_ row: ProjectOpenItemRow, projectName: String?) -> String {
-        whoFixesSubline(row, projectName: projectName)
+    public static func phoneSubline(_ row: ProjectOpenItemRow, projectName: String?,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        whoFixesSubline(row, projectName: projectName, l10n: l10n)
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
@@ -97,30 +119,35 @@ extension ExceptionCards {
     /// then the rows every client draws, with the Check row's command alone (one line, and "Copy
     /// command" under it: the view's) and its verdict moved to a Failed row of its own. The check's
     /// log rides on nothing: the view draws its failing lines under these.
-    public static func phoneDetailRows(_ row: ProjectOpenItemRow, projectName: String?) -> [FactRow] {
+    public static func phoneDetailRows(_ row: ProjectOpenItemRow, projectName: String?,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow] {
+        let w = Words(l10n)
         var rows: [FactRow] = []
-        if let task = row.facts?.task?.title { rows.append(FactRow(label: taskLabel, value: task)) }
-        for fact in detailRows(row, projectName: projectName) {
-            guard fact.label == checkLabel, let check = row.facts?.check else {
+        if let task = row.facts?.task?.title { rows.append(FactRow(label: w.taskLabel, value: task)) }
+        for fact in detailRows(row, projectName: projectName, l10n: l10n) {
+            guard fact.label == w.checkLabel, let check = row.facts?.check else {
                 rows.append(fact)
                 continue
             }
-            rows.append(FactRow(label: checkLabel, value: check.command, mono: true))
-            rows.append(FactRow(label: failedLabel, runs: failedRuns(check)))
+            rows.append(FactRow(label: w.checkLabel, value: check.command, mono: true))
+            rows.append(FactRow(label: w.failedLabel, runs: failedRuns(check, l10n: l10n)))
         }
         return rows
     }
 
     /// The folded Details line on a phone: "Details · check failed · 1 failing test". The landing
     /// is a link inside Details, so the summary no longer names it.
-    public static func phoneDetailsSummary(_ row: ProjectOpenItemRow) -> String {
+    public static func phoneDetailsSummary(_ row: ProjectOpenItemRow,
+                                           l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
         let files = row.facts?.files.count ?? 0
         let check = row.facts?.check
         let failing = failingLines(check?.outputTail)?.failing ?? 0
-        return [detailsLabel,
-                files > 0 ? "\(files) file\(files == 1 ? "" : "s")" : nil,
-                check != nil ? checkFailedWord : nil,
-                failing > 0 ? failingTestsWord(failing) : nil].compactMap { $0 }.joined(separator: " · ")
+        return [w.detailsLabel,
+                files > 0 ? l10n.t(OrbitL10n.Projects.projectFileCount, ["count": .number(files)]) : nil,
+                check != nil ? w.checkFailedWord : nil,
+                failing > 0 ? w.failingTestsWord(failing) : nil]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -128,10 +155,22 @@ extension ExceptionCards {
 /// to the coordinator · Show" — which opens in place. Nothing settled is drawn at full card size
 /// above an item that still needs the reader.
 public enum SettledExceptionFold {
-    public static let show = "Show"
-    public static let hide = "Hide"
-    public static let settledWord = "settled"
-    public static let noLongerOpenWord = "no longer open"
+    /// The fold row's words in one UI language; the statics below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var show: String { l10n.t(OrbitL10n.Projects.projectNativeLaneShow) }
+        public var hide: String { l10n.t(OrbitL10n.Projects.projectNativeLaneHide) }
+        public var settledWord: String { l10n.t(OrbitL10n.Projects.criteriaDecisionBadgeSettled) }
+        public var noLongerOpenWord: String { l10n.t(OrbitL10n.Projects.projectExceptionFoldNoLongerOpen) }
+    }
+    static let en = Words(OrbitL10n(.en))
+
+    public static let show = en.show
+    public static let hide = en.hide
+    public static let settledWord = en.settledWord
+    public static let noLongerOpenWord = en.noLongerOpenWord
 
     /// Where one exception card stands, as the transcript asks it.
     public enum Standing: Equatable, Sendable {
@@ -167,7 +206,7 @@ public enum SettledExceptionFold {
 
     /// The runs to fold: settled exception cards one after another, with an open one directly
     /// under the last of them. Settled cards with nothing open under them stay as they are.
-    public static func runs(_ rows: [TranscriptRow],
+    public static func runs(_ rows: [TranscriptRow], l10n: OrbitL10n = OrbitL10n(.en),
                             standing: (String) -> Standing) -> [Run] {
         var runs: [Run] = []
         var pending: [(id: String, receipt: String?)] = []
@@ -179,7 +218,7 @@ public enum SettledExceptionFold {
             case .open:
                 if !pending.isEmpty {
                     runs.append(Run(headID: pending[0].id, memberIDs: pending.map(\.id),
-                                    line: line(receipts: pending.map(\.receipt))))
+                                    line: line(receipts: pending.map(\.receipt), l10n: l10n)))
                 }
                 pending = []
             case .other:
@@ -191,10 +230,16 @@ public enum SettledExceptionFold {
 
     /// "2 sent back to the coordinator" when every card ended the same way here; "1 no longer
     /// open" for cards that ended elsewhere; "3 settled" for a mix.
-    public static func line(receipts: [String?]) -> String {
-        let words = Set(receipts.map { $0.map(lowercasedFirst) ?? noLongerOpenWord })
-        let word = words.count == 1 ? words.first! : settledWord
-        return "\(receipts.count) \(word)"
+    public static func line(receipts: [String?], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
+        // `lowercasedFirst` is ENGLISH grammar and deliberately only that: "Sent back to the
+        // coordinator" reads as a sentence and has to read as a clause here. Chinese has no case,
+        // so the receipt goes in as it stands — do not "fix" this into a general rule.
+        let words = Set(receipts.map { $0.map { l10n.language == .en ? lowercasedFirst($0) : $0 }
+            ?? w.noLongerOpenWord })
+        let word = words.count == 1 ? words.first! : w.settledWord
+        return l10n.t(OrbitL10n.Projects.projectExceptionFoldLine,
+                      ["count": .text(String(receipts.count)), "word": .text(word)])
     }
 
     /// The rows drawn: a folded run keeps its first card's row (which draws the fold row) and

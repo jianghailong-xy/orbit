@@ -218,9 +218,11 @@ final class BackgroundWakeCopyParityTests: XCTestCase {
         let web = try flat(Self.webCard)
         let titles = try section(web, from: "function backgroundWakeTitle(", to: "\n}", Self.webCard)
 
-        assertWritten(titles, BackgroundWakeCard.title(wake(jobs: [])),
+        assertWritten(titles, OrbitL10n.Sessions.consoleHandoffWaitWakeup,
                       "the title of a turn a wakeup opened", Self.webCard)
-        XCTAssertEqual(BackgroundWakeCard.title(wake(jobs: [job()], wakeups: [wakeup(reason: nil)])), "Scheduled wakeup")
+        XCTAssertEqual(BackgroundWakeCard.title(), OrbitL10n(.en).t(OrbitL10n.Sessions.consoleHandoffWaitWakeup))
+        XCTAssertEqual(BackgroundWakeCard.title(), "Scheduled wakeup")
+        XCTAssertNotEqual(BackgroundWakeCard.title(OrbitL10n(.zhHans)), BackgroundWakeCard.title())
         XCTAssertFalse(web.contains("Background job"), "\(Self.webCard) titles a job's news again")
     }
 
@@ -264,13 +266,13 @@ final class BackgroundWakeCopyParityTests: XCTestCase {
         let web = try flat(Self.webCard)
 
         // Who queued it, in the fold: nobody typed this.
-        assertRendered(web, BackgroundWakeCard.meta, "the line saying a wakeup queued the turn", Self.webCard)
+        assertDraws(web, BackgroundWakeCard.meta, "the line saying a wakeup queued the turn", Self.webCard)
         // When, on the line itself.
         assertBuilt(web, "className=\"bgwake-time\">{relTime(ts, t)}", "how the line dates itself", Self.webCard)
 
-        assertRendered(web, BackgroundWakeCard.undelivered, "the undelivered line", Self.webCard)
-        assertRendered(web, BackgroundWakeCard.rawSummary,
-                       "the fold the original text stays behind", Self.webCard)
+        assertDraws(web, BackgroundWakeCard.undelivered, "the undelivered line", Self.webCard)
+        assertDraws(web, BackgroundWakeCard.rawSummary,
+                    "the fold the original text stays behind", Self.webCard)
 
         // Scheduled prompts keep their logical-line threshold.
         let shown = try capture(web, "const TAIL_LINES = (\\d+)", "TAIL_LINES", Self.webCard)
@@ -280,8 +282,9 @@ final class BackgroundWakeCopyParityTests: XCTestCase {
     func testTheDetailsLabelIsTheSameOnBothClients() throws {
         let web = try flat(Self.webCard)
         let native = try flat(Self.nativeCard)
-        assertRendered(web, "Details", "the details label", Self.webCard)
-        assertWritten(native, "Details", "the details label", Self.nativeCard)
+        assertDraws(web, OrbitL10n.Sessions.transcriptDetails, "the details label", Self.webCard)
+        assertBuilt(native, "Text(l10n.t(OrbitL10n.Sessions.transcriptDetails))", "the details label", Self.nativeCard)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptDetails), "Details")
         XCTAssertFalse(native.contains("Job details"), "the line still opens a job's details: its card has them")
     }
 
@@ -312,11 +315,21 @@ final class BackgroundWakeCopyParityTests: XCTestCase {
         // A wakeup's row: how far out it was asked for, and when it came due.
         let wakeupMeta = try section(web, from: "className=\"bgwake-wakeup-meta\"", to: "</div>",
                                      Self.webCard)
-        assertBuilt(wakeupMeta, "`Asked for ${formatSpan(wakeup.delaySeconds * 1000)} out`",
+        assertBuilt(wakeupMeta, "t('\(OrbitL10n.Projects.wakeAskedFor)', { span: spanWords(formatSpan(wakeup.delaySeconds * 1000), t) })",
                     "how far out a wakeup was asked for", Self.webCard)
-        assertBuilt(wakeupMeta, "`came due ${relTime(wakeup.dueAt, t)}`",
+        assertBuilt(wakeupMeta, "t('\(OrbitL10n.Projects.wakeCameDue)', { ago: relTime(wakeup.dueAt, t) })",
                     "when a wakeup came due", Self.webCard)
         assertWritten(wakeupMeta, " · ", "what parts the wakeup's row apart", Self.webCard)
+    }
+
+    /// The other end draws the catalog message this client holds the key of, and both languages have it.
+    private func assertDraws(_ source: String, _ key: String, _ what: String, _ file: String,
+                             line: UInt = #line) {
+        XCTAssertTrue(source.contains("t('\(key)')"), "\(what) drifted: \(file) no longer draws \(key)",
+                      file: #filePath, line: line)
+        let en = OrbitL10n(.en).t(key), zh = OrbitL10n(.zhHans).t(key)
+        XCTAssertNotEqual(en, key, "\(key) is not in the catalog", file: #filePath, line: line)
+        XCTAssertNotEqual(zh, en, "\(key) has no Chinese", file: #filePath, line: line)
     }
 
     // MARK: fixtures

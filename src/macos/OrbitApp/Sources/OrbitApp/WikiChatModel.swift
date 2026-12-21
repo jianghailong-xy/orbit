@@ -73,7 +73,7 @@ enum ChatOrigin: Equatable {
         var closing: String = ""
     }
 
-    var copy: Copy {
+    func copy(_ l10n: OrbitL10n) -> Copy {
         switch self {
         case .wiki:
             return Copy(history: WikiChatCopy.history, noHistory: WikiChatCopy.noHistory, emptyHint: WikiChatCopy.emptyHint,
@@ -83,9 +83,10 @@ enum ChatOrigin: Equatable {
                         emptyNote: nil, placeholder: DriveChatCopy.placeholder)
         case .scheduled:
             // The opening's own words come from the server (`WikiChatModel.copy`); these stand until it is read.
-            return Copy(history: ScheduledChatCopy.history, noHistory: ScheduledChatCopy.noHistory, emptyHint: "",
-                        emptyNote: "", placeholder: ScheduledChatCopy.placeholder,
-                        chooseWorkspace: ScheduledChatCopy.chooseWorkspace, noWorkspace: ScheduledChatCopy.noWorkspace,
+            return Copy(history: l10n.t(ScheduledChatCopy.history), noHistory: l10n.t(ScheduledChatCopy.noHistory), emptyHint: "",
+                        emptyNote: "", placeholder: l10n.t(ScheduledChatCopy.placeholder),
+                        chooseWorkspace: l10n.t(ScheduledChatCopy.chooseWorkspace),
+                        noWorkspace: l10n.t(ScheduledChatCopy.noWorkspace),
                         examples: [])
         }
     }
@@ -200,9 +201,9 @@ final class WikiChatModel {
 
     /// The words this chat says where they differ by origin.
     var copy: ChatOrigin.Copy {
-        guard origin == .scheduled, let opening = scheduledRead?.opening else { return origin.copy }
+        let base = origin.copy(OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)))
+        guard origin == .scheduled, let opening = scheduledRead?.opening else { return base }
         // Orbit's opening (§4.1): the counts and the next run, then the examples, then what applies at once.
-        let base = origin.copy
         return ChatOrigin.Copy(history: base.history, noHistory: base.noHistory,
                                emptyHint: [opening.summary, opening.nextText].compactMap { $0 }.joined(separator: " "),
                                emptyNote: opening.examplesLead, placeholder: base.placeholder,

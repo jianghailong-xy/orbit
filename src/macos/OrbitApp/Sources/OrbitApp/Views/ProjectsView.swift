@@ -264,6 +264,7 @@ private struct ProjectGroupSection: View {
 /// One project on the index: title and last activity; the chip that says who has to act; the
 /// lanes as a meter with their counts; and the line its work lands on.
 struct ProjectRow: View {
+    @Environment(\.l10n) private var l10n
     let project: ProjectSummary
     let now: Date
 
@@ -286,7 +287,7 @@ struct ProjectRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            if let chip = ProjectAttention.chip(of: project, now: now) {
+            if let chip = ProjectAttention.chip(of: project, now: now, l10n: l10n) {
                 let warning = chip.tone == .warning
                 Text(chip.text)
                     .font(.orbitLabel.weight(.semibold))
@@ -624,21 +625,21 @@ struct ProjectDetailView: View {
         }
         // Change workspace's one question (04-change): Move conversation or Start a new one there
         // where both work, only the new start — saying why — where the conversation cannot come.
-        .orbitConfirmation({ CoordinatorChangeCopy.title(project: document.title, to: $0.row.name) },
+        .orbitConfirmation({ CoordinatorChangeCopy.Words(l10n).title(project: document.title, to: $0.row.name) },
                            isPresented: Binding(get: { changingTo != nil }, set: { if !$0 { changingTo = nil } }),
                            presenting: changingTo) { pick in
             if pick.row.way == .move, let targets = pick.targets {
-                Button(CoordinatorChangeCopy.move) { moveCoordinatorConversation(store, to: pick.row, targets: targets) }
+                Button(CoordinatorChangeCopy.Words(l10n).move) { moveCoordinatorConversation(store, to: pick.row, targets: targets) }
                     .keyboardShortcut(.defaultAction)
-                Button(CoordinatorChangeCopy.startThere) { replaceCoordinator(store, inWorkspace: pick.row.workspaceId) }
-                Button(CoordinatorChangeCopy.cancel, role: .cancel) {}
+                Button(CoordinatorChangeCopy.Words(l10n).startThere) { replaceCoordinator(store, inWorkspace: pick.row.workspaceId) }
+                Button(CoordinatorChangeCopy.Words(l10n).cancel, role: .cancel) {}
             } else {
                 let outgoing = OutgoingCoordinator(store.coordinator)
-                Button(CoordinatorChangeCopy.newAction(pick.row.name, outgoing: outgoing),
+                Button(CoordinatorChangeCopy.Words(l10n).newAction(pick.row.name, outgoing: outgoing),
                        role: outgoing == .open ? .destructive : nil) {
                     replaceCoordinator(store, inWorkspace: pick.row.workspaceId)
                 }
-                Button(CoordinatorChangeCopy.cancel, role: .cancel) {}
+                Button(CoordinatorChangeCopy.Words(l10n).cancel, role: .cancel) {}
             }
         } message: { pick in
             Text(changeParagraphs(pick, store).joined(separator: "\n\n"))
@@ -922,9 +923,9 @@ struct ProjectDetailView: View {
                     Image(systemName: "folder")
                         .frame(width: 20)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(CoordinatorChangeCopy.button)
+                        Text(CoordinatorChangeCopy.Words(l10n).button)
                             .lineLimit(1)
-                        Text(CoordinatorChangeCopy.foot)
+                        Text(CoordinatorChangeCopy.Words(l10n).foot)
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1089,7 +1090,7 @@ struct ProjectDetailView: View {
         let suggestion = store.openItems?.startRequest?.startRequest?.settings
         let text = RunSettings.undecidedLine(
             suggested: suggestion?.line,
-            main: StartProject.mainBranch(suggested: suggestion?.upstreamRef, standing: view))
+            main: StartProject.mainBranch(suggested: suggestion?.upstreamRef, standing: view), l10n: l10n)
         return (text, true)
     }
 
@@ -1416,7 +1417,7 @@ struct ProjectDetailView: View {
                 // Directly into the main branch the start card opens with.
                 Text(row.startRequest.map {
                     StartProject.requestSummary($0.settings, main: StartProject.mainBranch(
-                        suggested: $0.settings.upstreamRef, standing: store.integration))
+                        suggested: $0.settings.upstreamRef, standing: store.integration), l10n: l10n)
                 } ?? row.detailLine)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 Text("\(ProjectPage.who(row, l10n: l10n)) · \(ProjectPage.waitingLabel(row, now: now, l10n: l10n))")
@@ -1507,9 +1508,9 @@ struct ProjectDetailView: View {
                 Text(ProjectPage.who(row, l10n: l10n)).font(.orbitMeta).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(row.baseline == nil ? row.listTitle(owner: language) : ExceptionCards.headingLine(row)).font(.orbitSubtext.weight(.semibold))
+                Text(row.baseline == nil ? row.listTitle(owner: language) : ExceptionCards.headingLine(row, l10n: l10n)).font(.orbitSubtext.weight(.semibold))
                 if row.baseline != nil {
-                    if case .rows(let block) = ExceptionCards.facts(row) {
+                    if case .rows(let block) = ExceptionCards.facts(row, l10n: l10n) {
                         ForEach(Array(block.rows.enumerated()), id: \.offset) { _, fact in
                             Text(fact.label.isEmpty ? fact.value : fact.label + ": " + fact.value).font(.orbitLabel)
                         }
@@ -1526,10 +1527,11 @@ struct ProjectDetailView: View {
                 // §4.7 H1 / §10.8: the rerun or observation handling it, while that is in flight —
                 // the row is still open, and says so rather than "handled", as the web's row does.
                 if let handling = row.handling {
-                    (Text(ExceptionCards.handlingLabel).fontWeight(.semibold).foregroundColor(.accentColor)
+                    (Text(ExceptionCards.Words(l10n).handlingLabel).fontWeight(.semibold).foregroundColor(.accentColor)
                      + Text(" " + ExceptionCards.handlingLine(
                         row, handling, now: now,
-                        main: store.integration.flatMap(RunSettings.storedMainBranch) ?? RunSettings.defaultMainBranch)))
+                        main: store.integration.flatMap(RunSettings.storedMainBranch) ?? RunSettings.defaultMainBranch,
+                        l10n: l10n)))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
@@ -1642,11 +1644,11 @@ struct ProjectDetailView: View {
     private func changeParagraphs(_ pick: CoordinatorChangePick, _ store: ProjectDetailModel) -> [String] {
         let from = store.coordinator?.coordination.workspaceName
         if pick.row.way == .move, let targets = pick.targets {
-            return CoordinatorChangeCopy.moveParagraphs(
+            return CoordinatorChangeCopy.Words(l10n).moveParagraphs(
                 to: pick.row.name, from: from ?? "",
-                files: SessionMoveCopy.filesSentence(targets, from: from ?? ""))
+                files: SessionMoveCopy.filesSentence(targets, from: from ?? "", l10n: l10n))
         }
-        return CoordinatorChangeCopy.newParagraphs(to: pick.row.name, from: from,
+        return CoordinatorChangeCopy.Words(l10n).newParagraphs(to: pick.row.name, from: from,
                                                    outgoing: OutgoingCoordinator(store.coordinator),
                                                    reason: pick.row.reason)
     }
@@ -1819,7 +1821,7 @@ struct ProjectDetailView: View {
                             Spacer(minLength: 8)
                             if changeMoving {
                                 ProgressView().controlSize(.small)
-                                Text(SessionMoveCopy.moving)
+                                Text(SessionMoveCopy.Words(l10n).moving)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             } else {
@@ -1860,7 +1862,7 @@ struct ProjectDetailView: View {
                 // The way out of a workspace that broke, or of a conversation in Trash: the next
                 // coordinator, somewhere it can open.
                 if status.state == .unavailable || status.state == .trashed {
-                    Button(CoordinatorChangeCopy.button) { pageSheet = .coordinatorChange }
+                    Button(CoordinatorChangeCopy.Words(l10n).button) { pageSheet = .coordinatorChange }
                         .disabled(store.busy || changeMoving)
                 }
                 if changeMoving {
@@ -1872,7 +1874,7 @@ struct ProjectDetailView: View {
                     if !inlineMoving {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(SessionMoveCopy.moving).font(.orbitLabel).foregroundStyle(.secondary)
+                            Text(SessionMoveCopy.Words(l10n).moving).font(.orbitLabel).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -2028,7 +2030,7 @@ struct ProjectDetailView: View {
                     .fill(Color.white.opacity(0.24))
                     .frame(width: 1, height: 18)
                 OrbitMenu(align: .trailing, minWidth: 300, wrapLabels: true) {
-                    OrbitMenuAction(CoordinatorChangeCopy.button, subtitle: CoordinatorChangeCopy.foot,
+                    OrbitMenuAction(CoordinatorChangeCopy.Words(l10n).button, subtitle: CoordinatorChangeCopy.Words(l10n).foot,
                                     systemImage: "folder") {
                         pageSheet = .coordinatorChange
                     }
@@ -2162,7 +2164,7 @@ struct ProjectDetailView: View {
     private func runSettingsSummary(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
                                     document: ProjectDocument) -> some View {
         let summary = RunSettings.summary(view, projectID: document.id,
-                                          maxConcurrentTasks: store.pendingConcurrency ?? document.maxConcurrentTasks)
+                                          maxConcurrentTasks: store.pendingConcurrency ?? document.maxConcurrentTasks, l10n: l10n)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle().fill(Color.accentColor).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
@@ -2201,7 +2203,7 @@ struct ProjectDetailView: View {
                         .lineLimit(1)
                 }
                 if RunSettings.storedMainBranch(view) == nil {
-                    Text(RunSettings.lineLocked(since: view.startedAt.flatMap { RelativeTime.ago($0, now: now) }))
+                    Text(RunSettings.lineLocked(since: view.startedAt.flatMap { RelativeTime.ago($0, now: now) }, l10n: l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2255,7 +2257,7 @@ struct ProjectDetailView: View {
     private func mainBranchSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
                                    now: Date) -> some View {
         if let main = RunSettings.storedMainBranch(view),
-           let note = RunSettings.mainBranchNote(view, since: view.startedAt.flatMap { RelativeTime.ago($0, now: now) }) {
+           let note = RunSettings.mainBranchNote(view, since: view.startedAt.flatMap { RelativeTime.ago($0, now: now) }, l10n: l10n) {
             VStack(alignment: .leading, spacing: 4) {
                 if view.locked {
                     HStack(spacing: 8) {
@@ -2410,7 +2412,7 @@ struct ProjectDetailView: View {
             }
             .buttonStyle(.borderless)
             .disabled(store.busy)
-            Text(RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main))
+            Text(RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2469,7 +2471,7 @@ struct ProjectDetailView: View {
                 case .card:
                     ProjectGraphCard(graph: graph, expanded: $expandedFolds, onOpenTask: openTask)
                 case .empty:
-                    Text(ProjectGraph.emptyNotice)
+                    Text(ProjectGraph.emptyNotice(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)

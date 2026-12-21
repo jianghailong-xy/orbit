@@ -62,7 +62,7 @@ final class LandingObservationWiringTests: XCTestCase {
                       "Observe again opens its question rather than writing")
         let accept = try section(card, from: "private func accept(_ row: ProjectOpenItemRow) {",
                                  to: "/// The Abandon press")
-        XCTAssertTrue(accept.contains("if await console.acceptItem(row) { receipt = ExceptionCards.accepted }"),
+        XCTAssertTrue(accept.contains("if await console.acceptItem(row) { receipt = cardWords.accepted }"),
                       "the receipt only once the door took it")
         XCTAssertTrue(accept.contains("guard !sending else { return }"))
         XCTAssertTrue(card.contains("ObserveAgainPanel(console: console, sending: $sending) { observing = false }"),
@@ -86,7 +86,7 @@ final class LandingObservationWiringTests: XCTestCase {
     /// The fifth kind wears its own word and the merge's mark; the handling rows follow the facts.
     func testTheCardSaysWhatItIsAndWhatIsHandlingIt() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("title: ExceptionCards.title(shownKind, isPause: isPause),"),
+        XCTAssertTrue(card.contains("title: ExceptionCards.title(shownKind, isPause: isPause, l10n: l10n),"),
                       "the header is the model's word for the kind")
         XCTAssertTrue(card.contains(": shownKind == .landedWithoutConfirmation ? \"arrow.triangle.merge\""),
                       "with the merge's mark, as the banner and Android draw it")
@@ -97,7 +97,7 @@ final class LandingObservationWiringTests: XCTestCase {
         let block = try section(card, from: "@ViewBuilder private func handlingBlock(",
                                 to: "/// One row of the fact block")
         XCTAssertTrue(block.contains("ExceptionCards.handlingRows("))
-        XCTAssertTrue(block.contains("main: console.projectDone?.main ?? RunSettings.defaultMainBranch)"),
+        XCTAssertTrue(block.contains("main: console.projectDone?.main ?? RunSettings.defaultMainBranch, l10n: l10n)"),
                       "an observation names the project's main branch, from the console's read")
         XCTAssertTrue(block.contains("factRow(fact)"), "in the fact block's own row shape")
     }
@@ -106,11 +106,11 @@ final class LandingObservationWiringTests: XCTestCase {
     /// press, and the field stops at the ceiling — and keeps the words until the door took them.
     func testObserveAgainsQuestionHoldsTheDoorsOwnLine() throws {
         let panel = try source(Self.panel)
-        XCTAssertTrue(panel.contains("Text(ExceptionCards.observeTitle)") && panel.contains("Text(ExceptionCards.observeBody)"))
-        XCTAssertTrue(panel.contains("TextField(ExceptionCards.observeReason, text: $reason, axis: .vertical)"))
+        XCTAssertTrue(panel.contains("Text(cardWords.observeTitle)") && panel.contains("Text(cardWords.observeBody)"))
+        XCTAssertTrue(panel.contains("TextField(cardWords.observeReason, text: $reason, axis: .vertical)"))
         XCTAssertTrue(panel.contains("ExceptionCards.observeMaxLength"))
         XCTAssertTrue(panel.contains(".disabled(sending || ExceptionCards.observeRequest(reason) == nil)"))
-        XCTAssertTrue(panel.contains("Text(ExceptionCards.observeAgain).approvalActionLabel()"))
+        XCTAssertTrue(panel.contains("Text(cardWords.observeAgain).approvalActionLabel()"))
         let submit = try section(panel, from: "private func observe() {", to: "\n    }\n")
         XCTAssertTrue(submit.contains("guard !sending, ExceptionCards.observeRequest(reason) != nil else { return }"))
         let took = try XCTUnwrap(submit.range(of: "if await console.observeIntegration(reason: reason) {"))
@@ -129,14 +129,14 @@ final class LandingObservationWiringTests: XCTestCase {
                                  to: "func observeIntegration(reason: String)")
         XCTAssertTrue(accept.contains("try await api.acceptOpenItem(projectID: projectID, itemID: row.itemId)"))
         XCTAssertTrue(accept.contains("await refreshRulerQuestions(force: true)"))
-        XCTAssertTrue(accept.contains("statusMessage = \"\\(ExceptionCards.notAccepted) — \\(APIClient.failureReason(error)).\""))
+        XCTAssertTrue(accept.contains("statusMessage = \"\\(cardWords.notAccepted) — \\(APIClient.failureReason(error)).\""))
         let observe = try section(console, from: "func observeIntegration(reason: String) async -> Bool {",
                                   to: "/// The merge candidate whose card this conversation has delivered")
         XCTAssertTrue(observe.contains("let request = ExceptionCards.observeRequest(reason) else { return false }"),
                       "the console holds the same line as the field")
         XCTAssertTrue(observe.contains("try await api.observeIntegration(projectID: projectID, request)"))
         XCTAssertTrue(observe.contains("await refreshRulerQuestions(force: true)"))
-        XCTAssertTrue(observe.contains("statusMessage = \"\\(ExceptionCards.notObserved) — \\(APIClient.failureReason(error)).\""))
+        XCTAssertTrue(observe.contains("statusMessage = \"\\(cardWords.notObserved) — \\(APIClient.failureReason(error)).\""))
 
         let api = try source(Self.api)
         XCTAssertTrue(api.contains("try await postRaw(\"projects/\\(projectID)/open-items/\\(itemID)/accept\", body: Optional<Empty>.none)"),
@@ -192,7 +192,7 @@ final class LandingObservationWiringTests: XCTestCase {
                               from: "private func openItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date)",
                               to: "private func perform(")
         XCTAssertTrue(row.contains("if let handling = row.handling {"))
-        XCTAssertTrue(row.contains("Text(ExceptionCards.handlingLabel)"))
+        XCTAssertTrue(row.contains("Text(ExceptionCards.Words(l10n).handlingLabel)"))
         XCTAssertTrue(row.contains("ExceptionCards.handlingLine("))
     }
 }

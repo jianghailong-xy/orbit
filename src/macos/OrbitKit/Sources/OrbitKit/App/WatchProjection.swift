@@ -580,10 +580,10 @@ public enum WatchProjection {
     /// outranks the lifecycle, and the lifecycle words are the ones the browser draws — the rule the
     /// Orbit link card draws a task by. Nil for a session (`stripGlyph`) and for a target the watch
     /// carries no standing for.
-    public static func stripPill(_ target: WatchTarget) -> TaskPill? {
+    public static func stripPill(_ target: WatchTarget, l10n: OrbitL10n = OrbitL10n(.en)) -> TaskPill? {
         guard target.targetKind == .task, let standing = target.targetStatus else { return nil }
-        return TaskListLogic.overlayPill(running: standing.running, queued: standing.queued)
-            ?? ReferencedTaskNote.pill(status: standing.status)
+        return TaskListLogic.overlayPill(running: standing.running, queued: standing.queued, l10n: l10n)
+            ?? ReferencedTaskNote.pill(status: standing.status, l10n: l10n)
     }
 
     /// A session target's standing — a landing says how its landing stands, as its run state reads
@@ -608,18 +608,25 @@ public enum WatchProjection {
         let facts = standing.displayFacts
         if let display = SessionDisplay.state(facts) {
             if let mark = SessionDisplay.marks(facts)?.first {
-                return .init(shape: .symbol(mark.symbol), tone: mark.tone, label: mark.word)
+                return .init(shape: .symbol(mark.symbol), tone: mark.tone, label: mark.localizedWord(l10n))
             }
             if facts.released != true {
                 if display == .idle, facts.waitingOn == .wake {
                     let icon = SessionRowIcon.willResume
-                    return .init(shape: .symbol(icon.symbol), tone: icon.tone, label: icon.tip)
+                    return .init(shape: .symbol(icon.symbol), tone: icon.tone, label: icon.localizedTip(l10n))
                 }
-                return display.glyph
+                return display.localizedGlyph(l10n)
             }
         }
         let state = SessionRunState(rawValue: standing.status) ?? .unknown
-        return SessionStatusGlyph.make(runState: state, successLabel: "Finished")
+        let glyph = SessionStatusGlyph.make(runState: state)
+        let word: String
+        switch state {
+        case .awaitingInput: word = l10n.t(OrbitL10n.Sessions.lineWaitingForReply)
+        case .unknown: word = l10n.t(OrbitL10n.Sessions.displayEnded)
+        default: word = ShareMarkdown.runLabel(state, l10n: l10n)
+        }
+        return .init(shape: glyph.shape, tone: glyph.tone, label: word, pulse: glyph.pulse)
     }
 
     /// The targets an opened strip lists for one watch: the live ones, each once and a task's run
@@ -669,17 +676,17 @@ public enum WatchProjection {
         }
     }
 
-    /// A write that didn't go through, as one sentence. `verb` is the write's own ("follow").
-    public static func failureMessage(_ error: Error, verb: String) -> String {
+    /// A follow that didn't go through, as one sentence.
+    public static func followFailed(_ error: Error, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         // A 404 is this surface's own reading of a refusal — a watch that is gone is gone, whatever
         // the body says. Everything else is the shared prose.
         let reason: String
         if case APIError.http(status: 404, body: _) = error {
-            reason = "it no longer exists"
+            reason = l10n.t(OrbitL10n.Projects.watchGoneReason)
         } else {
             reason = APIClient.failureReason(error)
         }
-        return "Couldn't \(verb) the watch — \(reason)."
+        return l10n.t(OrbitL10n.Projects.watchFollowFailed, ["reason": .text(reason)])
     }
 }
 

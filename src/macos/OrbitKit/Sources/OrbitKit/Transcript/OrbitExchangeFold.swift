@@ -72,9 +72,23 @@ public struct OrbitExchange: Identifiable, Equatable, Sendable {
             if let named { return l10n.t(OrbitL10n.Sessions.exchangeRunNoticeNamed, ["title": named]) }
         case .reply:
             if let named { return l10n.t(OrbitL10n.Sessions.exchangeReplyFrom, ["title": named]) }
+        case .watch:
+            for kind in WatchWakeCard.titleKeys.keys {
+                if let said = retitled(WatchWakeCard.title(kind), WatchWakeCard.title(kind, l10n: l10n), inTask) { return said }
+            }
+        case .job:
+            if let said = retitled(BackgroundWakeCard.title(), BackgroundWakeCard.title(l10n), inTask) { return said }
         default: break
         }
         return inTask ? whatInTask ?? what : what
+    }
+
+    /// A wake's words with its card's own title in the reader's language; the name after it stays as it is.
+    /// Nil when `what` does not start with `title`.
+    private func retitled(_ title: String, _ local: String, _ inTask: Bool) -> String? {
+        let said = inTask ? whatInTask ?? what : what
+        guard said == title || said.hasPrefix("\(title): ") else { return nil }
+        return local + said.dropFirst(title.count)
     }
 
     /// Every transcript item id the exchange holds — its opening bubble's and every row's under it —
@@ -334,7 +348,7 @@ public enum OrbitExchangeFold {
         // `BgJobCard`): only a wakeup coming due beside it folds.
         let subagent = SubagentFinishedText.parse(bubble.note)
         if let wake = BgJobCard.wakeupsOnly(BackgroundWakeText.parse(subagent?.rest ?? bubble.note)) {
-            let title = BackgroundWakeCard.title(wake)
+            let title = BackgroundWakeCard.title()
             let name = BackgroundWakeCard.lineName(wake)
             return OrbitExchange(id: bubble.id, ts: ts, what: name.map { "\(title): \($0)" } ?? title,
                                  reply: "", category: .job, target: nil)

@@ -286,7 +286,7 @@ struct UserTurnRow: View {
                                            onCancelQueued: cancel,
                                            steerState: BackgroundWakeCard.steerState(
                                                steer: b.steer, delivery: b.delivery,
-                                               undelivered: b.undelivered).map { _ in steerWords(b) },
+                                               undelivered: b.undelivered, l10n: l10n).map { _ in steerWords(b) },
                                            queued: queued != nil)
                 }
                 if queued == nil, BackgroundWakeCard.drawsBubble(text: b.text) {
@@ -310,7 +310,7 @@ struct UserTurnRow: View {
                                        onCancelQueued: cancel,
                                        steerState: BackgroundWakeCard.steerState(
                                            steer: b.steer, delivery: b.delivery,
-                                           undelivered: b.undelivered).map { _ in steerWords(b) },
+                                           undelivered: b.undelivered, l10n: l10n).map { _ in steerWords(b) },
                                        queued: queued != nil)
                 if queued == nil, BackgroundWakeCard.drawsBubble(text: b.text) {
                     UserBubbleView(bubble: b)
@@ -325,7 +325,7 @@ struct UserTurnRow: View {
             // than an empty bubble on the reader's side (web parity: `OrbitEventLine.tsx`).
             OrbitEventLineView(note: b.note ?? "", ts: b.ts, undelivered: undelivered,
                                steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
-                                                                         undelivered: b.undelivered)
+                                                                         undelivered: b.undelivered, l10n: l10n)
                                    .map { _ in steerWords(b) })
         } else if queued == nil, OrbitEvent.drawsWritten(b) {
             // Orbit wrote it in words of its own (a sandbox's state, a reply's unreachable files, a
@@ -334,7 +334,7 @@ struct UserTurnRow: View {
             // Each minute, so a running sandbox's time left keeps moving (web `useNow(60_000)`).
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let parsed = OrbitEvent.parseWrittenNotice(b.text, now: context.date, sandboxLookup: sandboxLookup)
-                let fallbackName = parsed == nil ? OrbitEvent.writtenName(b.text) : nil
+                let fallbackName = parsed == nil ? OrbitEvent.writtenName(b.text, l10n: l10n) : nil
                 OrbitEventLineView(note: told(b),
                                    title: parsed?.title,
                                    name: parsed?.summary ?? fallbackName.map { _ in OrbitEvent.writtenName(b.text, l10n: l10n) },
@@ -349,7 +349,7 @@ struct UserTurnRow: View {
                                    ts: b.ts,
                                    undelivered: undelivered,
                                    steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
-                                                                             undelivered: b.undelivered)
+                                                                             undelivered: b.undelivered, l10n: l10n)
                                        .map { _ in steerWords(b) })
             }
         } else if let sender = b.externalSender {

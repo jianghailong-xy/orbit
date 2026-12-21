@@ -181,6 +181,7 @@ struct RunnerMachineTile: View {
 /// page's `CodexWindowRow`, amber from 90% (`PlanUsageRow.nearLimit`), and a full red gauge once spent
 /// (`PlanUsageRow.spent`), which an Antigravity bucket at 0% remaining would otherwise leave empty.
 struct RunnerWindowRow: View {
+    @Environment(\.l10n) private var l10n
     let row: PlanUsageRow
     let resets: String?
 
@@ -188,13 +189,13 @@ struct RunnerWindowRow: View {
         let warn = row.nearLimit
         VStack(alignment: .leading, spacing: 4) {
             if let group = row.groupLabel {
-                Text(group).font(.orbitLabel.weight(.semibold))
+                Text(ComposerWords(l10n).windowGroup(group)).font(.orbitLabel.weight(.semibold))
             }
             HStack(alignment: .firstTextBaseline) {
-                Text(row.label)
+                Text(ComposerWords(l10n).window(row.label))
                     .font(.orbitLabel.weight(.semibold))
                 Spacer(minLength: 8)
-                Text(verbatim: "\(row.percent)%\(row.remaining ? " remaining" : "")")
+                Text(verbatim: row.remaining ? l10n.t(OrbitL10n.Sessions.composerPercentRemaining, ["percent": .number(row.percent)]) : "\(row.percent)%")
                     .font(.orbitLabel)
                     .foregroundStyle(Color.secondary)
                     .monospacedDigit()
@@ -387,7 +388,7 @@ struct RunnerEngineRow: View {
                     }
                     // An Antigravity that can't sign in with Google here says why instead; one that can is
                     // signed in like every other engine, on its page.
-                    if let hint = RunnerPageFormat.signInHint(runner, engine: health.engine) {
+                    if let hint = RunnerPageFormat.signInHint(runner, engine: health.engine, l10n: l10n) {
                         Text(hint)
                             .font(.orbitLabel)
                             .foregroundStyle(Color.secondary)

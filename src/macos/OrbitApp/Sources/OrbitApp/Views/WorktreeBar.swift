@@ -1788,6 +1788,7 @@ struct DiffFileView: View {
 /// open it is the list as ever — "Background processes · N running · N total", each row
 /// (status · command · age) opening as an accordion to that shell's captured output tail.
 struct BackgroundTrayView: View {
+    @Environment(\.l10n) private var l10n
     let procs: [BackgroundProc]
     /// The background agents' and workflows' progress, by launching call (TranscriptState.taskProgress).
     var progress: [String: TaskProgress] = [:]
@@ -1871,7 +1872,8 @@ struct BackgroundTrayView: View {
     private var runningCount: Int { procs.filter { $0.status == "running" }.count }
 
     private var countText: String {
-        (runningCount > 0 ? "\(runningCount) running · " : "") + "\(procs.count) total"
+        (runningCount > 0 ? l10n.t(OrbitL10n.Sessions.displayCountRunning, ["count": .text("\(runningCount)")]) + " · " : "")
+            + l10n.t(OrbitL10n.Sessions.transcriptBackgroundTotal, ["count": .text("\(procs.count)")])
     }
 
     // MARK: the open list's header
@@ -1879,7 +1881,7 @@ struct BackgroundTrayView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Image(systemName: "terminal").font(.orbitMeta).foregroundStyle(.secondary)
-            Text("Background processes").font(.orbitLabel.weight(.semibold))
+            Text(l10n.t(OrbitL10n.Sessions.transcriptBackgroundTitle)).font(.orbitLabel.weight(.semibold))
             Text(countText).font(.orbitMeta).foregroundStyle(.secondary)
             Spacer(minLength: 4)
             Image(systemName: open ? "chevron.down" : "chevron.right")
@@ -1889,7 +1891,7 @@ struct BackgroundTrayView: View {
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(open ? "Hide background processes" : "Show background processes")
+        .accessibilityLabel(l10n.t(open ? OrbitL10n.Sessions.transcriptBackgroundHide : OrbitL10n.Projects.backgroundShow))
     }
 }
 
@@ -2022,19 +2024,19 @@ private struct BackgroundRow: View {
             HStack(spacing: 8) {
                 statusIcon.frame(width: 18)
                 if isTask {
-                    Text(proc.kind == "workflow" ? "Workflow" : "Agent")
+                    Text(l10n.t(proc.kind == "workflow" ? OrbitL10n.Sessions.transcriptToolWorkflow : OrbitL10n.Sessions.approvalAgent))
                         .font(.orbitMonoFine).foregroundStyle(.secondary)
                         .padding(.horizontal, 5).padding(.vertical, 1)
                         .background(Color.gray.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                 }
-                Text(proc.description ?? proc.command ?? "Background process")
+                Text(proc.description ?? proc.command ?? l10n.t(OrbitL10n.Sessions.transcriptBackgroundProcess))
                     .font(.orbitMono).lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let ts = proc.startedAt, let rel = RelativeTime.format(ts) {
+                if let ts = proc.startedAt, let rel = RelativeTime.format(ts).map(l10n.agoWords) {
                     Text(rel).font(.orbitMeta).foregroundStyle(.secondary)
                 }
                 if onStop != nil {
-                    Button(BgJobCard.stop) { asking = true }
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptStop)) { asking = true }
                         .buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)
                         .accessibilityIdentifier("bg-job-stop")
                 }
@@ -2043,14 +2045,14 @@ private struct BackgroundRow: View {
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: onToggle)
-            .orbitConfirmation(BgJobCard.stopConfirm, isPresented: $asking) {
-                Button(BgJobCard.stop, role: .destructive) {
+            .orbitConfirmation(l10n.t(OrbitL10n.Sessions.transcriptJobStopTitle), isPresented: $asking) {
+                Button(l10n.t(OrbitL10n.Sessions.transcriptStop), role: .destructive) {
                     guard let onStop else { return }
                     Task {
                         do { try await onStop(); stopFailed = nil } catch { stopFailed = APIClient.failureReason(error) }
                     }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             }
             if let stopFailed {
                 Text(stopFailed).font(.orbitMeta).foregroundStyle(.red).padding(.leading, 26)
@@ -2064,7 +2066,7 @@ private struct BackgroundRow: View {
                 if let progress {
                     TaskProgressView(progress: progress)
                 } else {
-                    Text("No progress reported yet.")
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptNoProgress))
                         .font(.orbitMeta).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -2075,7 +2077,7 @@ private struct BackgroundRow: View {
                     ToolBodyView(kind: .command(cmd))
                 }
                 if proc.outputTail.isEmpty {
-                    Text("No output captured yet — either the process hasn't written any, or the agent hasn't read its .output file.")
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptBackgroundNoOutput))
                         .font(.orbitMeta).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -2085,7 +2087,7 @@ private struct BackgroundRow: View {
                         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 }
                 if let onGoToCard {
-                    Button("Go to card", action: onGoToCard)
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptGoToCard), action: onGoToCard)
                         .buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)
                         .accessibilityIdentifier("bg-job-go-to-card")
                 }

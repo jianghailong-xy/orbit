@@ -506,7 +506,8 @@ struct ConsoleView: View {
                ) {
                 let waitingEntries = CoordinatorWaiting.entries(
                     openItems: console.openItems,
-                    evidenceDecisions: console.evidenceDecisions
+                    evidenceDecisions: console.evidenceDecisions,
+                    l10n: l10n
                 )
                 CoordinatorWaitingStripView(
                     mode: waitingMode,
@@ -570,7 +571,7 @@ struct ConsoleView: View {
             // transcript (board scheduled-run-not-started): none of these notes about this session, no composer.
             if console.scheduleRunCard != nil {
                 EmptyView()
-            } else if let runStart = console.runStart {
+            } else if let runStart = console.runStart(l10n) {
                 SessionRunStartCardView(console: console, card: runStart, onMove: moveFromCard)
                     .padding(.bottom, .composerBandGap)
             } else if let repair = console.queuedDshRepair {

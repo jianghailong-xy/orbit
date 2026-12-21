@@ -139,26 +139,40 @@ public struct LandingPullRequestCard: Equatable, Sendable {
 /// section with both choices visible, so "faster" and "needs the right to push" sit side by side. A port of the
 /// web's `WorkspaceLandingSetting`.
 public enum WorkspaceLandingCopy {
-    public static let section = "Landing"
-    public static let lead = "How finished work reaches main on GitHub."
-    public static let pullRequest = "Pull request"
-    public static let pullRequestBody = "Orbit pushes to main when GitHub allows it. When main requires a pull request, Orbit opens one and merges it once the branch's rules pass: required checks, and a review if one is required."
-    public static let pushAsMe = "Push as me"
-    public static let pushAsMeBody = "Orbit pushes to main with your GitHub account, so a landing doesn't wait for a pull request where you may push past main's rules. Needs the right to push to main. If GitHub refuses, Orbit opens a pull request instead."
-    public static let defaultBadge = "Default"
-    public static let notConnected = "Connect GitHub to push as yourself."
-    public static let connect = "Connect GitHub ›"
-    public static let notGithub = "Landings push with this machine's Git credential."
-    public static let refused = "Push refused."
-    public static let connectAgain = "Connect GitHub again ›"
-    public static let review = "Review on GitHub ↗"
+    /// The section's words in one UI language, the web's `landingWords`.
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n = OrbitL10n(.en)) { self.l10n = l10n }
 
-    public static func permissionsText(account: String) -> String {
-        "Landing through pull requests starts once \(account) accepts Orbit's updated GitHub permissions."
-    }
+        private typealias P = OrbitL10n.Projects
 
-    public static func refusalText(branch: String, repo: String?, message: String) -> String {
-        "GitHub refused your last push to \(branch)\(repo.map { " on \($0)" } ?? ""): “\(message)” Landings here open a pull request until GitHub accepts your push. Connect GitHub again if your rights have changed."
+        public var section: String { l10n.t(P.landingWorkspaceSection) }
+        public var lead: String { l10n.t(P.landingWorkspaceLead) }
+        /// The lead as a row's title, without its full stop.
+        public var leadTitle: String { String(lead.dropLast([".", "。"].contains(lead.last) ? 1 : 0)) }
+        public var pullRequest: String { l10n.t(P.landingWorkspacePullRequest) }
+        public var pullRequestBody: String { l10n.t(P.landingWorkspacePullRequestBody) }
+        public var pushAsMe: String { l10n.t(P.landingSettingsTransportPushAsMe) }
+        public var pushAsMeBody: String { l10n.t(P.landingWorkspacePushAsMeBody) }
+        public var defaultBadge: String { l10n.t(P.landingWorkspaceDefault) }
+        public var notConnected: String { l10n.t(P.landingWorkspaceNotConnected) }
+        public var connect: String { l10n.t(P.landingWorkspaceConnect) }
+        public var notGithub: String { l10n.t(P.landingWorkspaceNotGithub) }
+        public var refused: String { l10n.t(P.landingWorkspaceRefused) }
+        public var connectAgain: String { l10n.t(P.landingWorkspaceConnectAgain) }
+        public var review: String { l10n.t(P.landingPrReview) }
+
+        public func permissionsText(account: String) -> String {
+            l10n.t(P.landingWorkspacePermissions, ["account": .text(account)])
+        }
+
+        public func refusalText(branch: String, repo: String?, message: String) -> String {
+            guard let repo else {
+                return l10n.t(P.landingWorkspaceRefusal, ["branch": .text(branch), "message": .text(message)])
+            }
+            return l10n.t(P.landingWorkspaceRefusalOnRepo,
+                          ["branch": .text(branch), "repo": .text(repo), "message": .text(message)])
+        }
     }
 
     /// `owner/repo` of a GitHub URL, for the refusal notice.

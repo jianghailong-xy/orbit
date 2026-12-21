@@ -618,6 +618,10 @@ final class StartProjectTests: XCTestCase {
                               assignedRunnerId: nil, pendingApprovals: 1, waitingKind: .startRequest,
                               ownerItems: nil, branch: nil, updatedAt: nil)
         XCTAssertEqual(SessionHeader.waitingWord(for: waiting), StartProject.readyToStart)
+        // …and in the reader's language: the row draws the start card's own word.
+        let zhRow = OrbitL10n(.zhHans)
+        XCTAssertEqual(SessionHeader.waitingWord(for: waiting, l10n: zhRow), StartProject.Words(zhRow).readyToStart)
+        XCTAssertNotEqual(SessionHeader.waitingWord(for: waiting, l10n: zhRow), StartProject.readyToStart)
         XCTAssertEqual(SessionLine.make(for: waiting, live: true).text, "Ready to start")
     }
 }

@@ -636,7 +636,7 @@ struct SessionProjectPage: View {
         guard let integration = app.projectSessionsIntegration, let mergeJob else { return nil }
         return ProjectPage.landingJobLines(
             integration, now: Date(), updatedAt: app.projectSessionsIntegrationReadAt,
-            refreshFailed: app.projectSessionsIntegrationReadFailed)
+            refreshFailed: app.projectSessionsIntegrationReadFailed, l10n: l10n)
             .first { $0.jobId == mergeJob.jobId }?.detail
     }
     /// Nothing has been read for this page until its own load has begun.

@@ -327,8 +327,8 @@ final class ComposerHandoffWiringTests: XCTestCase {
                       "the item the send carries is built in OrbitKit, where its words are proved")
         let arming = try section(console, from: "func startOwnerItemReply(",
                                  to: "func cancelChatReply")
-        for piece in ["target: .ownerItem(context:", "banner: ExceptionCards.chatBanner(row",
-                      "placeholder: ExceptionCards.chatPlaceholder"] {
+        for piece in ["target: .ownerItem(context:", "banner: ExceptionCards.chatBanner(row, isPause: isPause, l10n: l10n)",
+                      "placeholder: cardWords.chatPlaceholder"] {
             XCTAssertTrue(arming.contains(piece),
                           "an armed item reply carries \(piece) — the bar and the placeholder are "
                               + "what says which item this is about")
@@ -383,7 +383,7 @@ final class ComposerHandoffWiringTests: XCTestCase {
         let console = try source(Self.consolePath)
         let arming = try section(console, from: "func startMainCheckoutAsk(", to: "func cancelChatReply")
         for piece in ["target: .mainCheckoutAsk(context: prompt)", "banner: banner",
-                      "placeholder: MainCheckoutCopy.askPlaceholder"] {
+                      "placeholder: MainCheckoutCopy.Words(l10n).askPlaceholder"] {
             XCTAssertTrue(arming.contains(piece), "an armed ask carries \(piece)")
         }
         let reroute = try section(console, from: "// An armed reply answers a question",

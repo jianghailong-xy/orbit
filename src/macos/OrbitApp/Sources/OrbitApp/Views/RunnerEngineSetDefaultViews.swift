@@ -88,6 +88,7 @@ enum RunnerEngineSetDefaultViews {
 
     /// One account's head on the engine page: name, DEFAULT / NEXT chips, directory, sign-in status.
     struct AccountHead: View {
+        @Environment(\.l10n) private var l10n
         let line: RunnerPageFormat.AccountLine
         var next = false
         var status: String? = nil
@@ -98,10 +99,10 @@ enum RunnerEngineSetDefaultViews {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(line.name).font(.headline)
-                        if line.isDefault && line.name != "Default" {
+                        if line.isDefault && line.name != l10n.t(OrbitL10n.Projects.runnerAccountDefault) {
                             PoolChip(text: RunnerEngineSetDefaultViews.defaultChip(l10n))
                         }
-                        if next { PoolChip(text: SharedPoolPage.nextChip) }
+                        if next { PoolChip(text: SharedPoolPage.nextChip(l10n)) }
                     }
                     if let subtitle = line.subtitle {
                         Text(subtitle)
@@ -141,19 +142,20 @@ enum RunnerEngineSetDefaultViews {
 
     /// An added account's menu as the long-press draws it, with Set as default and its hint open.
     struct MenuPanel: View {
+        @Environment(\.l10n) private var l10n
         let blocked: String?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
-                menuRow("Rename…")
-                menuRow("Sign In Again")
-                menuRow("Pause…")
+                menuRow(l10n.t(OrbitL10n.Settings.accountCopyRename))
+                menuRow(l10n.t(OrbitL10n.Settings.accountCopySignInAgain))
+                menuRow(l10n.t(OrbitL10n.Settings.accountCopyPause))
                 MenuItemLabel(blocked: blocked)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Divider()
-                Text("Remove…")
+                Text(l10n.t(OrbitL10n.Settings.accountCopyRemove))
                     .foregroundStyle(RunnerInk.red)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)

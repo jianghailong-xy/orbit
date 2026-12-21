@@ -134,13 +134,14 @@ public enum DshRuntime {
     public enum Repair: String, Equatable, Sendable {
         case needsKey, invalidKey, updateRunner, notInstalled, unsupportedPlatform
 
-        public var title: String {
+        public var title: String { title(OrbitL10n(.en)) }
+        public func title(_ l10n: OrbitL10n) -> String {
             switch self {
-            case .needsKey: return "DeepSeek Harness needs a DeepSeek key"
-            case .invalidKey: return "DeepSeek rejected this API key"
-            case .updateRunner: return "Waiting for a newer runner"
-            case .notInstalled: return "DeepSeek Harness isn't installed on this runner"
-            case .unsupportedPlatform: return "DeepSeek Harness can't run on this runner"
+            case .needsKey: return l10n.t(OrbitL10n.Sessions.transcriptDshNeedsKeyTitle)
+            case .invalidKey: return l10n.t(OrbitL10n.Sessions.transcriptDshInvalidKeyTitle)
+            case .updateRunner: return l10n.t(OrbitL10n.Sessions.transcriptWaitingNewerRunner)
+            case .notInstalled: return l10n.t(OrbitL10n.Projects.runnerDshNotInstalledHere)
+            case .unsupportedPlatform: return l10n.t(OrbitL10n.Projects.runnerDshCantRunHere)
             }
         }
 
@@ -149,17 +150,17 @@ public enum DshRuntime {
         /// The same, naming the session's key where the caller knows it — as a sentence names it,
         /// `the DeepSeek key “DeepSeek 2”` (web `keyName`): one DeepSeek key runs on Claude Code, OpenCode
         /// and Harness alike, and there can be several, so neither the engine nor "the key" says which.
-        public func detail(keyName: String?) -> String {
+        public func detail(keyName: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
             switch self {
             case .needsKey:
-                return "This session has no DeepSeek key to run on. Add or re-enable a DeepSeek key on the Machines & models page, then send your message again."
+                return l10n.t(OrbitL10n.Sessions.transcriptDshNeedsKeyDesc)
             case .invalidKey:
-                return "Update \(keyName ?? "the DeepSeek key") on the Machines & models page, then send your message again."
-            case .updateRunner:
-                return "This runner predates DeepSeek Harness. It updates itself when no session is running on it."
-            case .notInstalled: return "Install it from the Machines & models page, then send your message again."
+                return l10n.t(OrbitL10n.Sessions.transcriptDshInvalidKeyDesc,
+                              ["key": .text(keyName ?? l10n.t(OrbitL10n.Sessions.transcriptDshTheKey))])
+            case .updateRunner: return l10n.t(OrbitL10n.Sessions.transcriptDshRunnerPredates)
+            case .notInstalled: return l10n.t(OrbitL10n.Sessions.transcriptInstallFromMachines)
             case .unsupportedPlatform:
-                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can."
+                return l10n.t(OrbitL10n.Sessions.transcriptDshUnsupportedDesc)
             }
         }
 

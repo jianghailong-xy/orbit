@@ -269,7 +269,7 @@ private struct MacProjectRow: View {
                 .font(.orbitListTitle.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .lineLimit(1)
-            if let chip = ProjectAttention.chip(of: project, now: now) {
+            if let chip = ProjectAttention.chip(of: project, now: now, l10n: l10n) {
                 let warning = chip.tone == .warning
                 badge(chip.text, ink: warning ? ProjectPalette.warningInk : OrbitTokens.Palette.brandStrong,
                       fill: warning ? OrbitTokens.Palette.warningSolid.opacity(0.14) : OrbitTokens.Palette.brandTint)

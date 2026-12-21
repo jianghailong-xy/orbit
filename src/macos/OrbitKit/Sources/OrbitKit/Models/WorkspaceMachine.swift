@@ -78,28 +78,29 @@ extension Agent {
         return machines?.first { PublicID.storageKey($0.runnerId) == key }
     }
 
-    public var machineCountLabel: String? {
+    public var machineCountLabel: String? { machineCountLabel(OrbitL10n(.en)) }
+    public func machineCountLabel(_ l10n: OrbitL10n) -> String? {
         guard source == "GITHUB", let machines, machines.count != 1 else { return nil }
-        return machines.isEmpty ? "No machines attached" : "\(machines.count) machines"
+        return machines.isEmpty ? l10n.t(OrbitL10n.Projects.listNoMachines)
+            : l10n.t(OrbitL10n.Common.machinesCount, ["count": .number(machines.count)])
     }
 
-    public func machineRoutingWarning(wakeableRunnerID: String?) -> String? {
+    public func machineRoutingWarning(wakeableRunnerID: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard source == "GITHUB", let machines else { return nil }
-        guard !machines.isEmpty else { return "No machines attached" }
+        guard !machines.isEmpty else { return l10n.t(OrbitL10n.Projects.listNoMachines) }
         let available = machines.contains {
             $0.schedulingMode != "MANUAL" && $0.cloneState != "FAILED"
                 && ($0.runner?.online != false || $0.runnerId == wakeableRunnerID)
         }
-        return available && recommendedMachineId != nil ? nil : "No machine available for Auto routing"
+        return available && recommendedMachineId != nil ? nil : l10n.t(OrbitL10n.Projects.listNoAutoMachine)
     }
 
-    public var deleteMessage: String {
-        let keep = "Its sessions and tasks are kept and stay linked to it."
+    public var deleteMessage: String { deleteMessage(OrbitL10n(.en)) }
+    public func deleteMessage(_ l10n: OrbitL10n) -> String {
         guard source == "GITHUB", let count = machines?.count, count > 0 else {
-            return "The workspace leaves your list. " + keep
+            return l10n.t(OrbitL10n.Projects.machineDeleteWorkspace)
         }
-        let attachments = count == 1 ? "its machine is detached" : "all \(count) machines are detached"
-        return "The workspace leaves your list and \(attachments). Files stay on each machine. " + keep
+        return l10n.t(OrbitL10n.Projects.machineDeleteWorkspaceMachines, ["count": .number(count)])
     }
 }
 

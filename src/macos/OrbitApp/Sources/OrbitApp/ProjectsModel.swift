@@ -530,7 +530,7 @@ final class ProjectDetailModel {
     /// project page's own card: the item ends ACCEPTED and the re-read drops it. A refusal is said
     /// in the conversation card's headline, over the server's words.
     func acceptOpenItem(_ row: ProjectOpenItemRow) async -> String? {
-        await runWrite(ExceptionCards.notAccepted) {
+        await runWrite(ExceptionCards.Words(l10n).notAccepted) {
             try await self.api.acceptOpenItem(projectID: self.projectID, itemID: row.itemId)
         }
     }

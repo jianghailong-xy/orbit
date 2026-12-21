@@ -141,12 +141,18 @@ final class WatchWakeTests: XCTestCase {
     /// Withdrawing a wake is not Cancel: nothing folds back into the composer and nothing sends it
     /// again, so the action says what it does and the confirmation it asks for says what follows.
     func testTheQueuedFootSaysWhatWithdrawingCosts() {
-        XCTAssertEqual(WatchWakeQueue.status, "Queued for next turn")
-        XCTAssertEqual(WatchWakeQueue.withdraw, "Withdraw wake")
-        XCTAssertEqual(WatchWakeQueue.consequence,
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(en.t(WatchWakeQueue.status), "Queued for next turn")
+        XCTAssertEqual(en.t(WatchWakeQueue.withdraw), "Withdraw wake")
+        XCTAssertEqual(en.t(WatchWakeQueue.consequence),
                        "If withdrawn, this session is not woken this time, and the watch won't send it again.")
-        XCTAssertEqual(WatchWakeQueue.confirmTitle, "Withdraw this wake?")
-        XCTAssertEqual(WatchWakeQueue.keep, "Keep it queued")
+        XCTAssertEqual(en.t(WatchWakeQueue.confirmTitle), "Withdraw this wake?")
+        XCTAssertEqual(en.t(WatchWakeQueue.keep), "Keep it queued")
+        for key in [WatchWakeQueue.status, WatchWakeQueue.withdraw, WatchWakeQueue.consequence,
+                    WatchWakeQueue.confirmTitle, WatchWakeQueue.keep] {
+            XCTAssertNotEqual(zh.t(key), en.t(key), key)
+            XCTAssertNotEqual(zh.t(key), key, "\(key) has no Chinese")
+        }
     }
 
     // MARK: the line the card became

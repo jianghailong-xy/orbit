@@ -265,7 +265,7 @@ struct CodexPoolPageView: View {
 
     private func pauseControls(_ member: PoolMember, canManage: Bool) -> some View {
         AccountPauseControls(name: member.label, pausedUntil: member.pausedUntil,
-                             scope: page.people ? "Pool account · Paused for everyone in this pool" : "Pool account · This pool",
+                             scope: page.people ? l10n.t(OrbitL10n.Projects.runnerPoolPauseScopeShared) : l10n.t(OrbitL10n.Projects.runnerPoolPauseScope),
                              canManage: canManage && pause != nil) { minutes in
             await pause?(member, minutes)
         }
@@ -1220,6 +1220,7 @@ private struct CodexAccountRow: View {
 /// One window of the account's quota: its name and how much of it is used, the gauge across the row,
 /// and when it resets.
 private struct CodexWindowRow: View {
+    @Environment(\.l10n) private var l10n
     let row: PlanUsageRow
     let resets: String?
 
@@ -1227,7 +1228,7 @@ private struct CodexWindowRow: View {
         let tint = row.percent >= 90 ? PoolTone.color(.warning) : Color.accentColor
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(row.label)
+                Text(ComposerWords(l10n).window(row.label))
                     .font(.orbitLabel.weight(.semibold))
                 Spacer(minLength: 8)
                 Text(verbatim: "\(row.percent)%")
@@ -1658,7 +1659,7 @@ struct AccountPoolPageView: View {
                         health.row(AccountHealth.block(health.blocks, providerID: member.id), now: now)
                             .padding(.leading, 40)
                         AccountPauseControls(name: member.label, pausedUntil: member.pausedUntil,
-                                             scope: "Pool account · This pool", canManage: pause != nil) { minutes in
+                                             scope: l10n.t(OrbitL10n.Projects.runnerPoolPauseScope), canManage: pause != nil) { minutes in
                             await pause?(member, minutes)
                         }
                         .padding(.leading, 40)
@@ -2140,6 +2141,7 @@ private struct WideButton: View {
 /// it runs on, what Cursor answered the last time one of the owner's runners checked it — with Check
 /// Again — and the key itself. Keys are added and changed on the web.
 struct CursorKeyPageView: View {
+    @Environment(\.l10n) private var l10n
     let key: ConfiguredProvider
     /// The model a session on it starts on: Cursor CLI's Auto, by its catalogue's name.
     let model: String
@@ -2155,7 +2157,7 @@ struct CursorKeyPageView: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(CursorRuntime.name)
-                        Text(CursorRuntime.keyRunsLine)
+                        Text(CursorRuntime.Words(l10n).keyRunsLine)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
@@ -2164,14 +2166,14 @@ struct CursorKeyPageView: View {
                                  label: CursorRuntime.name)
                 }
             } header: {
-                SettingsHeader(DeepSeekBalance.worksWith)
+                SettingsHeader(DeepSeekBalance.worksWith(l10n))
             } footer: {
-                Text(CursorRuntime.keyRunsFooter)
+                Text(CursorRuntime.Words(l10n).keyRunsFooter)
             }
             Section {
                 TimelineView(.everyMinute) { context in
-                    LabeledContent("Last check") {
-                        Text(CursorRuntime.lastCheck(check, at: key.keyCheckedAt, now: context.date))
+                    LabeledContent(l10n.t(OrbitL10n.Projects.runnerKeyLastCheck)) {
+                        Text(CursorRuntime.lastCheck(check, at: key.keyCheckedAt, now: context.date, l10n: l10n))
                             .foregroundStyle(check == .rejected ? Color.orange : Color.secondary)
                     }
                 }
@@ -2185,7 +2187,7 @@ struct CursorKeyPageView: View {
                         }
                     } label: {
                         HStack {
-                            Text("Check Again")
+                            Text(l10n.t(OrbitL10n.Sessions.composerCheckAgain))
                             if checking {
                                 Spacer()
                                 ProgressView()
@@ -2198,18 +2200,18 @@ struct CursorKeyPageView: View {
                     Text(notice).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             } header: {
-                SettingsHeader("Check")
+                SettingsHeader(l10n.t(OrbitL10n.Projects.projectFactCheck))
             } footer: {
-                Text(CursorRuntime.checkFooter(check))
+                Text(CursorRuntime.checkFooter(check, l10n: l10n))
             }
             Section {
-                LabeledContent(DeepSeekBalance.protocolLabel, value: SessionProviderChoices.runtimeSummary(key.runtime))
-                LabeledContent(DeepSeekBalance.defaultModel, value: model)
-                LabeledContent(DeepSeekBalance.endpoint, value: DeepSeekBalance.endpointHost(key) ?? CursorRuntime.keyEndpoint)
+                LabeledContent(DeepSeekBalance.protocolLabel(l10n), value: SessionProviderChoices.runtimeSummary(key.runtime))
+                LabeledContent(DeepSeekBalance.defaultModel(l10n), value: model)
+                LabeledContent(DeepSeekBalance.endpoint(l10n), value: DeepSeekBalance.endpointHost(key) ?? CursorRuntime.keyEndpoint)
             } header: {
-                SettingsHeader(DeepSeekBalance.keyHeader)
+                SettingsHeader(DeepSeekBalance.keyHeader(l10n))
             } footer: {
-                Text(CursorRuntime.keyPageFooter)
+                Text(CursorRuntime.Words(l10n).keyPageFooter)
             }
         }
         .navigationTitle(key.label)

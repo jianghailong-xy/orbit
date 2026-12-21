@@ -336,7 +336,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         let view = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift")
         assertSays(view, "if let graph = store.graph, let section = ProjectGraph.section(graph) {",
                    in: "ProjectsView.swift")
-        assertSays(view, "case .empty: Text(ProjectGraph.emptyNotice)", in: "ProjectsView.swift")
+        assertSays(view, "case .empty: Text(ProjectGraph.emptyNotice(l10n))", in: "ProjectsView.swift")
         XCTAssertFalse(view.contains("if let graph = store.graph, !graph.marks.isEmpty {"),
                        "ProjectsView.swift still hides the Task graph section for a zero-task project")
     }

@@ -80,7 +80,7 @@ public enum SessionHeader {
             return ClaudeRegion.heldWords(s, machine: machine, l10n: l10n)
                 ?? (RunnerUpdating.holds(s) ? RunnerUpdating.title(s, l10n: l10n)
                     : QueuedCapacity.holds(s) ? QueuedCapacity.title(s, l10n: l10n)
-                    : QueuedDiskLow.holds(s) ? QueuedDiskLow.title : s.localizedQueueWord(l10n))
+                    : QueuedDiskLow.holds(s) ? QueuedDiskLow.title(l10n) : s.localizedQueueWord(l10n))
         case .running:
             return l10n.t(OrbitL10n.Sessions.displayRunning)
         case .awaitingInput:
@@ -128,15 +128,15 @@ public enum SessionHeader {
     public static func waitingWord(for s: Session, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let unnamedWord = l10n.t(OrbitL10n.Sessions.lineWaitingForApproval)
         switch s.waitingKind {
-        case .ownerConfirmation: return OwnerConfirmations.waitingForConfirmation
+        case .ownerConfirmation: return OwnerConfirmations.Words(l10n).waitingForConfirmation
         case .ownerItem:         return NeedsYouLogic.oldestItemWord(s.ownerItems, l10n: l10n) ?? unnamedWord
         // A project its coordinator asked to start: the row says what the card in it asks, not an
         // approval nobody is being asked for.
-        case .startRequest:      return StartProject.readyToStart
+        case .startRequest:      return StartProject.Words(l10n).readyToStart
         // An OPEN project its coordinator asked to have recorded done, and one that looks finished
         // and was not asked about in time: the two rows web's `waitingLabel` names.
-        case .doneRequest:       return ProjectDone.readyToClose
-        case .recordAsDone:      return ProjectDone.recordAsDoneRow
+        case .doneRequest:       return ProjectDone.Words(l10n).readyToClose
+        case .recordAsDone:      return ProjectDone.Words(l10n).recordAsDoneRow
         // An owner request this session filed (`OWNER_REQUEST`): the row says the request kind's
         // own word — "Decision for you", "Key needed", "Steps for you", "Confirm for you". Two
         // kinds on one row are a mix, and the server names no kind then; the fallback below says

@@ -5,6 +5,7 @@ import OrbitKit
 /// Settings → Machines → This Mac: manages this Mac's local Orbit runner service, network proxy,
 /// and logs inside the main Settings shell.
 struct SettingsMacThisMacPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// Inside Settings, the in-column back bar returns to the machine page; only the standalone
     /// `RunnerManagerWindow` needs an inline "Open in Orbitd" button.
@@ -19,7 +20,7 @@ struct SettingsMacThisMacPage: View {
                 onOpenMachinePage: onOpenMachinePage
             )
         } else {
-            ContentUnavailableView("Sign in to manage this Mac",
+            ContentUnavailableView(l10n.t(OrbitL10n.Projects.runnerLocalSignInToManage),
                                    systemImage: "desktopcomputer")
         }
     }
@@ -28,6 +29,7 @@ struct SettingsMacThisMacPage: View {
 /// Fallback standalone "This Mac" `Window` (opened from the menu-bar tray only when no main Orbit
 /// window is currently open). Shares the exact same `RunnerControlPane` and `RunnerControl`.
 struct RunnerManagerWindow: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
@@ -35,8 +37,8 @@ struct RunnerManagerWindow: View {
     var body: some View {
         NavigationStack {
             SettingsMacThisMacPage(onOpenMachinePage: openMachineInMainWindow)
-                .navigationTitle("This Mac")
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                .navigationTitle(l10n.t(OrbitL10n.Macos.thisMac))
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(l10n.t(OrbitL10n.Common.done)) { dismiss() } } }
         }
         .frame(minWidth: 640, minHeight: 540)
     }
@@ -130,11 +132,11 @@ struct RunnerControlPane: View {
         .onChange(of: noProxy) { _, _ in control.clearProxyError() }
         .onChange(of: bypassOrbitServer) { _, _ in control.clearProxyError() }
         .orbitConfirmation(
-            "Disconnect “\(displayName)”?",
+            l10n.t(OrbitL10n.Projects.runnerLocalDisconnectTitle, ["name": .text(displayName)]),
             isPresented: $confirmingDisconnect
         ) {
-            Button("Disconnect", role: .destructive) { Task { await control.unregister() } }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Projects.runnerLocalDisconnectConfirm), role: .destructive) { Task { await control.unregister() } }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
             Text(disconnectDetailText)
         }
@@ -142,9 +144,9 @@ struct RunnerControlPane: View {
 
     private var disconnectDetailText: String {
         if control.matchesCurrentServer && !control.serverRunnerMissing {
-            return "Stops the background service, removes ~/.orbit/config.json, removes this Mac from your account, and deletes its local-folder workspaces. GitHub workspaces stay on GitHub."
+            return l10n.t(OrbitL10n.Projects.runnerLocalDisconnectRemoves)
         }
-        return "Stops the background service and removes ~/.orbit/config.json from this Mac. Does not modify your current Orbit account."
+        return l10n.t(OrbitL10n.Projects.runnerLocalDisconnectKeepsAccount)
     }
 
     private func syncDraftFromControl() {
@@ -168,13 +170,15 @@ struct RunnerControlPane: View {
     private var connectedSections: some View {
         if !control.matchesCurrentServer {
             warningBanner(
-                title: "Connected to a different Orbit server",
-                detail: "This Mac is configured for \(control.config?.serverUrl ?? "another server"), not \(control.serverURLString). Disconnect it first to connect here."
+                title: l10n.t(OrbitL10n.Projects.runnerLocalOtherServerTitle),
+                detail: l10n.t(OrbitL10n.Projects.runnerLocalOtherServerDetail,
+                               ["configured": .text(control.config?.serverUrl ?? l10n.t(OrbitL10n.Projects.runnerLocalAnotherServer)),
+                                "current": .text(control.serverURLString)])
             )
         } else if control.serverRunnerMissing {
             warningBanner(
-                title: "Removed from your account",
-                detail: "Your Orbit server no longer has a record for this Mac. Disconnect to connect fresh."
+                title: l10n.t(OrbitL10n.Projects.runnerLocalRemovedTitle),
+                detail: l10n.t(OrbitL10n.Projects.runnerLocalRemovedDetail)
             )
         }
 
@@ -193,7 +197,7 @@ struct RunnerControlPane: View {
 
     private var serviceSection: some View {
         SettingsMacSection(
-            title: "Local runner",
+            title: l10n.t(OrbitL10n.Projects.runnerLocalSection),
             action: AnyView(statusPill)
         ) {
             SettingsMacCard {
@@ -204,19 +208,19 @@ struct RunnerControlPane: View {
                 ) {
                     HStack(spacing: 7) {
                         Button { Task { await control.start() } } label: {
-                            Label("Start", systemImage: "play.fill")
+                            Label(l10n.t(OrbitL10n.Common.menuBarStart), systemImage: "play.fill")
                         }
                         .buttonStyle(MacWebButtonStyle(small: true))
                         .disabled(control.status.running || control.isBusy)
 
                         Button { Task { await control.stop() } } label: {
-                            Label("Stop", systemImage: "stop.fill")
+                            Label(l10n.t(OrbitL10n.Common.menuBarStop), systemImage: "stop.fill")
                         }
                         .buttonStyle(MacWebButtonStyle(small: true))
                         .disabled(!control.status.running || control.isBusy)
 
                         Button { Task { await control.restart() } } label: {
-                            Label("Restart", systemImage: "arrow.clockwise")
+                            Label(l10n.t(OrbitL10n.Common.menuBarRestart), systemImage: "arrow.clockwise")
                         }
                         .buttonStyle(MacWebButtonStyle(small: true))
                         .disabled(!control.serviceInstalled || control.isBusy)
@@ -230,7 +234,7 @@ struct RunnerControlPane: View {
                             Image(systemName: "arrow.clockwise.circle")
                         }
                         .buttonStyle(MacWebButtonStyle(small: true))
-                        .help("Refresh")
+                        .help(l10n.t(OrbitL10n.Settings.refresh))
                         .disabled(control.isBusy)
                     }
                 }
@@ -238,7 +242,7 @@ struct RunnerControlPane: View {
                 if control.installing {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(control.enrollStage ?? "Setting up background service…")
+                        Text(control.enrollStage ?? l10n.t(OrbitL10n.Projects.runnerLocalSettingUp))
                             .font(.orbitNote)
                             .foregroundStyle(OrbitTokens.Palette.text2)
                     }
@@ -253,7 +257,7 @@ struct RunnerControlPane: View {
                             .font(.orbitNote)
                             .textSelection(.enabled)
                         Spacer(minLength: 8)
-                        Button("Try Again") { Task { await control.installService() } }
+                        Button(l10n.t(OrbitL10n.Projects.runnerLocalTryAgain)) { Task { await control.installService() } }
                             .buttonStyle(MacWebButtonStyle(small: true))
                     }
                     .padding(.vertical, 12)
@@ -266,12 +270,12 @@ struct RunnerControlPane: View {
                    let runnerID = control.config?.runnerId,
                    let openMachine = onOpenMachinePage {
                     SettingsMacRow(
-                        title: "Machine page",
-                        description: "View resources, coding engines, capacity limits, and workspaces for this Mac."
+                        title: l10n.t(OrbitL10n.Projects.runnerLocalMachinePage),
+                        description: l10n.t(OrbitL10n.Projects.runnerLocalMachinePageHint)
                     ) {
                         Button { openMachine(runnerID) } label: {
                             HStack(spacing: 4) {
-                                Text("Open \(displayName)")
+                                Text(l10n.t(OrbitL10n.Sessions.transcriptOpenNamed, ["name": .text(displayName)]))
                                 Image(systemName: "chevron.right").font(.orbitChevronFine)
                             }
                         }
@@ -302,12 +306,12 @@ struct RunnerControlPane: View {
         var parts: [String] = []
         if let url = control.config?.serverUrl, !url.isEmpty { parts.append(url) }
         if let r = control.serverRunner {
-            parts.append(r.online == true ? "Online" : "Offline")
+            parts.append(l10n.t(r.online == true ? OrbitL10n.Common.online : OrbitL10n.Common.offline))
             if let v = r.version, !v.isEmpty { parts.append("v\(v)") }
-            if let mc = r.maxConcurrent { parts.append("\(mc) slots") }
+            if let mc = r.maxConcurrent { parts.append(l10n.t(OrbitL10n.Projects.runnerLocalSlots, ["count": .text(String(mc))])) }
         }
         if control.config?.autoInstallEngines == true {
-            parts.append("Auto-install CLIs: On")
+            parts.append(l10n.t(OrbitL10n.Projects.runnerLocalAutoInstallOn))
         }
         return parts.joined(separator: " · ")
     }
@@ -315,14 +319,14 @@ struct RunnerControlPane: View {
     // MARK: - Network proxy (shared between connected and pre-connect states)
 
     private func proxySection(forConnect: Bool) -> some View {
-        let host = control.orbitServerHost ?? "this Orbit server"
+        let host = control.orbitServerHost ?? l10n.t(OrbitL10n.Projects.runnerLocalThisServer)
         let showActionBar = !forConnect && (proxyEnabled || proxyDirty || control.savingProxy)
         return SettingsMacSection(
-            title: "Network proxy",
-            note: "Baked into ~/Library/LaunchAgents/com.orbit.runner.plist so the runner and coding CLIs (Claude, Codex, Cursor, etc.) inherit it.",
+            title: l10n.t(OrbitL10n.Projects.runnerLocalProxyTitle),
+            note: l10n.t(OrbitL10n.Projects.runnerLocalProxyNote),
             action: (proxyEnabled ? systemProxy : nil).map { detected in
                 AnyView(
-                    Button("Use macOS Proxy") { applySystemProxy(detected) }
+                    Button(l10n.t(OrbitL10n.Projects.runnerLocalUseMacProxy)) { applySystemProxy(detected) }
                         .buttonStyle(MacWebButtonStyle(small: true))
                         .disabled(control.isBusy)
                 )
@@ -330,18 +334,18 @@ struct RunnerControlPane: View {
         ) {
             SettingsMacCard {
                 SettingsMacRow(
-                    title: "Use a proxy",
-                    description: "Route the runner and coding CLIs through an HTTP, HTTPS, or SOCKS5 proxy.",
+                    title: l10n.t(OrbitL10n.Projects.runnerLocalUseProxy),
+                    description: l10n.t(OrbitL10n.Projects.runnerLocalUseProxyHint),
                     first: true
                 ) {
-                    SettingsMacSwitch(label: "Use a proxy", isOn: $proxyEnabled)
+                    SettingsMacSwitch(label: l10n.t(OrbitL10n.Projects.runnerLocalUseProxy), isOn: $proxyEnabled)
                         .disabled(control.isBusy)
                 }
 
                 if proxyEnabled {
                     SettingsMacRow(
-                        title: "Proxy URL",
-                        description: "HTTP, HTTPS, or SOCKS5 proxy address."
+                        title: l10n.t(OrbitL10n.Projects.runnerLocalProxyUrl),
+                        description: l10n.t(OrbitL10n.Projects.runnerLocalProxyUrlHint)
                     ) {
                         TextField("http://127.0.0.1:7890", text: $proxyURL)
                             .textFieldStyle(.roundedBorder)
@@ -356,8 +360,8 @@ struct RunnerControlPane: View {
                     }
 
                     SettingsMacRow(
-                        title: "No proxy",
-                        description: "Optional comma-separated hosts, domains, or CIDRs that bypass the proxy."
+                        title: l10n.t(OrbitL10n.Projects.runnerLocalNoProxy),
+                        description: l10n.t(OrbitL10n.Projects.runnerLocalNoProxyHint)
                     ) {
                         TextField("*.corp.local, 10.0.0.0/8", text: $noProxy)
                             .textFieldStyle(.roundedBorder)
@@ -367,10 +371,10 @@ struct RunnerControlPane: View {
                     }
 
                     SettingsMacRow(
-                        title: "Bypass proxy for Orbit server",
-                        description: "Keep runner traffic to \(host) direct (matches orbit register --proxy)."
+                        title: l10n.t(OrbitL10n.Projects.runnerLocalBypass),
+                        description: l10n.t(OrbitL10n.Projects.runnerLocalBypassHint, ["host": .text(host)])
                     ) {
-                        SettingsMacSwitch(label: "Bypass proxy for Orbit server", isOn: $bypassOrbitServer)
+                        SettingsMacSwitch(label: l10n.t(OrbitL10n.Projects.runnerLocalBypass), isOn: $bypassOrbitServer)
                             .disabled(control.isBusy)
                     }
                 }
@@ -394,27 +398,27 @@ struct RunnerControlPane: View {
                     HStack(alignment: .center, spacing: 12) {
                         if control.savingProxy {
                             ProgressView().controlSize(.small)
-                            Text("Applying proxy settings…")
+                            Text(l10n.t(OrbitL10n.Projects.runnerLocalApplyingProxy))
                                 .font(.orbitNote)
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                         } else {
-                            Text(control.status.loaded
-                                 ? "Saving reloads the background service while active sessions finish (up to 1 minute)."
-                                 : "Changes take effect the next time the service starts.")
+                            Text(l10n.t(control.status.loaded
+                                        ? OrbitL10n.Projects.runnerLocalSaveReloads
+                                        : OrbitL10n.Projects.runnerLocalNextStart))
                                 .font(.orbitNote)
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
                         if proxyDirty {
-                            Button("Cancel") {
+                            Button(l10n.t(OrbitL10n.Common.cancel)) {
                                 syncDraftFromControl()
                                 control.clearProxyError()
                             }
                             .buttonStyle(MacWebButtonStyle(small: true))
                             .disabled(control.isBusy)
                         }
-                        Button(control.status.loaded ? "Save & Restart" : "Save") {
+                        Button(l10n.t(control.status.loaded ? OrbitL10n.Projects.runnerLocalSaveRestart : OrbitL10n.Common.save)) {
                             Task { await control.saveProxy(draftProxy) }
                         }
                         .buttonStyle(MacWebButtonStyle(kind: .primary, small: true))
@@ -431,16 +435,16 @@ struct RunnerControlPane: View {
 
     private var logSection: some View {
         SettingsMacSection(
-            title: "Log",
+            title: l10n.t(OrbitL10n.Projects.landingPageLog),
             action: AnyView(
-                Button("Refresh") { Task { await control.refresh() } }
+                Button(l10n.t(OrbitL10n.Settings.refresh)) { Task { await control.refresh() } }
                     .buttonStyle(MacWebButtonStyle(small: true))
                     .disabled(control.isBusy)
             )
         ) {
             SettingsMacCard {
                 ScrollView {
-                    Text(control.logLines.isEmpty ? "(no log yet)" : control.logLines.joined(separator: "\n"))
+                    Text(control.logLines.isEmpty ? l10n.t(OrbitL10n.Projects.runnerLocalNoLog) : control.logLines.joined(separator: "\n"))
                         .font(.orbitMonoCompact)
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .textSelection(.enabled)
@@ -457,14 +461,14 @@ struct RunnerControlPane: View {
     }
 
     private var disconnectSection: some View {
-        SettingsMacSection(title: SettingsCopy.dangerZone, titleColor: OrbitTokens.Palette.error) {
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.dangerZone), titleColor: OrbitTokens.Palette.error) {
             SettingsMacCard {
                 SettingsMacRow(
-                    title: "Disconnect this Mac",
+                    title: l10n.t(OrbitL10n.Projects.runnerLocalDisconnectRow),
                     description: disconnectDetailText,
                     first: true
                 ) {
-                    Button("Disconnect…") { confirmingDisconnect = true }
+                    Button(l10n.t(OrbitL10n.Projects.runnerLocalDisconnectEllipsis)) { confirmingDisconnect = true }
                         .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
                         .disabled(control.isBusy)
                 }
@@ -479,18 +483,18 @@ struct RunnerControlPane: View {
         let trimmedName = enrollName.trimmingCharacters(in: .whitespacesAndNewlines)
 
         SettingsMacSection(
-            title: "Connect this Mac",
-            note: "Let Orbit run coding agents on this Mac using the CLIs signed in here. Runs quietly in the background."
+            title: l10n.t(OrbitL10n.Common.menuBarConnectThisMac),
+            note: l10n.t(OrbitL10n.Projects.runnerLocalConnectNote)
         ) {
             SettingsMacCard {
-                SettingsMacRow(title: "Machine name", first: true) {
-                    TextField("Name", text: $enrollName)
+                SettingsMacRow(title: l10n.t(OrbitL10n.Projects.runnerLocalMachineName), first: true) {
+                    TextField(l10n.t(OrbitL10n.Settings.name), text: $enrollName)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 260)
                         .disabled(control.isStarting)
                 }
                 SettingsMacRow(
-                    title: "Details",
+                    title: l10n.t(OrbitL10n.Projects.projectDetails),
                     description: connectDetailsLine
                 ) {
                     Button {
@@ -501,9 +505,9 @@ struct RunnerControlPane: View {
                         HStack(spacing: 6) {
                             if control.isStarting {
                                 ProgressView().controlSize(.small)
-                                Text(control.enrollStage ?? "Connecting…")
+                                Text(control.enrollStage ?? l10n.t(OrbitL10n.Common.menuBarConnecting))
                             } else {
-                                Label("Connect this Mac", systemImage: "power")
+                                Label(l10n.t(OrbitL10n.Common.menuBarConnectThisMac), systemImage: "power")
                             }
                         }
                     }
@@ -529,7 +533,8 @@ struct RunnerControlPane: View {
     private var connectDetailsLine: String {
         var parts = [control.serverURLString]
         if let accountEmail, !accountEmail.isEmpty { parts.append(accountEmail) }
-        parts.append("\(control.hostName) · \(control.processorCount) cores")
+        parts.append(l10n.t(OrbitL10n.Projects.runnerLocalCores,
+                            ["host": .text(control.hostName), "count": .text(String(control.processorCount))]))
         return parts.joined(separator: " · ")
     }
 
@@ -558,32 +563,33 @@ struct RunnerControlPane: View {
 struct LaunchAtLoginMacSection: View {
     /// Whether this Mac's runner service is installed (connected); `false` shows "Not connected".
     let runnerConnected: Bool
+    @Environment(\.l10n) private var l10n
     @Environment(LaunchAtLoginModel.self) private var launchAtLogin
     @Environment(\.scenePhase) private var scenePhase
 
     private var toggleBinding: Binding<Bool> {
         Binding(
             get: { launchAtLogin.isEnabled },
-            set: { enabled in Task { await launchAtLogin.setEnabled(enabled) } }
+            set: { enabled in Task { await launchAtLogin.setEnabled(enabled, l10n: l10n) } }
         )
     }
 
     var body: some View {
-        SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle) {
+        SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle(l10n)) {
             SettingsMacCard {
                 SettingsMacRow(
-                    title: LaunchAtLoginCopy.runnerTitle,
-                    description: runnerConnected ? LaunchAtLoginCopy.runnerAlwaysHint : LaunchAtLoginCopy.runnerNotConnectedHint,
+                    title: LaunchAtLoginCopy.runnerTitle(l10n),
+                    description: runnerConnected ? LaunchAtLoginCopy.runnerAlwaysHint(l10n) : LaunchAtLoginCopy.runnerNotConnectedHint(l10n),
                     first: true
                 ) {
-                    Text(runnerConnected ? LaunchAtLoginCopy.runnerAlways : LaunchAtLoginCopy.runnerNotConnected)
+                    Text(runnerConnected ? LaunchAtLoginCopy.runnerAlways(l10n) : LaunchAtLoginCopy.runnerNotConnected(l10n))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                 }
 
                 SettingsMacRow(
-                    title: LaunchAtLoginCopy.toggleTitle,
-                    description: launchAtLogin.isUnavailable ? LaunchAtLoginCopy.unavailableHint : LaunchAtLoginCopy.toggleHint
+                    title: LaunchAtLoginCopy.toggleTitle(l10n),
+                    description: launchAtLogin.isUnavailable ? LaunchAtLoginCopy.unavailableHint(l10n) : LaunchAtLoginCopy.toggleHint(l10n)
                 ) {
                     HStack(spacing: 8) {
                         // macOS can take seconds to add or remove a login item; the switch already shows
@@ -591,7 +597,7 @@ struct LaunchAtLoginMacSection: View {
                         if launchAtLogin.isWorking {
                             ProgressView().controlSize(.small)
                         }
-                        SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)
+                        SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle(l10n), isOn: toggleBinding)
                             .accessibilityIdentifier(LaunchAtLoginCopy.toggleIdentifier)
                             .disabled(!launchAtLogin.canToggle)
                     }
@@ -599,12 +605,12 @@ struct LaunchAtLoginMacSection: View {
 
                 if launchAtLogin.showsApprovalNotice {
                     HStack(alignment: .center, spacing: 12) {
-                        Text(LaunchAtLoginCopy.requiresApprovalNotice)
+                        Text(LaunchAtLoginCopy.requiresApprovalNotice(l10n))
                             .font(.orbitNote)
                             .foregroundStyle(OrbitTokens.Palette.text2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button(LaunchAtLoginCopy.openLoginItems) {
+                        Button(LaunchAtLoginCopy.openLoginItems(l10n)) {
                             launchAtLogin.openSystemSettings()
                         }
                         .buttonStyle(MacWebButtonStyle(small: true))

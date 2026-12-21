@@ -94,10 +94,10 @@ public struct SessionLine: Equatable, Sendable {
             if QueuedCapacity.holds(s) { return SessionLine(text: QueuedCapacity.CAPACITY_HELD_LINE, tone: .queued) }
             // Keep Free holds a new session on a runner short of disk (web `queuedLabel`), in the
             // warning colour: only the owner can free the space (board workspace-disk-low-mark, S2).
-            if QueuedDiskLow.holds(s) { return SessionLine(text: QueuedDiskLow.title, tone: .warning) }
+            if QueuedDiskLow.holds(s) { return SessionLine(text: QueuedDiskLow.title(l10n), tone: .warning) }
             // Held by its GitHub workspace's clone: git's percentage once the stream has relayed one (board
             // clone-progress-wait-card ④, web `sessionLine`).
-            if let cloned = QueuedClone.rowLine(s, heard: cloneHeard) { return SessionLine(text: cloned, tone: .queued) }
+            if let cloned = QueuedClone.rowLine(s, heard: cloneHeard, l10n: l10n) { return SessionLine(text: cloned, tone: .queued) }
             return SessionLine(text: s.localizedQueueWord(l10n), tone: .queued)
         }
         // Parked while a sub-agent or workflow it started works on: the workspace itself still

@@ -955,6 +955,7 @@ final class AppModel {
         }
         #if os(macOS)
         runnerControl = RunnerControl(baseURL: url, tokenStore: tokenStore)
+        runnerControl?.l10n = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
         runnerControl?.onRunnerChanged = { [weak self] in
             self?.scheduleLibraryRefresh(.agents)
             Task { await self?.runners?.load() }
@@ -3421,7 +3422,7 @@ final class AppModel {
             _ = await loadSessions()
             return nil
         } catch {
-            return "\(ExceptionCards.notAccepted) — \(APIClient.failureReason(error))."
+            return "\(ExceptionCards.Words(l10n).notAccepted) — \(APIClient.failureReason(error))."
         }
     }
 
@@ -3613,9 +3614,9 @@ final class AppModel {
         do {
             try await api.startAnyway(id)
         } catch APIError.http(_, let body) {
-            failure = ComposerLogic.serverMessage(body) ?? QueuedDiskLow.startAnywayFailed
+            failure = ComposerLogic.serverMessage(body) ?? QueuedDiskLow.startAnywayFailed(l10n)
         } catch {
-            failure = QueuedDiskLow.startAnywayFailed
+            failure = QueuedDiskLow.startAnywayFailed(l10n)
         }
         await reloadSessionLists()
         return failure

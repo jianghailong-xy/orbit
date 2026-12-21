@@ -1800,7 +1800,7 @@ private struct TaskDetailContent: View {
         switch trailing {
         case .openRun(let sessionID):
             Button { if let sessionID { openRoute(.session(sessionID)) } } label: {
-                Label(TaskRunHandoff.openTheRun, systemImage: "arrow.right")
+                Label(TaskRunHandoff.Words(l10n).openTheRun, systemImage: "arrow.right")
             }
             .buttonStyle(MacWebButtonStyle(kind: .primary))
             .disabled(sessionID == nil)
@@ -2088,7 +2088,7 @@ private struct TaskDetailContent: View {
         let row = macPanel ? TaskDetailActionRow(leading: nil, trailing: nil) : actionRow(task)
         // A task that starts when its condition holds says so where a task says why it has not started
         // (docs/condition-triggers-design.md §6.2): "Waiting for: 3 or more OSDs are in", and the newest reading.
-        if let waiting = ConditionDisplay.taskWaiting(task.startWhen, now: Date()) {
+        if let waiting = ConditionDisplay.taskWaiting(task.startWhen, now: Date(), l10n: l10n) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "gauge.with.dots.needle.33percent").foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
@@ -2181,7 +2181,7 @@ private struct TaskDetailContent: View {
             switch trailing {
             case .openRun(let sessionID):
                 Button { if let sessionID { openRoute(.session(sessionID)) } } label: {
-                    Label(TaskRunHandoff.openTheRun, systemImage: "arrow.right")
+                    Label(TaskRunHandoff.Words(l10n).openTheRun, systemImage: "arrow.right")
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
                 }
@@ -2494,7 +2494,7 @@ private struct TaskDetailContent: View {
         let pin = runPin(task)
         let sources = pinSources(task)
         let firstDeepSeekKey = SessionProviderChoices.providers(for: "dsh", sources: sources).first { $0.kind == .key }
-        let runnerName = assigneeRunner(task).map { RunnerPageFormat.displayName($0) }
+        let runnerName = assigneeRunner(task).map { RunnerPageFormat.displayName($0, l10n: l10n) }
         guard let pinned = task.provider ?? pin.runsWithKey else {
             return TaskRunPin.engineDefaultLabel(engine: pin.runEngine, firstDeepSeekKey: firstDeepSeekKey?.label,
                                                  runnerName: runnerName, l10n: l10n)
@@ -2758,7 +2758,7 @@ private struct TaskDetailContent: View {
             .filter { $0.kind == .pool || $0.kind == .key }
         let firstDeepSeekKey = SessionProviderChoices.providers(for: "dsh", sources: sources).first { $0.kind == .key }
         let runner = assigneeRunner(task)
-        let runnerName = runner.map { RunnerPageFormat.displayName($0) }
+        let runnerName = runner.map { RunnerPageFormat.displayName($0, l10n: l10n) }
         let engineDefault = TaskRunPin.engineDefaultLabel(engine: pin.runEngine, firstDeepSeekKey: firstDeepSeekKey?.label,
                                                           runnerName: runnerName, l10n: l10n)
         let pools = rows.filter { $0.kind == .pool }
@@ -4272,7 +4272,7 @@ extension TaskDetailContent {
 
     /// `.watch-row`: the state pill, the condition in semibold over its line, and Open at the right, on a raised card.
     private func webWatchRow(_ watch: Watch, now: Date) -> some View {
-        let problem = WatchProjection.cardProblem(for: watch)
+        let problem = WatchProjection.cardProblem(for: watch, l10n: l10n)
         let then: String
         if let problem { then = problem.title }
         else if watch.action == .notifyUser { then = l10n.t(OrbitL10n.Projects.watchThenNotify) }
@@ -4280,10 +4280,10 @@ extension TaskDetailContent {
             then = l10n.t(OrbitL10n.Projects.watchThenResume, ["session": .text(watch.observerSessionId.flatMap { model.session(id: $0)?.title }
                 ?? l10n.t(OrbitL10n.Projects.watchWaitingSession))])
         }
-        var parts = [then, WatchProjection.cardProgress(for: watch), watch.lastEvaluatedAt == nil
+        var parts = [then, WatchProjection.cardProgress(for: watch, l10n: l10n), watch.lastEvaluatedAt == nil
             ? l10n.t(OrbitL10n.Projects.watchCheckedNever)
-            : l10n.t(OrbitL10n.Projects.watchChecked, ["ago": .text(WatchProjection.cardAgo(watch.lastEvaluatedAt, now: now))])]
-        if WatchStateMachine.isLive(watch.state), let expiry = WatchProjection.cardExpiry(for: watch, now: now) {
+            : l10n.t(OrbitL10n.Projects.watchChecked, ["ago": .text(WatchProjection.cardAgo(watch.lastEvaluatedAt, now: now, l10n: l10n))])]
+        if WatchStateMachine.isLive(watch.state), let expiry = WatchProjection.cardExpiry(for: watch, now: now, l10n: l10n) {
             parts.append(l10n.t(OrbitL10n.Projects.watchExpires, ["when": .text(expiry.text)]))
         }
         let edge: Color = problem?.tone == .error ? OrbitTokens.Palette.error.opacity(0.4)
@@ -4301,7 +4301,7 @@ extension TaskDetailContent {
             .overlay(Capsule().strokeBorder(paused ? OrbitTokens.Palette.border : OrbitTokens.Palette.brandBorder))
             .fixedSize()
             VStack(alignment: .leading, spacing: 1) {
-                Text(WatchProjection.cardCondition(for: watch))
+                Text(WatchProjection.cardCondition(for: watch, l10n: l10n))
                     .font(.orbitSubtext.weight(.semibold))
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1)

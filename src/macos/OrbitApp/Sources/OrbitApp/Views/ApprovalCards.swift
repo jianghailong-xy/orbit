@@ -5346,7 +5346,8 @@ private struct CoordinatorQuestionCardView: View {
             // file is a link first (`linkingFiles`): a bare id, or one a translation flattened into
             // prose, draws as the file card it names rather than as an id nobody can open.
             MarkdownView(source: CoordinatorQuestions.linkingFiles(asked: row.question?.question ?? question.question,
-                                                                   shown: question.question)).font(.orbitProse)
+                                                                   shown: question.question,
+                                                                   l10n: l10n)).font(.orbitProse)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // Translated · Show original (board 04 frame 2, mark A): one switch for the whole card.
             TranslationFootView(parts: row.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
@@ -5671,7 +5672,8 @@ struct CoordinatorQuestionRecordView: View {
                 }
             }
             MarkdownView(source: CoordinatorQuestions.linkingFiles(asked: source.question.question,
-                                                                   shown: record.question.question)).font(.orbitProse)
+                                                                   shown: record.question.question,
+                                                                   l10n: l10n)).font(.orbitProse)
                 .frame(maxWidth: .infinity, alignment: .leading)
             TranslationFootView(parts: source.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
                 showOriginal.toggle()
@@ -5805,6 +5807,7 @@ struct CoordinatorQuestionRecordView: View {
 /// meantime goes dead in place here instead of staying pressable.
 private struct OwnerItemCardView: View {
     @Environment(\.l10n) private var l10n
+    private var cardWords: ExceptionCards.Words { .init(l10n) }
     let console: ConsoleModel
     let itemID: String
     /// The pause, rather than an exception that became the owner's.
@@ -5899,12 +5902,12 @@ private struct OwnerItemCardView: View {
                 // on its right.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     (Text(Image(systemName: "exclamationmark.triangle.fill"))
-                        + Text(" " + ExceptionCards.title(shownKind, isPause: false)))
+                        + Text(" " + ExceptionCards.title(shownKind, isPause: false, l10n: l10n)))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(ExceptionCards.whoFixesClock(whoFixes))
+                    Text(ExceptionCards.whoFixesClock(whoFixes, l10n: l10n))
                         .font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -5915,10 +5918,10 @@ private struct OwnerItemCardView: View {
             header(whoFixes, row: shownRow)
             #endif
             if whoFixes == nil {
-                Text(ExceptionCards.provenance)
+                Text(cardWords.provenance)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(ExceptionCards.provenanceTitle)
+                    .help(cardWords.provenanceTitle)
             }
 
             if let receipt = shownReceipt {
@@ -5938,10 +5941,10 @@ private struct OwnerItemCardView: View {
                 if observing {
                     ObserveAgainPanel(console: console, sending: $sending) { observing = false }
                 }
-                Text(ExceptionCards.provenance)
+                Text(cardWords.provenance)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(ExceptionCards.provenanceTitle)
+                    .help(cardWords.provenanceTitle)
             } else if case .open(let row) = standing {
                 heading(row)
                 // What has to happen next, and the doors that do it — ahead of the facts, because
@@ -5957,15 +5960,15 @@ private struct OwnerItemCardView: View {
                 if observing {
                     ObserveAgainPanel(console: console, sending: $sending) { observing = false }
                 }
-                Text(ExceptionCards.ownerLine(row))
+                Text(ExceptionCards.ownerLine(row, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else if case .unread = standing {
-                Text(ExceptionCards.unreadable)
+                Text(cardWords.unreadable)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Text(ExceptionCards.gone)
+                Text(cardWords.gone)
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -5987,14 +5990,14 @@ private struct OwnerItemCardView: View {
             ApprovalHeader(symbol: isPause ? "pause.circle.fill"
                                : shownKind == .landedWithoutConfirmation ? "arrow.triangle.merge"
                                : "exclamationmark.triangle.fill",
-                           title: ExceptionCards.title(shownKind, isPause: isPause),
+                           title: ExceptionCards.title(shownKind, isPause: isPause, l10n: l10n),
                            tone: .orange,
-                           inlineTag: row.flatMap { ExceptionCards.fixing($0) ? ExceptionCards.fixingTag : nil },
+                           inlineTag: row.flatMap { ExceptionCards.fixing($0) ? cardWords.fixingTag : nil },
                            inlineTagTint: .accentColor)
             // D3 = A: the "Who fixes it?" card's one clock — the total wait, top right — in
             // place of the footer.
             if let whoFixes {
-                Text(ExceptionCards.whoFixesClock(whoFixes))
+                Text(ExceptionCards.whoFixesClock(whoFixes, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -6015,7 +6018,7 @@ private struct OwnerItemCardView: View {
             fixingBlock(row)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                Text(ExceptionCards.requiredAction(row))
+                Text(ExceptionCards.requiredAction(row, l10n: l10n))
                     #if os(iOS)
                     // Never a large bold block on a phone (board owner-card-ios-text, rule 2): the doors
                     // under it say the same thing.
@@ -6025,7 +6028,7 @@ private struct OwnerItemCardView: View {
                     #endif
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let fixing = ExceptionCards.handledByLine(row) {
+                if let fixing = ExceptionCards.handledByLine(row, l10n: l10n) {
                     Text(fixing)
                         .font(.orbitLabel)
                         .foregroundStyle(.tint)
@@ -6039,16 +6042,16 @@ private struct OwnerItemCardView: View {
                     // own on both clients: one press, and not one of these weights.
                     if isPause {
                         if pressable(row) {
-                            doorRow(ExceptionCards.actionConsequence(row, .resume)) {
+                            doorRow(ExceptionCards.actionConsequence(row, .resume, l10n: l10n)) {
                                 Button { press(row) } label: {
-                                    Text(ExceptionCards.resume).approvalActionLabel()
+                                    Text(cardWords.resume).approvalActionLabel()
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(sending)
                             }
                         }
                     } else {
-                        ForEach(ExceptionCards.presses(row, mergeCard: console.mergeCardPromotionID),
+                        ForEach(ExceptionCards.presses(row, mergeCard: console.mergeCardPromotionID, l10n: l10n),
                                 id: \.action) { cardPress in
                             cardPressDoor(cardPress, row: row)
                         }
@@ -6070,7 +6073,7 @@ private struct OwnerItemCardView: View {
                     // door like every other one here, so it wears its own line saying what it ends
                     // (the browser draws it inside `CardActions` with the same consequence).
                     if !isPause && ExceptionCards.markable(row) {
-                        doorRow(ExceptionCards.markHandledConsequence) {
+                        doorRow(cardWords.markHandledConsequence) {
                             markHandledButton()
                         }
                     }
@@ -6098,7 +6101,7 @@ private struct OwnerItemCardView: View {
                     .font(.orbitLabel)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(ExceptionCards.fixingNothingForYou)
+                Text(cardWords.fixingNothingForYou)
                     .font(.orbitMeta).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -6116,7 +6119,7 @@ private struct OwnerItemCardView: View {
     /// follow after a middot. A task whose id names no task is drawn as plain words rather than as a
     /// link that could only do nothing.
     private func fixingLine(_ row: ProjectOpenItemRow) -> AttributedString {
-        var line = AttributedString("\(ExceptionCards.beingFixedIn) ")
+        var line = AttributedString("\(cardWords.beingFixedIn) ")
         for (index, task) in ExceptionCards.liveRepairs(row).enumerated() {
             if index > 0 { line += AttributedString(" · ") }
             var title = AttributedString("\(task.title) ↗")
@@ -6137,7 +6140,7 @@ private struct OwnerItemCardView: View {
         FlowLayout(spacing: 14) {
             if !isPause {
                 ForEach(ExceptionCards.presses(row, mergeCard: console.mergeCardPromotionID,
-                                               quiet: true), id: \.action) { cardPress in
+                                               quiet: true, l10n: l10n), id: \.action) { cardPress in
                     if let make = makePress(cardPress, row: row) {
                         Button(action: make) {
                             Text(cardPress.label)
@@ -6149,7 +6152,7 @@ private struct OwnerItemCardView: View {
                     }
                 }
             } else if pressable(row) {
-                Button { press(row) } label: { Text(ExceptionCards.resume) }
+                Button { press(row) } label: { Text(cardWords.resume) }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
                     .disabled(sending)
             }
@@ -6199,7 +6202,7 @@ private struct OwnerItemCardView: View {
     /// The card's heading slot: how it became the owner's, or the item's own title — the line the
     /// browser draws in its head, above everything the body says.
     @ViewBuilder private func heading(_ row: ProjectOpenItemRow) -> some View {
-        Text(ExceptionCards.headingLine(row))
+        Text(ExceptionCards.headingLine(row, l10n: l10n))
             .font(.orbitProse)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -6212,7 +6215,7 @@ private struct OwnerItemCardView: View {
     /// and the card draws the block INSTEAD of those lines — not above them. The block's first row
     /// is what the item is about, so the title beside it would print the same task twice.
     @ViewBuilder private func factBlock(_ row: ProjectOpenItemRow) -> some View {
-        switch ExceptionCards.facts(row) {
+        switch ExceptionCards.facts(row, l10n: l10n) {
         case .detailLine(let line):
             VStack(alignment: .leading, spacing: 4) {
                 if let subject = ExceptionCards.subject(row) {
@@ -6254,7 +6257,7 @@ private struct OwnerItemCardView: View {
     /// console's read of the project carries.
     @ViewBuilder private func handlingBlock(_ row: ProjectOpenItemRow) -> some View {
         let rows = ExceptionCards.handlingRows(
-            row, main: console.projectDone?.main ?? RunSettings.defaultMainBranch)
+            row, main: console.projectDone?.main ?? RunSettings.defaultMainBranch, l10n: l10n)
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(rows, id: \.label) { fact in factRow(fact) }
@@ -6309,7 +6312,7 @@ private struct OwnerItemCardView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text((expandedTail ? tail.lines : tail.shown).joined(separator: "\n"))
                 .font(.orbitMono)
-                .lineLimit((tail.more != nil || tail.shown.joined(separator: "\n").count > 120)
+                .lineLimit((tail.more(l10n) != nil || tail.shown.joined(separator: "\n").count > 120)
                            && !expandedTail ? 6 : nil)
                 // A tail is lines: clipped to one, the fold told the reader nothing.
                 .fixedSize(horizontal: false, vertical: true)
@@ -6317,8 +6320,9 @@ private struct OwnerItemCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8).padding(.vertical, 6)
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-            if tail.more != nil || tail.shown.joined(separator: "\n").count > 120 {
-                Button(expandedTail ? l10n.t(OrbitL10n.Common.showLess) : (tail.more ?? l10n.t(OrbitL10n.Sessions.approvalShowDetails))) {
+            if tail.more(l10n) != nil || tail.shown.joined(separator: "\n").count > 120 {
+                Button(expandedTail ? l10n.t(OrbitL10n.Common.showLess)
+                                    : (tail.more(l10n) ?? l10n.t(OrbitL10n.Sessions.approvalShowDetails))) {
                     expandedTail.toggle()
                 }
                 .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
@@ -6409,7 +6413,7 @@ private struct OwnerItemCardView: View {
         PlatformHaptics.tap()
         sending = true
         Task {
-            if await console.acceptItem(row) { receipt = ExceptionCards.accepted }
+            if await console.acceptItem(row) { receipt = cardWords.accepted }
             sending = false
         }
     }
@@ -6458,9 +6462,9 @@ private struct OwnerItemCardView: View {
             askingToHandle = true
         } label: {
             #if os(iOS)
-            Text(ExceptionCards.markHandled)
+            Text(cardWords.markHandled)
             #else
-            Text(ExceptionCards.markHandled).approvalActionLabel()
+            Text(cardWords.markHandled).approvalActionLabel()
             #endif
         }
         .buttonStyle(.plain)
@@ -6481,14 +6485,14 @@ private struct OwnerItemCardView: View {
     /// — a disabled control is not a rule.
     @ViewBuilder private func markHandledPanel() -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(ExceptionCards.markHandledTitle)
+            Text(cardWords.markHandledTitle)
                 .font(.orbitProse.weight(.semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(ExceptionCards.markHandledBody)
+            Text(cardWords.markHandledBody)
                 .font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            TextField(ExceptionCards.markHandledReason, text: $reason, axis: .vertical)
+            TextField(cardWords.markHandledReason, text: $reason, axis: .vertical)
                 .lineLimit(2...5)
                 .font(.orbitProse)
                 .textFieldStyle(.roundedBorder)
@@ -6512,7 +6516,7 @@ private struct OwnerItemCardView: View {
                 Button {
                     markHandled()
                 } label: {
-                    Text(ExceptionCards.markHandled).approvalActionLabel()
+                    Text(cardWords.markHandled).approvalActionLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(sending || ExceptionCards.markHandledRequest(reason) == nil)
@@ -6546,7 +6550,7 @@ private struct OwnerItemCardView: View {
         sending = true
         Task {
             if await console.markItemHandled(row, note: reason) != nil {
-                receipt = ExceptionCards.handled
+                receipt = cardWords.handled
                 reason = ""
                 askingToHandle = false
             }
@@ -6577,9 +6581,9 @@ private struct OwnerItemCardView: View {
         sending = true
         Task {
             if isPause {
-                if await console.resumeFuse(row) != nil { receipt = ExceptionCards.resumed }
+                if await console.resumeFuse(row) != nil { receipt = cardWords.resumed }
             } else {
-                if await console.returnEscalatedItem(row) != nil { receipt = ExceptionCards.returned }
+                if await console.returnEscalatedItem(row) != nil { receipt = cardWords.returned }
             }
             sending = false
         }
@@ -6605,6 +6609,7 @@ private struct OwnerItemCardView: View {
 /// is asked for — with whose it is and for how long.
 struct LandedItemCard: View {
     @Environment(\.l10n) private var l10n
+    private var cardWords: ExceptionCards.Words { .init(l10n) }
     let row: ProjectOpenItemRow
     let sessionLink: URL?
     let canAccept: Bool
@@ -6615,7 +6620,7 @@ struct LandedItemCard: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let parts = ExceptionCards.landedTitleParts(row.title)
+        let parts = ExceptionCards.landedTitleParts(row.title, l10n: l10n)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 (Text(Image(systemName: "arrow.triangle.merge")) + Text(" " + parts.status))
@@ -6623,13 +6628,13 @@ struct LandedItemCard: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Text(ExceptionCards.provenance)
+                Text(cardWords.provenance)
                     .font(.orbitMicroLabel.weight(.semibold))
                     .tracking(0.6)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
-                    .help(ExceptionCards.provenanceTitle)
+                    .help(cardWords.provenanceTitle)
             }
             Text(parts.subject)
                 #if os(iOS)
@@ -6642,7 +6647,7 @@ struct LandedItemCard: View {
                 .padding(.top, 10)
             facts.padding(.top, 6)
             Divider().padding(.vertical, 14)
-            Text(ExceptionCards.requiredAction(row))
+            Text(ExceptionCards.requiredAction(row, l10n: l10n))
                 .font(.orbitProse)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -6688,7 +6693,7 @@ struct LandedItemCard: View {
                 PlatformHaptics.tap()
                 openURL(sessionLink)
             } label: {
-                (Text(ExceptionCards.actionLabel(row, .openTaskSession) ?? l10n.t(OrbitL10n.Sessions.approvalOpenTaskSession))
+                (Text(ExceptionCards.actionLabel(row, .openTaskSession, l10n: l10n) ?? l10n.t(OrbitL10n.Sessions.approvalOpenTaskSession))
                     + Text(" ") + Text(Image(systemName: "arrow.right")))
                     .font(.orbitLabel.weight(.semibold))
             }
@@ -6723,7 +6728,7 @@ struct LandedItemCard: View {
     @ViewBuilder private func presses(inRow: Bool = false) -> some View {
         if canAccept {
             Button(action: accept) {
-                Text(ExceptionCards.actionLabel(row, .accept) ?? l10n.t(OrbitL10n.Sessions.approvalAccept)).approvalActionLabel()
+                Text(ExceptionCards.actionLabel(row, .accept, l10n: l10n) ?? l10n.t(OrbitL10n.Sessions.approvalAccept)).approvalActionLabel()
             }
             .buttonStyle(.borderedProminent)
             #if os(iOS)
@@ -6744,7 +6749,7 @@ struct LandedItemCard: View {
     }
 
     private var owner: some View {
-        Text(ExceptionCards.ownerLine(row))
+        Text(ExceptionCards.ownerLine(row, l10n: l10n))
             .font(.orbitLabel).foregroundStyle(.secondary)
             .lineLimit(1)
     }
