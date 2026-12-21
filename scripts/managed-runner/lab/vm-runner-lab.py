@@ -1265,8 +1265,13 @@ def walk_shape(enabled):
     result = run_in_session(state, sh_marked(word, "git log --format=%H -1 | sed 's/^/COMMIT=/'; cat vmlab-session.txt | sed 's/^/FILE=/'; "
                                                    "findmnt -no FSTYPE,SOURCE /home/orbit | tr ' ' : | sed 's/^/MOUNT=/'; "
                                                    "touch shape-$(date +%s).txt; ls shape-*.txt | wc -l | sed 's/^/SHAPES=/'"), word, 600)
-    check(f"the files from before, on {said(result, 'MOUNT')}", said(result, "COMMIT") == state["commit"] and said(result, "FILE") == "vm-lab-session",
+    check(f"the files from before, on {said(result, 'MOUNT')}", said(result, "COMMIT") == state["commit"] and said(result, "FILE") == state["sessionFile"],
           result[-800:])
+    shapes = int(said(result, "SHAPES") or 0)
+    if "shapes" in state:
+        check(f"what the other shape wrote is here: {shapes} shape files, {state['shapes']} before", shapes == state["shapes"] + 1)
+    state["shapes"] = shapes
+    save_walk(state)
 
 
 def walk_runc():
