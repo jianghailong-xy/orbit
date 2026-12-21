@@ -21,6 +21,6 @@ export class LinkPreviewsController {
   @HttpCode(HttpStatus.OK)
   @WritesNothing()
   read(@CurrentUser() user: AuthUser, @Body() dto: LinkPreviewsDto) {
-    return this.previews.read(user.userId, dto.refs);
+    return this.previews.read(user.ownerId, dto.refs);
   }
 }
