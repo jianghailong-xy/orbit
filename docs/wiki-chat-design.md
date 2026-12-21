@@ -87,7 +87,7 @@
   - 占位文字沿用 wiki 的两句：`Ask or suggest a change`；有卡片等你按时是 `Reply or edit the draft`。
   - 面板宽 374 px 时工具栏一行放得下，不挤压模型芯片（效果图 43 ⑥ 是反例）。
   - 和 session 页不同的只有两处：换 provider 与账号只在完整会话页（`↗`）；新聊天的第一句是 owner 的原话（§4.2），所以 `!` 命令要等聊天开始以后再发。
-- **聊天的归属：** 一场聊天属于一个 space，换 space 看到的是那个 space 的聊天。它也在 workspace 的会话列表里，页头有来处标签 `From Wiki`。
+- **聊天的归属：** 一场聊天属于一个 space，换 space 看到的是那个 space 的聊天。它不进 workspace 的会话列表（Open、Completed、All、Trash、侧栏计数都不算它），只在 wiki 旁的聊天列表里；按 id 打开时页头有来处标签 `From Wiki`。
 
 | 窗口宽 | 面板 | 目录栏 |
 |---|---|---|
@@ -253,11 +253,13 @@ plan 卡（§6 第三行，一张卡可改几篇）：
 
 | 显示 | 条件 | 动作 |
 |---|---|---|
-| `Draft · Plan change` | 刚起草；卡面先写移节（`3.1 §3 … → new document 3.5`），再逐篇写改动和新的 covers，Rewrites 每篇一个（图 42 ③） | Apply & rebuild · Open in Plan · Discard |
+| `Draft · Plan change` | 刚起草；卡面先写移节（`3.1 §3 … → new document 3.5`），再逐篇写改动和新的 covers，Rewrites 每篇一个（图 42 ③）。卡的 change 带着 draft 时，改成紧凑卡：计数、每篇一条改动图和两行 Why，点卡打开 Preview in wiki（图 wiki-plan-change-diff 02 ②，见下） | Apply & rebuild · Open in Plan · Discard（带 draft 时 Open in Plan 让位给整张卡） |
 | `Changed since this draft` | plan 在起草之后又存过版本（草稿或确认版） | Redo · Discard |
 | `Applied · Confirmed by you` | 已按，plan 还停在这张卡按出的版本 | Undo · Open in Plan |
 | `Applied · Confirmed by you`，下一行 `The plan has changed since, so this can no longer be undone.` | 已按，plan 之后又动过 | Open in Plan |
 | `Undone` | 已撤：plan 回到按之前的内容（新的一版，已确认），重建写过的节放回去 | — |
+
+**在 wiki 里看改动（docs/mocks/wiki-plan-change-diff ② ③ ④）。** 卡的 change 带上 `draft`（整份改后的文档和它开的类别）时，卡面是紧凑卡（02 ②）：一行标题，计数（`+1 document · +8 sections · −1 section · ~3 changed · 5 fields`，重编号不上卡，预览里每节写 was §N），每篇一条改动图——按新顺序每节一格，新增绿、改动琥珀、没动灰、删掉的节在原处一道细红线，超过 40 节就几节并一格——下面写 `20 sections, was 13`，Why 截两行；不再列大纲、Rewrites 和 Show all changes，这些都在预览里。点卡的任何地方（键盘上是标题那个按钮）打开预览，卡上的 Apply & rebuild 和 Discard 照常直接生效、不打开预览。卡还没按时，Rewrites 按改动后的位置编号（`3.1 §13`，不是它在原版本里的 `§6`），按过之后按当时确认的版本编号。Preview in wiki 打开 plan 页 `?preview=<card>`：把草稿叠在起草时那一版上，文档字段和 covers 逐句对比，一条置顶栏放 `‹ Change n of m ›`、Drop、Keep、Discard、Apply & rebuild（有丢弃时为 Apply kept & rebuild）和 Close，键盘 N / P / Esc。每一处改动（`wikiPlanChangeIds`：文档字段一处，每节一处，连着新增的几节算一处）可以单独 Keep 或 Drop；Drop 先问 `POST /api/wiki/chat-drafts/:id/check`，闸不过就原地写出原因、这一处仍未定；没定的算保留。Apply 带 `{ dropped }`，服务端把这些改动退回原版本再过一次闸（`wikiPlanCardChangeKept`），卡上存的是实际应用的改动。聊天输入框上方列出未定的 plan 草稿，点 Review 回到预览。
 
 不按就写的重写卡（§7.2 方案 A）：
 

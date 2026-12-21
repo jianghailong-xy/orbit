@@ -1545,6 +1545,8 @@ struct WikiReviewActions {
 /// (2026-09-25): the same component in the same order on every client.
 struct WikiReviewPage: View {
     let cards: [WikiLogic.ReviewCard]
+    /// The space's review mode, which decides what the Auto-accept card says still asks.
+    var mode: WikiReviewMode = .manual
     /// The entry a card names, once it has been read.
     var entry: (String) -> WikiEntry? = { _ in nil }
     var now: Date = Date()
@@ -1569,7 +1571,7 @@ struct WikiReviewPage: View {
 
     var body: some View {
         #if os(macOS)
-        MacWikiReviewPage(cards: cards, entry: entry, now: now, busy: busy, actions: actions)
+        MacWikiReviewPage(cards: cards, mode: mode, entry: entry, now: now, busy: busy, actions: actions)
         #else
         phoneBody
         #endif
@@ -1676,7 +1678,7 @@ struct WikiReviewPage: View {
             Text(WikiCopy.autoAcceptHint).font(.orbitLabel).foregroundStyle(.secondary)
             autoRow(WikiCopy.reinforce, WikiCopy.reinforceNote)
             autoRow(WikiCopy.challenge, WikiCopy.challengeNote)
-            (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNote))
+            (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNoteIn(mode)))
                 .font(.orbitLabel)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -14,7 +14,7 @@
  *       `acceptanceCriteriaItems`; POST /projects `integration`; on both of those, the project's
  *       authorization set and coordinator (`automatic`, `coordinatorEnabled`, `maxConcurrentTasks`,
  *       `sessionBudgetPerDay`, `coordinatorAgentId`); POST /wiki/spaces `maintenance`;
- *       PATCH /wiki/spaces/:id `reviewMode`, `maintenance` and `automaticSpotChecks`;
+ *       PATCH /wiki/spaces/:id `reviewMode` and `maintenance`;
  *       PATCH /sessions/:id/config, POST /sessions/:id/resume and POST /sessions `permissionMode`, to
  *       any value — refuse a token the whole request, 403 OWNER_INTERACTIVE_CREDENTIAL_REQUIRED naming
  *       them, and write nothing it carried; every other field is written for the token, and a session
@@ -923,15 +923,14 @@ test('the owner channel refuses a personal access token door by door and field b
     assert.equal((await settingsOf(set.json.id)).settings.maintenance?.dailyRunLimit, 2, JSON.stringify(set.json));
   });
 
-  await t.test("PATCH /wiki/spaces/:id: a token's review mode, maintenance and spot checks are refused whole; its other settings are written; a login writes all three", async () => {
+  await t.test("PATCH /wiki/spaces/:id: a token's review mode and maintenance are refused whole; its other settings are written; a login writes both", async () => {
     const id = toUuid(ok(await api('POST', '/wiki/spaces', login, { title: `settings ${RUN}` }), 'creating a space').json.id);
     const original = await settingsOf(id);
     const mode = original.settings.reviewMode === 'automatic' ? 'manual' : 'automatic';
     const owners: Array<[Record<string, unknown>, string[]]> = [
       [{ reviewMode: mode }, ['reviewMode']],
       [{ maintenance: { dailyRunLimit: 2 } }, ['maintenance']],
-      [{ automaticSpotChecks: !original.settings.automaticSpotChecks }, ['automaticSpotChecks']],
-      [{ reviewMode: mode, maintenance: { dailyRunLimit: 2 }, automaticSpotChecks: false }, ['reviewMode', 'maintenance', 'automaticSpotChecks']],
+      [{ reviewMode: mode, maintenance: { dailyRunLimit: 2 } }, ['reviewMode', 'maintenance']],
     ];
     for (const [fields, named] of owners) {
       refusedFields(await api('PATCH', `/wiki/spaces/${id}`, token, { title: 'renamed by a token', push: !original.settings.push, ...fields }), named);
@@ -943,11 +942,11 @@ test('the owner channel refuses a personal access token door by door and field b
     const written = await settingsOf(id);
     assert.deepEqual([written.title, written.settings.push, written.settings.autoAcceptReinforce], [ordinary.title, ordinary.push, ordinary.autoAcceptReinforce]);
 
-    ok(await api('PATCH', `/wiki/spaces/${id}`, login, { reviewMode: mode, automaticSpotChecks: !original.settings.automaticSpotChecks, maintenance: { dailyRunLimit: 2 } }), 'a login writing all three');
+    ok(await api('PATCH', `/wiki/spaces/${id}`, login, { reviewMode: mode, maintenance: { dailyRunLimit: 2 } }), 'a login writing both');
     const byLogin = (await settingsOf(id)).settings;
     assert.deepEqual(
-      [byLogin.reviewMode, byLogin.automaticSpotChecks, byLogin.maintenance?.dailyRunLimit],
-      [mode, !original.settings.automaticSpotChecks, 2],
+      [byLogin.reviewMode, byLogin.maintenance?.dailyRunLimit],
+      [mode, 2],
     );
   });
 

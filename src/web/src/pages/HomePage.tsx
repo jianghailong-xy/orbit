@@ -2281,7 +2281,7 @@ export function HomePage() {
               <b>Sandboxes: elastic compute on demand.</b>
               Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux,
               Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and
-              return them as soon as the job is done.
+              return them as soon as the job is done. Billed per minute while running, nothing once stopped.
             </p>
             <p>
               <b>Drive: shared files that stay put.</b>
@@ -2667,8 +2667,8 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, metered
-            while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed
+            per minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 

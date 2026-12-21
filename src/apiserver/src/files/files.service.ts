@@ -14,7 +14,7 @@ import { uuidToBase62 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import type { Response } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, statfs } from 'node:fs/promises';
+import { mkdir, open as openFile, readFile, statfs } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -36,7 +36,7 @@ import {
 import { FILE_UPLOAD_RETENTION, uploadExpiry } from './file-retention';
 import { refuseCredentialIn } from './file-secret-scan';
 import type { FileUpload } from './file-upload-storage';
-import { IMAGE_HEADER_BYTES, imageSizeOf, type ImageSize } from './image-size';
+import { IMAGE_HEADER_BYTES, imageSizeOf, uprightImageSizeOf, type ImageSize } from './image-size';
 import { S3DirectSigner, S3FileStore } from './s3-file-store';
 import { parseTestReport, type TestReportSummary, type TEST_REPORT_UPLOAD } from './test-report';
 import { attachmentDisposition, inlineType } from './user-file-response';
@@ -177,6 +177,21 @@ function weekStart(now: Date, weeksAgo: number): string {
 /** What `file_upload` says of a file it was told is a test report and could not read as one. */
 export const NOT_A_TEST_REPORT = 'Not a Playwright JSON or JUnit XML report, so this was kept as a plain file, with no test summary.';
 
+/**
+ * An uploaded image's size in pixels as its header states it (uprightImageSizeOf), read from the first IMAGE_HEADER_BYTES
+ * of its temporary file: never a decode. Null when the header states none, which keeps the row as every row before 2335.
+ */
+async function uploadedImageSize(path: string): Promise<ImageSize | null> {
+  const file = await openFile(path, 'r');
+  try {
+    const head = Buffer.alloc(IMAGE_HEADER_BYTES);
+    const { bytesRead } = await file.read(head, 0, IMAGE_HEADER_BYTES, 0);
+    return uprightImageSizeOf(head.subarray(0, bytesRead));
+  } finally {
+    await file.close();
+  }
+}
+
 /** A folder bundle as a transcript's link to it draws it (`folderOf`). Ids are public ids. */
 export interface FolderView {
   id: string;
@@ -197,6 +212,9 @@ export interface FileView {
   label: string | null;
   mimeType: string;
   sizeBytes: number;
+  /** An image's size in pixels, read from its header at upload; null on any other file, and on a row from before 2335. */
+  width: number | null;
+  height: number | null;
   /** Null on a row from before Drive, until its bytes are moved. */
   sha256: string | null;
   sessionId: string | null;
@@ -220,6 +238,8 @@ const FILE_VIEW_SELECT = {
   label: true,
   mimeType: true,
   sizeBytes: true,
+  width: true,
+  height: true,
   sha256: true,
   sessionId: true,
   taskId: true,
@@ -527,6 +547,8 @@ export class FilesService implements OnApplicationBootstrap {
       uploadedByGuestId?: string | null;
     },
   ): Promise<{ id: string }> {
+    // Read before `store`, which may take the temporary file away.
+    const size = upload.mimetype.startsWith('image/') ? await uploadedImageSize(upload.path) : null;
     const sha256 = await this.store(upload);
     const createdAt = new Date();
     const row = await this.prisma.attachment.create({
@@ -536,6 +558,8 @@ export class FilesService implements OnApplicationBootstrap {
         taskId: scope.taskId ?? null,
         mimeType: upload.mimetype,
         sizeBytes: upload.size,
+        width: size?.width ?? null,
+        height: size?.height ?? null,
         fileName: upload.originalname || null,
         sha256,
         label: scope.label ?? null,

@@ -62,13 +62,13 @@ final class DriveChatCopyParityTests: XCTestCase {
                         .prefix { !$0.contains("] as const") }.filter { $0.contains("'") }.count,
                        DriveChatCopy.examples.count, "the web has a different number of examples")
         // The scope line under the box (board drive-chat 03 ② ④), as `driveChatScope` builds it.
-        for fragment in ["'In all of Drive'", "`In ${page.label}`", "`${n} ${n === 1 ? 'file' : 'files'} selected`",
+        for fragment in ["`In ${page.label}`", "`${n} ${n === 1 ? 'file' : 'files'} selected`",
                          "`${where} · ${selected}`"] {
             XCTAssertTrue(chat.contains(fragment), "driveChat.ts no longer says \(fragment)")
         }
-        XCTAssertEqual(DriveChatCopy.scope(folderName: "Drive", topLevel: true, selected: 0), "In all of Drive")
+        XCTAssertNil(DriveChatCopy.scope(folderName: "Drive", topLevel: true, selected: 0))
         XCTAssertEqual(DriveChatCopy.scope(folderName: "Scans", topLevel: false, selected: 1), "In Scans · 1 file selected")
-        XCTAssertEqual(DriveChatCopy.scope(folderName: "Drive", topLevel: true, selected: 3), "In all of Drive · 3 files selected")
+        XCTAssertEqual(DriveChatCopy.scope(folderName: "Drive", topLevel: true, selected: 3), "3 files selected")
         XCTAssertEqual(DriveChatCopy.scope(folderName: nil, topLevel: false, selected: 2), "2 files selected")
         XCTAssertNil(DriveChatCopy.scope(folderName: nil, topLevel: false, selected: 0))
         let shared = try read(Self.shared)

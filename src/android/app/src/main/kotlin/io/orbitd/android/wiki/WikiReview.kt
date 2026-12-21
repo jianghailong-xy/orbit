@@ -87,7 +87,8 @@ internal fun WikiReviewScreen(store: WikiStore, route: OrbitRoute, data: Directo
     }, modifier = Modifier.fillMaxSize().testTag("wiki-review")) {
         when {
             state.reviewState.hasLoaded || state.review.isNotEmpty() ->
-                WikiReviewPage(cards, entry = { id -> state.detail(id)?.entry }, now = now, busy = state.busy, actions = actions)
+                WikiReviewPage(cards, entry = { id -> state.detail(id)?.entry }, now = now, busy = state.busy, actions = actions,
+                    mode = WikiModeLogic.mode(state.currentSpace?.settings))
             state.reviewState.lastLoadFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 StatusMessage("Review couldn't be loaded", "") { scope.launch { store.loadReview() } }
             }
@@ -203,7 +204,7 @@ private fun WikiProposalForm(card: WikiLogic.ReviewCard, entry: WikiEntry?, clos
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiReviewPage(cards: List<WikiLogic.ReviewCard>, entry: (String) -> WikiEntry?, now: Instant, busy: Boolean,
-    actions: WikiReviewActions) {
+    actions: WikiReviewActions, mode: String = "manual") {
     var tab by rememberSaveable { mutableStateOf(WikiLogic.ReviewTab.ALL) }
     // Kept across a decision and a tab change, and clamped to the queue that is there, rather than sent back to the first card.
     var index by rememberSaveable { mutableIntStateOf(0) }
@@ -232,7 +233,7 @@ internal fun WikiReviewPage(cards: List<WikiLogic.ReviewCard>, entry: (String) -
             key(visible[at].id) { WikiReviewCard(visible[at], visible[at].op.entryId?.let(entry), now, busy, actions) }
         } else Text(WikiCopy.noReview, Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("wiki-review-empty"),
             style = WikiType.subtext, color = WikiPalette.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        AutoAccept()
+        AutoAccept(mode)
     }
 }
 
@@ -255,7 +256,7 @@ private fun ReviewPager(at: Int, count: Int, go: (Int) -> Unit) {
 
 /** What applies without asking, and what always asks. */
 @Composable
-private fun AutoAccept() {
+private fun AutoAccept(mode: String) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f), RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(WikiCopy.autoAccept, Modifier.semantics { heading() }, style = WikiType.subtext.copy(fontWeight = FontWeight.Bold))
@@ -264,7 +265,7 @@ private fun AutoAccept() {
         AutoRow(WikiCopy.challenge, WikiCopy.challengeNote)
         Text(buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.alwaysAsks) }
-            append(" · " + WikiCopy.alwaysAsksNote)
+            append(" · " + WikiCopy.alwaysAsksNote(mode))
         }, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(10.dp)).padding(10.dp),
             style = WikiType.label)
     }
