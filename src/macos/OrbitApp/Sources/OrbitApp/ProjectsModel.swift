@@ -431,6 +431,7 @@ final class ProjectDetailModel {
     /// to the coordinator, and the request/escalation ends. Nil when it went through; otherwise the
     /// sentence to show.
     func declineDone(itemID: String?, note: String, sendAsWritten: Bool = false) async -> String? {
+        let l10n = self.l10n
         var untranslated: [SessionTranslation.FootPart]? = nil
         let refused = await runWrite(doneWords.notDeclined) {
             do {
