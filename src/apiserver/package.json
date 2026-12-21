@@ -26,7 +26,7 @@
     "schema": "prisma/schema.prisma"
   },
   "dependencies": {
-    "@larksuiteoapi/node-sdk": "^1.77.0",
+    "@larksuiteoapi/node-sdk": "^1.78.0",
     "@nats-io/transport-node": "3.5.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
@@ -42,7 +42,7 @@
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "ws": "^8.23.2"
+    "ws": "^8.23.3"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.15",
