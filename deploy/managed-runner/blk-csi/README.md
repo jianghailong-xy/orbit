@@ -1,0 +1,366 @@
+# What a node needs to run VM runners
+
+The Kubernetes objects and the node setup behind the VM shape of a managed runner
+([contract](../../../docs/cloud-runner-microvm-contract.md)), and the [runbook](#runbook) for them.
+
+**All of it is off by default.** Nothing here is applied by an install, a release or `/upgrade`. Once applied it still
+starts no VM: that takes the profile's `runner.vm.enabled` with `capacity.compute.kvmSlots`, and then a switch per
+runner. With either off, every runner is the runc Pod it was.
+
+| File | What it is |
+| --- | --- |
+| [config.example.env](config.example.env) | Every value the manifests and the node check need. Copy it outside the repository. |
+| [render.sh](render.sh) | Fills the manifests from that copy and prints them. Talks to no cluster. |
+| [namespace.yaml](namespace.yaml) | `orbit-blk-system`, Pod Security `privileged`: the plugin, its records and the image pin only. |
+| [csidriver.yaml](csidriver.yaml) | `blk.orbit.dev`: inline volumes only, no attach. |
+| [rbac.yaml](rbac.yaml) | The plugin's ServiceAccount writes ConfigMaps in `orbit-blk-system` alone. The manager may `get` them there and nothing more. |
+| [admission-policy.yaml](admission-policy.yaml) | Ties each daemon record to the node of the plugin that writes it. |
+| [daemonset.yaml](daemonset.yaml) | The storage plugin ([src/blk-csi](../../../src/blk-csi/README.md)) on every VM runner node. |
+| [network-policy.yaml](network-policy.yaml) | The plugin's Pods reach the API server, the monitors and the OSDs, nothing else. |
+| [kvm-device-plugin.yaml](kvm-device-plugin.yaml) | `/dev/kvm` slots for VM runners and sandboxes, and the sandboxes' quota of them. |
+| [image-pin.yaml](image-pin.yaml) | Keeps the VM image on the node while every runner sleeps. |
+| [node/node-setup.sh](node/node-setup.sh) | The node itself: packages, Ceph client libraries, passt's profiles, and a check of all of it. |
+| [Dockerfile](Dockerfile) | The plugin's image: the plugin on Ceph's own v20.2.5 image. |
+| [test/test-manifests.py](test/test-manifests.py) | Applies all of it to a throwaway k3s in a VM and uses it. |
+
+## Why it is built so
+
+- **The Ceph client is pinned to 20.2.5.** The cluster's newer keys (type `aes256k`) are refused by Debian 13's own
+  librbd 18.2.7: `error connecting: Invalid argument`. `node-setup.sh` therefore puts librbd and librados **20.2.5** in
+  `/usr/local/lib/orbit-blk/ceph-20.2.5`, each package checked by its sha256, and a systemd drop-in for `orbit-blk-*`
+  units makes only the storage daemons load them. The packages are Ceph's for Debian 12, as Ceph has none for 13. The
+  plugin's image carries the same version for `rbd` and `ceph`.
+- **passt's AppArmor profile gets one rule more on Linux 6.12: `userns,`.** passt puts itself into a user namespace. Linux
+  6.1 on `.3` does not mediate that. Debian 13's 6.12 does, and without the rule passt is denied and no VM runner gets a
+  network. [node-profiles.sh](../windows-sandbox-image/node/node-profiles.sh) adds it where the kernel asks for it and
+  changes nothing else: the seccomp profile and the rest of the AppArmor profile are the ones the Windows sandboxes use.
+- **Admission, because RBAC cannot tell nodes apart.** Every node's plugin is one ServiceAccount, and a record that says
+  `STOPPED` lets a second writer onto a volume. The policy takes the node from the plugin's own token.
+- **One device plugin for all of `/dev/kvm`.** A slot is only a count, and the plugin cannot see who asks. VM runners are
+  limited by the manager (`capacity.compute.kvmSlots`), sandboxes by the ResourceQuota `sandbox-kvm`. The node offers the
+  sum, so neither can take the other's.
+- **`runner.hostAliases` works for VM runners, through the config disk.** The kubelet writes the aliases to the Pod's
+  `/etc/hosts`, which a guest never sees. The launcher copies those lines to the config disk, and guest init adds them to
+  the guest's `/etc/hosts`. Refusing the field instead would have kept VM runners off an
+  [internal route](../../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes).
+
+## Runbook
+
+Every command names its cluster. Set these once; `config.env` is your copy of `config.example.env`.
+
+```bash
+K="kubectl --kubeconfig $ADMIN_KUBECONFIG --context $CONTEXT"
+C=/root/orbit-vm/config.env        # outside the repository, the same file on the admin host and the node
+NODE=<the VM runner node>
+cd deploy/managed-runner/blk-csi
+. "$C"
+```
+
+Needed: Kubernetes 1.32 or later, and a cluster whose network plugin enforces NetworkPolicy. The node is Debian 13 on
+amd64 with KVM, already joined to the cluster, and its CPU has one thread per core
+([why](../../../docs/cloud-runner-microvm-smt.md)). Nothing here changes the container runtime or k3s, or restarts it.
+
+### 1. Install
+
+1. **Images.** Build the plugin from a clean checkout and the VM image from
+   [vm-image](../vm-image/README.md). Publish either only with the owner's OK. Put the digests, and the digest of the
+   device plugin the sandboxes already use, in `$C`.
+
+   ```bash
+   docker build -f Dockerfile -t "$REGISTRY/orbit-blk-csi:$(git rev-parse --short HEAD)" ../../..
+   ```
+
+2. **The Ceph client**, on a Ceph admin host. It is a new identity, for this pool and nothing else, and never the CSI
+   provisioner's or the admin's:
+
+   ```bash
+   ceph auth get-or-create client.orbit-blk mon 'profile rbd' osd 'profile rbd pool=<RBD_POOL> namespace=""' >/dev/null
+   ceph auth get client.orbit-blk | grep caps     # without grep it prints the key too
+   ```
+
+   Keep `namespace=""`: without it the key also opens every named namespace of the pool. Whoever steals this key can read
+   and write every image in the pool.
+
+3. **The node**, as root on it, from the same checkout:
+
+   ```bash
+   node/node-setup.sh install
+   install -m 0600 /dev/null /etc/orbit-blk/ceph-key
+   cat > /etc/orbit-blk/ceph-key       # paste the key alone (ceph auth print-key client.orbit-blk), then Ctrl-D
+   node/node-setup.sh check "$C"
+   ```
+
+   The check must print nine `ok` lines. It covers the CPU's threads, KVM, both passt profiles and the **librbd 20.2.5**
+   the daemons load, and it ends by opening a connection to Ceph with this key exactly as a storage daemon does. `Invalid
+   argument` there means the old librbd was loaded, `Operation not permitted` means the wrong key or caps.
+
+4. **The node in the cluster.** The taint keeps every other Pod off it:
+
+   ```bash
+   $K label node "$NODE" orbit.dev/vm-runner=true
+   $K taint node "$NODE" orbit.dev/vm-runner=true:NoSchedule
+   ```
+
+   A VM runner needs neither the Drive plugin nor Ceph-CSI's node plugin, so they may stay off this node. **The Android
+   and Windows sandboxes' Pods do not tolerate the taint yet**, so they cannot run here until that is added. Their KVM quota
+   counts from now on all the same, wherever they run: do not set `SANDBOX_KVM_SLOTS` lower than what they use today.
+
+   The sandboxes' own DaemonSet `kube-system/orbit-kvm-device-plugin` must not select this node.
+
+5. **The manifests.** Look at the rendered objects, let the server judge them, then apply. The sandbox namespace must
+   exist, as the KVM quota goes there.
+
+   ```bash
+   ./render.sh "$C" namespace.yaml | $K apply -f -
+   ./render.sh "$C" | $K apply --dry-run=server -f -
+   ./render.sh "$C" | $K diff -f -
+   ./render.sh "$C" | $K apply -f -
+   $K -n orbit-blk-system rollout status daemonset/orbit-blk-csi
+   $K -n orbit-blk-system rollout status daemonset/orbit-vm-image-pin --timeout=15m    # the first pull
+   $K get csinode "$NODE" -o jsonpath='{.spec.drivers[*].name}'                         # blk.orbit.dev
+   $K get node "$NODE" -o jsonpath='{.status.allocatable.devices\.kubevirt\.io/kvm}'    # both kinds of slots together
+   ```
+
+6. **Who may write what:**
+
+   ```bash
+   PLUGIN=system:serviceaccount:orbit-blk-system:orbit-blk-csi
+   MANAGER=system:serviceaccount:$MANAGER_SERVICE_ACCOUNT_NAMESPACE:$MANAGER_SERVICE_ACCOUNT
+   for ns in $($K get ns -o jsonpath='{.items[*].metadata.name}'); do for who in $PLUGIN $MANAGER; do
+     for verb in get list create update patch delete; do
+       [ "$($K auth can-i $verb configmaps -n $ns --as $who)" = yes ] && echo "$ns ${who##*:} $verb"
+     done; done; done
+   ```
+
+   Of the plugin it may print only `orbit-blk-system` with `get list create update delete`. Of the manager only `get`,
+   there and in its own namespace.
+
+7. **The runners' NetworkPolicy covers VM Pods as it is**: it selects every Pod of the namespace, and a guest's traffic
+   leaves as its Pod's. What changes is the blocked list. Add the new node's public addresses to it, render and apply
+   it again ([network](../network/README.md#render)), and prove enforcement **on this node**, since each node enforces for
+   its own Pods. List the monitors, the OSDs' hosts and the API server beside what `.3` is checked with:
+
+   ```bash
+   KUBECTL="$K" ../network/verify.sh --namespace "$MANAGED_RUNNER_NAMESPACE" --node "$NODE" \
+     --image "$REGISTRY/orbit-sandbox-base@sha256:<digest>" \
+     --refused "${CEPH_MONITORS//,/:3300,}:3300,$KUBE_APISERVER_ADDRESS:$KUBE_APISERVER_PORT"
+   ```
+
+8. **The profile.** Add the VM section to the manager's profile and restart the apiserver, which reads it at its start:
+
+   ```json
+   {
+     "runner": { "vm": {
+       "enabled": true, "image": "<VM_IMAGE>",
+       "nodeSelector": { "orbit.dev/vm-runner": "true" },
+       "tolerations": [{ "key": "orbit.dev/vm-runner", "operator": "Equal", "value": "true", "effect": "NoSchedule" }],
+       "kvmResourceName": "devices.kubevirt.io/kvm", "kvmGid": 105
+     } },
+     "capacity": { "compute": { "kvmSlots": 30 } }
+   }
+   ```
+
+   `kvmGid` is the group of the node's `/dev/kvm` (`stat -c %g /dev/kvm`), and `kvmSlots` is `VM_RUNNER_KVM_SLOTS`.
+   Every runner is still runc. Move [one](#4-move-one-runner-to-the-vm-shape-and-back) and look at it before any other.
+
+### 2. Upgrade
+
+**The VM image** (launcher, guest root, Cloud Hypervisor, passt, kernel). The pin goes first, because it also pulls:
+
+```bash
+# 1. VM_IMAGE=<new digest> in $C, then:
+./render.sh "$C" image-pin.yaml | $K apply -f -
+$K -n orbit-blk-system rollout status daemonset/orbit-vm-image-pin --timeout=15m
+# 2. runner.vm.image=<new digest> in the profile, then restart the apiserver.
+```
+
+A runner takes the new image when it next starts. Between the two steps nothing holds the old image, so do them together.
+To go back, do the same with the old digest.
+
+**The plugin.** Replacing its Pod stops no storage daemon, as those are the node's units. While it is replaced, runners
+that start or stop on that node wait and are retried by the kubelet.
+
+```bash
+# BLK_CSI_IMAGE=<new digest> in $C, then:
+./render.sh "$C" daemonset.yaml | $K apply -f -
+$K -n orbit-blk-system rollout status daemonset/orbit-blk-csi
+$K -n orbit-blk-system logs daemonset/orbit-blk-csi -c plugin --tail=50
+```
+
+If the record's fields changed (`src/blk-csi/record.go`), apply `admission-policy.yaml` from the same commit first. While
+the two disagree every write is refused and no VM runner starts.
+
+**The Ceph client.** Change the version in `node-setup.sh`, `node/ceph-client.conf` and the `Dockerfile` together, run
+`test/test-manifests.py`, then `node-setup.sh install` and `check` on the node. A running daemon keeps the library it
+loaded until its runner next starts.
+
+**The node's packages or kernel** (`apt upgrade`, a reboot): put its VM runners to sleep first, and `$K cordon "$NODE"`.
+Afterwards run `node/node-setup.sh check "$C"`, then `$K uncordon "$NODE"`. A changed `qemu-storage-daemon` also reaches a
+runner only at its next start.
+
+### 3. Take a new guest kernel
+
+The guest kernel is Orbit's to patch: no Debian update reaches it.
+
+1. Build and prove it by [Taking a new 6.12.y kernel](../vm-image/README.md#taking-a-new-612y-kernel): new pins, the
+   re-resolved config, all five tests.
+
+   ```bash
+   ../vm-image/kernel/build-kernel.sh --resolve /mnt/tmp/orbit-vm-image/kernel
+   ../vm-image/rootfs/build-rootfs.sh
+   ../vm-image/image/build-vm-image.sh
+   ```
+
+2. Publish the image with the owner's OK and roll it out as [an upgrade of the VM image](#2-upgrade).
+3. A runner that sleeps gets the kernel when it wakes. One that never sleeps keeps the old one, so list what still runs:
+
+   ```bash
+   $K -n "$MANAGED_RUNNER_NAMESPACE" get pods -o json | jq -r --arg new "$VM_IMAGE" \
+     '.items[] | . as $p | .spec.containers[] | select(.name == "vmm" and .image != $new) | $p.metadata.name + " " + .image'
+   ```
+
+   For a fix that cannot wait, restart those: their owners press Update Now, or
+   `$K -n "$MANAGED_RUNNER_NAMESPACE" delete pod mr-<runner uuid>`, which gives the guest its normal stop (up to 240 s,
+   running turns are interrupted) and the manager starts the next generation.
+
+### 4. Move one runner to the VM shape and back
+
+An administrator's own sign-in is needed: the route refuses personal access tokens. `$TOKEN` is that sign-in's bearer
+token. The runner must be ready or asleep.
+
+```bash
+curl -fsS -X PUT "$ORBIT/api/admin/users/<user id>/cloud-runner-vm-shape" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"enabled": true}'     # {"vmShape":true}
+```
+
+- A `409` names its reason: VM runners are off in the profile, the runner is starting or stopping, or there is no room
+  (memory or a KVM slot).
+- An asleep runner changes at its next wake. A running one is recreated once its sessions are done, never in the middle of
+  one.
+- The volume, the runner's identity and its files stay. The volume is not copied.
+
+Watch it arrive:
+
+```bash
+R=<runner uuid>
+$K -n "$MANAGED_RUNNER_NAMESPACE" get pod "mr-$R" -o wide          # on $NODE, containers net and vmm
+$K -n "$MANAGED_RUNNER_NAMESPACE" logs "mr-$R" -c vmm --tail=50    # the guest's console
+$K -n orbit-blk-system get configmaps -l "blk.orbit.dev/runner=$R"
+ssh "$NODE" systemctl status "orbit-blk-$R.service" --no-pager
+```
+
+Then open a session on it, and check that the files from before are there.
+
+**Back to runc** is the same call with `{"enabled": false}`, in the same way at the next start and on the same volume. The
+runc Pod starts once the storage daemon's record says `STOPPED`. To move every runner back, send it for each; setting
+`runner.vm.enabled` to `false` first would only stop new switches.
+
+**When it does not start**, `lastError.detail` in the [operator's query](../../../docs/managed-runner-kubernetes-operations.md#find-an-accounts-runner)
+ends with the launcher's reason. The common ones:
+
+| `lastError.detail` ends with | What happened | What to do |
+| --- | --- | --- |
+| `volume-backend: …` | The storage daemon's socket never came | The plugin's log, then `node-setup.sh check` |
+| `volume-lost: …` | The storage daemon died under the VM. Synced files are safe | `journalctl -u orbit-blk-$R.service` on the node |
+| `network-lost: …` | passt died. **This always ends the generation**: a new passt cannot serve a running VM. The guest was stopped cleanly and the manager starts it again | Nothing for one. For many, `journalctl -k \| grep apparmor` and `node-setup.sh check` |
+| `network-backend: …` | passt never started, most likely denied by a profile | The same |
+| `guest-panic: …` | The guest's kernel panicked | Keep the message. Go back to the previous VM image if it follows an upgrade |
+| `cpu-mismatch`, `memory-mismatch` | The guest saw other CPUs or memory than it was given | A wrong guest kernel: go back to the previous VM image |
+
+A Pod that stays `Pending` has no node with the label, or no free KVM slot. One in `CreateContainerError` misses a passt
+profile. One in `ContainerCreating` is waiting for the plugin: `$K describe pod` shows its answer.
+
+### 5. Clear a record stuck at NOT_STOPPED
+
+The runner waits with `STORAGE_DAEMON_NOT_STOPPED` or `FENCING`, and its next generation does not start, because
+something may still write to its volume. **Never edit or delete the record to get past this, and never write `STOPPED`
+yourself: two writers destroy the file system.** Find what holds the volume and end that. The plugin then judges again
+within about 30 seconds and finishes the record by itself.
+
+```bash
+R=<runner uuid>; G=<generation>        # both in the operator's query; detail names the holders
+$K -n orbit-blk-system get configmap "blk-$R-$G" -o jsonpath='{.data.daemon\.json}' | jq '{node: .start.node, image: .start.image, daemon: .start.daemon, stop}'
+$K -n orbit-blk-system logs -l app.kubernetes.io/name=orbit-blk-csi -c plugin --tail=200 | grep "$R"
+```
+
+| `stop.holders` says | Meaning | What to do |
+| --- | --- | --- |
+| `ceph watcher <address> …`, the address of `start.daemon.watcher` | The daemon is gone and Ceph has not dropped it yet | Wait: the plugin blocklists it, and it goes within about a minute |
+| `ceph watcher <address> …`, any other address | Another client has the image open: a backup, a restore, an operator's `rbd map` | On a Ceph admin host `rbd status <pool>/<image>`. End that client where it runs, properly |
+| `pid … is alive`, `unit … is active`, `process … serves …` | The daemon does not stop | On the node `systemctl status orbit-blk-$R.service` and `ps -o pid,stat,wchan -p <pid>`. The plugin has already sent SIGKILL. State `D` means it hangs in the kernel, and only a power-off ends that: see below |
+| `cannot inspect …`, `cannot list …`, or an error of `rbd` or `ceph` | The plugin could not look, so it does not say | Repair that: `node-setup.sh check "$C"` on the node, the monitors, the plugin's Pod |
+| `incomplete daemon identity` alone | The daemon did not start (Ceph out of reach, a wrong key, the plugin replaced at that moment), so the record never got a client to prove gone. It stays like this for good, even when nothing runs | Repair the cause first, then power off: see below. **One failed start is enough**, so never start a runner on a node whose `check` fails |
+| No record, or `stop` stays `null` | The plugin does not run on that node, or the node is down | Bring the plugin back. If the node is down for good: see below |
+
+**When the node cannot answer**, or the last three rows lead here, an operator's receipt releases the wait. It takes the
+place of the record, which stays as it is:
+
+1. Power the node off through its BMC or hypervisor, and have the power state observed independently. This ends **every** VM
+   runner on it, and each needs a receipt of its own. Keep it out until its stale Pods are gone.
+2. Write the receipt from [fencing-receipt.example.json](../fencing-receipt.example.json) with the method
+   `NODE_POWER_OFF`. `nodeName`, `nodeUid` and `rbdImage` are the record's `start.node` and `start.image`
+   ([all fields](../README.md#fencing-receipt)).
+
+   ```bash
+   $K -n "$MANAGED_RUNNER_NAMESPACE" create configmap "mr-fence-$R" --from-file=receipt.json=receipt.json
+   ```
+
+3. If the Pod object is still there, take the manager's finalizer off it, as
+   [Failover](../../../docs/managed-runner-kubernetes-operations.md#failover) describes.
+4. `lastError.detail` says why a receipt is not accepted, field by field. An accepted one starts the next generation.
+5. Once the runner runs again, delete the receipt. The old record is of a node that no longer writes it, and no other node's
+   plugin may. Only now, with a later generation recorded, is it only history, and an administrator may delete it:
+   `$K -n orbit-blk-system delete configmap "blk-$R-$G"`.
+
+`STORAGE_FENCE`, a persistent blocklist of the daemon's client instead of a power-off, is accepted only with a usable
+record: its `start.daemon.watcher` address and nonce must be in `blocklistedClients`. For a missing, malformed or
+incomplete record only `NODE_POWER_OFF` counts.
+
+### 6. Remove everything
+
+Runners first, the manifests last. Taking the plugin away while a daemon runs leaves nobody to stop it.
+
+1. Move every VM runner [back to runc](#4-move-one-runner-to-the-vm-shape-and-back). Check that none is left:
+
+   ```sql
+   select runner_id, management_state from managed_runner where vm_shape and deleted_at is null;   -- no row
+   ```
+
+   ```bash
+   $K -n "$MANAGED_RUNNER_NAMESPACE" get pods -o json | jq -r '.items[] | select(any(.spec.volumes[]?; .csi.driver == "blk.orbit.dev")) | .metadata.name'      # nothing
+   $K -n orbit-blk-system get configmaps -l blk.orbit.dev/runner -o json | jq -r '.items[] | select(.immutable != true) | .metadata.name'                       # nothing
+   ssh "$NODE" "systemctl list-units --all --plain --no-legend 'orbit-blk-*.service'"                                                                          # nothing
+   ```
+
+   A record that is left is [stuck](#5-clear-a-record-stuck-at-not_stopped). Clear it before going on.
+2. Set `runner.vm.enabled` to `false` and `capacity.compute.kvmSlots` to `0` in the profile, and restart the apiserver.
+3. The manifests. This deletes the records too, which are all final by now, and the sandboxes' KVM quota:
+
+   ```bash
+   ./render.sh "$C" | $K delete -f -
+   $K label node "$NODE" orbit.dev/vm-runner-
+   $K taint node "$NODE" orbit.dev/vm-runner-
+   ```
+
+4. The node, as root on it. It refuses while a storage daemon is there. It deletes the Ceph key with the rest. The Debian
+   packages stay, and `node-profiles.sh` takes passt's profiles off, so do not run this on a node that has Windows
+   sandboxes:
+
+   ```bash
+   node/node-setup.sh remove
+   ```
+
+5. The key, on a Ceph admin host: `ceph auth rm client.orbit-blk`. The runners' NetworkPolicy stays.
+
+## Test
+
+```bash
+docker build -f Dockerfile -t orbit-blk-csi:test ../../..
+test/test-manifests.py orbit-blk-csi:test
+```
+
+It boots a throwaway Debian 13 VM with k3s and a small Ceph in memory. There it runs the server-side dry run, reads both
+identities' ConfigMap verbs in every namespace, sends forged records with another node's token, runs `node-setup.sh` with
+a key of the new type, and has the plugin start and stop a real storage daemon, with `NOT_STOPPED` caused by a second
+client. It ends with the removal above. It boots no VM runner: that is
+[vm-image/test/test-launcher.py](../vm-image/test/test-launcher.py).
