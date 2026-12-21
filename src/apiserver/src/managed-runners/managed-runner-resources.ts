@@ -28,7 +28,10 @@ import { selectsVm, type ManagedRunnerProfile } from './managed-runner-profile';
  * container at /run/orbit-drive with HostToContainer propagation. Nothing else of the Pod changes: the runner
  * container's security context is the same with or without it. The plugin reads that generation's mount credential
  * from Secret `mrf-<runner uuid>` in the files namespace, which the manager writes (`buildDriveMountSecret`) and the
- * runner never sees.
+ * runner never sees. That rule is the runc Pod's: a VM-shaped Pod (`buildManagedVmPod`) has no drive volume, its
+ * mount credential is the `drive-token` key of its bootstrap Secret, and the launcher hands it to the guest on the
+ * config disk, where the Drive client runs as guest root and the runner's uid cannot read it
+ * (docs/drive-technical-design.md §4.3, §6.5; docs/cloud-runner-microvm-evaluation.md §8.1).
  *
  * With the profile's `runner.hostAliases` the Pod also carries them as `spec.hostAliases`, so the server's public name
  * resolves to the deployment's internal address (docs/self-hosting.md, "An internal route for managed runners on
@@ -102,7 +105,7 @@ function canonical(runnerId: string): string {
 export const managedPodName = (runnerId: string): string => `mr-${canonical(runnerId)}`;
 export const managedPvcName = (runnerId: string): string => `mr-data-${canonical(runnerId)}`;
 export const managedSecretName = (runnerId: string): string => `mr-boot-${canonical(runnerId)}`;
-/** The mount credential's Secret, in the files namespace (never the runner's). */
+/** The runc Pod's mount credential Secret, in the files namespace (never the runner's); the VM shape has none. */
 export const driveMountSecretName = (runnerId: string): string => `mrf-${canonical(runnerId)}`;
 /** The ConfigMap an operator writes a fencing receipt into (managed-runner-fencing.ts). */
 export const managedFencingReceiptName = (runnerId: string): string => `mr-fence-${canonical(runnerId)}`;

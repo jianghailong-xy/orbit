@@ -453,8 +453,17 @@ The door accepts two credentials, and each resolves to exactly one owner:
    mapping `403 …_FENCED`, another instance UID `403 …_NOT_AUTHORIZED`, and a Pod the manager has not recorded yet
    `503 MANAGED_RUNNER_INSTANCE_PENDING` (`managed-runner-instance.ts:121`), which the plugin retries (§6.1).
 
-The mount credential never enters the user's container or namespace (§6), and the runner credential never enters the
-mounter.
+On the runc runner Pod, the mount credential never enters the user's container or namespace (§6.1), and the runner
+credential never enters the mounter.
+
+**The VM runner shape is the exception** (the owner's decision of 2026-12-16, `docs/cloud-runner-microvm-evaluation.md`
+§8.1, option A; §6.5). There the Drive client runs inside the runner's guest, so the guest holds the mount credential:
+it reaches the guest on the read-only config disk and is copied to `/run/orbit-drive/token` (root, 0400), which the
+guest's init and the Drive's parent read as guest root. The runner (uid 10001) cannot read it, and `/dev/fuse` stays
+root-only in the guest. The credential itself is unchanged: the owner's drive through `/runner/drive/*` only, for one
+generation and one Pod UID, revoked when the generation advances or is retired. Guest root gains little by it: the
+guest already holds the runner credential, which reaches the same door with the same owner scope. The runner
+credential still never enters the daemon, which runs as its own uid and cannot read the runner's 0400 file.
 
 ### 4.4 Tenant isolation
 
@@ -941,6 +950,32 @@ This design relaxes it, on purpose, for one thing. The replacement text, from th
 
 The product's "Feasibility first" risk in `docs/drive-product-design.md` (around line 146), which quotes §3, then
 points at the new wording.
+
+### 6.5 VM runners (the VM Pod shape)
+
+A runner whose profile selects the VM shape (`docs/cloud-runner-microvm-contract.md`) runs in a Cloud Hypervisor
+guest inside its Pod, and its drive is mounted **inside the guest**, not by `drive.orbit.dev` (the evaluation's §8.1,
+option A). Everything in §6.1 holds for the runc shape unchanged; for the VM shape:
+
+- **No CSI volume.** The VM Pod has no `drive.orbit.dev` volume, and admission refuses one on that shape. A restart or
+  upgrade of the plugin never touches a VM runner; the client is upgraded with the guest image, at the next wake.
+- **The credential** is the `drive-token` key of the generation's bootstrap Secret `mr-boot-<runner uuid>`, not Secret
+  `mrf-<runner uuid>`; the launcher puts it on the config disk with the generation and the Pod UID (the contract §4).
+  The rule of §4.3 that it never enters the user's container does not hold on this shape (§4.3 says what replaces it).
+- **The parent** is `orbit-drive-mount guest`, run as guest root by the guest's init (`src/vm-init`), which starts it
+  again if it dies. It does what the plugin's parent does (§5.1, §5.7): it mounts `fuse.orbit-drive` at
+  `/run/orbit-drive/drive` with `allow_other`, starts the daemon as uid 65532 with the descriptor and the credential
+  through a pipe, replaces a daemon that dies, aborts and replaces one that freezes, and does not mount again once
+  fenced. The runner sees the same parent directory, `/run/orbit-drive`, and the same mount type, so its mount check
+  and the engines' grants (§7) are unchanged.
+- **The spool and chunk cache** (§5.3) are on the guest's scratch disk, a plain file in the Pod's `emptyDir` that the
+  guest's init formats at every boot and mounts at `/var/lib/orbit-drive` (the contract §8): the spool at
+  `/var/lib/orbit-drive/spool`, `unsent/` at `/var/lib/orbit-drive/unsent`, bound at `/run/orbit-drive/unsent`. Never
+  the runner's volume, as §5.3 requires, and never the guest's tmpfs.
+- **Attribution** (§5.8) works as on the host, in the guest's own pid namespace: the parent reads `/proc/P/environ`
+  there. The Pod-UID cgroup check gives way to the guest rule, that every process in the guest is this runner's.
+- **Stopping:** the guest's init stops the runner, then the parent, whose daemon has 20 s to commit what is open
+  before the VM powers off.
 
 ## 7. Engine sandbox grants (D16)
 

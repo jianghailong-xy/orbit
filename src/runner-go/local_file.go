@@ -20,7 +20,9 @@ const driveRootPath = "/run/orbit-drive"
 
 var driveLegacyRootPaths = []string{"/run/orbit-documents", "/run/orbit-files"}
 
-// driveFSTypes are the mount daemon's FUSE types: fuse.orbit-drive, and the ones it had under the older drivers.
+// driveFSTypes are the mount daemon's FUSE types: fuse.orbit-drive, and the ones it had under the older drivers. A VM
+// runner's guest mounts the same fuse.orbit-drive at the same place (orbit-drive-mount guest), so this check is one for
+// both Pod shapes.
 var driveFSTypes = map[string]bool{"fuse.orbit-drive": true, "fuse.orbit-documents": true, "fuse.orbit-files": true}
 
 var (
