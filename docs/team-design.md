@@ -1,6 +1,6 @@
 # Teams in Orbit: design
 
-Status: draft, revision 5 (2026-12-21), for the owner's review. Nothing here is built. Revision 2 checked the draft
+Status: draft, revision 6 (2026-12-21), for the owner's review. Nothing here is built. Revision 2 checked the draft
 against the code as it stands, folded in what the pricing page has promised for the Team plan since (§2.1, §6.1,
 §8.1), and added the surfaces revision 1 left out (§5.1, §7.5, §8.2). Revision 3 records the owner's answers of
 2026-12-21 to Q2, Q3, Q4 and Q6 (§10): work in a team is private to its person unless they share it (§7), only the
@@ -8,8 +8,9 @@ responsible person decides on their work (§5), there are no per-project roles (
 team work after its card (§6.1). Revision 4 records the answers to Q7, Q8 and Q9: a seat's Cloud Machine is the
 team's (§6.1), a member's own subscription on a team runner stays that member's (§6.2), and a VIEWER takes no seat
 (§8.1). Revision 5 records the answers given on the board: sign-in, team colour and "Waiting on you" (§3.1), moving
-work out of a team (§7.4), and who sets the visibility default (§7.2, Q10). Two questions remain open in §10.
-Neither blocks phases 1 and 2.
+work out of a team (§7.4), and who sets the visibility default (§7.2, Q10). Revision 6 records the last two (Q11,
+Q12): a leaving member's private work passes to the OWNERs (§7.4), and a personal runner added to a team serves
+only its own person until they open it (§6.1). No question in §10 is open.
 
 ## 1. Where Orbit stands today
 
@@ -208,9 +209,9 @@ Letting member A's agent run on member B's laptop gives A's agent B's home direc
   gives each account its own runner unit, and a team is one more account there.
 - A member's personal runner does team work only after its person adds it to the team behind a card (owner's
   decision, §10 Q6). The card says that team agents will run with that machine account's files and logins. The
-  person can take the runner back at any time, and it leaves the team when they do. Proposed default: an added
-  personal runner takes only the work its own person requested, and a second switch on the same card opens it to
-  the rest of the team. Lending a laptop to your own team work is the common case and should not hand it to
+  person can take the runner back at any time, and it leaves the team when they do. An added
+  personal runner takes only the work its own person requested (owner's decision, §10 Q12), and a second switch on
+  the same card opens it to the rest of the team. Lending a laptop to your own team work is the common case and should not hand it to
   everyone.
 - Managed runners are made for the account that asks, so a team's managed runner is the team's.
 - **Cloud Machines come one per seat** (§2.1) **and belong to the team** (owner's decision, §10 Q7). Each is a team
@@ -308,9 +309,10 @@ Private is about who can read the work in Orbit. The team's shared things stay s
 
 ### 7.4 Leaving and moving
 
-- The team owns the data, including private work. When a member leaves, their private work is not deleted. What
-  the OWNERs then receive is open (§10, Q11). Proposed: the work passes to the OWNERs as responsible people, and the
-  confirmation the leaving member and the OWNER both see says so before it happens.
+- The team owns the data, including private work. When a member leaves, their private work is not deleted. It
+  passes to the OWNERs as responsible people (owner's decision, §10 Q11), which lets them see it, and the
+  confirmation the leaving member and the OWNER both see says so before it happens. A member who wants to keep
+  something asks to move it out first, under the rule below.
 - Work that should never reach the team belongs in the person's own account. `session_move` already moves a session
   between owners. Moving work between a personal and a team account is an explicit move, behind a card, and records
   who moved it. Moving in is the person's own decision, and the work stays private in the team until they share
@@ -417,7 +419,6 @@ product change, so they can land and soak behind the current single-account beha
 8. ~~A member's own subscription on a team runner.~~ Answered 2026-12-21: the member's own (§6.2).
 9. ~~Does a VIEWER take a seat?~~ Answered 2026-12-21: no (§8.1).
 10. ~~Who sets the visibility default.~~ Answered 2026-12-21: each member for themselves only (§7.2).
-11. **A leaving member's private work:** passes to the OWNERs (proposed, §7.4), or is offered to the member to move
-    to their personal account first?
-12. **A personal runner added to a team:** takes only its own person's work unless they open it to the team
-    (proposed, §6.1), or is it the whole team's as soon as it is added?
+11. ~~A leaving member's private work.~~ Answered 2026-12-21: it passes to the OWNERs (§7.4).
+12. ~~A personal runner added to a team.~~ Answered 2026-12-21: it takes only its own person's work unless they
+    open it to the team (§6.1).
