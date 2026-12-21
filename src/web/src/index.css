@@ -6976,10 +6976,13 @@ body.dragging-session-global {
   background: var(--brand);
   box-shadow: 0 0 0 1.5px var(--row-bg);
 }
+/* Medium, open or closed: a folder reads as a header over its regular-weight sessions, and its name keeps
+   its width as the folder opens and closes. */
 .session-folder-name {
   flex: 1;
   min-width: 0;
   font-size: 14px;
+  font-weight: 500;
   color: var(--text-1);
   white-space: nowrap;
   overflow: hidden;
@@ -7063,9 +7066,6 @@ body.dragging-session-global {
 }
 :root[data-theme='dark'] .session-folder-group.open > .session-folder-row.drop-target {
   background: linear-gradient(rgba(94, 92, 230, 0.22), rgba(94, 92, 230, 0.22)), var(--session-list-bg, var(--bg-base));
-}
-.session-folder-group.open > .session-folder-row .session-folder-name {
-  font-weight: 600;
 }
 .session-folder-group.open .session-folder-show-all {
   border-bottom: 0;
