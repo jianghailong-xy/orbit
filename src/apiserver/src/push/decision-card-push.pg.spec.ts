@@ -344,4 +344,88 @@ test('a decision card that becomes the owner’s pushes them once, where the car
     assert.deepEqual(about(await one.sweep(ownerId), coordinator), [], 'once');
     assert.equal(await ledger(`done-request:${item.id}`), 1);
   });
+
+  await t.test('(8) a RECORD_AS_DONE push says work is not on main when any criterion is not landed on main', async () => {
+    const coordinator = await conversation('coordinates unlanded project');
+    const projectId = randomUUID();
+    await db.project.create({
+      data: {
+        id: projectId,
+        ownerId,
+        title: 'Unlanded closeout',
+        coordinatorWorkspaceId: workspaceId,
+        coordinatorSessionId: coordinator,
+      },
+    });
+    const criterion = await db.projectAcceptanceCriterionDefinition.create({
+      data: {
+        projectId,
+        text: 'Work is landed',
+        verificationMethod: 'Tasks pass.',
+        contentHash: '0'.repeat(64),
+        ordinal: 1,
+        revision: 1,
+      },
+      select: { id: true },
+    });
+    const taskId = randomUUID();
+    await db.task.create({
+      data: {
+        id: taskId,
+        ownerId,
+        projectId,
+        title: 'Implement work',
+        creatorType: CreatorType.USER,
+        creatorId: ownerId,
+        assigneeId: workspaceId,
+        status: TaskStatus.DONE,
+        completionCriterion: 'EXECUTABLE',
+        acceptanceCommand: 'true',
+        acceptanceExpectedExitCode: 0,
+        acceptanceCriteria: 'exit 0',
+        criterionDefinitionId: criterion.id,
+        criterionRevision: 1,
+        deliveredSha: 'a'.repeat(40),
+        deliveredBaseSha: 'b'.repeat(40),
+      },
+    });
+    const clientTurnId = `looks-finished:${randomUUID()}`;
+    const pastWindow = new Date(Date.now() - 10_000_000);
+    await db.conversationTurn.create({
+      data: {
+        sessionId: coordinator,
+        seq: 1,
+        clientTurnId,
+        kind: 'message',
+        content: '',
+        status: 'ANSWERED',
+        deliveredAt: pastWindow,
+      },
+    });
+    await db.projectCoordinatorWake.create({
+      data: {
+        id: randomUUID(),
+        projectId,
+        subjectType: 'PROJECT',
+        subjectId: projectId,
+        subjectVersion: '1',
+        idempotencyKey: `looks-finished:${projectId}`,
+        sessionId: coordinator,
+        event: 'PROJECT_TASKS_SETTLED',
+        status: 'DELIVERED',
+        delivery: { clientTurnId },
+        updatedAt: pastWindow,
+      },
+    });
+
+    const pushed = about(await one.sweep(ownerId), coordinator);
+    assert.equal(pushed.length, 1);
+    assert.equal(pushed[0].payload.cardKind, 'RECORD_AS_DONE');
+    assert.equal(pushed[0].payload.projectID, projectId);
+    assert.equal(
+      pushed[0].payload.aps.alert.body,
+      'This project looks finished, but work is not on main · Recording it done does not merge it.',
+    );
+    assert.deepEqual(about(await one.sweep(ownerId), coordinator), [], 'once');
+  });
 });
