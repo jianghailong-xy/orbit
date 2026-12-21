@@ -6,6 +6,9 @@ import {
   type RunnerEngineUpdateDismissals,
 } from '@orbit/shared';
 import { runnerKnowsCursor, type CursorRunnerFacts } from './cursorRuntime';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Facts about a runner's engine CLIs that more than one place needs, owned by none of them.
@@ -57,13 +60,13 @@ export function engineVersionNumber(reported: string): string {
   return /\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?/.exec(reported)?.[0] ?? reported.trim();
 }
 
-export function ago(iso: string, now: number): string {
+export function ago(iso: string, now: number, t: TranslateFn = englishT): string {
   const diff = now - Date.parse(iso);
-  if (!Number.isFinite(diff) || diff < 0) return 'just now';
-  if (diff < MINUTE) return 'just now';
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)}m ago`;
-  if (diff < DAY) return `${Math.floor(diff / HOUR)}h ago`;
-  return `${Math.floor(diff / DAY)}d ago`;
+  if (!Number.isFinite(diff) || diff < 0) return t('settings.deepseekAgoJustNow');
+  if (diff < MINUTE) return t('settings.deepseekAgoJustNow');
+  if (diff < HOUR) return t('projects.runnerMinutesAgoShort', { count: String(Math.floor(diff / MINUTE)) });
+  if (diff < DAY) return t('projects.runnerHoursAgoShort', { count: String(Math.floor(diff / HOUR)) });
+  return t('projects.runnerDaysAgoShort', { count: String(Math.floor(diff / DAY)) });
 }
 
 /**
@@ -83,22 +86,23 @@ export function updateNoteOf(
   now: number = Date.now(),
   pinned = false,
   dismissed?: string | null,
+  t: TranslateFn = englishT,
 ): { tone: 'quiet' | 'warn'; text: string } | null {
-  const note = undismissedUpdateNoteOf(update, now, pinned);
+  const note = undismissedUpdateNoteOf(update, now, pinned, t);
   // Dismissed until the next release (engineUpdateDismissedFor): while the release it was dismissed
   // against is still the latest, the warning goes quiet — no card, no panel, out of Needs Attention —
   // but the drift stays on the version line, in grey. A newer latest no longer matches, and warns again.
   if (note?.tone === 'warn' && dismissed && update?.latest === dismissed) {
-    return { tone: 'quiet', text: `${note.text}${ENGINE_UPDATE_WARNING_DISMISSED}` };
+    return { tone: 'quiet', text: `${note.text}${t('settings.runnerEngineUpdateWarningDismissed')}` };
   }
   return note;
 }
 
 /** The update note of an engine its last update left unable to start (RunnerEngineUpdate.broken). */
-export const ENGINE_BROKEN_BY_UPDATE = "doesn't start since its last update";
+export const ENGINE_BROKEN_BY_UPDATE = englishT('projects.runnerEngineBroken');
 
 /** What the version line adds after the drift once its warning is dismissed: `13d behind 0.169.0 · warning dismissed`. */
-export const ENGINE_UPDATE_WARNING_DISMISSED = ' · warning dismissed';
+export const ENGINE_UPDATE_WARNING_DISMISSED = englishT('settings.runnerEngineUpdateWarningDismissed');
 
 /**
  * The release this engine's update warning was dismissed against on this runner
@@ -116,18 +120,19 @@ function undismissedUpdateNoteOf(
   update: RunnerEngineUpdate | undefined,
   now: number,
   pinned: boolean,
+  t: TranslateFn = englishT,
 ): { tone: 'quiet' | 'warn'; text: string } | null {
   if (!update) return null;
   // Not a lag but an outage: the update left the CLI unable to start and the runner's own repair
   // (reinstall, then the previous version) did not bring it back. Ahead of every other reading.
-  if (update.broken) return { tone: 'warn', text: ENGINE_BROKEN_BY_UPDATE };
+  if (update.broken) return { tone: 'warn', text: t('projects.runnerEngineBroken') };
   // Orbit deliberately isn't updating this one. There is more than one reason it might not be
   // — a package manager owns the install, or it belongs to a user this runner isn't — and this
   // line is too short to hold either. So it states only the part that is true of all of them,
   // and the runner's own sentence (which names the path and the owner) rides along as a tooltip.
   // Naming one reason here was worse than naming none: a Kimi skipped for permissions still read
   // "updated by its package manager", promising an updater that did not exist.
-  if (update.status === 'skipped') return { tone: 'quiet', text: 'not auto-updated' };
+  if (update.status === 'skipped') return { tone: 'quiet', text: t('projects.runnerEngineNotAutoUpdated') };
   // Drift decides first, because it is the reading taken on the binary. The rule underneath used
   // to be "a clean run in the last week means updating works here", and it was wrong in the one
   // case that matters: a machine that can't download anything still runs clean every pass nothing
@@ -137,7 +142,7 @@ function undismissedUpdateNoteOf(
   if (!Number.isNaN(behindSince)) {
     const days = Math.max(1, Math.floor((now - behindSince) / DAY));
     if (now - behindSince > STALE_UPDATE_MS) {
-      return { tone: 'warn', text: `${days}d behind${update.latest ? ` ${update.latest}` : ''}` };
+      return { tone: 'warn', text: update.latest ? t('projects.runnerEngineDaysBehindVersion', { days: String(days), version: update.latest }) : t('projects.runnerEngineDaysBehind', { days: String(days) }) };
     }
     // Behind, but only just — which is the normal state of an engine that ships most days. Worth
     // a footnote naming what's coming, not an alarm.
@@ -145,10 +150,10 @@ function undismissedUpdateNoteOf(
       tone: 'quiet',
       text:
         update.status === 'failed'
-          ? 'last update failed · retrying every 30 min'
+          ? t('projects.runnerEngineUpdateRetrying')
           : update.latest
-            ? `updating to ${update.latest}`
-            : 'update pending',
+            ? t('settings.runnerVersionUpdatingTo', { version: update.latest })
+            : t('projects.runnerEngineUpdatePending'),
     };
   }
   const parsed = update.okAt ? Date.parse(update.okAt) : NaN;
@@ -156,13 +161,18 @@ function undismissedUpdateNoteOf(
   if (lastOk !== null && now - lastOk <= STALE_UPDATE_MS) {
     // Current, or nothing to compare against. A failure since the last clean run is worth a word
     // but not an alarm: the pass retries on its own, and most of these are a network blip.
-    if (update.status === 'failed') return { tone: 'quiet', text: 'last update failed · retrying every 30 min' };
+    if (update.status === 'failed') return { tone: 'quiet', text: t('projects.runnerEngineUpdateRetrying') };
     // "checked" and "updated" are different claims and are worth different words — the whole
     // point of splitting them is that a row can no longer say "updated 5m ago" about a pass that
     // did nothing but ask.
     return {
       tone: 'quiet',
-      text: `${pinned ? 'pinned · ' : ''}${update.status === 'checked' ? 'checked' : 'updated'} ${ago(update.at, now)}`,
+      text: t(
+        update.status === 'checked'
+          ? pinned ? 'projects.runnerEnginePinnedCheckedAgo' : 'projects.runnerEngineCheckedAgo'
+          : pinned ? 'projects.runnerEnginePinnedUpdatedAgo' : 'projects.runnerEngineUpdatedAgo',
+        { ago: ago(update.at, now, t) },
+      ),
     };
   }
   // Nothing has landed in a week and no drift is being measured — an old runner, or one whose
@@ -172,7 +182,7 @@ function undismissedUpdateNoteOf(
     tone: 'warn',
     text:
       lastOk === null
-        ? 'never updated'
-        : `not updated in ${Math.max(1, Math.floor((now - lastOk) / DAY))}d`,
+        ? t('projects.runnerEngineNeverUpdated')
+        : t('projects.runnerEngineNotUpdatedIn', { days: String(Math.max(1, Math.floor((now - lastOk) / DAY))) }),
   };
 }

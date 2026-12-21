@@ -171,12 +171,12 @@ export function kindTags(t: TranslateFn = englishT): Readonly<Record<OwnerReques
     BROWSER_SIGN_IN: t('sessions.ownerRequestTagSignIn'),
     CHANGE: t('sessions.ownerRequestTagSetting'),
     GIT_IDENTITY: t('sessions.ownerRequestTagGit'),
-    SCHEDULE_FAILED: SCHEDULE_COPY.waiting.kinds.schedule,
-    SCHEDULE_HELD: SCHEDULE_COPY.waiting.kinds.schedule,
-    SCHEDULE_APPROVAL: SCHEDULE_COPY.waiting.kinds.run,
-    SCHEDULE_WIDEN: SCHEDULE_COPY.waiting.kinds.schedule,
-    CONDITION_UNKNOWN: CONDITION_COPY.waitingKind,
-    CONDITION_STILL_WAITING: CONDITION_COPY.waitingKind,
+    SCHEDULE_FAILED: t(SCHEDULE_COPY.waiting.kinds.schedule),
+    SCHEDULE_HELD: t(SCHEDULE_COPY.waiting.kinds.schedule),
+    SCHEDULE_APPROVAL: t(SCHEDULE_COPY.waiting.kinds.run),
+    SCHEDULE_WIDEN: t(SCHEDULE_COPY.waiting.kinds.schedule),
+    CONDITION_UNKNOWN: t(CONDITION_COPY.waitingKind),
+    CONDITION_STILL_WAITING: t(CONDITION_COPY.waitingKind),
   };
 }
 

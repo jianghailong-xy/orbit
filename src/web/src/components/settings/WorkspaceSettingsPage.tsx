@@ -70,6 +70,10 @@ import { WorkspaceLandingSetting } from './WorkspaceLandingSetting';
 import { DANGER_ZONE, SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from './SettingsBlocks';
 import { AgentToolsDrawer } from '../AgentToolsDrawer';
 import './Settings.css';
+import { useLocale } from '../../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** `owner/repo` of a GitHub URL, for words that name the repository. */
 function repoSlug(url: string | null | undefined): string | null {
@@ -155,7 +159,8 @@ type WorkspacePatch = Partial<
 const runnerName = (
   runner: { id?: string; name?: string; displayName?: string | null } | null | undefined,
   managedRunnerId: string | null,
-): string => (runner ? machineName(runner, managedRunnerId) : '');
+  t: TranslateFn = englishT,
+): string => (runner ? machineName(runner, managedRunnerId, t) : '');
 
 /**
  * /settings/workspaces/:id — one workspace's own Settings page; /settings/workspaces/new, the create
@@ -174,6 +179,7 @@ export function SettingsWorkspacePage() {
  * or Enter, a drawer on its Save — each with one PATCH carrying only that field.
  */
 function WorkspaceSettingsPage({ id }: { id: string }) {
+  const { t } = useLocale();
   const managedRunnerId = useManagedRunnerId();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -330,7 +336,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   }
   if (!workspace) return <p className="settings-empty">This workspace doesn't exist, or isn't yours.</p>;
 
-  const machineName = runnerName(runner ?? workspace.runner, managedRunnerId);
+  const machineName = runnerName(runner ?? workspace.runner, managedRunnerId, t);
   const sessionCount = detail.data?.sessionCount;
   const lastActiveAt = detail.data?.lastActiveAt ?? workspace.lastActiveAt;
   const headline = [
@@ -347,8 +353,8 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   // model that resolves to, by its catalogue name.
   const provider = workspace.lastProvider ?? workspace.provider ?? 'claude';
   const engine = sessionEngineOf(workspace.lastEngine, provider, configuredProviders);
-  const via = engineVia(engine, provider, configuredProviders);
-  const model = defaultModelLabel(engine, provider, runner?.modelCatalog, configuredProviders, runner?.runtimeDefaultModels);
+  const via = engineVia(engine, provider, configuredProviders, t);
+  const model = defaultModelLabel(engine, provider, runner?.modelCatalog, configuredProviders, runner?.runtimeDefaultModels, t);
 
   // What the runner last found at this path. It answers for the *saved* path, so a field being edited
   // says so instead of showing a verdict about a directory that is no longer named here.

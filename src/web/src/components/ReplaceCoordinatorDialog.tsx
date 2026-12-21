@@ -10,18 +10,16 @@ import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
 export const REPLACE_COORDINATOR_COPY = {
-  titleOpen: 'Complete this conversation and start a new coordinator?',
-  titleFinished: 'Start a new coordinator?',
+  titleOpen: 'projects.projectReplaceTitleOpen',
+  titleFinished: 'projects.projectReplaceTitleFinished',
   bodyOpen:
-    'The current conversation is completed — a turn in flight finishes first — and this project starts coordinating '
-    + 'from a new, empty one. Nothing is deleted: the completed conversation stays readable.',
+    'projects.projectReplaceBodyOpen',
   bodyFinished:
-    'The new coordinator opens empty. The completed conversation stays readable, and stops being the one this '
-    + 'project is coordinated from.',
-  confirmOpen: 'Complete and start a new one',
-  confirmFinished: 'Start a new coordinator',
-  cancel: 'Keep this coordinator',
-  refused: 'A new coordinator could not be started',
+    'projects.projectReplaceBodyFinished',
+  confirmOpen: 'projects.projectReplaceConfirmOpen',
+  confirmFinished: 'projects.projectReplaceConfirmFinished',
+  cancel: 'projects.projectReplaceCancel',
+  refused: 'projects.projectReplaceRefused',
 } as const;
 
 /**
@@ -62,7 +60,7 @@ export function ReplaceCoordinatorDialog({
     try {
       onReplaced(await replaceProjectCoordinator(projectId, undefined, successor));
     } catch (cause) {
-      setError(`${copy.refused}: ${cause instanceof Error ? cause.message : String(cause)}`);
+      setError(`${t(copy.refused)}: ${cause instanceof Error ? cause.message : String(cause)}`);
       setBusy(false);
     }
   };
@@ -74,10 +72,10 @@ export function ReplaceCoordinatorDialog({
       closable={!busy}
       width={480}
       className="handoff-confirm"
-      title={outgoingOpen ? copy.titleOpen : copy.titleFinished}
+      title={t(outgoingOpen ? copy.titleOpen : copy.titleFinished)}
       footer={
         <>
-          <Button disabled={busy} onClick={onClose}>{copy.cancel}</Button>
+          <Button disabled={busy} onClick={onClose}>{t(copy.cancel)}</Button>
           <Button
             variant="primary"
             loading={busy}
@@ -85,12 +83,12 @@ export function ReplaceCoordinatorDialog({
             disabled={!!failed && engines.length > 0 && !successor}
             onClick={() => void replace()}
           >
-            {outgoingOpen ? copy.confirmOpen : copy.confirmFinished}
+            {t(outgoingOpen ? copy.confirmOpen : copy.confirmFinished)}
           </Button>
         </>
       }
     >
-      <p className="handoff-confirm-body">{outgoingOpen ? copy.bodyOpen : copy.bodyFinished}</p>
+      <p className="handoff-confirm-body">{t(outgoingOpen ? copy.bodyOpen : copy.bodyFinished)}</p>
       {engines.length > 0 && (
         <SuccessorPicker engines={engines} successor={successor} failed={failed} onChange={setSuccessor} disabled={busy} />
       )}

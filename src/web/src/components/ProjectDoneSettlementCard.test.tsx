@@ -5,18 +5,11 @@ import type { DoneRequest } from '@orbit/shared';
 import { ProjectDoneCard, ProjectWhyNotDoneCard } from './ProjectSettlementCard';
 import {
   PROJECT_DONE_COPY,
-  WHY_NOT_DONE_NEEDS_CALL_DETAIL,
-  WHY_NOT_DONE_ON_MAIN,
-  WHY_NOT_DONE_WAITING_DETAIL,
-  landedOn,
   landingReasonLabel,
   projectDoneCardTally,
   projectDoneReceiptTally,
   projectDoneTally,
   projectWhyNotDoneTally,
-  whyNotDoneNeedsCallDetail,
-  whyNotDoneOn,
-  whyNotDoneWaitingDetail,
 } from '../lib/projectDone';
 
 const project = {
@@ -183,14 +176,11 @@ describe('the done cards, by the project’s main branch', () => {
   const on = (upstreamRef: string) => ({ ...lanes, integration: { upstreamRef } });
 
   it('says main word for word as before for a project on main', () => {
-    expect([whyNotDoneOn(), whyNotDoneOn('main')]).toEqual(['on main', WHY_NOT_DONE_ON_MAIN]);
-    expect([whyNotDoneWaitingDetail(), whyNotDoneWaitingDetail('main')])
-      .toEqual(['Goes to main after the merge check — the coordinator is handling it.', WHY_NOT_DONE_WAITING_DETAIL]);
-    expect([whyNotDoneNeedsCallDetail(), whyNotDoneNeedsCallDetail('main')]).toEqual([
-      'Orbit saw no merge for it. The coordinator checked main has it and asked you to record the project done.',
-      WHY_NOT_DONE_NEEDS_CALL_DETAIL,
-    ]);
-    expect([landedOn(), landedOn('main')]).toEqual(['landed on main', PROJECT_DONE_COPY.landedOnMain]);
+    expect(PROJECT_DONE_COPY.onMain).toBe('on main');
+    expect(PROJECT_DONE_COPY.waitingDetail).toBe('Goes to main after the merge check — the coordinator is handling it.');
+    expect(PROJECT_DONE_COPY.needsCallDetail).toBe(
+      'Orbit saw no merge for it. The coordinator checked main has it and asked you to record the project done.');
+    expect(PROJECT_DONE_COPY.landedOnMain).toBe('landed on main');
     expect(landingReasonLabel(null)).toBe('Landed on main');
     for (const doc of [lanes, on('main')]) {
       const card = renderToStaticMarkup(<ProjectDoneCard project={doc} onRecordDone={() => {}} onNotYet={() => {}} />);

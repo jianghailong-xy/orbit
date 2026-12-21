@@ -1,23 +1,19 @@
 import { useEffect, useRef, useState, type JSX, type Ref } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
 import { ArrowRightOutlined } from '@ant-design/icons';
 import { Alert } from './ui/Alert';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { api } from '../api';
 import { decisionReceiptAnchor } from '../lib/decisionReceipt';
 import { citesFiles } from '../lib/evidenceFiles';
+import { useLocale } from '../lib/locale';
 import { pendingDecisionsQuery, taskEvidenceQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
+import { dateLocales } from '../lib/timeWords';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
-import { PROVENANCE_LABEL } from './CriteriaDecisionCard';
 import { EvidenceFilesArea } from './EvidenceFiles';
-// The word this card's second action uses. Imported rather than re-declared, and read inside the
-// component rather than bound at module scope: `OwnerConfirmationCard` reaches this module for
-// `decisionReceiptTime`, so a top-level alias would be evaluated while that binding is still in
-// its temporal dead zone depending on which of the two a bundle enters first. Same arrangement,
-// and the same reason, as the settlement card's.
-import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import {
   decisionRowKey,
   type PendingDecisionQueue,
@@ -26,6 +22,8 @@ import {
   type SentToCoordinatorRow,
 } from './DecisionRail';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The card that asks whether a task's submitted evidence settles it — composed by Orbit from the
@@ -79,17 +77,17 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  */
 
 /** The card's heading. */
-export const DECISION_ASK_HEADING = 'Does this evidence settle the task?';
+export const DECISION_ASK_HEADING = englishT('projects.evidenceDecisionAsk');
 /** 'Confirm done' submits on the click itself. The generic form's pick-then-Submit exists for a form
  *  with several questions and several picks per question; in a two-way judgment it buys nothing
  *  but one more click between a reader and the thing they already decided. */
-export const DECISION_CONFIRM_ACTION = 'Confirm done';
+export const DECISION_CONFIRM_ACTION = englishT('projects.evidenceDecisionConfirm');
 /** What the RECORD calls the second answer: the receipt line and the `Decision recorded` line quote
  *  it (`Send back · rev 2 · 09:31`). Deliberately not what the BUTTON says — the button says
  *  `Chat about this`, the word the four other cards that hand their reply to the composer use
  *  (`OWNER_SEND_BACK_ACTION`), because it is one control doing one thing. The record keeps the
  *  answer's own name, as the confirmation card's does (`Asked for more`). */
-export const DECISION_SEND_BACK_ACTION = 'Send back';
+export const DECISION_SEND_BACK_ACTION = englishT('projects.evidenceDecisionSendBack');
 /** What the composer's bar says it is about to send back, ahead of the task's own title. */
 export const DECISION_SENDING_BACK_PREFIX = 'Sending back: ';
 /** What the armed composer asks for. The door refuses a SEND_BACK carrying no note and writes
@@ -100,25 +98,24 @@ export const DECISION_SEND_BACK_LABEL = 'What does the next version have to show
  *  touch screen has no hover, and a reader who cannot see this cannot tell whether pressing it
  *  closes the task. Two facts, and no third: where the sentence goes, and that nothing is settled
  *  by it. It is the same sentence the confirmation card prints, for its own door. */
-export const DECISION_SEND_BACK_HINT =
-  'Your next message is sent back as the reason — the only thing the next attempt can aim at. '
-  + 'The task stays open.';
+export const DECISION_SEND_BACK_HINT = englishT('projects.evidenceDecisionSendBackHint');
 /** The gaps that did not fit, counted rather than dropped: they are the body of this card. */
-export const decisionGapsMore = (rest: number): string => `${rest} more`;
+export const decisionGapsMore = (rest: number, t: TranslateFn = englishT): string =>
+  t('projects.evidenceMore', { count: String(rest) });
 /** Evidence from before the envelope has no claim at all; the line says so rather than rendering
  *  a blank where the card's lead should be. */
-export const DECISION_NO_CLAIM = 'This version of the evidence states no claim.';
-export const DECISION_NO_CRITERION = 'no acceptance criterion cited';
-export const DECISION_NO_GAPS = 'the submitter declares nothing missing';
+export const DECISION_NO_CLAIM = englishT('projects.evidenceDecisionNoClaim');
+export const DECISION_NO_CRITERION = englishT('projects.evidenceDecisionNoCriterion');
+export const DECISION_NO_GAPS = englishT('projects.evidenceDecisionNoGaps');
 /** The heading over the criterion's own text. The question this card asks is whether this evidence
  *  settles THAT sentence, and a key is not a sentence — so the text leads the card and the key
  *  stays in the meta line, where identity belongs. */
-export const DECISION_CRITERION_HEADING = 'WHAT IT HAS TO SATISFY';
+export const DECISION_CRITERION_HEADING = englishT('projects.evidenceDecisionCriterion');
 /** The submitter's own account, folded to one line with its length: the longest field on the card
  *  and the least decisive, kept whole and one press away. */
-export const decisionClaimFold = (chars: number): string =>
-  `the submitter’s full account (${chars} characters)`;
-export const DECISION_CLAIM_HIDE = 'Hide the account';
+export const decisionClaimFold = (chars: number, t: TranslateFn = englishT): string =>
+  t('projects.evidenceDecisionClaimFold', { count: String(chars) });
+export const DECISION_CLAIM_HIDE = englishT('projects.evidenceDecisionClaimHide');
 
 /** How many gaps the card shows before it starts counting. Three is what fits on a phone above the
  *  actions; the rest are one press away and the count is never hidden. */
@@ -145,28 +142,28 @@ interface DecisionCheck {
  * than an opinion about it — which is exactly why they fold and the gaps do not: a check that held
  * is a reason to stop reading, and a gap is a reason to keep going.
  */
-function decisionChecks(row: PendingDecisionRow): DecisionCheck[] {
+function decisionChecks(row: PendingDecisionRow, t: TranslateFn): DecisionCheck[] {
   const resolved = row.citations.filter((citation) => citation.resolved);
   const unresolved = row.citations.filter((citation) => !citation.resolved);
   return [
     {
       ok: row.decidability.decidable,
-      text: 'the criterion it cites is still the live one',
+      text: t('projects.evidenceDecisionCheckCriterion'),
       detail: row.decidability.decidable
         ? (row.criterion ? `${row.criterion.key} · ${row.criterion.text}` : null)
         : row.decidability.refusal,
     },
     {
       ok: row.citations.length > 0 && unresolved.length === 0,
-      text: `${resolved.length}/${row.citations.length} citations resolved`,
+      text: t('projects.evidenceDecisionCheckCitations', { resolved: String(resolved.length), total: String(row.citations.length) }),
       detail:
         unresolved.length === 0
           ? null
-          : unresolved.map((citation) => `${citation.ref}: ${citation.reason ?? 'unresolved'}`).join('\n'),
+          : unresolved.map((citation) => `${citation.ref}: ${citation.reason ?? t('projects.evidenceDecisionUnresolved')}`).join('\n'),
     },
     {
       ok: row.independence.independent,
-      text: 'the decider is independent of this submission',
+      text: t('projects.evidenceDecisionCheckIndependent'),
       detail: row.independence.independent ? null : row.independence.disqualification,
     },
   ];
@@ -175,6 +172,7 @@ function decisionChecks(row: PendingDecisionRow): DecisionCheck[] {
 /** One row in the order a person decides in: what is claimed, what is admitted missing, and what
  *  was checked for them. Every visible string is a field of the row or a count of one. */
 export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX.Element {
+  const { t, resolved } = useLocale();
   const [claimOpen, setClaimOpen] = useState(false);
   const [gapsOpen, setGapsOpen] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
@@ -183,7 +181,7 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
   const longClaim = claim.length > DECISION_CLAIM_CLAMP;
   const shownGaps = row.gaps.slice(0, DECISION_GAPS_SHOWN);
   const restGaps = row.gaps.slice(DECISION_GAPS_SHOWN);
-  const checks = decisionChecks(row);
+  const checks = decisionChecks(row, t);
   const held = checks.filter((check) => check.ok).length;
 
   return (
@@ -192,12 +190,12 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
           evidence settles a criterion cannot answer from the criterion's KEY, which is all this
           card used to carry — the text was two disclosures down, inside a machine check's detail. */}
       <div className="decision-ask-standard">
-        <div className="decision-ask-standard-head">{DECISION_CRITERION_HEADING}</div>
+        <div className="decision-ask-standard-head">{t('projects.evidenceDecisionCriterion')}</div>
         <div className="decision-ask-standard-text">
           {row.criterion ? (
             row.criterion.text
           ) : (
-            <span className="decision-ask-quiet">{DECISION_NO_CRITERION}</span>
+            <span className="decision-ask-quiet">{t('projects.evidenceDecisionNoCriterion')}</span>
           )}
         </div>
       </div>
@@ -215,8 +213,8 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
       <div className="decision-ask-gaps">
         <div className="decision-ask-gaps-head">
           {row.gaps.length === 0
-            ? DECISION_NO_GAPS
-            : `WHAT THIS EVIDENCE DOES NOT ESTABLISH · ${row.gaps.length}`}
+            ? t('projects.evidenceDecisionNoGaps')
+            : t('projects.evidenceDecisionGapsHead', { count: String(row.gaps.length) })}
         </div>
         {row.gaps.length > 0 && (
           <ul className="decision-ask-gaps-list">
@@ -233,7 +231,7 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
               aria-expanded={gapsOpen}
               onClick={() => setGapsOpen(!gapsOpen)}
             >
-              {gapsOpen ? 'Show less' : decisionGapsMore(restGaps.length)}
+              {gapsOpen ? t('common.showLess') : decisionGapsMore(restGaps.length, t)}
             </button>
             {gapsOpen && (
               <ul className="decision-ask-gaps-rest">
@@ -253,8 +251,9 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
           aria-expanded={checksOpen}
           onClick={() => setChecksOpen(!checksOpen)}
         >
-          {`${held} checked for you`}
-          {held === checks.length ? '' : ` · ${checks.length - held} did not hold`}
+          {held === checks.length
+            ? t('projects.evidenceDecisionChecked', { count: String(held) })
+            : t('projects.evidenceDecisionCheckedSomeFailed', { count: String(held), failed: String(checks.length - held) })}
           <span className="decision-ask-caret" aria-hidden="true">{checksOpen ? '▴' : '▾'}</span>
         </button>
         {checksOpen && (
@@ -280,7 +279,7 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
           stands; a long one is a line naming its own length. */}
       <div className="decision-ask-account">
         {claim === '' ? (
-          <span className="decision-ask-quiet">{DECISION_NO_CLAIM}</span>
+          <span className="decision-ask-quiet">{t('projects.evidenceDecisionNoClaim')}</span>
         ) : longClaim ? (
           <>
             <button
@@ -289,7 +288,7 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
               aria-expanded={claimOpen}
               onClick={() => setClaimOpen(!claimOpen)}
             >
-              {claimOpen ? DECISION_CLAIM_HIDE : decisionClaimFold(claim.length)}
+              {claimOpen ? t('projects.evidenceDecisionClaimHide') : decisionClaimFold(claim.length, t)}
               <span className="decision-ask-caret" aria-hidden="true">{claimOpen ? '▴' : '▾'}</span>
             </button>
             {claimOpen && <div className="decision-ask-claim">{claim}</div>}
@@ -300,9 +299,9 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
       </div>
 
       <div className="decision-ask-meta">
-        {`${row.taskId} · rev ${row.evidenceRevision} · `}
-        {row.criterion ? row.criterion.key : DECISION_NO_CRITERION}
-        {row.submittedAt ? ` · ${decisionReceiptTime(row.submittedAt)}` : ''}
+        {`${row.taskId} · ${t('projects.evidenceDecisionRev', { revision: row.evidenceRevision })} · `}
+        {row.criterion ? row.criterion.key : t('projects.evidenceDecisionNoCriterion')}
+        {row.submittedAt ? ` · ${decisionReceiptTime(row.submittedAt, undefined, dateLocales(resolved))}` : ''}
       </div>
     </>
   );
@@ -337,20 +336,21 @@ export function EvidenceDecisionActions({
   /** Hand the reply to the composer; the reason is whatever is sent next. */
   onChatAbout: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   return (
     <>
       <CardActions className="decision-ask-actions">
         <CardActionButton tone="primary" disabled={disabled} onClick={onConfirm}>
-          {DECISION_CONFIRM_ACTION}
+          {t('projects.evidenceDecisionConfirm')}
           {keys && !disabled && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         <CardActionButton tone="secondary" disabled={disabled} onClick={onChatAbout}>
-          {OWNER_SEND_BACK_ACTION}
+          {t('sessions.ownerRequestChat')}
         </CardActionButton>
       </CardActions>
       {/* Under the buttons and not inside the second one's tooltip, for the reason the
           confirmation card gives: a touch screen never shows a hover. */}
-      <div className="decision-ask-hint">{DECISION_SEND_BACK_HINT}</div>
+      <div className="decision-ask-hint">{t('projects.evidenceDecisionSendBackHint')}</div>
     </>
   );
 }
@@ -377,17 +377,14 @@ export const EVIDENCE_DECISION_SUPERSEDED = 'EVIDENCE_JUDGMENT_EVIDENCE_SUPERSED
 
 /** What the mark says about itself: who composed the card, whose words are quoted on it, and where
  *  a press goes. */
-export const EVIDENCE_PROVENANCE_TITLE =
-  'Orbit drew this card from the pending read; no agent typed it into the conversation. The task '
-  + 'title, the claim and the gaps are the record’s own words. The buttons are Orbit’s, and a '
-  + 'press goes straight to the decision door with your own sign-in, through no agent.';
+export const EVIDENCE_PROVENANCE_TITLE = englishT('projects.evidenceDecisionProvenance');
 
 /** The heading a card that can no longer be answered carries instead of `DECISION_ASK_HEADING`. */
-export const EVIDENCE_DECISION_STALE_HEADING = 'This evidence is no longer waiting on you';
+export const EVIDENCE_DECISION_STALE_HEADING = englishT('projects.evidenceDecisionStaleHeading');
 /** And the one for a card this browser could not re-derive just now. */
-export const EVIDENCE_DECISION_UNREAD_HEADING = 'This card could not be re-read just now';
+export const EVIDENCE_DECISION_UNREAD_HEADING = englishT('projects.evidenceDecisionUnreadHeading');
 /** And the one for a card this reader has just answered. */
-export const EVIDENCE_DECISION_RECORDED_HEADING = 'Decision recorded';
+export const EVIDENCE_DECISION_RECORDED_HEADING = englishT('projects.evidenceDecisionRecordedHeading');
 
 /** What a card keeps across renders: the version of the evidence it was drawn for, and nothing else. */
 export type EvidenceDecisionAddress = Pick<PendingDecisionRow, 'taskId' | 'evidenceRevision'>;
@@ -502,10 +499,10 @@ function isLaterRevision(candidate: string, than: string): boolean {
 
 /** Which of three things the reader is looking at: a question, one that has moved on, or a card
  *  this browser could not re-derive. */
-export function evidenceDecisionHeading(standing: EvidenceDecisionStanding): string {
-  if (standing.state === 'DECIDABLE') return DECISION_ASK_HEADING;
-  if (standing.state === 'UNREAD') return EVIDENCE_DECISION_UNREAD_HEADING;
-  return EVIDENCE_DECISION_STALE_HEADING;
+export function evidenceDecisionHeading(standing: EvidenceDecisionStanding, t: TranslateFn = englishT): string {
+  if (standing.state === 'DECIDABLE') return t('projects.evidenceDecisionAsk');
+  if (standing.state === 'UNREAD') return t('projects.evidenceDecisionUnreadHeading');
+  return t('projects.evidenceDecisionStaleHeading');
 }
 
 /**
@@ -514,53 +511,45 @@ export function evidenceDecisionHeading(standing: EvidenceDecisionStanding): str
  * Each sentence names the refusal the door would give, because that is the fact: a reader told only
  * "you cannot" has been told the button is broken.
  */
-export function evidenceDecisionStaleExplanation(standing: EvidenceDecisionStanding): string | null {
+export function evidenceDecisionStaleExplanation(standing: EvidenceDecisionStanding, t: TranslateFn = englishT): string | null {
   switch (standing.state) {
     case 'DECIDABLE':
       return null;
     case 'SUPERSEDED':
-      return (
-        `Superseded: this task has submitted version ${standing.replacement.evidenceRevision} of its `
-        + `evidence since, and the door decides only the latest — any decision about version `
-        + `${standing.address.evidenceRevision} would be refused (${EVIDENCE_DECISION_SUPERSEDED}). `
-        + `Nothing was recorded here; version ${standing.replacement.evidenceRevision} has its own card.`
-      );
+      return t('projects.evidenceDecisionSuperseded', {
+        latest: standing.replacement.evidenceRevision,
+        version: standing.address.evidenceRevision,
+        code: EVIDENCE_DECISION_SUPERSEDED,
+      });
     case 'ALREADY_DECIDED':
-      return (
-        'Already answered: this version is no longer pending, its decision was recorded somewhere '
-        + `else, and a decision sent from this card would be refused (${EVIDENCE_DECISION_ALREADY_DECIDED}). `
-        + 'This card recorded nothing for you, and cannot change what was.'
-      );
+      return t('projects.evidenceDecisionAlreadyDecided', { code: EVIDENCE_DECISION_ALREADY_DECIDED });
     case 'UNREAD':
-      return (
-        'The pending read did not come back just now, so this card cannot say what it is asking. '
-        + 'It keeps no copy of the evidence — every line is re-derived from the read — and a decision '
-        + 'the door might refuse is not offered. The evidence itself is unaffected.'
-      );
+      return t('projects.evidenceDecisionUnread');
   }
 }
 
 /** A refusal of a press, said as staleness when that is what the door's code means. */
-export function evidenceDecisionRefusal(error: Error): { stale: boolean; title: string } {
+export function evidenceDecisionRefusal(error: Error, t: TranslateFn = englishT): { stale: boolean; title: string } {
   // Duck-typed: `api()` rejects with an `ApiError` carrying the body's `code`, and nothing else
   // about the error class matters here.
   const code = (error as { code?: unknown }).code;
   if (code === EVIDENCE_DECISION_ALREADY_DECIDED) {
-    return { stale: true, title: 'Not recorded: already answered elsewhere — this card is out of date' };
+    return { stale: true, title: t('projects.evidenceDecisionRefusedAnswered') };
   }
   if (code === EVIDENCE_DECISION_SUPERSEDED) {
-    return { stale: true,
-      title: 'Not recorded: a newer version superseded this one — this card is out of date' };
+    return { stale: true, title: t('projects.evidenceDecisionRefusedSuperseded') };
   }
-  return { stale: false, title: 'Not recorded' };
+  return { stale: false, title: t('projects.evidenceDecisionRefused') };
 }
 
 /** What an answer given from this card leaves on it: the door's receipt, in the card's own words. */
-export function evidenceDecisionRecordedLine(result: EvidenceDecisionResult): string {
+export function evidenceDecisionRecordedLine(result: EvidenceDecisionResult, t: TranslateFn = englishT): string {
   const action =
-    result.decision === 'CONFIRM' ? DECISION_CONFIRM_ACTION : DECISION_SEND_BACK_ACTION;
-  const line = `Recorded: ${action} · rev ${result.evidenceRevision}`;
-  return result.note ? `${line} — ${result.note}` : line;
+    result.decision === 'CONFIRM' ? t('projects.evidenceDecisionConfirm') : t('projects.evidenceDecisionSendBack');
+  const revision = result.evidenceRevision;
+  return result.note
+    ? t('projects.evidenceDecisionRecordedNote', { action, revision, note: result.note })
+    : t('projects.evidenceDecisionRecordedLine', { action, revision });
 }
 
 /**
@@ -597,15 +586,16 @@ export function EvidenceDecisionCard({
   onConfirm: () => void;
   onChatAbout: () => void;
 }): JSX.Element {
+  const { t, resolved } = useLocale();
   const decidable = standing.state === 'DECIDABLE' ? standing.row : null;
   // The claim and gaps are the agent's words (board 04-owner-cards.html): one flip for both.
   const translated = useOwnerCardTranslation(decidable?.translation);
-  const t = translated.shown;
-  const row = decidable && t
-    ? { ...decidable, claim: t.claim || decidable.claim, gaps: decidable.gaps.map((gap, i) => t.gaps?.[i] || gap) }
+  const shown = translated.shown;
+  const row = decidable && shown
+    ? { ...decidable, claim: shown.claim || decidable.claim, gaps: decidable.gaps.map((gap, i) => shown.gaps?.[i] || gap) }
     : decidable;
-  const stale = recorded ? null : evidenceDecisionStaleExplanation(standing);
-  const refusal = error ? evidenceDecisionRefusal(error) : null;
+  const stale = recorded ? null : evidenceDecisionStaleExplanation(standing, t);
+  const refusal = error ? evidenceDecisionRefusal(error, t) : null;
   return (
     // Where the rail's pointer lands: `revealDecisionCard` looks for this key, computed from its own
     // copy of the same row, so there is no map between the two to fall out of step.
@@ -616,16 +606,16 @@ export function EvidenceDecisionCard({
     >
       <div className="approval-head decision-ask-head">
         <span className="evidence-decision-heading">
-          {recorded ? EVIDENCE_DECISION_RECORDED_HEADING : evidenceDecisionHeading(standing)}
+          {recorded ? t('projects.evidenceDecisionRecordedHeading') : evidenceDecisionHeading(standing, t)}
         </span>
         {/* When the version on the card was submitted, beside the mark (board
             evidence-waits-for-coordinator: `FROM ORBIT · submitted 7:59 PM`). */}
         {decidable?.submittedAt ? (
-          <span className="evidence-decision-submitted">{evidenceSubmittedLine(decidable.submittedAt)}</span>
+          <span className="evidence-decision-submitted">{evidenceSubmittedLine(decidable.submittedAt, undefined, t, resolved)}</span>
         ) : null}
-        <Tooltip content={EVIDENCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={t('projects.evidenceDecisionProvenance')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
@@ -641,7 +631,7 @@ export function EvidenceDecisionCard({
             // The address and nothing else: a version that has left the read is not published any
             // more, and this card kept no copy of what it said.
             <div className="decision-ask-meta">
-              {`${standing.address.taskId} · rev ${standing.address.evidenceRevision}`}
+              {`${standing.address.taskId} · ${t('projects.evidenceDecisionRev', { revision: standing.address.evidenceRevision })}`}
             </div>
           )}
           {stale ? <p className="evidence-decision-stale">{stale}</p> : null}
@@ -654,7 +644,7 @@ export function EvidenceDecisionCard({
             />
           ) : null}
           {recorded ? (
-            <div className="decision-ask-picked">{evidenceDecisionRecordedLine(recorded)}</div>
+            <div className="decision-ask-picked">{evidenceDecisionRecordedLine(recorded, t)}</div>
           ) : (
             <EvidenceDecisionActions
               disabled={busy || row === null}
@@ -929,21 +919,27 @@ function evidenceSlot(
 }
 
 /** What a version that waited says once it is handed over, ahead of when. */
-export const EVIDENCE_DECISION_SENT_TO_COORDINATOR = 'Sent to the coordinator';
+export const EVIDENCE_DECISION_SENT_TO_COORDINATOR = englishT('projects.evidenceDecisionSentToCoordinator');
 
 /** The one line a version that waited leaves once it is handed to the coordinator. */
-export function sentToCoordinatorLine(deliveredAt: string, now?: Date): string {
-  return `${EVIDENCE_DECISION_SENT_TO_COORDINATOR} · ${decisionReceiptTime(deliveredAt, now)}`;
+export function sentToCoordinatorLine(
+  deliveredAt: string,
+  now?: Date,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string {
+  return `${t('projects.evidenceDecisionSentToCoordinator')} · ${decisionReceiptTime(deliveredAt, now, dateLocales(language))}`;
 }
 
 /** A version that waited, once it is handed to the coordinator: one line where its card was. */
 function SentToCoordinatorLine({ sent }: { sent: SentToCoordinatorRow }): JSX.Element {
+  const { t, resolved } = useLocale();
   return (
     <div className="evidence-sent" data-sent-row={decisionRowKey(sent)}>
       <Tooltip content={sent.title} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="evidence-sent-line">
           <ArrowRightOutlined aria-hidden="true" />
-          {sentToCoordinatorLine(sent.deliveredAt)}
+          {sentToCoordinatorLine(sent.deliveredAt, undefined, t, resolved)}
         </span>
       </Tooltip>
     </div>
@@ -955,33 +951,45 @@ function SentToCoordinatorLine({ sent }: { sent: SentToCoordinatorRow }): JSX.El
    ───────────────────────────────────────────────────────────────────────────────────────────── */
 
 /** A receipt's heading when a run of this session, rather than the owner, recorded the decision. */
-export const EVIDENCE_DECISION_AGENT_RECORDED_HEADING = 'An agent recorded a decision';
+export const EVIDENCE_DECISION_AGENT_RECORDED_HEADING = englishT('projects.evidenceDecisionAgentRecorded');
 /** The fold over the evidence a receipt answered, and what it says while that is read. */
-export const DECISION_RECEIPT_OPEN = 'Show the claim and the gaps';
-export const DECISION_RECEIPT_LOADING = 'Reading…';
-export const DECISION_RECEIPT_UNREAD = 'This version of the evidence could not be read back just now.';
-export const DECISION_RECEIPT_REASON = 'the reason it was sent back';
-/** The label over a confirm's note: it is not a reason anything was sent back. */
-export const DECISION_RECEIPT_NOTE = 'Note';
+export const DECISION_RECEIPT_OPEN = englishT('projects.evidenceReceiptOpen');
+export const DECISION_RECEIPT_LOADING = englishT('projects.evidenceReading');
+export const DECISION_RECEIPT_UNREAD = englishT('projects.evidenceReceiptUnread');
 
-/** When a receipt says it was decided: the clock on the day it happened, the date as well after. */
-export function decisionReceiptTime(decidedAt: string, now: Date = new Date()): string {
+/** When a receipt says it was decided: the clock on the day it happened, the date as well after. `locales` is the
+ *  interface's (`dateLocales`), or the browser's own when left out. */
+export function decisionReceiptTime(decidedAt: string, now: Date = new Date(), locales: string[] = []): string {
   const at = new Date(decidedAt);
   // `numeric` hour, as the transcript's own times read ("7:14 PM", not "07:14 PM").
-  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const time = at.toLocaleTimeString(locales, { hour: 'numeric', minute: '2-digit' });
   if (at.toDateString() === now.toDateString()) return time;
-  return `${at.toLocaleDateString([], { month: 'numeric', day: 'numeric' })} ${time}`;
+  return `${at.toLocaleDateString(locales, { month: 'numeric', day: 'numeric' })} ${time}`;
 }
 
 /** When the card's version was submitted, as the card's head says it. */
-export function evidenceSubmittedLine(submittedAt: string, now?: Date): string {
-  return `submitted ${decisionReceiptTime(submittedAt, now)}`;
+export function evidenceSubmittedLine(
+  submittedAt: string,
+  now?: Date,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string {
+  return t('projects.evidenceSubmitted', { time: decisionReceiptTime(submittedAt, now, dateLocales(language)) });
 }
 
 /** The receipt's line: which answer, to which version, and when. */
-export function decisionReceiptLine(decided: RecordedDecisionRow, now?: Date): string {
-  const action = decided.decision === 'CONFIRM' ? DECISION_CONFIRM_ACTION : DECISION_SEND_BACK_ACTION;
-  return `${action} · rev ${decided.evidenceRevision} · ${decisionReceiptTime(decided.decidedAt, now)}`;
+export function decisionReceiptLine(
+  decided: RecordedDecisionRow,
+  now?: Date,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string {
+  const action = decided.decision === 'CONFIRM' ? t('projects.evidenceDecisionConfirm') : t('projects.evidenceDecisionSendBack');
+  return [
+    action,
+    t('projects.evidenceDecisionRev', { revision: decided.evidenceRevision }),
+    decisionReceiptTime(decided.decidedAt, now, dateLocales(language)),
+  ].join(' · ');
 }
 
 /** The claim and gaps of the revision a receipt answered, read out of its stored envelope. */
@@ -1007,6 +1015,7 @@ function receiptFacts(evidence: Record<string, unknown> | undefined): { claim: s
  * of the pending read, and the claim and gaps do not need to.
  */
 export function EvidenceDecisionReceipt({ decided }: { decided: RecordedDecisionRow }): JSX.Element {
+  const { t, resolved } = useLocale();
   const [open, setOpen] = useState(false);
   const revisions = useQuery({ ...taskEvidenceQuery(decided.taskId), enabled: open });
   const answered = revisions.data?.find((each) => each.revision === decided.evidenceRevision);
@@ -1020,42 +1029,42 @@ export function EvidenceDecisionReceipt({ decided }: { decided: RecordedDecision
         <span className="evidence-decision-receipt-mark" aria-hidden="true">✓</span>
         <span className="evidence-decision-heading">
           {decided.decidedByType === 'AGENT'
-            ? EVIDENCE_DECISION_AGENT_RECORDED_HEADING
-            : EVIDENCE_DECISION_RECORDED_HEADING}
+            ? t('projects.evidenceDecisionAgentRecorded')
+            : t('projects.evidenceDecisionRecordedHeading')}
         </span>
-        <Tooltip content={EVIDENCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={t('projects.evidenceDecisionProvenance')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
       <div className="approval-body is-questions decision-ask-body">
         <section className="decision-ask-q">
           <div className="decision-ask-chip">{decided.title}</div>
-          <div className="decision-ask-picked">{decisionReceiptLine(decided)}</div>
+          <div className="decision-ask-picked">{decisionReceiptLine(decided, undefined, t, resolved)}</div>
           <button
             type="button"
             className="decision-ask-toggle"
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            {open ? 'Show less' : `${DECISION_RECEIPT_OPEN} ▾`}
+            {open ? t('common.showLess') : `${t('projects.evidenceReceiptOpen')} ▾`}
           </button>
           {/* Folded with the evidence: a record is a few lines, and its note can be thirty. */}
           {open && decided.note ? (
             <div className="decision-ask-picked">
-              {`${decided.decision === 'CONFIRM' ? DECISION_RECEIPT_NOTE : DECISION_RECEIPT_REASON}：${decided.note}`}
+              {t(decided.decision === 'CONFIRM' ? 'projects.evidenceReceiptNote' : 'projects.evidenceReceiptReason', { note: decided.note })}
             </div>
           ) : null}
           {!open ? null : revisions.isPending ? (
-            <div className="decision-ask-quiet">{DECISION_RECEIPT_LOADING}</div>
+            <div className="decision-ask-quiet">{t('projects.evidenceReading')}</div>
           ) : facts === null ? (
-            <p className="evidence-decision-stale">{DECISION_RECEIPT_UNREAD}</p>
+            <p className="evidence-decision-stale">{t('projects.evidenceReceiptUnread')}</p>
           ) : (
             <>
               <div className="decision-ask-claim">
                 {facts.claim === '' ? (
-                  <span className="decision-ask-quiet">{DECISION_NO_CLAIM}</span>
+                  <span className="decision-ask-quiet">{t('projects.evidenceDecisionNoClaim')}</span>
                 ) : (
                   facts.claim
                 )}
@@ -1072,8 +1081,8 @@ export function EvidenceDecisionReceipt({ decided }: { decided: RecordedDecision
               <div className="decision-ask-gaps">
                 <div className="decision-ask-gaps-head">
                   {facts.gaps.length === 0
-                  ? DECISION_NO_GAPS
-                  : `WHAT THIS EVIDENCE DOES NOT ESTABLISH · ${facts.gaps.length}`}
+                  ? t('projects.evidenceDecisionNoGaps')
+                  : t('projects.evidenceDecisionGapsHead', { count: String(facts.gaps.length) })}
                 </div>
                 {facts.gaps.length > 0 && (
                   <ul className="decision-ask-gaps-list">

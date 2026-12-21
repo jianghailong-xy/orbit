@@ -461,7 +461,7 @@ function OrbitWrittenNoticeLine({
   steer?: string;
   queued?: ReactNode;
 }) {
-  const { t } = useLocale();
+  const { t, resolved } = useLocale();
   const sandboxes = useContext(SessionSandboxesCtx);
   const now = useNow(60_000);
   // A notice names its sandbox by the id the agent was told, the list by its public id.
@@ -474,7 +474,7 @@ function OrbitWrittenNoticeLine({
     text,
     (iso) => {
       const at = new Date(iso);
-      return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso);
+      return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso, undefined, dateLocales(resolved));
     },
     sandboxes.size > 0
       ? (id) => {
@@ -2729,7 +2729,7 @@ function orbitTurnOf(
     if (wake.changedTargets.some((target) => target.status === 'FAILED')) return null;
     const one = wake.changedTargets.length === 1 ? wake.changedTargets[0] : null;
     const name = one ? wakeName?.(wake.watchId, one) : undefined;
-    const title = watchWakeTitle(wake.kind);
+    const title = watchWakeTitle(wake.kind, t);
     return {
       ts,
       what: name ? `${title}: ${name}` : title,
@@ -7359,7 +7359,7 @@ function describeTool(
       const rawTasks = Array.isArray(i.tasks) ? i.tasks : [];
       const tasks = validBatchTasks(rawTasks);
       const graph = buildBatchGraph(tasks);
-      const shape = describeShape(graph);
+      const shape = describeShape(graph, t);
       return {
         label: t('sessions.approvalCreateTasks'),
         icon: <ApartmentOutlined />,

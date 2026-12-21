@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { PauseCircleOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { api } from '../api';
 import { accountIsPaused, pauseRemaining, pauseResumeTime, usePauseClock } from '../lib/accountPause';
+import { renderSegments, useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { Badge, type BadgeProps } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -30,10 +31,11 @@ export function AccountPauseStatus({ until, now, status, detail, className = '',
    *  and a badge would read as one more of them (an account pool's rows, settings-buttons board 02). */
   dot?: boolean;
 }) {
+  const { t, resolved } = useLocale();
   const paused = accountIsPaused(until, now);
-  const extra = detail ?? (status.label === 'Available' ? null : status.label);
+  const extra = detail ?? (status.label === t('settings.poolStatusAvailable') ? null : status.label);
   const tone = statusTone(paused ? 'orange' : status.color);
-  const label = paused ? `Paused until ${pauseResumeTime(until!, now)}` : status.label;
+  const label = paused ? t('settings.poolStatusPausedUntil', { when: pauseResumeTime(until!, now, resolved) }) : status.label;
   return (
     <div className={`re-status ${className}`.trim()}>
       {dot ? (
@@ -49,7 +51,7 @@ export function AccountPauseStatus({ until, now, status, detail, className = '',
           </Badge>
         </Tooltip>
       )}
-      {paused && <div className="account-pause-remaining">{pauseRemaining(until!, now)}{extra && ` · ${extra}`}</div>}
+      {paused && <div className="account-pause-remaining">{pauseRemaining(until!, now, t)}{extra && ` · ${extra}`}</div>}
     </div>
   );
 }
@@ -70,6 +72,7 @@ export function AccountPauseActions({ name, until, endpoint, shared = false, poo
   pool?: boolean;
   children?: (controls: AccountPauseControls) => ReactNode;
 }) {
+  const { t, segments, resolved } = useLocale();
   const now = usePauseClock(until);
   const paused = accountIsPaused(until, now);
   const [open, setOpen] = useState(false);
@@ -92,9 +95,9 @@ export function AccountPauseActions({ name, until, endpoint, shared = false, poo
     onSuccess: (_, durationMinutes) => {
       setOpen(false);
       void qc.invalidateQueries({ queryKey: [pool ? 'providers' : 'runners'] });
-      message.success(durationMinutes === null ? `${name} resumed` : `${name} paused`);
+      message.success(durationMinutes === null ? t('projects.runnerPauseResumed', { name }) : t('projects.runnerPausePaused', { name }));
     },
-    onError: (error: Error) => { message.error("Couldn't update the account pause", error.message); },
+    onError: (error: Error) => { message.error(t('projects.runnerPauseFailed'), error.message); },
   });
   const choose = () => { setStartedAt(Date.now()); setDuration(2); setCustom(3); setOpen(true); };
   const resume = () => pause.mutate(null);
@@ -103,25 +106,25 @@ export function AccountPauseActions({ name, until, endpoint, shared = false, poo
       {children ? children({ paused, pending: pause.isPending, choose, resume }) : <span className="account-pause-actions">
         {paused ? (
           <>
-            <Button size="small" icon={<PlayCircleOutlined />} loading={pause.isPending} onClick={resume}>Resume Now</Button>
-            <Button size="small" variant="text" onClick={choose} disabled={pause.isPending}>Change Duration</Button>
+            <Button size="small" icon={<PlayCircleOutlined />} loading={pause.isPending} onClick={resume}>{t('settings.poolResumeNow')}</Button>
+            <Button size="small" variant="text" onClick={choose} disabled={pause.isPending}>{t('settings.poolChangeDuration')}</Button>
           </>
         ) : (
-          <Button size="small" icon={<PauseCircleOutlined />} onClick={choose}>Pause…</Button>
+          <Button size="small" icon={<PauseCircleOutlined />} onClick={choose}>{t('settings.poolPauseEllipsis')}</Button>
         )}
       </span>}
       {open && (
-        <Dialog open width={460} className="account-pause-dialog" title={paused ? 'Change pause duration' : 'Pause account'} onClose={() => !pause.isPending && setOpen(false)}
-          footer={<><Button disabled={pause.isPending} onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" disabled={!valid} loading={pause.isPending} onClick={() => valid && pause.mutate(minutes!)}>{paused ? 'Update Pause' : 'Pause Account'}</Button></>}>
+        <Dialog open width={460} className="account-pause-dialog" title={paused ? t('projects.runnerPauseChangeTitle') : t('projects.runnerPauseTitle')} onClose={() => !pause.isPending && setOpen(false)}
+          footer={<><Button disabled={pause.isPending} onClick={() => setOpen(false)}>{t('common.cancel')}</Button><Button variant="primary" disabled={!valid} loading={pause.isPending} onClick={() => valid && pause.mutate(minutes!)}>{paused ? t('projects.runnerPauseUpdate') : t('projects.runnerPauseConfirm')}</Button></>}>
           <div className="account-pause-name">{name}</div>
-          <p className="account-pause-copy">The current turn finishes normally. {pool ? 'Future turns skip this account and use the other available accounts.' : 'Future turns skip this account. Sessions set to this account wait until it resumes, or you choose another account.'}</p>
-          {shared && <div className="account-pause-scope">This pauses the account for everyone in this pool.</div>}
-          <RadioGroup<number | 'custom'> className="account-pause-durations" aria-label="Pause for" variant="button" buttonStyle="solid" value={duration} onValueChange={setDuration}>
-            {DURATIONS.map((value) => <Radio key={value} value={value}>{`${value}h`}</Radio>)}
-            <Radio value="custom">Custom</Radio>
+          <p className="account-pause-copy">{t(pool ? 'projects.runnerPausePoolNote' : 'projects.runnerPauseNote')}</p>
+          {shared && <div className="account-pause-scope">{t('projects.runnerPauseShared')}</div>}
+          <RadioGroup<number | 'custom'> className="account-pause-durations" aria-label={t('projects.runnerPauseFor')} variant="button" buttonStyle="solid" value={duration} onValueChange={setDuration}>
+            {DURATIONS.map((value) => <Radio key={value} value={value}>{t('projects.runnerPauseHoursShort', { hours: String(value) })}</Radio>)}
+            <Radio value="custom">{t('settings.accessTokensPresetCustom')}</Radio>
           </RadioGroup>
-          {duration === 'custom' && <label className="account-pause-custom">Hours<NumberInput aria-label="Pause hours" min={1 / 60} max={168} step={0.5} value={custom} onValueChange={setCustom} /><span>Up to 168 hours</span></label>}
-          <div className="account-pause-preview">{valid ? <>Automatically resumes at <b>{pauseResumeTime(new Date(startedAt + minutes! * 60_000).toISOString(), startedAt)}</b>.</> : 'Enter 1 minute to 168 hours, in whole minutes.'}</div>
+          {duration === 'custom' && <label className="account-pause-custom">{t('projects.runnerPauseHours')}<NumberInput aria-label={t('projects.runnerPauseHoursLabel')} min={1 / 60} max={168} step={0.5} value={custom} onValueChange={setCustom} /><span>{t('projects.runnerPauseMax')}</span></label>}
+          <div className="account-pause-preview">{valid ? renderSegments(segments('projects.runnerPauseResumesAt', { time: pauseResumeTime(new Date(startedAt + minutes! * 60_000).toISOString(), startedAt, resolved) }), { 0: (time) => <b>{time}</b> }) : t('projects.runnerPauseInvalid')}</div>
         </Dialog>
       )}
     </>

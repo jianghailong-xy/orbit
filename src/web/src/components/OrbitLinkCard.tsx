@@ -365,7 +365,7 @@ function TaskRunButton({ link, task }: { link: OrbitLinkRef; task: LinkPreviewTa
         qc.invalidateQueries({ queryKey: LINK_PREVIEWS_KEY }),
       ]);
     },
-    onError: (e: Error) => reportTaskRunConflict(message, e),
+    onError: (e: Error) => reportTaskRunConflict(message, e, t),
   });
   const retry = task.status === 'FAILED';
   return (

@@ -5,6 +5,7 @@ import { AppLink } from './AppLink';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { routeId } from '../lib/idCodec';
 import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { Tooltip } from './ui/Tooltip';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
@@ -58,7 +59,7 @@ export function CoordinatorDeliveryLine({
   /** The queue's own line, while the turn still waits behind a running one. */
   queued?: ReactNode;
 }) {
-  const { t } = useLocale();
+  const { t, resolved } = useLocale();
   const sentence = deliverySentence(card, t);
   const taskPublic = card.task ? routeId(card.task.id) : null;
   const attention = ATTENTION_DELIVERY_KINDS.has(card.kind);
@@ -80,7 +81,7 @@ export function CoordinatorDeliveryLine({
             <span className="coordinator-delivery-words">
               <span className="owner-answer-text coordinator-delivery-sentence">{sentence}</span>
               <span className="coordinator-delivery-sep" aria-hidden="true">·</span>
-              <span className="coordinator-delivery-sent">{sentLine(card, t)}</span>
+              <span className="coordinator-delivery-sent">{sentLine(card, t, dateLocales(resolved))}</span>
             </span>
             <span className="owner-answer-chev" aria-hidden="true">›</span>
           </summary>
@@ -106,9 +107,9 @@ export function CoordinatorDeliveryLine({
 }
 
 /** Where it was sent, then when: the coordinator, or this session where the conversation is not one. */
-function sentLine(card: CoordinatorDeliveryCard, t: TranslateFn): string {
+function sentLine(card: CoordinatorDeliveryCard, t: TranslateFn, locales: string[]): string {
   return t(card.toCoordinator ? 'sessions.ownerAnswerSent' : 'sessions.deliveryLineSentToSession', {
-    time: decisionReceiptTime(card.deliveredAt),
+    time: decisionReceiptTime(card.deliveredAt, undefined, locales),
   });
 }
 

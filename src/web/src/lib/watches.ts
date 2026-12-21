@@ -4,8 +4,10 @@ import {
   WATCH_LEAVES,
   WATCH_LIMITS,
   createdTasksCountLine,
+  t as englishT,
   watchDeadLetterNeedsAttention,
   type CreateWatchRequest,
+  type MessageKey,
   type SessionWatchedTask,
   type WatchAction,
   type WatchDeliveryView,
@@ -17,10 +19,13 @@ import {
   type WatchTargetKind,
   type WatchTargetView,
   type WatchView,
+  type createTranslator,
 } from '@orbit/shared';
 import { api } from '../api';
+import { localizedAgo } from './cardAgo';
+import { spanWords } from './timeWords';
 import { routeId } from './idCodec';
-import { SESSION_MARKS, SESSION_ROW_ICON_TIPS, sessionDisplayState, sessionMarks, type SessionMarkTone } from './sessionDisplay';
+import { SESSION_MARKS, sessionDisplayState, sessionMarkWord, sessionMarks, sessionRowIconTip, type SessionMarkTone } from './sessionDisplay';
 
 /**
  * What the web draws a Watch from, and the words it draws it with.
@@ -30,9 +35,13 @@ import { SESSION_MARKS, SESSION_ROW_ICON_TIPS, sessionDisplayState, sessionMarks
  * words of — the Background processes tray: contract §9.2 keeps the two apart on screen as well as
  * in the data. Everything here is a pure reading of `GET /api/watches` rows, so the session/task
  * relations and the transcript say the same thing about one watch.
+ *
+ * The words are catalog keys, and a function that says something takes the caller's `t` last, English when omitted.
  */
 
 export type { WatchView };
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The two states a watch can still be paused, resumed, edited or stopped from. */
 export const isLiveWatch = (w: Pick<WatchView, 'state'>): boolean =>
@@ -86,131 +95,139 @@ export function watchesFollowedBy(
   );
 }
 
+/** Each as its catalog key. */
 interface LeafCopy {
   /** Verb phrase for one target: "the task FINISHES". */
-  one: string;
+  one: MessageKey;
   /** Verb phrase for several: "all 3 tasks FINISH". */
-  many: string;
+  many: MessageKey;
   /** The choice in the editor. */
-  option: string;
-  hint: string;
+  option: MessageKey;
+  hint: MessageKey;
   /** What a target that meets it did, after a count: "2 of 3 FINISHED". */
-  met: string;
+  met: MessageKey;
 }
 
 /** The contract's leaves in the words a person reads them in. Kept apart on purpose: settled is not
  *  ended is not filed away is not done (contract §2.2), so no two of these may read alike. */
-export const LEAF_COPY: Record<WatchLeaf, LeafCopy> = {
+export const LEAF_COPY = {
   SESSION_TURN_SETTLED: {
-    one: 'finishes its turn',
-    many: 'finish their turns',
-    option: 'Finishes its turn',
-    hint: 'Stops working for now: waiting for a reply, interrupted, or ended.',
-    met: 'finished their turn',
+    one: 'projects.watchLeafSessionTurnSettledOne',
+    many: 'projects.watchLeafSessionTurnSettledMany',
+    option: 'projects.watchLeafSessionTurnSettledOption',
+    hint: 'projects.watchLeafSessionTurnSettledHint',
+    met: 'projects.watchLeafSessionTurnSettledMet',
   },
   SESSION_RUN_TERMINAL: {
-    one: 'ends',
-    many: 'end',
-    option: 'Ends',
-    hint: 'Its run is over: succeeded, failed or ended. Waiting for a reply is not an end.',
-    met: 'ended',
+    one: 'projects.watchLeafSessionRunTerminalOne',
+    many: 'projects.watchLeafSessionRunTerminalMany',
+    option: 'projects.watchLeafSessionRunTerminalOption',
+    hint: 'projects.watchLeafSessionRunTerminalHint',
+    met: 'projects.watchLeafSessionRunTerminalMet',
   },
   SESSION_LIFECYCLE_TERMINAL: {
-    one: 'is moved to Completed or Trash',
-    many: 'are moved to Completed or Trash',
-    option: 'Is moved to Completed or Trash',
-    hint: 'Filed away, whatever its run did.',
-    met: 'filed away',
+    one: 'projects.watchLeafSessionLifecycleTerminalOne',
+    many: 'projects.watchLeafSessionLifecycleTerminalMany',
+    option: 'projects.watchLeafSessionLifecycleTerminalOption',
+    hint: 'projects.watchLeafSessionLifecycleTerminalHint',
+    met: 'projects.watchLeafSessionLifecycleTerminalMet',
   },
   SESSION_NEEDS_ATTENTION: {
-    one: 'asks for an approval',
-    many: 'ask for an approval',
-    option: 'Asks for an approval',
-    hint: 'A tool call is waiting for a person to allow it.',
-    met: 'asked for approval',
+    one: 'projects.watchLeafSessionNeedsAttentionOne',
+    many: 'projects.watchLeafSessionNeedsAttentionMany',
+    option: 'projects.watchLeafSessionNeedsAttentionOption',
+    hint: 'projects.watchLeafSessionNeedsAttentionHint',
+    met: 'projects.watchLeafSessionNeedsAttentionMet',
   },
   TASK_TERMINAL: {
-    one: 'finishes',
-    many: 'finish',
-    option: 'Finishes',
-    hint: 'Done, failed or cancelled.',
-    met: 'finished',
+    one: 'projects.watchLeafTaskTerminalOne',
+    many: 'projects.watchLeafTaskTerminalMany',
+    option: 'projects.watchLeafTaskTerminalOption',
+    hint: 'projects.watchLeafTaskTerminalHint',
+    met: 'projects.watchLeafTaskTerminalMet',
   },
   TASK_DONE: {
-    one: 'is done',
-    many: 'are done',
-    option: 'Is done',
-    hint: 'Its completion criterion was satisfied. A failure or a cancellation never counts.',
-    met: 'done',
+    one: 'projects.watchLeafTaskDoneOne',
+    many: 'projects.watchLeafTaskDoneMany',
+    option: 'projects.watchLeafTaskDoneOption',
+    hint: 'projects.watchLeafTaskDoneHint',
+    met: 'projects.watchLeafTaskDoneMet',
   },
   TASK_FAILED: {
-    one: 'fails',
-    many: 'fail',
-    option: 'Fails',
-    hint: 'Marked failed.',
-    met: 'failed',
+    one: 'projects.watchLeafTaskFailedOne',
+    many: 'projects.watchLeafTaskFailedMany',
+    option: 'projects.watchLeafTaskFailedOption',
+    hint: 'projects.watchLeafTaskFailedHint',
+    met: 'projects.watchLeafTaskFailedMet',
   },
   // Version 2 leaves: read on watches an agent made, never offered by the editor (leavesFor).
   TASK_PROGRESS_AT_LEAST: {
-    one: 'reaches its progress mark',
-    many: 'reach their progress mark',
-    option: 'Reaches a progress mark',
-    hint: 'The progress it reports reaches a count, or a share of its total.',
-    met: 'reached their mark',
+    one: 'projects.watchLeafTaskProgressAtLeastOne',
+    many: 'projects.watchLeafTaskProgressAtLeastMany',
+    option: 'projects.watchLeafTaskProgressAtLeastOption',
+    hint: 'projects.watchLeafTaskProgressAtLeastHint',
+    met: 'projects.watchLeafTaskProgressAtLeastMet',
   },
   TASK_NO_PROGRESS_FOR: {
-    one: 'stalls',
-    many: 'stall',
-    option: 'Stalls',
-    hint: 'Still open, and the progress it reports has not moved for a set time.',
-    met: 'stalled',
+    one: 'projects.watchLeafTaskNoProgressForOne',
+    many: 'projects.watchLeafTaskNoProgressForMany',
+    option: 'projects.watchLeafTaskNoProgressForOption',
+    hint: 'projects.watchLeafTaskNoProgressForHint',
+    met: 'projects.watchLeafTaskNoProgressForMet',
   },
   // Version 3: read on watches an agent made, never offered by the editor either.
   SESSION_JOB_NO_OUTPUT_FOR: {
-    one: 'has a job that goes quiet',
-    many: 'have a job that goes quiet',
-    option: 'A job goes quiet',
-    hint: 'A job it started with bg_run has written no output for a set time.',
-    met: 'had a quiet job',
+    one: 'projects.watchLeafSessionJobNoOutputForOne',
+    many: 'projects.watchLeafSessionJobNoOutputForMany',
+    option: 'projects.watchLeafSessionJobNoOutputForOption',
+    hint: 'projects.watchLeafSessionJobNoOutputForHint',
+    met: 'projects.watchLeafSessionJobNoOutputForMet',
   },
   // Version 4: what session_await and session_create(wait) wait for by default; not offered by the editor.
   SESSION_QUIESCENT: {
-    one: 'finishes all its work',
-    many: 'finish all their work',
-    option: 'Finishes all its work',
-    hint: 'Its turn is over, nothing it started still runs, and nothing is set to wake it.',
-    met: 'finished all their work',
+    one: 'projects.watchLeafSessionQuiescentOne',
+    many: 'projects.watchLeafSessionQuiescentMany',
+    option: 'projects.watchLeafSessionQuiescentOption',
+    hint: 'projects.watchLeafSessionQuiescentHint',
+    met: 'projects.watchLeafSessionQuiescentMet',
   },
-};
+} as const satisfies Record<WatchLeaf, LeafCopy>;
 
-const NOUN: Record<WatchTargetKind, [one: string, many: string]> = {
-  SESSION: ['session', 'sessions'],
-  TASK: ['task', 'tasks'],
-};
+/** What a set of targets counts in: "task", "tasks"; "targets" across kinds. */
+const NOUN = {
+  SESSION: 'projects.watchNounSession',
+  TASK: 'projects.watchNounTask',
+  TARGET: 'projects.watchNounTarget',
+} as const;
 
 /** "When all 7 tasks finish, or any of 7 tasks fails" — the condition, counted over the targets its
  *  leaves can read. A leaf this build does not know is named rather than dropped. */
 export function describeCondition(
   predicate: WatchPredicate,
   targets: readonly { targetKind: string }[],
+  t: TranslateFn = englishT,
 ): string {
   const phrase = (p: WatchPredicate): string => {
-    if (!p || typeof p !== 'object') return 'a condition this page cannot read';
+    if (!p || typeof p !== 'object') return t('projects.watchConditionUnread');
     if ('leaf' in p) {
       const kind = WATCH_LEAVES[p.leaf];
       const copy = LEAF_COPY[p.leaf];
       if (!kind || !copy) return `${p.kind} ${p.leaf}`;
-      const n = targets.filter((t) => t.targetKind === kind).length;
-      const [one, many] = NOUN[kind];
-      if (n <= 1) return `the ${one} ${copy.one}`;
-      if (p.kind === 'AT_LEAST') return `at least ${p.count} of ${n} ${many} ${copy.many}`;
+      const n = targets.filter((target) => target.targetKind === kind).length;
+      const total = String(n);
+      const [does, many] = [t(copy.one), t(copy.many)];
+      if (n <= 1) return t('projects.watchConditionOne', { noun: t(NOUN[kind], { count: 1 }), does });
+      const noun = t(NOUN[kind], { count: n });
+      if (p.kind === 'AT_LEAST') return t('projects.watchConditionAtLeast', { count: String(p.count), total, noun, does: many });
       // The threshold, not the set: one of them is enough, and the sentence says so.
-      if (p.kind === 'ANY') return `any 1 of these ${n} ${many} ${copy.one}`;
-      return `${n === 2 ? 'both' : `all ${n}`} ${many} ${copy.many}`;
+      if (p.kind === 'ANY') return t('projects.watchConditionAny', { total, noun, does });
+      return n === 2
+        ? t('projects.watchConditionBoth', { noun, does: many })
+        : t('projects.watchConditionAll', { total, noun, does: many });
     }
-    return (p.operands ?? []).map(phrase).join(p.kind === 'ALL_OF' ? ', and ' : ', or ');
+    return (p.operands ?? []).map(phrase).join(t(p.kind === 'ALL_OF' ? 'projects.watchConditionAnd' : 'projects.watchConditionOr'));
   };
-  return `When ${phrase(predicate)}`;
+  return t('projects.watchConditionWhen', { condition: phrase(predicate) });
 }
 
 /**
@@ -218,17 +235,17 @@ export function describeCondition(
  * `ANY_OF(…, …)`; this reads the counts back out — "5 of 7 finished · 1 of 7 failed". A reason in
  * any other shape is returned as it is, never guessed at.
  */
-export function describeReason(reason: string): string {
+export function describeReason(reason: string, t: TranslateFn = englishT): string {
   const parts = [...reason.matchAll(/\b(?:ALL|ANY) ([A-Z_]+) (\d+)\/(\d+)/g)].map(([, leaf, held, total]) => {
     const copy = LEAF_COPY[leaf as WatchLeaf];
-    return copy ? `${held} of ${total} ${copy.met}` : null;
+    return copy ? t('projects.watchReasonPart', { held: held!, total: total!, met: t(copy.met) }) : null;
   });
   return parts.length > 0 && parts.every(Boolean) ? parts.join(' · ') : reason;
 }
 
 /** What the watch does when its condition holds. */
-export function describeAction(action: WatchAction | string): string {
-  return action === 'NOTIFY_USER' ? 'Notify you' : 'Resume';
+export function describeAction(action: WatchAction | string, t: TranslateFn = englishT): string {
+  return t(action === 'NOTIFY_USER' ? 'projects.watchActionNotify' : 'sessions.projectResume');
 }
 
 const SECOND = 1_000;
@@ -236,7 +253,7 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** A span short enough for a card row: "45s", "12m", "3h 20m", "23h", "2d 4h", "12d". */
+/** A span short enough for a card row: "45s", "12m", "3h 20m", "23h", "2d 4h", "12d". In English: `spanWords` words it. */
 export function formatSpan(ms: number): string {
   const abs = Math.max(0, ms);
   if (abs < MINUTE) return `${Math.max(1, Math.floor(abs / SECOND))}s`;
@@ -251,7 +268,8 @@ export function formatSpan(ms: number): string {
   return d < 3 && h > 0 ? `${d}d ${h}h` : `${d}d`;
 }
 
-/** "just now" / "12m ago". A time a little ahead of this clock (server skew) reads as just now. */
+/** "just now" / "12m ago". A time a little ahead of this clock (server skew) reads as just now. In
+ *  English: `cardAgo` words it. */
 export function ago(iso: string | null | undefined, now: number): string {
   if (!iso) return 'never';
   const at = Date.parse(iso);
@@ -267,14 +285,17 @@ export function ago(iso: string | null | undefined, now: number): string {
 export function expiryLabel(
   w: Pick<WatchView, 'state' | 'expiresAt'>,
   now: number,
+  t: TranslateFn = englishT,
 ): { text: string; soon: boolean } | null {
   const at = Date.parse(w.expiresAt);
   if (!Number.isFinite(at)) return null;
   if (isLiveWatch(w)) {
     const left = at - now;
-    return left <= 0 ? { text: 'now', soon: true } : { text: `in ${formatSpan(left)}`, soon: left < HOUR };
+    return left <= 0
+      ? { text: t('projects.watchExpiryNow'), soon: true }
+      : { text: t('projects.watchExpiryIn', { span: spanWords(formatSpan(left), t) }), soon: left < HOUR };
   }
-  return w.state === 'EXPIRED' ? { text: ago(w.expiresAt, now), soon: false } : null;
+  return w.state === 'EXPIRED' ? { text: localizedAgo(ago(w.expiresAt, now), t), soon: false } : null;
 }
 
 /**
@@ -290,15 +311,23 @@ export const SHOWN_TARGETS = 3;
  * `WatchStripCopyParityTests` holds each to its declaration here, and both ends are proved against
  * one set of sentences, `src/shared/src/watch-strip.fixture.json`.
  */
-export const STRIP_LABEL = 'Watching';
-export const STRIP_OPEN_TASK = 'Open task ›';
-export const STRIP_OPEN_SESSION = 'Open session ›';
-export const STRIP_OPEN_COORDINATOR = 'Open coordinator ›';
-export const STRIP_RESUMES = 'Resumes this session when';
-export const STRIP_PAUSED = 'Paused · resumes this session when';
-export const STRIP_UNREAD = 'its condition is met';
-export const STRIP_NOT_CHECKED = 'Not checked for';
-export const STRIP_MAY_BE_LATE = 'the resume may be late.';
+export const STRIP_LABEL = 'sessions.transcriptTasksWatching';
+export const STRIP_OPEN_TASK = 'sessions.pickerOpenTask';
+export const STRIP_OPEN_SESSION = 'projects.watchStripOpenSession';
+export const STRIP_OPEN_COORDINATOR = 'projects.watchStripOpenCoordinator';
+/** The opened strip's sentence, by how its deadline reads: none, ahead, or passed (`stripSentence`). */
+export const STRIP_RESUMES = {
+  open: 'projects.watchStripResumes',
+  by: 'projects.watchStripResumesBy',
+  now: 'projects.watchStripResumesNow',
+} as const;
+export const STRIP_PAUSED = {
+  open: 'projects.watchStripPaused',
+  by: 'projects.watchStripPausedBy',
+  now: 'projects.watchStripPausedNow',
+} as const;
+export const STRIP_UNREAD = 'projects.watchStripUnread';
+export const STRIP_NOT_CHECKED = 'projects.watchStripNotChecked';
 
 /**
  * How long a live watch may go unlooked-at before that means evaluation isn't happening: every live
@@ -308,32 +337,32 @@ export const STRIP_MAY_BE_LATE = 'the resume may be late.';
 export const WATCH_STALE_AFTER_MS = 3 * MINUTE;
 
 /** What a condition says of one target, each fact once: "finishes", "finishes its turn or asks for an approval". */
-function oneTargetVerbs(p: WatchPredicate): string | null {
+function oneTargetVerbs(p: WatchPredicate, t: TranslateFn): string | null {
   if (!p || typeof p !== 'object') return null;
-  if ('leaf' in p) return LEAF_COPY[p.leaf]?.one ?? null;
-  const parts = (p.operands ?? []).map(oneTargetVerbs);
+  if ('leaf' in p) return LEAF_COPY[p.leaf] ? t(LEAF_COPY[p.leaf].one) : null;
+  const parts = (p.operands ?? []).map((operand) => oneTargetVerbs(operand, t));
   if (parts.length === 0 || parts.some((part) => part === null)) return null;
   let verbs = [...new Set(parts as string[])];
   // "It finishes, or it fails" is one fact about one task: failing is one way of finishing.
-  if (p.kind === 'ANY_OF' && verbs.includes(LEAF_COPY.TASK_TERMINAL.one)) {
-    verbs = verbs.filter((verb) => verb !== LEAF_COPY.TASK_FAILED.one);
+  if (p.kind === 'ANY_OF' && verbs.includes(t(LEAF_COPY.TASK_TERMINAL.one))) {
+    verbs = verbs.filter((verb) => verb !== t(LEAF_COPY.TASK_FAILED.one));
   }
-  return verbs.join(p.kind === 'ALL_OF' ? ' and ' : ' or ');
+  return verbs.join(t(p.kind === 'ALL_OF' ? 'projects.watchStripAnd' : 'projects.watchStripOr'));
 }
 
 /** What a condition says of several targets: "all of them finish or any of them fails". */
-function manyTargetsClause(p: WatchPredicate): string | null {
+function manyTargetsClause(p: WatchPredicate, t: TranslateFn): string | null {
   if (!p || typeof p !== 'object') return null;
   if ('leaf' in p) {
     const copy = LEAF_COPY[p.leaf];
     if (!copy) return null;
-    if (p.kind === 'ANY') return `any of them ${copy.one}`;
-    if (p.kind === 'AT_LEAST') return `${p.count} of them ${copy.many}`;
-    return `all of them ${copy.many}`;
+    if (p.kind === 'ANY') return t('projects.watchStripAnyOfThem', { does: t(copy.one) });
+    if (p.kind === 'AT_LEAST') return t('projects.watchStripSomeOfThem', { count: String(p.count), does: t(copy.many) });
+    return t('projects.watchStripAllOfThem', { does: t(copy.many) });
   }
-  const parts = (p.operands ?? []).map(manyTargetsClause);
+  const parts = (p.operands ?? []).map((operand) => manyTargetsClause(operand, t));
   if (parts.length === 0 || parts.some((part) => part === null)) return null;
-  return parts.join(p.kind === 'ALL_OF' ? ' and ' : ' or ');
+  return parts.join(t(p.kind === 'ALL_OF' ? 'projects.watchStripAnd' : 'projects.watchStripOr'));
 }
 
 /**
@@ -346,17 +375,18 @@ function manyTargetsClause(p: WatchPredicate): string | null {
 export function stripSentence(
   w: Pick<WatchView, 'predicate' | 'targets' | 'state' | 'expiresAt'>,
   now: number,
+  t: TranslateFn = englishT,
 ): string {
-  const live = w.targets.filter((t) => t.state !== 'GONE');
-  const verbs = live.length <= 1 ? oneTargetVerbs(w.predicate) : null;
-  const clause = (live.length <= 1 ? verbs && `it ${verbs}` : manyTargetsClause(w.predicate)) ?? STRIP_UNREAD;
+  const live = w.targets.filter((target) => target.state !== 'GONE');
+  const does = live.length <= 1 ? oneTargetVerbs(w.predicate, t) : null;
+  const condition = (live.length <= 1 ? does && t('projects.watchStripIt', { does }) : manyTargetsClause(w.predicate, t))
+    ?? t(STRIP_UNREAD);
+  const says = w.state === 'PAUSED' ? STRIP_PAUSED : STRIP_RESUMES;
   const at = Date.parse(w.expiresAt);
-  const tail = !Number.isFinite(at)
-    ? '.'
-    : at > now
-      ? `, or in ${formatSpan(at - now)} at the latest.`
-      : ', or any moment now.';
-  return `${w.state === 'PAUSED' ? STRIP_PAUSED : STRIP_RESUMES} ${clause}${tail}`;
+  if (!Number.isFinite(at)) return t(says.open, { condition });
+  return at > now
+    ? t(says.by, { condition, span: spanWords(formatSpan(at - now), t) })
+    : t(says.now, { condition });
 }
 
 /**
@@ -367,11 +397,12 @@ export function stripSentence(
 export function stripStaleLine(
   w: Pick<WatchView, 'state' | 'lastEvaluatedAt' | 'createdAt'>,
   now: number,
+  t: TranslateFn = englishT,
 ): string | null {
   if (w.state !== 'ACTIVE') return null;
   const looked = Date.parse(w.lastEvaluatedAt ?? w.createdAt);
   if (!Number.isFinite(looked) || now - looked <= WATCH_STALE_AFTER_MS) return null;
-  return `${STRIP_NOT_CHECKED} ${formatSpan(now - looked)} — ${STRIP_MAY_BE_LATE}`;
+  return t(STRIP_NOT_CHECKED, { span: spanWords(formatSpan(now - looked), t) });
 }
 
 /**
@@ -404,15 +435,20 @@ export function stripCounts(targets: readonly Pick<WatchTargetView, 'targetKind'
  * by its run state: the one its own header's glyph says for that state (`SessionStatusGlyph.make(runState:)`
  * natively), held to it by `watch-strip.fixture.json`.
  */
-export const SESSION_TARGET_WORDS: Record<string, string> = {
-  QUEUED: 'Queued',
-  RUNNING: 'Running',
-  AWAITING_INPUT: 'Waiting for your reply',
-  INTERRUPTED: 'Interrupted',
-  SUCCEEDED: 'Finished',
-  FAILED: 'Failed',
-  ENDED: 'Ended',
+export const SESSION_TARGET_WORDS: Record<string, MessageKey> = {
+  QUEUED: 'sessions.displayQueued',
+  RUNNING: 'sessions.displayRunning',
+  AWAITING_INPUT: 'sessions.lineWaitingForReply',
+  INTERRUPTED: 'sessions.displayInterrupted',
+  SUCCEEDED: 'sessions.displayFinished',
+  FAILED: 'sessions.displayFailed',
+  ENDED: 'sessions.displayEnded',
 };
+
+/** A session target's word by its run state; a state this build doesn't know, by its name. */
+export const sessionTargetWord = (status: string, t: TranslateFn = englishT): string =>
+  // Every word in the table takes no argument.
+  SESSION_TARGET_WORDS[status] ? t(SESSION_TARGET_WORDS[status] as 'sessions.displayQueued') : status;
 
 /** A session target's pill colour (index.css `.status-pill`): a mark's own colour, and its state's. */
 const MARK_PILL_TONE: Record<SessionMarkTone, string> = { amber: 'awaiting', red: 'failed', grey: 'todo' };
@@ -425,7 +461,10 @@ const PHASE_PILL_TONE: Record<string, string> = { PENDING: 'queued', RUNNING: 'r
  * and for a released session with no mark, which keep their run state's word (`SESSION_TARGET_WORDS`). Held to
  * `watch-strip.fixture.json`'s `sessionFacts`; the native client's `WatchProjection.stripGlyph`.
  */
-export function sessionTargetStanding(standing: WatchSessionTargetStatusView): { word: string; tone: string } | null {
+export function sessionTargetStanding(
+  standing: WatchSessionTargetStatusView,
+  t: TranslateFn = englishT,
+): { word: string; tone: string } | null {
   const facts = {
     phase: standing.phase,
     released: standing.released,
@@ -434,12 +473,12 @@ export function sessionTargetStanding(standing: WatchSessionTargetStatusView): {
     holdReason: standing.holdReason,
     endReason: standing.endReason,
   };
-  const state = sessionDisplayState(facts);
+  const state = sessionDisplayState(facts, t);
   if (!state) return null;
   const mark = sessionMarks(facts)?.[0];
-  if (mark) return { word: SESSION_MARKS[mark].word, tone: MARK_PILL_TONE[SESSION_MARKS[mark].tone] };
+  if (mark) return { word: sessionMarkWord(mark, t), tone: MARK_PILL_TONE[SESSION_MARKS[mark].tone] };
   if (facts.released === true) return null;
-  if (state.phase === 'IDLE' && facts.waitingOn === 'WAKE') return { word: SESSION_ROW_ICON_TIPS.WILL_RESUME, tone: 'todo' };
+  if (state.phase === 'IDLE' && facts.waitingOn === 'WAKE') return { word: sessionRowIconTip('WILL_RESUME', t), tone: 'todo' };
   return { word: state.word, tone: PHASE_PILL_TONE[state.phase] };
 }
 
@@ -449,24 +488,27 @@ export function sessionTargetStanding(standing: WatchSessionTargetStatusView): {
  * a landing checking or merging by itself is a reply nobody owes (board
  * docs/mocks/watch-target-landing-word, option A). Held to `watch-strip.fixture.json`.
  */
-export const LANDING_TARGET_WORDS: Record<string, string> = {
-  OPEN: 'Landing',
-  LANDED: 'Landed',
-  ALREADY_LANDED: 'Already landed',
-  MERGED: 'Merged',
-  NOTHING_TO_LAND: 'Nothing to land',
-  HANDLED: 'Handled',
-  DECLINED: 'Declined',
-  CANCELLED: 'Landing cancelled',
-  DELETED: 'Deleted',
+export const LANDING_TARGET_WORDS: Record<string, MessageKey> = {
+  OPEN: 'projects.landingStateLanding',
+  LANDED: 'projects.settleFactLanded',
+  ALREADY_LANDED: 'projects.watchLandingAlreadyLanded',
+  MERGED: 'projects.watchLandingMerged',
+  NOTHING_TO_LAND: 'projects.watchLandingNothing',
+  HANDLED: 'projects.watchLandingHandled',
+  DECLINED: 'projects.landingReviewDeclined',
+  CANCELLED: 'projects.watchLandingCancelled',
+  DELETED: 'sessions.pickerDeleted',
 };
 
 /** The landing outcomes drawn green; every other one, and an open landing, is neutral. */
 export const LANDING_TARGET_SUCCESS: readonly string[] = ['LANDED', 'ALREADY_LANDED', 'MERGED'];
 
 /** A landing target's word: its outcome's, or `Landing` while open; an outcome this build doesn't know, by its name. */
-export const landingTargetWord = (settledAs: string | null): string =>
-  LANDING_TARGET_WORDS[settledAs ?? 'OPEN'] ?? settledAs ?? LANDING_TARGET_WORDS.OPEN;
+export const landingTargetWord = (settledAs: string | null, t: TranslateFn = englishT): string => {
+  const key = LANDING_TARGET_WORDS[settledAs ?? 'OPEN'];
+  // Every word in the table takes no argument.
+  return key ? t(key as 'projects.landingStateLanding') : settledAs!;
+};
 
 /**
  * Where a strip target opens: its own page, except a landing, which has no page of its own any more
@@ -483,10 +525,8 @@ export function stripTargetHref(t: WatchTargetView): string {
  * `WatchSessionSummary.word`, and its `WatchStripCopyParityTests` compares them against these.
  */
 export const WATCHING_WORDS = {
-  target: 'target',
-  targets: 'targets',
-  paused: 'Watch paused',
-  pausedMany: 'watches paused',
+  targets: 'projects.watchHeaderTargets',
+  paused: 'projects.watchHeaderPaused',
 } as const;
 
 /**
@@ -501,22 +541,21 @@ export const WATCHING_WORDS = {
  * macOS: the same word from `WatchSessionSummary.word`, which `SessionHeader.statusWord` puts in the
  * same place.
  */
-export function watchingWord(watches: readonly WatchView[], sessionId: string): string | null {
+export function watchingWord(
+  watches: readonly WatchView[],
+  sessionId: string,
+  t: TranslateFn = englishT,
+): string | null {
   const observing = watchesFollowing(watches, sessionId).filter(isLiveWatch);
-  return observing.length === 0 ? null : wordOf(observing);
+  return observing.length === 0 ? null : wordOf(observing, t);
 }
 
 /** `watchingWord` over a set already known to be one session's live watches, and not empty. */
-function wordOf(observing: readonly WatchView[]): string {
+function wordOf(observing: readonly WatchView[], t: TranslateFn): string {
   const active = observing.filter((w) => w.state === 'ACTIVE');
-  if (active.length === 0) {
-    return observing.length === 1
-      ? WATCHING_WORDS.paused
-      : `${observing.length} ${WATCHING_WORDS.pausedMany}`;
-  }
+  if (active.length === 0) return t(WATCHING_WORDS.paused, { count: observing.length });
   const targets = new Set(active.flatMap((w) => w.targets.filter((t) => t.state !== 'GONE').map(waitedKey)));
-  const noun = targets.size === 1 ? WATCHING_WORDS.target : WATCHING_WORDS.targets;
-  return `${STRIP_LABEL} ${targets.size} ${noun}`;
+  return t(WATCHING_WORDS.targets, { count: targets.size });
 }
 
 /**
@@ -530,16 +569,12 @@ function wordOf(observing: readonly WatchView[]): string {
  */
 export function watchingCountWord(
   watching: { active?: number; paused?: number; targets?: number } | null | undefined,
+  t: TranslateFn = englishT,
 ): string | null {
   if (!watching) return null;
-  if ((watching.active ?? 0) > 0) {
-    const targets = watching.targets ?? 0;
-    const noun = targets === 1 ? WATCHING_WORDS.target : WATCHING_WORDS.targets;
-    return `${STRIP_LABEL} ${targets} ${noun}`;
-  }
+  if ((watching.active ?? 0) > 0) return t(WATCHING_WORDS.targets, { count: watching.targets ?? 0 });
   const paused = watching.paused ?? 0;
-  if (paused === 0) return null;
-  return paused === 1 ? WATCHING_WORDS.paused : `${paused} ${WATCHING_WORDS.pausedMany}`;
+  return paused === 0 ? null : t(WATCHING_WORDS.paused, { count: paused });
 }
 
 /** A target by the name the watch carries for it, and by its short id when it carries none. */
@@ -595,22 +630,21 @@ export function watchedTasks(waitingOn: readonly WatchView[], now: number): Sess
  * What the opened Tasks card says above its rows: the unchecked line of each watch the Watching strip
  * doesn't draw (`waitsBeyondTasks`), each line once.
  */
-export function taskStaleLines(waitingOn: readonly WatchView[], now: number): string[] {
+export function taskStaleLines(waitingOn: readonly WatchView[], now: number, t: TranslateFn = englishT): string[] {
   return [
     ...new Set(
       waitingOn
         .filter((w) => !waitsBeyondTasks(w))
-        .map((w) => stripStaleLine(w, now))
+        .map((w) => stripStaleLine(w, now, t))
         .filter((line): line is string => line !== null),
     ),
   ];
 }
 
 /** The noun a set of targets counts in: the one kind every target shares, and "targets" across kinds. */
-export const targetNoun = (watches: readonly WatchView[], count: number): string => {
+export const targetNoun = (watches: readonly WatchView[], count: number, t: TranslateFn = englishT): string => {
   const kinds = new Set(watches.flatMap((w) => w.targets.map((t) => t.targetKind)));
-  const noun = kinds.size !== 1 ? 'target' : kinds.has('TASK') ? 'task' : 'session';
-  return count === 1 ? noun : `${noun}s`;
+  return t(kinds.size !== 1 ? NOUN.TARGET : kinds.has('TASK') ? NOUN.TASK : NOUN.SESSION, { count });
 };
 
 /**
@@ -619,12 +653,13 @@ export const targetNoun = (watches: readonly WatchView[], count: number): string
  * targets is done after one — so the middle of the line says what the wait needs, not what it
  * covers: "all 4 tasks" is four waits, "any 1 of 4 tasks" is one of four.
  */
-function thresholdLine(t: WatchThreshold, watches: readonly WatchView[]): string {
-  const noun = targetNoun(watches, t.of);
-  if (t.of === 0) return `no ${noun}`;
-  if (t.needed === t.of) return `all ${t.of} ${noun}`;
-  if (t.needed === 1) return `any 1 of ${t.of} ${noun}`;
-  return `${t.needed} of ${t.of} ${noun}`;
+function thresholdLine({ needed, of }: WatchThreshold, watches: readonly WatchView[], t: TranslateFn): string {
+  const noun = targetNoun(watches, of, t);
+  const total = String(of);
+  if (of === 0) return t('projects.watchThresholdNone', { noun });
+  if (needed === of) return t('projects.watchThresholdAll', { total, noun });
+  if (needed === 1) return t('projects.watchThresholdAny', { total, noun });
+  return t('projects.watchThresholdSome', { needed: String(needed), total, noun });
 }
 
 /**
@@ -633,7 +668,7 @@ function thresholdLine(t: WatchThreshold, watches: readonly WatchView[]): string
  * it names, when one target is left; and otherwise what the wait needs. `SessionWatchStrip` draws it,
  * and a session list row says it in one string (`watchingSessions`), so the two cannot come apart.
  */
-export function stripLine(waitingOn: readonly WatchView[]): {
+export function stripLine(waitingOn: readonly WatchView[], t: TranslateFn = englishT): {
   live: WatchTargetView[];
   single: WatchTargetView | null;
   targetLine: string;
@@ -655,8 +690,8 @@ export function stripLine(waitingOn: readonly WatchView[]): {
   const waited = waitingOn.map((w) => ({ ...w, targets: w.targets.map(waitedOn) }));
   const targetLine =
     waitingOn.length === 1
-      ? thresholdLine(thresholdOf(waitingOn[0].predicate, named), waited)
-      : `${live.length} ${targetNoun(waited, live.length)}`;
+      ? thresholdLine(thresholdOf(waitingOn[0].predicate, named), waited, t)
+      : t('projects.watchTargetCount', { count: String(live.length), noun: targetNoun(waited, live.length, t) });
   return { live, single, targetLine };
 }
 
@@ -680,7 +715,10 @@ export interface SessionWatching {
  * builds the same map (`WatchIndex.summariesByObserver`); the lines are proved against
  * `watch-strip.fixture.json`'s `rows`.
  */
-export function watchingSessions(watches: readonly WatchView[]): ReadonlyMap<string, SessionWatching> {
+export function watchingSessions(
+  watches: readonly WatchView[],
+  t: TranslateFn = englishT,
+): ReadonlyMap<string, SessionWatching> {
   const observing = new Map<string, WatchView[]>();
   for (const w of watches) {
     if (w.action !== 'RESUME_SESSION' || w.observerSessionId == null || !isLiveWatch(w)) continue;
@@ -689,11 +727,11 @@ export function watchingSessions(watches: readonly WatchView[]): ReadonlyMap<str
   }
   const rows = new Map<string, SessionWatching>();
   for (const [key, set] of observing) {
-    const { live, single, targetLine } = stripLine(set);
-    const what = single ? targetName(single) : `${targetLine} · ${createdTasksCountLine(stripCounts(live))}`;
-    const word = wordOf(set);
+    const { live, single, targetLine } = stripLine(set, t);
+    const what = single ? targetName(single) : `${targetLine} · ${createdTasksCountLine(stripCounts(live), t)}`;
+    const word = wordOf(set, t);
     const watching = set.some((w) => w.state === 'ACTIVE');
-    rows.set(key, { word, line: watching ? `${STRIP_LABEL} ${what}` : `${word} · ${what}` });
+    rows.set(key, { word, line: watching ? t('projects.watchRowWatching', { what }) : `${word} · ${what}` });
   }
   return rows;
 }
@@ -758,10 +796,16 @@ export function thresholdOf(
 export function describeProgress(
   p: WatchProgress,
   threshold: WatchThreshold = { needed: p.total, of: p.total },
+  t: TranslateFn = englishT,
 ): string {
-  if (p.total === 0) return 'No targets';
-  const parts = [threshold.needed > 1 ? `${p.met} of ${threshold.needed} met` : `${p.met} met`];
-  if (p.gone > 0) parts.push(`${p.gone} deleted`);
+  if (p.total === 0) return t('projects.watchProgressNone');
+  const met = String(p.met);
+  const parts = [
+    threshold.needed > 1
+      ? t('projects.watchProgressMetOf', { met, needed: String(threshold.needed) })
+      : t('projects.watchProgressMet', { met }),
+  ];
+  if (p.gone > 0) parts.push(t('projects.watchProgressDeleted', { count: String(p.gone) }));
   return parts.join(' · ');
 }
 
@@ -791,19 +835,19 @@ const errorProse = (lastError: string | null): string | undefined => {
  * (§3: dead letters must be visible — all but a wake withdrawn before it ran), a notify watch that expired with nobody told (§3 delivers an end only to a waiting
  * session), and a live watch that is losing its targets.
  */
-export function watchProblem(w: WatchView): WatchProblem | null {
+export function watchProblem(w: WatchView, t: TranslateFn = englishT): WatchProblem | null {
   if (w.state === 'REVOKED') {
     return {
       tone: 'error',
-      title: 'Stopped: this account can no longer read a target',
-      detail: 'Nothing about the targets was delivered once access was lost.',
+      title: t('projects.watchProblemRevoked'),
+      detail: t('projects.watchProblemRevokedDetail'),
     };
   }
   if (w.state === 'UNRESOLVABLE') {
     return {
       tone: 'error',
-      title: 'Stopped: every target was deleted',
-      detail: 'The condition can never be decided.',
+      title: t('projects.watchProblemUnresolvable'),
+      detail: t('projects.watchProblemUnresolvableDetail'),
     };
   }
   const deliveries = deliveriesOf(w);
@@ -811,7 +855,11 @@ export function watchProblem(w: WatchView): WatchProblem | null {
   if (dead) {
     return {
       tone: 'error',
-      title: dead.action === 'NOTIFY_USER' ? 'The notification was not delivered' : 'The session was not woken',
+      title: t(
+        dead.action === 'NOTIFY_USER'
+          ? 'projects.watchProblemNotNotified'
+          : 'projects.watchProblemNotWoken',
+      ),
       detail: errorProse(dead.lastError),
     };
   }
@@ -821,7 +869,10 @@ export function watchProblem(w: WatchView): WatchProblem | null {
   if (retrying) {
     return {
       tone: 'warning',
-      title: `Delivery is retrying: ${retrying.attempts} of ${WATCH_LIMITS.maxDeliveryAttempts} attempts failed`,
+      title: t('projects.watchProblemRetrying', {
+        failed: String(retrying.attempts),
+        total: String(WATCH_LIMITS.maxDeliveryAttempts),
+      }),
       detail: errorProse(retrying.lastError),
     };
   }
@@ -831,16 +882,19 @@ export function watchProblem(w: WatchView): WatchProblem | null {
   if (w.state === 'EXPIRED' && WATCH_ATTENTION_EXPIRED_ACTIONS.includes(w.action)) {
     return {
       tone: 'warning',
-      title: 'Expired before its condition held',
-      detail: 'Nothing triggered, so no notification was sent.',
+      title: t('projects.watchProblemExpired'),
+      detail: t('projects.watchProblemExpiredDetail'),
     };
   }
   const gone = w.targets.filter((t) => t.state === 'GONE').length;
   if (isLiveWatch(w) && gone > 0) {
     return {
       tone: 'warning',
-      title: `${gone} of ${w.targets.length} targets ${gone === 1 ? 'was' : 'were'} deleted`,
-      detail: 'A deleted target no longer counts toward the condition.',
+      title: t(gone === 1 ? 'projects.watchProblemGoneOne' : 'projects.watchProblemGone', {
+        gone: String(gone),
+        total: String(w.targets.length),
+      }),
+      detail: t('projects.watchProblemGoneDetail'),
     };
   }
   return null;
@@ -849,18 +903,20 @@ export function watchProblem(w: WatchView): WatchProblem | null {
 
 export type WatchTone = 'live' | 'paused' | 'met' | 'ended' | 'failed';
 
-const STATE_COPY: Record<WatchState, { label: string; tone: WatchTone }> = {
-  ACTIVE: { label: 'Watching', tone: 'live' },
-  PAUSED: { label: 'Paused', tone: 'paused' },
-  MATCHED: { label: 'Triggered', tone: 'met' },
-  EXPIRED: { label: 'Expired', tone: 'ended' },
-  CANCELLED: { label: 'Stopped', tone: 'ended' },
-  REVOKED: { label: 'Access lost', tone: 'failed' },
-  UNRESOLVABLE: { label: 'Unresolvable', tone: 'failed' },
-};
+const STATE_COPY = {
+  ACTIVE: { label: 'sessions.transcriptTasksWatching', tone: 'live' },
+  PAUSED: { label: 'projects.scheduleGroupsPaused', tone: 'paused' },
+  MATCHED: { label: 'projects.watchStateTriggered', tone: 'met' },
+  EXPIRED: { label: 'sessions.transcriptExpired', tone: 'ended' },
+  CANCELLED: { label: 'sessions.transcriptStopped', tone: 'ended' },
+  REVOKED: { label: 'projects.watchStateAccessLost', tone: 'failed' },
+  UNRESOLVABLE: { label: 'projects.watchStateUnresolvable', tone: 'failed' },
+} as const satisfies Record<WatchState, { label: MessageKey; tone: WatchTone }>;
 
-export const watchStateCopy = (state: string): { label: string; tone: WatchTone } =>
-  STATE_COPY[state as WatchState] ?? { label: state, tone: 'ended' };
+export const watchStateCopy = (state: string, t: TranslateFn = englishT): { label: string; tone: WatchTone } => {
+  const copy = STATE_COPY[state as WatchState];
+  return copy ? { label: t(copy.label), tone: copy.tone } : { label: state, tone: 'ended' };
+};
 
 // ── The editor ────────────────────────────────────────────────────────────────────────────────
 
@@ -893,14 +949,15 @@ export function predicateFor(choice: ConditionChoice): WatchPredicate {
   return { kind: 'ANY_OF', operands: [base, { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'TASK_FAILED' }] };
 }
 
-export const TTL_CHOICES: readonly { seconds: number; label: string }[] = [
-  { seconds: HOUR / SECOND, label: '1 hour' },
-  { seconds: (6 * HOUR) / SECOND, label: '6 hours' },
-  { seconds: DAY / SECOND, label: '24 hours' },
-  { seconds: (3 * DAY) / SECOND, label: '3 days' },
-  { seconds: (7 * DAY) / SECOND, label: '7 days' },
-  { seconds: (30 * DAY) / SECOND, label: '30 days' },
-];
+/** The deadlines offered, each with its catalog key: "6 hours", "3 days". */
+export const TTL_CHOICES = [
+  { seconds: HOUR / SECOND, count: 1, label: 'projects.watchTtlHours' },
+  { seconds: (6 * HOUR) / SECOND, count: 6, label: 'projects.watchTtlHours' },
+  { seconds: DAY / SECOND, count: 24, label: 'projects.watchTtlHours' },
+  { seconds: (3 * DAY) / SECOND, count: 3, label: 'projects.watchTtlDays' },
+  { seconds: (7 * DAY) / SECOND, count: 7, label: 'projects.watchTtlDays' },
+  { seconds: (30 * DAY) / SECOND, count: 30, label: 'projects.watchTtlDays' },
+] as const;
 
 /**
  * The grammar every condition this editor offers is written in. The server serves version 1 beside the newer
@@ -929,31 +986,32 @@ export function createWatchBody(input: {
   };
 }
 
-const REFUSAL_COPY: Record<WatchRefusalCode, string> = {
-  EMPTY_TARGET_SET: 'A watch needs at least one session or task to watch.',
-  TARGET_KIND_MISMATCH:
-    'That condition does not fit every target: session conditions watch sessions, task conditions watch tasks.',
-  TOO_MANY_TARGETS: `A watch can follow at most ${WATCH_LIMITS.maxTargetsPerWatch} targets.`,
-  PREDICATE_TOO_DEEP: 'That condition is nested too deeply.',
-  UNKNOWN_PREDICATE_KIND: 'This server does not know that condition.',
-  PREDICATE_VERSION_UNSUPPORTED: 'This server does not serve that version of watch conditions.',
-  PREDICATE_PARAMETER_INVALID: 'A number in that condition is out of range.',
-  DYNAMIC_SET_UNSUPPORTED: 'A task list or project cannot be watched as a live set yet. Watch its sessions or tasks.',
-  SELF_WATCH_LOOP: 'A session cannot be resumed by a watch on itself.',
-  WAKE_LOOP: 'That watch would close a loop of sessions waking each other.',
-  TTL_OUT_OF_RANGE: 'The deadline has to be between 1 minute and 30 days away.',
-  WATCH_QUOTA_EXCEEDED:
-    'There are already as many live watches as allowed, for this account or for one of the targets. Stop one that is no longer needed.',
-  CONTINUOUS_POLICY_INVALID: 'The window or the wake budget of a continuous watch is out of range.',
-  PERMISSION_DENIED: 'This account cannot read one of the targets.',
-};
+const REFUSAL_COPY = {
+  EMPTY_TARGET_SET: 'projects.watchRefusalEmptyTargetSet',
+  TARGET_KIND_MISMATCH: 'projects.watchRefusalTargetKindMismatch',
+  TOO_MANY_TARGETS: 'projects.watchRefusalTooManyTargets',
+  PREDICATE_TOO_DEEP: 'projects.watchRefusalPredicateTooDeep',
+  UNKNOWN_PREDICATE_KIND: 'projects.watchRefusalUnknownPredicateKind',
+  PREDICATE_VERSION_UNSUPPORTED: 'projects.watchRefusalPredicateVersionUnsupported',
+  PREDICATE_PARAMETER_INVALID: 'projects.watchRefusalPredicateParameterInvalid',
+  DYNAMIC_SET_UNSUPPORTED: 'projects.watchRefusalDynamicSetUnsupported',
+  SELF_WATCH_LOOP: 'projects.watchRefusalSelfWatchLoop',
+  WAKE_LOOP: 'projects.watchRefusalWakeLoop',
+  TTL_OUT_OF_RANGE: 'projects.watchRefusalTtlOutOfRange',
+  WATCH_QUOTA_EXCEEDED: 'projects.watchRefusalWatchQuotaExceeded',
+  CONTINUOUS_POLICY_INVALID: 'projects.watchRefusalContinuousPolicyInvalid',
+  PERMISSION_DENIED: 'projects.watchRefusalPermissionDenied',
+} as const satisfies Record<WatchRefusalCode, MessageKey>;
 
 /** A refused create or edit in words: the contract's refusal code when the body carried one, the
  *  server's own message otherwise (a 409 names the state that refused, which is the useful part). */
-export function watchErrorMessage(err: unknown): string {
+export function watchErrorMessage(err: unknown, t: TranslateFn = englishT): string {
   const e = (err ?? {}) as { code?: unknown; message?: unknown };
-  if (typeof e.code === 'string' && e.code in REFUSAL_COPY) return REFUSAL_COPY[e.code as WatchRefusalCode];
-  return typeof e.message === 'string' && e.message ? e.message : 'The request failed.';
+  if (typeof e.code === 'string' && Object.hasOwn(REFUSAL_COPY, e.code)) {
+    const key = REFUSAL_COPY[e.code as WatchRefusalCode];
+    return key === REFUSAL_COPY.TOO_MANY_TARGETS ? t(key, { count: String(WATCH_LIMITS.maxTargetsPerWatch) }) : t(key);
+  }
+  return typeof e.message === 'string' && e.message ? e.message : t('projects.watchRequestFailed');
 }
 
 export const createWatch = (body: CreateWatchRequest) =>

@@ -85,7 +85,7 @@ export function BackgroundShellsTray({
     () => backgroundRowClearedAt(lastUserMessageAt(events), lastAgentTurnStartedAt(events)),
     [events],
   );
-  const row = useMemo(() => backgroundRow(shells, since, !!live), [shells, since, live]);
+  const row = useMemo(() => backgroundRow(shells, since, !!live, t), [shells, since, live, t]);
   const [open, setOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // Held here rather than in the folded name, so opening the list pauses the names, not resets them.
@@ -324,7 +324,7 @@ function BgShellRow({
   const title = shell.description || shell.command;
   const task = shell.kind === 'agent' || shell.kind === 'workflow';
   // Where a running workflow is, or what a running agent is on — the second line of its row.
-  const line = task && shell.status === 'running' && progress ? progressTrayLine(progress) : null;
+  const line = task && shell.status === 'running' && progress ? progressTrayLine(progress, t) : null;
   const card = expanded && shell.kind === 'job' ? jobCardOf(shell.shellId) : null;
   return (
     <div className={`bg-shell bg-shell-${shell.status}${expanded ? ' bg-shell-open' : ''}`}>

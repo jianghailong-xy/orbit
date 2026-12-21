@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { t } from '@orbit/shared';
 import { describe, expect, it } from 'vitest';
 import { pendingDecisionsQuery } from '../lib/queries';
 import type { PendingDecisionQueue, PendingDecisionRow, RecordedDecisionRow } from './DecisionRail';
@@ -10,8 +11,6 @@ import {
   DECISION_ASK_HEADING,
   DECISION_CONFIRM_ACTION,
   DECISION_RECEIPT_OPEN,
-  DECISION_RECEIPT_NOTE,
-  DECISION_RECEIPT_REASON,
   DECISION_SEND_BACK_ACTION,
   EVIDENCE_DECISION_AGENT_RECORDED_HEADING,
   EVIDENCE_DECISION_RECORDED_HEADING,
@@ -129,7 +128,7 @@ describe('the receipt a decision leaves', () => {
 
   it('folds the reason a send-back gave until it is opened, and a confirm has none', async () => {
     const note = '把 pg spec 跑一遍，并给出改前先红的原始输出';
-    const reason = `${DECISION_RECEIPT_REASON}：${note}`;
+    const reason = t('projects.evidenceReceiptReason', { note });
 
     expect(receipt(decided({ decision: 'SEND_BACK', note }))).not.toContain(reason);
 
@@ -146,7 +145,7 @@ describe('the receipt a decision leaves', () => {
     await act(async () => root.unmount());
     host.remove();
 
-    expect(receipt(decided())).not.toContain(DECISION_RECEIPT_REASON);
+    expect(receipt(decided())).not.toContain('the reason it was sent back');
   });
 
   it("labels a confirm's note as a note, not as a reason it was sent back", async () => {
@@ -159,8 +158,8 @@ describe('the receipt a decision leaves', () => {
       </QueryClientProvider>,
     ));
     await act(async () => host.querySelector<HTMLButtonElement>('.decision-ask-toggle')!.click());
-    expect(host.textContent).toContain(`${DECISION_RECEIPT_NOTE}：all criteria hold`);
-    expect(host.textContent).not.toContain(DECISION_RECEIPT_REASON);
+    expect(host.textContent).toContain(t('projects.evidenceReceiptNote', { note: 'all criteria hold' }));
+    expect(host.textContent).not.toContain('the reason it was sent back');
     await act(async () => root.unmount());
     host.remove();
   });

@@ -58,8 +58,7 @@ import {
   type OpenProjectView,
 } from '../components/ProjectsToolbar';
 import { encodeId, routeId } from '../lib/idCodec';
-import { LANDING_FIX_COPY } from '../lib/landingFix';
-import { NOT_STARTED, START_PROJECT_INTENT, projectStarted } from '../lib/projectStart';
+import { START_PROJECT_INTENT, projectStarted } from '../lib/projectStart';
 import { MD } from '../components/Transcript';
 import { markdownToPlainText } from '../lib/markdownText';
 import { firstOpenableWorkspace, workspaceRunnerId } from '../lib/workspaceOrder';
@@ -91,7 +90,7 @@ import { ProjectReopenRow } from '../components/ProjectReopenCard';
 import { Alert } from '../components/ui/Alert';
 import { Badge, type BadgeProps } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { CHANGE_COPY } from '../lib/coordinatorWorkspace';
+import { changeCopy } from '../lib/coordinatorWorkspace';
 import {
   CoordinatorChangeDialog,
   coordinatorSessionPath,
@@ -114,15 +113,19 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import {
   updateProjectStatus,
   doneProvenance,
-  PROJECT_DONE_COPY,
+  projectDoneCopy,
   type ProjectDerivedDone,
   type CriterionMovedOut,
   type ProjectDoneDocument,
 } from '../lib/projectDone';
-import { RUN_STALLED } from '../lib/projectDependencyGraph';
-import { PROJECT_TASK_STARTS_BY_HAND } from '../lib/projectStart';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../components/ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { localizedAgo } from '../lib/cardAgo';
+import { formatUiNumber } from '@orbit/shared';
+import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // The panel a task opens in over this page — TaskDetailPanel, and the transcript and editors it
 // draws — is needed only once a task is open, so it is not on the page's own import path: the
@@ -230,11 +233,33 @@ export const STATUS_COLOR: Record<Project['status'], string> = {
   CANCELLED: 'default',
 };
 
-export const STATUS_LABEL: Record<Project['status'], string> = {
-  OPEN: 'Open',
-  DONE: 'Completed',
-  CANCELLED: 'Cancelled',
+/** The status in words, as catalog keys: `t(STATUS_LABEL[status])`. */
+export const STATUS_LABEL = {
+  OPEN: 'common.statusOpen',
+  DONE: 'common.statusCompleted',
+  CANCELLED: 'common.statusCancelled',
+} as const satisfies Record<Project['status'], string>;
+
+/** The status as a list row's tag, in the wire's own spelling in English. */
+const STATUS_TAG = {
+  OPEN: 'projects.projectStatusTagOpen',
+  DONE: 'projects.projectStatusTagDone',
+  CANCELLED: 'projects.projectStatusTagCancelled',
+} as const satisfies Record<Project['status'], string>;
+
+const TASK_STATUS_TAG: Partial<Record<string, PlainMessageKey>> = {
+  OPEN: 'projects.projectTaskStatusTagOpen',
+  IN_PROGRESS: 'projects.projectTaskStatusTagInProgress',
+  DONE: 'projects.projectTaskStatusTagDone',
+  CANCELLED: 'projects.projectTaskStatusTagCancelled',
+  FAILED: 'projects.projectTaskStatusTagFailed',
 };
+
+/** A task's status as its row's tag. A status this client does not know keeps its own spelling. */
+export function taskStatusTag(status: string, t: TranslateFn = englishT): string {
+  const key = TASK_STATUS_TAG[status];
+  return key ? t(key) : status;
+}
 
 /** The tag colours above (and the work and landing tags below), as a status label's tone, here and on
  *  a public project page. The names stay the replaced tag's; `processing` is the blue the tone calls
@@ -374,24 +399,14 @@ export function projectsEmptyKind(
 export function noMatchDescription(
   filter: ProjectFilter,
   search: string,
-  openView: OpenProjectView = 'ALL',
+  openView: OpenProjectView = 'ALL', t: TranslateFn = englishT,
 ): string {
-  const term = search.trim();
-  const scope = filter === 'DONE'
-    ? 'completed'
-    : filter === 'CANCELLED'
-      ? 'cancelled'
-      : openView === 'RUNNING'
-        ? 'running'
-        : openView === 'READY'
-          ? 'ready'
-          : 'open';
-  if (term) return `No ${scope} projects match “${term}”`;
-  if (filter === 'DONE') return 'No completed projects';
-  if (filter === 'CANCELLED') return 'No cancelled projects';
-  if (openView === 'RUNNING') return 'No running projects';
-  if (openView === 'READY') return 'No ready projects';
-  return 'No open projects';
+    const term = search.trim();
+  if (filter === 'DONE') return term ? t('projects.projectNoMatchCompleted', { term }) : t('projects.projectNoneCompleted');
+  if (filter === 'CANCELLED') return term ? t('projects.projectNoMatchCancelled', { term }) : t('projects.projectNoneCancelled');
+  if (openView === 'RUNNING') return term ? t('projects.projectNoMatchRunning', { term }) : t('projects.projectNoneRunning');
+  if (openView === 'READY') return term ? t('projects.projectNoMatchReady', { term }) : t('projects.projectNoneReady');
+  return term ? t('projects.projectNoMatchOpen', { term }) : t('projects.projectNoneOpen');
 }
 
 /** The age display and the server facts advance together while the index stays open. */
@@ -400,6 +415,7 @@ export const PROJECTS_REFRESH_MS = 60_000;
 /** Index of the signed-in user's projects. Open work is routed into next-action lanes; Completed
  *  and Cancelled are separate, flat history views ordered by latest activity. */
 export function ProjectsPage() {
+  const { t, resolved } = useLocale();
   // Both lifecycle and the OPEN operational view are navigation state: either selection must
   // survive refresh and a visit to one of its project details. Open/All stays the clean URL.
   const [statusParams, setStatusParams] = useSearchParams();
@@ -478,7 +494,7 @@ export function ProjectsPage() {
   // Classification and badges share the same instant. The lanes are deliberately recomputed on
   // every render: crossing the one-day quiet threshold changes not just a chip but WHERE the row
   // belongs, and memoising only on the payload would leave those two surfaces disagreeing.
-  const sections = projectAttentionSections(visibleMatches, now);
+  const sections = projectAttentionSections(visibleMatches, now, t);
   // Open is an attention router and keeps its five next-action lanes. Terminal filters already
   // name their lifecycle state in the toolbar, so they reuse the completed comparator but render
   // as one flat history list — no second "Completed" heading or fold beneath the selected tab.
@@ -491,7 +507,7 @@ export function ProjectsPage() {
           // Distinct keys prevent one terminal view from inheriting any local section state from
           // the other. The title is invisible chrome but remains the section's accessible name.
           key: filter === 'DONE' ? 'completed' : 'cancelled',
-          title: filter === 'DONE' ? 'Completed projects' : 'Cancelled projects',
+          title: filter === 'DONE' ? t('projects.projectSectionCompletedProjects') : t('projects.projectSectionCancelledProjects'),
           defaultCollapsed: false,
           hideHeader: true,
         }));
@@ -565,27 +581,27 @@ export function ProjectsPage() {
       ) : projects.isError ? (
         <Alert
           type="error"
-          title="Projects could not be loaded"
+          title={t('projects.projectListLoadFailed')}
           description={projects.error instanceof Error ? projects.error.message : undefined}
           action={
             <Button size="small" danger onClick={() => projects.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           }
         />
       ) : empty === 'none' ? (
         // An OPEN-scoped read cannot distinguish a new account from one whose whole history is
         // closed. Say only what this response proves, and keep the useful next action beside it.
-        <Empty description="No open projects" style={{ marginTop: 48 }}>
+        <Empty description={t('projects.projectNoneOpen')} style={{ marginTop: 48 }}>
           <Button variant="primary" icon={<PlusOutlined />} onClick={onNewProject}>
-            New project
+            {t('projects.projectNew')}
           </Button>
         </Empty>
       ) : empty === 'no-match' ? (
         // The projects exist; this view is hiding them. No create CTA here — a project is not what
         // this reader is missing — just the sentence naming what narrowed the list, and the way
         // back out of it.
-        <Empty description={noMatchDescription(filter, search, openView)} style={{ marginTop: 48 }}>
+        <Empty description={noMatchDescription(filter, search, openView, t)} style={{ marginTop: 48 }}>
           <Button
             onClick={() => {
               if (search.trim()) {
@@ -597,10 +613,10 @@ export function ProjectsPage() {
             }}
           >
             {search.trim()
-              ? 'Clear search'
+              ? t('projects.projectClearSearch')
               : filter === 'OPEN'
-                ? 'Show all open projects'
-                : 'Show open projects'}
+                ? t('projects.projectShowAllOpen')
+                : t('projects.projectShowOpen')}
           </Button>
         </Empty>
       ) : (
@@ -612,11 +628,11 @@ export function ProjectsPage() {
             // not a goal. Not sliced to a character count: how many rendered lines 180 characters
             // occupy depends on how much of them is CJK, which is what had these rows jumping
             // between one and three lines. The box truncates instead (see .project-row-goal).
-            const goal = markdownToPlainText(p.goal) || 'No goal set';
+            const goal = markdownToPlainText(p.goal) || t('projects.projectNoGoal');
             // What is WRONG with this row, past which section it landed in — how long it has been
             // quiet, or that it is finished and still open. Null on most rows, which is the point
             // (see attentionChipOf).
-            const chip = attentionChipOf(p, now);
+            const chip = attentionChipOf(p, now, t);
             // And where its finished work lands, when anybody has decided (see integrationChipOf).
             // A fact rather than a signal, so it sits after the reason and before the status.
             const line = integrationChipOf(p);
@@ -652,10 +668,10 @@ export function ProjectsPage() {
                           Open phone gets the same answer from its lane. Keep the OPEN tag only on
                           desktop, where it is useful context and does not squeeze the title. */}
                       {filter === 'OPEN' && !phone ? (
-                        <Badge tone={tagTone(STATUS_COLOR[p.status])}>{p.status}</Badge>
+                        <Badge tone={tagTone(STATUS_COLOR[p.status])}>{t(STATUS_TAG[p.status])}</Badge>
                       ) : null}
                       {p.status === 'DONE' ? (
-                        <span className="project-row-done-provenance">{doneProvenance(p)}</span>
+                        <span className="project-row-done-provenance">{doneProvenance(p, t)}</span>
                       ) : null}
                     </div>
                     <div className="project-row-goal">{goal}</div>
@@ -667,10 +683,10 @@ export function ProjectsPage() {
                       and demoted because it was never the number to act on. */}
                   <div className="project-row-when">
                     <span className="project-row-activity">
-                      {p.lastActivityAt ? ago(p.lastActivityAt, now) : 'No activity'}
+                      {p.lastActivityAt ? localizedAgo(ago(p.lastActivityAt, now), t) : t('projects.projectNoActivity')}
                     </span>
                     <span className="project-row-count">
-                      {p._count.tasks.toLocaleString('en-US')} task{p._count.tasks === 1 ? '' : 's'}
+                      {t('projects.projectTaskTally', { count: p._count.tasks, n: formatUiNumber(p._count.tasks, resolved) })}
                     </span>
                   </div>
                 </Link>
@@ -700,6 +716,7 @@ export function ProjectsPage() {
  * that is stuck, and a zero drawn as a hairline of colour is the value hardest to un-see.
  */
 function ProjectRowMeter({ buckets }: { buckets: ProjectPanoramaBuckets }) {
+  const { t, resolved } = useLocale();
   return (
     <div className="project-row-meter">
       <BucketMeter buckets={buckets} height={6} />
@@ -709,10 +726,10 @@ function ProjectRowMeter({ buckets }: { buckets: ProjectPanoramaBuckets }) {
           a pointer. */}
       <div className="project-row-buckets" aria-hidden="true">
         {PANORAMA_BUCKETS.filter((bucket) => panoramaBucketValue(buckets, bucket.key) > 0).map((bucket) => (
-          <Tooltip key={bucket.key} content={bucket.label} delay={TEXT_TOOLTIP_DELAY_MS}>
+          <Tooltip key={bucket.key} content={t(bucket.label)} delay={TEXT_TOOLTIP_DELAY_MS}>
             <span>
               <Glyph shape={bucket.glyph} color={bucket.color} size={8} />
-              <b>{panoramaBucketValue(buckets, bucket.key).toLocaleString('en-US')}</b>
+              <b>{formatUiNumber(panoramaBucketValue(buckets, bucket.key), resolved)}</b>
             </span>
           </Tooltip>
         ))}
@@ -785,14 +802,14 @@ function unfinishedTasks(byStatus: Record<string, number>): number {
 /** What the server can say about ONE criterion, in the order the two facts have to be read: what
  *  settled, then whether anything proves it landed. The landing half is never phrased as a finding
  *  about the work — there is no receipt, and that is all it says. */
-function criterionFacts(criterion: ProjectCriterionStanding): string {
+function criterionFacts(criterion: ProjectCriterionStanding, t: TranslateFn = englishT): string {
   const settlement =
     criterion.satisfied === true
-      ? 'Settled'
+      ? t('projects.projectCriterionSettled')
       : criterion.satisfied === false
-        ? 'Not settled'
-        : 'No settlement answer';
-  const landing = criterion.landing === 'LANDED' ? 'Landed — merge receipt' : 'No merge receipt';
+        ? t('projects.projectCriterionNotSettled')
+        : t('projects.projectCriterionNoAnswer');
+  const landing = criterion.landing === 'LANDED' ? t('projects.projectCriterionLandedReceipt') : t('projects.projectCriterionNoReceipt');
   return `${settlement} · ${landing}`;
 }
 
@@ -810,31 +827,27 @@ function criterionFacts(criterion: ProjectCriterionStanding): string {
  * owed is the count, not a locked button.
  */
 function CriteriaEvidence({ criteria }: { criteria: ProjectCriterionStanding[] }) {
+  const { t } = useLocale();
   const settled = criteria.filter((c) => c.satisfied === true).length;
   const noReceipt = criteria.filter((c) => c.landing === 'UNKNOWN').length;
   return (
     <div className="project-status-evidence">
       <p className="project-status-evidence-tally">
-        {`${criteria.length} stated ${criteria.length === 1 ? 'criterion' : 'criteria'} · ` +
-          `${settled} settled by the work filed under them · ` +
-          `${noReceipt} with no merge receipt`}
+        {t('projects.projectCriteriaEvidence', { count: criteria.length, settled: String(settled), noReceipt: String(noReceipt) })}
       </p>
       <ul>
         {criteria.map((c) => (
           <li key={c.id}>
             <span className="project-status-evidence-no">{c.ordinal}</span>
             <span className="project-status-evidence-text">
-              {excerpt(markdownToPlainText(c.text), 'No criterion text')}
+              {excerpt(markdownToPlainText(c.text), t('projects.projectNoCriterionText'))}
             </span>
-            <span className="project-status-evidence-facts">{criterionFacts(c)}</span>
+            <span className="project-status-evidence-facts">{criterionFacts(c, t)}</span>
           </li>
         ))}
       </ul>
       <p className="project-status-evidence-note">
-        Settling is decided inside each task’s own worktree, so it says nothing about the default
-        branch. “No merge receipt” means Orbit holds no receipt proving that work landed — a merge
-        it never saw leaves none behind, so this is the absence of evidence rather than a finding
-        about where the work is.
+        {t('projects.projectCriteriaEvidenceNote')}
       </p>
     </div>
   );
@@ -844,29 +857,26 @@ function CriteriaEvidence({ criteria }: { criteria: ProjectCriterionStanding[] }
  *  is answered with cannot drift apart. “Record” rather than “Mark”: `mark` reads as filing a
  *  status the system already knows, and everywhere else in this product a DONE is derived — this
  *  one place it is not, which is precisely why it has to say it is a record being made. */
-const STATUS_PRESS: Record<
-  ProjectStatusPress,
-  { entry: string; ok: string; title: (project: string) => string; recorded: string }
-> = {
+const STATUS_PRESS = {
   DONE: {
-    entry: 'Record as done',
-    ok: 'Record as done',
-    title: (project) => `Record “${project}” as done?`,
-    recorded: 'Recorded as done',
+    entry: 'projects.projectPressDoneEntry',
+    ok: 'projects.projectPressDone',
+    title: 'projects.projectPressDoneTitle',
+    recorded: 'projects.projectPressDoneRecorded',
   },
   CANCELLED: {
-    entry: 'Record as cancelled',
-    ok: 'Record as cancelled',
-    title: (project) => `Stop pursuing “${project}”?`,
-    recorded: 'Recorded as cancelled',
+    entry: 'projects.projectPressCancelEntry',
+    ok: 'projects.projectPressCancel',
+    title: 'projects.projectPressCancelTitle',
+    recorded: 'projects.projectPressCancelRecorded',
   },
   OPEN: {
-    entry: 'Reopen project',
-    ok: 'Reopen',
-    title: (project) => `Reopen “${project}”?`,
-    recorded: 'Project reopened',
+    entry: 'projects.projectPressReopenEntry',
+    ok: 'projects.projectPressReopen',
+    title: 'projects.projectPressReopenTitle',
+    recorded: 'projects.projectPressReopenRecorded',
   },
-};
+} as const satisfies Record<ProjectStatusPress, Record<string, string>>;
 
 /**
  * The account owner's own door onto `project.status`.
@@ -896,6 +906,7 @@ function ProjectStatusActions({
   press: ProjectStatusPress | null;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
   // Every card on this page reads under `['project', id]` — the document, the panorama, the
@@ -908,7 +919,7 @@ function ProjectStatusActions({
       onClose();
       await qc.invalidateQueries({ queryKey: ['project', projectId] });
       await qc.invalidateQueries({ queryKey: ['projects'] });
-      toast.success(STATUS_PRESS[status].recorded);
+      toast.success(t(STATUS_PRESS[status].recorded));
     },
   });
   const criteria = project.acceptanceCriteriaItems ?? [];
@@ -921,7 +932,7 @@ function ProjectStatusActions({
       <Dialog
         className="project-status-dialog"
         open={press !== null}
-        title={press ? STATUS_PRESS[press].title(project.title) : ''}
+        title={press ? t(STATUS_PRESS[press].title, { project: project.title }) : ''}
         onClose={() => {
           write.reset();
           onClose();
@@ -934,7 +945,7 @@ function ProjectStatusActions({
                 onClose();
               }}
             >
-              Back
+              {t('common.back')}
             </Button>
             {/* Never disabled by the evidence above it, however incomplete that evidence is. A
                 missing receipt is something the reader has to know, not something that takes the
@@ -945,7 +956,7 @@ function ProjectStatusActions({
               loading={write.isPending}
               onClick={() => press && write.mutate(press)}
             >
-              {press ? STATUS_PRESS[press].ok : ''}
+              {press ? t(STATUS_PRESS[press].ok) : ''}
             </Button>
           </>
         }
@@ -953,30 +964,25 @@ function ProjectStatusActions({
         {press === 'DONE' ? (
           <>
             <div className="orbit-typography orbit-typography-secondary">
-              Nothing decides this for you. Recording it is a claim you are making about the goal,
-              not a conclusion Orbit reached — so here is everything Orbit can put beside it.
+              {t('projects.projectPressDoneBody')}
             </div>
             {criteria.length > 0 ? (
               <CriteriaEvidence criteria={criteria} />
             ) : (
               <div className="orbit-typography orbit-typography-secondary">
-                This project states no acceptance criteria, so there is nothing to put beside the
-                claim.
+                {t('projects.projectPressDoneNoCriteria')}
               </div>
             )}
           </>
         ) : press === 'CANCELLED' ? (
           <>
             <div className="orbit-typography orbit-typography-secondary">
-              This records that the goal is no longer being pursued. It says nothing about whether
-              the project reached what it was stated for. From then on its tasks do not start —
-              nothing runs them by itself, and Run is refused — but a run already going is not
-              stopped, and nothing is deleted.
+              {t('projects.projectPressCancelBody')}
             </div>
             {unfinished === null ? null : (
               <div className="orbit-typography">
                 <strong>
-                  {`${unfinished} unfinished ${unfinished === 1 ? 'task stays' : 'tasks stay'} filed under it and won’t start.`}
+                  {t('projects.projectPressCancelUnfinished', { count: unfinished })}
                 </strong>
               </div>
             )}
@@ -984,9 +990,7 @@ function ProjectStatusActions({
         ) : press === 'OPEN' ? (
           <>
             <div className="orbit-typography orbit-typography-secondary">
-              Reopening puts this project back to Open, so its tasks can start again, and changes
-              nothing else: its tasks, its stated criteria and its history stay as they are. It is
-              how a status written by mistake is taken back, so it asks once and asks for nothing.
+              {t('projects.projectPressReopenBody')}
             </div>
           </>
         ) : null}
@@ -997,7 +1001,7 @@ function ProjectStatusActions({
         {write.error ? (
           <Alert
             type="error"
-            title="Project status was not changed"
+            title={t('projects.projectStatusNotChanged')}
             description={write.error.message}
           />
         ) : null}
@@ -1021,27 +1025,27 @@ export function projectMenuItems(
     press: (press: ProjectStatusPress) => void;
     recordDone?: () => void;
     remove: () => void;
-  },
+  }, t: TranslateFn = englishT,
 ): MenuItem[] {
   const items: MenuItem[] = [];
   // Current servers expose the unified derivedDone read; the old PATCH dialog stays only for
   // pre-DONE_REQUEST payloads so an older deployment remains usable during a rolling upgrade.
   const hasDoneGate = project.derivedDone != null && 'counts' in project.derivedDone;
   if (project.status === 'OPEN') {
-    if (started === false) items.push({ key: 'start', label: 'Start project…', onSelect: on.start });
+    if (started === false) items.push({ key: 'start', label: t('projects.projectMenuStart'), onSelect: on.start });
     items.push({
       key: 'done',
-      label: `${STATUS_PRESS.DONE.entry}…`,
+      label: t(STATUS_PRESS.DONE.entry),
       onSelect: hasDoneGate && on.recordDone ? on.recordDone : () => on.press('DONE'),
     });
-    items.push({ key: 'cancelled', label: `${STATUS_PRESS.CANCELLED.entry}…`, onSelect: () => on.press('CANCELLED') });
+    items.push({ key: 'cancelled', label: t(STATUS_PRESS.CANCELLED.entry), onSelect: () => on.press('CANCELLED') });
   } else {
     // From a status already written, the only move offered is back to OPEN.
-    items.push({ key: 'reopen', label: `${STATUS_PRESS.OPEN.entry}…`, onSelect: () => on.press('OPEN') });
+    items.push({ key: 'reopen', label: t(STATUS_PRESS.OPEN.entry), onSelect: () => on.press('OPEN') });
   }
   if (project._count.tasks === 0) {
     items.push({ type: 'separator', key: 'delete-separator' });
-    items.push({ key: 'delete', label: 'Delete project…', danger: true, onSelect: on.remove });
+    items.push({ key: 'delete', label: t('projects.projectMenuDelete'), danger: true, onSelect: on.remove });
   }
   return items;
 }
@@ -1051,6 +1055,7 @@ export function projectMenuItems(
  *  opens. Every row stays read-only; the writes on the page are the project's own — its status,
  *  which is the account owner's alone to record, and deleting it. */
 export function ProjectDetailPage() {
+  const { t } = useLocale();
   const params = useParams();
   const location = useLocation();
   // The route param can still arrive as a raw UUID (an old bookmark, a pasted link), so normalize
@@ -1083,7 +1088,7 @@ export function ProjectDetailPage() {
     onSuccess: async () => {
       qc.removeQueries({ queryKey: ['project', id], exact: true });
       await qc.invalidateQueries({ queryKey: ['projects'] });
-      toast.success('Project deleted');
+      toast.success(t('projects.projectDeleted'));
       navigate(projectsReturnPath(location.state), { replace: true });
     },
   });
@@ -1096,7 +1101,7 @@ export function ProjectDetailPage() {
   const reviewStart = useMutation({
     mutationFn: () => openProjectCoordinator(id!),
     onSuccess: (result) => navigate(coordinatorIntentPath(result.sessionId, START_PROJECT_INTENT)),
-    onError: (error) => toast.error("Couldn't open the coordinator conversation", error.message),
+    onError: (error) => toast.error(t('projects.projectCoordinatorOpenFailed'), error.message),
   });
   // "Start…" while nobody has asked: the same card, over this page.
   const [starting, setStarting] = useState(false);
@@ -1108,7 +1113,7 @@ export function ProjectDetailPage() {
     // 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
     // and the ranking bars in the left one stop being readable at half of 900.
     <div style={{ maxWidth: 1040, margin: '0 auto' }}>
-      <Link to={projectDetailBackPath(location.state)}>← Back</Link>
+      <Link to={projectDetailBackPath(location.state)}>{t('projects.projectBack')}</Link>
 
       {!id ? (
         // Nothing was asked for, so there is nothing to retry — only a way back. A malformed but
@@ -1116,8 +1121,8 @@ export function ProjectDetailPage() {
         <Alert
           style={{ marginTop: 24 }}
           type="error"
-          title="Project could not be loaded"
-          description="This link is missing a project id."
+          title={t('projects.projectLoadFailed')}
+          description={t('projects.projectLinkMissingId')}
         />
       ) : project.isLoading ? (
         <div style={{ padding: 48, textAlign: 'center' }}>
@@ -1127,11 +1132,11 @@ export function ProjectDetailPage() {
         <Alert
           style={{ marginTop: 24 }}
           type="error"
-          title="Project could not be loaded"
+          title={t('projects.projectLoadFailed')}
           description={project.error instanceof Error ? project.error.message : undefined}
           action={
             <Button size="small" danger onClick={() => project.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           }
         />
@@ -1149,15 +1154,15 @@ export function ProjectDetailPage() {
             <div className="project-detail-meta">
               {/* An open project nobody has started says so rather than reading like one that runs. */}
               {p.status === 'OPEN' && started === false ? (
-                <Badge>{NOT_STARTED}</Badge>
+                <Badge>{t('projects.startNotStarted')}</Badge>
               ) : (
-                <Badge tone={tagTone(STATUS_COLOR[p.status])}>{STATUS_LABEL[p.status]}</Badge>
+                <Badge tone={tagTone(STATUS_COLOR[p.status])}>{t(STATUS_LABEL[p.status])}</Badge>
               )}
               {p.status === 'OPEN' && doneRequest ? (
-                <Badge tone="gold">{PROJECT_DONE_COPY.readyToClose}</Badge>
+                <Badge tone="gold">{projectDoneCopy(t).readyToClose}</Badge>
               ) : null}
               {p.status === 'DONE' ? (
-                <span className="project-done-provenance">{doneProvenance(p)}</span>
+                <span className="project-done-provenance">{doneProvenance(p, t)}</span>
               ) : null}
               {/* Sharing and the project's own actions share one ⋯ menu at the end of the row: the
                   owner's status records, a start that needs no plan, and Delete — each listed only
@@ -1171,18 +1176,18 @@ export function ProjectDetailPage() {
                     press: setStatusPress,
                     recordDone: () => setDoneDialogOpen(true),
                     remove: () => setConfirmDelete(true),
-                  })}
-                />
+                  }, t)}
+              />
               </span>
               <ProjectStatusActions projectId={id!} project={p} press={statusPress} onClose={() => setStatusPress(null)} />
               {/* The one press on this page nothing undoes, so the project is NAMED in the question:
                   this is the only place a reader can tell which project they are about to lose. */}
               <ConfirmDialog
                 open={confirmDelete}
-                title={`Delete “${p.title}”?`}
-                description="This deletes the project and everything filed under it. This action cannot be undone."
-                confirmText="Delete"
-                cancelText="Cancel"
+                title={t('projects.projectDeleteTitle', { title: p.title })}
+                description={t('projects.projectDeleteBody')}
+                confirmText={t('common.delete')}
+                cancelText={t('common.cancel')}
                 danger
                 onConfirm={() => remove.mutateAsync()}
                 onClose={() => setConfirmDelete(false)}
@@ -1228,7 +1233,7 @@ export function ProjectDetailPage() {
             <Alert
               style={{ marginBottom: 14 }}
               type="error"
-              title="Project could not be deleted"
+              title={t('projects.projectDeleteFailed')}
               description={remove.error.message}
             />
           ) : null}
@@ -1334,11 +1339,11 @@ export function ProjectDetailPage() {
 
           {/* Everything below is detail the owner opens when they need it: each block stays drawn
               where links into it land (a task, How it runs), and these jump to them. */}
-          <nav className="project-details-nav" aria-label="Project details">
-            <span className="project-details-title">Details</span>
-            <a href="#project-tasks">Tasks</a>
-            {started !== false ? <a href="#project-how-it-runs">How it runs</a> : null}
-            <a href="#project-instructions">Instructions</a>
+          <nav className="project-details-nav" aria-label={t('projects.projectDetailsNav')}>
+            <span className="project-details-title">{t('projects.projectDetails')}</span>
+            <a href="#project-tasks">{t('projects.projectTasks')}</a>
+            {started !== false ? <a href="#project-how-it-runs">{t('projects.projectHowItRuns')}</a> : null}
+            <a href="#project-instructions">{t('projects.projectInstructions')}</a>
           </nav>
 
 
@@ -1360,7 +1365,7 @@ export function ProjectDetailPage() {
 
           <div id="project-instructions" className="project-details-anchor" />
           <ProjectPageBlock name="instructions">
-            <Field label="Instructions" text={p.instructions} empty="No instructions set" />
+            <Field label={t('projects.projectInstructions')} text={p.instructions} empty={t('projects.projectNoInstructions')} />
           </ProjectPageBlock>
 
           <div id="project-tasks" className="project-details-anchor" />
@@ -1448,6 +1453,7 @@ export function openProjectCoordinator(
  * conversation and in nothing else: the request is the one every other link sends.
  */
 function useOpenProjectCoordinator(projectId: string, intent?: string) {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const toast = useToast();
   const status = useQuery(projectCoordinatorStatusQuery(projectId));
@@ -1468,7 +1474,7 @@ function useOpenProjectCoordinator(projectId: string, intent?: string) {
         // The one case where following a door lands somewhere other than where the reader was
         // going. Said on the way in rather than left to be discovered from an empty transcript.
         toast.warning(
-          'This is a NEW coordinator conversation — the previous one was gone, and its history did not come with it.',
+          t('projects.projectNewCoordinatorWarning'),
         );
       }
     },
@@ -1493,7 +1499,7 @@ export function ProjectCoordinatorSection({
   projectId,
   layout,
   openTaskCount,
-  projectTitle = 'This project',
+  projectTitle: titled,
 }: {
   projectId: string;
   layout: CoordinatorCardLayout;
@@ -1503,6 +1509,8 @@ export function ProjectCoordinatorSection({
   /** The project's name, for the sentences that say what moves with a new coordinator. */
   projectTitle?: string;
 }) {
+  const { t } = useLocale();
+  const projectTitle = titled ?? t('projects.projectThisProject');
   const navigate = useNavigate();
   const qc = useQueryClient();
   // Start a new coordinator: what it does and what the new one runs on (ReplaceCoordinatorDialog).
@@ -1538,7 +1546,7 @@ export function ProjectCoordinatorSection({
   const restore = useMutation({
     mutationFn: async () => {
       const sessionId = status.data?.coordination.sessionId;
-      if (!sessionId) throw new Error('There is no conversation left to restore.');
+      if (!sessionId) throw new Error(t('projects.projectNoConversationToRestore'));
       return restoreSession(sessionId);
     },
     // The project's own document names the pointer this just brought back, so both entries under
@@ -1597,7 +1605,7 @@ export function ProjectCoordinatorSection({
     >
       {status.isPending ? (
         <div
-          aria-label="Coordinator"
+          aria-label={t('projects.projectCoordinator')}
           style={{
             boxSizing: 'border-box',
             width: '100%',
@@ -1616,11 +1624,11 @@ export function ProjectCoordinatorSection({
         // A READ that failed, which is the one thing here Retry is the right answer to.
         <Alert
           type="error"
-          title="Coordinator could not be read"
+          title={t('projects.projectCoordinatorUnreadable')}
           description={status.error instanceof Error ? status.error.message : undefined}
           action={
             <Button size="small" danger onClick={() => status.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           }
         />
@@ -1640,14 +1648,14 @@ export function ProjectCoordinatorSection({
               type="error"
               title={
                 unavailable
-                  ? 'The coordinator cannot be opened'
-                  : 'Coordinator could not be opened'
+                  ? t('projects.projectCoordinatorCannotOpen')
+                  : t('projects.projectCoordinatorNotOpened')
               }
               description={failure.message}
               action={
                 unavailable ? (
                   <Button size="small" onClick={() => setChanging(true)}>
-                    {CHANGE_COPY.button}
+                    {changeCopy(t).button}
                   </Button>
                 ) : (
                   // Retries the press that FAILED, not the other one: a replacement that lost a race
@@ -1659,14 +1667,14 @@ export function ProjectCoordinatorSection({
                     danger
                     onClick={() => open.mutate(landing)}
                   >
-                    Retry
+                    {t('common.retry')}
                   </Button>
                 )
               }
             />
           ) : null}
           {restore.error ? (
-            <Alert type="error" title="Could not restore" description={restore.error.message} />
+            <Alert type="error" title={t('projects.projectRestoreFailed')} description={restore.error.message} />
           ) : null}
         </>
       )}
@@ -1757,6 +1765,7 @@ function CoordinatorLandingDialog({
   onPick: (workspaceId: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const workspaces = useQuery(workspacesQuery());
   const [picked, setPicked] = useState<string | null>(proposed);
 
@@ -1764,23 +1773,23 @@ function CoordinatorLandingDialog({
     <Dialog
       className="project-coordinator-dialog"
       open
-      title="Choose the coordination workspace"
+      title={t('projects.projectChooseCoordinationWorkspace')}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="primary" disabled={!picked} onClick={() => picked && onPick(picked)}>
-            Start coordinator here
+            {t('projects.projectStartCoordinatorHere')}
           </Button>
         </>
       }
     >
       <div className="orbit-typography orbit-typography-secondary">
-        The conversation opens here now. You can move it to another workspace later.
+        {t('projects.projectCoordinatorOpensHere')}
       </div>
       <Select
         style={{ width: '100%' }}
-        placeholder="Workspace"
+        placeholder={t('common.workspace')}
         loading={workspaces.isPending}
         value={picked}
         onValueChange={setPicked}
@@ -1891,48 +1900,48 @@ const TASK_STATUS_MARK: Record<ProjectTask['status'], { glyph: TaskStatusGlyph; 
 const UNKNOWN_TASK_STATUS_MARK = { glyph: 'ring', color: 'var(--text-3)' } as const;
 
 /** The server's canonical work lane, translated once for every desktop/phone task row. */
-export function projectTaskWorkLabel(task: ProjectTask): { text: string; color: string } | null {
+export function projectTaskWorkLabel(task: ProjectTask, t: TranslateFn = englishT): { text: string; color: string } | null {
   const workState = projectTaskWorkStateOf(task);
   // Held for a person to start (G5): said on the row in the Project started card's words, not only
   // on that card. `false`, not falsy — an older server sends no flag, and that is no claim.
   if (task.autoRunWhenReady === false && (workState === 'READY' || (workState === 'BLOCKED' && !taskWaitsForLanding(task)))) {
     return {
-      text: `${workState === 'READY' ? 'Ready' : 'Blocked'} · ${PROJECT_TASK_STARTS_BY_HAND}`,
+      text: workState === 'READY' ? t('projects.projectWorkReadyByHand') : t('projects.projectWorkBlockedByHand'),
       color: workState === 'READY' ? 'gold' : 'default',
     };
   }
   switch (workState) {
     case 'READY':
       return {
-        text: task.autoRunWhenReady ? 'Ready · automatic dispatch' : 'Ready · can start now',
+        text: task.autoRunWhenReady ? t('projects.projectWorkReadyAutomatic') : t('projects.projectWorkReadyNow'),
         color: 'gold',
       };
     case 'RUNNING':
       // A stalled run (G4) says so here as well as in the task graph and the run queue.
       return task.runStalled
-        ? { text: `Running · ${RUN_STALLED}`, color: 'gold' }
-        : { text: 'Running', color: 'processing' };
+        ? { text: t('projects.projectWorkRunningStalled'), color: 'gold' }
+        : { text: t('common.running'), color: 'processing' };
     case 'BLOCKED':
       // A row held by nothing but a landing says WHAT it is waiting for instead (§7.3 V10). One
       // tag, not two: "Blocked" beside "Waits for 1 task to land" reads as two different holds,
       // and only the second is true — nobody has to do anything about this one, it starts itself.
-      return taskWaitsForLanding(task) ? null : { text: 'Blocked', color: 'default' };
+      return taskWaitsForLanding(task) ? null : { text: t('projects.projectWorkBlocked'), color: 'default' };
     case 'AWAITING_VERIFICATION': {
       const text = task.verificationState === 'FAILED'
-        ? 'Verification failed'
+        ? t('projects.projectVerificationFailed')
         : task.verificationState === 'MISSING'
-          ? 'Missing verifier'
+          ? t('projects.projectVerifierMissing')
           : task.verificationState === 'RUNNING'
-            ? 'Awaiting verification · verifier running'
+            ? t('projects.projectAwaitingVerifierRunning')
             : task.verificationState === 'BLOCKED'
-              ? 'Awaiting verification · verifier blocked'
+              ? t('projects.projectAwaitingVerifierBlocked')
               : task.verificationState === 'PASSED'
-                ? 'Awaiting verification · applying result'
-                : 'Awaiting verification';
+                ? t('projects.projectAwaitingApplyingResult')
+                : t('projects.projectAwaitingVerification');
       return { text, color: task.verificationState === 'FAILED' ? 'red' : 'purple' };
     }
     case 'FAILED':
-      return { text: 'Failed', color: 'red' };
+      return { text: t('common.statusFailed'), color: 'red' };
     case 'DONE':
     case 'CANCELLED':
     default:
@@ -2074,8 +2083,8 @@ export interface TaskLandingBranches {
  * shorten it. The words alone while the identity is not frozen (`deliveredSha` null: the work is
  * still moving, or the commit could not be named). Once seen, the row reads `On <branch>`.
  */
-export function waitingToBeSeenOn(branch: string, deliveredSha: string | null | undefined): string {
-  const words = `Waiting to be seen on ${branch}`;
+export function waitingToBeSeenOn(branch: string, deliveredSha: string | null | undefined, t: TranslateFn = englishT): string {
+  const words = t('projects.projectWaitingToBeSeen', { branch });
   return deliveredSha ? `${words} · ${deliveredSha.slice(0, 7)}` : words;
 }
 
@@ -2089,44 +2098,44 @@ export function waitingToBeSeenOn(branch: string, deliveredSha: string | null | 
  */
 export function projectTaskIntegrationTag(
   task: ProjectTask,
-  branches: TaskLandingBranches,
+  branches: TaskLandingBranches, t: TranslateFn = englishT,
 ): { text: string; color: string } | null {
   if (taskWaitsForLanding(task)) {
     const n = task.landingWaitCount ?? 0;
-    return { text: `Waits for ${n} task${n === 1 ? '' : 's'} to land`, color: 'default' };
+    return { text: t('projects.projectWaitsToLand', { count: n }), color: 'default' };
   }
   const integration = task.integration;
   if (!integration) return null;
-  const who = integration.handler === 'OWNER' ? 'you' : 'coordinator';
+  const owner = integration.handler === 'OWNER';
   switch (integration.state) {
     case 'QUEUED':
-      return { text: 'Queued for integration', color: 'default' };
+      return { text: t('projects.projectLandingQueued'), color: 'default' };
     case 'RUNNING':
       return {
         text: integration.checksRunningForMs === null
-          ? 'Integrating'
-          : 'Integrating · checking',
+          ? t('projects.projectLandingIntegrating')
+          : t('projects.projectLandingChecking'),
         color: 'processing',
       };
     case 'CONFLICT':
-      return { text: `Conflict · ${who}`, color: 'red' };
+      return { text: owner ? t('projects.projectLandingConflictYou') : t('projects.projectLandingConflictCoordinator'), color: 'red' };
     case 'CHECK_FAILED':
-      return { text: `Checks failed · ${who}`, color: 'red' };
+      return { text: owner ? t('projects.projectLandingChecksFailedYou') : t('projects.projectLandingChecksFailedCoordinator'), color: 'red' };
     case 'FIXING':
       // Revision 42 (§12.7, web e ②): the task's own session is fixing its failed landing; the tag opens that session.
-      return { text: LANDING_FIX_COPY.TASK_ROW, color: 'purple' };
+      return { text: t('projects.projectLandingFixing'), color: 'purple' };
     case 'ERROR':
-      return { text: `Integration error · ${who}`, color: 'red' };
+      return { text: owner ? t('projects.projectLandingErrorYou') : t('projects.projectLandingErrorCoordinator'), color: 'red' };
     case 'AWAITING_OWNER':
-      return { text: 'Awaiting your approval', color: 'gold' };
+      return { text: t('projects.projectLandingAwaitingApproval'), color: 'gold' };
     case 'AWAITING_OBSERVATION':
       // §10.9: the agent pushes, and Orbit records the landing once an observation sees the commit
       // there — so the row names the commit it waits to see, while the identity is frozen.
-      return { text: waitingToBeSeenOn(branches.upstreamRef ?? 'main', integration.deliveredSha), color: 'default' };
+      return { text: waitingToBeSeenOn(branches.upstreamRef ?? 'main', integration.deliveredSha, t), color: 'default' };
     case 'ON_INTEGRATION_LINE':
-      return { text: `On ${branches.ref ?? 'the project branch'}`, color: 'green' };
+      return { text: branches.ref ? t('projects.projectLandedOn', { branch: branches.ref }) : t('projects.projectLandedOnProjectBranch'), color: 'green' };
     case 'ON_UPSTREAM':
-      return { text: `On ${branches.upstreamRef ?? 'main'}`, color: 'success' };
+      return { text: t('projects.projectLandedOn', { branch: branches.upstreamRef ?? 'main' }), color: 'success' };
     default:
       return null;
   }
@@ -2155,7 +2164,7 @@ export interface ProjectTaskGroup {
  * graph that has already moved past it, and leaving it in a band would pad "what can run now" with
  * work that already ran.
  */
-export function projectTaskGroups(items: ProjectTask[]): ProjectTaskGroup[] {
+export function projectTaskGroups(items: ProjectTask[], t: TranslateFn = englishT): ProjectTaskGroup[] {
   const byLevel = new Map<number, ProjectTask[]>();
   const running: ProjectTask[] = [];
   const integrating: ProjectTask[] = [];
@@ -2189,24 +2198,24 @@ export function projectTaskGroups(items: ProjectTask[]): ProjectTaskGroup[] {
 
   const groups: ProjectTaskGroup[] = [];
   if (running.length > 0) {
-    groups.push({ key: 'running', level: 0, heading: 'Running', tasks: running });
+    groups.push({ key: 'running', level: 0, heading: t('common.running'), tasks: running });
   }
   if (integrating.length > 0) {
     groups.push({
       key: 'integrating',
       level: 0,
-      heading: 'Pending landing',
+      heading: t('projects.projectGroupPendingLanding'),
       tasks: integrating,
     });
   }
   if (ready.length > 0) {
-    groups.push({ key: 'ready', level: 0, heading: 'Ready · can start now', tasks: ready });
+    groups.push({ key: 'ready', level: 0, heading: t('projects.projectWorkReadyNow'), tasks: ready });
   }
   if (awaitingVerification.length > 0) {
     groups.push({
       key: 'awaiting-verification',
       level: 0,
-      heading: 'Awaiting verification · subject work must not be started',
+      heading: t('projects.projectGroupAwaitingVerification'),
       tasks: awaitingVerification,
     });
   }
@@ -2214,7 +2223,7 @@ export function projectTaskGroups(items: ProjectTask[]): ProjectTaskGroup[] {
     groups.push({
       key: 'failed',
       level: 0,
-      heading: 'Failed · coordinated continuation',
+      heading: t('projects.projectGroupFailed'),
       tasks: failed,
     });
   }
@@ -2222,7 +2231,7 @@ export function projectTaskGroups(items: ProjectTask[]): ProjectTaskGroup[] {
     groups.push({
       key: 'waiting-for-landing',
       level: 0,
-      heading: 'Waiting · for a prerequisite to land',
+      heading: t('projects.projectGroupWaitingForLanding'),
       tasks: waitingForLanding,
     });
   }
@@ -2231,17 +2240,17 @@ export function projectTaskGroups(items: ProjectTask[]): ProjectTaskGroup[] {
     .map(([level, tasks]) => ({
       key: `level-${level}`,
       level,
-      heading: level === 0 ? 'Blocked · no executable work at this level' : `Blocked · topology level ${level}`,
+      heading: level === 0 ? t('projects.projectGroupBlocked') : t('projects.projectGroupBlockedLevel', { level: String(level) }),
       tasks,
     })));
   if (landed.length > 0) {
     // Level 0, not null: the dimmed band is "Done / Cancelled", and this one is not it. A task on
     // the project branch is work somebody may still have to merge, and fading the whole group
     // would say the opposite. The ROW on main fades, by itself (mock 3 ③).
-    groups.push({ key: 'landed', level: 0, heading: 'Landed', tasks: landed });
+    groups.push({ key: 'landed', level: 0, heading: t('projects.projectGroupLanded'), tasks: landed });
   }
   if (settled.length > 0) {
-    groups.push({ key: 'settled', level: null, heading: 'Done / Cancelled', tasks: settled });
+    groups.push({ key: 'settled', level: null, heading: t('projects.projectGroupSettled'), tasks: settled });
   }
   return groups;
 }
@@ -2265,6 +2274,7 @@ export function projectTaskGroups(items: ProjectTask[]): ProjectTaskGroup[] {
  * of it deciding whether the section renders at all.
  */
 export function ProjectTasks({ projectId }: { projectId: string }) {
+  const { t } = useLocale();
   // Adding work to this project is a press that opens its coordinator, not a form: filing tasks is
   // what that conversation is for, it has already read this project's goal, criteria, instructions
   // and existing tasks, and the server files new work only into the project a session coordinates —
@@ -2295,12 +2305,12 @@ export function ProjectTasks({ projectId }: { projectId: string }) {
   return (
     <div style={{ marginBottom: 24 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h4 className="orbit-typography">Tasks</h4>
+        <h4 className="orbit-typography">{t('projects.projectTasks')}</h4>
         {/* Beside the heading rather than inside the list: it is still offered on a project whose
             page of tasks is empty, still loading, or failed to load — none of which says anything
             about whether more work can be added. */}
         <Button variant="primary" onClick={() => open.mutate(undefined)}>
-          New task
+          {t('projects.projectNewTask')}
         </Button>
       </div>
 
@@ -2311,7 +2321,7 @@ export function ProjectTasks({ projectId }: { projectId: string }) {
       {open.error ? (
         <Alert
           type="error"
-          title="New task could not be started"
+          title={t('projects.projectNewTaskFailed')}
           description={open.error.message}
         />
       ) : null}
@@ -2323,11 +2333,11 @@ export function ProjectTasks({ projectId }: { projectId: string }) {
       ) : tasks.isError ? (
         <Alert
           type="error"
-          title="Tasks could not be loaded"
+          title={t('projects.projectTasksLoadFailed')}
           description={tasks.error instanceof Error ? tasks.error.message : undefined}
           action={
             <Button size="small" danger onClick={() => tasks.refetch()}>
-              Retry
+              {t('common.retry')}
             </Button>
           }
         />
@@ -2344,7 +2354,7 @@ export function ProjectTasks({ projectId }: { projectId: string }) {
           )}
         />
       ) : (
-        <Empty description="No top-level tasks yet" />
+        <Empty description={t('projects.projectNoTopLevelTasks')} />
       )}
     </div>
   );
@@ -2364,9 +2374,10 @@ export function ProjectTaskGroupsList({
   hasMore: boolean;
   renderRows: (tasks: ProjectTask[]) => ReactNode;
 }) {
+  const { t } = useLocale();
   return (
     <>
-      {projectTaskGroups(items).map((group) => (
+      {projectTaskGroups(items, t).map((group) => (
         // The finished band is dimmed rather than dropped: it is still the answer to "did that
         // land?", just not to "what can run now", which is what the levels above it answer.
         <div key={group.key} style={group.level === null ? { opacity: 0.55 } : undefined}>
@@ -2384,7 +2395,7 @@ export function ProjectTaskGroupsList({
               {group.level !== null ? <strong>{group.heading}</strong> : group.heading}
             </span>
             <span className="orbit-typography orbit-typography-secondary">
-              {group.tasks.length} task{group.tasks.length === 1 ? '' : 's'}
+              {t('projects.projectTaskCount', { count: group.tasks.length })}
             </span>
           </div>
           {renderRows(group.tasks)}
@@ -2394,7 +2405,7 @@ export function ProjectTaskGroupsList({
           cursor, so a silent stop here would read as "that is all of them". */}
       {hasMore ? (
         <span className="orbit-typography orbit-typography-secondary">
-          More top-level tasks exist beyond this first page.
+          {t('projects.projectMoreTopLevel')}
         </span>
       ) : null}
     </>
@@ -2425,10 +2436,11 @@ function ProjectTaskRow({
   task: ProjectTask;
   branches: TaskLandingBranches;
 }) {
+  const { t, resolved } = useLocale();
   const [expanded, setExpanded] = useState(false);
-  const starts = scheduledStart(task.runAt);
-  const workLabel = projectTaskWorkLabel(task);
-  const integrationTag = projectTaskIntegrationTag(task, branches);
+  const starts = scheduledStart(task.runAt, resolved);
+  const workLabel = projectTaskWorkLabel(task, t);
+  const integrationTag = projectTaskIntegrationTag(task, branches, t);
   const openTask = useOpenProjectTask(projectId);
   const { taskId: openTaskParam } = useParams();
   // The task open over the page, drawn as the Tasks page draws its open row.
@@ -2473,7 +2485,7 @@ function ProjectTaskRow({
                   >
                     {task.title}
                   </ProjectTaskLink>{' '}
-                  <Badge tone={tagTone(TASK_STATUS_COLOR[task.status] ?? 'default')}>{task.status}</Badge>
+                  <Badge tone={tagTone(TASK_STATUS_COLOR[task.status] ?? 'default')}>{taskStatusTag(task.status, t)}</Badge>
                   <WaitingOnYouTaskBadge taskId={task.id} />
                   {/* Held for a sign-in replaces "Ready · automatic dispatch": that would say it starts
                       by itself, and it will not until somebody signs in (the server's `hold`). */}
@@ -2504,8 +2516,8 @@ function ProjectTaskRow({
                   {/* Both badges are omitted at zero rather than shown as `waits 0`. Most rows in a
                       real project have nothing on either side, and a list where every row carries two
                       zeroes is a list where the rows that do carry a number stop standing out. */}
-                  {task.unmetCount > 0 ? <Badge tone="gold">waits {task.unmetCount}</Badge> : null}
-                  {task.blocksCount > 0 ? <Badge tone="blue">blocks {task.blocksCount}</Badge> : null}
+                  {task.unmetCount > 0 ? <Badge tone="gold">{t('projects.projectRowWaits', { count: String(task.unmetCount) })}</Badge> : null}
+                  {task.blocksCount > 0 ? <Badge tone="blue">{t('projects.projectRowBlocks', { count: String(task.blocksCount) })}</Badge> : null}
                   {/* The one thing a tree could never say. `waits 3` names a count; WHICH three is
                       what a reader has to know to go unblock them, and on a hand-drawn graph it is
                       exactly where the escape lines get drawn. Only for two or more: at one, the
@@ -2522,7 +2534,7 @@ function ProjectTaskRow({
                     <Badge>
                       <Tooltip content={starts.iso} delay={TEXT_TOOLTIP_DELAY_MS}>
                         <time dateTime={starts.iso}>
-                          Starts {starts.local}
+                          {t('projects.projectRowStarts', { time: starts.local })}
                         </time>
                       </Tooltip>
                     </Badge>
@@ -2533,14 +2545,14 @@ function ProjectTaskRow({
               {task.accountHold && !task.hold ? <TaskAccountHoldLine hold={task.accountHold} /> : null}
               <div className="orbit-list-item-meta-description">
                 <span className="project-task-row-description">
-                  {excerpt(task.acceptanceCriteria, 'No acceptance criteria set')}
+                  {excerpt(task.acceptanceCriteria, t('projects.projectNoTaskCriteria'))}
                 </span>
               </div>
             </div>
           </div>
         </div>
         <div className="project-task-row-count">
-          {task.childCount} subtask{task.childCount === 1 ? '' : 's'}
+          {t('projects.projectSubtaskCount', { count: task.childCount })}
         </div>
         {/* Only where there is a level to open: on a leaf, a control would promise one that does
             not exist. `aria-expanded` is what makes it a disclosure rather than a plain button —
@@ -2555,7 +2567,7 @@ function ProjectTaskRow({
             // them apart. The label names the row; the visible text stays its literal prefix, so
             // voice control still reaches it by what is on screen.
             aria-label={
-              expanded ? `Hide subtasks for ${task.title}` : `Show subtasks for ${task.title}`
+              expanded ? t('projects.projectHideSubtasksFor', { title: task.title }) : t('projects.projectShowSubtasksFor', { title: task.title })
             }
             onClick={(e) => {
               // Opens a level, not the task: the row around it must not see this press.
@@ -2563,7 +2575,7 @@ function ProjectTaskRow({
               setExpanded((open) => !open);
             }}
           >
-            {expanded ? 'Hide subtasks' : 'Show subtasks'}
+            {expanded ? t('projects.projectHideSubtasks') : t('projects.projectShowSubtasks')}
           </Button>
         ) : null}
       </div>
@@ -2593,6 +2605,7 @@ function ProjectTaskRow({
  * to read for information the row is not really missing.
  */
 function ProjectTaskPrerequisites({ task }: { task: ProjectTask }) {
+  const { t } = useLocale();
   const graph = useQuery({
     queryKey: ['task', task.id, 'prerequisites'],
     meta: { entities: ['task'] },
@@ -2624,8 +2637,8 @@ function ProjectTaskPrerequisites({ task }: { task: ProjectTask }) {
   return (
     <span className="orbit-typography orbit-typography-secondary">
       {' → '}
-      {waitingOn.join(', ')}
-      {missing > 0 ? `, +${missing} more` : ''}
+      {waitingOn.join(t('projects.projectListSeparator'))}
+      {missing > 0 ? t('projects.projectPrerequisitesMore', { count: String(missing) }) : ''}
     </span>
   );
 }
@@ -2658,6 +2671,7 @@ export function ProjectTaskLevel({
    *  subtask that landed names the same branch its parent's siblings do. */
   branches?: TaskLandingBranches;
 }) {
+  const { t } = useLocale();
   const children = useQuery({
     queryKey: ['project', projectId, 'tasks', 'children', parentTaskId],
     // The same project task page as the root level, row for row: a subtask's Running mark is its
@@ -2676,11 +2690,11 @@ export function ProjectTaskLevel({
   ) : children.isError ? (
     <Alert
       type="error"
-      title="Subtasks could not be loaded"
+      title={t('projects.projectSubtasksLoadFailed')}
       description={children.error instanceof Error ? children.error.message : undefined}
       action={
         <Button size="small" danger onClick={() => children.refetch()}>
-          Retry
+          {t('common.retry')}
         </Button>
       }
     />
@@ -2697,7 +2711,7 @@ export function ProjectTaskLevel({
           as "that is all of them". */}
       {children.data.nextCursor ? (
         <span className="orbit-typography orbit-typography-secondary">
-          More subtasks exist beyond this first page.
+          {t('projects.projectMoreSubtasks')}
         </span>
       ) : null}
     </>
@@ -2706,7 +2720,7 @@ export function ProjectTaskLevel({
     // is not "a leaf" — it is a count that has since moved on.
     <Empty
       image="simple"
-      description="No subtasks — the count on this row is out of date"
+      description={t('projects.projectSubtasksStale')}
     />
   );
 }

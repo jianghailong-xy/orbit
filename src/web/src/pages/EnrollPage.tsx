@@ -310,7 +310,7 @@ export function EnrollPage() {
           title={t('auth.enrollConflictTitle', { name: info.name })}
           description={
             <>
-              {info.existingLastSeenAt && t('auth.enrollConflictLastSeen', { ago: ago(info.existingLastSeenAt, now) })}
+              {info.existingLastSeenAt && t('auth.enrollConflictLastSeen', { ago: ago(info.existingLastSeenAt, now, t) })}
               {renderSegments(segments('auth.enrollConflictDetail', { command: 'orbit register --name <new-name>' }), {
                 0: (c) => <code>{c}</code>,
               })}

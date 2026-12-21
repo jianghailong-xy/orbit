@@ -63,7 +63,7 @@ export function SessionCreatedTasksStrip({
   const card = sessionTaskCard(data, watchedTasks(waitingOn, now));
   if (!card) return null;
   // A watch the Watching strip doesn't draw says here when nobody is checking it.
-  const staleLines = taskStaleLines(waitingOn, now);
+  const staleLines = taskStaleLines(waitingOn, now, t);
   // One task is named rather than counted, as the Watching row names its one target.
   const single = card.counts.total === 1 && card.rows.length === 1 ? card.rows[0] : undefined;
   // More than one: what is running, or the newest task and how it stands, as the Agents line says it.

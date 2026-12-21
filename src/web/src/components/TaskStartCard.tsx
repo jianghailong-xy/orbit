@@ -2,19 +2,9 @@ import { useContext, useState, type ReactNode } from 'react';
 import { PlayCircleFilled, SafetyCertificateOutlined } from '@ant-design/icons';
 import type { TaskStartCard as Card } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
-import { useLocale } from '../lib/locale';
+import { renderSegments, useLocale } from '../lib/locale';
 import {
-  TASK_START_AUTO_LABEL,
-  TASK_START_CRITERIA_HEADING,
-  TASK_START_HIDE_COMMAND,
-  TASK_START_HIDE_DETAILS,
-  TASK_START_INSTRUCTIONS_HEADING,
   TASK_START_JUDGED_BY,
-  TASK_START_LABEL,
-  TASK_START_OPEN_TASK,
-  TASK_START_RAW_SUMMARY,
-  TASK_START_SHOW_COMMAND,
-  TASK_START_SHOW_DETAILS,
   taskStartFoldsDescription,
   taskStartHasDetails,
   taskStartJudgedHow,
@@ -58,14 +48,14 @@ export function TaskStartCard({
   /** The queue's own line, while a resumed run's brief still waits behind a running turn. */
   queued?: ReactNode;
 }) {
-  const { t } = useLocale();
+  const { t, segments } = useLocale();
   // An export is read on paper, where nothing can be opened: it gets the card open.
   const exporting = useContext(ExportCtx) != null;
   const [shown, setShown] = useState(false);
   const [wholeCommand, setWholeCommand] = useState(false);
   const open = shown || exporting;
-  const judged = card.completionCriterion ? TASK_START_JUDGED_BY[card.completionCriterion] : null;
-  const how = taskStartJudgedHow(card);
+  const judged = card.completionCriterion ? t(TASK_START_JUDGED_BY[card.completionCriterion]) : null;
+  const how = taskStartJudgedHow(card, t);
   const command = card.completionCriterion === 'EXECUTABLE' ? card.acceptanceCommand : null;
   const taskPublic = routeId(card.taskId);
   const taskHref = taskPublic ? `/tasks/${encodeURIComponent(taskPublic)}` : null;
@@ -82,14 +72,15 @@ export function TaskStartCard({
       >
         <div className="tsc-head">
           <span className="tsc-mark"><PlayCircleFilled /></span>
-          <span>{TASK_START_LABEL}</span>
-          {card.auto && <span className="tsc-auto">{TASK_START_AUTO_LABEL}</span>}
+          <span>{t('projects.taskStartLabel')}</span>
+          {card.auto && <span className="tsc-auto">{t('projects.taskStartAuto')}</span>}
         </div>
         <div className="tsc-title">{card.title}</div>
         {card.project && (
           <div className="tsc-where">
-            Project{' '}
-            {projectHref ? <AppLink to={projectHref}>{card.project.title}</AppLink> : card.project.title}
+            {renderSegments(segments('projects.taskStartProject', { title: card.project.title }), {
+              0: (title) => (projectHref ? <AppLink to={projectHref}>{title}</AppLink> : title),
+            })}
           </div>
         )}
         {card.description && (
@@ -100,7 +91,7 @@ export function TaskStartCard({
         {attachments}
         {open && card.acceptanceCriteria && (
           <>
-            <div className="tsc-section">{TASK_START_CRITERIA_HEADING}</div>
+            <div className="tsc-section">{t('projects.taskStartCriteria')}</div>
             {/* As written, the way the task page shows it: criteria are checks, not documents, and
                 their globs (`RunnerEngines*`) and paths read as emphasis when parsed as Markdown. */}
             <div className="tsc-body tsc-plain">{card.acceptanceCriteria}</div>
@@ -108,7 +99,7 @@ export function TaskStartCard({
         )}
         {open && card.listInstructions && (
           <>
-            <div className="tsc-section">{TASK_START_INSTRUCTIONS_HEADING}</div>
+            <div className="tsc-section">{t('projects.taskStartInstructions')}</div>
             <div className="tsc-body"><MD breaks>{card.listInstructions}</MD></div>
           </>
         )}
@@ -123,7 +114,7 @@ export function TaskStartCard({
             )}
             {command && open && !exporting && (
               <button type="button" className="tsc-more" onClick={() => setWholeCommand(!wholeCommand)}>
-                {wholeCommand ? TASK_START_HIDE_COMMAND : TASK_START_SHOW_COMMAND}
+                {wholeCommand ? t('common.showLess') : t('projects.taskStartShowCommand')}
               </button>
             )}
           </div>
@@ -131,20 +122,20 @@ export function TaskStartCard({
         <div className="tsc-links">
           {taskStartHasDetails(card) && !exporting && (
             <button type="button" className="tsc-more" onClick={() => setShown(!shown)}>
-              {shown ? TASK_START_HIDE_DETAILS : TASK_START_SHOW_DETAILS}
+              {shown ? t('projects.taskStartHideDetails') : t('projects.taskStartShowDetails')}
             </button>
           )}
-          {taskHref && <AppLink to={taskHref}>{TASK_START_OPEN_TASK}</AppLink>}
+          {taskHref && <AppLink to={taskHref}>{t('projects.taskStartOpenTask')}</AppLink>}
         </div>
         <div className="tsc-meta">
-          Task {taskPublic ?? card.taskId}
+          {t('projects.taskStartTaskId', { id: taskPublic ?? card.taskId })}
           {ts ? ` · ${relTime(ts, t)}` : ''}
         </div>
         {undelivered && (
-          <div className="tsc-undelivered">The session has not confirmed it received this.</div>
+          <div className="tsc-undelivered">{t('projects.taskStartUndelivered')}</div>
         )}
         <details className="tsc-raw" open={exporting || undefined}>
-          <summary>{TASK_START_RAW_SUMMARY}</summary>
+          <summary>{t('projects.taskStartRaw')}</summary>
           <pre>{text}</pre>
         </details>
         {queued && <div className="tsc-queued">{queued}</div>}

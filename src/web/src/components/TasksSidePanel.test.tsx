@@ -734,7 +734,7 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(source).not.toContain('editingWorkspaces');
     expect(source).toContain('return workspaceIsOpenable(a) ? (');
     expect(source).toContain("api<Workspace[]>('/workspaces/reorder', { method: 'POST', body: { ids } })");
-    expect(source).toContain(`message.error("Couldn't reorder the workspaces", e.message)`);
+    expect(source).toContain(`message.error(t('projects.listReorderFailed'), e.message)`);
   });
 });
 

@@ -1,7 +1,7 @@
 import { useContext, useState, type ReactNode } from 'react';
 import { CalendarOutlined } from '@ant-design/icons';
 import type { ScheduledRunCard as Card } from '@orbit/shared';
-import { SCHEDULED_RUN_COPY as C, SCHEDULED_RUN_FOLDED_KEYS, scheduledRunDay } from '../lib/scheduledRunOpening';
+import { SCHEDULED_RUN_COPY as C, SCHEDULED_RUN_FOLDED_KEYS, scheduledRunDay, scheduledRunHeld } from '../lib/scheduledRunOpening';
 import { useLocale } from '../lib/locale';
 import { schedulePath } from '../lib/schedules';
 import { AppLink } from './AppLink';
@@ -45,49 +45,51 @@ export function ScheduledRunCard({
   const keys = open ? newestFirst : newestFirst.slice(0, SCHEDULED_RUN_FOLDED_KEYS);
   const hidden = newestFirst.length - keys.length + card.reportedMore;
   const fired = card.trigger === 'CONDITION';
+  const runNumber = t(C.run, { number: String(card.runNumber) });
   return (
     <div className="tsc-wrap">
       <div className={`tsc src${queued ? ' is-queued' : ''}`} data-seq={seq} data-orbit-round>
         <div className="tsc-head">
           <span className="tsc-mark"><CalendarOutlined /></span>
-          <span>{fired ? C.firedLabel : C.label}</span>
-          <span className="tsc-auto">{C.run(card.runNumber)}</span>
+          <span>{t(fired ? C.firedLabel : C.label)}</span>
+          <span className="tsc-auto">{runNumber}</span>
         </div>
         <div className="tsc-title">{card.title}</div>
-        {card.intent && <div className="tsc-where">{C.asked}: “{card.intent}”</div>}
+        {card.intent && <div className="tsc-where">{t(C.asked, { intent: card.intent })}</div>}
         <dl className="src-facts">
           {card.firing && (
             <>
-              <dt>{C.firedBecause}</dt>
+              <dt>{t(C.firedBecause)}</dt>
               <dd>
-                {card.firing.condition} · {card.firing.reading}
-                {card.firing.held ? `, ${C.held(card.firing.held)}` : ''}
+                {card.firing.condition} · {card.firing.held
+                  ? t(C.heldReading, { reading: card.firing.reading, duration: scheduledRunHeld(card.firing.held, t) })
+                  : card.firing.reading}
               </dd>
             </>
           )}
-          <dt>{C.lastRun}</dt>
-          <dd>{card.lastRun ? `${C.state[card.lastRun.state]} · ${scheduledRunDay(card.lastRun.date)}` : C.firstRun}</dd>
-          <dt>{C.reported}</dt>
+          <dt>{t(C.lastRun)}</dt>
+          <dd>{card.lastRun ? `${t(C.state[card.lastRun.state])} · ${scheduledRunDay(card.lastRun.date, t)}` : t(C.firstRun)}</dd>
+          <dt>{t(C.reported)}</dt>
           <dd>
-            {keys.length === 0 && card.reportedMore === 0 ? C.nothingReported : null}
+            {keys.length === 0 && card.reportedMore === 0 ? t(C.nothingReported) : null}
             {keys.map((k) => (
               <span key={k.key} className="src-key">
                 {k.key}
-                {open && <span className="src-key-when">{k.firstReported ? scheduledRunDay(k.firstReported) : C.baseline}</span>}
+                {open && <span className="src-key-when">{k.firstReported ? scheduledRunDay(k.firstReported, t) : t(C.baseline)}</span>}
               </span>
             ))}
-            {hidden > 0 && <span className="src-key-more">{C.more(hidden)}</span>}
+            {hidden > 0 && <span className="src-key-more">{t(C.more, { count: String(hidden) })}</span>}
           </dd>
           {card.note && (
             <>
-              <dt>{C.note}</dt>
+              <dt>{t(C.note)}</dt>
               <dd className={`src-note${open ? '' : ' is-folded'}`}>{card.note}</dd>
             </>
           )}
         </dl>
         {card.prompt && (
           <>
-            <div className="tsc-section">{C.prompt}</div>
+            <div className="tsc-section">{t(C.prompt)}</div>
             <div className={`tsc-desc src-prompt${open ? '' : ' is-folded'}`}><MD breaks>{card.prompt}</MD></div>
           </>
         )}
@@ -95,19 +97,19 @@ export function ScheduledRunCard({
           <div className="tsc-links">
             {!exporting && (
               <button type="button" className="tsc-more src-more" onClick={() => setShown(!shown)}>
-                {shown ? C.hideDetails : C.showDetails}
+                {t(shown ? C.hideDetails : C.showDetails)}
               </button>
             )}
-            {card.scheduleId && <AppLink to={schedulePath(card.scheduleId)}>{C.openSchedule}</AppLink>}
+            {card.scheduleId && <AppLink to={schedulePath(card.scheduleId)}>{t(C.openSchedule)}</AppLink>}
           </div>
         )}
         <div className="tsc-meta">
-          {C.run(card.runNumber)} · {fired ? C.fired : C.planned} {card.plannedLocal}
+          {t(fired ? C.fired : C.planned, { run: runNumber, at: card.plannedLocal })}
           {ts ? ` · ${relTime(ts, t)}` : ''}
         </div>
-        {undelivered && <div className="tsc-undelivered">The session has not confirmed it received this.</div>}
+        {undelivered && <div className="tsc-undelivered">{t('sessions.messageUndelivered')}</div>}
         <details className="tsc-raw src-raw" open={exporting || undefined}>
-          <summary>{C.raw}</summary>
+          <summary>{t(C.raw)}</summary>
           <pre>{text}</pre>
         </details>
         {queued && <div className="tsc-queued">{queued}</div>}

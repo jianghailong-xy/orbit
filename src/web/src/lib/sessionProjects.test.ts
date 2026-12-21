@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CoordinatorLeadKind, SessionProjectMembership } from '@orbit/shared';
+import { t, type CoordinatorLeadKind, type SessionProjectMembership } from '@orbit/shared';
 import type { SessionFolder } from '../api';
 import { COORDINATOR_LEAD_COPY, type SidebarProject } from './projectAttention';
 import { sessionTimeSections } from './sessionGrouping';
@@ -400,7 +400,7 @@ describe('project status indicator', () => {
 describe('session project copy', () => {
   it('keeps handling text equal to the project-page copy with its first letter capitalized', () => {
     for (const kind of Object.keys(COORDINATOR_LEAD_COPY) as CoordinatorLeadKind[]) {
-      const text = COORDINATOR_LEAD_COPY[kind];
+      const text = t(COORDINATOR_LEAD_COPY[kind]);
       expect(SESSION_PROJECT_COORDINATOR_COPY[kind]).toBe(text[0].toUpperCase() + text.slice(1));
     }
   });

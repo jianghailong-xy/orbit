@@ -7,8 +7,10 @@ import {
   LoadingOutlined,
 } from '@ant-design/icons';
 import type {
+  createTranslator,
   LandingDeclineReasonKind,
   ProjectLandingCandidateDto,
+  ProjectLandingCandidateState,
   ProjectLandingPlanStepDto,
   ProjectOpenItemRow,
 } from '@orbit/shared';
@@ -16,9 +18,7 @@ import { api, fetchAttachment } from '../api';
 import { userFileUrl } from '../lib/userFile';
 import { encodeId } from '../lib/idCodec';
 import {
-  COMPACT_LANDING_COPY as COMPACT,
-  INLINE_LANDING_COPY as COPY,
-  OWNER_REVIEW_LANDING_COPY as REVIEW,
+  OWNER_REVIEW_LANDING_COPY,
   amendedPlanSteps,
   approveLandingCandidate,
   boundLandingQuestion,
@@ -29,12 +29,15 @@ import {
   candidateOwnerBrief,
   candidateStagePills,
   clearInjectionLandingCandidate,
+  compactLandingCopy,
   currentPlanSteps,
   declineLandingCandidate,
   formatDurationSeconds,
+  inlineLandingCopy,
   isAgentsFixing,
   isCandidateTerminal,
   isLandingMovedOn,
+  ownerReviewLandingCopy,
   ownerReviewMode,
   ownerReviewStagePills,
   projectLandingsQuery,
@@ -50,7 +53,9 @@ import {
   stepWaitsUpstream,
 } from '../lib/landingPolicy';
 import { streamPoll } from '../lib/listBudget';
+import { useLocale } from '../lib/locale';
 import { projectOpenItemsQuery } from '../lib/queries';
+import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
 import { Alert } from './ui/Alert';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
@@ -59,6 +64,32 @@ import { Dialog } from './ui/Dialog';
 import { ImagePreview } from './ui/ImagePreview';
 import { Textarea } from './ui/Textarea';
 import './LandingPolicy.css';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
+/** The pill of a candidate on its way, by its state. */
+const STATE_WORDS = {
+  PREPARING: 'projects.landingStatePreparing',
+  PLANNING: 'projects.landingStatePlanning',
+  VERIFYING: 'projects.landingStateVerifying',
+  JUDGING: 'projects.landingStateJudging',
+  LANDING: 'projects.landingStateLanding',
+  PULL_REQUEST: 'projects.landingStatePullRequest',
+  FAILED: 'projects.landingStateFailed',
+  CONFLICT: 'projects.landingStateConflict',
+} as const satisfies Partial<Record<ProjectLandingCandidateState, string>>;
+
+/** A decline's recorded reason (`Needs changes: <note>`, in English for the coordinator) with its choice in the
+ *  reader's words. */
+function declineReasonWords(candidate: ProjectLandingCandidateDto, t: TranslateFn): string {
+  const field = candidate.declineReasonKind === 'DO_NOT_LAND' ? 'DECLINE_DO_NOT_LAND' : 'DECLINE_NEEDS_CHANGES';
+  const recorded = OWNER_REVIEW_LANDING_COPY[field];
+  const reason = candidate.declineReason ?? '';
+  const chosen = ownerReviewLandingCopy(t)[field];
+  if (reason === recorded) return chosen;
+  return reason.startsWith(`${recorded}: `)
+    ? t('projects.landingReviewDeclineReason', { reason: chosen, note: reason.slice(recorded.length + 2) }) : reason;
+}
 
 export interface EvidenceThumbnailItem {
   /** Every file of one step whose entries carry this same text: they draw as one card. */
@@ -80,6 +111,8 @@ export function EvidenceThumbnailStrip({
 }: {
   items: readonly EvidenceThumbnailItem[];
 }): JSX.Element | null {
+  const { t } = useLocale();
+  const screenshot = t('projects.landingCardScreenshot');
   const [loaded, setLoaded] = useState<ReadonlyMap<string, LoadedEvidence>>(() => new Map());
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const held = useRef<Set<string>>(new Set());
@@ -144,7 +177,7 @@ export function EvidenceThumbnailStrip({
           const at = first;
           first += images.length;
           const cover = images[0]!;
-          const label = images.length > 1 ? `${cover.name || 'Screenshot'} +${images.length - 1}` : cover.name;
+          const label = images.length > 1 ? `${cover.name || screenshot} +${images.length - 1}` : cover.name;
           return (
             <button
               key={item.fileIds.join(',')}
@@ -153,7 +186,7 @@ export function EvidenceThumbnailStrip({
               data-evidence-file={item.fileIds.join(' ')}
               onClick={() => setPreviewIndex(at)}
             >
-              <img className="candidate-evidence-thumb" src={cover.url} alt={cover.name || item.caption || 'Screenshot'} />
+              <img className="candidate-evidence-thumb" src={cover.url} alt={cover.name || item.caption || screenshot} />
               {label ? <span className="candidate-evidence-name">{label}</span> : null}
               {item.caption ? <span className="candidate-evidence-caption" title={item.caption}>{item.caption}</span> : null}
             </button>
@@ -167,7 +200,7 @@ export function EvidenceThumbnailStrip({
           current={previewIndex}
           onCurrentChange={setPreviewIndex}
           group={pictures.length > 1}
-          items={pictures.map(({ image, caption }) => ({ src: image.url, alt: image.name || caption || 'Screenshot' }))}
+          items={pictures.map(({ image, caption }) => ({ src: image.url, alt: image.name || caption || screenshot }))}
           caption={pictures[previewIndex]?.caption || pictures[previewIndex]?.image.name || undefined}
         />
       ) : null}
@@ -176,12 +209,14 @@ export function EvidenceThumbnailStrip({
 }
 
 function StepStatusGlyph({ status }: { status: ProjectLandingPlanStepDto['status'] }): JSX.Element {
+  const { t } = useLocale();
+  const REVIEW = ownerReviewLandingCopy(t);
   switch (status) {
     case 'PASSED':
     case 'REUSED':
-      return <CheckCircleFilled className="candidate-step-glyph is-ok" aria-label="Passed" />;
+      return <CheckCircleFilled className="candidate-step-glyph is-ok" aria-label={t('projects.landingCardStepPassed')} />;
     case 'FAILED':
-      return <CloseCircleFilled className="candidate-step-glyph is-failed" aria-label="Failed" />;
+      return <CloseCircleFilled className="candidate-step-glyph is-failed" aria-label={t('projects.landingCardStepFailed')} />;
     // A rule that needs a person's judgment is not a failure: amber ◆, never the red ✗ (board frame C).
     case 'INCONCLUSIVE':
     case 'NEEDS_OWNER':
@@ -189,14 +224,14 @@ function StepStatusGlyph({ status }: { status: ProjectLandingPlanStepDto['status
         <span className="candidate-step-glyph is-decision" role="img" aria-label={REVIEW.NEEDS_A_DECISION}>◆</span>
       );
     case 'RUNNING':
-      return <LoadingOutlined className="candidate-step-glyph is-running" spin aria-label="Running" />;
+      return <LoadingOutlined className="candidate-step-glyph is-running" spin aria-label={t('common.running')} />;
     // Fails the same way on main: slate, not red; it does not count against the change (board frame V).
     case 'PREEXISTING':
       return (
         <span className="candidate-step-glyph is-preexisting" role="img" aria-label={REVIEW.ALREADY_FAILING_ON_MAIN}>=</span>
       );
     default:
-      return <ClockCircleOutlined className="candidate-step-glyph is-pending" aria-label="Pending" />;
+      return <ClockCircleOutlined className="candidate-step-glyph is-pending" aria-label={t('projects.landingCardStepPending')} />;
   }
 }
 
@@ -231,18 +266,20 @@ function SessionLinkAction({
 function candidateEvidenceItems(
   candidate: ProjectLandingCandidateDto,
   leftToCoordinator: (step: ProjectLandingPlanStepDto) => boolean,
+  t: TranslateFn,
 ): EvidenceThumbnailItem[] {
   const out: EvidenceThumbnailItem[] = [];
   for (const step of candidate.plan?.steps ?? []) {
     if (step.evidenceFileIds.length === 0 || leftToCoordinator(step)) continue;
     const failed = step.status === 'FAILED' || step.status === 'INCONCLUSIVE';
-    const caption = step.summary || (failed ? 'Annotated failing element' : 'Verified evidence');
+    const caption = step.summary || t(failed ? 'projects.landingCardFailingElement' : 'projects.landingCardVerifiedEvidence');
     out.push({ fileIds: [...new Set(step.evidenceFileIds)], caption, failed });
   }
   return out;
 }
 
-function stepSummaryLine(step: ProjectLandingPlanStepDto): { text: string; mono: boolean; error: boolean } | null {
+function stepSummaryLine(step: ProjectLandingPlanStepDto, t: TranslateFn): { text: string; mono: boolean; error: boolean } | null {
+  const REVIEW = ownerReviewLandingCopy(t);
   if (step.status === 'PREEXISTING') {
     return { text: REVIEW.FAILS_SAME_ON_MAIN(step.baseline?.baseSha7 ?? null, step.baseline?.summary?.trim() || step.summary?.trim() || null), mono: false, error: false };
   }
@@ -259,7 +296,7 @@ function stepSummaryLine(step: ProjectLandingPlanStepDto): { text: string; mono:
     return { text: step.summary, mono: false, error: failed };
   }
   if (step.status === 'RUNNING') {
-    return { text: COPY.VERIFIER_LIVE, mono: false, error: false };
+    return { text: t('projects.landingCardVerifierLive'), mono: false, error: false };
   }
   const instructions = step.spec.kind === 'AGENT_CHECK' ? step.spec.instructions : '';
   return instructions ? { text: instructions, mono: false, error: false } : null;
@@ -314,6 +351,8 @@ function DeclinedCoordinatorLine({
   newLandingSessionId: string | null;
   onOpenSession?: (sessionId: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
+  const REVIEW = ownerReviewLandingCopy(t);
   let body: JSX.Element;
   let action: JSX.Element | null = null;
   if (candidate.declineReasonKind === 'DO_NOT_LAND') {
@@ -358,6 +397,8 @@ export function DeclineLandingDialog({
   onClose: () => void;
   onDecline: (body: { reasonKind: LandingDeclineReasonKind; reason: string }) => void;
 }): JSX.Element {
+  const { t } = useLocale();
+  const REVIEW = ownerReviewLandingCopy(t);
   const [kind, setKind] = useState<LandingDeclineReasonKind>('NEEDS_CHANGES');
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -371,7 +412,8 @@ export function DeclineLandingDialog({
     { kind: 'DO_NOT_LAND', label: REVIEW.DECLINE_DO_NOT_LAND, hint: REVIEW.DECLINE_DO_NOT_LAND_HINT },
   ];
   const submit = () => {
-    const label = kind === 'DO_NOT_LAND' ? REVIEW.DECLINE_DO_NOT_LAND : REVIEW.DECLINE_NEEDS_CHANGES;
+    // The recorded reason stays English: the coordinator reads it.
+    const label = kind === 'DO_NOT_LAND' ? OWNER_REVIEW_LANDING_COPY.DECLINE_DO_NOT_LAND : OWNER_REVIEW_LANDING_COPY.DECLINE_NEEDS_CHANGES;
     const trimmed = note.trim();
     onDecline({ reasonKind: kind, reason: trimmed ? `${label}: ${trimmed}` : label });
   };
@@ -386,7 +428,7 @@ export function DeclineLandingDialog({
       className="candidate-decline-dialog"
       footer={(
         <>
-          <Button size="small" onClick={onClose} disabled={busy}>{COPY.CANCEL}</Button>
+          <Button size="small" onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
           <Button size="small" variant="primary" danger loading={busy} onClick={submit} data-decline-submit="true">
             {REVIEW.DECLINE}
           </Button>
@@ -439,6 +481,8 @@ function BoundQuestionBlock({
   row: ProjectOpenItemRow;
   onAnswered: () => void;
 }): JSX.Element | null {
+  const { t } = useLocale();
+  const REVIEW = ownerReviewLandingCopy(t);
   const question = row.question;
   const [chosen, setChosen] = useState<number | null>(question?.recommendedOption ?? null);
   const answer = useMutation({
@@ -489,7 +533,7 @@ function BoundQuestionBlock({
         })}
       </div>
       {answer.isError ? (
-        <Alert type="error" title="That answer was not recorded" description={(answer.error as Error).message} />
+        <Alert type="error" title={t('projects.landingReviewAnswerNotRecorded')} description={(answer.error as Error).message} />
       ) : null}
       <div className="candidate-question-foot">
         <span className="candidate-question-tree">{treeSha7 ? REVIEW.APPLIES_TO_TREE(treeSha7) : null}</span>
@@ -544,6 +588,10 @@ export function CandidateReceiptCard({
   /** The conversation's card: always small, with its details in a popup. */
   compact?: boolean;
 }): JSX.Element {
+  const { t, resolved } = useLocale();
+  const COPY = inlineLandingCopy(t);
+  const REVIEW = ownerReviewLandingCopy(t);
+  const COMPACT = compactLandingCopy(t);
   const qc = useQueryClient();
   const [localCandidate, setLocalCandidate] = useState<ProjectLandingCandidateDto | null>(null);
   // A press on a stale card (CANDIDATE_NOT_AWAITING_OWNER) reads "This landing moved on" until the refetch arrives.
@@ -690,7 +738,7 @@ export function CandidateReceiptCard({
   const treeSha7 = shortSha(candidate.candidateTreeSha);
   const baseSha7 = shortSha(candidate.baseSha);
   const landedSha7 = shortSha(candidate.landedSha);
-  const duration = candidateDurationLabel(candidate, now);
+  const duration = candidateDurationLabel(candidate, now, t);
   const steps = currentPlanSteps(candidate);
   const shellCount = steps.filter((s) => s.kind === 'SHELL').length;
   const agentCount = steps.filter((s) => s.kind === 'AGENT_CHECK').length;
@@ -706,7 +754,7 @@ export function CandidateReceiptCard({
     return project.data?.coordinatorSessionId ? REVIEW.NO_RESULT_YET : null;
   };
   const leftToCoordinator = (step: ProjectLandingPlanStepDto): boolean => noResultLine(step) !== null;
-  const evidenceItems = candidateEvidenceItems(candidate, leftToCoordinator);
+  const evidenceItems = candidateEvidenceItems(candidate, leftToCoordinator, t);
   const isLanded = candidate.state === 'LANDED';
   const isFailed = candidate.state === 'FAILED' || candidate.state === 'CONFLICT' || candidate.state === 'DECLINED';
   const hasActiveJob = Boolean(candidate.currentJobId && ['QUEUED', 'RUNNING', 'PULL_REQUEST'].includes(candidate.currentJobState ?? ''));
@@ -742,11 +790,13 @@ export function CandidateReceiptCard({
 
   // ── Auto-collapsed compact settled receipt in Coordinator Chat (§11.3) ───────────────────────
   const settledSummary = isLanded ? [
-    shellCount > 0 ? `${shellCount} Shell ✓` : null,
+    shellCount > 0 ? t('projects.landingCardShellDone', { count: String(shellCount) }) : null,
     agentCount > 0
-      ? `${agentCount} Agent ✓${evidenceItems.length > 0 ? ` (${evidenceItems.length} ${evidenceItems.length === 1 ? 'screenshot' : 'screenshots'})` : ''}`
+      ? evidenceItems.length > 0
+        ? t('projects.landingCardAgentDoneScreenshots', { agents: String(agentCount), count: evidenceItems.length })
+        : t('projects.landingCardAgentDone', { count: String(agentCount) })
       : null,
-    candidate.gateVerdict ? `Policy Agent signed ${candidate.gateVerdict}` : null,
+    candidate.gateVerdict ? t('projects.landingCardPolicySigned', { verdict: candidate.gateVerdict }) : null,
   ].filter(Boolean).join(' · ') : '';
   if (variant === 'inline' && !compact && isLanded && !expanded) {
 
@@ -763,7 +813,7 @@ export function CandidateReceiptCard({
             <span>{COPY.LANDED_INTO(branch, taskCount, landedSha7)}</span>
           </span>
           <span className="candidate-status-pill is-landed">
-            {duration ? `Automatically · ${duration}` : COPY.GATE_PASSED}
+            {duration ? t('projects.landingCardAutomatically', { duration }) : COPY.GATE_PASSED}
           </span>
         </div>
         <div className="candidate-receipt-foot">
@@ -796,11 +846,11 @@ export function CandidateReceiptCard({
       ? { text: waitText, mono: false, error: false }
       : noResult !== null
         ? { text: noResult, mono: false, error: false }
-        : stepSummaryLine(step);
-    const stepDur = waits ? null : stepDurationLabel(step, now);
+        : stepSummaryLine(step, t);
+    const stepDur = waits ? null : stepDurationLabel(step, now, t);
     const stepFailed = step.status === 'FAILED';
     const needsDecision = stepNeedsDecision(step) && !handedOver;
-    const sandbox = shellStepSandboxBadge(step);
+    const sandbox = shellStepSandboxBadge(step, t);
     return (
       <div
         key={step.id}
@@ -842,7 +892,7 @@ export function CandidateReceiptCard({
             ) : null}
             {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
               <span className="candidate-quiet-badge" data-quiet="true">
-                {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds)}`}
+                {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds, t)}`}
               </span>
             ) : null}
           </div>
@@ -888,14 +938,14 @@ export function CandidateReceiptCard({
       {foldShell ? (
         <>
           <div className="candidate-step-row is-folded" data-step-kind="SHELL" data-shell-fold="true">
-            <CheckCircleFilled className="candidate-step-glyph is-ok" aria-label="Passed" />
+            <CheckCircleFilled className="candidate-step-glyph is-ok" aria-label={t('projects.landingCardStepPassed')} />
             <span className="candidate-step-kind is-shell">{COPY.SHELL_BADGE}</span>
             <div className="candidate-step-main">
               <div className="candidate-step-name"><span>{REVIEW.SHELL_CHECKS_PASSED(passedShell.length)}</span></div>
-              <div className="candidate-step-sub">{passedShell.map((s) => s.name).join(', ')}</div>
+              <div className="candidate-step-sub">{passedShell.map((s) => s.name).join(t('projects.landingDiffComma'))}</div>
             </div>
             <div className="candidate-step-right">
-              {shellSeconds > 0 ? <span>{formatDurationSeconds(shellSeconds)}</span> : null}
+              {shellSeconds > 0 ? <span>{formatDurationSeconds(shellSeconds, t)}</span> : null}
               <button type="button" className="candidate-link-btn" onClick={() => setShellFoldOpen((v) => !v)}>
                 {shellFoldOpen ? `${REVIEW.HIDE} ⌃` : `${REVIEW.SHOW} ⌄`}
               </button>
@@ -913,7 +963,7 @@ export function CandidateReceiptCard({
           <span className="candidate-step-kind is-github">{COPY.GITHUB_BADGE}</span>
           <div className="candidate-step-main">
             <div className="candidate-step-name">
-              {`PR #${candidate.pullRequest.number} required checks`}
+              {t('projects.landingCardPrChecks', { number: String(candidate.pullRequest.number) })}
             </div>
           </div>
           <div className="candidate-step-right">
@@ -996,7 +1046,7 @@ export function CandidateReceiptCard({
           </div>
           <p className="candidate-policy-box-body">
             {candidate.gateSummary ? `${candidate.gateSummary} ` : ''}
-            {candidate.gateVerdict ? <strong>{`Verdict: ${candidate.gateVerdict}.`}</strong> : null}
+            {candidate.gateVerdict ? <strong>{t('projects.landingCardVerdict', { verdict: candidate.gateVerdict })}</strong> : null}
           </p>
         </div>
       ) : null}
@@ -1006,7 +1056,7 @@ export function CandidateReceiptCard({
   // Q4: the reviewer's plan and sign-off fold into one row with a one-line summary.
   const reviewerSummary = [
     firstSentence(candidate.plan?.rationale),
-    candidate.gateVerdict ? `verdict ${candidate.gateVerdict}` : null,
+    candidate.gateVerdict ? t('projects.landingCardVerdictClause', { verdict: candidate.gateVerdict }) : null,
   ].filter(Boolean).join(' · ');
   const hasReviewer = Boolean(candidate.plan || candidate.gateVerdict || candidate.gateSummary);
   const reviewerFold = hasReviewer ? (
@@ -1044,7 +1094,7 @@ export function CandidateReceiptCard({
     </div>
   );
 
-  const errorAlert = actionError ? <Alert type="error" title="Action could not be completed" description={actionError} /> : null;
+  const errorAlert = actionError ? <Alert type="error" title={t('projects.landingCardActionFailed')} description={actionError} /> : null;
 
   const declineDialog = (
     <DeclineLandingDialog
@@ -1094,16 +1144,18 @@ export function CandidateReceiptCard({
     </span>
   ) : null;
 
-  const agentsFixingMeta = treeSha7 ? `candidate tree ${treeSha7} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch);
+  const candidateTree = treeSha7 ? t('projects.landingCardCandidateTree', { sha: treeSha7 }) : null;
+  const base = baseSha7 ? t('projects.landingCardBase', { sha: baseSha7 }) : null;
+  const agentsFixingMeta = candidateTree ? `${candidateTree} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch);
   const metaLine = [
-    treeSha7 ? `candidate tree ${treeSha7}` : null,
-    baseSha7 ? `base ${baseSha7}` : null,
-    `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`,
+    candidateTree,
+    base,
+    t('projects.mergeTaskCount', { count: taskCount }),
   ].filter(Boolean).join(' · ');
   // The compact card's title already counts the tasks (board docs/mocks/landing-card-compact-popup).
   const compactMetaLine = [
-    treeSha7 ? `candidate tree ${treeSha7}` : null,
-    baseSha7 ? `base ${baseSha7}` : null,
+    candidateTree,
+    base,
   ].filter(Boolean).join(' · ');
 
   const decisionStep = steps.find(stepNeedsDecision);
@@ -1145,6 +1197,7 @@ export function CandidateReceiptCard({
               : COPY.LANDING_BLOCKED)
         : COPY.LANDING_INTO(branch, taskCount, true);
 
+  const stateWord = candidate.state in STATE_WORDS ? t(STATE_WORDS[candidate.state as keyof typeof STATE_WORDS]) : candidate.state;
   const pillText = isLanded
     ? COPY.GATE_PASSED
     : approvalQueued
@@ -1152,8 +1205,8 @@ export function CandidateReceiptCard({
       : isAwaiting
         ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
         : isFailed
-          ? (candidate.failureCode ?? candidate.state)
-          : waitingLabel ?? `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
+          ? (candidate.failureCode ?? stateWord)
+          : waitingLabel ?? `${stateWord}${duration ? ` · ${duration}` : ''}`;
 
   const pillClass = isLanded || approvalQueued
     ? 'is-landed'
@@ -1204,8 +1257,8 @@ export function CandidateReceiptCard({
     const runningSteps = steps.filter((st) => st.status === 'RUNNING');
     const failedStep = steps.find((st) => st.status === 'FAILED' || st.status === 'INCONCLUSIVE');
     const question = mode === 'question' ? boundQuestion?.question?.question ?? null : null;
-    const pills = isDeclined || isLanded ? null : mode !== null ? ownerReviewStagePills(candidate, mode) : candidateStagePills(candidate);
-    const declinedAt = isDeclined && candidate.settledAt ? decisionReceiptTime(candidate.settledAt, new Date(now)) : null;
+    const pills = isDeclined || isLanded ? null : mode !== null ? ownerReviewStagePills(candidate, mode, t) : candidateStagePills(candidate, t);
+    const declinedAt = isDeclined && candidate.settledAt ? decisionReceiptTime(candidate.settledAt, new Date(now), dateLocales(resolved)) : null;
     const title = isDeclined
       ? (declinedAt ? `${REVIEW.YOU_DECLINED} · ${declinedAt}` : REVIEW.YOU_DECLINED)
       : agentsFixing ? REVIEW.AGENTS_FIXING_TITLE
@@ -1234,7 +1287,7 @@ export function CandidateReceiptCard({
       : mode !== null
         ? { text: mode === 'coordinator' ? REVIEW.COORDINATOR_HANDLING : REVIEW.NEEDS_YOU, cls: urgent ? 'is-review-urgent' : 'is-review' }
         : isLanded
-          ? { text: duration ? `Automatically · ${duration}` : COPY.GATE_PASSED, cls: 'is-landed' }
+          ? { text: duration ? t('projects.landingCardAutomatically', { duration }) : COPY.GATE_PASSED, cls: 'is-landed' }
           : { text: pillText, cls: pillClass };
     const cardClass = isDeclined ? 'is-declined' : approvalQueued ? 'is-landed' : agentsFixing ? 'is-agents-fixing' : mode !== null ? (urgent ? 'is-review-urgent' : 'is-review') : stateClass;
 
@@ -1251,17 +1304,17 @@ export function CandidateReceiptCard({
       line = why ? <><strong>{REVIEW.WHY_IT_STOPPED}</strong>{` ${why}`}</> : null;
     } else if (mode === 'decision') {
       line = ownerBrief
-        ? <><strong>{`${REVIEW.WHAT_CHANGES_FOR_YOU}:`}</strong>{` ${ownerBrief}`}</>
+        ? <><strong>{t('projects.landingReviewWhatChangesLead')}</strong>{` ${ownerBrief}`}</>
         : <span className="candidate-tree-seal">{treeSeal}</span>;
     } else if (isLanded) {
       line = settledSummary || (treeSha7 ? `✓ ${COPY.VERIFIED_EQUALS_LANDED(treeSha7, treeSha7)}` : null);
     } else if (isAwaiting) {
       line = <span className="candidate-tree-seal">{treeSeal ?? COPY.AWAITING_APPROVAL}</span>;
     } else if (isFailed) {
-      const sub = failedStep ? stepSummaryLine(failedStep) : null;
+      const sub = failedStep ? stepSummaryLine(failedStep, t) : null;
       line = failedStep
         ? <span className="is-error">{`✕ ${failedStep.name}${sub ? ` — ${sub.text}` : ''}`}</span>
-        : (treeSha7 ? `candidate tree ${treeSha7} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch));
+        : (candidateTree ? `${candidateTree} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch));
     } else if (waitingLabel) {
       line = waitingLabel;
     } else if (hasActiveJob && candidate.quiet) {
@@ -1272,7 +1325,7 @@ export function CandidateReceiptCard({
       );
     } else if (runningSteps.length > 0) {
       const first = runningSteps[0]!;
-      const dur = stepDurationLabel(first, now);
+      const dur = stepDurationLabel(first, now, t);
       line = (
         <span className="candidate-compact-now" data-running-step={first.id}>
           {`${first.name}${dur ? ` · ${dur}` : ''}`}
@@ -1280,7 +1333,7 @@ export function CandidateReceiptCard({
         </span>
       );
     } else {
-      line = `${treeSha7 ? `candidate tree ${treeSha7} · ` : ''}${COPY.LIVENESS_HEALTHY}`;
+      line = `${candidateTree ? `${candidateTree} · ` : ''}${COPY.LIVENESS_HEALTHY}`;
     }
 
     const action = isDeclined || isLanded || isFailed
@@ -1334,7 +1387,7 @@ export function CandidateReceiptCard({
           <span className="candidate-compact-line">
             {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
               <span className="candidate-reused-badge" data-smart-catchup="true">
-                {`⚡ ${COPY.SMART_CATCH_UP} · ${Math.max(1, candidate.catchUpAttempt)} of 3`}
+                {`⚡ ${t('projects.landingCardCatchUpAttempt', { attempt: String(Math.max(1, candidate.catchUpAttempt)) })}`}
               </span>
             ) : null}
             {line}
@@ -1373,7 +1426,7 @@ export function CandidateReceiptCard({
 
   // ── G · Declined: one line that says who, when, why and what happens next ────────────────────
   if (isDeclined) {
-    const at = candidate.settledAt ? decisionReceiptTime(candidate.settledAt, new Date(now)) : null;
+    const at = candidate.settledAt ? decisionReceiptTime(candidate.settledAt, new Date(now), dateLocales(resolved)) : null;
     return (
       <section
         className="candidate-receipt-card is-declined"
@@ -1389,7 +1442,7 @@ export function CandidateReceiptCard({
           <span className="candidate-status-pill is-declined">{REVIEW.DECLINED}</span>
         </div>
         {candidate.declineReason ? (
-          <div className="candidate-declined-reason">{`“${candidate.declineReason}”`}</div>
+          <div className="candidate-declined-reason">{`“${declineReasonWords(candidate, t)}”`}</div>
         ) : null}
         <DeclinedCoordinatorLine
           candidate={candidate}
@@ -1445,14 +1498,14 @@ export function CandidateReceiptCard({
           </span>
         </div>
 
-        {stageStrip(ownerReviewStagePills(candidate, mode))}
+        {stageStrip(ownerReviewStagePills(candidate, mode, t))}
 
         {mode === 'untrusted' ? (
           <div className="candidate-problem is-urgent" data-untrusted-banner="true">
             <strong>{REVIEW.UNTRUSTED_LEAD}</strong>
             {candidate.gateSummary ? ` ${candidate.gateSummary}` : ''}
             {` ${REVIEW.UNTRUSTED_TAIL}`}
-            {unfinishedInjection ? ` ${REVIEW.CHECKS_DIDNT_RUN(unrunCount)}, ${REVIEW.CANT_MERGE_YET}` : ''}
+            {unfinishedInjection ? ` ${t('projects.landingReviewUnfinished', { count: unrunCount })}` : ''}
           </div>
         ) : mode === 'coordinator' && why ? (
           <div className="candidate-problem" data-why-it-stopped="true">
@@ -1601,23 +1654,30 @@ export function CandidateReceiptCard({
           </div>
           <div className="candidate-receipt-meta">
             {[
-              isLanded && landedSha7 ? `commit ${landedSha7}` : treeSha7 ? `candidate tree ${treeSha7}` : null,
-              !isLanded && baseSha7 ? `base ${baseSha7}` : null,
+              isLanded && landedSha7 ? t('projects.landingCardCommit', { sha: landedSha7 }) : candidateTree,
+              !isLanded ? base : null,
               isFailed ? COPY.NOTHING_PUSHED(branch) : null,
-              isLanded && duration ? `${duration} total` : null,
-              isAwaiting ? `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}` : null,
+              isLanded && duration ? t('projects.landingCardTotal', { duration }) : null,
+              isAwaiting ? t('projects.mergeTaskCount', { count: taskCount }) : null,
             ].filter(Boolean).join(' · ')}
           </div>
         </div>
         <span className={`candidate-status-pill ${pillClass}`}>{pillText}</span>
       </div>
 
-      {stageStrip(candidateStagePills(candidate))}
+      {stageStrip(candidateStagePills(candidate, t))}
 
       {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
         <div className="candidate-catchup-banner" data-smart-catchup="true">
-          <strong>{`⚡ ${COPY.SMART_CATCH_UP}: `}</strong>
-          {`${branch} advanced during verification (catch-up ${Math.max(1, candidate.catchUpAttempt)} of 3). Rebased onto ${baseSha7 ?? 'new tip'}${treeSha7 ? ` on ${treeSha7}` : ''}${reusedSteps.length > 0 ? ` and reused ${reusedSteps.length} unchanged ${reusedSteps.length === 1 ? 'step' : 'steps'}` : ''} instead of restarting the full plan.`}
+          <strong>{`⚡ ${t('projects.landingCardCatchUpLead')} `}</strong>
+          {[
+            t('projects.landingCardCatchUpMoved', { branch, attempt: String(Math.max(1, candidate.catchUpAttempt)) }),
+            t(treeSha7
+              ? reusedSteps.length > 0 ? 'projects.landingCardCatchUpTreeReused' : 'projects.landingCardCatchUpTree'
+              : reusedSteps.length > 0 ? 'projects.landingCardCatchUpReused' : 'projects.landingCardCatchUpRebased', {
+              base: baseSha7 ?? t('projects.landingCardCatchUpNewTip'), tree: treeSha7 ?? '', count: reusedSteps.length,
+            }),
+          ].join(' ')}
         </div>
       ) : null}
 
@@ -1677,12 +1737,12 @@ export function CandidateReceiptCard({
             <span>
               {waitingLabel ? null : hasActiveJob && candidate.quiet ? (
                 <span className="candidate-quiet-badge" data-quiet="true">
-                  {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(candidate.quietSeconds)}`}
+                  {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(candidate.quietSeconds, t)}`}
                 </span>
               ) : variant === 'window' ? (
                 COPY.LIVENESS_HEALTHY_FULL
               ) : (
-                `${treeSha7 ? `candidate tree ${treeSha7} · ` : ''}${COPY.LIVENESS_HEALTHY}`
+                `${candidateTree ? `${candidateTree} · ` : ''}${COPY.LIVENESS_HEALTHY}`
               )}
             </span>
             <button
@@ -1696,7 +1756,7 @@ export function CandidateReceiptCard({
           </>
         ) : (
           <>
-            <span>{treeSha7 ? `candidate tree ${treeSha7} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch)}</span>
+            <span>{candidateTree ? `${candidateTree} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch)}</span>
           </>
         )}
       </div>

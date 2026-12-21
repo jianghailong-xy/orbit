@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { PlayCircleFilled } from '@ant-design/icons';
-import type { ProjectStartedCard as Started } from '@orbit/shared';
+import { t as englishT, type createTranslator, type ProjectStartedCard as Started } from '@orbit/shared';
 import type { RecordedStandardSetConfirmation } from '../lib/acceptanceConfirmation';
 import { routeId } from '../lib/idCodec';
 import { startConfirmationProjectKey } from '../lib/projectStarted';
@@ -9,6 +9,8 @@ import { AcceptanceReceiptFold } from './AcceptanceConfirmationCard';
 import { AppLink } from './AppLink';
 import { RunSettingsSummary } from './RunSettingsSummary';
 import { relTime } from './Transcript';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The message telling a coordinator its project was started, drawn as a card — instead of a screen
@@ -31,51 +33,42 @@ import { relTime } from './Transcript';
  * settings line's words are `lib/projectStart.ts`'s.
  */
 
-/** The card's name for each way a project is started. */
-export const PROJECT_STARTED_LABEL = 'Project started';
-export const PROJECT_SWITCHED_ON_LABEL = 'Project switched on';
-/** The chip beside it: what the press was. */
-export const PROJECT_STARTED_KIND_CONFIRMATION = 'Criteria confirmed';
-export const PROJECT_STARTED_KIND_SWITCH = 'Automatic on';
 /** What the card says when no task waits on the coordinator. */
-export const PROJECT_STARTED_NONE_HELD = 'Every open task starts on its own.';
-export const PROJECT_STARTED_NOTIFICATION = 'a notification, not an interruption';
-export const PROJECT_STARTED_TOLD = 'What the coordinator was told';
-export const PROJECT_STARTED_SHOW_FEWER = 'Show fewer';
+export const PROJECT_STARTED_NONE_HELD = englishT('projects.startStartedNoneHeld');
+export const PROJECT_STARTED_NOTIFICATION = englishT('projects.startStartedNotification');
+export const PROJECT_STARTED_TOLD = englishT('projects.startStartedTold');
 /** How many waiting tasks the card lists before folding the rest away. */
 export const PROJECT_STARTED_TASKS_SHOWN = 3;
 
-export function projectStartedLabel(by: Started['by']): string {
-  return by === 'CONFIRMATION' ? PROJECT_STARTED_LABEL : PROJECT_SWITCHED_ON_LABEL;
+/** The card's name for each way a project is started. */
+export function projectStartedLabel(by: Started['by'], t: TranslateFn = englishT): string {
+  return by === 'CONFIRMATION' ? t('projects.startStartedLabel') : t('projects.startStartedSwitchedOn');
 }
 
-export function projectStartedKind(by: Started['by']): string {
-  return by === 'CONFIRMATION' ? PROJECT_STARTED_KIND_CONFIRMATION : PROJECT_STARTED_KIND_SWITCH;
+/** The chip beside it: what the press was. */
+export function projectStartedKind(by: Started['by'], t: TranslateFn = englishT): string {
+  return by === 'CONFIRMATION' ? t('projects.startStartedKindConfirmation') : t('projects.startStartedKindSwitch');
 }
 
 /** The line over the waiting tasks. */
-export function projectStartedHeldLead(count: number): string {
-  return count === 1
-    ? `1 task is set to start by hand, so it waits for the coordinator:`
-    : `${count} tasks are set to start by hand, so they wait for the coordinator:`;
+export function projectStartedHeldLead(count: number, t: TranslateFn = englishT): string {
+  return t('projects.startStartedHeldLead', { count });
 }
 
 /** Who started it and how, as the foot line opens. */
-export function projectStartedBy(card: Pick<Started, 'by' | 'criteriaCount'>): string {
-  if (card.by === 'SWITCH') return `Switched on by you`;
-  if (card.criteriaCount === null) return `Started by you`;
-  return card.criteriaCount === 1
-    ? `Started by you, confirming 1 criterion`
-    : `Started by you, confirming ${card.criteriaCount} criteria`;
+export function projectStartedBy(card: Pick<Started, 'by' | 'criteriaCount'>, t: TranslateFn = englishT): string {
+  if (card.by === 'SWITCH') return t('projects.startStartedBySwitch');
+  if (card.criteriaCount === null) return t('projects.startStartedByYou');
+  return t('projects.startStartedByConfirming', { count: card.criteriaCount });
 }
 
-export function projectStartedShowMore(count: number): string {
-  return `Show ${count} more`;
+export function projectStartedShowMore(count: number, t: TranslateFn = englishT): string {
+  return t('projects.startStartedShowMore', { count: String(count) });
 }
 
 /** The waiting tasks beyond the ones the message listed, which only the project page names. */
-export function projectStartedMoreInProject(count: number): string {
-  return `${count} more in the project ↗`;
+export function projectStartedMoreInProject(count: number, t: TranslateFn = englishT): string {
+  return t('projects.startStartedMoreInProject', { count: String(count) });
 }
 
 /**
@@ -125,7 +118,7 @@ export function ProjectStartedCard({
     }
     return null;
   })();
-  const label = projectStartedLabel(card.by);
+  const label = projectStartedLabel(card.by, t);
   const tasks = allTasks ? card.held : card.held.slice(0, PROJECT_STARTED_TASKS_SHOWN);
   const folded = card.held.length - PROJECT_STARTED_TASKS_SHOWN;
   const unlisted = card.heldCount - card.held.length;
@@ -145,7 +138,7 @@ export function ProjectStartedCard({
         <div className="psc-head">
           <span className="psc-mark"><PlayCircleFilled /></span>
           <span>{label}</span>
-          <span className="psc-kind">{projectStartedKind(card.by)}</span>
+          <span className="psc-kind">{projectStartedKind(card.by, t)}</span>
         </div>
         <div className="psc-title">{card.projectTitle}</div>
         {card.settings ? (
@@ -156,10 +149,10 @@ export function ProjectStartedCard({
           />
         ) : null}
         {card.heldCount === 0 ? (
-          <div className="psc-lead">{PROJECT_STARTED_NONE_HELD}</div>
+          <div className="psc-lead">{t('projects.startStartedNoneHeld')}</div>
         ) : (
           <>
-            <div className="psc-lead">{projectStartedHeldLead(card.heldCount)}</div>
+            <div className="psc-lead">{projectStartedHeldLead(card.heldCount, t)}</div>
             {tasks.length > 0 && (
               <ul className="psc-tasks">
                 {tasks.map((task) => {
@@ -176,26 +169,26 @@ export function ProjectStartedCard({
             )}
             {folded > 0 && (
               <button className="psc-more" onClick={() => setAllTasks(!allTasks)}>
-                {allTasks ? PROJECT_STARTED_SHOW_FEWER : projectStartedShowMore(folded)}
+                {allTasks ? t('projects.startStartedShowFewer') : projectStartedShowMore(folded, t)}
               </button>
             )}
             {unlisted > 0 && projectHref && (allTasks || folded <= 0) && (
               <div className="psc-unlisted">
-                <AppLink to={projectHref}>{projectStartedMoreInProject(unlisted)}</AppLink>
+                <AppLink to={projectHref}>{projectStartedMoreInProject(unlisted, t)}</AppLink>
               </div>
             )}
           </>
         )}
         {confirmed ? <AcceptanceReceiptFold confirmation={confirmed} /> : null}
         <div className="psc-meta">
-          {projectStartedBy(card)} · {PROJECT_STARTED_NOTIFICATION}
+          {projectStartedBy(card, t)} · {t('projects.startStartedNotification')}
           {ts ? ` · ${relTime(ts, t)}` : ''}
         </div>
         {undelivered && (
-          <div className="psc-undelivered">The session has not confirmed it received this.</div>
+          <div className="psc-undelivered">{t('sessions.ownerAnswerUndelivered')}</div>
         )}
         <details className="psc-raw">
-          <summary>{PROJECT_STARTED_TOLD}</summary>
+          <summary>{t('projects.startStartedTold')}</summary>
           <pre>{text}</pre>
         </details>
         {queued && <div className="psc-queued">{queued}</div>}

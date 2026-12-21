@@ -2,7 +2,6 @@ import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEv
 import { ExclamationCircleFilled, FullscreenExitOutlined, FullscreenOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BranchCommit, RunnerRepoHealth, MergeRecoveryAction } from '@orbit/shared';
-import { MAIN_CHECKOUT_COPY } from '@orbit/shared';
 import { MergeOperationLine, MergeRepairStrip, mergeRecoveryChecking, mergeRecoveryFastForward } from './MergeRecoveryPanel';
 import { MainCheckoutBar } from './MainCheckout';
 import { pullRequestCard } from './LandingPullRequest';
@@ -515,7 +514,7 @@ export function SessionOutputs({
                   <>
                     {' '}
                     <button type="button" className="mck-link" onClick={() => mainCheckout.openReview()}>
-                      {MAIN_CHECKOUT_COPY.reviewMainCheckout}
+                      {t('projects.checkoutReviewMainCheckout')}
                     </button>
                   </>
                 )}
@@ -800,7 +799,7 @@ function MergeButton({
   // merge waits on it. Not a failure (design §11.2): the bar names the pull request's state and links to it.
   if (status === 'pull_request') {
     const target = mergeTarget || 'main';
-    const card = pullRequest ? pullRequestCard(pullRequest, target) : null;
+    const card = pullRequest ? pullRequestCard(pullRequest, target, pullRequest.workspaceId, t) : null;
     const number = pullRequest?.number != null ? ` #${pullRequest.number}` : '';
     const label = card ? `${card.head}${card.stage === 'MERGED' ? '' : number}${card.right ? ` · ${card.right}` : ''}` : t('sessions.consoleMergePrOpen');
     const hint = card?.detail ?? t('sessions.consolePrRequired', { target });

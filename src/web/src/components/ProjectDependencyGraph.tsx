@@ -113,6 +113,10 @@ import { Empty } from './ui/Empty';
 import { Popover } from './ui/Popover';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The colour-independent second channel for a failed prerequisite.
@@ -222,11 +226,12 @@ function TaskLink({
  * ready and blocked — are the two that say the most different things there.
  */
 function TaskNode({ data }: NodeProps<TaskFlowNode>) {
+  const { t } = useLocale();
   const state = getTaskDependencyVisualState(data.task);
-  const status = taskStatusLabel(data.task.status, data.task.running, data.task.queued);
+  const status = taskStatusLabel(data.task.status, data.task.running, data.task.queued, undefined, t);
   // "Running · Background job": a run waiting on something it started is still running, and what
   // it is waiting on is worth reading before opening it. Null from a server that gives no reason.
-  const running = data.task.running ? runningLabel(data.task) : null;
+  const running = data.task.running ? runningLabel(data.task, t) : null;
   const canonical = data.task.workState;
   // The graph supplies topology, but never re-derives execution eligibility from indegree. The
   // same canonical lane rendered by the mobile task card decides both label and ready tally.
@@ -236,23 +241,23 @@ function TaskNode({ data }: NodeProps<TaskFlowNode>) {
       : 'blocked'
     : state;
   const verificationMeta = data.task.verificationState === 'FAILED'
-    ? 'Verification failed'
+    ? t('projects.projectVerificationFailed')
     : data.task.verificationState === 'MISSING'
-      ? 'Missing verifier'
+      ? t('projects.projectVerifierMissing')
       : data.task.verificationState === 'RUNNING'
-        ? 'Awaiting verification · verifier running'
+        ? t('projects.projectAwaitingVerifierRunning')
         : data.task.verificationState === 'BLOCKED'
-          ? 'Awaiting verification · verifier blocked'
+          ? t('projects.projectAwaitingVerifierBlocked')
           : data.task.verificationState === 'PASSED'
-            ? 'Awaiting verification · applying result'
-            : 'Awaiting verification';
+            ? t('projects.projectAwaitingApplyingResult')
+            : t('projects.projectAwaitingVerification');
   const meta =
     canonical === 'AWAITING_VERIFICATION'
       ? verificationMeta
       : tone === 'ready'
-      ? 'Ready to run'
+      ? t('projects.projectNodeReadyToRun')
       : tone === 'blocked'
-        ? data.waitingOn > 0 ? `Waiting on ${data.waitingOn}` : 'Blocked'
+        ? data.waitingOn > 0 ? t('projects.projectNodeWaitingOn', { count: String(data.waitingOn) }) : t('projects.projectWorkBlocked')
         : running ?? status;
   return (
     <div className={`pdg-task is-${tone}`}>
@@ -317,28 +322,29 @@ function StatusBar({ counts, total }: { counts: MarkStatusCounts; total: number 
 }
 
 /** "4,102 done · 12 running · 24 failed · 2,004 open", with the zeroes left out. */
-function statusLegend(counts: MarkStatusCounts): Array<{ key: string; text: string; failed: boolean }> {
-  return [
-    { key: 'DONE', label: 'done' },
-    { key: 'IN_PROGRESS', label: 'running' },
-    { key: 'FAILED', label: 'failed' },
-    { key: 'CANCELLED', label: 'cancelled' },
-    { key: 'OPEN', label: 'open' },
-  ]
+function statusLegend(counts: MarkStatusCounts, t: TranslateFn = englishT): Array<{ key: string; text: string; failed: boolean }> {
+  return ([
+    { key: 'DONE', label: 'projects.projectCopyDone' },
+    { key: 'IN_PROGRESS', label: 'projects.projectCopyRunning' },
+    { key: 'FAILED', label: 'projects.projectCopyFailed' },
+    { key: 'CANCELLED', label: 'projects.projectCopyCancelled' },
+    { key: 'OPEN', label: 'projects.projectLegendOpen' },
+  ] as const)
     .filter((entry) => (counts[entry.key] ?? 0) > 0)
     .map((entry) => ({
       key: entry.key,
-      text: `${(counts[entry.key] ?? 0).toLocaleString()} ${entry.label}`,
+      text: t(entry.label, { count: (counts[entry.key] ?? 0).toLocaleString() }),
       failed: entry.key === 'FAILED',
     }));
 }
 
 /** The tasks a motif mark can name: a handful, failures first, each one openable. */
 function MotifSamples({ mark }: { mark: ProjectMotifMark }) {
+  const { t } = useLocale();
   return (
     <div className="pdg-fold-samples">
       <div className="pdg-fold-samples-head">
-        {mark.instanceCount.toLocaleString()} instances · {mark.taskCount.toLocaleString()} tasks
+        {t('projects.projectMotifCounts', { instances: mark.instanceCount.toLocaleString(), tasks: mark.taskCount.toLocaleString() })}
       </div>
       {mark.samples.map((sample) => (
         <TaskLink key={sample.taskId} className="pdg-fold-sample" taskId={sample.taskId}>
@@ -362,6 +368,7 @@ function MotifSamples({ mark }: { mark: ProjectMotifMark }) {
  * seen one of those knows without being told that this is not one task.
  */
 function FoldNode({ data }: NodeProps<FoldFlowNode>) {
+  const { t } = useLocale();
   const mark = data.mark;
   const state = getTaskDependencyVisualState(markLiveState(mark));
   const count = markTaskCount(mark);
@@ -373,7 +380,7 @@ function FoldNode({ data }: NodeProps<FoldFlowNode>) {
       </span>
       <StatusBar counts={mark.statusCounts} total={count} />
       <span className="pdg-fold-legend">
-        {statusLegend(mark.statusCounts).map((entry, index) => (
+        {statusLegend(mark.statusCounts, t).map((entry, index) => (
           <span key={entry.key} className={entry.failed ? 'is-failed' : undefined}>
             {index > 0 ? ' · ' : ''}
             {entry.text}
@@ -387,16 +394,18 @@ function FoldNode({ data }: NodeProps<FoldFlowNode>) {
   const settledBody = (
     <>
       <span className="pdg-fold-title-row">
-        <span className="pdg-fold-title">{count.toLocaleString()} done</span>
+        <span className="pdg-fold-title">{t('projects.projectCopyDone', { count: count.toLocaleString() })}</span>
       </span>
       <StatusBar counts={mark.statusCounts} total={count} />
-      <span className="pdg-fold-legend">Finished · click to open</span>
+      <span className="pdg-fold-legend">{t('projects.projectFoldFinished')}</span>
     </>
   );
+  // The lib titles a settled block in English ("5 done"); the fold is named in the reader's language here.
+  const title = mark.kind === 'SETTLED' ? t('projects.projectCopyDone', { count: String(mark.taskCount) }) : mark.title;
   const label =
     mark.kind === 'MOTIF'
-      ? `${mark.title}, ${mark.instanceCount} instances, ${count} tasks folded`
-      : `${mark.title}, ${count} tasks folded${data.expanded ? ', open' : ''}`;
+      ? t('projects.projectMotifLabel', { title: mark.title, instances: String(mark.instanceCount), count: String(count) })
+      : (data.expanded ? t('projects.projectFoldLabelOpen', { title, count: String(count) }) : t('projects.projectFoldLabel', { title, count: String(count) }));
 
   return (
     <div
@@ -413,13 +422,13 @@ function FoldNode({ data }: NodeProps<FoldFlowNode>) {
         // The span takes the pointer while a long run is disabled, so why it cannot open still shows.
         <Tooltip content={mark.kind === 'SETTLED'
               ? data.expanded
-                ? 'Fold this finished work back up'
-                : 'Show the finished tasks'
+                ? t('projects.projectFoldFinishedBack')
+                : t('projects.projectFoldFinishedShow')
               : mark.expandable
                 ? data.expanded
-                  ? 'Fold these steps back up'
-                  : 'Show these steps'
-                : 'Too long to open here — the task list below has all of it'}>
+                  ? t('projects.projectFoldStepsBack')
+                  : t('projects.projectFoldStepsShow')
+                : t('projects.projectFoldTooLong')}>
           <span className="nodrag nopan" style={{ display: 'flex', width: '100%', height: '100%', minWidth: 0 }}>
             <button
               type="button"
@@ -458,6 +467,7 @@ function FoldNode({ data }: NodeProps<FoldFlowNode>) {
 
 /** A parent task. Its subtasks are separate React Flow children positioned inside this frame. */
 function GroupNode({ data }: NodeProps<GroupFlowNode>) {
+  const { t } = useLocale();
   const live = markLiveState(data.task);
   const state = getTaskDependencyVisualState(live);
   return (
@@ -472,7 +482,7 @@ function GroupNode({ data }: NodeProps<GroupFlowNode>) {
       <TaskLink
         className="pdg-group-header nodrag nopan"
         taskId={data.task.id}
-        aria-label={`${data.task.title}, ${taskStatusLabel(live.status, live.running, live.queued)}, ${data.memberCount} subtask${data.memberCount === 1 ? '' : 's'}`}
+        aria-label={`${data.task.title}, ${taskStatusLabel(live.status, live.running, live.queued, undefined, t)}, ${t('projects.projectSubtaskCount', { count: data.memberCount })}`}
       >
         <span className="pdg-group-title">{data.task.title}</span>
         <TaskStatusPill
@@ -921,6 +931,7 @@ function ProjectCanvas({
   /** `planProjectGraphViewport`'s `frontierAtTop`. */
   frontierAtTop?: boolean;
 }) {
+  const { t } = useLocale();
   // A picture nobody can move: the card it lies on scrolls past it, and answers its press.
   const still = embedded || preview;
   const { setCenter, setViewport, getZoom } = useReactFlow();
@@ -936,7 +947,7 @@ function ProjectCanvas({
   // static hint stayed behind over the whole-plan overview (as in the phone screenshot).
   const panel =
     plan && !plan.fitted && summary && zoom >= MIN_FIT_ZOOM
-      ? `${summary} · zoom out for the whole plan`
+      ? t('projects.projectGraphZoomOut', { summary })
       : summary;
   // Applied once, when the canvas first knows its own size, and never again. Re-running it would
   // haul a reader who had panned somewhere back to the frontier for resizing their window — or,
@@ -995,10 +1006,10 @@ function ProjectCanvas({
       minZoom={MIN_ZOOM}
       maxZoom={1}
       ariaLabelConfig={{
-        'controls.ariaLabel': 'Task graph controls',
-        'controls.zoomIn.ariaLabel': 'Zoom in task graph',
-        'controls.zoomOut.ariaLabel': 'Zoom out task graph',
-        'controls.fitView.ariaLabel': 'Fit whole project in view',
+        'controls.ariaLabel': t('projects.projectGraphControls'),
+        'controls.zoomIn.ariaLabel': t('projects.projectGraphZoomIn'),
+        'controls.zoomOut.ariaLabel': t('projects.projectGraphZoomOutControl'),
+        'controls.fitView.ariaLabel': t('projects.projectGraphFit'),
       }}
     >
       {/* No dot grid. React Flow's is an editor's texture — it says "this plane has coordinates
@@ -1021,7 +1032,7 @@ function ProjectCanvas({
           pannable
           zoomable
           position="bottom-right"
-          ariaLabel="Task graph mini map"
+          ariaLabel={t('projects.projectGraphMiniMap')}
           nodeColor={(node) => {
             const data = node.data as { mark?: ProjectGraphMark; task?: ProjectGraphMark };
             const mark = data.mark ?? data.task;
@@ -1092,6 +1103,7 @@ export function ProjectDependencyGraph({
   fullScreenOnly?: boolean;
   onClose?: () => void;
 }) {
+  const { t } = useLocale();
   const [fullScreen, setFullScreen] = useState(fullScreenOnly);
   // The full-screen canvas covers whatever card it was opened from, and its focus rests on the
   // dialog's own panel: a bare Enter there would reach that card — `Start the project`.
@@ -1163,15 +1175,15 @@ export function ProjectDependencyGraph({
       // Also the one thing a folded canvas has to say or its own emptiness reads as an empty
       // project — that these marks stand for more tasks than they look like.
       summary: [
-        `${graph.data.taskCount.toLocaleString()} tasks`,
-        elements.tally.ready > 0 ? `${elements.tally.ready.toLocaleString()} ready to run` : null,
-        elements.tally.done > 0 ? `${elements.tally.done.toLocaleString()} done` : null,
-        foldedTasks > 0 ? 'dashed marks are folded' : null,
+        t('projects.projectGraphTasks', { count: graph.data.taskCount.toLocaleString() }),
+        elements.tally.ready > 0 ? t('projects.projectGraphReady', { count: elements.tally.ready.toLocaleString() }) : null,
+        elements.tally.done > 0 ? t('projects.projectCopyDone', { count: elements.tally.done.toLocaleString() }) : null,
+        foldedTasks > 0 ? t('projects.projectGraphFolded') : null,
       ]
         .filter((part): part is string => part !== null)
         .join(' · '),
     };
-  }, [expandedRunIds, graph.data, onToggleRun, vertical]);
+  }, [expandedRunIds, graph.data, onToggleRun, t, vertical]);
 
   // Hover is a decoration over the same layout, so it must not re-run the layout.
   const elements = useMemo(
@@ -1211,18 +1223,18 @@ export function ProjectDependencyGraph({
     return (
       <Alert
         type="error"
-        title="Dependency graph could not be loaded"
+        title={t('projects.projectGraphLoadFailed')}
         description={graph.error instanceof Error ? graph.error.message : undefined}
         action={
           <Button size="small" danger onClick={() => graph.refetch()}>
-            Retry
+            {t('common.retry')}
           </Button>
         }
       />
     );
   }
   if (!view || !elements || elements.nodes.length === 0) {
-    return <Empty description="No tasks to draw yet" />;
+    return <Empty description={t('projects.projectGraphEmpty')} />;
   }
 
   return (
@@ -1236,12 +1248,12 @@ export function ProjectDependencyGraph({
         >
           {/* The preview is one press as a whole, and its card draws it. */}
           {preview ? null : (
-            <Tooltip content="Open full-screen graph">
+            <Tooltip content={t('projects.projectGraphFullScreen')}>
               <button
                 type="button"
                 className="tdg-maximize"
                 onClick={() => setFullScreen(true)}
-                aria-label="Open project task graph full screen"
+                aria-label={t('projects.projectGraphFullScreenLabel')}
               >
                 <FullscreenOutlined />
               </button>
@@ -1273,7 +1285,7 @@ export function ProjectDependencyGraph({
           onClose?.();
         }}
         width={narrow ? '100vw' : 'calc(100vw - 48px)'}
-        title="Task graph"
+        title={t('projects.projectTaskGraph')}
       >
         {/* `review-card-content` with `data-review-open` is what suspends the cards behind it
             (`CardHotkey.ts`). */}
@@ -1296,10 +1308,10 @@ export function ProjectDependencyGraph({
           type="warning"
           title={
             graph.data.limits
-              ? `This project is larger than one graph request reads (${graph.data.limits.maxTasks.toLocaleString()} tasks).`
-              : 'This project is larger than one graph request reads.'
+              ? t('projects.projectGraphTruncatedAt', { count: graph.data.limits.maxTasks.toLocaleString() })
+              : t('projects.projectGraphTruncated')
           }
-          description="The task list below has all of them, in dependency order."
+          description={t('projects.projectGraphTruncatedBody')}
         />
       ) : null}
     </GraphProjectCtx.Provider>

@@ -547,7 +547,7 @@ import {
 } from '../lib/landingPolicy';
 import { isLandingSessionDetail } from '../lib/landingSession';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
-import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
+import { heldByItsSession } from '../lib/landingFix';
 import { ProjectStartDialog } from './StartProjectCard';
 import {
   CHAT_FACTS_AS_ARMED,
@@ -581,9 +581,7 @@ import {
   type SettlementPlanChat,
 } from './AcceptanceConfirmationCard';
 import {
-  READY_TO_START,
   START_PROJECT_INTENT,
-  START_ROW_OWN,
   mainBranchName,
   projectStarted,
   startMainBranch,
@@ -591,7 +589,7 @@ import {
   type SettlementQuestion,
   type StartPageRow,
 } from '../lib/projectStart';
-import { PROJECT_DONE_COPY, type ProjectDoneDocument } from '../lib/projectDone';
+import { type ProjectDoneDocument } from '../lib/projectDone';
 import { ProjectDoneDeclineRow } from './ProjectDoneDeclineRow';
 import { ProjectStaleDoneRow } from './ProjectStaleDoneRow';
 import { ProjectSessionsDoneCard, SessionProjectSettlementCard } from './ProjectSettlementCard';
@@ -602,7 +600,6 @@ import {
   OwnerDecisionReceipt,
   ReviewerReturnRecord,
   SessionOwnerConfirmationCard,
-  WAITING_FOR_CONFIRMATION,
   ownerConfirmationWaitingIn,
   ownerDecisionReceiptsIn,
   ownerDecisionRefusal,
@@ -611,7 +608,7 @@ import {
   sendOwnerDecision,
 } from './OwnerConfirmationCard';
 import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
-import { UNDER_REVIEW, underReviewLine } from './OwnerConfirmationReview';
+import { underReviewLine } from './OwnerConfirmationReview';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
 import { useSearchText } from '../lib/useSearchText';
@@ -710,7 +707,6 @@ import {
   type PickedFolder,
 } from '../lib/machineSetup';
 import {
-  CLONE_RETRY_FAILED,
   composerPlaceholderFor,
 } from '../lib/machineSetupCopy';
 import { cloneHeardOf, githubRepositoryOf, hearClone, retryClone, useCloneHeard, useCloneHeardVersion } from '../lib/workspaceClone';
@@ -757,7 +753,7 @@ import { SessionCreatedTasksIcon, SessionMarkChips, SessionRowIcons, SessionStat
 import { deliveryFailureExplanation, offersSteerWithdraw, steerDeliveryState } from '../lib/steerDelivery';
 import { backgroundWorkIsActive, isSessionTurnActive, outlivingSessionWork } from '../lib/sessionActivity';
 import {
-  MAIN_CHECKOUT_ASK_PLACEHOLDER,
+  mainCheckoutAskPlaceholder,
   MainCheckoutCtx,
   type MainCheckoutAsk,
   type MainCheckoutTarget,
@@ -833,8 +829,6 @@ import {
   queuedLabel,
   queuedNoticeVisible,
   queuedTitle,
-  DISK_LOW_START_ANYWAY,
-  DISK_LOW_START_ANYWAY_FAILED,
   isDiskLowHeld,
   runnerSlotUsage,
   startingDescription,
@@ -1668,13 +1662,13 @@ const ownerItemWord = (s: any, t: TranslateFn): string | null => {
 // Only the words change — the row still carries no button: the one place to answer is the card in
 // the session.
 const waitingLabel = (s: any, t: TranslateFn): string => {
-  if (s.waitingKind === 'OWNER_CONFIRMATION') return WAITING_FOR_CONFIRMATION;
+  if (s.waitingKind === 'OWNER_CONFIRMATION') return t('projects.confirmTaskWaiting');
   if (s.waitingKind === 'OWNER_ITEM') return ownerItemWord(s, t) ?? t('sessions.lineWaitingForApproval');
   // A project its coordinator asked to start: the row says what the card in it asks, not an
   // approval nobody is being asked for.
-  if (s.waitingKind === 'START_REQUEST') return READY_TO_START;
-  if (s.waitingKind === 'DONE_REQUEST') return PROJECT_DONE_COPY.readyToClose;
-  if (s.waitingKind === 'RECORD_AS_DONE') return PROJECT_DONE_COPY.recordAsDoneRow;
+  if (s.waitingKind === 'START_REQUEST') return t('projects.startReadyToStart');
+  if (s.waitingKind === 'DONE_REQUEST') return t('projects.doneReadyToClose');
+  if (s.waitingKind === 'RECORD_AS_DONE') return t('projects.doneProjectRecordAsDoneRow');
   // What a session asked of you (`request_owner_action`), all of one kind, in that kind's word, and
   // task moves waiting on you: "Approve task move" / "Approve N task moves" (shared `ownerRequestRowWord`).
   if (s.waitingKind === 'MOVE_REQUEST') {
@@ -1726,7 +1720,7 @@ export const sessionLine = (
   // drawn and can be pressed, but nobody is asking the owner yet, so the row says who has it in the
   // secondary tone — never the amber of a row waiting on you, and never counted.
   if (live && s.confirmationUnderReview)
-    return { text: underReviewLine(s.confirmationUnderReview.reviewerTitle), tone: 'review' };
+    return { text: underReviewLine(s.confirmationUnderReview.reviewerTitle, t), tone: 'review' };
   // Outranks the generating preview below. While the engine is starting, or compacting, it has
   // produced nothing since the wait began, so that preview would echo the message back as though it
   // were being answered (see waitingNoticeFor). Blue, because this is progress — just not the
@@ -1737,7 +1731,7 @@ export const sessionLine = (
   // A claim a full runner keeps waiting for its slot reads as the queued wait it is, in the queued row's own words.
   const slotWait = live ? slotWaitGate(s) : null;
   if (slotWait) return { text: t('sessions.subagentWaitingForSlot'), tone: 'queued', hint: capacityHeldHint(slotWait, machine, Date.now(), t) };
-  if (live && waitingNoticeFor(s)) return { text: `${startingLabel(s)}…`, tone: 'running' };
+  if (live && waitingNoticeFor(s)) return { text: `${startingLabel(s, t)}…`, tone: 'running' };
   if (live && isGenerating(s, state)) {
     if (s.lastToolUse && SUBAGENT_LAUNCH_TOOLS.has(fmtTool(s.lastToolUse)) && (s.runningSubagentCount ?? 0) > 0)
       return { text: subagentRunningLine(s, t), tone: 'running' };
@@ -1756,7 +1750,7 @@ export const sessionLine = (
     return { text: t('sessions.lineRunning'), tone: 'running' };
   }
   if (live && state === 'QUEUED') {
-    const held = claudeRegionHeldWords(s, machine);
+    const held = claudeRegionHeldWords(s, machine, t);
     // A full runner, run or batch reads in plain words, and the tooltip says which one is full and how
     // the slots are taken (board session-row-runner-full: the owner picked C, plain words only, since
     // the row's own time already counts the wait).
@@ -1766,12 +1760,12 @@ export const sessionLine = (
     // can last hours, and only the owner can shorten it.
     // Held by its clone, the row says git's percentage once this tab has heard one (board clone-progress-wait-card ④).
     const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
-    if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
+    if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress, t), tone: 'queued' };
     // Keep Free's hold takes the warning colour too: only the owner can free the space (board
     // workspace-disk-low-mark, S2). So does a paused account: only the owner can switch or resume it.
     const owners =
       !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor' || sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED');
-    return { text: held ?? holdWord(s, t) ?? queuedLabel(s, managedOfflineLabel), tone: owners ? 'warning' : 'queued' };
+    return { text: held ?? holdWord(s, t) ?? queuedLabel(s, managedOfflineLabel, t), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the
@@ -1885,7 +1879,7 @@ export function SessionTitleRow({
     <div className="session-title-row">
       <div className={`session-title${completed ? ' is-completed' : ''}`}>{s.title}</div>
       {s.chatOrigin === 'SCHEDULE_CHAT' && (
-        <span className="session-origin-tag" data-origin="SCHEDULE_CHAT">{sessionOriginTag(s.chatOrigin)}</span>
+        <span className="session-origin-tag" data-origin="SCHEDULE_CHAT">{sessionOriginTag(s.chatOrigin, t)}</span>
       )}
       {completed && (
         <span className="session-completed-mark">
@@ -1962,7 +1956,7 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
         <div className="session-project-start-ask">
           <div className="session-project-start-line">
             <span className="session-project-start-dot is-asked" aria-hidden="true" />
-            <span className="session-project-start-title">{READY_TO_START}</span>
+            <span className="session-project-start-title">{t('projects.startReadyToStart')}</span>
             <span className="session-project-start-ago">
               {copy.startAsked(cardAgo(asked.waitingSince, Date.now(), t))}
             </span>
@@ -1982,7 +1976,7 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
       <Tooltip content={copy.startHint}>
         <button type="button" className={`session-project-start-press${asked ? ' is-primary' : ''}`}
           onClick={() => setOpen(true)}>
-          {asked ? copy.startReview : START_ROW_OWN}
+          {asked ? copy.startReview : t('projects.startRowOwn')}
         </button>
       </Tooltip>
       <ProjectStartDialog projectId={projectId} asked={asked !== null} open={open} onClose={() => setOpen(false)}
@@ -2262,7 +2256,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   const ownLine = sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel, t);
   // A task session fixing its own failed landing says so on the project's page (web a ③).
   const line = fixing
-    ? { ...ownLine, text: LANDING_FIX_COPY.SESSION_ROW_LINE, tone: 'preview' as const, hint: LANDING_FIX_COPY.SESSION_ROW_LINE }
+    ? { ...ownLine, text: t('projects.landingFixSessionRowLine'), tone: 'preview' as const, hint: t('projects.landingFixSessionRowLine') }
     : ownLine;
   // As on iOS, a full swipe runs the leading edge's first action only when it can run.
   const canFullSwipe = memberView === 'open' ? canCompleteRow : canRestoreRow;
@@ -2646,11 +2640,11 @@ export function statusLabel(
   // decision is not held open by a turn, so it is still waiting once the conversation parks.
   if ((session.pendingApprovals ?? 0) > 0) return waitingLabel(session, t);
   // Where `Waiting for your confirmation` would be, while the report is with its reviewer (§5 N3).
-  if (session.confirmationUnderReview) return UNDER_REVIEW;
+  if (session.confirmationUnderReview) return t('projects.confirmReviewUnder');
   if (state === 'SUCCEEDED') return t('sessions.displayFinished');
   const slotWait = slotWaitGate(session);
-  if (slotWait) return queuedLabel(slotWait);
-  if (waitingNoticeFor(session)) return startingLabel(session);
+  if (slotWait) return queuedLabel(slotWait, undefined, t);
+  if (waitingNoticeFor(session)) return startingLabel(session, t);
   if (isGenerating(session, state)) return t('sessions.displayRunning');
   if (state === 'AWAITING_INPUT') {
     // A sub-workspace is this workspace still working, so it outranks the wait it is parked on; a
@@ -2667,7 +2661,7 @@ export function statusLabel(
   }
   if (state === 'INTERRUPTED') return t('sessions.displayInterrupted');
   if (state === 'ENDED') return t('sessions.displayEnded');
-  return claudeRegionHeldWords(session, machine) ?? holdWord(session, t) ?? queuedLabel(session, managedOfflineLabel); // PENDING
+  return claudeRegionHeldWords(session, machine, t) ?? holdWord(session, t) ?? queuedLabel(session, managedOfflineLabel, t); // PENDING
 }
 
 // What a failed session's glyph says — StatusIcon's FAILED tooltips, word for word: the error
@@ -2696,7 +2690,7 @@ export function orbitLinkStateWord(row: any, t: TranslateFn = englishT): string 
   if (shown) return shown;
   // A decision waiting on the owner still outranks the failure, in the order `statusLabel` keeps.
   if (sessionRunStateOf(row) === 'FAILED' && !((row?.pendingApprovals ?? 0) > 0)) return failedTitle(row, t);
-  return statusLabel(row, watchingCountWord(row?.watching), undefined, undefined, t);
+  return statusLabel(row, watchingCountWord(row?.watching, t), undefined, undefined, t);
 }
 
 /**
@@ -2841,7 +2835,7 @@ export function StatusIcon({
   // Under review: a clock in the neutral tone, beside the row's line in the same place (§5 N3).
   if (session.confirmationUnderReview)
     return (
-      <Tooltip content={UNDER_REVIEW}>
+      <Tooltip content={t('projects.confirmReviewUnder')}>
         <ClockCircleOutlined style={{ color: 'var(--text-3)', fontSize }} />
       </Tooltip>
     );
@@ -2855,7 +2849,7 @@ export function StatusIcon({
   // glyph would read as a fourth outcome for what is still work in progress.
   if (waitingNoticeFor(session))
     return (
-      <Tooltip content={startingTitle(session)} trackTrigger={false}>
+      <Tooltip content={startingTitle(session, t)} trackTrigger={false}>
         <LoadingOutlined spin style={{ color: 'var(--brand)', fontSize }} />
       </Tooltip>
     );
@@ -2943,7 +2937,7 @@ export function StatusIcon({
     );
   // PENDING — waiting for an active turn slot, or held for the Claude region, as the row says.
   return (
-    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session, t) ?? queuedTitle(session, managedOfflineLabel)}>
+    <Tooltip content={claudeRegionHeldWords(session, machine, t) ?? holdWord(session, t) ?? queuedTitle(session, managedOfflineLabel, t)}>
       <ClockCircleOutlined style={{ color: 'var(--scrollbar-hover)', fontSize }} />
     </Tooltip>
   );
@@ -3643,8 +3637,8 @@ export function WorkspaceView({
     ? workspacesQ.data?.find(w => w.id === draftScope) : undefined;
   const placement = useComposerMachine(draftWorkspace, draftHere ?? {});
   const runner = fleet?.find(r => r.id === placement.runnerId) ?? routeRunner;
-  const managed = managedRowOf(accountManaged, runner.id) ? accountManaged : null;
-  const runnerShownName = machineName(runner, managedRunnerId);
+  const managed = managedRowOf(accountManaged, runner.id, t) ? accountManaged : null;
+  const runnerShownName = machineName(runner, managedRunnerId, t);
   // A conversation opened from the session list stamps that on its history entry, and the phone's
   // ← reads it back: with the list one entry behind, going back can be a real back, so
   // list → conversation → ← leaves the history where it started instead of stacking a third entry.
@@ -4383,7 +4377,7 @@ export function WorkspaceView({
   });
   const startAnywayMut = useMutation({
     mutationFn: startSessionAnyway,
-    onError: (error: Error) => message.error(DISK_LOW_START_ANYWAY_FAILED, error.message),
+    onError: (error: Error) => message.error(t('projects.runnerStartAnywayFailed'), error.message),
     onSettled: (_data, _error, id) => {
       refreshSessionLists();
       return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
@@ -4572,15 +4566,15 @@ export function WorkspaceView({
   const selectedWatchingWord = useMemo(
     () =>
       selectedId && Array.isArray(watchesForHeaderQ.data)
-        ? watchingWord(watchesForHeaderQ.data as WatchView[], selectedId)
+        ? watchingWord(watchesForHeaderQ.data as WatchView[], selectedId, t)
         : null,
-    [watchesForHeaderQ.data, selectedId],
+    [watchesForHeaderQ.data, selectedId, t],
   );
   // The same read for every row of the list: what each session a watch will resume says about the
   // wait, so a row, the header and the strip cannot disagree about it either.
   const watchingBySession = useMemo(
-    () => watchingSessions(Array.isArray(watchesForHeaderQ.data) ? (watchesForHeaderQ.data as WatchView[]) : []),
-    [watchesForHeaderQ.data],
+    () => watchingSessions(Array.isArray(watchesForHeaderQ.data) ? (watchesForHeaderQ.data as WatchView[]) : [], t),
+    [watchesForHeaderQ.data, t],
   );
   // The project this conversation coordinates, if any — see projectBackLink. Read the merged row
   // so a fresh detail can enrich (or correct) the compact list snapshot during rolling upgrades.
@@ -4693,7 +4687,7 @@ export function WorkspaceView({
             sessionTitle: operation.title,
             event: 'merge-result',
             headline: pr?.number != null ? t('sessions.consoleOpenedPrNumber', { number: String(pr.number), target }) : t('sessions.consoleOpenedPr', { target }),
-            detail: pr ? pullRequestCard(pr, target).detail : t('sessions.consolePrRequired', { target }),
+            detail: pr ? pullRequestCard(pr, target, pr.workspaceId, t).detail : t('sessions.consolePrRequired', { target }),
             tone: 'neutral',
             icon: 'info',
           });
@@ -4807,7 +4801,7 @@ export function WorkspaceView({
   const autoCanQueue = placement.machines.length > 1 && !placement.override && !!placement.recommended;
   const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork || autoCanQueue;
   // The managed runner's shared state, for the column head's dot and the composer's asleep line.
-  const managedHeadRow = managedRowOf(managed, runner.id);
+  const managedHeadRow = managedRowOf(managed, runner.id, t);
   // While the account's managed runner is not up (Waking up…, Preparing, Asleep, …), queued sessions
   // read its shared state in place of "Runner offline".
   const managedOfflineLabel = managedHeadRow && managedHeadRow.kind !== 'available' ? managedHeadRow.label : null;
@@ -6096,7 +6090,7 @@ export function WorkspaceView({
         from: selected ? providerNameOn(shownEngine, shownProviderChoice(selectedPick.provider)) : null,
         to: providerNameOn(shownEngine, shownProviderChoice(pendingResumeProvider)),
         liveRun: taskRunIsGoing,
-      })
+      }, t)
     : null;
   // Where a routed message landed. Kept as state rather than a toast because it survives the
   // navigation that follows it: the reader arrives in the other run already knowing why.
@@ -6258,7 +6252,7 @@ export function WorkspaceView({
     activeSlots,
     runner.maxConcurrent,
     (selectedSession ?? selected) as QueuedGate | null,
-    runnerShownName,
+    runnerShownName, t,
   );
   const selectedStartingSession = selectedSession ?? selected;
   const selectedIsQueued = selected
@@ -6338,9 +6332,11 @@ export function WorkspaceView({
                   error: detailForSelected.workspace.cloneError ?? null,
                 }
               : null,
-          })
+          }, t, resolved)
         : null,
     [
+      t,
+      resolved,
       selected,
       selectedSession,
       detailForSelected?.workspace,
@@ -6684,7 +6680,7 @@ export function WorkspaceView({
     <div className="queued-start-anyway">
       <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
         onClick={() => startAnywayMut.mutate(selectedId)}>
-        {DISK_LOW_START_ANYWAY}
+        {t('projects.runnerStartAnyway')}
       </Button>
     </div>
   ) : null;
@@ -7234,7 +7230,7 @@ export function WorkspaceView({
     // translate is said above the composer instead, with Retry and Send as written (RefusedSendBack).
     onError: (error: Error) => {
       if (answerRefusedUntranslated(error)) return;
-      const refusal = ownerDecisionRefusal(error);
+      const refusal = ownerDecisionRefusal(error, t);
       message.error(t('sessions.consoleSendBackFailed'), refusal.stale ? refusal.title : error.message);
     },
     onSettled: (_data, _error, press) => refreshOwnerConfirmationViews(qc, press.taskId),
@@ -7258,7 +7254,7 @@ export function WorkspaceView({
     // reader told only "it failed" has been told the button is broken.
     onError: (error: Error) => {
       if (answerRefusedUntranslated(error)) return;
-      const refusal = evidenceDecisionRefusal(error);
+      const refusal = evidenceDecisionRefusal(error, t);
       message.error(t('sessions.consoleSendBackFailed'), refusal.stale ? refusal.title : error.message);
     },
     onSettled: (_data, _error, press) =>
@@ -7673,11 +7669,11 @@ export function WorkspaceView({
     setReplyTo({
       target: { kind: 'mainCheckout' },
       banner: ask.banner,
-      placeholder: MAIN_CHECKOUT_ASK_PLACEHOLDER,
+      placeholder: mainCheckoutAskPlaceholder(t),
       context: ask.prompt,
     });
     setTimeout(() => taRef.current?.focus(), 0);
-  }, []);
+  }, [t]);
   const ownerRequestCards = useSessionOwnerRequestInserts(
     selectedTrashed ? null : selectedId,
     transcriptEvents,
@@ -8612,7 +8608,7 @@ export function WorkspaceView({
         message.error(t(vars.model ? 'sessions.consoleNextModelFailed' : 'sessions.consoleCompactFailed'), e.message);
         return;
       }
-      const conflict = readTaskRunConflict(e);
+      const conflict = readTaskRunConflict(e, t);
       if (vars.pendingKey) {
         const key = vars.pendingKey;
         if (conflict) {
@@ -8663,7 +8659,7 @@ export function WorkspaceView({
     if (endingResendsRef.current >= TASK_RUN_RESEND_MAX_ATTEMPTS) {
       setRunConflict((current) =>
         current && current.conflict.kind === 'ENDING'
-          ? { ...current, conflict: stillHeldAfterWaiting(current.conflict) }
+          ? { ...current, conflict: stillHeldAfterWaiting(current.conflict, t) }
           : current,
       );
       return;
@@ -8675,7 +8671,7 @@ export function WorkspaceView({
       sendMutateForConflict(vars);
     }, runConflict.conflict.resendAfterMs ?? TASK_RUN_RESEND_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [runConflict, sendMutateForConflict]);
+  }, [runConflict, sendMutateForConflict, t]);
   // A conflict is about ONE send in ONE session; carrying it to the next session would ask the
   // reader to answer a question about a run they are no longer looking at.
   useEffect(() => {
@@ -10923,7 +10919,7 @@ export function WorkspaceView({
         // An account the runner does not report runs on Default — under whatever Default is called.
         shownAccountsHere.find((account) => account.id === 'default') ?? { id: 'default', name: undefined })
       : null;
-  const shownAccountLabel = shownAccountRow ? accountNameOf(shownAccountRow) : null;
+  const shownAccountLabel = shownAccountRow ? accountNameOf(shownAccountRow, t) : null;
   const shownPlanUsage = shownPool
     ? (shownPoolAccount?.member.planUsage ?? null)
     : shownAccountEngine && shownAccount !== 'default'
@@ -11101,7 +11097,7 @@ export function WorkspaceView({
     },
     // The task moved on between the page's read and the press; the refusal names the run that has
     // it, so it is reported as that run rather than as the server's sentence about claims.
-    onError: (e: Error) => reportTaskRunConflict(message, e),
+    onError: (e: Error) => reportTaskRunConflict(message, e, t),
   });
   const sendMutate = send.mutate;
   // §2.1, §8 criterion 19: a Retry already in flight is not offered a second time. The server is
@@ -11344,10 +11340,10 @@ export function WorkspaceView({
         !cursorUsageLimit(accountPlanUsage(runnerUsage, 'cursor', entry.id)),
     );
     return {
-      account: accountNameOf(account),
+      account: accountNameOf(account, t),
       plan: snapshot?.planName ?? null,
       resetsAt: snapshot?.includedUsage?.resetsAt ?? null,
-      elsewhere: elsewhere ? { label: accountNameOf(elsewhere), start: () => startCursorSession.current(elsewhere.id) } : null,
+      elsewhere: elsewhere ? { label: accountNameOf(elsewhere, t), start: () => startCursorSession.current(elsewhere.id) } : null,
     };
   })();
   // Whether the card's Other model… can open a menu that can act: configEditable's own condition, read here
@@ -12442,7 +12438,7 @@ export function WorkspaceView({
       runnerName: runnerShownName,
       runnerId: runner.id,
       account: signedOutAccount?.id,
-      accountLabel: signedOutAccount ? accountNameOf(signedOutAccount) : null,
+      accountLabel: signedOutAccount ? accountNameOf(signedOutAccount, t) : null,
       readyAccountLabel,
       runnerVersion: runner.version,
       googleLogin: runner.antigravity?.googleLogin,
@@ -12544,6 +12540,7 @@ export function WorkspaceView({
       sendMutate,
       resendFromSessionMutate,
       navigate,
+      t,
     ],
   );
   // The transcript's missing-bubblewrap warning (docs/mocks/codex-sandbox-fix-with-agent): the same
@@ -12566,7 +12563,7 @@ export function WorkspaceView({
       if (selectedId) void qc.invalidateQueries({ queryKey: sessionQuery(selectedId).queryKey });
       refreshSessionLists();
     },
-    onError: (e: Error) => message.error(CLONE_RETRY_FAILED, e.message),
+    onError: (e: Error) => message.error(t('settings.machineSetupCloneRetryFailed'), e.message),
   });
   // What the never-started card's presses do, in either of the places it stands (see its render).
   const neverStartedActions: NeverStartedActions = {
@@ -12630,9 +12627,11 @@ export function WorkspaceView({
                   error: detailForSelected.workspace.cloneError ?? null,
                 }
               : null,
-          })
+          }, t, resolved)
         : neverStarted,
     [
+      t,
+      resolved,
       neverStarted,
       authSignedInForNeverStarted,
       selected,
@@ -12865,7 +12864,7 @@ export function WorkspaceView({
     const current = engine ? (shownAccountsHere.find((entry) => entry.id === shownAccount) ?? null) : null;
     const rows = engine ? (providerSwitchChoices.find((choice) => choice.slug === engine)?.accounts ?? []) : [];
     return {
-      account: current ? accountNameOf(current) : null,
+      account: current ? accountNameOf(current, t) : null,
       others: rows
         .filter((row) => row.id !== shownAccount && !row.unavailable && !pausedOf(row.id))
         .map((row) => ({ id: row.id, label: row.label })),
@@ -12873,7 +12872,7 @@ export function WorkspaceView({
       switching: accountMut.isPending && accountMut.variables?.id === selected.id ? accountMut.variables.account : undefined,
       resume: engine && current && accountIsPaused(current.pausedUntil)
         ? {
-            name: accountNameOf(current),
+            name: accountNameOf(current, t),
             until: current.pausedUntil ?? null,
             endpoint: `/runners/${runner.id}/accounts/${engine}/${current.id}/pause`,
           }
@@ -13354,7 +13353,7 @@ export function WorkspaceView({
   // A wide window's draft has no header (docs/mocks/new-session-top ②c): with no session there is no title,
   // Share or ⋯ to put in one, and where the session runs is said under the engine. A machine's own draft
   // keeps it (no hero there), as does a runner draining for its update, whose pill lives in the header.
-  const draftHeaderless = composing && !isMobile && !machineDraft && !runnerUpdateIndicator(runner, runnerShownName);
+  const draftHeaderless = composing && !isMobile && !machineDraft && !runnerUpdateIndicator(runner, runnerShownName, t);
   // The open session's settings, for the column beside the conversation or the sheet on a phone.
   const settingsProps = selected && !selectedTrashed && !composing
     ? {
@@ -13371,7 +13370,7 @@ export function WorkspaceView({
         engineName: selectedSession?.engine ? engineTitle.name : null,
         // The machine the session itself runs on: a workspace with several machines may have put it on
         // another than the one this page is for.
-        runnerName: (selectedSession?.assignedRunner ? machineName(selectedSession.assignedRunner, managedRunnerId) : '')
+        runnerName: (selectedSession?.assignedRunner ? machineName(selectedSession.assignedRunner, managedRunnerId, t) : '')
           || (runner ? runnerShownName : null),
         accountLabel:
           // An engine's own sign-in by the account it is on, as the composer's Provider row names it.
@@ -13866,7 +13865,7 @@ export function WorkspaceView({
         above: openItemsAbove.split(' ').includes(`owner-request-${request.id}`),
       }))}
       // The schedule cards this conversation put up and nobody has pressed: what puts its row in Needs you.
-      scheduleCards={scheduleCardPointers(scheduleCards).map((card) => ({
+      scheduleCards={scheduleCardPointers(scheduleCards, undefined, t).map((card) => ({
         ...card,
         above: openItemsAbove.split(' ').includes(`schedule-card-${card.id}`),
       }))}
@@ -14671,8 +14670,8 @@ export function WorkspaceView({
                       <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
                     ) : (
                       <>
-                        <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</div>
-                        <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</div>
+                        <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full, t) : queuedTitle(selectedSession ?? selected, undefined, t)}</div>
+                        <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full, t) : slotWaitDescription}</div>
                         {waitedStory && <OtherMachines others={waitedStory.others} />}
                         {startAnywayAction}
                       </>
@@ -14688,10 +14687,10 @@ export function WorkspaceView({
                     <span />
                   </div>
                   <div className="chat-queued-title">
-                    {startingTitle(selectedStartingSession)}
+                    {startingTitle(selectedStartingSession, t)}
                     <WaitElapsed since={selectedWaiting?.since} />
                   </div>
-                  <div className="chat-queued-desc">{startingDescription(selectedStartingSession)}</div>
+                  <div className="chat-queued-desc">{startingDescription(selectedStartingSession, t)}</div>
                 </div>
               )}
               {/* An unvisited session's history is still in flight: hold the shape of a
@@ -14919,14 +14918,14 @@ export function WorkspaceView({
                   <div className="chat-note chat-slot-wait chat-disk-low">
                     <ExclamationCircleFilled className="chat-disk-low-icon" aria-hidden="true" />
                     <div className="chat-disk-low-text">
-                      <span>{queuedTitle(selectedSession ?? selected)}</span>
+                      <span>{queuedTitle(selectedSession ?? selected, undefined, t)}</span>
                       <span>{slotWaitDescription}</span>
                     </div>
                     {startAnywayAction}
                   </div>
                 ) : <div className="chat-note chat-slot-wait">
-                  <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
-                  <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
+                  <span>{waitedStory ? waitedTitle(waitedStory.full, t) : queuedTitle(selectedSession ?? selected, undefined, t)}</span>
+                  <span>{waitedStory ? waitedDescription(waitedStory.full, t) : slotWaitDescription}</span>
                 </div>
               )}
               {/* Held by its paused account: what it is and the ways out, with or without a transcript above it. */}
@@ -14942,10 +14941,10 @@ export function WorkspaceView({
                 transcriptEvents.length > 0 && (
                 <div className="chat-note chat-slot-wait">
                   <span>
-                    {startingTitle(selectedStartingSession)}
+                    {startingTitle(selectedStartingSession, t)}
                     <WaitElapsed since={selectedWaiting?.since} />
                   </span>
-                  <span>{startingDescription(selectedStartingSession)}</span>
+                  <span>{startingDescription(selectedStartingSession, t)}</span>
                 </div>
               )}
               {localStatusCards.map((card) => (
@@ -15146,7 +15145,7 @@ export function WorkspaceView({
                   current={currentDraftEngine}
                   engines={draftEngines}
                   fellBackFrom={fallback ? rememberedDraftEngine : null}
-                  machine={machineName(runner)}
+                  machine={machineName(runner, undefined, t)}
                   cantRun={draftCantRun && !trialOffer}
                   onPick={pickDraft}
                   runnerId={runner.id}

@@ -8,7 +8,9 @@ import {
   WATCH_LIMITS,
   WATCH_STATES,
   createdTasksCountLine,
+  t as en,
   uuidToBase62,
+  type MessageKey,
   type WatchDeliveryView,
   type WatchPredicate,
   type WatchSessionTargetStatusView,
@@ -23,6 +25,7 @@ import {
   STRIP_OPEN_COORDINATOR,
   landingTargetWord,
   sessionTargetStanding,
+  sessionTargetWord,
   TTL_CHOICES,
   ago,
   createWatch,
@@ -55,6 +58,10 @@ import {
 
 vi.mock('../api', () => ({ api: vi.fn(async () => ({})) }));
 const { api } = await import('../api');
+
+/** A table of catalog keys as the English the fixture (and each native client) spells. */
+const inEnglish = (words: Record<string, MessageKey>) =>
+  Object.fromEntries(Object.entries(words).map(([value, key]) => [value, (en as (key: MessageKey) => string)(key)]));
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -165,7 +172,7 @@ describe('the condition, in words', () => {
   });
 
   it('keeps settled, ended, filed away and done apart (contract §2.2)', () => {
-    const phrases = Object.values(LEAF_COPY).map((copy) => copy.one);
+    const phrases = Object.values(LEAF_COPY).map((copy) => en(copy.one));
     expect(new Set(phrases).size).toBe(phrases.length);
   });
 
@@ -750,7 +757,7 @@ describe('the Watching strip, in the words both clients say', () => {
   });
 
   it('words a session target the way its own header does', () => {
-    expect(SESSION_TARGET_WORDS).toEqual(fixture.sessionWords);
+    expect(inEnglish(SESSION_TARGET_WORDS)).toEqual(fixture.sessionWords);
   });
 
   it('words a session target with its facts as its own row does, never "Waiting for your reply" over a wake', () => {
@@ -759,16 +766,16 @@ describe('the Watching strip, in the words both clients say', () => {
     for (const c of fixture.sessionFacts) {
       const standing = { status: c.status, running: c.status === 'RUNNING', queued: c.status === 'QUEUED', ...c.facts };
       const display = sessionTargetStanding(standing as WatchSessionTargetStatusView);
-      expect(display?.word ?? SESSION_TARGET_WORDS[c.status], c.case).toBe(c.word);
+      expect(display?.word ?? sessionTargetWord(c.status), c.case).toBe(c.word);
       // A released session with no mark is the run state's pill, which the word above already holds.
       if (display) expect(toneOf[display.tone], c.case).toBe(c.tone);
     }
   });
 
   it('words a landing target by its landing, as every client does', () => {
-    expect(LANDING_TARGET_WORDS).toEqual(fixture.landingWords);
+    expect(inEnglish(LANDING_TARGET_WORDS)).toEqual(fixture.landingWords);
     expect(LANDING_TARGET_SUCCESS).toEqual(fixture.landingSuccess);
-    expect(STRIP_OPEN_COORDINATOR).toBe(fixture.openCoordinator);
+    expect(en(STRIP_OPEN_COORDINATOR)).toBe(fixture.openCoordinator);
     expect(landingTargetWord(null)).toBe('Landing');
     expect(landingTargetWord('MERGED')).toBe('Merged');
     expect(landingTargetWord('SOMETHING_NEW')).toBe('SOMETHING_NEW');
@@ -849,7 +856,7 @@ describe('the Watching strip, in the words both clients say', () => {
         watch({ predicate: { kind: 'ALL', over: 'ALL_TARGETS', leaf }, targets: [target('t1')], expiresAt: at(DAY) }),
         NOW,
       );
-      expect(one).toContain(`when it ${LEAF_COPY[leaf].one},`);
+      expect(one).toContain(`when it ${en(LEAF_COPY[leaf].one)},`);
     }
   });
 });

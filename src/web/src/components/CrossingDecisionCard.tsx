@@ -9,16 +9,10 @@ import { api } from '../api';
 import { projectCrossingsQuery, sessionTaskMovesQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
 import { decisionReceiptAnchor } from '../lib/decisionReceipt';
-import { CROSSING_STATE_LABEL, labelFor, type ProjectCrossingRow } from '../lib/attribution';
+import { useLocale } from '../lib/locale';
+import { CROSSING_STATE_LABEL_KEY, wordsFor, type ProjectCrossingRow } from '../lib/attribution';
 import {
-  CROSSING_LINK_ANSWERED,
-  CROSSING_LINK_LIVE,
-  CROSSING_NOT_RECORDED,
-  CROSSING_PROVENANCE,
-  CROSSING_NO_PROJECT,
-  CROSSING_RECORDED,
   CROSSING_SHOWN_ROWS,
-  CROSSING_TO_THIS_PROJECT,
   anotherEndLine,
   answeredBadge,
   answeredTitle,
@@ -77,19 +71,20 @@ function refusalText(error: Error): string {
 }
 
 function CrossingItem({ row, refusal, showState }: { row: ProjectCrossingRow; refusal: Error | undefined; showState: boolean }) {
-  const requested = requestedCriterionLine(row);
-  const withdrawn = withdrawnCriterionLine(row);
+  const { t } = useLocale();
+  const requested = requestedCriterionLine(row, t);
+  const withdrawn = withdrawnCriterionLine(row, t);
   return (
     <li className="crossing-decision-item">
       <span className="crossing-decision-item-title">{subjectTitle(row)}</span>
       {requested ? <span className="crossing-decision-item-crit">{requested}</span> : null}
       {withdrawn ? <span className="crossing-decision-item-crit">{withdrawn}</span> : null}
       {!showState || row.state === 'PENDING' ? null : (
-        <span className="crossing-decision-item-crit">{labelFor(CROSSING_STATE_LABEL, row.state)}</span>
+        <span className="crossing-decision-item-crit">{wordsFor(CROSSING_STATE_LABEL_KEY, row.state, t)}</span>
       )}
       {refusal ? (
         <span className="crossing-decision-item-refused" role="alert">
-          <strong>{CROSSING_NOT_RECORDED}</strong> {refusalText(refusal)}
+          <strong>{t('projects.crossingNotRecorded')}</strong> {refusalText(refusal)}
         </span>
       ) : null}
     </li>
@@ -97,16 +92,17 @@ function CrossingItem({ row, refusal, showState }: { row: ProjectCrossingRow; re
 }
 
 function ReceiptLine({ batch, receipt }: { batch: CrossingBatch; receipt: CrossingReceipt }) {
+  const { t, resolved } = useLocale();
   const verdict = batchVerdict(batch);
   return (
     <p className="crossing-decision-receipt">
       {receipt.kind === 'BY_YOU' ? (
         <>
-          {`${CROSSING_RECORDED} · `}
-          <span className="crossing-decision-verdict">{receiptVerdict(verdict, receipt.at)}</span>
+          {`${t('sessions.approvalDecisionRecorded')} · `}
+          <span className="crossing-decision-verdict">{receiptVerdict(verdict, receipt.at, t, resolved)}</span>
         </>
       ) : (
-        `${CROSSING_RECORDED} · ${anotherEndLine(verdict)}`
+        `${t('sessions.approvalDecisionRecorded')} · ${anotherEndLine(verdict, t)}`
       )}
     </p>
   );
@@ -129,6 +125,7 @@ export function CrossingDecisionCard({
   batchRefusal?: Error | null;
   onDecide: (decision: 'APPROVE' | 'DENY') => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   // Each crossing's title and reason are the agent's words: one flip for the batch's card (board
@@ -137,13 +134,13 @@ export function CrossingDecisionCard({
   const batch: CrossingBatch = {
     ...asFiled,
     rows: asFiled.rows.map((row) => {
-      const t = flip.pick(row.translation);
-      if (!t) return row;
-      const title = t.title || row.title;
+      const translated = flip.pick(row.translation);
+      if (!translated) return row;
+      const title = translated.title || row.title;
       return {
         ...row,
         title,
-        reason: row.reason ? t.reason || row.reason : row.reason,
+        reason: row.reason ? translated.reason || row.reason : row.reason,
         // A move names its task by the task's own title, which is the crossing's when they agree.
         subjectTask: row.subjectTask && row.subjectTask.title === row.title ? { ...row.subjectTask, title } : row.subjectTask,
       };
@@ -152,14 +149,14 @@ export function CrossingDecisionCard({
   const live = isLive(batch);
   const verdict = batchVerdict(batch);
   const title = live
-    ? crossingTitle(batch.kind, batch.rows.length, batch.targetTitle, batch.out)
-    : answeredTitle(batch.kind, batch.rows.length, verdict, batch.targetTitle, batch.out);
-  const badge = live ? crossingBadge(batch.kind) : answeredBadge(batch.kind, verdict, batch.out);
+    ? crossingTitle(batch.kind, batch.rows.length, batch.targetTitle, batch.out, t)
+    : answeredTitle(batch.kind, batch.rows.length, verdict, batch.targetTitle, batch.out, t);
+  const badge = live ? crossingBadge(batch.kind, t) : answeredBadge(batch.kind, verdict, batch.out, t);
   // Once every row went the same way the receipt says it; a row's own state only tells a mixed or
   // still-open batch apart.
   const rowStates = live || verdict === 'MIXED';
-  const labels = decisionLabels(batch);
-  const summary = crossingSummary(batch);
+  const labels = decisionLabels(batch, t);
+  const summary = crossingSummary(batch, t);
   const refused = batch.rows.filter((row) => refusals[row.id]).length;
   const shown = all ? batch.rows : batch.rows.slice(0, CROSSING_SHOWN_ROWS);
   const hidden = batch.rows.length - shown.length;
@@ -172,10 +169,10 @@ export function CrossingDecisionCard({
         <span className="crossing-decision-badge">{badge}</span>
       </span>
       <span className="crossing-decision-summary">{summary}</span>
-      {refused > 0 ? <span className="crossing-decision-refused-note">{notRecordedNote(refused)}</span> : null}
-      {batchRefusal ? <span className="crossing-decision-refused-note">{CROSSING_NOT_RECORDED}</span> : null}
+      {refused > 0 ? <span className="crossing-decision-refused-note">{notRecordedNote(refused, t)}</span> : null}
+      {batchRefusal ? <span className="crossing-decision-refused-note">{t('projects.crossingNotRecorded')}</span> : null}
       <span className="crossing-decision-link">
-        <span>{live ? CROSSING_LINK_LIVE : CROSSING_LINK_ANSWERED}</span>
+        <span>{live ? t('projects.startViewDetailsAndAct') : t('projects.startViewDetails')}</span>
         <span aria-hidden="true">›</span>
       </span>
     </>
@@ -193,11 +190,11 @@ export function CrossingDecisionCard({
         <div className="approval-card crossing-decision">
           <div className="approval-head">{title}</div>
           <div className="approval-body crossing-decision-body">
-            {live ? <p className="crossing-decision-waiting">{waitingLine(batch)}</p> : null}
-            <p className="crossing-decision-provenance">{CROSSING_PROVENANCE}</p>
-            <p className="crossing-decision-route"><span>From</span> {batch.sourceTitle}</p>
-            <p className="crossing-decision-route"><span>To</span> {batch.out ? CROSSING_NO_PROJECT : batch.targetTitle ?? CROSSING_TO_THIS_PROJECT}</p>
-            <p className="crossing-decision-label">{crossingListHead(batch.kind, batch.out)}</p>
+            {live ? <p className="crossing-decision-waiting">{waitingLine(batch, t)}</p> : null}
+            <p className="crossing-decision-provenance">{t('projects.crossingProvenance')}</p>
+            <p className="crossing-decision-route"><span>{t('sessions.messageFrom')}</span> {batch.sourceTitle}</p>
+            <p className="crossing-decision-route"><span>{t('projects.criteriaMoveTo')}</span> {batch.out ? t('projects.crossingNoProjectEnd') : batch.targetTitle ?? t('projects.crossingThisProject')}</p>
+            <p className="crossing-decision-label">{crossingListHead(batch.kind, batch.out, t)}</p>
             <ul className="crossing-decision-list">
               {shown.map((row) => (
                 <CrossingItem key={row.id} row={row} refusal={refusals[row.id]} showState={rowStates} />
@@ -205,20 +202,20 @@ export function CrossingDecisionCard({
               {hidden > 0 ? (
                 <li className="crossing-decision-item">
                   <button type="button" className="crossing-decision-more" onClick={() => setAll(true)}>
-                    {showMore(hidden)}
+                    {showMore(hidden, t)}
                   </button>
                 </li>
               ) : null}
             </ul>
-            {reasons.length > 0 ? <p className="crossing-decision-label">{reasonsHead(reasons.length)}</p> : null}
+            {reasons.length > 0 ? <p className="crossing-decision-label">{reasonsHead(reasons.length, t)}</p> : null}
             {reasons.map((reason) => (
               <p key={reason} className="crossing-decision-quote">{`“${reason}”`}</p>
             ))}
             {flip.foot}
-            {live ? <p className="crossing-decision-note">{approveConsequence(batch)}</p> : null}
+            {live ? <p className="crossing-decision-note">{approveConsequence(batch, t)}</p> : null}
             {batchRefusal ? (
               <p className="crossing-decision-item-refused" role="alert">
-                <strong>{CROSSING_NOT_RECORDED}</strong> {refusalText(batchRefusal)}
+                <strong>{t('projects.crossingNotRecorded')}</strong> {refusalText(batchRefusal)}
               </p>
             ) : null}
             {receipt ? <ReceiptLine batch={batch} receipt={receipt} /> : null}
@@ -275,6 +272,7 @@ export function useCrossingDecisionCards(
   events: ReadonlyArray<{ seq: number; ts?: string }>,
   moveSignal = '',
 ): { inserts: TranscriptInsert[]; pointers: CrossingPointer[] } {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const read = useQuery({
     ...projectCrossingsQuery(projectId ?? ''),
@@ -303,12 +301,12 @@ export function useCrossingDecisionCards(
     () => [
       // Task moves are drawn from the session's read alone, so both ends draw the same batches.
       ...(projectId && read.data
-        ? crossingBatches(read.data, projectId).filter((batch) => batch.kind !== 'MOVE_TASK')
+        ? crossingBatches(read.data, projectId, t).filter((batch) => batch.kind !== 'MOVE_TASK')
         : []),
       // An older control plane has no such read; an answer that is not a list draws no moves.
-      ...(sessionId && Array.isArray(moves.data) ? moveBatches(moves.data) : []),
+      ...(sessionId && Array.isArray(moves.data) ? moveBatches(moves.data, t) : []),
     ].sort((a, b) => a.moment.localeCompare(b.moment)),
-    [projectId, read.data, sessionId, moves.data],
+    [projectId, read.data, sessionId, moves.data, t],
   );
 
   useEffect(() => {
@@ -401,11 +399,11 @@ export function useCrossingDecisionCards(
         const at = Date.parse(batch.moment);
         return {
           id: batch.id,
-          label: crossingTitle(batch.kind, batch.rows.length, batch.targetTitle, batch.out),
+          label: crossingTitle(batch.kind, batch.rows.length, batch.targetTitle, batch.out, t),
           ageSeconds: Number.isFinite(at) ? Math.max(0, Math.floor((Date.now() - at) / 1000)) : null,
         };
       }),
-    [batches],
+    [batches, t],
   );
 
   return { inserts, pointers };

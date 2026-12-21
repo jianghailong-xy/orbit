@@ -4,9 +4,6 @@ import { Link } from 'react-router-dom';
 import { LandTaskStatus } from './LandTaskStatus';
 import { projectTaskPath } from '../lib/projectTaskRoute';
 import {
-  RUN_LINE_DECIDED_AT_START,
-  RUN_LINE_SUGGESTED,
-  RUN_TASKS_LAND_ON,
   mainBranchName,
   runLineInSentence,
   startMainBranch,
@@ -17,8 +14,9 @@ import {
   isAgentFirstLandingPolicy,
   projectLandingPolicyQuery,
 } from '../lib/landingPolicy';
-import { ago } from '../lib/watches';
 import { useProjectIntegration } from '../lib/pollOwner';
+import { useLocale, renderSegments } from '../lib/locale';
+import { cardAgo } from '../lib/cardAgo';
 
 /**
  * Where this project's finished work goes, in one line under its title
@@ -37,11 +35,11 @@ import { useProjectIntegration } from '../lib/pollOwner';
  */
 
 /** The last landing attempt's checks, not a claim about the current branch tip. */
-const TIP_STATE: Record<ProjectIntegrationView['mergeCheckOnTip'], { text: string; color: string }> = {
-  PASSING: { text: '✓ passing', color: 'var(--success)' },
-  FAILING: { text: '✕ failing', color: 'var(--error)' },
-  UNKNOWN: { text: 'not checked', color: 'var(--text-3)' },
-};
+const TIP_STATE = {
+  PASSING: { text: 'projects.projectTipPassing', color: 'var(--success)' },
+  FAILING: { text: 'projects.projectTipFailing', color: 'var(--error)' },
+  UNKNOWN: { text: 'projects.projectTipNotChecked', color: 'var(--text-3)' },
+} as const satisfies Record<ProjectIntegrationView['mergeCheckOnTip'], { text: string; color: string }>;
 
 /** The branch mark from the mock, drawn rather than typed: `⎇` renders as a box in several of the
  *  fonts this app falls back to, and a box in front of a branch name reads as a broken glyph.
@@ -97,6 +95,7 @@ export function ProjectIntegrationLine({
    *  when that read does not say. */
   started?: boolean | null;
 }) {
+  const { t, segments } = useLocale();
   const integration = useProjectIntegration(projectId);
   const landingPolicy = useQuery({
     ...projectLandingPolicyQuery(projectId),
@@ -120,13 +119,13 @@ export function ProjectIntegrationLine({
           <span className="project-integration-undecided">
             <BranchMark />
             <span>
-              {`${RUN_TASKS_LAND_ON}: `}
-              <b>{RUN_LINE_DECIDED_AT_START}</b>
+              {`${t('projects.startRunTasksLandOn')}: `}
+              <b>{t('projects.startRunLineDecidedAtStart')}</b>
               {suggested ? (
                 <>
-                  {` — ${RUN_LINE_SUGGESTED} `}
+                  {` — ${t('projects.startRunLineSuggested')} `}
                   {/* Directly into the main branch the start card opens with. */}
-                  <b>{runLineInSentence(suggested, startMainBranch(suggestion?.upstreamRef, view))}</b>
+                  <b>{runLineInSentence(suggested, startMainBranch(suggestion?.upstreamRef, view), t)}</b>
                 </>
               ) : null}
             </span>
@@ -142,7 +141,7 @@ export function ProjectIntegrationLine({
   const ahead = view.commitsAheadOfUpstream;
   const main = mainBranchName(view.upstreamRef);
   const candidateStage = view.activeCandidate
-    ? activeCandidateStageSummary(view.activeCandidate, Date.now(), view.inFlight?.pullRequest?.number)
+    ? activeCandidateStageSummary(view.activeCandidate, Date.now(), view.inFlight?.pullRequest?.number, t)
     : null;
 
   return (
@@ -165,14 +164,14 @@ export function ProjectIntegrationLine({
             <>
               <Separator />
               <span>
-                <b>{ahead}</b> commit{ahead === 1 ? '' : 's'} ahead of {main} at last measurement
+                {renderSegments(segments('projects.projectCommitsAhead', { count: ahead, main }), { 0: (children) => <b>{children}</b> })}
               </span>
             </>
           ) : null}
           {branchLine && view.lastUpstreamSyncAt ? (
             <>
               <Separator />
-              <span>synced with {main} {ago(view.lastUpstreamSyncAt, Date.now())}</span>
+              <span>{t('projects.projectSyncedWith', { main, ago: cardAgo(view.lastUpstreamSyncAt, Date.now(), t) })}</span>
             </>
           ) : null}
 
@@ -195,7 +194,7 @@ export function ProjectIntegrationLine({
             </a>
           ) : (
             <span>
-              <b>Running jobs</b> {view.integratingCount} <Separator /> <b>Queued</b>{' '}
+              <b>{t('projects.projectRunningJobs')}</b> {view.integratingCount} <Separator /> <b>{t('projects.projectQueuedJobs')}</b>{' '}
               {view.queuedCount}
             </span>
           )}
@@ -203,7 +202,7 @@ export function ProjectIntegrationLine({
             <>
               <Separator />
               <span>
-                Last landing check <span style={{ color: tip.color }}>{tip.text}</span>
+                {t('projects.projectLastLandingCheck')} <span style={{ color: tip.color }}>{t(tip.text)}</span>
               </span>
             </>
           )}
@@ -213,7 +212,7 @@ export function ProjectIntegrationLine({
           each in the task page's own words, so a DONE task's landing is visible before anything
           fails. Read-only; the doors that act on a stop are its exception card's. */}
       {view.landTasks && view.landTasks.length > 0 ? (
-        <div className="project-land-tasks" aria-label="Current landings">
+        <div className="project-land-tasks" aria-label={t('projects.projectCurrentLandings')}>
           {view.landTasks.map((task) => (
             <div className="project-land-task" key={task.taskId}>
               <Link className="project-land-task-title" to={projectTaskPath(projectId, task.taskId)}>

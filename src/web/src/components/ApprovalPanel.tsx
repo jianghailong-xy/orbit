@@ -1,4 +1,3 @@
-import { LANDING_CHECK_COPY } from '../lib/landingCheck';
 import { useRef, useState, type JSX } from 'react';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
@@ -29,7 +28,7 @@ import {
 import { shownQuestions } from '../lib/translation';
 import type { HeldDecision } from '../lib/approvalDecisions';
 import { CardTranslationFoot, UntranslatedDecisionFoot } from './TranslationParts';
-import { CONDITION_COPY } from '../lib/conditions';
+import { CONDITION_COPY, startWhenLinesWords, type StartWhenCardLines } from '../lib/conditions';
 import { Tooltip } from './ui/Tooltip';
 import { ToolCallBody, toolCallHeading, toolCallSummary } from './ToolCallBody';
 import { encodeId } from '../lib/idCodec';
@@ -146,16 +145,6 @@ interface BatchPreview {
   titlesTruncated?: number;
 }
 
-/** The server's lines for a startWhen task's card (apiserver tasks/task-start-when.ts startWhenCardLines). */
-interface StartWhenCardLines {
-  startsWhen: string;
-  checked: string;
-  command: string;
-  today: string;
-  ifNever: string;
-  awake?: string | null;
-}
-
 /** A single create's startWhen lines, when the task starts on a condition (condition-triggers ②). */
 function startWhenOf(input: CreateInput | null): StartWhenCardLines | null {
   if (!input || input.isProject) return null;
@@ -163,20 +152,22 @@ function startWhenOf(input: CreateInput | null): StartWhenCardLines | null {
 }
 
 /** Starts when, Today and If never (condition-triggers ②): the condition, how it is checked and its command. */
-function StartWhenFacts({ lines }: { lines: StartWhenCardLines }): JSX.Element {
+function StartWhenFacts({ lines: said }: { lines: StartWhenCardLines }): JSX.Element {
+  const { t } = useLocale();
+  const lines = startWhenLinesWords(said, t);
   const K = CONDITION_COPY.facts;
   return (
     <dl className="sched-card-facts create-start-when" data-start-when-facts="">
-      <dt>{K.startsWhen}</dt>
+      <dt>{t(K.startsWhen)}</dt>
       <dd data-fact="starts-when">
         <b>{lines.startsWhen}</b>
         <div className="sched-card-sub">{lines.checked}</div>
         {lines.awake ? <div className="sched-card-sub" data-fact="awake">{lines.awake}</div> : null}
         <code className="sched-command">{lines.command}</code>
       </dd>
-      <dt>{K.today}</dt>
+      <dt>{t(K.today)}</dt>
       <dd data-fact="today">{lines.today}</dd>
-      <dt>{K.ifNever}</dt>
+      <dt>{t(K.ifNever)}</dt>
       <dd data-fact="if-never">{lines.ifNever}</dd>
     </dl>
   );
@@ -988,14 +979,14 @@ export function ApprovalPanel({
                   // A task's own name is the card's first row, where it can wrap to as many lines
                   // as it needs; the header carries the count, exactly as the batch card's does.
                   : startWhenOf(create)
-                    ? CONDITION_COPY.createTaskHeading
+                    ? t(CONDITION_COPY.createTaskHeading)
                     : t('sessions.approvalCreateTaskConfirm')
                 : blocker
                   ? t('sessions.approvalBlockerConfirm', { project: blocker.projectTitle || t('sessions.approvalBlockerTheProject') })
                   : skipCheck
                     ? t('sessions.approvalSkipConfirm', { task: skipCheck.taskTitle || t('sessions.approvalSkipThisTask') })
                     : mergeCheck
-                      ? LANDING_CHECK_COPY.CONFIRM_TITLE
+                      ? t('projects.landingCheckConfirmTitle')
                       : deleting
                         ? deleting.noun === 'runner'
                           ? t('sessions.approvalDeleteRunnerConfirm', { name: deleting.name || t('sessions.approvalThisRunner') })
@@ -1106,7 +1097,7 @@ export function ApprovalPanel({
                     : skipCheck
                       ? t('sessions.approvalSkipAction')
                       : mergeCheck
-                        ? LANDING_CHECK_COPY.CONFIRM_ACTION
+                        ? t('common.confirm')
                         : deleting
                           ? t('sessions.approvalDeleteIt')
                           : writing
@@ -1340,7 +1331,7 @@ function MergeCheckChangeBody({ input }: { input: MergeCheckChangeInput }): JSX.
       <div className="landing-check-confirmation">
         {(['landing', 'merge'] as const).map((layer) => (
           <section key={layer}>
-            <h4>{layer === 'landing' ? LANDING_CHECK_COPY.LABEL : t('sessions.approvalMergeCheck')}</h4>
+            <h4>{layer === 'landing' ? t('projects.landingCheckLabel') : t('sessions.approvalMergeCheck')}</h4>
             {[false, true].map((after) => {
               const check = command(value(`${layer}CheckCommand`, after));
               const timeout = seconds(value(`${layer}CheckTimeoutSeconds`, after));
@@ -1352,7 +1343,7 @@ function MergeCheckChangeBody({ input }: { input: MergeCheckChangeInput }): JSX.
           </section>
         ))}
       </div>
-      <p className="dag-approval-caption">{LANDING_CHECK_COPY.APPLIES}</p>
+      <p className="dag-approval-caption">{t('projects.landingCheckApplies')}</p>
     </div>
   );
 }

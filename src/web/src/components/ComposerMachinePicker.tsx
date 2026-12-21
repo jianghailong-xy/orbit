@@ -15,7 +15,7 @@ export function ComposerMachinePicker({ placement, onChange }: {
   // Full only describes the automatic pick: a pinned session waits on the machine its owner chose.
   const full = override ? null : placement.full;
   if (machines.length < 2) return null;
-  const nameOf = (m: typeof machines[number]) => machineName(m.runner, managed?.status.runnerId);
+  const nameOf = (m: typeof machines[number]) => machineName(m.runner, managed?.status.runnerId, t);
   // The pill names the machine, with an icon for scope: the selection word stays the mode pill's
   // alone (Fable review, 2026-12-15). Pinned and automatic share the name, so the pin glyph tells
   // them apart; with no recommendation (a refusal or before the first read) the pill warns.
@@ -40,7 +40,7 @@ export function ComposerMachinePicker({ placement, onChange }: {
   const options = [
     { value: 'auto', label: t('sessions.pickerMachineForMe'), title: autoDetail || undefined },
     ...machines.map(m => {
-      const presence = managedRowOf(managed, m.runnerId)?.label ?? t(m.runner.online ? 'common.online' : 'common.offline');
+      const presence = managedRowOf(managed, m.runnerId, t)?.label ?? t(m.runner.online ? 'common.online' : 'common.offline');
       const clone = m.cloneState === 'FAILED' ? t('sessions.pickerMachineCloneFailed') : m.cloneState === 'CLONING' ? t('sessions.pickerMachineCloning') : null;
       const reason = full && m.id === recommended?.id
         ? [t('sessions.pickerMachineAllBusy', { total: String(full.total) }), full.waiting ? t('sessions.pickerMachineWaiting', { count: String(full.waiting) }) : null].filter(Boolean).join(' · ')

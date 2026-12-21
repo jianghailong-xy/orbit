@@ -1,4 +1,7 @@
 import type { SourceFixAction } from '@orbit/shared';
+import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A refused start's one-line diagnosis, per fixAction — the sentence that says which of §10.1's ten
@@ -15,33 +18,33 @@ import type { SourceFixAction } from '@orbit/shared';
  * only says how to phrase what it said. A code from a newer contract than this build — or a payload
  * with no pairing at all — falls back to the fact rather than to a guess.
  */
-export const SOURCE_FIX_ACTION_WHY: Readonly<Record<SourceFixAction, string>> = {
-  BIND_CODEBASE: 'This project has no repository bound to it, so there is nothing to start from.',
+export const SOURCE_FIX_ACTION_WHY: Readonly<Record<SourceFixAction, PlainMessageKey>> = {
+  BIND_CODEBASE: 'projects.projectRefusedBindCodebase',
   FIX_WORKSPACE_REPO:
-    'The workspace this run belongs to is not the repository this project starts from.',
-  RETRY_OR_FIX_CREDENTIALS: 'The runner could not reach the repository this ref lives in.',
-  CLONE_WORKSPACE_REPO: 'The work folder is not a git checkout of the project’s repository.',
+    'projects.projectRefusedWorkspaceRepo',
+  RETRY_OR_FIX_CREDENTIALS: 'projects.projectRefusedCredentials',
+  CLONE_WORKSPACE_REPO: 'projects.projectRefusedNoCheckout',
   FIX_WORKSPACE_REMOTE:
-    'The checkout on this machine does not have the git remote this project reads from.',
+    'projects.projectRefusedRemote',
   FIX_REF:
-    'Its baseline is a branch that doesn’t exist yet — this project’s integration line has not been created.',
-  RESTORE_COMMIT: 'The commit this run was pinned to is missing from the runner’s repository.',
+    'projects.projectRefusedRef',
+  RESTORE_COMMIT: 'projects.projectRefusedCommit',
   SYNC_INTEGRATION_LINE:
-    'A prerequisite has landed, but the line this run starts from has not absorbed it yet.',
-  ENABLE_ISOLATION: 'The runner could not create an isolated worktree on the pinned commit.',
-  UPGRADE_RUNNER: 'This runner is too old to start from a pinned project commit.',
-  START_NEW_RUN: 'That baseline is closed to a second resolution, so this run cannot be restarted.',
-  FIX_CODEBASE_CONFIG: 'This project’s repository binding is not valid.',
+    'projects.projectRefusedSync',
+  ENABLE_ISOLATION: 'projects.projectRefusedIsolation',
+  UPGRADE_RUNNER: 'projects.projectRefusedOldRunner',
+  START_NEW_RUN: 'projects.projectRefusedClosedBaseline',
+  FIX_CODEBASE_CONFIG: 'projects.projectRefusedCodebaseConfig',
   ASSIGN_ON_FORK_RUNNER:
-    'This task starts from a session’s snapshot, which exists only on that session’s machine.',
+    'projects.projectRefusedForkRunner',
   FORK_OUTSIDE_PROJECT:
-    'This project starts every task from its own line, so a task cannot start from a session’s snapshot here.',
+    'projects.projectRefusedForkOutside',
 };
 
 /** The one a newer server named, or a code this build cannot phrase. */
-const SOURCE_FIX_ACTION_WHY_OTHER = 'The runner refused this run’s baseline before it started.';
+const SOURCE_FIX_ACTION_WHY_OTHER = 'projects.projectRefusedOther';
 
 /** What to say about a refusal whose fixAction the server (or this build) may not have named. */
-export function sourceRefusalWhy(fixAction: string | null | undefined): string {
-  return (fixAction && SOURCE_FIX_ACTION_WHY[fixAction as SourceFixAction]) || SOURCE_FIX_ACTION_WHY_OTHER;
+export function sourceRefusalWhy(fixAction: string | null | undefined, t: TranslateFn = englishT): string {
+  return t((fixAction && SOURCE_FIX_ACTION_WHY[fixAction as SourceFixAction]) || SOURCE_FIX_ACTION_WHY_OTHER);
 }

@@ -1,42 +1,23 @@
 import type { LoginEngine, PlanUsageBucket, PlanUsageSnapshot, ReportedEngine, RunnerEngineHealth, RunnerRepoHealth } from '@orbit/shared';
 import { antigravitySpentBuckets, codexAccountSnapshot, withEnginePlanUsage } from '@orbit/shared';
 import type { Runner } from '../components/TasksSidePanel';
-import { CLAUDE_REGION_ATTENTION, claudeRegionAttentionDetail } from './claudeRegionCopy';
+import { claudeRegionAttentionDetail } from './claudeRegionCopy';
 import { engineKeepsAccounts, runsOnEnvKey } from './engineAccounts';
 import { planUsageRows, planUsageSnapshotForProvider, type PlanUsageDisplayRow } from './planUsage';
 import { ago, ENGINE_CLI_NAME, engineUpdateDismissedFor, updateNoteOf, webShowsEngine } from './runnerEngines';
 import {
-  MANAGED_RUNNER_KEPT_UP_TO_DATE,
-  MANAGED_RUNNER_LABEL,
-  ATTENTION_CANT_UPDATE_ITSELF,
-  ATTENTION_CHECKOUT_DETAIL,
-  ATTENTION_INSTALL_FOLDER_NOT_WRITABLE,
-  ATTENTION_NEVER_CHECKED_IN,
-  ATTENTION_NO_CLI_SIGNED_IN,
-  ATTENTION_NO_CLI_SIGNED_IN_SHORT,
-  ATTENTION_OFFLINE_ONE_SESSION_WAITS,
-  ATTENTION_OFFLINE_WAKE,
-  ATTENTION_RUNNER_UPDATE_FAILED,
-  ATTENTION_UPDATER_OFF,
-  ATTENTION_UPDATES_TURN_ON,
-  ATTENTION_UPDATES_TURNED_OFF,
-  ATTENTION_UPDATE_DIDNT_GO_THROUGH,
   RUNNER_GIT_CHERRY_PICK,
   RUNNER_GIT_CONFLICT,
   RUNNER_GIT_MERGE,
   RUNNER_GIT_REBASE,
   RUNNER_GIT_REVERT,
-  RUNNER_INSTALL_FOLDER,
   RUNNER_KEEP_FREE_10_GB,
   RUNNER_KEEP_FREE_20_GB,
   RUNNER_KEEP_FREE_50_GB,
   RUNNER_KEEP_FREE_OFF,
-  RUNNER_LINE_SEPARATOR,
   RUNNER_LOGIN_CLAUDE,
   RUNNER_LOGIN_CODEX,
   RUNNER_LOGIN_KIMI,
-  RUNNER_NAMES_COMMA,
-  RUNNER_OFFLINE,
   RUNNER_QUOTA_ANNUAL,
   RUNNER_QUOTA_DAILY,
   RUNNER_QUOTA_FIVE_HOUR,
@@ -45,12 +26,6 @@ import {
   RUNNER_QUOTA_WEEKLY,
   RUNNER_QUOTA_WEEKLY_OPUS,
   RUNNER_QUOTA_WEEKLY_SONNET,
-  RUNNER_UNIT_DAY,
-  RUNNER_UNIT_DAYS,
-  RUNNER_UNIT_HOUR,
-  RUNNER_UNIT_HOURS,
-  RUNNER_UNIT_MINUTE,
-  RUNNER_UNIT_MINUTES,
   RUNNER_UPGRADE_COMMAND,
   attentionCantUpdateItselfDetail,
   attentionCheckoutStuck,
@@ -83,6 +58,9 @@ import {
   runnerUpgradeCommandIn,
   runnerVersionTag,
 } from './runnerCopy';
+import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Does this machine need me? — the rule behind the Runners list's third line, a runner page's
@@ -211,9 +189,9 @@ const GIB = 1024 * MIB;
 
 const LOGIN_ENGINES: LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
 const LOGIN_NAME: Record<LoginEngine, string> = {
-  claude: RUNNER_LOGIN_CLAUDE,
-  codex: RUNNER_LOGIN_CODEX,
-  kimi: RUNNER_LOGIN_KIMI,
+  claude: englishT('settings.runnerLoginClaude'),
+  codex: englishT('settings.runnerLoginCodex'),
+  kimi: englishT('settings.runnerLoginKimi'),
   antigravity: 'Antigravity',
   cursor: ENGINE_CLI_NAME.cursor,
   grok: ENGINE_CLI_NAME.grok,
@@ -235,45 +213,46 @@ const reportedEngines = (runner: AttentionRunner): ReportedEngine[] =>
 
 /** The RunnerRepoHealth states that block every merge into the checkout, and what it is stuck in.
  *  `dirty` is not one: a stray edit still lets merges fast-forward around it. */
-const STUCK_IN = new Map<string, string>([
-  ['unmerged', RUNNER_GIT_CONFLICT],
-  ['merge', RUNNER_GIT_MERGE],
-  ['rebase', RUNNER_GIT_REBASE],
-  ['cherry-pick', RUNNER_GIT_CHERRY_PICK],
-  ['revert', RUNNER_GIT_REVERT],
+const STUCK_IN = new Map<string, PlainMessageKey>([
+  ['unmerged', 'settings.runnerGitConflict'],
+  ['merge', 'settings.runnerGitMerge'],
+  ['rebase', 'settings.runnerGitRebase'],
+  ['cherry-pick', 'settings.runnerGitCherryPick'],
+  ['revert', 'settings.runnerGitRevert'],
 ]);
 
 /** Claude's windows by planUsageRows key. */
-const CLAUDE_WINDOW = new Map<string, string>([
-  ['fiveHour', RUNNER_QUOTA_FIVE_HOUR],
-  ['sevenDay', RUNNER_QUOTA_WEEKLY],
-  ['sevenDayOpus', RUNNER_QUOTA_WEEKLY_OPUS],
-  ['sevenDaySonnet', RUNNER_QUOTA_WEEKLY_SONNET],
+const CLAUDE_WINDOW = new Map<string, PlainMessageKey>([
+  ['fiveHour', 'settings.runnerQuotaFiveHour'],
+  ['sevenDay', 'settings.runnerQuotaWeekly'],
+  ['sevenDayOpus', 'settings.runnerQuotaWeeklyOpus'],
+  ['sevenDaySonnet', 'settings.runnerQuotaWeeklySonnet'],
 ]);
 
 /** Antigravity's buckets by the label planUsageRows gives the window agy names for each. */
-const ANTIGRAVITY_WINDOW = new Map<string, string>([
-  ['5-hour', RUNNER_QUOTA_FIVE_HOUR],
-  ['Weekly', RUNNER_QUOTA_WEEKLY],
+const ANTIGRAVITY_WINDOW = new Map<string, PlainMessageKey>([
+  ['5-hour', 'settings.runnerQuotaFiveHour'],
+  ['Weekly', 'settings.runnerQuotaWeekly'],
 ]);
 
 /** Codex-shaped windows by the label planUsageRows derives from their length (a bucket other than
  *  Codex's own puts its name in front, hence endsWith). */
-const CODEX_WINDOW: Array<[string, string]> = [
-  ['5h limit', RUNNER_QUOTA_FIVE_HOUR],
-  ['Daily limit', RUNNER_QUOTA_DAILY],
-  ['Weekly limit', RUNNER_QUOTA_WEEKLY],
-  ['Monthly limit', RUNNER_QUOTA_MONTHLY],
-  ['Annual limit', RUNNER_QUOTA_ANNUAL],
+const CODEX_WINDOW: Array<[string, PlainMessageKey]> = [
+  ['5h limit', 'settings.runnerQuotaFiveHour'],
+  ['Daily limit', 'settings.runnerQuotaDaily'],
+  ['Weekly limit', 'settings.runnerQuotaWeekly'],
+  ['Monthly limit', 'settings.runnerQuotaMonthly'],
+  ['Annual limit', 'settings.runnerQuotaAnnual'],
 ];
 
 /** Keep Free's choices: what PATCH /runners/:id sends as minFreeDiskMb, and what the picker says. */
-export const KEEP_FREE_TIERS: ReadonlyArray<{ mb: number | null; label: string }> = [
-  { mb: null, label: RUNNER_KEEP_FREE_OFF },
-  { mb: 10240, label: RUNNER_KEEP_FREE_10_GB },
-  { mb: 20480, label: RUNNER_KEEP_FREE_20_GB },
-  { mb: 51200, label: RUNNER_KEEP_FREE_50_GB },
+export const keepFreeTiers = (t: TranslateFn = englishT): ReadonlyArray<{ mb: number | null; label: string }> => [
+  { mb: null, label: t('settings.runnerKeepFreeOff') },
+  { mb: 10240, label: t('settings.runnerKeepFree10Gb') },
+  { mb: 20480, label: t('settings.runnerKeepFree20Gb') },
+  { mb: 51200, label: t('settings.runnerKeepFree50Gb') },
 ];
+export const KEEP_FREE_TIERS = keepFreeTiers();
 
 // MARK: version
 
@@ -362,11 +341,11 @@ export function formatDiskGb(bytes: number): string {
 }
 
 /** What Keep Free shows for a floor: a tier's own name, or a value set elsewhere as it is. */
-export function keepFreeLabel(minFreeDiskMb: number | null | undefined): string {
+export function keepFreeLabel(minFreeDiskMb: number | null | undefined, t: TranslateFn = englishT): string {
   const mb = minFreeDiskMb != null && minFreeDiskMb > 0 ? minFreeDiskMb : null;
-  const tier = KEEP_FREE_TIERS.find((t) => t.mb === mb);
+  const tier = keepFreeTiers(t).find((each) => each.mb === mb);
   if (tier) return tier.label;
-  return runnerGb(formatDiskGb((mb ?? 0) * MIB));
+  return runnerGb(formatDiskGb((mb ?? 0) * MIB), t);
 }
 
 // MARK: offline
@@ -379,34 +358,34 @@ export function runnerIsOffline(runner: AttentionRunner, nowMs: number): boolean
   return nowMs - seen > RUNNER_OFFLINE_AFTER_MS;
 }
 
-function offlineFor(ms: number): string {
+function offlineFor(ms: number, t: TranslateFn = englishT): string {
   if (ms >= DAY) {
     const days = Math.floor(ms / DAY);
-    return attentionOfflineFor(days, days === 1 ? RUNNER_UNIT_DAY : RUNNER_UNIT_DAYS);
+    return attentionOfflineFor(days, days === 1 ? t('settings.runnerUnitDay') : t('settings.runnerUnitDays'), t);
   }
   if (ms >= HOUR) {
     const hours = Math.floor(ms / HOUR);
-    return attentionOfflineFor(hours, hours === 1 ? RUNNER_UNIT_HOUR : RUNNER_UNIT_HOURS);
+    return attentionOfflineFor(hours, hours === 1 ? t('settings.runnerUnitHour') : t('settings.runnerUnitHours'), t);
   }
   const minutes = Math.max(1, Math.floor(ms / MINUTE));
-  return attentionOfflineFor(minutes, minutes === 1 ? RUNNER_UNIT_MINUTE : RUNNER_UNIT_MINUTES);
+  return attentionOfflineFor(minutes, minutes === 1 ? t('settings.runnerUnitMinute') : t('settings.runnerUnitMinutes'), t);
 }
 
-function offlineItem(runner: AttentionRunner, nowMs: number): AttentionItem {
+function offlineItem(runner: AttentionRunner, nowMs: number, t: TranslateFn = englishT): AttentionItem {
   const seen = runner.lastHeartbeatAt ? Date.parse(runner.lastHeartbeatAt) : NaN;
   const sessions = runner.activeSessions ?? 0;
   const waiting =
     sessions === 1
-      ? ATTENTION_OFFLINE_ONE_SESSION_WAITS
+      ? t('settings.attentionOfflineOneSessionWaits')
       : sessions > 1
-        ? attentionOfflineSessionsWait(sessions)
+        ? attentionOfflineSessionsWait(sessions, t)
         : null;
   return {
     kind: 'offline',
     tone: 'idle',
-    short: RUNNER_OFFLINE,
-    title: Number.isNaN(seen) ? ATTENTION_NEVER_CHECKED_IN : offlineFor(Math.max(0, nowMs - seen)),
-    detail: waiting ? `${waiting} ${ATTENTION_OFFLINE_WAKE}` : ATTENTION_OFFLINE_WAKE,
+    short: t('settings.runnerOffline'),
+    title: Number.isNaN(seen) ? t('settings.attentionNeverCheckedIn') : offlineFor(Math.max(0, nowMs - seen), t),
+    detail: waiting ? `${waiting} ${t('settings.attentionOfflineWake')}` : t('settings.attentionOfflineWake'),
     params: { lastSeenAt: runner.lastHeartbeatAt ?? null, sessions },
   };
 }
@@ -414,9 +393,9 @@ function offlineItem(runner: AttentionRunner, nowMs: number): AttentionItem {
 // MARK: the rules
 
 /** `a`, `a and b`, `a and 2 more`. */
-function namesPhrase(names: string[]): string {
-  if (names.length === 2) return runnerNamesTwo(names[0], names[1]);
-  if (names.length > 2) return runnerNamesMore(names[0], names.length - 1);
+function namesPhrase(names: string[], t: TranslateFn = englishT): string {
+  if (names.length === 2) return runnerNamesTwo(names[0], names[1], t);
+  if (names.length > 2) return runnerNamesMore(names[0], names.length - 1, t);
   return names[0] ?? '';
 }
 
@@ -473,18 +452,18 @@ export function noCliSignedIn(
 }
 
 /** One item for the machine noCliSignedIn names, listing every CLI it has and signing in the first. */
-function noCliSignedInItem(engines: LoginEngine[]): AttentionItem {
+function noCliSignedInItem(engines: LoginEngine[], t: TranslateFn = englishT): AttentionItem {
   const names = engines.map((engine) => LOGIN_CLI_NAME[engine]);
   const last = names[names.length - 1];
   return {
     kind: 'noCliSignedIn',
     tone: 'bad',
-    short: ATTENTION_NO_CLI_SIGNED_IN_SHORT,
-    title: ATTENTION_NO_CLI_SIGNED_IN,
+    short: t('settings.attentionNoCliSignedInShort'),
+    title: t('settings.attentionNoCliSignedIn'),
     detail:
       names.length === 1
-        ? attentionNoCliSignedInDetail(last)
-        : attentionNoCliSignedInDetailMany(runnerNamesTwo(names.slice(0, -1).join(RUNNER_NAMES_COMMA), last)),
+        ? attentionNoCliSignedInDetail(last, t)
+        : attentionNoCliSignedInDetailMany(runnerNamesTwo(names.slice(0, -1).join(t('settings.runnerNamesComma')), last, t), t),
     action: { kind: 'signIn', engine: engines[0] },
     params: { engines },
   };
@@ -493,6 +472,7 @@ function noCliSignedInItem(engines: LoginEngine[]): AttentionItem {
 function signedOutItems(
   runner: AttentionRunner,
   workspaces: ReadonlyArray<AttentionWorkspace>,
+  t: TranslateFn = englishT,
 ): AttentionItem[] {
   return LOGIN_ENGINES.flatMap((engine): AttentionItem[] => {
     const health = runner.engines?.find((e) => e.engine === engine);
@@ -505,12 +485,12 @@ function signedOutItems(
       {
         kind: 'engineSignedOut',
         tone: 'bad',
-        short: attentionSignedOutShort(name),
-        title: attentionSignedOutTitle(name),
+        short: attentionSignedOutShort(name, t),
+        title: attentionSignedOutTitle(name, t),
         detail:
           users.length === 1
-            ? attentionSignedOutDetail(users[0], name)
-            : attentionSignedOutDetailMany(namesPhrase(users), name),
+            ? attentionSignedOutDetail(users[0], name, t)
+            : attentionSignedOutDetailMany(namesPhrase(users, t), name, t),
         action: { kind: 'signIn', engine },
         params: { engine, workspaces: users },
       },
@@ -519,22 +499,22 @@ function signedOutItems(
 }
 
 /** Claude Code can't use Anthropic here: the place, and when it was checked, for Check again. */
-function claudeRegionItem(runner: AttentionRunner): AttentionItem | null {
+function claudeRegionItem(runner: AttentionRunner, t: TranslateFn = englishT): AttentionItem | null {
   const region = runner.region;
   if (!region || region.verdict !== 'blocked') return null;
   return {
     kind: 'claudeRegionUnsupported',
     tone: 'warn',
-    short: CLAUDE_REGION_ATTENTION,
-    title: CLAUDE_REGION_ATTENTION,
-    detail: claudeRegionAttentionDetail(region.name),
+    short: t('settings.claudeRegionAttention'),
+    title: t('settings.claudeRegionAttention'),
+    detail: claudeRegionAttentionDetail(region.name, t),
     action: { kind: 'checkRegion' },
     params: { country: region.country, regionCode: region.regionCode, region: region.name, checkedAt: region.checkedAt },
   };
 }
 
 /** One item per stuck checkout, however many workspaces work in it, named after the first. */
-function checkoutItems(workspaces: ReadonlyArray<AttentionWorkspace>): AttentionItem[] {
+function checkoutItems(workspaces: ReadonlyArray<AttentionWorkspace>, t: TranslateFn = englishT): AttentionItem[] {
   const byRoot = new Map<string, AttentionWorkspace[]>();
   for (const workspace of workspaces) {
     const health = workspace.repoHealth;
@@ -545,13 +525,13 @@ function checkoutItems(workspaces: ReadonlyArray<AttentionWorkspace>): Attention
   return [...byRoot.entries()].map(([root, stuck]): AttentionItem => {
     const [first] = stuck;
     const health = first.repoHealth as RunnerRepoHealth;
-    const summary = attentionCheckoutStuck(first.name, STUCK_IN.get(health.state) as string);
+    const summary = attentionCheckoutStuck(first.name, t(STUCK_IN.get(health.state)!), t);
     return {
       kind: 'checkoutStuck',
       tone: 'bad',
       short: summary,
       title: summary,
-      detail: ATTENTION_CHECKOUT_DETAIL,
+      detail: t('settings.attentionCheckoutDetail'),
       action: { kind: 'repair', workspaceId: first.id },
       params: {
         workspaceId: first.id,
@@ -578,40 +558,40 @@ function antigravityRowGroup(row: PlanUsageDisplayRow): string {
 }
 
 /** What a quota sentence calls an Antigravity bucket group (mirrors shared `antigravityGroupName`). */
-function antigravityGroupName(group: string): string {
+function antigravityGroupName(group: string, t: TranslateFn = englishT): string {
   if (group === 'gemini') return 'Gemini';
-  if (group === '3p') return 'third-party';
+  if (group === '3p') return t('projects.runnerQuotaThirdParty');
   return group;
 }
 
-function quotaWindow(row: PlanUsageDisplayRow, engine?: LoginEngine): string {
+function quotaWindow(row: PlanUsageDisplayRow, engine?: LoginEngine, t: TranslateFn = englishT): string {
   const claude = CLAUDE_WINDOW.get(row.key);
-  if (claude) return claude;
+  if (claude) return t(claude);
   // An Antigravity bucket belongs to a model group (`gemini`, `3p`, …), never the whole engine.
   if (engine === 'antigravity' || ANTIGRAVITY_WINDOW.has(row.label)) {
-    const base = ANTIGRAVITY_WINDOW.get(row.label) ?? RUNNER_QUOTA_OTHER;
-    const groupName = antigravityGroupName(antigravityRowGroup(row));
+    const base = t(ANTIGRAVITY_WINDOW.get(row.label) ?? 'settings.runnerQuotaOther');
+    const groupName = antigravityGroupName(antigravityRowGroup(row), t);
     return groupName ? `${groupName} ${base}` : base;
   }
-  return CODEX_WINDOW.find(([label]) => row.label.endsWith(label))?.[1] ?? RUNNER_QUOTA_OTHER;
+  return t(CODEX_WINDOW.find(([label]) => row.label.endsWith(label))?.[1] ?? 'settings.runnerQuotaOther');
 }
 
 /** How much of a window is used, whichever way its row counts: Cursor's allowance says what is left. */
 const usedPercent = (row: PlanUsageDisplayRow): number => (row.remaining ? 100 - row.percent : row.percent);
 
-function quotaAttentionItem(engine: LoginEngine, fullest: PlanUsageDisplayRow, users: string[]): AttentionItem {
+function quotaAttentionItem(engine: LoginEngine, fullest: PlanUsageDisplayRow, users: string[], t: TranslateFn = englishT): AttentionItem {
   const name = LOGIN_NAME[engine];
-  const window = quotaWindow(fullest, engine);
+  const window = quotaWindow(fullest, engine, t);
   const percent = usedPercent(fullest);
   return {
     kind: 'quotaNearLimit',
     tone: 'warn',
-    short: attentionQuotaShort(name, window, percent),
-    title: attentionQuotaTitle(name, window, percent),
+    short: attentionQuotaShort(name, window, percent, t),
+    title: attentionQuotaTitle(name, window, percent, t),
     detail:
       users.length === 1
-        ? attentionQuotaDetail(users[0], name)
-        : attentionQuotaDetailMany(namesPhrase(users), name),
+        ? attentionQuotaDetail(users[0], name, t)
+        : attentionQuotaDetailMany(namesPhrase(users, t), name, t),
     params: {
       engine,
       window,
@@ -629,6 +609,7 @@ function antigravityQuotaItems(
   snapshots: ReadonlyArray<PlanUsageSnapshot | null | undefined>,
   engineWorkspaces: ReadonlyArray<AttentionWorkspace>,
   nowMs: number,
+  t: TranslateFn = englishT,
 ): AttentionItem[] {
   if (snapshots.length === 0 || snapshots.some((s) => !s)) return [];
   const valid = snapshots as PlanUsageSnapshot[];
@@ -676,7 +657,7 @@ function antigravityQuotaItems(
   }
   return allGroups.flatMap((group): AttentionItem[] => {
     const entry = byGroup.get(group);
-    return entry ? [quotaAttentionItem('antigravity', entry.fullest, entry.users)] : [];
+    return entry ? [quotaAttentionItem('antigravity', entry.fullest, entry.users, t)] : [];
   });
 }
 
@@ -688,6 +669,7 @@ function quotaItems(
   runner: AttentionRunner,
   workspaces: ReadonlyArray<AttentionWorkspace>,
   nowMs: number,
+  t: TranslateFn = englishT,
 ): AttentionItem[] {
   return LOGIN_ENGINES.flatMap((engine): AttentionItem[] => {
     const engineWorkspaces = workspaces.filter((w) => w.lastProvider === engine && (w.lastEngine ?? engine) === engine);
@@ -705,7 +687,7 @@ function quotaItems(
             .filter((account) => account.auth !== 'no' || runsOnEnvKey(health, account))
             .map((account) => (runsOnEnvKey(health, account) ? undefined : usage && codexAccountSnapshot(usage, account.id)))
         : [usage];
-    if (engine === 'antigravity') return antigravityQuotaItems(snapshots, engineWorkspaces, nowMs);
+    if (engine === 'antigravity') return antigravityQuotaItems(snapshots, engineWorkspaces, nowMs, t);
     let fullest: PlanUsageDisplayRow | undefined;
     for (const snapshot of snapshots) {
       const near = snapshot
@@ -718,7 +700,7 @@ function quotaItems(
       if (!fullest || usedPercent(accountFullest) < usedPercent(fullest)) fullest = accountFullest;
     }
     if (!fullest) return [];
-    return [quotaAttentionItem(engine, fullest, users)];
+    return [quotaAttentionItem(engine, fullest, users, t)];
   });
 }
 
@@ -729,6 +711,7 @@ function quotaItems(
 function diskItem(
   runner: AttentionRunner,
   workspaces: ReadonlyArray<AttentionWorkspace>,
+  t: TranslateFn = englishT,
 ): AttentionItem | null {
   const disk = runnerDisk(workspaces);
   if (!disk) return null;
@@ -743,12 +726,12 @@ function diskItem(
   return {
     kind: 'diskLow',
     tone: 'warn',
-    short: attentionDiskFull(disk.usedPercent),
-    title: attentionDiskFull(disk.usedPercent),
+    short: attentionDiskFull(disk.usedPercent, t),
+    title: attentionDiskFull(disk.usedPercent, t),
     detail:
       reserveMb !== null
-        ? attentionDiskBelowReserve(free, total, formatDiskGb(reserveMb * MIB))
-        : attentionDiskNoReserve(free, total),
+        ? attentionDiskBelowReserve(free, total, formatDiskGb(reserveMb * MIB), t)
+        : attentionDiskNoReserve(free, total, t),
     action: { kind: 'setReserve' },
     params: { ...disk, reserveMb },
   };
@@ -786,6 +769,7 @@ function cannotSelfUpdateItem(
   runner: AttentionRunner,
   latestVersion: string | null,
   offline: boolean,
+  t: TranslateFn = englishT,
 ): AttentionItem | null {
   const version = runner.version?.trim();
   if (!version || !latestVersion || !isReleaseVersion(version)) return null;
@@ -796,9 +780,9 @@ function cannotSelfUpdateItem(
     return {
       kind: 'cannotSelfUpdate',
       tone: 'warn',
-      short: ATTENTION_CANT_UPDATE_ITSELF,
-      title: ATTENTION_CANT_UPDATE_ITSELF,
-      detail: attentionCantUpdateItselfDetail(version, latestVersion, RUNNER_UPGRADE_COMMAND),
+      short: t('settings.attentionCantUpdateItself'),
+      title: t('settings.attentionCantUpdateItself'),
+      detail: attentionCantUpdateItselfDetail(version, latestVersion, RUNNER_UPGRADE_COMMAND, t),
       action: { kind: 'copyCommand', command: RUNNER_UPGRADE_COMMAND },
       params: { version, latest: latestVersion },
     };
@@ -810,27 +794,28 @@ function cannotSelfUpdateItem(
       return {
         kind: 'cannotSelfUpdate',
         tone: 'warn',
-        short: ATTENTION_INSTALL_FOLDER_NOT_WRITABLE,
-        title: ATTENTION_INSTALL_FOLDER_NOT_WRITABLE,
+        short: t('settings.attentionInstallFolderNotWritable'),
+        title: t('settings.attentionInstallFolderNotWritable'),
         detail: attentionInstallFolderNotWritableDetail(
-          report.installDir ?? RUNNER_INSTALL_FOLDER,
+          report.installDir ?? t('settings.runnerInstallFolder'),
           version,
           latestVersion,
           command,
+          t,
         ),
         action: { kind: 'copyCommand', command },
         params: { version, latest: latestVersion, state: report.state, installDir: report.installDir ?? null },
       };
     }
     case 'disabledByEnv': {
-      const why = runnerSaid(report.reason, ATTENTION_UPDATER_OFF);
-      const detail = attentionUpdatesTurnedOffDetail(why, version, latestVersion);
+      const why = runnerSaid(report.reason, t('settings.attentionUpdaterOff'));
+      const detail = attentionUpdatesTurnedOffDetail(why, version, latestVersion, t);
       return {
         kind: 'cannotSelfUpdate',
         tone: 'warn',
-        short: ATTENTION_UPDATES_TURNED_OFF,
-        title: ATTENTION_UPDATES_TURNED_OFF,
-        detail: report.reason?.includes('ORBIT_NO_SELFUPDATE') ? `${detail} ${ATTENTION_UPDATES_TURN_ON}` : detail,
+        short: t('settings.attentionUpdatesTurnedOff'),
+        title: t('settings.attentionUpdatesTurnedOff'),
+        detail: report.reason?.includes('ORBIT_NO_SELFUPDATE') ? `${detail} ${t('settings.attentionUpdatesTurnOn')}` : detail,
         params: reported,
       };
     }
@@ -839,12 +824,13 @@ function cannotSelfUpdateItem(
       return {
         kind: 'cannotSelfUpdate',
         tone: 'warn',
-        short: ATTENTION_RUNNER_UPDATE_FAILED,
-        title: ATTENTION_RUNNER_UPDATE_FAILED,
+        short: t('settings.attentionRunnerUpdateFailed'),
+        title: t('settings.attentionRunnerUpdateFailed'),
         detail: attentionRunnerUpdateFailedDetail(
-          runnerSaid(report.reason, ATTENTION_UPDATE_DIDNT_GO_THROUGH),
+          runnerSaid(report.reason, t('settings.attentionUpdateDidntGoThrough')),
           version,
           latestVersion,
+          t,
         ),
         action: { kind: 'updateRunner' },
         params: reported,
@@ -856,20 +842,20 @@ function cannotSelfUpdateItem(
 
 /** An installed CLI whose update note is a warning (runnerEngines' updateNoteOf) — not one whose
  *  warning was dismissed against the release that is still the latest (runner.engineUpdateDismissals). */
-function engineUpdateItems(runner: AttentionRunner, nowMs: number): AttentionItem[] {
+function engineUpdateItems(runner: AttentionRunner, nowMs: number, t: TranslateFn = englishT): AttentionItem[] {
   return reportedEngines(runner).flatMap((engine): AttentionItem[] => {
     const health = runner.engines?.find((e) => e.engine === engine);
     if (!health?.installed) return [];
-    const note = updateNoteOf(health.update, nowMs, false, engineUpdateDismissedFor(runner, engine));
+    const note = updateNoteOf(health.update, nowMs, false, engineUpdateDismissedFor(runner, engine), t);
     if (note?.tone !== 'warn') return [];
-    const summary = attentionEngineUpdateFailed(ENGINE_CLI_NAME[engine]);
+    const summary = attentionEngineUpdateFailed(ENGINE_CLI_NAME[engine], t);
     return [
       {
         kind: 'engineNotUpdating',
         tone: 'warn',
         short: summary,
         title: summary,
-        detail: attentionEngineUpdateDetail(note.text.charAt(0).toUpperCase() + note.text.slice(1)),
+        detail: attentionEngineUpdateDetail(note.text.charAt(0).toUpperCase() + note.text.slice(1), t),
         action: { kind: 'updateEngines', engine },
         params: { engine, note: note.text, latest: health.update?.latest ?? null },
       },
@@ -878,25 +864,25 @@ function engineUpdateItems(runner: AttentionRunner, nowMs: number): AttentionIte
 }
 
 /** Everything about this runner that needs a person, most severe first. */
-export function runnerAttention(input: RunnerAttentionInput): AttentionItem[] {
+export function runnerAttention(input: RunnerAttentionInput, t: TranslateFn = englishT): AttentionItem[] {
   const { runner, workspaces, nowMs, latestVersion } = input;
   const offline = runnerIsOffline(runner, nowMs);
   const items: AttentionItem[] = [];
   if (offline) {
-    items.push(offlineItem(runner, nowMs));
+    items.push(offlineItem(runner, nowMs, t));
   } else {
     const noCli = noCliSignedIn(runner, workspaces);
-    items.push(...(noCli ? [noCliSignedInItem(noCli)] : signedOutItems(runner, workspaces)));
-    const region = claudeRegionItem(runner);
+    items.push(...(noCli ? [noCliSignedInItem(noCli, t)] : signedOutItems(runner, workspaces, t)));
+    const region = claudeRegionItem(runner, t);
     if (region) items.push(region);
-    items.push(...checkoutItems(workspaces));
-    items.push(...quotaItems(runner, workspaces, nowMs));
-    const disk = diskItem(runner, workspaces);
+    items.push(...checkoutItems(workspaces, t));
+    items.push(...quotaItems(runner, workspaces, nowMs, t));
+    const disk = diskItem(runner, workspaces, t);
     if (disk) items.push(disk);
   }
-  const cannotUpdate = input.managed ? null : cannotSelfUpdateItem(runner, latestVersion, offline);
+  const cannotUpdate = input.managed ? null : cannotSelfUpdateItem(runner, latestVersion, offline, t);
   if (cannotUpdate) items.push(cannotUpdate);
-  if (!offline) items.push(...engineUpdateItems(runner, nowMs));
+  if (!offline) items.push(...engineUpdateItems(runner, nowMs, t));
   return items;
 }
 
@@ -916,10 +902,10 @@ export function runnerCanUpdateNow(runner: AttentionRunner, nowMs: number): bool
 /** The list's third line: the first two items' short lines. Null for an offline runner, whatever
  *  else it needs — the second line already says it is offline, and that is a state, not a fault —
  *  and null when nothing needs anyone. */
-export function listAttentionLine(items: ReadonlyArray<AttentionItem>): string | null {
+export function listAttentionLine(items: ReadonlyArray<AttentionItem>, t: TranslateFn = englishT): string | null {
   if (items.some((item) => item.kind === 'offline')) return null;
   const shorts = items.slice(0, 2).map((item) => item.short);
-  return shorts.length ? shorts.join(RUNNER_LINE_SEPARATOR) : null;
+  return shorts.length ? shorts.join(t('settings.runnerLineSeparator')) : null;
 }
 
 /** Whether a runner's version is a release number, not a managed image's `managed-<sha>` or a `dev` build. */
@@ -931,20 +917,20 @@ export function isReleaseVersion(version: string | null | undefined): boolean {
  * How a version is shown beside a runner's name: `v<version>`. A managed runner (Orbit Cloud) shows its
  * release when it reports one, and otherwise says Orbit keeps it up to date — never its image hash.
  */
-export function runnerVersionLine(version: string | null | undefined, managed = false): string | null {
+export function runnerVersionLine(version: string | null | undefined, managed = false, t: TranslateFn = englishT): string | null {
   const v = version?.trim() || null;
-  if (managed) return isReleaseVersion(v) ? runnerVersionTag(v!) : MANAGED_RUNNER_KEPT_UP_TO_DATE;
-  return v ? runnerVersionTag(v) : null;
+  if (managed) return isReleaseVersion(v) ? runnerVersionTag(v!, t) : t('settings.managedRunnerKeptUpToDate');
+  return v ? runnerVersionTag(v, t) : null;
 }
 
 /**
  * Where a machine's IP is, from the Claude region check's last answer (`runner.region`): `📍 Japan`,
  * `📍 Japan (via proxy)`. Null for a runner no check has decided, or one too old to check.
  */
-export function runnerLocationLine(region: Runner['region']): string | null {
+export function runnerLocationLine(region: Runner['region'], t: TranslateFn = englishT): string | null {
   const place = region?.name?.trim() || region?.country?.trim();
   if (!place) return null;
-  return region!.viaProxy ? runnerLocationViaProxy(place) : runnerLocation(place);
+  return region!.viaProxy ? runnerLocationViaProxy(place, t) : runnerLocation(place, t);
 }
 
 /**
@@ -952,16 +938,16 @@ export function runnerLocationLine(region: Runner['region']): string | null {
  * or the same as the name shown above it. Offline: `Offline · last seen 14d ago · v<version>`.
  * A managed runner's version is runnerVersionLine's.
  */
-export function runnerListSubtitle(runner: AttentionRunner, nowMs: number, managed = false): string {
-  const version = runnerVersionLine(runner.version, managed);
+export function runnerListSubtitle(runner: AttentionRunner, nowMs: number, managed = false, t: TranslateFn = englishT): string {
+  const version = runnerVersionLine(runner.version, managed, t);
   if (runnerIsOffline(runner, nowMs)) {
     const status = runner.lastHeartbeatAt
-      ? runnerOfflineLastSeen(ago(runner.lastHeartbeatAt, nowMs))
-      : RUNNER_OFFLINE;
-    return [status, version].filter(Boolean).join(RUNNER_LINE_SEPARATOR);
+      ? runnerOfflineLastSeen(ago(runner.lastHeartbeatAt, nowMs, t), t)
+      : t('settings.runnerOffline');
+    return [status, version].filter(Boolean).join(t('settings.runnerLineSeparator'));
   }
   const hostname = runner.hostname?.trim();
-  const shownName = runner.displayName?.trim() || (managed ? MANAGED_RUNNER_LABEL : runner.name);
+  const shownName = runner.displayName?.trim() || (managed ? t('settings.managedRunnerLabel') : runner.name);
   const host = hostname && hostname !== shownName ? hostname : null;
-  return [host, version].filter(Boolean).join(RUNNER_LINE_SEPARATOR);
+  return [host, version].filter(Boolean).join(t('settings.runnerLineSeparator'));
 }

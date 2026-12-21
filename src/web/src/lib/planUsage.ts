@@ -2,6 +2,8 @@ import {
   AgentProvider,
   antigravityModelBuckets,
   codexAccountSnapshot,
+  t as englishT,
+  type createTranslator,
   type PlanUsage,
   type PlanUsageExtraUsage,
   type PlanUsageRateLimit,
@@ -9,6 +11,8 @@ import {
   type PlanUsageWindow,
 } from '@orbit/shared';
 import type { ConfiguredProvider } from './workspaceDefaults';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 export interface PlanUsageDisplayRow {
   key: string;
@@ -497,4 +501,14 @@ export function bindingPlanUsageRow(rows: PlanUsageDisplayRow[]): PlanUsageDispl
     (tightest, row) => (!tightest || row.window.utilization > tightest.window.utilization ? row : tightest),
     undefined,
   );
+}
+
+/** A Codex bucket's heading ("codex_other limit"), or another engine's own name for it. */
+export const planUsageGroupName = (label: string, t: TranslateFn): string =>
+  label.endsWith(' limit') ? t('sessions.composerWindowNamed', { name: label.slice(0, -' limit'.length) }) : label;
+
+/** What a row's window reads beside its bar: its share, or what is left of Cursor's included allowance. */
+export function planUsageRowReading(row: PlanUsageDisplayRow, t: TranslateFn = englishT): string {
+  if (row.headline) return t('sessions.pickerCursorCentsLeft', { amount: row.headline.replace(/ left$/, '') });
+  return row.remaining ? t('sessions.planUsageRemaining', { percent: String(row.percent) }) : `${row.percent}%`;
 }

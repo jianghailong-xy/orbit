@@ -1,4 +1,4 @@
-import { useI18n } from '../../lib/locale';
+import { useLocale, useI18n } from '../../lib/locale';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -44,12 +44,11 @@ import {
   PieChartOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { MANAGED_RUNNER_COPY, type ManagedRunnerRow } from '@orbit/shared';
+import { managedRunnerCopy, type ManagedRunnerRow } from '@orbit/shared';
 import { api } from '../../api';
 import { routeId } from '../../lib/idCodec';
 import { machineName } from '../../lib/machineSetup';
 import { MachineOsIcon } from '../../lib/machineOs';
-import { MANAGED_UPDATE_ROW_LABEL, MANAGED_UPDATE_ROW_TITLE } from '../../lib/runnerCopy';
 import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
 import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
@@ -267,7 +266,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   // The account's managed runner (docs/managed-runner-existing-account-entry-design.md): an entry while the
   // server offers one, then its own machine row in the shared state words. Nothing is read with the feature off.
   const { managed } = useManagedRunner();
-  const managedRowFor = (runner: Runner): ManagedRunnerRow | null => managedRowOf(managed, runner.id);
+  const managedRowFor = (runner: Runner): ManagedRunnerRow | null => managedRowOf(managed, runner.id, t);
   // Which runner is Orbit Cloud: its row's `managed`, else the status's runnerId (an older server).
   const managedRunnerId = useManagedRunnerId();
   const nowMs = Date.now();
@@ -300,7 +299,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
       nowMs,
       latestVersion,
       managed: runner.managed === true || !!managedRowFor(runner),
-    });
+    }, t);
     return items.length > 0 ? 'attention' : 'online';
   };
 
@@ -317,7 +316,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
 
   const machineOf = (workspace: SettingsWorkspace): string | null => {
     const runner = runners.find((r) => r.id === workspace.runnerId) ?? workspace.runner;
-    return runner ? machineName(runner, managedRunnerId) || null : null;
+    return runner ? machineName(runner, managedRunnerId, t) || null : null;
   };
 
   // New workspace starts by picking its machine; with no machine at all, registering one comes first.
@@ -393,8 +392,8 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
             <NavRow
               to="/settings/machines/managed"
               icon={<PlusOutlined />}
-              label={MANAGED_RUNNER_COPY.entry.title}
-              trailing={<span className="settings-nav-meta">{MANAGED_RUNNER_COPY.entry.action}</span>}
+              label={managedRunnerCopy(t).entry.title}
+              trailing={<span className="settings-nav-meta">{managedRunnerCopy(t).entry.action}</span>}
             />
           )}
           {runners.length === 0 ? (
@@ -627,7 +626,7 @@ function MachineRows({
           <NavRow
             to={`/settings/machines/${cloud.id}`}
             icon={<CloudOutlined />}
-            label={machineName(cloud, cloud.id)}
+            label={machineName(cloud, cloud.id, t)}
             trailing={<MachineRowState state={stateOf(cloud)} managedRow={managedRowOf(cloud)} update={cloudUpdate} />}
           />
         </div>
@@ -690,7 +689,7 @@ function MachineRow({
   const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: runner.id, disabled: dragDisabled });
   // The managed runner (the one with a managed row) is Orbit Cloud.
-  const name = machineName(runner, managedRow ? runner.id : null);
+  const name = machineName(runner, managedRow ? runner.id : null, t);
   // The click a drag ends with is the drag's, not the link's. dnd-kit stops that click at the
   // document, before React's handlers, which leaves the browser to follow the link's href with a
   // full page load to the machine just moved; the window sees it first, and cancels it.
@@ -753,13 +752,14 @@ function MachineRow({
 
 /** The managed runner's state on its machine row: a spinner while it moves, else a dot, and the short label. */
 export function ManagedRowState({ row, update }: { row: ManagedRunnerRow; update?: boolean }) {
+  const { t } = useLocale();
   // A newer build waits (managed.status.update): the same update dot and word a self-managed machine's row gets.
   if (update && row.tone === 'ready') {
     return (
-      <Tooltip content={MANAGED_UPDATE_ROW_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip content={t('settings.managedUpdateRowTitle')} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="settings-managed-state" data-kind={row.kind} data-update>
           <span className="settings-dot settings-dot--update" aria-hidden />
-          <span className="settings-nav-meta settings-nav-meta--update">{MANAGED_UPDATE_ROW_LABEL}</span>
+          <span className="settings-nav-meta settings-nav-meta--update">{t('settings.managedUpdateRowLabel')}</span>
         </span>
       </Tooltip>
     );

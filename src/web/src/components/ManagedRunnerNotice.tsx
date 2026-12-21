@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import {
   MANAGED_RUNNER_COPY,
+  managedRunnerCopy,
   managedRunnerNextTry,
   t as englishT,
   type createTranslator,
@@ -61,7 +62,9 @@ const STATE_KEYS: Record<ManagedRunnerDisplay['kind'], { title: PlainMessageKey;
 
 /** A state's detail: its own words, or as sent where the server says why instead. */
 const stateDetail = ({ kind, detail }: ManagedRunnerDisplay, t: TranslateFn): string =>
-  detail === MANAGED_RUNNER_COPY.detail[kind] ? t(STATE_KEYS[kind].detail) : detail;
+  detail === managedRunnerCopy(t).detail[kind] || detail === MANAGED_RUNNER_COPY.detail[kind]
+    ? t(STATE_KEYS[kind].detail)
+    : detail;
 
 /** The kinds that ask for somebody's attention rather than time. */
 const ATTENTION = new Set(['failed', 'waitingOperator', 'removed', 'removing', 'notOffered', 'modelUnavailable']);

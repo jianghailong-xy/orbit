@@ -9,7 +9,13 @@
  * SessionComposer, useChatHost); only what differs is here.
  */
 import { infiniteQueryOptions, queryOptions, type QueryClient, type QueryKey } from '@tanstack/react-query';
-import type { SchedulePageChatContext, SchedulePageChatOpenAnswer, SchedulePageChatResponse } from '@orbit/shared';
+import {
+  t as englishT,
+  type SchedulePageChatContext,
+  type SchedulePageChatOpenAnswer,
+  type SchedulePageChatResponse,
+  type createTranslator,
+} from '@orbit/shared';
 import { api, type SessionListItem } from '../api';
 import { sessionsQuery } from './queries';
 import { viewerTimezone } from './schedules';
@@ -27,17 +33,20 @@ import {
   type WikiChatWorkspace,
 } from './wikiChat';
 
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
+// Catalog keys, resolved by the panel; the header button's own word is PageChatButton's.
 /** The header button (board 1 ①). */
-export const SCHEDULED_CHAT_BUTTON = 'Agent';
+export const SCHEDULED_CHAT_BUTTON = 'projects.scheduledChatButton';
 /** A chat's title until the session has one of its own. */
-export const SCHEDULED_CHAT_TITLE = 'Scheduled chat';
-export const SCHEDULED_CHAT_HISTORY = 'Scheduled chats';
-export const SCHEDULED_CHAT_NO_HISTORY = 'No Scheduled chats yet';
-export const SCHEDULED_CHAT_PLACEHOLDER = 'Ask about your schedules, or say what to change…';
-export const SCHEDULED_CHAT_NO_WORKSPACE = 'Add a machine or Orbit Cloud to manage your schedules by chat';
-export const SCHEDULED_CHAT_CHOOSE_WORKSPACE = 'Choose where this chat runs';
+export const SCHEDULED_CHAT_TITLE = 'projects.scheduledChatTitle';
+export const SCHEDULED_CHAT_HISTORY = 'projects.scheduledChatHistory';
+export const SCHEDULED_CHAT_NO_HISTORY = 'projects.scheduledChatNoHistory';
+export const SCHEDULED_CHAT_PLACEHOLDER = 'projects.scheduledChatPlaceholder';
+export const SCHEDULED_CHAT_NO_WORKSPACE = 'projects.scheduledChatNoWorkspace';
+export const SCHEDULED_CHAT_CHOOSE_WORKSPACE = 'projects.scheduledChatChooseWorkspace';
 
 // ── Where it is kept ────────────────────────────────────────────────────────────────────────────
 
@@ -128,13 +137,13 @@ export function scheduledChatWorkspace(
 export const isScheduledChat = (row: SessionListItem): boolean => row.chatOrigin === 'SCHEDULE_CHAT';
 
 /** A Scheduled chat's list row as the panel's history and opening read it. */
-export function scheduledChatRow(row: SessionListItem): WikiChatRow {
+export function scheduledChatRow(row: SessionListItem, t: TranslateFn = englishT): WikiChatRow {
   const completed = row.lifecycleState === 'COMPLETED' || !!row.completedAt;
   const approvals = Number(row.pendingApprovals ?? 0) || 0;
   const at = (row.lastTurnAt as string | null | undefined) ?? (row.createdAt as string);
   return {
     sessionId: row.id,
-    title: (row.title as string | null | undefined) || SCHEDULED_CHAT_TITLE,
+    title: (row.title as string | null | undefined) || t(SCHEDULED_CHAT_TITLE),
     status: String(row.status ?? ''),
     open: !completed,
     completed,
@@ -158,8 +167,9 @@ const byLastActive = (a: WikiChatRow, b: WikiChatRow): number =>
 export function scheduledChatHostList(
   rows: readonly SessionListItem[],
   workspace: WikiChatWorkspace | null,
+  t: TranslateFn = englishT,
 ): ChatHostList {
-  const chats = rows.filter(isScheduledChat).map(scheduledChatRow).filter((row) => row.open).sort(byLastActive);
+  const chats = rows.filter(isScheduledChat).map((row) => scheduledChatRow(row, t)).filter((row) => row.open).sort(byLastActive);
   return {
     workspace: workspace ? { ...workspace, eligible: true } : null,
     choices: [],
@@ -190,7 +200,7 @@ export const SCHEDULED_CHAT_HISTORY_COMPLETED = 100;
  * from the session list (the Open list the console holds, and the newest page of Completed), whose rows carry the From
  * Scheduled tag; one page.
  */
-export const scheduledChatHistoryQuery = (qc: QueryClient, q: string) =>
+export const scheduledChatHistoryQuery = (qc: QueryClient, q: string, t: TranslateFn = englishT) =>
   infiniteQueryOptions({
     queryKey: ['schedules', 'chat', 'history', q] as QueryKey,
     meta: { entities: ['session'] },
@@ -203,7 +213,7 @@ export const scheduledChatHistoryQuery = (qc: QueryClient, q: string) =>
       const needle = q.trim().toLowerCase();
       const chats = [...open, ...completed]
         .filter(isScheduledChat)
-        .map(scheduledChatRow)
+        .map((row) => scheduledChatRow(row, t))
         .filter((row) => !needle || row.title.toLowerCase().includes(needle))
         .sort(byLastActive);
       return { workspace: null, choices: [], fab: { needsYou: 0, working: false, updated: 0 }, chats, more: false };

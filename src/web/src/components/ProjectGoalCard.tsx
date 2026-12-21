@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { AimOutlined } from '@ant-design/icons';
 import { MD } from './Transcript';
 import './ui/Typography.css';
+import { useLocale } from '../lib/locale';
 
 /**
  * The goal the owner handed over. It leads the project page, under the title, so `folded` shows its
@@ -9,6 +10,7 @@ import './ui/Typography.css';
  * the owner's definition of success should not cost a scroll past the work to reach.
  */
 export function ProjectGoalCard({ goal, folded = false }: { goal?: string | null; folded?: boolean }) {
+  const { t } = useLocale();
   const headingId = useId();
   const contentId = useId();
   const [expanded, setExpanded] = useState(false);
@@ -21,7 +23,7 @@ export function ProjectGoalCard({ goal, folded = false }: { goal?: string | null
         <div className="project-goal-heading">
           <AimOutlined className="project-goal-icon" aria-hidden="true" />
           <h5 id={headingId} className="orbit-typography">
-            Goal
+            {t('projects.projectGoal')}
           </h5>
         </div>
       </header>
@@ -39,13 +41,13 @@ export function ProjectGoalCard({ goal, folded = false }: { goal?: string | null
               aria-controls={contentId}
               onClick={() => setExpanded((open) => !open)}
             >
-              {expanded ? 'Show less' : 'Show full goal'}
+              {expanded ? t('common.showLess') : t('projects.projectShowFullGoal')}
             </button>
           ) : null}
         </>
       ) : (
         <div className="project-goal-empty orbit-typography orbit-typography-secondary">
-          No goal set
+          {t('projects.projectNoGoal')}
         </div>
       )}
     </section>

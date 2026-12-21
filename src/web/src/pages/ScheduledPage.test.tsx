@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SCHEDULE_COPY, scheduleFill } from '@orbit/shared';
+import { SCHEDULE_COPY, t } from '@orbit/shared';
 import {
   DRAFT_CARD,
   LIST_ROWS,
@@ -683,8 +683,8 @@ describe('the inspector (board 1/2 ②)', () => {
     await chooseDelete();
     expect(deletes()).toEqual([]);
     const shown = dialog()!;
-    expect(shown.textContent).toContain(scheduleFill(SCHEDULE_COPY.deleteConfirm.title, { title: 'Codex stable check' }));
-    expect(shown.textContent).toContain(SCHEDULE_COPY.deleteConfirm.body);
+    expect(shown.textContent).toContain(t(SCHEDULE_COPY.deleteConfirm.title, { title: 'Codex stable check' }));
+    expect(shown.textContent).toContain(t(SCHEDULE_COPY.deleteConfirm.body));
     expect([...shown.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Delete']);
     // The menu closed first: the dialog is not inside a popover.
     expect(document.querySelector('[role="menu"]')).toBeNull();
@@ -895,7 +895,7 @@ describe('Rename… (§8.4 Rename; board docs/mocks/schedule-rename)', () => {
     await rightClick(codexRow());
     await click(menuItem('Delete'));
     expect(document.querySelector('[role="dialog"], [role="alertdialog"]')!.textContent)
-      .toContain(scheduleFill(SCHEDULE_COPY.deleteConfirm.title, { title: 'Codex stable check' }));
+      .toContain(t(SCHEDULE_COPY.deleteConfirm.title, { title: 'Codex stable check' }));
     expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
   });
 

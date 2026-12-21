@@ -21,7 +21,6 @@ import {
   METHOD_LABEL,
   PROVENANCE_LABEL,
   REFUSE_LABEL,
-  REPLY_NOT_SENT,
   REPLY_SENT_TO_SESSION,
   REPLY_WRITTEN_ON_TASK,
   changeSummary,
@@ -942,7 +941,7 @@ describe('the receipt a decision leaves in the conversation', () => {
       sessionId: toSession.sessionId,
       reason: 'SESSION_ENDED_WITHOUT_TASK',
     });
-    expect(html).toContain(REPLY_NOT_SENT.SESSION_ENDED_WITHOUT_TASK);
+    expect(html).toContain('not sent — the proposing session had ended and ran no task');
     expect(html).not.toContain(REPLY_SENT_TO_SESSION);
     expect(html).not.toContain(REPLY_WRITTEN_ON_TASK);
   });

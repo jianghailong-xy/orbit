@@ -4,6 +4,8 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { Segmented } from './ui/Segmented';
+import { formatUiNumber, type UiLanguage } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 
 /**
  * Where a projects row's three columns stop fitting on one line.
@@ -25,13 +27,13 @@ export type ProjectFilter = 'OPEN' | 'DONE' | 'CANCELLED';
 /** A local view over the one OPEN response. Running and Ready never become lifecycle states. */
 export type OpenProjectView = 'ALL' | 'RUNNING' | 'READY';
 
-const HISTORY_OPTIONS: { label: string; value: Exclude<ProjectFilter, 'OPEN'> }[] = [
-  { label: 'Completed', value: 'DONE' },
-  { label: 'Cancelled', value: 'CANCELLED' },
-];
+const HISTORY_OPTIONS = [
+  { label: 'common.statusCompleted', value: 'DONE' },
+  { label: 'common.statusCancelled', value: 'CANCELLED' },
+] as const satisfies readonly { label: string; value: Exclude<ProjectFilter, 'OPEN'> }[];
 
-function counted(label: string, count: number | undefined): string {
-  return count === undefined ? label : `${label} ${count.toLocaleString('en-US')}`;
+function counted(label: string, count: number | undefined, language: UiLanguage): string {
+  return count === undefined ? label : `${label} ${formatUiNumber(count, language)}`;
 }
 
 /**
@@ -63,26 +65,27 @@ export function ProjectsToolbar({
   readyCount?: number;
   onNewProject: () => void;
 }) {
+  const { t, resolved } = useLocale();
   const phone = useMediaQuery(PROJECTS_PHONE_QUERY);
   const scopeHeadingId = useId();
   const open = filter === 'OPEN';
   const openOptions: { label: string; value: OpenProjectView }[] = [
-    { label: 'All', value: 'ALL' },
-    { label: counted('Running', runningCount), value: 'RUNNING' },
-    { label: counted('Ready', readyCount), value: 'READY' },
+    { label: t('projects.projectScopeAll'), value: 'ALL' },
+    { label: counted(t('common.running'), runningCount, resolved), value: 'RUNNING' },
+    { label: counted(t('projects.projectScopeReady'), readyCount, resolved), value: 'READY' },
   ];
 
   return (
     <>
       <div className="projects-title-row">
-        <h1 className="page-title">Projects</h1>
+        <h1 className="page-title">{t('common.navProjects')}</h1>
         <div className="projects-title-actions">
           <Button
             variant="text"
             className="projects-scope-action"
             onClick={() => onFilterChange(open ? 'DONE' : 'OPEN')}
           >
-            {open ? 'History' : 'Open projects'}
+            {open ? t('projects.projectHistory') : t('projects.projectOpenProjects')}
           </Button>
           {/* The label goes on a phone, the accessible name does not. */}
           <Button
@@ -90,9 +93,9 @@ export function ProjectsToolbar({
             variant="primary"
             icon={<PlusOutlined />}
             onClick={onNewProject}
-            aria-label={phone ? 'New project' : undefined}
+            aria-label={phone ? t('projects.projectNew') : undefined}
           >
-            {phone ? null : 'New project'}
+            {phone ? null : t('projects.projectNew')}
           </Button>
         </div>
       </div>
@@ -102,8 +105,8 @@ export function ProjectsToolbar({
           className="projects-toolbar-search"
           // Titles AND goals, said out loud: the goal is a paragraph the row only shows a line of,
           // so a reader typing a word they remember from it has no other way to know it counts.
-          placeholder="Search projects and goals"
-          aria-label="Search projects"
+          placeholder={t('projects.projectSearchPlaceholder')}
+          aria-label={t('projects.projectSearchLabel')}
           prefix={<SearchOutlined style={{ color: 'var(--text-4)' }} />}
           allowClear
           onClear={() => onSearchChange('')}
@@ -113,7 +116,7 @@ export function ProjectsToolbar({
 
         <div className="projects-toolbar-scope">
           <h2 id={scopeHeadingId} className="projects-toolbar-scope-label">
-            {open ? 'Open projects' : 'Project history'}
+            {open ? t('projects.projectOpenProjects') : t('projects.projectHistoryHeading')}
           </h2>
           {open ? (
             <Segmented<OpenProjectView>
@@ -129,7 +132,7 @@ export function ProjectsToolbar({
               aria-labelledby={scopeHeadingId}
               value={filter}
               onValueChange={(value) => onFilterChange(value)}
-              options={HISTORY_OPTIONS}
+              options={HISTORY_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
             />
           )}
         </div>

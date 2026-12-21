@@ -430,7 +430,7 @@ export function SessionMoveModal({
                   <small>{row.detail}</small>
                 </span>
                 {row.enabled && (() => {
-                  const managedRow = managedRowOf(managed, row.target.runnerId);
+                  const managedRow = managedRowOf(managed, row.target.runnerId, t);
                   if (managedRow) {
                     return managedRow.kind === 'available' ? null : (
                       <span className="move-dialog-pill" data-managed-kind={managedRow.kind}>{managedRow.label}</span>

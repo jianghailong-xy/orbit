@@ -14,6 +14,7 @@ import {
   modelPlanUsage,
   planUsageRowSpent,
   type PlanUsageDisplayRow,
+  planUsageGroupName,
 } from '../lib/planUsage';
 import {
   CodexResetAccount,
@@ -75,10 +76,6 @@ function extraUsageWords(label: string, t: TranslateFn): string {
   return t('sessions.planUsageExtraUsed', { amount: label.replace(/ used$/, '') });
 }
 
-/** A Codex bucket's heading ("codex_other limit"), or another engine's own name for it. */
-const groupName = (label: string, t: TranslateFn): string =>
-  label.endsWith(' limit') ? t('sessions.composerWindowNamed', { name: label.slice(0, -' limit'.length) }) : label;
-
 function SwitchAccountIcon() {
   return (
     <svg
@@ -139,7 +136,7 @@ export function PlanUsageIndicator({
   const codexAccounts = reset?.runner.engines?.find((entry) => entry.engine === 'codex')?.accounts ?? [];
   // The confirmation names the account where the runner has more than one to tell apart.
   const sessionLabel =
-    codexAccounts.length > 1 ? accountNameOf(codexAccounts.find((each) => each.id === sessionSlot) ?? { id: sessionSlot }) : undefined;
+    codexAccounts.length > 1 ? accountNameOf(codexAccounts.find((each) => each.id === sessionSlot) ?? { id: sessionSlot }, t) : undefined;
   const busy = !!ownCredit?.busy;
   // The confirmation open over the popover.
   const confirming = !!ownCredit?.confirmOpen;
@@ -190,7 +187,7 @@ export function PlanUsageIndicator({
         const said = remaining && !headline ? t('sessions.planUsageRemaining', { percent: String(percent) }) : reading(row, t);
         return (
           <div className="cu-row" key={key}>
-            {groupLabel && <div className="cu-label">{groupName(groupLabel, t)}</div>}
+            {groupLabel && <div className="cu-label">{planUsageGroupName(groupLabel, t)}</div>}
             <div className="cu-head">
               <span className="cu-label">{windowName(label, t)}</span>
               {/* Cursor's included allowance counts what is left: said so, or 100% reads spent. It

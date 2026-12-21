@@ -4,6 +4,9 @@ import { encodeId } from './idCodec';
 import { englishTranslator, type Translator } from './locale';
 import { planUsageRows } from './planUsage';
 import type { PoolMember, PoolMemberState, ProviderPool } from './providerPools';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 const resolveT = (t?: Translator['t']): Translator['t'] => (typeof t === 'function' ? t : englishTranslator.t);
 
@@ -170,8 +173,9 @@ export function poolSessionLoginMember(
   pool: ProviderPool,
   login: CodexLogin | null | undefined,
   now: number = Date.now(),
+  t: TranslateFn = englishT,
 ): { member: PoolMember; current: boolean } | null {
   if (!login) return null;
-  const member = withLogin(pool, now).members.find((m) => m.login?.fingerprint === login.fingerprint);
+  const member = withLogin(pool, now, t).members.find((m) => m.login?.fingerprint === login.fingerprint);
   return member ? { member, current: true } : null;
 }

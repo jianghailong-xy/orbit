@@ -19,7 +19,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { SESSION_CREATED_TASKS_COPY } from '@orbit/shared';
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, openTaskListConsole } from '../api';
@@ -69,6 +69,7 @@ import {
   writeTaskSort,
 } from '../lib/taskSorting';
 import { useToast } from '../lib/toast';
+import { renderSegments, useLocale } from '../lib/locale';
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
 import { Checkbox } from '../components/ui/Checkbox';
@@ -84,6 +85,8 @@ import { Spinner } from '../components/ui/Spinner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../components/ui/Tooltip';
 import type { SessionReach } from '../lib/sessionReach';
 import '../components/ui/Badge.css';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // A checkbox is focusable but is not text entry, and clicking a row's checkbox leaves the
 // focus sitting on it — so treating every <input> as "typing" would silence the whole list
@@ -179,7 +182,7 @@ interface BatchRunVars {
  * Built as a function rather than written inline for the same reason `runNowMutationOptions` is:
  * everything here happens after the server answers, behind a button no static render can press.
  */
-export function runRowMutationOptions(qc: QueryClient, message: RunToast) {
+export function runRowMutationOptions(qc: QueryClient, message: RunToast, t: TranslateFn = englishT) {
   return {
     // A press whose ANSWER was lost is resent under the same name — see `runRequestResend`. Safe
     // here and nowhere else, because this request carries one.
@@ -187,7 +190,7 @@ export function runRowMutationOptions(qc: QueryClient, message: RunToast) {
     mutationFn: ({ id, triggerId }: RunRowVars) =>
       api(`/tasks/${id}/execute`, { method: 'POST', body: { triggerId } }),
     onSuccess: (_res: unknown, { id, projectId }: RunRowVars) => {
-      message.success('Run started');
+      message.success(t('projects.listRunStarted'));
       // Returned, never fired and forgotten: the mutation stays pending until those views have
       // actually refetched, rather than re-enabling the button over the row it just spent.
       return refreshTaskScheduleViews(qc, id, projectId);
@@ -195,7 +198,7 @@ export function runRowMutationOptions(qc: QueryClient, message: RunToast) {
     // A press over a stale row — this copy still says FAILED, the platform re-dispatched the task
     // seconds ago — is the one the reported failure came through. The refusal names the run that
     // has it, so the answer is where to go rather than a sentence about execution claims.
-    onError: (e: Error) => reportTaskRunConflict(message, e),
+    onError: (e: Error) => reportTaskRunConflict(message, e, t),
   };
 }
 
@@ -220,27 +223,32 @@ export function runRowMutationOptions(qc: QueryClient, message: RunToast) {
  * A batch that dispatched NOTHING refreshes nothing: no `runAt` was spent and no task started, so
  * every refetch it could trigger would redraw precisely what is already on screen.
  */
-export function batchRunMutationOptions(qc: QueryClient, message: RunToast, dismiss: () => void) {
+export function batchRunMutationOptions(
+  qc: QueryClient,
+  message: RunToast,
+  dismiss: () => void,
+  t: TranslateFn = englishT,
+) {
   return {
     // As on the single door: one press, one name, resent only when no answer came back.
     ...runRequestResend,
     mutationFn: ({ tasks, maxConcurrent, triggerId }: BatchRunVars) =>
       api<BatchRunResult>('/tasks/batch-execute', {
         method: 'POST',
-        body: { taskIds: tasks.map((t) => t.id), maxConcurrent, triggerId },
+        body: { taskIds: tasks.map((task) => task.id), maxConcurrent, triggerId },
       }),
     onSuccess: (res: BatchRunResult, { tasks }: BatchRunVars) => {
       dismiss();
-      const parts = [`Triggered ${res.dispatched} task(s)`];
-      if (res.failed.length) parts.push(`${res.failed.length} failed`);
+      const parts = [t('projects.listTriggered', { count: String(res.dispatched) })];
+      if (res.failed.length) parts.push(t('projects.listTriggerFailed', { count: String(res.failed.length) }));
       // A bare skip count leaves the user with no idea why nothing ran — the endpoint
       // reports a reason per task, so surface them tallied instead of dropping them.
-      if (res.skipped.length) parts.push(`${res.skipped.length} skipped (${tallyReasons(res.skipped)})`);
+      if (res.skipped.length) parts.push(t('projects.listTriggerSkipped', { count: String(res.skipped.length), reasons: tallyReasons(res.skipped) }));
       message[res.dispatched ? 'success' : 'warning'](parts.join(', '));
       if (!res.dispatched) return undefined;
       return refreshManyTaskScheduleViews(qc, tasks);
     },
-    onError: (e: Error) => message.error("Couldn't start the tasks", e.message),
+    onError: (e: Error) => message.error(t('projects.listStartFailed'), e.message),
   };
 }
 
@@ -269,6 +277,7 @@ function BatchesTable({
   loading: boolean;
   onPick: (label: string) => void;
 }) {
+  const { t } = useLocale();
   // Label order, not size order: these read as a progress table, and one whose rows reorder as
   // the work moves is one nobody can follow across two refreshes. For `CC-MAIN-yyyy-ww` it is
   // also chronological for free.
@@ -291,7 +300,7 @@ function BatchesTable({
   if (rows.length === 0) {
     return (
       <div style={{ padding: '24px 16px', color: 'var(--text-3)', fontSize: 13 }}>
-        No labels here yet. Agents add them when they file a task.
+        {t('projects.listNoLabels')}
       </div>
     );
   }
@@ -310,17 +319,17 @@ function BatchesTable({
   return (
     <div className="orbit-batchlist">
       <div className="col-head-row">
-        {head('label', 'Label', 'batch-name')}
-        <div className="col-head batch-meter">Progress</div>
-        {head('done', 'Done', 'batch-num')}
-        <div className="col-head batch-num">Total</div>
-        {head('remaining', 'Left', 'batch-num')}
+        {head('label', t('projects.listLabelColumn'), 'batch-name')}
+        <div className="col-head batch-meter">{t('projects.listProgress')}</div>
+        {head('done', t('common.statusDone'), 'batch-num')}
+        <div className="col-head batch-num">{t('settings.deepseekTotal')}</div>
+        {head('remaining', t('projects.taskCommitsLeft'), 'batch-num')}
       </div>
       {sorted.map((row) => {
         const donePct = (row.done / row.total) * 100;
         const runPct = (row.inProgress / row.total) * 100;
         return (
-          <Tooltip key={row.label} content={`Show the ${row.total.toLocaleString()} tasks labelled ${row.label}`} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <Tooltip key={row.label} content={t('projects.listLabelHint', { count: row.total.toLocaleString(), label: row.label })} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
             <div
               className="batch-row clickable"
               onClick={() => onPick(row.label)}
@@ -349,7 +358,7 @@ function BatchesTable({
       })}
       {truncated && (
         <div className="batch-truncated">
-          Showing the {rows.length.toLocaleString()} largest of {labelTotal.toLocaleString()} labels.
+          {t('projects.listLabelsTruncated', { shown: rows.length.toLocaleString(), total: labelTotal.toLocaleString() })}
         </div>
       )}
     </div>
@@ -391,6 +400,7 @@ export function taskScopeMenuItems(
   unlisted: number | undefined,
   current: string,
   onPick?: (path: string) => void,
+  t: TranslateFn = englishT,
 ): MenuItem[] {
   const row = (title: string, count?: number, dot?: string) => (
     <span className="tasks-scope-row">
@@ -418,19 +428,20 @@ export function taskScopeMenuItems(
   const done = own.filter(finished);
   const showUnlisted = unlisted === undefined || unlisted > 0 || current === '/lists/none';
   return [
-    scope('/tasks', 'All tasks'),
-    ...(showUnlisted ? [scope('/lists/none', 'No list', unlisted)] : []),
+    scope('/tasks', t('projects.listAllTasks')),
+    ...(showUnlisted ? [scope('/lists/none', t('projects.taskNoList'), unlisted)] : []),
     ...(active.length || done.length ? [{ type: 'separator' as const, key: 'rule' }] : []),
     ...(active.length
-      ? [{ type: 'group' as const, key: 'lists', label: `Task List · ${active.length}`, children: active.map(listItem) }]
+      ? [{ type: 'group' as const, key: 'lists', label: t('projects.listGroupLists', { count: String(active.length) }), children: active.map(listItem) }]
       : []),
     ...(done.length
-      ? [{ type: 'group' as const, key: 'completed', label: `Completed · ${done.length}`, children: done.map(listItem) }]
+      ? [{ type: 'group' as const, key: 'completed', label: t('projects.listGroupCompleted', { count: String(done.length) }), children: done.map(listItem) }]
       : []),
   ];
 }
 
 export function TaskListView() {
+  const { t, segments, resolved } = useLocale();
   const loc = useLocation();
   const navigate = useNavigate();
   const message = useToast();
@@ -528,7 +539,7 @@ export function TaskListView() {
   // picked, so it shows its members whoever filed them.
   const scopeProjectId = isListView || createdIn ? undefined : 'none';
   const createdInSession = useQuery(sessionQuery(createdIn));
-  const createdInTitle = createdInSession.data?.title?.trim() || 'this session';
+  const createdInTitle = createdInSession.data?.title?.trim() || t('projects.listThisSession');
 
   // Every view — all tasks, one user list, the unlisted bucket — pages through the same cursor
   // endpoint, which executes the status/title/list filters server-side, so even an owner with
@@ -591,7 +602,7 @@ export function TaskListView() {
       return listPollMs(
         !streamDown(),
         q,
-        pages.some((page) => page.items.some((t: any) => t.running || t.queued)) ? 5_000 : 15_000,
+        pages.some((page) => page.items.some((row: any) => row.running || row.queued)) ? 5_000 : 15_000,
       );
     },
   });
@@ -706,7 +717,7 @@ export function TaskListView() {
   // Re-sorting or re-searching keeps the selection — the rows are still there — but voids
   // the anchor: a range is defined by two rows' positions, which just moved under it.
   useEffect(() => setSelection(dropAnchor), [sortField, sortDir, query]);
-  const pageTitle = isListView ? (listRow?.title ?? '') : isUnlisted ? 'No list' : 'All tasks';
+  const pageTitle = isListView ? (listRow?.title ?? '') : isUnlisted ? t('projects.taskNoList') : t('projects.listAllTasks');
 
   // ── The list's console ────────────────────────────────────────────────────────────────────
   //
@@ -724,7 +735,7 @@ export function TaskListView() {
     } catch (e) {
       // The common cause is a list with no foreman and no workspace to fall back on, which the
       // server explains; surfacing its message beats a generic failure the user cannot act on.
-      message.error("Couldn't open the steering session", e instanceof Error ? e.message : undefined);
+      message.error(t('projects.listConsoleFailed'), e instanceof Error ? e.message : undefined);
       setOpeningConsole(false);
     }
   };
@@ -757,19 +768,19 @@ export function TaskListView() {
       // close button does — back to the list, not a task URL for something that no longer exists.
       if (selectedTaskId === id) closeTask();
       qc.removeQueries({ queryKey: ['task', id], exact: true });
-      message.success('Task deleted');
+      message.success(t('projects.listTaskDeleted'));
       await invalidateAfterDelete();
     },
-    onError: (e: Error) => message.error("Couldn't delete the task", e.message),
+    onError: (e: Error) => message.error(t('projects.listTaskDeleteFailed'), e.message),
   });
   // Single-task run/retry from the row's hover actions, and the bulk Run behind the modal. Both
   // are built above, where what they refresh can be asserted against a seeded cache.
-  const runOne = useMutation(runRowMutationOptions(qc, message));
+  const runOne = useMutation(runRowMutationOptions(qc, message, t));
   const batchRun = useMutation(
     batchRunMutationOptions(qc, message, () => {
       setBatchOpen(false);
       setSelection(EMPTY_SELECTION);
-    }),
+    }, t),
   );
   const batchStop = useMutation({
     mutationFn: (body: { taskIds: string[] }) =>
@@ -780,11 +791,11 @@ export function TaskListView() {
     onSuccess: (res) => {
       setSelection(EMPTY_SELECTION);
       message[res.stopped ? 'success' : 'info'](
-        res.stopped ? `Stopped ${res.stopped} run(s)` : 'No running tasks to stop',
+        res.stopped ? t('projects.listStoppedRuns', { count: String(res.stopped) }) : t('projects.listNothingToStop'),
       );
       invalidate();
     },
-    onError: (e: Error) => message.error("Couldn't stop the tasks", e.message),
+    onError: (e: Error) => message.error(t('projects.listStopFailed'), e.message),
   });
   const batchAssign = useMutation({
     mutationFn: (body: { taskIds: string[]; assigneeId: string | null }) =>
@@ -792,10 +803,10 @@ export function TaskListView() {
     onSuccess: (res) => {
       setAssignOpen(false);
       setSelection(EMPTY_SELECTION);
-      message.success(`Set assignee on ${res.updated} task(s)`);
+      message.success(t('projects.listAssigneeSet', { count: String(res.updated) }));
       invalidate();
     },
-    onError: (e: Error) => message.error("Couldn't set the assignee", e.message),
+    onError: (e: Error) => message.error(t('projects.listAssigneeFailed'), e.message),
   });
   const batchDelete = useMutation({
     mutationFn: deleteTasks,
@@ -806,18 +817,18 @@ export function TaskListView() {
       // …and the address the panel owns goes back to the list with it.
       if (selectedTaskId && deletedIds.has(selectedTaskId)) closeTask();
       for (const id of ids) qc.removeQueries({ queryKey: ['task', id], exact: true });
-      message.success(`Deleted ${res.deleted} task${res.deleted === 1 ? '' : 's'}`);
+      message.success(t('projects.listDeleted', { count: res.deleted }));
       await invalidateAfterDelete();
     },
     // Keep the selection intact on failure so the user can inspect the error and retry.
-    onError: (e: Error) => message.error("Couldn't delete the tasks", e.message),
+    onError: (e: Error) => message.error(t('projects.listDeleteFailed'), e.message),
   });
 
   // The rows currently shown, ordered by the selected sort field/direction. The server has
   // already narrowed the scope and the status filter; re-applying the filter here keeps a row
   // whose status changed under a poll from lingering in a tab it no longer belongs to.
   const visibleRows = useMemo(
-    () => taskData.filter((t: any) => matchesTaskFilter(t, filter)),
+    () => taskData.filter((row: any) => matchesTaskFilter(row, filter)),
     [taskData, filter],
   );
   const rows = useMemo(() => {
@@ -866,7 +877,7 @@ export function TaskListView() {
   // When every visible task shares one assignee, the column is pure repetition: drop it and
   // surface the assignee once. `name` is null when all are unassigned (nothing to surface).
   const uniformAssignee = useMemo(() => {
-    const names = new Set(taskData.map((t: any) => t.assignee?.name ?? null));
+    const names = new Set(taskData.map((row: any) => row.assignee?.name ?? null));
     return names.size === 1 ? { name: [...names][0] as string | null } : null;
   }, [taskData]);
 
@@ -891,20 +902,20 @@ export function TaskListView() {
     // Ready — a leftover from when Ready was the default — which left the selected tab looking
     // like something the reader had picked rather than where the page opens.
     const opts = [
-      { value: 'ALL', label: seg('All', counts.total) },
-      { value: 'ONGOING', label: seg('Open', counts.open + counts.inProgress) },
-      { value: 'RUNNABLE', label: seg('Ready', counts.runnable) },
-      { value: 'RUNNING', label: seg('Running', counts.running) },
-      { value: 'FAILED', label: seg('Failed', counts.failed, counts.failed > 0) },
-      { value: 'DONE', label: seg('Done', counts.done) },
+      { value: 'ALL', label: seg(t('sessions.listAll'), counts.total) },
+      { value: 'ONGOING', label: seg(t('common.statusOpen'), counts.open + counts.inProgress) },
+      { value: 'RUNNABLE', label: seg(t('projects.listTabReady'), counts.runnable) },
+      { value: 'RUNNING', label: seg(t('common.running'), counts.running) },
+      { value: 'FAILED', label: seg(t('common.statusFailed'), counts.failed, counts.failed > 0) },
+      { value: 'DONE', label: seg(t('common.statusDone'), counts.done) },
     ];
     // Cancelled is rare — only surface the tab once something's been cancelled (or while
     // it's the active filter, so a deep-linked CANCELLED view can still navigate away).
     if (counts.cancelled > 0 || filter === 'CANCELLED') {
-      opts.push({ value: 'CANCELLED', label: seg('Cancelled', counts.cancelled) });
+      opts.push({ value: 'CANCELLED', label: seg(t('common.statusCancelled'), counts.cancelled) });
     }
     return opts;
-  }, [counts, filter]);
+  }, [counts, filter, t]);
 
   // ── Multi-select / batch-run derived state ──
   // The rows the batch actions operate on. This — not selection.ids — is what the bulk bar
@@ -933,7 +944,7 @@ export function TaskListView() {
   const openBatch = () => {
     if (runnableRows.length === 0) {
       message.warning(
-        'None of the selected tasks are ready to run (no assignee, no runner bound, unmet prerequisites, or already running)',
+        t('projects.listNoneReady'),
       );
       return;
     }
@@ -1166,13 +1177,13 @@ export function TaskListView() {
     // task that failed, was re-dispatched two seconds later, and still reads FAILED here. The row
     // carries no session id, so it opens the task, where the run is named — and if this copy is
     // stale enough to draw Retry anyway, the refusal it meets carries the run and points at it.
-    const entry = taskRunEntry(r);
+    const entry = taskRunEntry(r, t);
     const isRetry = entry.kind === 'RETRY';
     // When the server will start this task by itself, read on the viewer's own wall clock. Null
     // for the ordinary unscheduled row and for an unreadable value alike, so neither renders a
     // marker — and neither renders the words "Invalid Date". `scheduledStart` owns that rule;
     // the project page's rows read the same one, so the two cannot drift.
-    const starts = scheduledStart(r.runAt);
+    const starts = scheduledStart(r.runAt, resolved);
     return (
       <div
         className={`task-row clickable${selected ? ' selected' : ''}${
@@ -1218,7 +1229,7 @@ export function TaskListView() {
           {r.accountHold && !r.hold && !r.running && !r.queued ? <TaskAccountHoldLine hold={r.accountHold} /> : null}
           {r.blocked ? (
             <Tooltip
-              content={r.dependencyState === 'BLOCKED_FAILED' ? 'Prerequisite cancelled — resolve it' : 'Waiting for prerequisites'}
+              content={r.dependencyState === 'BLOCKED_FAILED' ? t('projects.listPrerequisiteCancelled') : t('projects.taskHintWaiting')}
             >
               <LockOutlined
                 style={{
@@ -1249,13 +1260,13 @@ export function TaskListView() {
               The tooltip stays for a sighted reader hovering, where it can also afford the exact
               instant a to-the-minute local rendering rounds off. */}
           {starts ? (
-            <Tooltip content={`Starts once, at ${starts.local} in your own time zone (${starts.iso})`} delay={TEXT_TOOLTIP_DELAY_MS}>
+            <Tooltip content={t('projects.listStartsOnce', { time: starts.local, iso: starts.iso })} delay={TEXT_TOOLTIP_DELAY_MS}>
               <time
                 className="task-run-at"
                 dateTime={starts.iso}
               >
-                Starts {starts.local}
-                <span className="task-run-at-note">, once, in your own time zone</span>
+                {t('projects.taskStartsAt', { time: starts.local })}
+                <span className="task-run-at-note">{t('projects.listStartsOnceNote')}</span>
               </time>
             </Tooltip>
           ) : null}
@@ -1273,7 +1284,7 @@ export function TaskListView() {
                 <span className="task-cell">{assigneeName}</span>
               </>
             ) : (
-              <span className="task-cell">Unassigned</span>
+              <span className="task-cell">{t('sessions.orbitLinkUnassigned')}</span>
             )}
           </div>
         )}
@@ -1310,12 +1321,12 @@ export function TaskListView() {
             )
           )}
           <Popconfirm
-            title="Delete this task?"
+            title={t('projects.taskDeleteTitle')}
             // A run in flight is stopped, not detached: with the task gone it has no way left to
             // finish, so leaving it would park it forever. Worth saying before the click.
-            description="A run still in flight is stopped. This action cannot be undone."
-            confirmText="Delete"
-            cancelText="Cancel"
+            description={t('projects.taskDeleteBody')}
+            confirmText={t('common.delete')}
+            cancelText={t('common.cancel')}
             danger
             confirmLoading={remove.isPending && remove.variables === r.id}
             onConfirm={() => remove.mutate(r.id)}
@@ -1325,7 +1336,7 @@ export function TaskListView() {
                 variant="text"
                 danger
                 icon={<DeleteOutlined />}
-                aria-label={`Delete ${r.title}`}
+                aria-label={t('projects.listDeleteNamed', { title: r.title })}
                 loading={remove.isPending && remove.variables === r.id}
                 disabled={remove.isPending && remove.variables !== r.id}
                 onClick={(e) => e.stopPropagation()}
@@ -1358,8 +1369,9 @@ export function TaskListView() {
                     unlistedCount.data?.counts?.total,
                     scopePath,
                     (path) => navigate(path),
+                    t,
                   )}
-                  tooltip="Choose which tasks to show"
+                  tooltip={t('projects.listChooseScope')}
                   trigger={
                     <button type="button" className="tasks-scope-trigger">
                       {pageTitle}
@@ -1369,13 +1381,13 @@ export function TaskListView() {
                 />
               </h1>
               {isListView && (
-                <Tooltip content="Open the conversation this list is steered from" side="bottom" align="end">
+                <Tooltip content={t('projects.listConsoleHint')} side="bottom" align="end">
                   <Button
                     size="small"
                     onClick={openConsole}
                     loading={openingConsole}
                   >
-                    Steering session ›
+                    {t('projects.listConsole')}
                   </Button>
                 </Tooltip>
               )}
@@ -1388,8 +1400,8 @@ export function TaskListView() {
                 value={view}
                 onValueChange={setView}
                 options={[
-                  { label: 'Tasks', value: 'tasks' },
-                  { label: 'Batches', value: 'batches' },
+                  { label: t('sessions.transcriptTasks'), value: 'tasks' },
+                  { label: t('projects.listBatches'), value: 'batches' },
                 ]}
               />
             )}
@@ -1407,21 +1419,23 @@ export function TaskListView() {
                   />
                 </div>
                 <div className="task-progress-text">
-                  Done <b>{counts.done}</b> / {counts.total}
-                  <span className="sep">·</span>Open {counts.open + counts.inProgress}
+                  {renderSegments(segments('projects.listDoneOf', { done: String(counts.done), total: String(counts.total) }), {
+                    0: (children) => <b>{children}</b>,
+                  })}
+                  <span className="sep">·</span>{t('projects.listOpenCount', { count: String(counts.open + counts.inProgress) })}
                   {counts.running > 0 && (
                     <>
-                      <span className="sep">·</span>Running {counts.running}
+                      <span className="sep">·</span>{t('projects.listRunningCount', { count: String(counts.running) })}
                     </>
                   )}
                   {counts.queued > 0 && (
                     <>
-                      <span className="sep">·</span>Queued {counts.queued}
+                      <span className="sep">·</span>{t('projects.listQueuedCount', { count: String(counts.queued) })}
                     </>
                   )}
                   {counts.failed > 0 && (
                     <>
-                      <span className="sep">·</span>Failed {counts.failed}
+                      <span className="sep">·</span>{t('projects.listFailedCount', { count: String(counts.failed) })}
                     </>
                   )}
                 </div>
@@ -1432,10 +1446,15 @@ export function TaskListView() {
               <div className="tasks-scope-note">
                 <ProjectOutlined />
                 <span>
-                  Tasks outside projects. <b>{counts.inProjects!.tasks.toLocaleString()}</b> tasks in{' '}
-                  {counts.inProjects!.projects.toLocaleString()} projects are on their project pages.
+                  {renderSegments(
+                    segments('projects.listOutsideProjects', {
+                      tasks: counts.inProjects!.tasks.toLocaleString(),
+                      projects: counts.inProjects!.projects.toLocaleString(),
+                    }),
+                    { 0: (children) => <b>{children}</b> },
+                  )}
                 </span>
-                <a onClick={() => navigate('/projects')}>Projects ›</a>
+                <a onClick={() => navigate('/projects')}>{t('projects.listProjectsLink')}</a>
               </div>
             )}
 
@@ -1448,35 +1467,35 @@ export function TaskListView() {
                 // never has to share width with the filters (which made it wrap to a 2nd line).
                 // Clear restores the filter toolbar.
                 <div className="tasks-bulkbar" ref={bulkbarRef}>
-                  <span className="tasks-bulkbar-count">{selectedRows.length} selected</span>
+                  <span className="tasks-bulkbar-count">{t('projects.listSelected', { count: String(selectedRows.length) })}</span>
                   <Button
                     variant="primary"
                     size="small"
                     icon={<PlayCircleOutlined />}
                     onClick={openBatch}
                   >
-                    Run
+                    {t('projects.taskRunRun')}
                   </Button>
                   <Popconfirm
-                    title="Stop selected tasks?"
-                    description="Cancels each selected task's running or queued run."
-                    confirmText="Stop"
+                    title={t('projects.listStopTitle')}
+                    description={t('projects.listStopBody')}
+                    confirmText={t('sessions.transcriptStop')}
                     danger
                     onConfirm={() => batchStop.mutate({ taskIds: selectedRows.map((r: any) => r.id) })}
                     trigger={
                       <Button size="small" danger icon={<StopOutlined />} loading={batchStop.isPending}>
-                        Stop
+                        {t('sessions.transcriptStop')}
                       </Button>
                     }
                   />
                   <Button size="small" icon={<UserOutlined />} onClick={openAssign}>
-                    Set assignee
+                    {t('projects.listSetAssignee')}
                   </Button>
                   <Popconfirm
-                    title={`Delete ${selectedRows.length} selected task${selectedRows.length === 1 ? '' : 's'}?`}
-                    description="Runs still in flight are stopped. This action cannot be undone."
-                    confirmText="Delete"
-                    cancelText="Cancel"
+                    title={t('projects.listDeleteTitle', { count: selectedRows.length })}
+                    description={t('projects.listDeleteBody')}
+                    confirmText={t('common.delete')}
+                    cancelText={t('common.cancel')}
                     danger
                     confirmLoading={batchDelete.isPending}
                     onConfirm={() => batchDelete.mutate(selectedRows.map((r: any) => r.id))}
@@ -1487,12 +1506,12 @@ export function TaskListView() {
                         icon={<DeleteOutlined />}
                         loading={batchDelete.isPending}
                       >
-                        Delete
+                        {t('common.delete')}
                       </Button>
                     }
                   />
                   <Button variant="text" size="small" onClick={clearSelection}>
-                    Clear
+                    {t('common.clear')}
                   </Button>
                 </div>
               ) : (
@@ -1508,7 +1527,7 @@ export function TaskListView() {
                     allowClear
                     onClear={() => setQuery('')}
                     prefix={<SearchOutlined style={{ color: 'var(--text-3)' }} />}
-                    placeholder="Search tasks"
+                    placeholder={t('projects.listSearch')}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
@@ -1520,7 +1539,7 @@ export function TaskListView() {
                       // A picker, not a wall of chips: this deployment has 110 labels, and every
                       // one of them as a toggle would be wallpaper rather than a control.
                       maxTagCount={2}
-                      placeholder="Labels"
+                      placeholder={t('sessions.consoleSettingsLabels')}
                       value={labels}
                       onValueChange={setLabels}
                       options={labelRows.map((row) => ({
@@ -1528,7 +1547,7 @@ export function TaskListView() {
                         label: row.label,
                         // The count is why one label is worth picking over another; showing it
                         // here saves a round trip through the table to find that out.
-                        title: `${row.done}/${row.total} done`,
+                        title: t('projects.listLabelDone', { done: String(row.done), total: String(row.total) }),
                       }))}
                       renderOption={(option) => {
                         const row = labelRows.find((r) => r.label === option.value);
@@ -1544,16 +1563,15 @@ export function TaskListView() {
                   {createdIn && (
                     // The replaced closable tag: the chip, its text cut to fit, and its close mark,
                     // itself the button.
-                    <Tooltip content={`${SESSION_CREATED_TASKS_COPY.createdInChip}${createdInTitle}`} truncatedOnly>
+                    <Tooltip content={t('projects.listCreatedIn', { title: createdInTitle })} truncatedOnly>
                       <span className="orbit-badge orbit-badge-default tasks-createdin">
                         <span className="tasks-createdin-text">
-                          {SESSION_CREATED_TASKS_COPY.createdInChip}
-                          {createdInTitle}
+                          {t('projects.listCreatedIn', { title: createdInTitle })}
                         </span>
                         <CloseOutlined
                           role="button"
                           tabIndex={0}
-                          aria-label="Remove this filter"
+                          aria-label={t('projects.listRemoveFilter')}
                           className="tasks-createdin-close"
                           onClick={() => setParam('createdIn', '', '')}
                           onKeyDown={(e) => {
@@ -1588,11 +1606,11 @@ export function TaskListView() {
               </div>
             ) : listMissing ? (
               <div style={{ padding: '24px 16px', color: 'var(--text-3)', fontSize: 13 }}>
-                This list could not be loaded.
+                {t('projects.listLoadFailed')}
               </div>
             ) : tasks.isError ? (
               <div style={{ padding: '24px 16px', color: 'var(--text-3)', fontSize: 13 }}>
-                Tasks could not be loaded.
+                {t('projects.listTasksLoadFailed')}
               </div>
             ) : view === 'batches' ? (
               <BatchesTable
@@ -1616,19 +1634,19 @@ export function TaskListView() {
                       disabled={rows.length === 0}
                     />
                   </div>
-                  {sortHead('status', 'Status')}
-                  {sortHead('title', 'Task')}
-                  {showAssigneeCol && sortHead('assignee', 'Assignee')}
+                  {sortHead('status', t('sessions.approvalMergeStatus'))}
+                  {sortHead('title', t('sessions.ownerRequestTask'))}
+                  {showAssigneeCol && sortHead('assignee', t('projects.taskAssignee'))}
                 </div>
 
                 {activeRows.length > 0 && (
                   <div className="task-active-strip">
                     <div className="task-active-head">
-                      <span className="task-active-title">Happening now</span>
+                      <span className="task-active-title">{t('projects.listHappeningNow')}</span>
                       <span className="task-active-hint">
                         {activeTasks.data?.truncated
-                          ? `${activeRows.length} of ${(activeTasks.data?.total ?? 0).toLocaleString()} — open the Failed or Running tab for the rest`
-                          : 'Running, queued, in progress or failed — pinned because the list below is ordered by creation time'}
+                          ? t('projects.listActiveTruncated', { shown: String(activeRows.length), total: (activeTasks.data?.total ?? 0).toLocaleString() })
+                          : t('projects.listActiveHint')}
                       </span>
                     </div>
                     {activeRows.map(renderRow)}
@@ -1640,16 +1658,16 @@ export function TaskListView() {
                 {rows.length === 0 ? (
                   <div style={{ padding: '24px 16px', color: 'var(--text-3)', fontSize: 13 }}>
                     {query.trim()
-                      ? `No tasks match “${query.trim()}”.`
+                      ? t('projects.listNoMatch', { query: query.trim() })
                       : filter === 'RUNNABLE'
-                        ? 'No tasks are ready to run.'
+                        ? t('projects.listEmptyReady')
                         : filter === 'RUNNING'
-                          ? 'No tasks are running.'
+                          ? t('projects.listEmptyRunning')
                         : isListView
-                        ? 'No tasks in this list yet.'
+                        ? t('projects.listEmptyList')
                         : isUnlisted
-                          ? 'No tasks without a list yet.'
-                          : 'No tasks yet.'}
+                          ? t('projects.listEmptyUnlisted')
+                          : t('projects.listEmpty')}
                   </div>
                 ) : (
                   <>
@@ -1669,8 +1687,10 @@ export function TaskListView() {
                       loading={tasks.isFetchingNextPage}
                       onClick={() => tasks.fetchNextPage()}
                     >
-                      {tasks.isFetchingNextPage ? 'Loading' : 'Load more'} ({taskData.length} of{' '}
-                      {tasks.data?.pages[0]?.total ?? taskData.length})
+                      {t(tasks.isFetchingNextPage ? 'projects.listLoadingMore' : 'projects.listLoadMore', {
+                        loaded: String(taskData.length),
+                        total: String(tasks.data?.pages[0]?.total ?? taskData.length),
+                      })}
                     </Button>
                   </div>
                 )}
@@ -1693,12 +1713,12 @@ export function TaskListView() {
 
       <Dialog
         className="tasks-batch-dialog"
-        title="Run tasks"
+        title={t('projects.listRunTasks')}
         open={batchOpen}
         onClose={() => setBatchOpen(false)}
         footer={
           <>
-            <Button onClick={() => setBatchOpen(false)}>Cancel</Button>
+            <Button onClick={() => setBatchOpen(false)}>{t('common.cancel')}</Button>
             <Button
               variant="primary"
               loading={batchRun.isPending}
@@ -1714,20 +1734,24 @@ export function TaskListView() {
                 })
               }
             >
-              Run
+              {t('projects.taskRunRun')}
             </Button>
           </>
         }
       >
         <p style={{ marginTop: 0 }}>
-          Will run <b>{runnableRows.length}</b> selected task(s)
-          {selectedRows.length > runnableRows.length
-            ? `, skipping ${selectedRows.length - runnableRows.length} that aren't ready (no assignee, no runner bound, unmet prerequisites, or already running)`
-            : ''}
-          .
+          {renderSegments(
+            selectedRows.length > runnableRows.length
+              ? segments('projects.listWillRunSkipping', {
+                  count: String(runnableRows.length),
+                  skipped: String(selectedRows.length - runnableRows.length),
+                })
+              : segments('projects.listWillRun', { count: String(runnableRows.length) }),
+            { 0: (children) => <b>{children}</b> },
+          )}
         </p>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span>Concurrency</span>
+          <span>{t('projects.listConcurrency')}</span>
           <NumberInput
             min={1}
             max={64}
@@ -1735,21 +1759,21 @@ export function TaskListView() {
             onValueChange={(v) => setConcurrency(v ?? 1)}
             style={{ width: 96 }}
           />
-          <span style={{ color: 'var(--text-3)' }}>tasks running at once</span>
+          <span style={{ color: 'var(--text-3)' }}>{t('projects.listConcurrencyUnit')}</span>
         </div>
         <p style={{ marginTop: 10, marginBottom: 0, color: 'var(--text-3)', fontSize: 12 }}>
-          All tasks are submitted at once; at most this many run concurrently in this batch, the rest queue and start as slots free up. This limit applies only to this batch and never changes any runner's own concurrency cap.
+          {t('projects.listConcurrencyHint')}
         </p>
       </Dialog>
 
       <Dialog
         className="tasks-batch-dialog"
-        title="Set assignee"
+        title={t('projects.listSetAssignee')}
         open={assignOpen}
         onClose={() => setAssignOpen(false)}
         footer={
           <>
-            <Button onClick={() => setAssignOpen(false)}>Cancel</Button>
+            <Button onClick={() => setAssignOpen(false)}>{t('common.cancel')}</Button>
             <Button
               variant="primary"
               loading={batchAssign.isPending}
@@ -1760,18 +1784,20 @@ export function TaskListView() {
                 })
               }
             >
-              OK
+              {t('common.ok')}
             </Button>
           </>
         }
       >
         <p style={{ marginTop: 0 }}>
-          Set the assignee (responsible workspace) for <b>{selectedRows.length}</b> selected task(s).
+          {renderSegments(segments('projects.listAssignBody', { count: String(selectedRows.length) }), {
+            0: (children) => <b>{children}</b>,
+          })}
         </p>
         <Combobox
           clearable
           style={{ width: '100%' }}
-          placeholder="Pick a workspace, leave empty to clear the assignee"
+          placeholder={t('projects.listAssignPlaceholder')}
           value={assignWorkspaceId}
           onValueChange={setAssignWorkspaceId}
           options={(workspaces.data ?? []).map((a) => ({ value: a.id, label: a.name }))}

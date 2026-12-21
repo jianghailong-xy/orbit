@@ -1,46 +1,33 @@
+import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
 import { checkDuration } from './checkDuration';
+import { spanWords } from './timeWords';
 import { isRasterImage } from './userFile';
 import { formatFileSize } from './worktreeFile';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What an evidence card says about the files a version of evidence cites (docs/drive-design.md
  * §2.5, §2.6): the words, and the reading of the rows those words come from. The components in
  * `EvidenceFiles.tsx` draw this and decide nothing about it.
  *
- * The native clients keep the same copy, so every word is a declaration or a template literal here,
- * in one file their copy parity tests can read.
+ * The native clients draw the same catalog keys (`projects.evidence…`), so every word is resolved here with the
+ * translator a component passes. The constants are the English of the keys their names say.
  */
 
-/** The file area's small heading. */
-export const EVIDENCE_FILES_HEADING = 'FILES';
 /** The page the file area opens. */
-export const EVIDENCE_FILES_TITLE = 'Evidence files';
-/** After the heading, ahead of the date, once every file has expired. */
-export const EVIDENCE_FILES_EXPIRED = 'EXPIRED';
-/** On the grey tile that takes an expired file's picture, ahead of the date. */
-export const EVIDENCE_FILE_EXPIRED = 'Expired';
-/** The group of the files that were not uploaded in a folder. */
-export const EVIDENCE_FILES_NO_FOLDER = 'Files';
+export const EVIDENCE_FILES_TITLE = englishT('projects.evidenceFilesTitle');
 /** The viewer's button, and the verb on a tile that can only be saved. */
-export const EVIDENCE_FILE_DOWNLOAD = 'Download';
+export const EVIDENCE_FILE_DOWNLOAD = englishT('projects.evidenceFileDownload');
+/** The group of the files that were not uploaded in a folder. */
+export const EVIDENCE_FILES_NO_FOLDER = englishT('projects.evidenceFilesNoFolder');
 /** Under a list with more files than the page holds. */
-export const EVIDENCE_FILES_SHOW_MORE = 'Show more';
+export const EVIDENCE_FILES_SHOW_MORE = englishT('projects.evidenceFilesShowMore');
 /** What a save that failed says. */
-export const EVIDENCE_FILE_DOWNLOAD_FAILED = "Couldn't download the file";
+export const EVIDENCE_FILE_DOWNLOAD_FAILED = englishT('projects.evidenceFileDownloadFailed');
 /** What the area says while the list is read, and when it could not be. */
-export const EVIDENCE_FILES_LOADING = 'Reading…';
-export const EVIDENCE_FILES_UNREAD = 'The files could not be read just now.';
-/** What presses a file's pin, either way (§2.8). */
-export const EVIDENCE_FILE_PIN = 'Pin';
-export const EVIDENCE_FILE_UNPIN = 'Unpin';
-/** What a pinned file says of how long it stays, where one with a date says when it expires. */
-export const EVIDENCE_FILE_PINNED = 'Pinned';
-/** What a press that did not go through says. */
-export const EVIDENCE_FILE_PIN_FAILED = "Couldn't pin the file";
-export const EVIDENCE_FILE_UNPIN_FAILED = "Couldn't unpin the file";
-/** The two lists a test report opens into. */
-export const EVIDENCE_REPORT_FAILED = 'Failed';
-export const EVIDENCE_REPORT_SKIPPED = 'Skipped';
+export const EVIDENCE_FILES_LOADING = englishT('projects.evidenceReading');
+export const EVIDENCE_FILES_UNREAD = englishT('projects.evidenceFilesUnread');
 /** How many thumbnails the card draws before it counts the rest. */
 export const EVIDENCE_FILES_SHOWN = 4;
 /** How many failed cases the card names; the page names the rest. */
@@ -49,13 +36,17 @@ export const EVIDENCE_REPORT_NAMES_SHOWN = 3;
 /** `+5`, on the tile after the last thumbnail. */
 export const evidenceFilesMore = (rest: number): string => `+${rest}`;
 /** `3 of 8`, in the viewer. */
-export const evidenceFilePosition = (position: number, total: number): string => `${position} of ${total}`;
+export const evidenceFilePosition = (position: number, total: number, t: TranslateFn = englishT): string =>
+  t('projects.evidenceFilePosition', { position: String(position), total: String(total) });
 /** `Download report.html`: what a tile that can only be saved is called. */
-export const evidenceFileDownloadName = (name: string): string => `${EVIDENCE_FILE_DOWNLOAD} ${name}`;
+export const evidenceFileDownloadName = (name: string, t: TranslateFn = englishT): string =>
+  t('projects.evidenceFileDownloadName', { name });
 /** `2 more`, under the failed names the card shows. */
-export const evidenceReportNamesMore = (rest: number): string => `${rest} more`;
+export const evidenceReportNamesMore = (rest: number, t: TranslateFn = englishT): string =>
+  t('projects.evidenceMore', { count: String(rest) });
 /** `Revision 2`, ahead of when it was submitted. */
-export const evidenceRevisionLine = (revision: string): string => `Revision ${revision}`;
+export const evidenceRevisionLine = (revision: string, t: TranslateFn = englishT): string =>
+  t('projects.evidenceRevision', { revision });
 
 /** What `file_upload --as test-report` kept of a report (apiserver files/test-report.ts). */
 export interface EvidenceTestReport {
@@ -161,10 +152,10 @@ export function isEvidencePicture(file: Pick<EvidenceFile, 'gone' | 'expiredAt' 
 }
 
 /** The label on a tile with no picture: `HTML`, `JSON`, `FILE`. */
-export function evidenceFileKind(file: Pick<EvidenceFile, 'name' | 'id'>): string {
+export function evidenceFileKind(file: Pick<EvidenceFile, 'name' | 'id'>, t: TranslateFn = englishT): string {
   const name = file.name === null ? '' : evidenceFileSaveName(file);
   const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot + 1).toUpperCase() : 'FILE';
+  return dot > 0 ? name.slice(dot + 1).toUpperCase() : t('projects.evidenceFileKindFile');
 }
 
 /** The thumbnails the card draws: pictures first, so a report does not take a picture's place. */
@@ -177,12 +168,15 @@ export function evidenceFilesOnCard(list: Pick<EvidenceFileList, 'files' | 'file
 }
 
 /** The files, by the folder they were uploaded in and in the order those first appear. */
-export function evidenceFileGroups(files: readonly EvidenceFile[]): { name: string; files: EvidenceFile[] }[] {
+export function evidenceFileGroups(
+  files: readonly EvidenceFile[],
+  t: TranslateFn = englishT,
+): { name: string; files: EvidenceFile[] }[] {
   const groups = new Map<string, EvidenceFile[]>();
   for (const file of files) {
     const path = evidenceFileName(file);
     const slash = path.lastIndexOf('/');
-    const name = slash > 0 ? path.slice(0, slash) : file.folder ?? EVIDENCE_FILES_NO_FOLDER;
+    const name = slash > 0 ? path.slice(0, slash) : file.folder ?? t('projects.evidenceFilesNoFolder');
     const group = groups.get(name);
     if (group) group.push(file);
     else groups.set(name, [file]);
@@ -190,11 +184,11 @@ export function evidenceFileGroups(files: readonly EvidenceFile[]): { name: stri
   return [...groups].map(([name, grouped]) => ({ name, files: grouped }));
 }
 
-/** `Dec 2`, with the year when it is not this one. In English whatever the browser reads, as all copy is. */
-export function evidenceExpiryDate(at: string, now: Date = new Date()): string {
+/** `Dec 2`, with the year when it is not this one. In the interface's language whatever the browser reads, as all copy is. */
+export function evidenceExpiryDate(at: string, now: Date = new Date(), language: UiLanguage = 'en'): string {
   const date = new Date(at);
   const year = date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' as const };
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year });
+  return date.toLocaleDateString(language === 'en' ? 'en-US' : language, { month: 'short', day: 'numeric', ...year });
 }
 
 /** Whether the server offers this file a pin. */
@@ -208,18 +202,31 @@ export function evidenceFileIsPinned(file: Pick<EvidenceFile, 'pinnedAt'>): bool
 }
 
 /** `Expires Dec 2`. */
-export const evidenceFileExpires = (at: string, now?: Date): string => `Expires ${evidenceExpiryDate(at, now)}`;
+export const evidenceFileExpires = (at: string, now?: Date, t: TranslateFn = englishT, language: UiLanguage = 'en'): string =>
+  t('projects.evidenceFileExpires', { date: evidenceExpiryDate(at, now, language) });
 
 /** How long a file with its bytes stays: `Pinned`, `Expires Dec 2`, or nothing where evidence holds it or it never expires. */
-export function evidenceFileKeep(file: Pick<EvidenceFile, 'gone' | 'expiredAt' | 'expiresAt' | 'pinnedAt'>, now?: Date): string | null {
+export function evidenceFileKeep(
+  file: Pick<EvidenceFile, 'gone' | 'expiredAt' | 'expiresAt' | 'pinnedAt'>,
+  now?: Date,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string | null {
   if (evidenceFileIsGone(file)) return null;
-  if (evidenceFileIsPinned(file)) return EVIDENCE_FILE_PINNED;
-  return file.expiresAt ? evidenceFileExpires(file.expiresAt, now) : null;
+  if (evidenceFileIsPinned(file)) return t('projects.evidenceFilePinned');
+  return file.expiresAt ? evidenceFileExpires(file.expiresAt, now, t, language) : null;
 }
 
 /** `Expired Dec 2`, on one line, or `Expired` from a server that does not say when. */
-export function evidenceFileExpiredLine(at: string | null, now?: Date): string {
-  return at === null ? EVIDENCE_FILE_EXPIRED : `${EVIDENCE_FILE_EXPIRED} ${evidenceExpiryDate(at, now)}`;
+export function evidenceFileExpiredLine(
+  at: string | null,
+  now?: Date,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string {
+  return at === null
+    ? t('projects.evidenceFileExpired')
+    : t('projects.evidenceFileExpiredOn', { date: evidenceExpiryDate(at, now, language) });
 }
 
 /** The file after a press of its pin, with what the server answered. */
@@ -240,23 +247,31 @@ const listSize = (list: Pick<EvidenceFileList, 'totalBytes'>): string[] =>
  * `FILES · 9 · 1.8 MB`, and ` · EXPIRED DEC 2` once all of them have, by the last date. One expired file of nine is its
  * own tile's news. A row that went took its date with it, so a list of those says `EXPIRED` alone.
  */
-export function evidenceFilesHeadline(list: EvidenceFileList, now?: Date): string {
-  const line = [EVIDENCE_FILES_HEADING, list.fileCount, ...listSize(list)].join(' · ');
+export function evidenceFilesHeadline(
+  list: EvidenceFileList,
+  now?: Date,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string {
+  const line = [t('projects.evidenceFilesHeading'), list.fileCount, ...listSize(list)].join(' · ');
   if (!evidenceFilesAllGone(list)) return line;
   const last = list.files.reduce<string | null>(
     (latest, { expiredAt }) => (expiredAt !== null && (latest === null || expiredAt > latest) ? expiredAt : latest),
     null,
   );
-  return `${line} · ${EVIDENCE_FILES_EXPIRED}${last === null ? '' : ` ${evidenceExpiryDate(last, now).toUpperCase()}`}`;
+  return `${line} · ${last === null
+    ? t('projects.evidenceFilesExpiredMark')
+    : t('projects.evidenceFilesExpiredOnMark', { date: evidenceExpiryDate(last, now, language).toUpperCase() })}`;
 }
 
 /** `9 files · 1.8 MB`, on the version line of the page. */
-export function evidenceFilesCount(list: Pick<EvidenceFileList, 'fileCount' | 'totalBytes'>): string {
-  return [`${list.fileCount} ${list.fileCount === 1 ? 'file' : 'files'}`, ...listSize(list)].join(' · ');
+export function evidenceFilesCount(list: Pick<EvidenceFileList, 'fileCount' | 'totalBytes'>, t: TranslateFn = englishT): string {
+  return [t('projects.evidenceFilesCount', { count: list.fileCount }), ...listSize(list)].join(' · ');
 }
 
 /** `Showing 1000 of 3000 files`, while the list has more than the page holds. */
-export const evidenceFilesShowing = (shown: number, total: number): string => `Showing ${shown} of ${total} files`;
+export const evidenceFilesShowing = (shown: number, total: number, t: TranslateFn = englishT): string =>
+  t('projects.evidenceFilesShowing', { shown: String(shown), total: String(total) });
 
 /** `214 KB · 780 × 1688 · sha256 3f9a1c07`, with what is known. The picture's own size when the row has none. */
 export function evidenceFileFacts(
@@ -275,14 +290,19 @@ const REPORT_FORMATS: Record<EvidenceTestReport['format'], string> = { playwrigh
 /** `Playwright`, the report's own name. */
 export const evidenceReportFormat = (report: EvidenceTestReport): string => REPORT_FORMATS[report.format];
 /** `Playwright report`, heading the page's block. */
-export const evidenceReportTitle = (report: EvidenceTestReport): string => `${evidenceReportFormat(report)} report`;
+export const evidenceReportTitle = (report: EvidenceTestReport, t: TranslateFn = englishT): string =>
+  t('projects.evidenceReportTitle', { format: evidenceReportFormat(report) });
 /** `46 passed · 0 failed · 2 skipped`. */
-export const evidenceReportCounts = (report: EvidenceTestReport): string =>
-  `${report.passed} passed · ${report.failed} failed · ${report.skipped} skipped`;
+export const evidenceReportCounts = (report: EvidenceTestReport, t: TranslateFn = englishT): string =>
+  t('projects.evidenceReportCounts', {
+    passed: String(report.passed),
+    failed: String(report.failed),
+    skipped: String(report.skipped),
+  });
 /** `46 passed · 0 failed · 2 skipped · 38s`, with how long the run took when the report says. */
-export const evidenceReportFacts = (report: EvidenceTestReport): string =>
+export const evidenceReportFacts = (report: EvidenceTestReport, t: TranslateFn = englishT): string =>
   report.durationMs === null
-    ? evidenceReportCounts(report)
-    : `${evidenceReportCounts(report)} · ${checkDuration(report.durationMs)}`;
+    ? evidenceReportCounts(report, t)
+    : `${evidenceReportCounts(report, t)} · ${spanWords(checkDuration(report.durationMs), t)}`;
 /** `Failed · 2`, heading a list whose names may stop short of its count. */
 export const evidenceReportList = (word: string, count: number): string => `${word} · ${count}`;

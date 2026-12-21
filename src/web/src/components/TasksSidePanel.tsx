@@ -65,7 +65,7 @@ import type {
   SlashCommandInfo,
   ManagedRunnerRow,
 } from '@orbit/shared';
-import { managedSetupState } from '@orbit/shared';
+import { managedSetupState, type createTranslator } from '@orbit/shared';
 import { api, clearToken, logoutSession } from '../api';
 import { DISK_LOW_TITLE, QUEUED_LABEL } from '../lib/runnerSlots';
 import { waitingMarkHint } from '../lib/queuedCapacity';
@@ -116,6 +116,8 @@ import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
 import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 const IS_MAC_PLATFORM =
   typeof navigator !== 'undefined' &&
@@ -348,16 +350,16 @@ function workspaceMachineNames(workspace: Workspace, runnerLabels: Map<string, s
     .filter(Boolean);
 }
 
-function machineBadge(workspace: Workspace, wakeableRunnerId?: string | null) {
+function machineBadge(workspace: Workspace, wakeableRunnerId: string | null | undefined, t: TranslateFn) {
   if (workspace.source !== 'GITHUB' || !workspace.machines) return null;
   const count = workspace.machines.length;
   const viable = workspace.machines.some(m => m.schedulingMode !== 'MANUAL' && m.cloneState !== 'FAILED' &&
     (m.runner?.online !== false || m.runnerId === wakeableRunnerId));
-  const warning = !count ? 'No machines attached' : !viable || workspace.recommendedMachineId === null
-    ? 'No machine available for Auto routing' : undefined;
+  const warning = !count ? t('projects.listNoMachines') : !viable || workspace.recommendedMachineId === null
+    ? t('projects.listNoAutoMachine') : undefined;
   // Only a warning is drawn in the row: one machine is said by its name, several by a tooltip naming them.
   if (!warning) return null;
-  return { label: `${count} ${count === 1 ? 'machine' : 'machines'}`, warning };
+  return { label: t('projects.listMachineCount', { count }), warning };
 }
 
 export function workspaceCountsPollInterval(
@@ -634,7 +636,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // A session row dropped on another workspace's row: Move… to that workspace (lib/sessionDrag).
   const [dropOnWorkspace, workspaceDropConfirmation] = useSessionWorkspaceDrop();
   const dropSessionOn = (target: Workspace) => (session: DraggedSession): void => {
-    const from = workspaces.data?.find((w) => w.id === session.workspaceId)?.name ?? 'its workspace';
+    const from = workspaces.data?.find((w) => w.id === session.workspaceId)?.name ?? t('projects.listItsWorkspace');
     void dropOnWorkspace(session, { id: target.id, name: target.name }, from);
   };
   const reorderWorkspaces = useMutation({
@@ -654,7 +656,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     },
     onError: (e: Error, _ids, context) => {
       if (context?.previous) qc.setQueryData(['workspaces'], context.previous);
-      message.error("Couldn't reorder the workspaces", e.message);
+      message.error(t('projects.listReorderFailed'), e.message);
     },
     onSuccess: (data) => qc.setQueryData(['workspaces'], data),
     onSettled: () => void qc.invalidateQueries({ queryKey: ['workspaces'] }),
@@ -664,7 +666,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const wakeManaged = useMutation({
     mutationFn: () =>
       api('/managed-runner/wake', { method: 'POST', body: { idempotencyKey: compatibleUuid() } }),
-    onError: (e: Error) => message.error("Couldn't wake the machine", e.message),
+    onError: (e: Error) => message.error(t('projects.listWakeFailed'), e.message),
     onSettled: () => void qc.invalidateQueries({ queryKey: ['managed-runner'] }),
   });
   const workspaceMenu = (a: Workspace): MenuItem[] => {
@@ -681,20 +683,20 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     const addMachine: MenuItem = {
       key: 'add-machine',
       icon: <DesktopOutlined />,
-      label: 'Add machine…',
+      label: t('common.addMachineAction'),
       onSelect: go(`${settings}?addMachine=1`),
     };
     return [
       ...(asleep
-        ? [{ key: 'wake', icon: <ThunderboltOutlined />, label: 'Wake machine', onSelect: () => wakeManaged.mutate() }]
+        ? [{ key: 'wake', icon: <ThunderboltOutlined />, label: t('common.wakeMachineAction'), onSelect: () => wakeManaged.mutate() }]
         : []),
       ...(github && !hasMachine ? [addMachine] : []),
       ...(hasMachine
-        ? [{ key: 'new-session', icon: <PlusOutlined />, label: 'New session', onSelect: go(`/workspaces/${encodeId(a.id)}/new`) }]
+        ? [{ key: 'new-session', icon: <PlusOutlined />, label: t('common.newSession'), onSelect: go(`/workspaces/${encodeId(a.id)}/new`) }]
         : []),
       ...(asleep || hasMachine || github ? [{ type: 'separator' as const, key: 'divider' }] : []),
       ...(github && hasMachine ? [addMachine] : []),
-      { key: 'settings', icon: <SettingOutlined />, label: 'Settings', onSelect: go(settings) },
+      { key: 'settings', icon: <SettingOutlined />, label: t('sessions.listSettings'), onSelect: go(settings) },
     ];
   };
   const hasWorkspaceRows = orderedWorkspaces.length > 0 || bareMachines.length > 0;
@@ -963,12 +965,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
         {orderedWorkspaces.map((a, i) => {
           const runnerId = workspaceRunnerId(a);
           const shortcutLabel = workspaceShortcutLabel(i);
-          const badge = machineBadge(a, wakeableRunnerId);
+          const badge = machineBadge(a, wakeableRunnerId, t);
           const machineNames = workspaceMachineNames(a, runnerLabels, managedRunnerId);
           const runnerLabel =
             (runnerId ? runnerLabels.get(runnerId) : null) ??
             (a.runner ? machineName(a.runner, managedRunnerId) || null : null) ??
-            'Shared';
+            t('sessions.listShared');
           return (
             <Tooltip key={a.id} content={`${a.name} · ${badge?.label ?? (machineNames.length > 1 ? machineNames.join(', ') : runnerLabel)}${badge?.warning ? ' · ' + badge.warning : ''}${shortcutLabel ? `  ${shortcutLabel}` : ''}`} side="right">
               <div
@@ -1093,7 +1095,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     const runnerLabel =
                       (runnerId ? runnerLabels.get(runnerId) : null) ??
                       (a.runner ? machineName(a.runner, managedRunnerId) || null : null) ??
-                      'Shared';
+                      t('sessions.listShared');
                     // Orbit Cloud is hosted, apart from your own machines' tools and keys: its workspaces wear its
                     // cloud, and every other workspace keeps the folder (docs/mocks/workspace-machine-icon, B).
                     const onCloud = !!runnerId && !!managedRunnerId && routeId(runnerId) === routeId(managedRunnerId);
@@ -1646,7 +1648,8 @@ export function WorkspaceRow({
   /** A session row from another workspace dropped here (lib/sessionDrag): Move… to this workspace. */
   onSessionDrop?: (session: DraggedSession) => void;
 }) {
-  const badge = machineBadge(workspace, wakeableRunnerId);
+  const { t } = useLocale();
+  const badge = machineBadge(workspace, wakeableRunnerId, t);
   // Several machines: the row names none, and a tooltip past the row's right edge lists them.
   const machinesTip = !badge && machineNames.length > 1 ? machineNames.join('\n') : null;
   const label = machinesTip ? (
@@ -1668,7 +1671,6 @@ export function WorkspaceRow({
       </Tooltip>}
     </span>
   );
-  const { t } = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);
   const shortcut = shortcutLabel && (
     <Tooltip content={t('common.openWorkspaceShortcut', { shortcut: shortcutLabel })} delay={TEXT_TOOLTIP_DELAY_MS}>

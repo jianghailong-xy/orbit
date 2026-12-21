@@ -1,5 +1,8 @@
 import type { SessionMoveTargets } from '@orbit/shared';
 import { machineName } from './machineSetup';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * Change: where a project is coordinated from (docs/mocks/coordinator-move-workspace/04-change).
@@ -10,32 +13,35 @@ import { machineName } from './machineSetup';
  * `sessions.create` gives a workspace — disabled, or on no runner — read off the workspace list.
  */
 
-export const CHANGE_COPY = {
-  link: 'Change',
+export const changeCopy = (t: TranslateFn) => ({
+  link: t('projects.projectChangeLink'),
   /** The Unavailable card's button and the phone menus' item. */
-  button: 'Change workspace…',
-  title: 'Change workspace',
-  sub: (project: string, from: string | null) => (from ? `${project} · coordinated from ${from}` : project),
-  current: 'Current',
-  runnerOffline: 'Runner offline',
-  comesAlong: 'Conversation comes along',
-  newConversation: 'New conversation',
-  foot: 'Tasks keep running where they are. Only where the project is coordinated from changes.',
-  disabled: 'This workspace is disabled.',
-  noRunner: 'This workspace has no runner.',
-  cancel: 'Cancel',
-  move: 'Move conversation',
-  startThere: 'Start a new one there',
-} as const;
+  button: t('projects.projectChangeButton'),
+  title: t('projects.projectChangeTitle'),
+  sub: (project: string, from: string | null) => (from ? t('projects.projectChangeSub', { project, from }) : project),
+  current: t('projects.projectChangeCurrent'),
+  runnerOffline: t('projects.projectRunnerOffline'),
+  comesAlong: t('projects.projectChangeComesAlong'),
+  newConversation: t('projects.projectChangeNewConversation'),
+  foot: t('projects.projectChangeFoot'),
+  disabled: t('projects.projectWorkspaceDisabled'),
+  noRunner: t('projects.projectWorkspaceNoRunner'),
+  cancel: t('common.cancel'),
+  move: t('projects.projectChangeMove'),
+  startThere: t('projects.projectChangeStartThere'),
+}) as const;
+
+/** {@link changeCopy} in English. */
+export const CHANGE_COPY = changeCopy(englishT);
 
 /** The one fix a broken coordinator workspace has, by what is wrong with it: the project page's
  *  coordinator card (`ProjectCoordinatorCard`) and the owner exception card's coordinator row
  *  (`ProjectProgressStatus`, board owner-exception-who-fixes part 6) wear the same words. */
-export const COORDINATOR_FIX_LABEL = {
-  WORKSPACE_DISABLED: (workspace: string) => `Enable ${workspace}`,
-  WORKSPACE_TRASHED: (workspace: string) => `Restore ${workspace}`,
-  WORKSPACE_UNBOUND: (workspace: string) => `Bind ${workspace} to a runner`,
-} as const;
+export const coordinatorFixLabel = (t: TranslateFn) => ({
+  WORKSPACE_DISABLED: (workspace: string) => t('projects.projectFixEnable', { workspace }),
+  WORKSPACE_TRASHED: (workspace: string) => t('projects.projectFixRestore', { workspace }),
+  WORKSPACE_UNBOUND: (workspace: string) => t('projects.projectFixBind', { workspace }),
+}) as const;
 
 /** A workspace as `GET /workspaces` lists it — only what the list reads. */
 export interface PickerWorkspace {
@@ -100,17 +106,17 @@ export function changeRowsFromWorkspaces(
   currentWorkspaceId: string | null,
   onlineRunnerIds: ReadonlySet<string> | null,
   providerName: (slug: string) => string,
-  managedRunnerId: string | null = null,
+  managedRunnerId: string | null = null, t: TranslateFn = englishT,
 ): ChangeRow[] {
   const rows = workspaces.map((w): ChangeRow => {
     const provider = w.lastProvider || 'claude';
     // Orbit Cloud for the account's managed runner (machineName).
     const runnerName = w.runner
-      ? machineName({ ...w.runner, id: w.runnerId ?? undefined, name: w.runner.name ?? undefined }, managedRunnerId) || null
+      ? machineName({ ...w.runner, id: w.runnerId ?? undefined, name: w.runner.name ?? undefined }, managedRunnerId, t) || null
       : null;
     const usual = [providerName(provider), runnerName].filter(Boolean).join(' · ');
     if (w.id === currentWorkspaceId) return currentRow(w.id, w.name, provider, usual);
-    const reason = w.enabled === false ? CHANGE_COPY.disabled : !w.runnerId ? CHANGE_COPY.noRunner : null;
+    const reason = w.enabled === false ? t('projects.projectWorkspaceDisabled') : !w.runnerId ? t('projects.projectWorkspaceNoRunner') : null;
     return {
       workspaceId: w.id,
       name: w.name,
@@ -130,7 +136,7 @@ export function changeRowsFromWorkspaces(
 /** What the conversation being left behind is. */
 export type OutgoingCoordinator = 'open' | 'completed' | 'none';
 
-export const changeTitle = (project: string, to: string): string => `Coordinate ${project} from ${to}?`;
+export const changeTitle = (project: string, to: string, t: TranslateFn = englishT): string => t('projects.projectChangeConfirmTitle', { project, to });
 
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
 
@@ -140,14 +146,13 @@ export function changeMoveParagraphs(args: {
   to: string;
   from: string;
   files: string | null;
-}): string[] {
+}, t: TranslateFn = englishT): string[] {
   const { to, from, files } = args;
-  const move = [`this conversation goes to ${to} and continues there.`];
-  if (files) move.push(files);
+  const move = t('projects.projectChangeMoveLine', { to });
   return [
-    `Move conversation: ${move.join(' ')}`,
-    `Start a new one there: this conversation is completed and stays readable in ${from}, and a new, empty one opens in ${to}.`,
-    'Either way, its tasks keep running where they are.',
+    files ? `${move} ${files}` : move,
+    t('projects.projectChangeStartLine', { from, to }),
+    t('projects.projectChangeEitherWay'),
   ];
 }
 
@@ -157,21 +162,24 @@ export function changeNewParagraphs(args: {
   from: string | null;
   outgoing: OutgoingCoordinator;
   reason: string | null;
-}): string[] {
+}, t: TranslateFn = englishT): string[] {
   const { to, from, outgoing, reason } = args;
-  const where = from ? ` in ${from}` : '';
   const paragraphs: string[] = [];
-  if (reason && outgoing !== 'none') paragraphs.push(`This conversation can’t come along: ${sentence(reason)}`);
+  if (reason && outgoing !== 'none') paragraphs.push(t('projects.projectChangeCannotCome', { reason: sentence(reason) }));
   if (outgoing === 'open') {
-    paragraphs.push(`It is completed — a turn in flight finishes first — and stays readable${where}. A new, empty one opens in ${to}.`);
+    paragraphs.push(from
+      ? t('projects.projectChangeCompletesIn', { from, to })
+      : t('projects.projectChangeCompletes', { to }));
   } else if (outgoing === 'completed') {
-    paragraphs.push(`It stays completed and readable${where}. A new, empty one opens in ${to}.`);
+    paragraphs.push(from
+      ? t('projects.projectChangeStaysIn', { from, to })
+      : t('projects.projectChangeStays', { to }));
   } else {
-    paragraphs.push(`A new, empty one opens in ${to}.`);
+    paragraphs.push(t('projects.projectChangeOpensEmpty', { to }));
   }
-  paragraphs.push('Its tasks keep running where they are.');
+  paragraphs.push(t('projects.projectChangeTasksKeep'));
   return paragraphs;
 }
 
-export const changeNewAction = (to: string, outgoing: OutgoingCoordinator): string =>
-  outgoing === 'open' ? `Complete and start in ${to}` : `Start in ${to}`;
+export const changeNewAction = (to: string, outgoing: OutgoingCoordinator, t: TranslateFn = englishT): string =>
+  outgoing === 'open' ? t('projects.projectChangeCompleteAndStart', { to }) : t('projects.projectChangeStartIn', { to });

@@ -142,7 +142,7 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
 
   const machines: SettingsHit[] = [];
   for (const runner of sources.runners) {
-    const name = machineName(runner, sources.managedRunnerId);
+    const name = machineName(runner, sources.managedRunnerId, t);
     const byName = has(name, q) || has(runner.name, q);
     if (!byName && !has(runner.hostname, q)) continue;
     machines.push({

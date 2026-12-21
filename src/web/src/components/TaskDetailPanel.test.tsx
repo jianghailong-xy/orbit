@@ -1057,7 +1057,7 @@ describe('what a successful Run now refreshes', () => {
     // the start for the moment before /tasks/:id resolves and refresh no project at all. Neither
     // binding reaches markup or a mutation, which is why this one is read from the source.
     expect(source).toContain(
-      'const execute = useMutation(runNowMutationOptions(qc, message, taskId, q.data?.projectId));',
+      'const execute = useMutation(runNowMutationOptions(qc, message, taskId, q.data?.projectId, t));',
     );
     expect(source).toContain(
       '<TaskScheduleEditor taskId={taskId} runAt={q.data?.runAt} projectId={q.data?.projectId} />',

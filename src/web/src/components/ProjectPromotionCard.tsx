@@ -3,14 +3,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
-import type {
-  DeliveryMode,
-  IntegrationCheckResult,
-  IntegrationLine,
-  ProjectLandTask,
-  ProjectOpenItemRow,
-  ProjectOpenItemsView,
-  ProjectPromotionView,
+import {
+  t as englishT,
+  type createTranslator,
+  type DeliveryMode,
+  type IntegrationCheckResult,
+  type IntegrationLine,
+  type ProjectLandTask,
+  type ProjectOpenItemRow,
+  type ProjectOpenItemsView,
+  type ProjectPromotionView,
 } from '@orbit/shared';
 import { CardActionButton, CardActions } from './CardAction';
 import { ReviewCard } from './ReviewCard';
@@ -18,13 +20,11 @@ import { useIsMobile } from '../lib/useMediaQuery';
 import { SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { blockerHeadline, type ProjectBlocker } from './ProjectBlockers';
 import { revealOpenItemCard } from './DecisionRail';
-import { FROM_ORBIT, FROM_ORBIT_TITLE, itemStandingLine } from './ProjectProgressStatus';
+import { itemStandingLine } from './ProjectProgressStatus';
 import { api } from '../api';
 import { checkDuration } from '../lib/checkDuration';
 import {
-  CHAT_ABOUT_THIS,
-  CHAT_REFUSAL_LABEL,
-  MERGE_CHAT_PREFIX,
+  chatRefusalLabel,
   coordinatorChatPath,
   itemChat,
   type CoordinatorChatSubject,
@@ -35,10 +35,11 @@ import {
   projectPromotionQuery,
 } from '../lib/queries';
 import { pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
-import { ago, formatSpan } from '../lib/watches';
+import { formatSpan } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { renderSegments, useLocale } from '../lib/locale';
+import { spanWords } from '../lib/timeWords';
 import {
-  BLOCKED_BY,
-  REVIEW,
   promotionBlockedBy,
   promotionEventLine,
   promotionReceiptLine,
@@ -46,6 +47,8 @@ import {
 import { DEFAULT_MAIN_BRANCH, RUN_DELIVERY_ANCHOR, mainBranchName, revealRunDelivery } from '../lib/projectStart';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The card that asks the account owner to merge a project branch into main (mock 4,
@@ -82,55 +85,52 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /** The three presses, and the words the mock gives them. Exported because the tests press by name
  *  and both hosts should be able to say "the card with the Merge to main button". */
-export const MERGE_TO_MAIN = 'Merge to main';
+export const MERGE_TO_MAIN = englishT('sessions.approvalMergeTo', { branch: DEFAULT_MAIN_BRANCH });
 /** The same press, said of the branch the candidate merges into: the project's main branch, by name. */
-export function mergeTo(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Merge to ${main}`;
+export function mergeTo(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('sessions.approvalMergeTo', { branch: main });
 }
-export const NOT_NOW = 'Not now';
-export const MERGING = 'Merging…';
-export const CANCEL_MERGE = 'Cancel';
-export const OPEN_COORDINATOR = 'Open coordinator';
+export const NOT_NOW = englishT('sessions.ownerRequestNotNow');
+export const MERGING = englishT('sessions.transcriptBandMerging');
+export const CANCEL_MERGE = englishT('common.cancel');
+export const OPEN_COORDINATOR = englishT('projects.projectOpenCoordinator');
 /** State D's press, which reads rather than acts: who has the branch, and for how long. It moved
  *  onto the button from the body's `Who` row (owner decision 2026-09-24) because the grey
  *  `Merge to main` it used to say reads as "you cannot press this" — the opposite of what state D
  *  means, which is that the reader does not have to. */
-export const RESOLVING = 'Coordinator is resolving it';
+export const RESOLVING = englishT('projects.promoteResolving');
 /** The same press when the clock has handed the item to the reader: the `Who` row's other holder,
  *  carried so that moving the sentence onto the button loses nothing. */
-export const IT_IS_YOURS = 'It is yours';
+export const IT_IS_YOURS = englishT('projects.promoteYours');
 /** State D's way to where its handling is shown, inside the conversation that handles it: the
  *  exception card the item is drawn as there, with its handling rows and whose move it is. Outside
  *  that conversation the same way in is `Open coordinator`. */
-export const SEE_THE_EXCEPTION = 'See the exception';
+export const SEE_THE_EXCEPTION = englishT('projects.promoteSeeException');
 
 /** State C's heading, and state B's one sentence about what the reader has to do (nothing). */
-export const MERGED_HEADING = '✓ Merged into main';
+export const MERGED_HEADING = englishT('projects.mergePageMerged', { branch: DEFAULT_MAIN_BRANCH });
 /** State C's heading when nobody pressed Merge: Orbit merged the project's own branch because the
  *  check was clean (§3.3 M-T11). The receipt is the only place the owner learns
  *  it happened, so it says so first. */
-export const MERGED_AUTOMATICALLY_HEADING = '✓ Merged into main automatically';
+export const MERGED_AUTOMATICALLY_HEADING = englishT('projects.mergePageMergedAuto', { branch: DEFAULT_MAIN_BRANCH });
 /** The two headings above, said of the branch the candidate merged into. */
-export function mergedHeading(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `✓ Merged into ${main}`;
+export function mergedHeading(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('projects.mergePageMerged', { branch: main });
 }
-export function mergedAutomaticallyHeading(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `✓ Merged into ${main} automatically`;
+export function mergedAutomaticallyHeading(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('projects.mergePageMergedAuto', { branch: main });
 }
 /** Who merged it, where a pressed merge says "by you". */
-export const BY_ORBIT = 'by Orbit';
-export const NOTHING_TO_DO =
-  'nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t';
-/** M8, in the card's own words: this merge is not the project finishing. */
-export const CRITERIA_TAIL = 'merging does not close the project';
+export const BY_ORBIT = englishT('projects.promoteByOrbit');
+export const NOTHING_TO_DO = englishT('projects.promoteNothingToDo');
 /** Why a card asks (owner decision 2026-11-10): the project lands directly on main, where no merge
  *  happens by itself — the line's rule — and the way not to be asked, which opens How it runs. */
-export function promotionAsksBecauseMain(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Asks you because this project lands directly on ${main}, where no merge happens by itself.`;
+export function promotionAsksBecauseMain(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('projects.promoteAsksBecauseMain', { branch: main });
 }
-export const LET_THE_AGENT_PUSH_INSTEAD = 'Let the agent push instead…';
+export const LET_THE_AGENT_PUSH_INSTEAD = englishT('projects.promoteLetAgentPush');
 /** B5: what merging does to a blocker somebody was still going to decide. */
-export const BLOCKERS_DECIDED_TOO = 'merging decides them too';
+export const BLOCKERS_DECIDED_TOO = englishT('projects.promoteBlockersDecidedToo');
 
 /**
  * The moment a candidate is drawn at in a conversation, or null while it is drawn at the tail.
@@ -176,6 +176,18 @@ export interface PromotionProjectView {
  *  exists, and the rest are candidates nothing is waiting on (§3.3). */
 const DRAWN_STATES = ['READY', 'CONFIRMED', 'RECHECKING', 'MERGED', 'BLOCKED'] as const;
 
+/** What the card's preview says under the branch. */
+function stateMeta(state: ProjectPromotionView['state'], t: TranslateFn): string {
+  switch (state) {
+    case 'READY': return t('projects.promoteReadyMeta');
+    case 'CONFIRMED': return t('projects.promoteStateConfirmed');
+    case 'RECHECKING': return t('projects.promoteStateRechecking');
+    case 'BLOCKED': return t('projects.promoteStateBlocked');
+    case 'MERGED': return t('projects.promoteStateMerged');
+    default: return state.toLowerCase();
+  }
+}
+
 /** A branch as a person says it: `main`, not `refs/heads/main`. */
 function shortRef(ref: string): string {
   return ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref;
@@ -190,22 +202,22 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 /** The heading, which is the whole of what the card is at a glance (§3.3's four states). */
-export function promotionHeading(promotion: ProjectPromotionView): string {
+export function promotionHeading(promotion: ProjectPromotionView, t: TranslateFn = englishT): string {
   const source = shortRef(promotion.sourceRef);
   const upstream = mainBranchName(promotion.upstreamRef);
   switch (promotion.state) {
     case 'MERGED':
-      return promotion.merged?.automatic ? mergedAutomaticallyHeading(upstream) : mergedHeading(upstream);
+      return promotion.merged?.automatic ? mergedAutomaticallyHeading(upstream, t) : mergedHeading(upstream, t);
     case 'CONFIRMED':
     case 'RECHECKING':
-      if (promotion.execution?.state === 'QUEUED') return `Merge queued: ${source} into ${upstream}`;
-      if (promotion.execution?.state !== 'RUNNING') return `Merge confirmed: ${source} into ${upstream}`;
-      if (promotion.execution.phase === 'CHECK') return `Re-checking ${source} before merging into ${upstream}…`;
-      return `Merging ${source} into ${upstream}…`;
+      if (promotion.execution?.state === 'QUEUED') return t('projects.promoteHeadingQueued', { source, branch: upstream });
+      if (promotion.execution?.state !== 'RUNNING') return t('projects.promoteHeadingConfirmed', { source, branch: upstream });
+      if (promotion.execution.phase === 'CHECK') return t('projects.promoteHeadingRechecking', { source, branch: upstream });
+      return t('projects.promoteHeadingMerging', { source, branch: upstream });
     case 'BLOCKED':
-      return `${source} can’t merge into ${upstream} yet`;
+      return t('projects.promoteHeadingBlocked', { source, branch: upstream });
     default:
-      return `Merge ${source} into ${upstream}?`;
+      return t('projects.promoteHeadingAsk', { source, branch: upstream });
   }
 }
 
@@ -216,15 +228,19 @@ function passed(check: IntegrationCheckResult): boolean {
 
 /** One check, as the mock writes it: the command and what it took, after the verdict. */
 function CheckLine({ check }: { check: IntegrationCheckResult }): JSX.Element {
+  const { t } = useLocale();
   return (
     <>
       {' · '}
       <span className="promotion-mono">{check.command}</span>
       {' · '}
-      {checkDuration(check.durationMs)}
+      {spanWords(checkDuration(check.durationMs), t)}
     </>
   );
 }
+
+/** An id inside a sentence, in the monospaced face. */
+const MONO = { 0: (children: ReactNode) => <span className="promotion-mono">{children}</span> };
 
 /** A row of the card's body. The key column is fixed-width, so four rows read as a table. */
 function Row({ k, children }: { k: string; children: ReactNode }): JSX.Element {
@@ -246,9 +262,9 @@ function criteriaTally(project: PromotionProjectView | null): { met: number; tot
 
 /** "3 of 6 met on this branch — merging does not close the project", or null before the document
  *  was read: the line the sessions page's merge card carries (OrbitKit `PromotionCards.criteriaLine`). */
-export function promotionCriteriaLine(project: PromotionProjectView | null): string | null {
+export function promotionCriteriaLine(project: PromotionProjectView | null, t: TranslateFn = englishT): string | null {
   const tally = criteriaTally(project);
-  return tally ? `${tally.met} of ${tally.total} met on this branch — ${CRITERIA_TAIL}` : null;
+  return tally ? t('projects.promoteCriteriaMet', { met: String(tally.met), total: String(tally.total) }) : null;
 }
 
 /** The criteria whose work this merge puts on the upstream — the ones the receipt says now read
@@ -295,6 +311,7 @@ function ReadyRows({
   project: PromotionProjectView | null;
   now: number;
 }): JSX.Element {
+  const { t, segments } = useLocale();
   const upstream = mainBranchName(promotion.upstreamRef);
   const tally = criteriaTally(project);
   // The blockers row reads the row's own ids rather than the titles beside them: it asks which of
@@ -304,26 +321,26 @@ function ReadyRows({
   const checked = shortSha(promotion.upstreamShaChecked);
   return (
     <>
-      <Row k="Branch">
+      <Row k={t('sessions.approvalMergeBranch')}>
         <span className="promotion-mono">{shortRef(promotion.sourceRef)}</span>
         {promotion.commitsAhead != null
-          ? ` · ${plural(promotion.commitsAhead, 'commit')} ahead of ${upstream}`
+          ? ` · ${t('projects.mergeCommitsAhead', { count: promotion.commitsAhead, branch: upstream })}`
           : null}
       </Row>
-      <Row k="Tasks">
-        {`${promotion.tasks.length} landed on the branch`}
+      <Row k={t('projects.projectTasks')}>
+        {t('projects.promoteTasksLanded', { count: String(promotion.tasks.length) })}
         <ul className="project-promotion-tasks">
           {promotion.tasks.map((task) => (
             <li key={task.taskId}>{task.title}</li>
           ))}
         </ul>
       </Row>
-      <Row k="Checks">
+      <Row k={t('sessions.approvalMergeChecks')}>
         {promotion.checks.length === 0 ? (
-          `No check is configured — nothing ran on the combined tree`
+          t('projects.promoteNoCheck')
         ) : (
           <>
-            <span className="promotion-ok">✓ Passed on the combined tree</span>
+            <span className="promotion-ok">{t('projects.promoteChecksPassed')}</span>
             {promotion.checks.map((check, index) => (
               <CheckLine key={`${check.name}-${index}`} check={check} />
             ))}
@@ -335,46 +352,44 @@ function ReadyRows({
           instead, because that is the branch's whole relationship with main so far. */}
       <Row k={upstream}>
         {promotion.upstream.syncedAt ? (
-          `synced ${ago(promotion.upstream.syncedAt, now)} · `
+          `${t('projects.promoteSynced', { ago: cardAgo(promotion.upstream.syncedAt, now, t) })} · `
         ) : checked ? (
           <>
-            {'checked against '}
-            <span className="promotion-mono">{checked}</span>
+            {renderSegments(segments('projects.promoteCheckedAgainst', { sha: checked }), MONO)}
             {' · '}
           </>
         ) : null}
         {promotion.upstream.conflicts ? (
           <span className="promotion-bad">
-            {`${plural(promotion.conflicts.length, 'file')} conflict`}
+            {t('projects.mergeReasonConflict', { count: promotion.conflicts.length })}
           </span>
         ) : (
-          <span className="promotion-ok">no conflicts</span>
+          <span className="promotion-ok">{t('projects.mergeNoConflicts')}</span>
         )}
       </Row>
-      {tally ? <Row k="Criteria">{promotionCriteriaLine(project)}</Row> : null}
+      {tally ? <Row k={t('sessions.approvalMergeCriteria')}>{promotionCriteriaLine(project, t)}</Row> : null}
       {blockers.length > 0 ? (
-        <Row k="Blockers">
-          <span className="promotion-warn">{`${plural(blockers.length, 'blocker')} open on the tasks this brings in`}</span>
-          {` — ${BLOCKERS_DECIDED_TOO}`}
+        <Row k={t('projects.projectBlockers')}>
+          <span className="promotion-warn">{t('projects.promoteBlockersOpen', { count: blockers.length })}</span>
+          {` — ${t('projects.promoteBlockersDecidedToo')}`}
           <ul className="project-promotion-blockers">
             {blockers.map((blocker) => (
               <li key={blocker.id}>
-                {[blockerHeadline(blocker).title, blocker.subjectTitle].filter(Boolean).join(' · ')}
+                {[blockerHeadline(blocker, t).title, blocker.subjectTitle].filter(Boolean).join(' · ')}
               </li>
             ))}
           </ul>
         </Row>
       ) : null}
-      <Row k="Lands">
+      <Row k={t('sessions.approvalMergeLands')}>
         {tree ? (
           <>
-            {'exactly the tested tree '}
-            <span className="promotion-mono">{tree}</span>
+            {renderSegments(segments('projects.promoteTestedTree', { sha: tree }), MONO)}
             {' · '}
           </>
         ) : null}
-        {promotion.landsAs === 'MERGE_COMMIT' ? 'as a merge commit' : 'by fast-forward'}
-        {promotion.filesChanged != null ? ` · ${plural(promotion.filesChanged, 'file')}` : null}
+        {promotion.landsAs === 'MERGE_COMMIT' ? t('projects.promoteAsMergeCommit') : t('projects.promoteFastForward')}
+        {promotion.filesChanged != null ? ` · ${t('projects.checkoutFiles', { count: promotion.filesChanged })}` : null}
       </Row>
     </>
   );
@@ -382,6 +397,7 @@ function ReadyRows({
 
 /** State B's body: why it is still going, and that the reader is not the one it is waiting for. */
 function MergingRows({ promotion, now }: { promotion: ProjectPromotionView; now: number }): JSX.Element {
+  const { t } = useLocale();
   const upstream = mainBranchName(promotion.upstreamRef);
   const execution = promotion.execution;
   const running = execution?.state === 'RUNNING';
@@ -390,31 +406,43 @@ function MergingRows({ promotion, now }: { promotion: ProjectPromotionView; now:
   // does not: a promotion re-checked before the platform counted anything still says how long it
   // has been running rather than going silent.
   const startedAt = promotion.recheck?.startedAt ?? promotion.recheckedAt;
-  const since = startedAt ? formatSpan(now - Date.parse(startedAt)) : null;
+  const since = startedAt ? spanWords(formatSpan(now - Date.parse(startedAt)), t) : null;
   const movedBy = promotion.recheck?.upstreamMovedBy ?? null;
   const typical = promotion.recheck?.typicalMs ?? null;
-  const phaseStatus = {
-    FETCH: 'fetching the branches',
-    MAIN_SYNC: 'syncing the branches',
-    REBASE: 'rebasing the branch',
-    MERGE: 'preparing the combined tree',
-    VERIFY: 'verifying the tested tree',
-    PUSH: `publishing the tested tree to ${upstream}`,
-    OBSERVE: 'observing the branches',
+  const phaseStatus = (): string => {
+    switch (execution?.phase) {
+      case 'FETCH': return t('projects.mergeStatusFetching');
+      case 'MAIN_SYNC': return t('projects.mergeStatusSyncing');
+      case 'REBASE': return t('projects.mergeStatusRebasing');
+      case 'MERGE': return t('projects.mergeStatusPreparing');
+      case 'VERIFY': return t('projects.mergeStatusVerifying');
+      case 'PUSH': return t('projects.mergeStatusPublishing', { branch: upstream });
+      case 'OBSERVE': return t('projects.promoteStatusObserving');
+      default: return t('projects.mergeStatusStarting');
+    }
+  };
+  const recheckStatus = (): string => {
+    const status = promotion.state !== 'RECHECKING'
+      ? t('projects.mergeStatusRechecking')
+      : movedBy != null
+        ? t('projects.promoteStatusMovedBy', { branch: upstream, count: movedBy })
+        : t('projects.mergeStatusMovedRechecking', { branch: upstream });
+    if (!since) return status;
+    return status + (typical != null
+      ? t('projects.promoteElapsedOf', { span: since, typical: spanWords(formatSpan(typical), t) })
+      : t('projects.promoteElapsed', { span: since }));
   };
   return (
     <>
-      <Row k="Status">
+      <Row k={t('sessions.approvalMergeStatus')}>
         {running && <span className="promotion-spin" aria-hidden="true" />}
         {execution?.state === 'QUEUED'
-          ? `confirmed — queued to merge into ${upstream}`
+          ? t('projects.mergeStatusQueued', { branch: upstream })
           : !running
-            ? 'confirmed — waiting for merge execution'
-            : rechecking
-              ? `${promotion.state === 'RECHECKING' ? `${upstream} moved${movedBy != null ? ` ${plural(movedBy, 'commit')}` : ''} since the check — ` : ''}re-checking the combined tree${since ? ` (${since}${typical != null ? ` of ~${formatSpan(typical)}` : ' so far'})` : ''}`
-              : `confirmed — ${execution.phase && execution.phase !== 'CHECK' ? phaseStatus[execution.phase] : 'starting the merge'}`}
+            ? t('projects.mergeStatusWaiting')
+            : rechecking ? recheckStatus() : phaseStatus()}
       </Row>
-      <Row k="You">{NOTHING_TO_DO}</Row>
+      <Row k={t('projects.projectWhoYou')}>{t('projects.promoteNothingToDo')}</Row>
     </>
   );
 }
@@ -435,6 +463,7 @@ function MergedRows({
   project: PromotionProjectView | null;
   now: number;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const merged = promotion.merged;
   if (!merged) return null;
   const source = shortRef(promotion.sourceRef);
@@ -442,14 +471,20 @@ function MergedRows({
   const open = openTasks(project);
   return (
     <>
-      <Row k="Commit">
+      <Row k={t('sessions.approvalMergeCommit')}>
         <span className="promotion-mono">{shortSha(merged.sha)}</span>
-        {` · merge of ${source} · ${merged.automatic ? BY_ORBIT : 'by you'} · ${ago(merged.at, now)}`}
+        {` · ${t('projects.promoteMergeOf', { source })} · ${
+          merged.automatic ? t('projects.promoteByOrbit') : t('projects.mergeByYou')
+        } · ${cardAgo(merged.at, now, t)}`}
       </Row>
-      <Row k={`Now on ${mainBranchName(promotion.upstreamRef)}`}>
-        {plural(promotion.taskIds.length, 'task')}
+      <Row k={t('projects.promoteNowOn', { branch: mainBranchName(promotion.upstreamRef) })}>
+        {t('projects.mergeTaskCount', { count: promotion.taskIds.length })}
         {ordinals.length > 0
-          ? ` · ${ordinals.length === 1 ? 'criterion' : 'criteria'} ${ordinals.join(', ')} show “on ${mainBranchName(promotion.upstreamRef)}”`
+          ? ` · ${t('projects.promoteCriteriaShow', {
+              count: ordinals.length,
+              ordinals: ordinals.join(t('sessions.ownerRequestListSeparator')),
+              branch: mainBranchName(promotion.upstreamRef),
+            })}`
           : null}
         {/* By name: a count says how much went onto main, not what. */}
         {(promotion.tasks ?? []).length > 0 ? (
@@ -461,16 +496,16 @@ function MergedRows({
         ) : null}
       </Row>
       {merged.automatic && merged.revert ? (
-        <Row k="Undo">
+        <Row k={t('common.undo')}>
           <span className="promotion-mono">{merged.revert}</span>
         </Row>
       ) : null}
-      <Row k="Next">
+      <Row k={t('projects.promoteNextLabel')}>
         {open == null
-          ? `${source} keeps going`
+          ? t('projects.promoteKeepsGoing', { source })
           : open > 0
-            ? `${source} keeps going — ${plural(open, 'task')} still open`
-            : `${source} has no open tasks left`}
+            ? t('projects.promoteKeepsGoingOpen', { source, count: open })
+            : t('projects.promoteNoOpenTasks', { source })}
       </Row>
     </>
   );
@@ -495,56 +530,59 @@ function BlockedRows({
   landings: readonly ProjectLandTask[] | null;
   now: number;
 }): JSX.Element {
-  const inFront = promotionBlockedBy(promotion, landings);
+  const { t, segments } = useLocale();
+  const inFront = promotionBlockedBy(promotion, landings, t);
   const upstream = mainBranchName(promotion.upstreamRef);
   const failed = promotion.checks.filter((check) => !passed(check));
   const escalatesIn =
     item?.escalateAt != null ? Date.parse(item.escalateAt) - now : null;
   return (
     <>
-      <Row k="Why">
+      <Row k={t('sessions.subagentWhy')}>
         {/* The job's own reason first (0409): nothing to merge, and an error before any check, both
             leave no checks and no conflicts behind, which read as a build that failed. */}
         {promotion.blockedReason === 'ALREADY_LANDED' ? (
           <span className="promotion-bad">
-            {`Nothing to merge — ${shortRef(promotion.sourceRef)} is already on ${upstream}`}
+            {t('projects.promoteNothingToMerge', { source: shortRef(promotion.sourceRef), branch: upstream })}
           </span>
         ) : promotion.blockedReason === 'ERROR' ? (
-          <span className="promotion-bad">The merge stopped on an error — no check failed</span>
+          <span className="promotion-bad">{t('projects.promoteStoppedOnError')}</span>
         ) : promotion.conflicts.length > 0 ? (
           <>
-            <span className="promotion-bad">{`${plural(promotion.conflicts.length, 'file')} conflict`}</span>
-            {` with ${upstream} after syncing: `}
+            {renderSegments(
+              segments('projects.promoteConflicts', { count: promotion.conflicts.length, branch: upstream }),
+              { 0: (children) => <span className="promotion-bad">{children}</span> },
+            )}
             {promotion.conflicts.map((path, index) => (
               <span key={path}>
-                {index > 0 ? ', ' : null}
+                {index > 0 ? t('sessions.ownerRequestListSeparator') : null}
                 <span className="promotion-mono">{path}</span>
               </span>
             ))}
           </>
         ) : failed.length > 0 ? (
           <>
-            <span className="promotion-bad">Checks failed on the combined tree</span>
+            <span className="promotion-bad">{t('projects.promoteChecksFailed')}</span>
             {failed.map((check, index) => (
               <CheckLine key={`${check.name}-${index}`} check={check} />
             ))}
           </>
         ) : (
           <span className="promotion-bad">
-            {`The combined tree could not be built on ${upstream}`}
+            {t('projects.promoteTreeNotBuilt', { branch: upstream })}
           </span>
         )}
       </Row>
       {/* Who is in front of it, when the project's own line is busy: the landing holding this
           branch, and — in that landing's own `blockingReason` — what is holding IT. Absent when
           the line is doing nothing on these branches. */}
-      {inFront ? <Row k={BLOCKED_BY}>{inFront}</Row> : null}
-      <Row k="Then">
-        {`checks re-run and this card comes back as “Merge ${shortRef(promotion.sourceRef)} into ${upstream}?”`}
+      {inFront ? <Row k={t('projects.mergeBlockedBy')}>{inFront}</Row> : null}
+      <Row k={t('projects.promoteThenLabel')}>
+        {t('projects.promoteThen', { source: shortRef(promotion.sourceRef), branch: upstream })}
         {escalatesIn != null && escalatesIn > 0
-          ? ` · goes to you if untouched for ${formatSpan(escalatesIn)}`
+          ? ` · ${t('projects.promoteGoesToYouAfter', { span: spanWords(formatSpan(escalatesIn), t) })}`
           : item?.assignee === 'COORDINATOR'
-            ? ' · goes to you when it runs out of time'
+            ? ` · ${t('projects.promoteGoesToYouLate')}`
             : null}
       </Row>
     </>
@@ -574,8 +612,8 @@ function blockedWhy(promotion: ProjectPromotionView): string {
 }
 
 /** What the composer's bar says once state D's "Chat about this" armed it. */
-export function promotionChatBanner(promotion: ProjectPromotionView): string {
-  return MERGE_CHAT_PREFIX + promotionHeading(promotion);
+export function promotionChatBanner(promotion: ProjectPromotionView, t: TranslateFn = englishT): string {
+  return t('projects.promoteChatBanner', { heading: promotionHeading(promotion, t) });
 }
 
 /**
@@ -650,13 +688,14 @@ export function promotionItem(
 export function resolvingPress(
   item: ProjectOpenItemRow | null | undefined,
   now: number,
+  t: TranslateFn = englishT,
 ): { label: string; spinning: boolean } | null {
   if (item === null) return null;
-  const waited = item ? formatSpan(now - Date.parse(item.waitingSince)) : null;
+  const waited = item ? spanWords(formatSpan(now - Date.parse(item.waitingSince)), t) : null;
   if (item && item.assignee !== 'COORDINATOR') {
-    return { label: `${IT_IS_YOURS}${waited ? ` · waiting ${waited}` : ''}`, spinning: false };
+    return { label: `${t('projects.promoteYours')}${waited ? ` · ${t('projects.promoteWaiting', { span: waited })}` : ''}`, spinning: false };
   }
-  return { label: `${RESOLVING}${waited ? ` · ${waited}` : ''}`, spinning: true };
+  return { label: `${t('projects.promoteResolving')}${waited ? ` · ${waited}` : ''}`, spinning: true };
 }
 
 /**
@@ -735,6 +774,7 @@ export function ProjectPromotionCard({
   /** The card alone, with no preview or review of its own — for a host that already put it in one. */
   bare?: boolean;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const [reviewOpen, setReviewOpen] = useState(false);
   const navigate = useNavigate();
@@ -770,7 +810,7 @@ export function ProjectPromotionCard({
   const merging = promotion.state === 'CONFIRMED' || promotion.state === 'RECHECKING';
   const blocked = promotion.state === 'BLOCKED';
   // D's press says who has the branch, and the body's rows no longer repeat it (`BlockedRows`).
-  const resolving = resolvingPress(item, now);
+  const resolving = resolvingPress(item, now, t);
   // D's chat: the item's, as the server decided it — where the conversation is and whether it can
   // be had — or, with no item filed yet, the project's own coordinator conversation. A host with a
   // composer of its own can always take the message; one without has to know where to send it.
@@ -786,7 +826,7 @@ export function ProjectPromotionCard({
     else if (coordinator) navigate(coordinatorChatPath(coordinator, chatSubject));
   };
 
-  const line = promotionEventLine(promotion);
+  const line = promotionEventLine(promotion, t);
   // Why this card asks: the project lands directly on main and Orbit lands its work. Said only while
   // both of those facts are known.
   const asksBecauseMain = promotion.state === 'READY'
@@ -806,10 +846,10 @@ export function ProjectPromotionCard({
       data-state={promotion.state}
     >
       <div className="approval-head project-promotion-head">
-        <span className="criteria-decision-heading">{promotionHeading(promotion)}</span>
-        <Tooltip content={FROM_ORBIT_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="criteria-decision-heading">{promotionHeading(promotion, t)}</span>
+        <Tooltip content={t('projects.projectFromOrbitTitle')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className={`criteria-provenance${merged ? ' prov-neutral' : ''}`}>
-            {FROM_ORBIT}
+            {t('projects.projectFromOrbit')}
           </span>
         </Tooltip>
       </div>
@@ -826,9 +866,9 @@ export function ProjectPromotionCard({
       </div>
       {asksBecauseMain ? (
         <div className="project-promotion-reason">
-          <div>{promotionAsksBecauseMain(mainBranchName(promotion.upstreamRef))}</div>
+          <div>{promotionAsksBecauseMain(mainBranchName(promotion.upstreamRef), t)}</div>
           <Button variant="link" size="small" className="project-promotion-reason-link" onClick={letTheAgentPush}>
-            {LET_THE_AGENT_PUSH_INSTEAD}
+            {t('projects.promoteLetAgentPush')}
           </Button>
         </div>
       ) : null}
@@ -836,7 +876,7 @@ export function ProjectPromotionCard({
         <Alert
           type="error"
           className="project-promotion-error"
-          title={`${shortRef(promotion.sourceRef)} was not merged`}
+          title={t('projects.promoteNotMerged', { source: shortRef(promotion.sourceRef) })}
           description={(decide.error as Error).message}
         />
       ) : null}
@@ -859,9 +899,9 @@ export function ProjectPromotionCard({
               onClick={() => decide.mutate('confirm')}
             >
               {merging ? (
-                promotion.execution?.state === 'QUEUED' ? 'Queued'
-                  : promotion.execution?.state !== 'RUNNING' ? 'Confirmed'
-                    : promotion.execution.phase === 'CHECK' ? 'Re-checking…' : MERGING
+                promotion.execution?.state === 'QUEUED' ? t('sessions.displayQueued')
+                  : promotion.execution?.state !== 'RUNNING' ? t('sessions.ownerRequestConfirmed')
+                    : promotion.execution.phase === 'CHECK' ? t('projects.promoteRechecking') : t('sessions.transcriptBandMerging')
               ) : blocked && resolving ? (
                 <>
                   {resolving.spinning ? (
@@ -871,7 +911,7 @@ export function ProjectPromotionCard({
                 </>
               ) : (
                 <>
-                  {mergeTo(mainBranchName(promotion.upstreamRef))}
+                  {mergeTo(mainBranchName(promotion.upstreamRef), t)}
                   {keys && <span className="approval-kbd">{SHORTCUT_HINT}</span>}
                 </>
               )}
@@ -879,18 +919,18 @@ export function ProjectPromotionCard({
           )}
           {merging ? (
             <CardActionButton disabled={decide.isPending || promotion.execution?.phase === 'PUSH'} onClick={() => decide.mutate('cancel')}>
-              {CANCEL_MERGE}
+              {t('common.cancel')}
             </CardActionButton>
           ) : blocked ? (
             // What a candidate that cannot merge still offers: the conversation about it. A message,
             // not a door — the merge stays the disabled press beside it, and the doors on the item
             // stay where they were.
             <CardActionButton disabled={chatRefusal != null} onClick={chatAbout}>
-              {CHAT_ABOUT_THIS}
+              {t('sessions.ownerRequestChat')}
             </CardActionButton>
           ) : (
             <CardActionButton disabled={decide.isPending} onClick={() => decide.mutate('decline')}>
-              {NOT_NOW}
+              {t('sessions.ownerRequestNotNow')}
             </CardActionButton>
           )}
           {/* Where its handling is shown: in the conversation that handles it, the item's own card
@@ -907,23 +947,23 @@ export function ProjectPromotionCard({
                 revealOpenItemCard(item.itemId);
               }}
             >
-              {SEE_THE_EXCEPTION}
+              {t('projects.promoteSeeException')}
             </a>
           ) : blocked && !onChat && coordinator ? (
             <Link
               className="project-promotion-link"
               to={`/sessions/${encodeURIComponent(encodeId(coordinator))}`}
             >
-              {OPEN_COORDINATOR}
+              {t('projects.projectOpenCoordinator')}
             </Link>
           ) : null}
           {blocked && chatRefusal != null ? (
-            <span className="project-promotion-chat-refusal">{CHAT_REFUSAL_LABEL[chatRefusal]}</span>
+            <span className="project-promotion-chat-refusal">{chatRefusalLabel(chatRefusal, t)}</span>
           ) : null}
           {/* Only on the card that is asking: "asked 2h ago" under a card that is merging, or that
               cannot merge, would be timing a question nobody is being asked. */}
           {promotion.askedAt && promotion.state === 'READY' ? (
-            <span className="project-promotion-asked">{`asked ${ago(promotion.askedAt, now)}`}</span>
+            <span className="project-promotion-asked">{t('projects.mergeAsked', { ago: cardAgo(promotion.askedAt, now, t) })}</span>
           ) : null}
         </CardActions>
       )}
@@ -931,12 +971,12 @@ export function ProjectPromotionCard({
   );
   if (bare) return card;
   return (
-    <ReviewCard enabled={!merged} title={promotionHeading(promotion)}
-      summary={shortRef(promotion.sourceRef)} meta={promotion.state === 'READY' ? 'Ready to merge · review checks and included work' : promotion.state.toLowerCase()}
+    <ReviewCard enabled={!merged} title={promotionHeading(promotion, t)}
+      summary={shortRef(promotion.sourceRef)} meta={stateMeta(promotion.state, t)}
       id={`promotion-${promotion.promotionId}`} open={reviewOpen} onOpenChange={setReviewOpen}
       preview={asLine ? {
         className: `promotion-line is-${line.tone}`,
-        content: <PromotionLineContent text={line.text} action={line.tone === 'needsYou' ? REVIEW : null} />,
+        content: <PromotionLineContent text={line.text} action={line.tone === 'needsYou' ? t('projects.mergeReview') : null} />,
       } : undefined}>
       {card}
     </ReviewCard>
@@ -1049,6 +1089,7 @@ export function ProjectPromotionReceipt({
    *  conversation draws it (owner decision 2026-10-06). */
   asLine?: boolean;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   if (promotion.state !== 'MERGED' || !promotion.merged) return null;
   const record = (
@@ -1058,10 +1099,10 @@ export function ProjectPromotionReceipt({
       data-state={promotion.state}
     >
       <div className="approval-head project-promotion-head">
-        <span className="criteria-decision-heading">{promotionHeading(promotion)}</span>
-        <Tooltip content={FROM_ORBIT_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="criteria-decision-heading">{promotionHeading(promotion, t)}</span>
+        <Tooltip content={t('projects.projectFromOrbitTitle')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance prov-neutral">
-            {FROM_ORBIT}
+            {t('projects.projectFromOrbit')}
           </span>
         </Tooltip>
       </div>
@@ -1072,11 +1113,11 @@ export function ProjectPromotionReceipt({
   );
   if (!asLine) return record;
   return (
-    <ReviewCard title={promotionHeading(promotion)} summary={shortRef(promotion.sourceRef)}
+    <ReviewCard title={promotionHeading(promotion, t)} summary={shortRef(promotion.sourceRef)}
       id={`promotion-receipt-${promotion.promotionId}`} open={open} onOpenChange={setOpen}
       preview={{
         className: 'promotion-line is-receipt',
-        content: <PromotionLineContent text={promotionReceiptLine(promotion)} />,
+        content: <PromotionLineContent text={promotionReceiptLine(promotion, t)} />,
       }}>
       {record}
     </ReviewCard>

@@ -4,6 +4,7 @@ import { t as englishT, type OwnerAnswerCard, type ProjectClosedQuestion } from 
 import { AnsweredQuestionCard } from './CoordinatorQuestionCard';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { answeredItemKey } from '../lib/ownerAnswer';
 
 /**
@@ -59,7 +60,7 @@ export function OwnerAnswerLine({
   /** The queue's own line, while the turn still waits behind a running one. */
   queued?: ReactNode;
 }) {
-  const { t } = useLocale();
+  const { t, resolved } = useLocale();
   const record = useContext(AnsweredQuestionsCtx)?.get(answeredItemKey(card.itemId));
   if (card.kind === 'COORDINATOR_QUESTION' && record) {
     return (
@@ -89,7 +90,7 @@ export function OwnerAnswerLine({
       <details className="owner-answer-fold">
         <summary className="owner-answer-line">
           <ArrowRightOutlined aria-hidden="true" />
-          <span className="owner-answer-text">{t('sessions.ownerAnswerSent', { time: decisionReceiptTime(card.deliveredAt) })}</span>
+          <span className="owner-answer-text">{t('sessions.ownerAnswerSent', { time: decisionReceiptTime(card.deliveredAt, undefined, dateLocales(resolved)) })}</span>
           <span className="owner-answer-chev" aria-hidden="true">›</span>
         </summary>
         <div className="owner-answer-told">

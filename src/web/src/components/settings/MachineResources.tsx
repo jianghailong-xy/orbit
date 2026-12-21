@@ -3,17 +3,6 @@ import { MACHINE_RESOURCES_CAPABILITY, type RunnerResourceSample, type RunnerRes
 import { api } from '../../api';
 import { formatDiskGb, type RunnerDisk } from '../../lib/runnerAttention';
 import {
-  RUNNER_CPU_ONE_CORE,
-  RUNNER_DISK,
-  RUNNER_RESOURCES,
-  RUNNER_RESOURCES_CPU,
-  RUNNER_RESOURCES_DISK_ONLY,
-  RUNNER_RESOURCES_LIVE,
-  RUNNER_RESOURCES_MEMORY,
-  RUNNER_RESOURCES_MEMORY_FULL,
-  RUNNER_RESOURCES_NO_READING,
-  RUNNER_RESOURCES_OFFLINE,
-  RUNNER_RESOURCES_UPDATE,
   runnerCpuCores,
   runnerCpuLoad,
   runnerDiskFree,
@@ -24,6 +13,10 @@ import {
 import { ago } from '../../lib/runnerEngines';
 import { Badge } from '../ui/Badge';
 import { SettingsSection } from './SettingsBlocks';
+import { useLocale } from '../../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 const HOUR = 60 * 60_000;
 /** Samples further apart than this are drawn as a break: the machine was not heard in between. */
@@ -35,10 +28,10 @@ const FULL_PERCENT = 90;
 const MIB = 1024 * 1024;
 
 /** `8 cores · load 3.0`, either part left out when the machine gave none. */
-function cpuDetail(cores: number | null, load1: number | null): string {
+function cpuDetail(cores: number | null, load1: number | null, t: TranslateFn = englishT): string {
   return [
-    ...(cores ? [cores === 1 ? RUNNER_CPU_ONE_CORE : runnerCpuCores(String(cores))] : []),
-    ...(load1 !== null ? [runnerCpuLoad(load1.toFixed(1))] : []),
+    ...(cores ? [cores === 1 ? t('settings.runnerCpuOneCore') : runnerCpuCores(String(cores), t)] : []),
+    ...(load1 !== null ? [runnerCpuLoad(load1.toFixed(1), t)] : []),
   ].join(' · ');
 }
 
@@ -120,6 +113,7 @@ export function MachineResources({
   reserveMb: number | null;
   nowMs: number;
 }) {
+  const { t } = useLocale();
   const reports = !!capabilities?.includes(MACHINE_RESOURCES_CAPABILITY);
   const answer = useQuery({
     queryKey: ['runner-resources', runnerId],
@@ -148,34 +142,34 @@ export function MachineResources({
       : workspaceDisk;
   const diskWarn = !!disk && (disk.usedPercent >= FULL_PERCENT || (reserveMb !== null && disk.freeBytes < reserveMb * MIB));
 
-  const noReading = reports ? RUNNER_RESOURCES_NO_READING : '';
+  const noReading = reports ? t('settings.runnerResourcesNoReading') : '';
   const tiles: Tile[] = [
     {
       key: 'cpu',
-      label: RUNNER_RESOURCES_CPU,
+      label: t('settings.runnerResourcesCpu'),
       percent: cpu === null ? null : Math.round(cpu),
-      detail: latest ? cpuDetail(latest.cpuCores ?? null, latest.load1 ?? null) || noReading : noReading,
+      detail: latest ? cpuDetail(latest.cpuCores ?? null, latest.load1 ?? null, t) || noReading : noReading,
       warn: false,
-      update: reports ? undefined : runnerResourcesPredates('CPU'),
+      update: reports ? undefined : runnerResourcesPredates('CPU', t),
       pick: (s) => s.cpu,
     },
     {
       key: 'mem',
-      label: RUNNER_RESOURCES_MEMORY,
+      label: t('settings.runnerResourcesMemory'),
       percent: mem,
       detail:
-        memTotal && memAvail !== null ? runnerDiskUsed(formatDiskGb(memTotal - memAvail), formatDiskGb(memTotal)) : noReading,
+        memTotal && memAvail !== null ? runnerDiskUsed(formatDiskGb(memTotal - memAvail), formatDiskGb(memTotal), t) : noReading,
       warn: mem !== null && mem >= FULL_PERCENT,
-      note: mem !== null && mem >= FULL_PERCENT && online ? RUNNER_RESOURCES_MEMORY_FULL : undefined,
-      update: reports ? undefined : runnerResourcesPredates('memory'),
+      note: mem !== null && mem >= FULL_PERCENT && online ? t('settings.runnerResourcesMemoryFull') : undefined,
+      update: reports ? undefined : runnerResourcesPredates('memory', t),
       pick: (s) => s.mem,
     },
     {
       key: 'disk',
-      label: RUNNER_DISK,
+      label: t('settings.runnerDisk'),
       percent: disk?.usedPercent ?? null,
       detail: disk
-        ? `${runnerDiskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes))} · ${runnerDiskFree(formatDiskGb(disk.freeBytes))}`
+        ? `${runnerDiskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes), t)} · ${runnerDiskFree(formatDiskGb(disk.freeBytes), t)}`
         : noReading,
       warn: diskWarn,
       pick: (s) => s.disk,
@@ -184,15 +178,15 @@ export function MachineResources({
 
   const head = !online
     ? at
-      ? runnerResourcesLastReading(ago(at, nowMs))
-      : (offlineLabel ?? RUNNER_RESOURCES_OFFLINE)
+      ? runnerResourcesLastReading(ago(at, nowMs, t), t)
+      : (offlineLabel ?? t('settings.runnerResourcesOffline'))
     : reports
-      ? RUNNER_RESOURCES_LIVE
-      : RUNNER_RESOURCES_DISK_ONLY;
+      ? t('settings.runnerResourcesLive')
+      : t('settings.runnerResourcesDiskOnly');
 
   return (
     <SettingsSection
-      title={RUNNER_RESOURCES}
+      title={t('settings.runnerResources')}
       className="machine-section-resources"
       action={
         <span className="machine-section-note">
@@ -212,7 +206,7 @@ export function MachineResources({
             {tile.update ? (
               <>
                 <div className="machine-res-update">
-                  <Badge tone="orange">{RUNNER_RESOURCES_UPDATE}</Badge>
+                  <Badge tone="orange">{t('settings.runnerResourcesUpdate')}</Badge>
                 </div>
                 <div className="machine-res-detail">{tile.update}</div>
               </>

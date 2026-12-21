@@ -2,55 +2,22 @@ import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { MANAGED_RUNNER_COPY, type RunnerEngineHealth } from '@orbit/shared';
+import { MANAGED_RUNNER_COPY_KEYS, type RunnerEngineHealth } from '@orbit/shared';
 import { api, ApiError, approveDeviceEnrollment, denyDeviceEnrollment, getDeviceEnrollment, type DeviceEnrollment } from '../api';
 import { copyText } from '../lib/clipboard';
 import { encodeId } from '../lib/idCodec';
 import { machineDraftPath } from '../lib/machineSetup';
 import { useManagedRunner } from '../lib/managedRunner';
-import { REGISTER_NEXT, REGISTER_NEXT_IN_SETTINGS, START_A_SESSION } from '../lib/machineSetupCopy';
-import { RUNNER_WINDOWS_NOTE, runnerInstallCommandWindows } from '../lib/runnerCopy';
+import { runnerInstallCommandWindows } from '../lib/runnerCopy';
 import { ENGINE_CLI_NAME } from '../lib/runnerEngines';
 import {
-  ADD_RUNNER_LEAD,
-  ADD_RUNNER_TITLE,
   agentSetupPrompt,
   approvedWaiting,
-  ASK_AGENT_HELP,
-  ASK_AGENT_TITLE,
-  CHECK_CODE,
-  CODE_APPROVE,
-  CODE_DENIED,
-  CODE_DENY,
-  CODE_NOT_FOUND,
   CODE_PLACEHOLDER,
-  CODE_REQUEST_LEAD,
-  CODE_REREGISTER,
-  CODE_WARNING,
   codeNameConflict,
-  COPY_PROMPT,
-  ENGINE_MISSING,
-  ENGINE_SIGNED_IN,
-  ENGINE_SIGNED_OUT,
-  ENGINE_UNKNOWN,
-  HAVING_TROUBLE,
-  NO_BROWSER_LINK,
   NOT_ONLINE_AFTER_MS,
-  NOT_ONLINE_HELP,
   notOnlineTitle,
-  RUN_YOURSELF_HELP,
-  RUN_YOURSELF_TITLE,
-  WAYS_OR,
-  STEP_APPROVE,
-  STEP_APPROVE_HELP,
-  STEP_APPROVED,
-  STEP_ENGINES,
-  STEP_ENGINES_WAITING,
-  STEP_ONLINE,
-  STEP_SET_UP,
-  STEP_SET_UP_WAITING,
   stepOnline,
-  TROUBLE_HELP,
   troubleOnlinePrompt,
   troubleSetupPrompt,
 } from '../lib/addRunnerCopy';
@@ -58,21 +25,14 @@ import { EnrollmentDetails } from '../pages/EnrollPage';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import {
-  WELCOME_AFTER_STEP_ONE,
-  WELCOME_COMPUTER,
-  WELCOME_COMPUTER_OWN,
-  WELCOME_COPY_PROMPT,
-  WELCOME_FIRST,
-  WELCOME_HAVING_TROUBLE,
-  WELCOME_MODEL,
-  WELCOME_MODEL_HELP,
-  WELCOME_NO_BROWSER,
-  WELCOME_RUN_YOURSELF,
-  WELCOME_WAITING_CONNECT,
   welcomeAgentPrompt,
 } from '../lib/welcomeCopy';
 import { WelcomeHead } from './WelcomeCard';
 import { Segmented } from './ui/Segmented';
+import { type createTranslator } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 type OS = 'macOS' | 'Linux' | 'Windows';
 const OS_OPTIONS = (['Linux', 'macOS', 'Windows'] as const).map((value) => ({ value, label: value }));
@@ -117,11 +77,12 @@ function CommandBox({ cmd, copied, onCopy }: { cmd: string; copied: boolean; onC
   );
 }
 
-function CopyButton({ copied, onCopy, label = 'Copy', primary = false }: { copied: boolean; onCopy: () => void; label?: string; primary?: boolean }) {
+function CopyButton({ copied, onCopy, label, primary = false }: { copied: boolean; onCopy: () => void; label?: string; primary?: boolean }) {
+  const { t } = useLocale();
   return (
     <button className={`runner-copy ${primary ? 'primary' : ''} ${copied ? 'copied' : ''}`} onClick={onCopy} type="button">
       {copied ? <CheckOutlined /> : <CopyOutlined />}
-      {copied ? 'Copied' : label}
+      {copied ? t('settings.accountCopyCopied') : (label ?? t('settings.runnerCopy'))}
     </button>
   );
 }
@@ -153,12 +114,12 @@ function Step({ n, state, title, aside, children }: { n: number; state: StepStat
   );
 }
 
-function engineStatus(engines: RunnerEngineHealth[], engine: (typeof CHECKED_ENGINES)[number]): { label: string; ok: boolean } {
+function engineStatus(engines: RunnerEngineHealth[], engine: (typeof CHECKED_ENGINES)[number], t: TranslateFn): { label: string; ok: boolean } {
   const health = engines.find((e) => e.engine === engine);
-  if (!health?.installed) return { label: ENGINE_MISSING, ok: false };
-  if (health.auth === 'yes') return { label: ENGINE_SIGNED_IN, ok: true };
-  if (health.auth === 'no') return { label: ENGINE_SIGNED_OUT, ok: false };
-  return { label: ENGINE_UNKNOWN, ok: false };
+  if (!health?.installed) return { label: t('projects.machineEngineMissing'), ok: false };
+  if (health.auth === 'yes') return { label: t('settings.runnerEngineSignedIn'), ok: true };
+  if (health.auth === 'no') return { label: t('settings.runnerEngineSignedOut'), ok: false };
+  return { label: t('settings.deepseekUnknown'), ok: false };
 }
 
 /** The code `orbit register` printed, from the code itself or the /enroll link around it. */
@@ -170,6 +131,7 @@ function codeOf(raw: string): string {
 
 /** Right-pane guide for connecting a new runner machine (shown from the side panel's “Add”). */
 export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boolean } = {}) {
+  const { t } = useLocale();
   // Settings' Add a machine points at the managed runner's Set up page while the server offers one.
   const { managed } = useManagedRunner(inSettings);
   const navigate = useNavigate();
@@ -263,10 +225,10 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
       } else if (found.status === 'PENDING') {
         setRequest(found);
       } else {
-        setCodeNote({ text: CODE_NOT_FOUND, error: true });
+        setCodeNote({ text: t('projects.machineCodeNotFound'), error: true });
       }
     } catch {
-      setCodeNote({ text: CODE_NOT_FOUND, error: true });
+      setCodeNote({ text: t('projects.machineCodeNotFound'), error: true });
     } finally {
       setCodeBusy(null);
     }
@@ -282,14 +244,14 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
         if (done.runnerId) setApproved({ id: done.runnerId, name: done.name, at: Date.now() });
       } else {
         await denyDeviceEnrollment(request.userCode);
-        setCodeNote({ text: CODE_DENIED, error: false });
+        setCodeNote({ text: t('projects.machineCodeDenied'), error: false });
         setCodeInput('');
       }
       setRequest(null);
     } catch (e) {
       // Expired, or used up, while the page sat open.
       setRequest(null);
-      setCodeNote({ text: e instanceof ApiError && e.status === 404 ? CODE_NOT_FOUND : (e as Error).message, error: true });
+      setCodeNote({ text: e instanceof ApiError && e.status === 404 ? t('projects.machineCodeNotFound') : (e as Error).message, error: true });
     } finally {
       setCodeBusy(null);
     }
@@ -314,22 +276,22 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
     >
       <Input
         className="runner-code-input"
-        aria-label="Verification code"
+        aria-label={t('auth.enrollVerificationCode')}
         placeholder={CODE_PLACEHOLDER}
         value={codeInput}
         autoFocus
         onChange={(e) => setCodeInput(e.target.value)}
       />
       <Button type="submit" disabled={!codeOf(codeInput)} loading={codeBusy === 'check'}>
-        {CHECK_CODE}
+        {t('projects.machineCheckCode')}
       </Button>
     </form>
   );
   const requestCard = request && (
     <div className="runner-request">
-      <div className="runner-step-sub">{CODE_REQUEST_LEAD}</div>
+      <div className="runner-step-sub">{t('projects.machineCodeRequestLead')}</div>
       <EnrollmentDetails info={request} expiresIn={expiresIn} />
-      {request.nameConflict && <div className="runner-request-conflict">{codeNameConflict(request.name)}</div>}
+      {request.nameConflict && <div className="runner-request-conflict">{codeNameConflict(request.name, t)}</div>}
       <div className="runner-request-actions">
         <Button
           variant="primary"
@@ -338,12 +300,12 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
           loading={codeBusy === 'approve'}
           onClick={() => void decide(true)}
         >
-          {request.nameConflict ? CODE_REREGISTER : CODE_APPROVE}
+          {request.nameConflict ? t('settings.runnerReregister') : t('projects.machineCodeApprove')}
         </Button>
         <Button disabled={codeBusy !== null} loading={codeBusy === 'deny'} onClick={() => void decide(false)}>
-          {CODE_DENY}
+          {t('settings.runnerDeny')}
         </Button>
-        <span className="runner-request-warning">{CODE_WARNING}</span>
+        <span className="runner-request-warning">{t('projects.machineCodeWarning')}</span>
       </div>
     </div>
   );
@@ -354,13 +316,13 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
   );
   const setupTrouble = (
     <div className="runner-trouble">
-      <div className="runner-step-sub">{TROUBLE_HELP}</div>
+      <div className="runner-step-sub">{t('projects.machineTroubleHelp')}</div>
       <PromptBox text={troubleSetupPrompt(origin)} copied={copied === 'trouble'} onCopy={() => copy('trouble', troubleSetupPrompt(origin))} />
     </div>
   );
   const onlineTrouble = (
     <div className="runner-trouble warn">
-      <div className="runner-step-sub">{NOT_ONLINE_HELP}</div>
+      <div className="runner-step-sub">{t('projects.machineNotOnlineHelp')}</div>
       <PromptBox text={troubleOnlinePrompt(origin)} copied={copied === 'online'} onCopy={() => copy('online', troubleOnlinePrompt(origin))} />
     </div>
   );
@@ -374,8 +336,8 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
             <div className="msc-step" data-step="computer">
               <span className="msc-num">1</span>
               <div>
-                <div className="msc-step-title">{WELCOME_COMPUTER}</div>
-                <div className="msc-step-help">{WELCOME_COMPUTER_OWN}</div>
+                <div className="msc-step-title">{t('sessions.welcomeComputer')}</div>
+                <div className="msc-step-help">{t('sessions.welcomeComputerOwn')}</div>
                 {!focused && (
                   <>
                     <div className="welcome-prompt">
@@ -383,19 +345,19 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
                         text={welcomeAgentPrompt(origin)}
                         copied={copied === 'prompt'}
                         onCopy={() => copy('prompt', welcomeAgentPrompt(origin))}
-                        label={WELCOME_COPY_PROMPT}
+                        label={t('sessions.welcomeCopyPrompt')}
                         primary
                       />
                     </div>
-                    <div className="msc-step-help welcome-run-yourself">{WELCOME_RUN_YOURSELF}</div>
+                    <div className="msc-step-help welcome-run-yourself">{t('sessions.welcomeRunYourself')}</div>
                     <Segmented<OS>
                       className="runner-os"
-                      aria-label="Operating system"
+                      aria-label={t('projects.runnerOperatingSystem')}
                       value={os}
                       onValueChange={setOs}
                       options={OS_OPTIONS}
                     />
-                    {os === 'Windows' && <div className="msc-step-help">{RUNNER_WINDOWS_NOTE}</div>}
+                    {os === 'Windows' && <div className="msc-step-help">{t('settings.runnerWindowsNote')}</div>}
                     <div className="welcome-cmd">
                       <CommandBox cmd={installCmd[os]} copied={copied === 'cmd'} onCopy={() => copy('cmd', installCmd[os])} />
                     </div>
@@ -406,7 +368,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
                   (slowToConnect ? (
                     onlineTrouble
                   ) : (
-                    <div className="msc-verdict wait">{approved ? approvedWaiting(approved.name) : WELCOME_WAITING_CONNECT}</div>
+                    <div className="msc-verdict wait">{approved ? approvedWaiting(approved.name, t) : t('sessions.welcomeWaitingConnect')}</div>
                   ))}
                 {!focused && codeOpen && codeForm}
                 {!isApproved && codeNoteLine}
@@ -414,12 +376,12 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
                   <div className="msc-alt welcome-links">
                     {!codeOpen && (
                       <button type="button" className="msc-change" onClick={() => setCodeOpen(true)}>
-                        {WELCOME_NO_BROWSER}
+                        {t('sessions.welcomeNoBrowser')}
                       </button>
                     )}
                     {!troubleOpen && (
                       <button type="button" className="msc-change" onClick={() => setTroubleOpen(true)}>
-                        {WELCOME_HAVING_TROUBLE}
+                        {t('sessions.welcomeHavingTrouble')}
                       </button>
                     )}
                   </div>
@@ -430,16 +392,16 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
             <div className="msc-step" data-step="model">
               <span className="msc-num">2</span>
               <div>
-                <div className="msc-step-title">{WELCOME_MODEL}</div>
-                <div className="msc-step-help">{WELCOME_MODEL_HELP}</div>
-                <div className="welcome-later">{WELCOME_AFTER_STEP_ONE}</div>
+                <div className="msc-step-title">{t('sessions.welcomeModel')}</div>
+                <div className="msc-step-help">{t('sessions.welcomeModelHelp')}</div>
+                <div className="welcome-later">{t('sessions.welcomeAfterStepOne')}</div>
               </div>
             </div>
             <div className="msc-step" data-step="first">
               <span className="msc-num">3</span>
               <div>
-                <div className="msc-step-title">{WELCOME_FIRST}</div>
-                <div className="welcome-later">{WELCOME_AFTER_STEP_ONE}</div>
+                <div className="msc-step-title">{t('sessions.welcomeFirst')}</div>
+                <div className="welcome-later">{t('sessions.welcomeAfterStepOne')}</div>
               </div>
             </div>
           </div>
@@ -451,11 +413,11 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
   return (
     <div className={inSettings ? undefined : 'runner-guide'}>
       <div className={inSettings ? undefined : 'runner-center'}>
-        <h1 className="page-title" style={inSettings ? { marginTop: 8 } : undefined}>{ADD_RUNNER_TITLE}</h1>
-        <p className="runner-sub">{ADD_RUNNER_LEAD}</p>
+        <h1 className="page-title" style={inSettings ? { marginTop: 8 } : undefined}>{t('settings.runnerAdd')}</h1>
+        <p className="runner-sub">{t('projects.machineAddLead')}</p>
         {inSettings && managed?.display.ensure && (
           <p className="runner-sub runner-managed-entry">
-            <Link to="/settings/machines/managed">{MANAGED_RUNNER_COPY.entry.register}</Link>
+            <Link to="/settings/machines/managed">{t(MANAGED_RUNNER_COPY_KEYS.entry.register)}</Link>
           </p>
         )}
 
@@ -464,52 +426,52 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
             <section className="runner-way runner-way-agent">
               <div className="runner-way-title">
                 <span className="runner-way-spark" aria-hidden>✦</span>
-                {ASK_AGENT_TITLE}
+                {t('settings.runnerAskAgent')}
               </div>
-              <div className="runner-way-help">{ASK_AGENT_HELP}</div>
+              <div className="runner-way-help">{t('settings.runnerAskAgentHelp')}</div>
               <PromptBox
                 text={agentSetupPrompt(origin)}
                 copied={copied === 'prompt'}
                 onCopy={() => copy('prompt', agentSetupPrompt(origin))}
-                label={COPY_PROMPT}
+                label={t('sessions.welcomeCopyPrompt')}
                 primary
               />
             </section>
 
-            <div className="runner-ways-or" role="separator" aria-label={WAYS_OR}>
-              <span>{WAYS_OR}</span>
+            <div className="runner-ways-or" role="separator" aria-label={t('settings.machineSetupOr')}>
+              <span>{t('settings.machineSetupOr')}</span>
             </div>
 
             <section className="runner-way runner-way-command">
-              <div className="runner-way-title">{RUN_YOURSELF_TITLE}</div>
-              <div className="runner-way-help">{RUN_YOURSELF_HELP}</div>
+              <div className="runner-way-title">{t('projects.machineRunYourself')}</div>
+              <div className="runner-way-help">{t('projects.machineRunYourselfHelp')}</div>
               <Segmented<OS>
                 className="runner-os"
-                aria-label="Operating system"
+                aria-label={t('projects.runnerOperatingSystem')}
                 value={os}
                 onValueChange={setOs}
                 options={OS_OPTIONS}
               />
-              {os === 'Windows' && <div className="runner-way-help">{RUNNER_WINDOWS_NOTE}</div>}
+              {os === 'Windows' && <div className="runner-way-help">{t('settings.runnerWindowsNote')}</div>}
               <CommandBox cmd={installCmd[os]} copied={copied === 'cmd'} onCopy={() => copy('cmd', installCmd[os])} />
             </section>
           </>
         )}
 
         <div className="runner-steps">
-          <Step n={1} state={isApproved || request ? 'done' : 'waiting'} title={STEP_SET_UP}>
-            {!isApproved && !request && <div className="runner-step-sub">{STEP_SET_UP_WAITING}</div>}
+          <Step n={1} state={isApproved || request ? 'done' : 'waiting'} title={t('projects.machineStepSetUp')}>
+            {!isApproved && !request && <div className="runner-step-sub">{t('projects.machineStepSetUpWaiting')}</div>}
           </Step>
 
-          <Step n={2} state={isApproved ? 'done' : 'current'} title={isApproved ? STEP_APPROVED : STEP_APPROVE}>
+          <Step n={2} state={isApproved ? 'done' : 'current'} title={isApproved ? t('projects.machineStepApproved') : t('projects.machineStepApprove')}>
             {!isApproved && !request && (
               <>
-                <div className="runner-step-sub">{STEP_APPROVE_HELP}</div>
+                <div className="runner-step-sub">{t('projects.machineStepApproveHelp')}</div>
                 {codeOpen ? (
                   codeForm
                 ) : (
                   <button type="button" className="runner-link runner-code-open" onClick={() => setCodeOpen(true)}>
-                    {NO_BROWSER_LINK}
+                    {t('sessions.welcomeNoBrowser')}
                   </button>
                 )}
               </>
@@ -521,19 +483,19 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
           <Step
             n={3}
             state={connected ? 'done' : slowToConnect ? 'warn' : approved ? 'waiting' : 'later'}
-            title={connected ? stepOnline(connected.name) : slowToConnect ? notOnlineTitle(approved!.name) : STEP_ONLINE}
+            title={connected ? stepOnline(connected.name, t) : slowToConnect ? notOnlineTitle(approved!.name, t) : t('common.online')}
           >
-            {connected && <div className="runner-step-sub">{inSettings ? REGISTER_NEXT_IN_SETTINGS : REGISTER_NEXT}</div>}
+            {connected && <div className="runner-step-sub">{inSettings ? t('settings.machineSetupRegisterNextInSettings') : t('settings.machineSetupRegisterNext')}</div>}
             {slowToConnect && onlineTrouble}
           </Step>
 
-          <Step n={4} state={connected ? 'done' : 'later'} title={STEP_ENGINES}>
+          <Step n={4} state={connected ? 'done' : 'later'} title={t('projects.machineStepEngines')}>
             {connected && (
               <>
                 {engines && engines.length > 0 ? (
                   <dl className="runner-engines">
                     {CHECKED_ENGINES.map((engine) => {
-                      const status = engineStatus(engines, engine);
+                      const status = engineStatus(engines, engine, t);
                       return (
                         <div key={engine}>
                           <dt>{ENGINE_CLI_NAME[engine]}</dt>
@@ -543,7 +505,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
                     })}
                   </dl>
                 ) : (
-                  <div className="runner-step-sub">{STEP_ENGINES_WAITING}</div>
+                  <div className="runner-step-sub">{t('projects.machineStepEnginesWaiting')}</div>
                 )}
                 <div className="runner-done-row">
                   {/* The machine alone can't do anything yet: sessions and tasks both hang off a workspace,
@@ -554,10 +516,10 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
                     onClick={() => navigate(machineDraftPath(connected.id))}
                     type="button"
                   >
-                    {START_A_SESSION}
+                    {t('settings.machineSetupStartASession')}
                   </button>
                   {inSettings && (
-                    <Button onClick={() => navigate(`/settings/machines/${encodeId(connected.id)}`)}>Machine settings</Button>
+                    <Button onClick={() => navigate(`/settings/machines/${encodeId(connected.id)}`)}>{t('projects.machineSettings')}</Button>
                   )}
                 </div>
               </>
@@ -571,7 +533,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
               setupTrouble
             ) : (
               <button type="button" className="runner-link runner-help-link" onClick={() => setTroubleOpen(true)}>
-                {HAVING_TROUBLE}
+                {t('sessions.welcomeHavingTrouble')}
               </button>
             )}
           </div>

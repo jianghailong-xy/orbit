@@ -10,6 +10,10 @@ import { Dialog } from './ui/Dialog';
 import { Textarea } from './ui/Textarea';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import './ui/Typography.css';
+import { useLocale, renderSegments } from '../lib/locale';
+import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The Blockers card on the project page (mock 6, docs/mocks/project-progress/): every open
@@ -69,52 +73,81 @@ interface Headline {
 }
 
 /** The deliveries a machine may not settle (`blocker-disposition.ts`), in the words of mock 6. */
-const REASON_HEADLINE: Readonly<Record<string, Headline>> = {
+type MessageKey = PlainMessageKey;
+
+const REASON_HEADLINE: Readonly<Record<string, { tag: MessageKey; color: Headline['color']; title: MessageKey }>> = {
   OUTSIDE_DECLARED_SCOPE: {
-    tag: 'Needs your approval',
+    tag: 'projects.projectBlockerNeedsApproval',
     color: 'gold',
-    title: 'Changed files it didn’t declare',
+    title: 'projects.projectBlockerOutsideScope',
   },
   ACCEPTANCE_STANDARD_MOVED: {
-    tag: 'Standard moved',
+    tag: 'projects.projectBlockerStandardMoved',
     color: 'gold',
-    title: 'Its acceptance criterion changed after it started',
+    title: 'projects.projectBlockerCriterionChanged',
   },
   CRITERION_EXEMPTION_ARGUED: {
-    tag: 'Needs your decision',
+    tag: 'projects.projectBlockerNeedsDecision',
     color: 'gold',
-    title: 'Agent says this criterion doesn’t apply',
+    title: 'projects.projectBlockerExemption',
   },
-  MERGE_REFUSED_BY_GIT: { tag: 'Merge conflict', color: 'red', title: 'Git refused to merge it' },
+  MERGE_REFUSED_BY_GIT: { tag: 'projects.projectBlockerMergeConflict', color: 'red', title: 'projects.projectBlockerGitRefused' },
 };
 
 /** Every other kind is named by its code, beside who has to act on it. */
-const OWNER_TAG: Readonly<Record<ProjectBlocker['owner'], Omit<Headline, 'title'>>> = {
-  USER: { tag: 'Needs you', color: 'gold' },
-  COORDINATOR: { tag: 'Coordinator', color: 'blue' },
-  SYSTEM: { tag: 'System', color: 'default' },
+const OWNER_TAG: Readonly<Record<ProjectBlocker['owner'], { tag: MessageKey; color: Headline['color'] }>> = {
+  USER: { tag: 'common.needsYou', color: 'gold' },
+  COORDINATOR: { tag: 'projects.projectCoordinator', color: 'blue' },
+  SYSTEM: { tag: 'projects.projectBlockerOwnerSystem', color: 'default' },
 };
 
-export function blockerHeadline(blocker: ProjectBlocker): Headline {
+/** The kinds `project_blocker_kind_chk` allows, in words. */
+const KIND_TITLE: Readonly<Record<string, MessageKey>> = {
+  WHO_UNRESOLVED: 'projects.projectBlockerKindWhoUnresolved',
+  WHO_NOT_IN_TEAM: 'projects.projectBlockerKindWhoNotInTeam',
+  WHO_DISABLED: 'projects.projectBlockerKindWhoDisabled',
+  PROVIDER_UNAVAILABLE: 'projects.projectBlockerKindProviderUnavailable',
+  RUNTIME_REQUIREMENT_UNMET: 'projects.projectBlockerKindRuntimeUnmet',
+  NO_PROJECT_WORKSPACE: 'projects.projectBlockerKindNoWorkspace',
+  NO_MATCHING_RUNNER: 'projects.projectBlockerKindNoRunner',
+  MERGE_CONFLICT: 'projects.projectBlockerMergeConflict',
+  TEST_FAILED: 'projects.projectBlockerKindTestFailed',
+  VERIFICATION_FAILED: 'projects.projectBlockerKindVerificationFailed',
+  BUDGET_EXHAUSTED: 'projects.projectBlockerKindBudgetExhausted',
+  AWAITING_USER_APPROVAL: 'projects.projectBlockerKindAwaitingApproval',
+  AWAITING_USER_INPUT: 'projects.projectBlockerKindAwaitingInput',
+  POLICY_MANUAL_HOLD: 'projects.projectBlockerKindManualHold',
+  DEPENDENCY_CYCLE: 'projects.projectBlockerKindDependencyCycle',
+  COORDINATOR_UNAVAILABLE: 'projects.projectBlockerKindCoordinatorUnavailable',
+  COORDINATOR_NO_PROGRESS: 'projects.projectBlockerKindCoordinatorNoProgress',
+  HUMAN_DECISION_REQUIRED: 'projects.projectBlockerKindHumanDecision',
+  UNKNOWN_FAILURE: 'projects.projectBlockerKindUnknownFailure',
+};
+
+export function blockerHeadline(blocker: ProjectBlocker, t: TranslateFn = englishT): Headline {
   const reason = blocker.detail?.reason;
   const known = typeof reason === 'string' ? REASON_HEADLINE[reason] : undefined;
-  if (known) return known;
+  if (known) return { tag: t(known.tag), color: known.color, title: t(known.title) };
+  const owner = OWNER_TAG[blocker.owner] ?? OWNER_TAG.SYSTEM;
+  const tag = { tag: t(owner.tag), color: owner.color };
   // A refused start (§10.3 / SR50) is named by what it costs the reader — a project whose runs
   // cannot start — rather than by its kind's words, and by the line itself when that is what is
   // missing. The kind stays spelled out underneath (`blockerSourceRefusalLine`), because it is the
   // word the server, the contract and a task comment all use for this.
   if (blocker.kind === 'SOURCE_UNRESOLVED') {
     return {
-      ...(OWNER_TAG[blocker.owner] ?? OWNER_TAG.SYSTEM),
+      ...tag,
       title:
         blocker.detail?.fixAction === 'FIX_REF'
-          ? 'Integration line not created'
-          : 'Runs can’t start from this project’s line',
+          ? t('projects.projectBlockerNoLine')
+          : t('projects.projectBlockerCannotStart'),
     };
   }
+  const kindTitle = KIND_TITLE[blocker.kind];
+  if (kindTitle) return { ...tag, title: t(kindTitle) };
   const words = blocker.kind.toLowerCase().split('_').filter(Boolean).join(' ');
   return {
-    ...(OWNER_TAG[blocker.owner] ?? OWNER_TAG.SYSTEM),
+    ...tag,
     title: words ? `${words[0]!.toUpperCase()}${words.slice(1)}` : blocker.kind,
   };
 }
@@ -139,7 +172,7 @@ export function blockerRefusedTaskIds(blocker: ProjectBlocker): string[] {
 }
 
 /** The work a blocker is about, and for a moved standard, where that standard stands now. */
-export function blockerSubjectLine(blocker: ProjectBlocker): string | null {
+export function blockerSubjectLine(blocker: ProjectBlocker, t: TranslateFn = englishT): string | null {
   const parts: string[] = [];
   if (blocker.subjectTitle) parts.push(blocker.subjectTitle);
   if (
@@ -147,7 +180,7 @@ export function blockerSubjectLine(blocker: ProjectBlocker): string | null {
     && blocker.criterionOrdinal != null
     && blocker.criterionRevision != null
   ) {
-    parts.push(`criterion ${blocker.criterionOrdinal} is now revision ${blocker.criterionRevision}`);
+    parts.push(t('projects.projectBlockerCriterionRevision', { ordinal: String(blocker.criterionOrdinal), revision: String(blocker.criterionRevision) }));
   }
   return parts.length > 0 ? parts.join(' · ') : null;
 }
@@ -159,32 +192,35 @@ interface DecisionPrompt {
 }
 
 /** The question the card should make legible before a person writes a resolution note. */
-const DECISION_PROMPTS: Readonly<Record<string, DecisionPrompt>> = {
+const DECISION_PROMPTS: Readonly<Record<string, Record<keyof DecisionPrompt, MessageKey>>> = {
   CRITERION_EXEMPTION_ARGUED: {
-    question: 'Does the agent’s explanation make this criterion inapplicable to this work?',
-    acceptLabel: 'Accept the explanation',
-    keepLabel: 'Leave it open',
+    question: 'projects.projectBlockerAskExemption',
+    acceptLabel: 'projects.projectBlockerAcceptExplanation',
+    keepLabel: 'projects.projectBlockerLeaveOpen',
   },
   OUTSIDE_DECLARED_SCOPE: {
-    question: 'Are these extra files part of the delivery you want to accept?',
-    acceptLabel: 'Accept these files',
-    keepLabel: 'Leave it open',
+    question: 'projects.projectBlockerAskFiles',
+    acceptLabel: 'projects.projectBlockerAcceptFiles',
+    keepLabel: 'projects.projectBlockerLeaveOpen',
   },
   ACCEPTANCE_STANDARD_MOVED: {
-    question: 'Does this delivery satisfy the criterion as it reads today?',
-    acceptLabel: 'Confirm it meets the criterion',
-    keepLabel: 'Leave it open',
+    question: 'projects.projectBlockerAskCriterion',
+    acceptLabel: 'projects.projectBlockerConfirmCriterion',
+    keepLabel: 'projects.projectBlockerLeaveOpen',
   },
   MERGE_REFUSED_BY_GIT: {
-    question: 'Has the merge conflict been resolved and checked?',
-    acceptLabel: 'Mark the conflict resolved',
-    keepLabel: 'Leave it open',
+    question: 'projects.projectBlockerAskConflict',
+    acceptLabel: 'projects.projectBlockerConflictResolved',
+    keepLabel: 'projects.projectBlockerLeaveOpen',
   },
 };
 
-export function blockerDecisionPrompt(blocker: ProjectBlocker): DecisionPrompt | null {
+export function blockerDecisionPrompt(blocker: ProjectBlocker, t: TranslateFn = englishT): DecisionPrompt | null {
   const reason = blocker.detail?.reason;
-  return typeof reason === 'string' ? DECISION_PROMPTS[reason] ?? null : null;
+  const prompt = typeof reason === 'string' ? DECISION_PROMPTS[reason] : undefined;
+  return prompt
+    ? { question: t(prompt.question), acceptLabel: t(prompt.acceptLabel), keepLabel: t(prompt.keepLabel) }
+    : null;
 }
 
 function pathsOf(blocker: ProjectBlocker): string[] {
@@ -219,12 +255,12 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-export function sinceLabel(iso: string, now: number): string {
+export function sinceLabel(iso: string, now: number, t: TranslateFn = englishT): string {
   const elapsed = now - Date.parse(iso);
-  if (!Number.isFinite(elapsed) || elapsed < MINUTE) return 'since just now';
-  if (elapsed < HOUR) return `since ${Math.floor(elapsed / MINUTE)}m`;
-  if (elapsed < DAY) return `since ${Math.floor(elapsed / HOUR)}h`;
-  return `since ${Math.floor(elapsed / DAY)}d`;
+  if (!Number.isFinite(elapsed) || elapsed < MINUTE) return t('projects.projectSinceNow');
+  if (elapsed < HOUR) return t('projects.projectSinceMinutes', { count: String(Math.floor(elapsed / MINUTE)) });
+  if (elapsed < DAY) return t('projects.projectSinceHours', { count: String(Math.floor(elapsed / HOUR)) });
+  return t('projects.projectSinceDays', { count: String(Math.floor(elapsed / DAY)) });
 }
 
 function shortTime(iso: string): string {
@@ -234,18 +270,18 @@ function shortTime(iso: string): string {
 }
 
 /** How one blocker ended, and when: "Auto-resolved — the work landed on main (09-07 11:46)". */
-export function resolutionLine(blocker: ProjectBlocker): string {
+export function resolutionLine(blocker: ProjectBlocker, t: TranslateFn = englishT): string {
   const when = blocker.resolvedAt ? ` (${shortTime(blocker.resolvedAt)})` : '';
   const note = blocker.resolutionNote?.trim();
   switch (blocker.resolvedBy) {
     case 'AUTO':
-      return `Auto-resolved — ${note || 'its condition no longer holds'}${when}`;
+      return t('projects.projectBlockerAutoResolved', { note: note || t('projects.projectBlockerConditionGone'), when });
     case 'USER':
-      return `Resolved by you — ${note || 'no reason was recorded'}${when}`;
+      return t('projects.projectBlockerResolvedByYou', { note: note || t('projects.projectBlockerNoReason'), when });
     case 'COORDINATOR':
-      return `Resolved by the coordinator${note ? ` — ${note}` : ''}${when}`;
+      return note ? t('projects.projectBlockerResolvedByCoordinatorNote', { note, when }) : t('projects.projectBlockerResolvedByCoordinator', { when });
     default:
-      return `Resolved${when}`;
+      return t('projects.projectBlockerResolved', { when });
   }
 }
 
@@ -279,6 +315,7 @@ interface RefusedTaskRow {
  * be hiding the one thing the reader can act on.
  */
 function RefusedTaskList({ projectId, taskIds }: { projectId: string; taskIds: string[] }) {
+  const { t } = useLocale();
   const tasks = useQuery({
     queryKey: ['project', projectId, 'tasks', 'root'],
     // The project task page's own key — one cache entry with the task list below, so it declares
@@ -304,9 +341,9 @@ function RefusedTaskList({ projectId, taskIds }: { projectId: string; taskIds: s
             </a>
             {/* What this blocker says about that row: its start is the one this line refused. Not
                 the task's own status, which a refusal deliberately does not change. */}
-            <Tooltip content={blockerTaskStateTitle} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+            <Tooltip content={t(blockerTaskStateTitle)} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
               <span className="project-blockers-task-state">
-                Refused
+                {t('projects.projectTaskRefused')}
               </span>
             </Tooltip>
           </li>
@@ -318,7 +355,7 @@ function RefusedTaskList({ projectId, taskIds }: { projectId: string; taskIds: s
 
 /** Why a row above reads "Refused" although the task's own status is untouched. */
 const blockerTaskStateTitle =
-  'This task’s start was refused before it ran; the task itself was not changed.';
+  'projects.projectTaskRefusedTitle';
 
 function BlockerRow({
   blocker,
@@ -331,11 +368,12 @@ function BlockerRow({
   now: number;
   onResolve: () => void;
 }) {
-  const headline = blockerHeadline(blocker);
-  const subject = blockerSubjectLine(blocker);
+  const { t } = useLocale();
+  const headline = blockerHeadline(blocker, t);
+  const subject = blockerSubjectLine(blocker, t);
   const paths = pathsOf(blocker);
   const pathsLine = blockerPathsLine(paths);
-  const prompt = blockerDecisionPrompt(blocker);
+  const prompt = blockerDecisionPrompt(blocker, t);
   const criterionVisible = showsCriterion(blocker);
   const taskPublicId = blocker.subjectType === 'TASK' ? routeId(blocker.subjectId) : null;
   const sourceRefusal = blockerSourceRefusalLine(blocker);
@@ -352,7 +390,7 @@ function BlockerRow({
             identically. The step below them is the server's own `requiredAction`. */}
         {sourceRefusal ? (
           <>
-            <div className="project-blockers-why">{sourceRefusalWhy(blocker.detail?.fixAction)}</div>
+            <div className="project-blockers-why">{sourceRefusalWhy(blocker.detail?.fixAction, t)}</div>
             <div className="project-blockers-refusal">{sourceRefusal}</div>
           </>
         ) : null}
@@ -366,7 +404,7 @@ function BlockerRow({
         {prompt ? <div className="project-blockers-question">{prompt.question}</div> : null}
         {blocker.agentArgument?.trim() && blocker.detail?.reason === 'CRITERION_EXEMPTION_ARGUED' ? (
           <details className="project-blockers-evidence" open>
-            <summary>Agent’s explanation</summary>
+            <summary>{t('projects.projectAgentExplanation')}</summary>
             <p>{blocker.agentArgument.trim()}</p>
           </details>
         ) : null}
@@ -374,14 +412,14 @@ function BlockerRow({
           <details className="project-blockers-evidence" open>
             <summary>
               {blocker.criterionOrdinal != null
-                ? `Current criterion ${blocker.criterionOrdinal}`
-                : 'Current criterion'}
+                ? t('projects.projectCurrentCriterionNumbered', { ordinal: String(blocker.criterionOrdinal) })
+                : t('projects.projectCurrentCriterion')}
             </summary>
             <p>{blocker.criterionText.trim()}</p>
           </details>
         ) : null}
         <div className="project-blockers-next">
-          <span>Next step</span>
+          <span>{t('projects.projectBlockerNextStep')}</span>
           {blocker.requiredAction}
         </div>
         {/* Which runs this is about, so the reader can go and change their baseline rather than
@@ -400,10 +438,10 @@ function BlockerRow({
       </div>
       <div className="project-blockers-side">
         <time className="project-blockers-age" dateTime={blocker.firstSeenAt}>
-          {sinceLabel(blocker.firstSeenAt, now)}
+          {sinceLabel(blocker.firstSeenAt, now, t)}
         </time>
         <Button size="small" variant={prompt ? 'primary' : 'default'} onClick={onResolve}>
-          {prompt ? 'Review…' : 'Resolve…'}
+          {prompt ? t('projects.projectBlockerReview') : t('projects.projectBlockerResolveEllipsis')}
         </Button>
       </div>
     </li>
@@ -419,6 +457,7 @@ function ResolveBlockerDialog({
   blocker: ProjectBlocker | null;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const fieldId = useId();
   const [reason, setReason] = useState('');
@@ -444,9 +483,9 @@ function ResolveBlockerDialog({
   };
   const trimmed = reason.trim();
   const subject = blocker
-    ? [blockerHeadline(blocker).title, blocker.subjectTitle].filter(Boolean).join(' · ')
+    ? [blockerHeadline(blocker, t).title, blocker.subjectTitle].filter(Boolean).join(' · ')
     : '';
-  const prompt = blocker ? blockerDecisionPrompt(blocker) : null;
+  const prompt = blocker ? blockerDecisionPrompt(blocker, t) : null;
   const paths = blocker ? pathsOf(blocker) : [];
   const criterionVisible = blocker ? showsCriterion(blocker) : false;
 
@@ -454,14 +493,14 @@ function ResolveBlockerDialog({
     <Dialog
       className="project-blockers-dialog"
       open={blocker !== null}
-      title={prompt ? 'Review this blocker' : 'Resolve this blocker'}
+      title={prompt ? t('projects.projectBlockerReviewTitle') : t('projects.projectBlockerResolveTitle')}
       closable={false}
       onClose={cancel}
       footer={
         <div className="project-blockers-dialog-foot">
-          <span className="project-blockers-dialog-note">Accepting records your name and note</span>
+          <span className="project-blockers-dialog-note">{t('projects.projectBlockerRecords')}</span>
           <Button onClick={cancel} disabled={resolve.isPending}>
-            {prompt?.keepLabel ?? 'Cancel'}
+            {prompt?.keepLabel ?? t('common.cancel')}
           </Button>
           <Button
             variant="primary"
@@ -471,7 +510,7 @@ function ResolveBlockerDialog({
               if (blocker && trimmed !== '') resolve.mutate({ blocker, reason: trimmed });
             }}
           >
-            {prompt?.acceptLabel ?? 'Resolve'}
+            {prompt?.acceptLabel ?? t('projects.projectBlockerResolve')}
           </Button>
         </div>
       }
@@ -481,32 +520,32 @@ function ResolveBlockerDialog({
           <div className="project-blockers-dialog-subject">{subject}</div>
           {prompt ? (
             <div className="project-blockers-dialog-question">
-              <span className="project-blockers-dialog-kicker">Your decision</span>
+              <span className="project-blockers-dialog-kicker">{t('projects.projectBlockerYourDecision')}</span>
               {prompt.question}
             </div>
           ) : null}
           {blocker.agentArgument?.trim() && blocker.detail?.reason === 'CRITERION_EXEMPTION_ARGUED' ? (
             <div className="project-blockers-dialog-evidence">
-              <span className="project-blockers-dialog-kicker">Agent’s explanation</span>
+              <span className="project-blockers-dialog-kicker">{t('projects.projectAgentExplanation')}</span>
               <p>{blocker.agentArgument.trim()}</p>
             </div>
           ) : null}
           {criterionVisible && blocker.criterionText?.trim() ? (
             <div className="project-blockers-dialog-evidence">
-              <span className="project-blockers-dialog-kicker">Current criterion</span>
+              <span className="project-blockers-dialog-kicker">{t('projects.projectCurrentCriterion')}</span>
               <p>{blocker.criterionText.trim()}</p>
             </div>
           ) : null}
           {paths.length > 0 ? (
             <div className="project-blockers-dialog-evidence">
-              <span className="project-blockers-dialog-kicker">Files this blocker names</span>
+              <span className="project-blockers-dialog-kicker">{t('projects.projectBlockerFiles')}</span>
               <ul>
                 {paths.map((path) => <li key={path}><code>{path}</code></li>)}
               </ul>
             </div>
           ) : null}
           <label className="project-blockers-dialog-label" htmlFor={fieldId}>
-            {prompt ? 'What did you verify?' : 'Why is it no longer blocking?'}
+            {prompt ? t('projects.projectBlockerWhatVerified') : t('projects.projectBlockerWhyGone')}
           </label>
           <Textarea
             id={fieldId}
@@ -519,7 +558,7 @@ function ResolveBlockerDialog({
             <Alert
               type="error"
               style={{ marginTop: 10 }}
-              title="That resolution was not recorded"
+              title={t('projects.projectBlockerNotRecorded')}
               description={resolve.error instanceof Error ? resolve.error.message : undefined}
             />
           ) : null}
@@ -539,25 +578,26 @@ export function ProjectBlockersCard({
   blockers: ProjectBlockers | undefined;
   now?: number;
 }) {
+  const { t, segments } = useLocale();
   const [resolving, setResolving] = useState<ProjectBlocker | null>(null);
   const open = blockers?.open ?? [];
   if (open.length === 0) return null;
   const latest = blockers?.resolved[0];
 
   return (
-    <section className="project-blockers" aria-label="Blockers" style={{ marginBottom: 24 }}>
+    <section className="project-blockers" aria-label={t('projects.projectBlockers')} style={{ marginBottom: 24 }}>
       {/* The same heading the run queue below wears, because these two are one reading — what is
           standing in the way, then what can be started. Plain, unboxed, level four: the graph,
           the chain strip and the queue beside it are all sections of this zone, not cards. */}
       <h4 className="project-blockers-heading orbit-typography" style={{ marginBottom: 8 }}>
-        <span className="project-blockers-heading-label">Blockers</span>
-        <Tooltip content={`${open.length} open`} truncatedOnly>
+        <span className="project-blockers-heading-label">{t('projects.projectBlockers')}</span>
+        <Tooltip content={t('projects.projectBlockersOpen', { count: String(open.length) })} truncatedOnly>
           <span
             className="project-blockers-summary orbit-typography orbit-typography-secondary"
             style={{ fontSize: 12, fontWeight: 400 }}
           >
             {' '}
-            {`${open.length} open`}
+            {t('projects.projectBlockersOpen',  { count: String(open.length) })}
           </span>
         </Tooltip>
       </h4>
@@ -575,15 +615,16 @@ export function ProjectBlockersCard({
       {blockers && blockers.resolvedCount > 0 && latest ? (
         <details className="project-blockers-resolved">
           <summary>
-            {`${blockers.resolvedCount} resolved · latest: `}
-            <i>{resolutionLine(latest)}</i>
+            {renderSegments(segments('projects.projectBlockersResolved', { count: String(blockers.resolvedCount), line: resolutionLine(latest, t) }), {
+              0: (children) => <i>{children}</i>,
+            })}
           </summary>
           <ul>
             {blockers.resolved.map((blocker) => (
               <li key={blocker.id}>
-                {[blockerHeadline(blocker).title, blocker.subjectTitle].filter(Boolean).join(' · ')}
+                {[blockerHeadline(blocker, t).title, blocker.subjectTitle].filter(Boolean).join(' · ')}
                 {' — '}
-                {resolutionLine(blocker)}
+                {resolutionLine(blocker, t)}
               </li>
             ))}
           </ul>
