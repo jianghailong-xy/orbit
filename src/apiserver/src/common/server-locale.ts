@@ -95,7 +95,7 @@ export interface AccountLocaleDb {
   clientVersion?: {
     findFirst(args: {
       where: { userId: string; locale: { not: null } };
-      orderBy: Array<{ updatedAt?: 'desc' | 'asc'; kind?: 'desc' | 'asc' }>;
+      orderBy: Array<{ lastSeenAt?: 'desc' | 'asc'; kind?: 'desc' | 'asc' }>;
       select: { locale: true };
     }): Promise<{ locale: string | null } | null>;
   };
@@ -120,7 +120,7 @@ export async function resolveAccountLocaleOrNull(
   if (!db.clientVersion) return null;
   const latest = await db.clientVersion.findFirst({
     where: { userId, locale: { not: null } },
-    orderBy: [{ updatedAt: 'desc' }, { kind: 'asc' }],
+    orderBy: [{ lastSeenAt: 'desc' }, { kind: 'asc' }],
     select: { locale: true },
   });
   return parseUiLanguage(latest?.locale);

@@ -533,7 +533,7 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
     assert.match(bySubj.get('欢迎使用 Orbit，Wei')!.html, /<html lang="zh-Hans">/);
     assert.match(bySubj.get('Welcome to Orbit, Mei')!.html, /<html lang="en">/);
 
-    // Admin-created user inherits the inviting admin's resolved locale (explicit uiLanguage or ClientVersion.locale).
+    // Admin-created user inherits the inviting admin's resolved locale (explicit uiLanguage or latest ClientVersion.locale).
     await db.user.update({ where: { id: admin.id }, data: { preferences: { uiLanguage: 'zh-Hans' } } });
     received.length = 0;
     const adminCreated = await call('POST', '/api/admin/users', {
@@ -545,6 +545,25 @@ test('welcome email on PostgreSQL: 0516/0517, sign-up and admin-created accounts
     assert.equal((await outboxOf(createdId))[0].locale, 'zh-Hans');
     assert.equal(await worker.drain(), 1);
     assert.equal(received[0].body.subject, '欢迎使用 Orbit，Chen');
+    assert.match(received[0].body.html, /<html lang="zh-Hans">/);
+
+    // Admin with uiLanguage: 'system' resolves from most recently updated ClientVersion.locale.
+    await db.user.update({ where: { id: admin.id }, data: { preferences: { uiLanguage: 'system' } } });
+    await db.clientVersion.create({
+      data: { userId: admin.id, kind: 'web', version: '1.0.0', locale: 'en', lastSeenAt: new Date('2026-12-20T00:00:00Z') },
+    });
+    await db.clientVersion.create({
+      data: { userId: admin.id, kind: 'ios', version: '1.0.0', locale: 'zh-Hans', lastSeenAt: new Date('2026-12-21T00:00:00Z') },
+    });
+    received.length = 0;
+    const adminSystemCreated = await call('POST', '/api/admin/users', {
+      bearer: admin.token,
+      body: { email: `admin-sys-${RUN}@example.test`, name: 'Zhou System' },
+    });
+    assert.equal(adminSystemCreated.status, 201, adminSystemCreated.text);
+    assert.equal((await outboxOf(toUuid(adminSystemCreated.json.id)))[0].locale, 'zh-Hans');
+    assert.equal(await worker.drain(), 1);
+    assert.equal(received[0].body.subject, '欢迎使用 Orbit，Zhou');
     assert.match(received[0].body.html, /<html lang="zh-Hans">/);
   });
 });
