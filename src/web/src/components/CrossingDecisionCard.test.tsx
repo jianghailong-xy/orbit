@@ -412,10 +412,11 @@ describe('the crossing decision card in a coordinator conversation', () => {
     ];
     await mount(COORDINATOR, TARGET, createdAt);
     const previews = [...document.querySelectorAll('.crossing-decision-preview')].map((p) => p.textContent ?? '');
-    expect(previews).toHaveLength(2);
-    expect(previews.some((p) => p.includes('refused'))).toBe(false);
-    expect(previews.some((p) => p.includes('Allow this dependency?'))).toBe(true);
-    expect(previews.some((p) => p.includes('approved'))).toBe(true);
+    // The answered batch folds to its line; the waiting one is drawn whole, in place.
+    expect(previews).toHaveLength(1);
+    expect(previews[0]).toContain('approved');
+    expect(text()).toContain('Allow this dependency?');
+    expect(text()).not.toContain('refused');
   });
 
   it('draws nothing for a conversation that coordinates no project', async () => {

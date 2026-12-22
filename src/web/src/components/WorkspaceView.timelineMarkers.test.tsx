@@ -548,15 +548,11 @@ describe('Tier 2 Web server-projected timeline markers & ?around= navigation', {
     expect(seq10.compareDocumentPosition(wrap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(wrap.compareDocumentPosition(seq11) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // Open the ReviewCard dialog and click Approve to verify the door's crossingKey is posted.
-    const previewBtn = wrap.querySelector<HTMLButtonElement>('.review-card-preview')!;
-    await act(async () => {
-      previewBtn.click();
-    });
+    // The waiting card answers in place: click Approve on it to verify the door's crossingKey is posted.
     const approveBtn = await (async () => {
       let btn: HTMLButtonElement | undefined;
       await waitForUi(() => {
-        btn = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+        btn = [...wrap.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
           b.textContent?.includes('Approve'),
         );
         expect(btn).toBeTruthy();
