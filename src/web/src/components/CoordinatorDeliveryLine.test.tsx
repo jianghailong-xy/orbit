@@ -101,7 +101,13 @@ async function remount(events: RunEvent[]) {
 
 const line = (): HTMLElement | null => container.querySelector('.coordinator-delivery .owner-answer-line');
 const fold = (): HTMLDetailsElement => container.querySelector<HTMLDetailsElement>('.coordinator-delivery details.owner-answer-fold')!;
-const said = (): string | null | undefined => container.querySelector('.coordinator-delivery-sentence')?.textContent;
+const said = (): string | null | undefined => {
+  const words = container.querySelector('.coordinator-delivery-words');
+  if (!words) return undefined;
+  const head = words.querySelector('.coordinator-delivery-head')?.textContent;
+  const detail = words.querySelector('.coordinator-delivery-sentence:not(.coordinator-delivery-head)')?.textContent;
+  return detail !== undefined && head !== undefined ? `${head}: ${detail}` : head;
+};
 
 /** One card of each kind, with what its line has to say. */
 const EVERY_KIND: Array<{ card: CoordinatorDeliveryCard; says: string }> = [
@@ -136,22 +142,25 @@ const EVERY_KIND: Array<{ card: CoordinatorDeliveryCard; says: string }> = [
 ];
 
 describe('a fact told to this session', () => {
-  it('is one line — what happened, then Sent to the coordinator · its clock — and no bubble in the reader’s name', async () => {
+  it('is one line — bold event head, muted subject, clock time — and keeps Sent to the coordinator inside the drawer', async () => {
     await mount([told(CARD)]);
 
     expect(line(), `no line was drawn:\n${container.innerHTML}`).not.toBeNull();
     expect(said()).toBe(`Evidence revision 1 submitted: ${TITLE}`);
+    expect(container.querySelector('.coordinator-delivery-head')?.textContent).toBe('Evidence revision 1 submitted');
+    expect(container.querySelector('.coordinator-delivery-time')?.textContent).toBe(decisionReceiptTime(CARD.deliveredAt));
     expect(container.querySelector('.coordinator-delivery-sent')?.textContent).toBe(sentToCoordinatorLine(CARD.deliveredAt));
     expect(container.querySelector('.coordinator-delivery .owner-answer-chev')?.textContent).toBe('›');
     expect(container.querySelector('.chat-user'), 'drawn as the owner’s bubble').toBeNull();
     expect(container.querySelector('.coordinator-delivery')?.getAttribute('data-seq')).toBe('7');
   });
 
-  it('gives way in the sentence, never in when it was sent', async () => {
-    // The pill's own text truncates (`.owner-answer-text`); the time is a separate run that does not.
+  it('gives way in the subject, never in the event head or clock', async () => {
+    // The subject truncates (`.owner-answer-text`); the event head and clock do not.
     await mount([told(CARD)]);
     expect(container.querySelector('.coordinator-delivery-sentence')?.classList.contains('owner-answer-text')).toBe(true);
-    expect(container.querySelector('.coordinator-delivery-sent')?.classList.contains('owner-answer-text')).toBe(false);
+    expect(container.querySelector('.coordinator-delivery-head')?.classList.contains('owner-answer-text')).toBe(false);
+    expect(container.querySelector('.coordinator-delivery-time')?.classList.contains('owner-answer-text')).toBe(false);
   });
 
   it('heads a round Orbit opened, which the sticky bar hides over rather than naming', async () => {

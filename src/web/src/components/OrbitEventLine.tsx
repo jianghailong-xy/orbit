@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { CheckOutlined, CloudServerOutlined, CopyOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloudServerOutlined, CopyOutlined, WarningOutlined } from '@ant-design/icons';
 import { copyText } from '../lib/clipboard';
 import { describeNote } from '../lib/deliveredMessage';
 import type { OrbitEventFact, OrbitEventKind, OrbitEventTone } from '../lib/orbitWrittenNotice';
-import { relTime } from './Transcript';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
+import { Tooltip } from './ui/Tooltip';
 
 /** The title of the line a turn carrying only Orbit's blocks draws (OrbitEventLine). */
 export const ORBIT_EVENT_TITLE = 'From Orbit';
@@ -128,20 +129,19 @@ export function OrbitEventLine({
       data-orbit-event-tone={tone}
     >
       <details className="bgwake-fold">
-        <summary className="bgwake-row">
-          <span className="bgwake-mark orbitwake-mark">{eventMark(kind)}</span>
-          <span className="bgwake-title">{displayTitle}</span>
-          {displayName && <span className="orbitwake-sep" aria-hidden="true">·</span>}
-          {displayName && <span className="bgwake-name">{displayName}</span>}
-          {badge && <span className="bgwake-status orbitwake-badge">{badge}</span>}
-          <span className="orbitwake-trail">
-            {ts && <span className="bgwake-time">{relTime(ts)}</span>}
-            <span className="bgwake-details-label">
-              Details
-              <RightOutlined className="bgwake-caret" />
+        <Tooltip content={displayName} truncatedOnly>
+          <summary className="bgwake-row">
+            <span className="bgwake-mark orbitwake-mark">{eventMark(kind)}</span>
+            <span className="bgwake-title">{displayTitle}</span>
+            {displayName && <span className="orbitwake-sep" aria-hidden="true">·</span>}
+            {displayName && <span className="bgwake-name">{displayName}</span>}
+            {badge && <span className="bgwake-status orbitwake-badge">{badge}</span>}
+            <span className="orbitwake-trail">
+              {ts && <span className="bgwake-time">{decisionReceiptTime(ts)}</span>}
+              <span className="orbitwake-chev" aria-hidden="true">›</span>
             </span>
-          </span>
-        </summary>
+          </summary>
+        </Tooltip>
         <div className="bgwake-body">
           {hasFacts && (
             <dl className="orbitwake-facts">
