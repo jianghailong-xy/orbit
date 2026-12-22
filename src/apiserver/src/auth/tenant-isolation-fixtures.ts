@@ -197,18 +197,15 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     return { userId, email, bearer: await jwt.signAsync({ sub: userId, email }) };
   }
 
-  /**
-   * A TEAM account and its members, straight into the tables: no route makes one yet. Every `owner_id` still references
-   * `user` (docs/team-design.md §9, phase 2), so a `user` row nobody signs in to stands behind the account's id until
-   * those foreign keys reference `account`; the PERSONAL account it was made with becomes the team.
-   */
+  /** A TEAM account and its members, straight into the tables: no route makes one yet. No user row has its id. */
   async function team(name: string, members: ReadonlyArray<readonly [Account, AccountRole]>): Promise<string> {
-    const accountId = randomUUID();
-    await db.user.create({ data: { id: accountId, email: `team-${name}-${RUN}@tenant-isolation.invalid`, name: `Team ${name}` } });
-    await db.account.update({ where: { id: accountId }, data: { kind: 'TEAM', plan: 'TEAM', seats: 5, slug: `${name}-${RUN}` } });
-    await db.accountMember.delete({ where: { accountId_userId: { accountId, userId: accountId } } });
-    await db.accountMember.createMany({ data: members.map(([who, role]) => ({ accountId, userId: who.userId, role })) });
-    return accountId;
+    const { id } = await db.account.create({
+      data: {
+        id: randomUUID(), kind: 'TEAM', name: `Team ${name}`, slug: `${name}-${RUN}`, plan: 'TEAM', seats: 5,
+        members: { create: members.map(([who, role]) => ({ userId: who.userId, role })) },
+      },
+    });
+    return id;
   }
 
   /** A runner row, as an approved machine leaves one; offline, so nothing is dispatched to it. */
@@ -240,8 +237,8 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     return id;
   }
 
-  /** A session that has run and waits for its next message, as a runner leaves one. */
-  async function session(ownerId: string, workspaceId: string, runnerId: string, title: string): Promise<string> {
+  /** A session that has run and waits for its next message, as a runner leaves one. In a team, name the person who made it. */
+  async function session(ownerId: string, workspaceId: string, runnerId: string, title: string, creatorId = ownerId): Promise<string> {
     const id = randomUUID();
     const machine = await db.workspaceMachine.findFirst({
       where: { workspaceId, runnerId, deletedAt: null },
@@ -253,7 +250,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         title,
         prompt: title,
         ownerId,
-        creatorId: ownerId,
+        creatorId,
         workspaceId,
         assignedRunnerId: runnerId,
         workspaceMachineId: machine?.id ?? null,
@@ -278,7 +275,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       await db.workspacePermissionRule.create({ data: { id, workspaceId, toolName: 'Bash', ruleContent: `census ${id}` } });
     }
 
-    const sessionId = await session(ownerId, workspaceId, runnerId, `${name} session`);
+    const sessionId = await session(ownerId, workspaceId, runnerId, `${name} session`, personId);
     const approvalId = randomUUID();
     await db.approval.create({ data: { id: approvalId, sessionId, toolName: 'Bash', input: { command: 'true' } } });
     const turnId = randomUUID();
@@ -347,7 +344,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const projectRead = ok(await as('GET', `/projects/${projectId}`), 'the project').json;
     const projectCriterion = { key: projectRead.acceptanceCriteriaItems[0].key, text: projectRead.acceptanceCriteriaItems[0].text };
     // An attempt at the project's task, opened for a session working on it, as dispatch opens one.
-    const attemptSessionId = await session(ownerId, workspaceId, runnerId, `${name} attempt session`);
+    const attemptSessionId = await session(ownerId, workspaceId, runnerId, `${name} attempt session`, personId);
     await db.session.update({ where: { id: attemptSessionId }, data: { taskId: projectTaskId } });
     const attemptOf = await db.task.findUniqueOrThrow({ where: { id: projectTaskId }, select: { title: true, description: true, acceptanceCriteria: true } });
     const attemptId = (await attempts.open(ownerId, projectTaskId, {
@@ -366,7 +363,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       acceptanceCommand: undefined,
       acceptanceExpectedExitCode: undefined,
     });
-    const evidenceSessionId = await session(ownerId, workspaceId, runnerId, `${name} evidence session`);
+    const evidenceSessionId = await session(ownerId, workspaceId, runnerId, `${name} evidence session`, personId);
     await db.session.update({ where: { id: evidenceSessionId }, data: { taskId: evidenceTaskId } });
     const toolUseId = `toolu_census_${name}_${RUN}`;
     await db.runEvent.createMany({
@@ -439,7 +436,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const landingSessionId = randomUUID();
     await db.session.create({
       data: {
-        id: landingSessionId, title: `${name} landing`, ownerId, creatorId: ownerId, workspaceId,
+        id: landingSessionId, title: `${name} landing`, ownerId, creatorId: personId, workspaceId,
         prompt: 'Orbit runs this landing. This conversation is a record, not an engine.',
         sessionKind: 'LANDING', startsTaskWork: false,
         provider: 'orbit', providerBuiltin: true, titleManagedByProject: true,
@@ -457,7 +454,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     // its own: the Apply case delivers the answer to the asking session, which seeds that session's opening turn and
     // so would move the census session's turnless artifact onto it before GET /sessions/:id/artifacts reads it.
     const { maxConcurrent: runnerMax } = await db.runner.findUniqueOrThrow({ where: { id: runnerId }, select: { maxConcurrent: true } });
-    const changeSessionId = await session(ownerId, workspaceId, runnerId, `${name} change session`);
+    const changeSessionId = await session(ownerId, workspaceId, runnerId, `${name} change session`, personId);
     const changeRequestId = (await db.ownerRequest.create({
       data: {
         ownerId, askedBySessionId: changeSessionId, kind: 'CHANGE', state: 'PENDING', title: `${name} change`, why: 'census',
@@ -649,7 +646,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         title: `${name} wiki chat`,
         prompt: `${name} wiki chat`,
         ownerId,
-        creatorId: ownerId,
+        creatorId: personId,
         workspaceId,
         assignedRunnerId: runnerId,
         startedAt: new Date(),
@@ -720,7 +717,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         appId: `cli_${createHash('sha256').update(`feishu-setup-${name}-${RUN}`).digest('hex').slice(0, 16)}`,
         requesterIp: '127.0.0.1',
         status: 'APPROVED',
-        decidedById: ownerId,
+        decidedById: personId,
         decidedAt: new Date(),
         approvalExpiresAt: new Date(Date.now() + 600_000),
         pollExpiresAt: new Date(Date.now() + 1_800_000),
@@ -737,7 +734,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       data: {
         id: sessionRequestId,
         ownerId,
-        fromSessionId: await session(ownerId, workspaceId, runnerId, `${name} asking session`),
+        fromSessionId: await session(ownerId, workspaceId, runnerId, `${name} asking session`, personId),
         toSessionId: sessionId,
         turnId: randomUUID(),
         clientTurnId: `census-request-${sessionRequestId}`,
@@ -787,7 +784,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const driveChatId = randomUUID();
     await db.session.create({
       data: {
-        id: driveChatId, title: `${name} drive chat`, prompt: 'sort my files', ownerId, creatorId: ownerId, workspaceId,
+        id: driveChatId, title: `${name} drive chat`, prompt: 'sort my files', ownerId, creatorId: personId, workspaceId,
         assignedRunnerId: runnerId, openedBy: 'DRIVE_CHAT',
       },
     });
@@ -839,7 +836,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const guestEmail = (await guest('guest')).email;
     const spareGuestUserId = (await guest('guest-spare')).userId;
 
-    const purgedSessionId = await session(ownerId, workspaceId, runnerId, `${name} trashed session`);
+    const purgedSessionId = await session(ownerId, workspaceId, runnerId, `${name} trashed session`, personId);
     await db.session.update({ where: { id: purgedSessionId }, data: { deletedAt: new Date() } });
 
     const codexResetOperationId = randomUUID();
@@ -957,7 +954,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         sharedPoolId: idOf(await as('POST', '/providers/shared-pools', { label: `${name} spare shared pool` }), 'a spare shared pool'),
         runnerId: await runner(ownerId, `${name}-spare-runner`),
         folderId: idOf(await as('POST', '/session-folders', { workspaceId, name: `${name} spare folder` }), 'a spare folder'),
-        sessionId: await session(ownerId, workspaceId, runnerId, `${name} spare session`),
+        sessionId: await session(ownerId, workspaceId, runnerId, `${name} spare session`, personId),
         purgedSessionId,
         trashedWikiSpaceId: await (async () => {
           const id = idOf(await as('POST', '/wiki/spaces', { title: `${name} spare wiki` }), 'a spare wiki');

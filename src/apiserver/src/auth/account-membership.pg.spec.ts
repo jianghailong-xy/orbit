@@ -67,7 +67,7 @@ test('a team account is reached by its members alone, and a membership that ends
   const inTeam = (who: CensusAccount, accountId = teamId): CensusAccount => ({ ...who, accountId });
   const sessionOf = async (ownerId: string, title: string) => {
     const runnerId = await runner(ownerId, `${title}-runner`);
-    return session(ownerId, await workspace(ownerId, runnerId, `${title}-workspace`), runnerId, title);
+    return session(ownerId, await workspace(ownerId, runnerId, `${title}-workspace`), runnerId, title, m.userId);
   };
   const teamSession = await sessionOf(teamId, 'team');
   const ownSession = await sessionOf(m.userId, 'own');
