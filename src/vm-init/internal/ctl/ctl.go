@@ -1,7 +1,7 @@
 //go:build !windows
 
-// Package ctl is the client of a VM supervisor's control socket and the packets both ends speak. Main dials a
-// SEQPACKET socket, which Linux has and macOS does not.
+// Package ctl is the client of a control socket, PID 1's in a Windows sandbox's Pod or orbit-mac-agent's in a macOS
+// guest, and the packets both ends speak.
 package ctl
 
 import (
@@ -29,7 +29,33 @@ const (
 	ExitLost    = 255
 )
 
-const ctlUsage = `usage:
+// Client is one program's ctl: where its server is and what it accepts.
+type Client struct {
+	Name  string // what its messages start with
+	Usage string
+	Dial  func() (net.Conn, error)
+	Check func(wire.Request) error // the argument rules
+}
+
+// Windows is orbit-win-init's ctl, against PID 1's control socket at addr.
+func Windows(addr string) Client {
+	return Client{Name: "orbit-win-init", Usage: winUsage, Check: CheckRequest, Dial: func() (net.Conn, error) {
+		return net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: addr, Net: "unixpacket"})
+	}}
+}
+
+// Mac is orbit-mac-agent's ctl, against the socket of its serve at addr.
+func Mac(addr string) Client {
+	return Client{Name: "orbit-mac-agent", Usage: macUsage, Check: CheckMacRequest, Dial: func() (net.Conn, error) {
+		c, err := net.Dial("unix", addr)
+		if err != nil {
+			return nil, err
+		}
+		return &Stream{c}, nil
+	}}
+}
+
+const winUsage = `usage:
   orbit-win-init ctl status
   orbit-win-init ctl run --frames              (the first stdin record is the command)
   orbit-win-init ctl attach --frames ID OFFSET
@@ -39,8 +65,19 @@ const ctlUsage = `usage:
   orbit-win-init ctl screenshot                (a PNG on stdout)
   orbit-win-init ctl reset R`
 
-// parseCtl is §4's allowlist: each verb with exactly its arguments.
-func parseCtl(args []string) (wire.Request, bool) {
+const macUsage = `usage:
+  orbit-mac-agent ctl status
+  orbit-mac-agent ctl run --frames              (the first stdin record is the command)
+  orbit-mac-agent ctl attach --frames ID OFFSET
+  orbit-mac-agent ctl kill ID
+  orbit-mac-agent ctl tar-in PATH               (the archive on stdin)
+  orbit-mac-agent ctl tar-out PATH              (the archive on stdout)
+  orbit-mac-agent ctl screenshot                (a PNG on stdout)
+  orbit-mac-agent ctl set-time UTC
+  orbit-mac-agent ctl check-network             (the targets as JSON on stdin)`
+
+// parse is §4's allowlist: each verb with exactly its arguments. Check turns away the verbs its program lacks.
+func (cl Client) parse(args []string) (wire.Request, bool) {
 	n := len(args)
 	if n == 0 {
 		return wire.Request{}, false
@@ -61,13 +98,17 @@ func parseCtl(args []string) (wire.Request, bool) {
 		req.Path = args[1]
 	case n == 2 && req.Op == "reset":
 		req.Reset = args[1]
+	case n == 2 && req.Op == "set-time":
+		req.UTC = args[1]
+	case n == 1 && req.Op == "check-network":
+		req.Network = &wire.NetworkCheck{} // the targets come on stdin
 	default:
 		return req, false
 	}
 	if req.Op == "run" {
 		return req, true // the command comes in the first stdin record
 	}
-	return req, CheckRequest(req) == nil
+	return req, cl.Check(req) == nil
 }
 
 // decimal is a safe integer written in decimal digits only.
@@ -85,14 +126,14 @@ func decimal(s string) (int64, bool) {
 	return v, v <= maxSafe
 }
 
-// Main runs one verb against the control socket at addr.
-func Main(args []string, addr string, in io.Reader, out, errw io.Writer) int {
-	req, ok := parseCtl(args)
+// Main runs one verb against the server.
+func (cl Client) Main(args []string, in io.Reader, out, errw io.Writer) int {
+	req, ok := cl.parse(args)
 	if !ok {
-		fmt.Fprintln(errw, ctlUsage)
+		fmt.Fprintln(errw, cl.Usage)
 		return 2
 	}
-	say := func(msg string) { fmt.Fprintln(errw, "orbit-win-init: "+msg) }
+	say := func(msg string) { fmt.Fprintln(errw, cl.Name+": "+msg) }
 	frames := req.Op == "run" || req.Op == "attach"
 	var fw *frameWriter
 	if frames {
@@ -100,9 +141,16 @@ func Main(args []string, addr string, in io.Reader, out, errw io.Writer) int {
 	}
 	if req.Op == "run" {
 		var msg string
-		req, msg = readRunRequest(in)
+		req, msg = cl.readRunRequest(in)
 		if msg != "" {
 			_ = fw.control(wire.Control{Error: msg})
+			return ExitRefused
+		}
+	}
+	if req.Op == "check-network" {
+		d := json.NewDecoder(io.LimitReader(in, MaxPacket))
+		if err := d.Decode(req.Network); err != nil {
+			say("the network check's targets are not valid JSON")
 			return ExitRefused
 		}
 	}
@@ -115,7 +163,7 @@ func Main(args []string, addr string, in io.Reader, out, errw io.Writer) int {
 		}
 		return ExitRefused
 	}
-	c, err := net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: addr, Net: "unixpacket"})
+	c, err := cl.Dial()
 	if err != nil {
 		say("the supervisor is not running: " + err.Error())
 		return ExitLost
@@ -126,16 +174,16 @@ func Main(args []string, addr string, in io.Reader, out, errw io.Writer) int {
 		return ExitLost
 	}
 	if frames {
-		return session(c, in, fw, errw)
+		return session(c, in, fw, say)
 	}
 	if req.Op == "tar-in" {
 		go sendRaw(c, in)
 	}
-	return answer(c, req.Op, out, errw)
+	return answer(c, req.Op, out, errw, say)
 }
 
 // readRunRequest is §7's first record of a run: kind 3, at most 64 KiB, the command.
-func readRunRequest(in io.Reader) (wire.Request, string) {
+func (cl Client) readRunRequest(in io.Reader) (wire.Request, string) {
 	kind, p, err := wire.ReadRecord(in, wire.MaxRunRequest)
 	if err != nil || kind != wire.KindControl {
 		return wire.Request{}, "A run starts with its request record."
@@ -148,7 +196,7 @@ func readRunRequest(in io.Reader) (wire.Request, string) {
 	if (rr.Rows == 0) != (rr.Cols == 0) {
 		return req, "A terminal size needs both rows and cols."
 	}
-	if err := CheckRequest(req); err != nil {
+	if err := cl.Check(req); err != nil {
 		return req, err.Error()
 	}
 	return req, ""
@@ -173,7 +221,7 @@ func (f *frameWriter) control(m wire.Control) error { return f.record(wire.KindC
 
 // session is run and attach: PID 1's packets go to the client as records, and once the command has started, the
 // client's stdin records and resizes go to the command.
-func session(c *net.UnixConn, in io.Reader, fw *frameWriter, errw io.Writer) int {
+func session(c net.Conn, in io.Reader, fw *frameWriter, say func(string)) int {
 	var refused, clientGone atomic.Bool
 	started := make(chan struct{})
 	go func() {
@@ -196,7 +244,7 @@ func session(c *net.UnixConn, in io.Reader, fw *frameWriter, errw io.Writer) int
 			case clientGone.Load():
 				return ExitLost
 			}
-			fmt.Fprintln(errw, "orbit-win-init: the connection to the supervisor was lost; the command's state is unknown")
+			say("the connection to the supervisor was lost; the command's state is unknown")
 			return ExitLost
 		}
 		if fw.record(p[0], p[1:]) != nil {
@@ -223,7 +271,7 @@ func session(c *net.UnixConn, in io.Reader, fw *frameWriter, errw io.Writer) int
 
 // relayRecords passes the client's stdin records and resizes to PID 1 until the client's stream ends. A second run
 // request is refused, with its message returned.
-func relayRecords(c *net.UnixConn, in io.Reader) string {
+func relayRecords(c net.Conn, in io.Reader) string {
 	for {
 		kind, p, err := wire.ReadRecord(in, wire.MaxClientFrame)
 		if err != nil {
@@ -275,7 +323,7 @@ func exitCode(e *wire.Ended) int {
 }
 
 // sendRaw is tar-in's archive: stdin as it comes, then an empty packet for its end.
-func sendRaw(c *net.UnixConn, in io.Reader) {
+func sendRaw(c net.Conn, in io.Reader) {
 	buf := make([]byte, 1+stdinChunk)
 	buf[0] = wire.KindStdin
 	for {
@@ -293,20 +341,20 @@ func sendRaw(c *net.UnixConn, in io.Reader) {
 }
 
 // answer is every other verb: PID 1's packets until its final message. stdout data goes to out raw, stderr to errw.
-func answer(c *net.UnixConn, op string, out, errw io.Writer) int {
+func answer(c net.Conn, op string, out, errw io.Writer, say func(string)) int {
 	buf := make([]byte, MaxPacket+1)
 	var wrote int64
 	for {
 		p, err := ReadPacket(c, buf)
 		if err != nil {
-			fmt.Fprintln(errw, "orbit-win-init: no answer from the supervisor")
+			say("no answer from the supervisor")
 			return ExitLost
 		}
 		switch p[0] {
 		case wire.KindStdout:
 			wrote += int64(len(p) - 1)
 			if op == "screenshot" && wrote > MaxScreen {
-				fmt.Fprintln(errw, "orbit-win-init: the screenshot is over 32 MiB")
+				say("the screenshot is over 32 MiB")
 				return ExitLost
 			}
 			if _, err := out.Write(p[1:]); err != nil {
@@ -326,7 +374,7 @@ func answer(c *net.UnixConn, op string, out, errw io.Writer) int {
 		}
 		switch {
 		case m.Error != "":
-			fmt.Fprintln(errw, "orbit-win-init: "+m.Error)
+			say(m.Error)
 			return ExitRefused
 		case m.Status != nil:
 			fmt.Fprintln(out, string(m.Status))
