@@ -54,9 +54,9 @@ export interface AcceptanceFactPatch {
 
 /**
  * The legacy task/acceptance column predicate, retained as a conservative project pre-lock during
- * the 0178 rolling-upgrade window.
+ * the 0182 rolling-upgrade window.
  *
- * 0178 removes the AFTER trigger and none of these columns is a DONE input anymore. The exported
+ * 0182 removes the AFTER trigger and none of these columns is a DONE input anymore. The exported
  * name remains for source compatibility while TasksService still routes these writes through the
  * pre-existing transactional path; this function must never be used by ProjectAcceptanceService.
  *

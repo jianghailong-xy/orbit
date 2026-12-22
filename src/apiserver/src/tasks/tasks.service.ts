@@ -11235,7 +11235,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             // re-runs every one of its foreign keys.
             await lockTaskLists(tx, [dto.listId]);
             if (rewritesTaskRow) await this.preLockCreatorSessions(tx, ownerId, [], [id]);
-            // Compatibility pre-lock for the task/acceptance triggers retired by 0178. It remains
+            // Compatibility pre-lock for the task/acceptance triggers retired by 0182. It remains
             // during the rolling-upgrade window and preserves the established rank-40 ordering,
             // but it no longer expresses acceptance semantics: no task column below enters the
             // project acceptance digest or DONE gate.
@@ -11256,7 +11256,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               : null;
             if (needsCurrent && !current) throw new NotFoundException('task not found');
             // A pure project MOVE stays on the compatibility path too, with both possible project
-            // rows ordered exactly as they were before the 0178 trigger retirement.
+            // rows ordered exactly as they were before the 0182 trigger retirement.
             const movesProject = dto.projectId !== undefined
               && (dto.projectId ?? null) !== current!.projectId;
             // Unit L3's fence takes rank 40 first and takes the acceptance projects with it, so

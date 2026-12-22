@@ -492,7 +492,7 @@ test('the triggers the order is derived from are still declared the way it assum
   // and it is narrowed to the three columns that can move the live-claim set — which is what keeps
   // it out of a telemetry batch entirely.
   assert.match(dispatchBoundary, /CREATE TRIGGER "session_project_capacity_serialize_update"\s+BEFORE UPDATE OF "status", "task_id", "deleted_at" ON "session"/);
-  // 0127 used to put rank 40 after a task status/verdict write. 0178 removes that edge because
+  // 0127 used to put rank 40 after a task status/verdict write. 0182 removes that edge because
   // task-list state is not a project-acceptance fact.
   assert.match(acceptanceRun, /CREATE TRIGGER project_acceptance_task_fact_update/);
   assert.match(acceptanceOnly, /DROP TRIGGER IF EXISTS "project_acceptance_task_fact_update" ON "task"/);
