@@ -4119,7 +4119,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2363_legacy_evidence_importer',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
-      '2375_wiki_plan_job_maintenance_trigger'],
+      '2375_wiki_plan_job_maintenance_trigger',
+      // 2376 adds member visibility preferences, a move-request table and a constant-default handover flag on
+      // `session`, `task`, `project` and `schedule`. No existing row is rewritten; neither the 0177 pair nor any
+      // preserved ledger, enum, constraint, trigger or function is changed. It is not another writer of the DONE fence.
+      '2376_member_work_visibility'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
