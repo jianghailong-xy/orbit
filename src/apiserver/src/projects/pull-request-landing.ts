@@ -123,6 +123,14 @@ export function landingCommandFields(mode: LandingMode, runnerDeclares: boolean)
 
 // ── §4.2 J-T14: a runner's PULL_REQUEST result ──────────────────────────────────────────────────────────────────
 
+/**
+ * The jobs that push a landing's target, and so may go through a pull request or as the owner: a task's, a promotion's
+ * and a candidate's. Not STAGE_TASK, whose target is a holding or staging ref of Orbit's own.
+ */
+export function isLandingTargetPushKind(kind: string): boolean {
+  return kind === 'LAND_TASK' || kind === 'LAND_PROMOTION' || kind === 'LAND_CANDIDATE';
+}
+
 /** The job row J-T14 reads, beside the fence the result door already checked. */
 export interface PullRequestResultJob {
   id: string;
@@ -140,9 +148,7 @@ export interface PullRequestResultJob {
 
 /** Why a PULL_REQUEST result cannot be taken as it is, or null when it can (§4.2 J-T14). */
 export function pullRequestResultRefusal(job: PullRequestResultJob, body: IntegrationJobResultRequest): string | null {
-  if (job.kind !== 'LAND_TASK' && job.kind !== 'LAND_PROMOTION' && job.kind !== 'LAND_CANDIDATE') {
-    return 'only a landing waits on a pull request';
-  }
+  if (!isLandingTargetPushKind(job.kind)) return 'only a landing waits on a pull request';
   if (job.landVia !== 'PULL_REQUEST' && job.landVia !== 'PUSH_AS_ME') {
     return 'this attempt was not handed out to land through a pull request';
   }
@@ -263,6 +269,17 @@ export async function recordPullRequestResult(
 }
 
 // ── §5: Push as me ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The runner's words in front of Orbit's own reason when Orbit did not answer the owner's token, so nothing was pushed
+ * as the owner and GitHub refused nothing. Its twin is `pushAsMeUnavailablePrefix` in `src/runner-go/push_as_me.go`.
+ */
+export const PUSH_AS_ME_UNAVAILABLE_PREFIX = 'Orbit could not use your GitHub account for this push: ';
+
+/** Whether a Push as me landing fell back because Orbit had no token for it, not because GitHub refused the push. */
+export function isOrbitPushAsMeUnavailable(message: string): boolean {
+  return message.startsWith(PUSH_AS_ME_UNAVAILABLE_PREFIX);
+}
 
 /** The most rules a receipt keeps of GitHub's "Bypassed rule violations" lines, and the longest of each. */
 export const BYPASSED_RULES_MAX = 20;
