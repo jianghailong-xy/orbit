@@ -466,6 +466,11 @@ reachable by agents (`refuseLandingCandidateActingSession`).
   CAS) and returns `{ state: 'AWAITING_OWNER', approvalQueued: true }`. The job that frees the line
   promotes the queued approval to `LANDING` once `assertLandTreePreconditions` passes again. The
   card says "Approved · lands after the landing ahead" (choice 8).
+  A Policy Gate PASS that needs no owner press (an `AUTOMATIC` policy, or inherited owner approval)
+  queues the same way: `policy_gate_record_verdict` records the verdict and returns
+  `approvalQueued: true` instead of a 409, since the judging session cannot wait for the line. It
+  lands on the authority it was queued with. A queued candidate whose tree, steps or policy revision
+  no longer match when the line frees is re-gated or goes to agents, never to the owner.
 
 ## 4. The 4fa1906 case, step by step
 
