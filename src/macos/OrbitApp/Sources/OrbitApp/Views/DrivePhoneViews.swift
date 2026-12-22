@@ -785,7 +785,7 @@ struct DriveUploadsSheet: View {
                                                                         name: upload.name)))
                 .foregroundStyle(.secondary).frame(width: 28)
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(upload.name) → \(DriveLogic.uploadDestination(upload, l10n: l10n))")
+                Text("\(upload.name) → \(DriveLogic.uploadDestination(upload))")
                     .font(.orbitSubtext.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                 Text(DriveLogic.uploadStatus(upload, l10n: l10n)).font(.orbitListSubtitle)
                     .foregroundStyle(upload.state == .failed ? Color.red : .secondary)
@@ -815,7 +815,7 @@ struct DriveUploadsSheet: View {
     }
 
     private func syncRow(_ sync: DriveSync) -> some View {
-        let title = DriveLogic.syncTitle(sync, l10n: l10n)
+        let title = DriveLogic.syncTitle(sync)
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: "folder.fill").foregroundStyle(Color.accentColor).frame(width: 28)
             VStack(alignment: .leading, spacing: 4) {
@@ -918,7 +918,7 @@ struct DriveSyncDetailsSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle(DriveLogic.syncDetailsTitle(sync, l10n: l10n))
+            .navigationTitle(DriveLogic.syncDetailsTitle(sync))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(l10n.t(OrbitL10n.Common.close)) { dismiss() } }

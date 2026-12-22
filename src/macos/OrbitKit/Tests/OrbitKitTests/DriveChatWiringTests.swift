@@ -117,7 +117,7 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertEqual(pages.components(separatedBy: "DriveChatToolbarButton()").count - 1, 2,
                        "a folder's toolbar and a file's carry the Chat button")
         let panel = code(try source("Views/WikiChatViews.swift"))
-        XCTAssertTrue(panel.contains("headButton(\"xmark\", WikiChatCopy.close) { chat.closeByOwner() }"),
+        XCTAssertTrue(panel.contains("headButton(\"xmark\", WikiChatCopy.close(l10n)) { chat.closeByOwner() }"),
                       "all docked and sheet panels include ✕")
         XCTAssertTrue(panel.contains("bare: drive,"), "Drive's composer is + and Send")
         let composer = code(try source("Views/ComposerView.swift"))
@@ -179,9 +179,9 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertFalse(panel.contains("filesChip"), "Drive's composer has no chips")
         let composer = try slice(panel, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
         assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)),", "machinePicker: machinePill)",
-                               "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {",
+                               "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments, l10n: l10n) {",
                                ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under the session page's composer")
-        XCTAssertTrue(panel.contains("headButton(\"arrow.right\", WikiChatCopy.openSession,"),
+        XCTAssertTrue(panel.contains("headButton(\"arrow.right\", WikiChatCopy.openSession(l10n),"),
                       "all chat panels include ↗ to open as a full session")
     }
 

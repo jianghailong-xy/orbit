@@ -422,7 +422,8 @@ struct MacWikiDocPage: View {
                 notes: notes,
                 openNote: openNote?.n,
                 quoted: quoted,
-                added: added[section.key] ?? []
+                added: added[section.key] ?? [],
+                l10n: l10n
             )
             let renderKey = docProseKey(items: items, sectionKey: section.key)
             let ask = actions.ask
@@ -478,6 +479,7 @@ struct MacWikiDocPage: View {
         hasher.combine("wiki-code")
         hasher.combine(text)
         hasher.combine(colorScheme)
+        hasher.combine(l10n.language)
         hasher.combine(OrbitTextScale.shared.factor)
         return hasher.finalize()
     }
@@ -500,6 +502,7 @@ struct MacWikiDocPage: View {
         hasher.combine(quoted)
         hasher.combine(added[sectionKey])
         hasher.combine(colorScheme)
+        hasher.combine(l10n.language)
         hasher.combine(OrbitTextScale.shared.factor)
         for item in items {
             hasher.combine(item.index)
@@ -536,7 +539,8 @@ struct MacWikiDocPage: View {
         notes: [Int: WikiDocFootnote],
         openNote: Int?,
         quoted: Set<String>,
-        added: Set<String>
+        added: Set<String>,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> (attributed: NSAttributedString, askRanges: [(range: NSRange, request: WikiChatAskRequest)]) {
         let out = NSMutableAttributedString()
         var askRanges: [(NSRange, WikiChatAskRequest)] = []
@@ -584,6 +588,7 @@ struct MacWikiDocPage: View {
                     openNote: openNote,
                     quoted: quoted,
                     added: added,
+                    l10n: l10n,
                     into: out
                 )
                 let blockEnd = out.length
@@ -618,6 +623,7 @@ struct MacWikiDocPage: View {
         openNote: Int?,
         quoted: Set<String>,
         added: Set<String>,
+        l10n: OrbitL10n,
         into out: NSMutableAttributedString
     ) {
         let sentences = block.sentences ?? []
@@ -1102,6 +1108,7 @@ struct MacWikiArticlePage: View {
         hasher.combine(open?.sentence)
         hasher.combine(open?.n)
         hasher.combine(colorScheme)
+        hasher.combine(l10n.language)
         hasher.combine(OrbitTextScale.shared.factor)
         for block in article.blocks {
             hasher.combine(block.heading)

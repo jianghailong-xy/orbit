@@ -1315,7 +1315,7 @@ struct DriveFileViewer: View {
                 }
                 .padding(.top, 8)
                 VStack(spacing: 4) {
-                    Text(DriveLogic.viewerCounter(index: index, total: files.count, l10n: l10n))
+                    Text(DriveLogic.viewerCounter(index: index, total: files.count))
                         .font(.orbitLabel)
                         .foregroundStyle(.white.opacity(0.7))
                     Text(entry.name)
@@ -1828,7 +1828,7 @@ struct DriveUploadsPopover: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text(upload.name).font(.orbitLabel.weight(.semibold)).lineLimit(1).truncationMode(.middle)
-                Text("→ \(DriveLogic.uploadDestination(upload, l10n: l10n))").font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
+                Text("→ \(DriveLogic.uploadDestination(upload))").font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 switch upload.state {
                 case .uploading, .queued:
@@ -1855,7 +1855,7 @@ struct DriveUploadsPopover: View {
     }
 
     private func syncRow(_ sync: DriveSync) -> some View {
-        let title = DriveLogic.syncTitle(sync, l10n: l10n)
+        let title = DriveLogic.syncTitle(sync)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text(title.source).font(.orbitLabel.weight(.semibold))
@@ -1917,7 +1917,7 @@ private struct DriveSyncDetailsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(DriveLogic.syncDetailsTitle(sync, l10n: l10n)).font(.headline)
+            Text(DriveLogic.syncDetailsTitle(sync)).font(.headline)
             Text(DriveLogic.syncDetailsSummary(sync, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             List {
