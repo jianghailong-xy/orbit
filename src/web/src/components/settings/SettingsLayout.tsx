@@ -71,6 +71,7 @@ import {
   latestRunnerVersion,
   runnerAttention,
   runnerIsOffline,
+  workspacesOnRunner,
   type AttentionWorkspace,
 } from '../../lib/runnerAttention';
 import { settingsReturnPath } from '../../lib/settingsReturn';
@@ -88,6 +89,7 @@ import {
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
+import { GuidePanel } from '../GuidePanel';
 
 import type { Runner } from '../TasksSidePanel';
 import { SettingChangedLine, SettingChangedLineSlot } from './SettingChangedLine';
@@ -205,6 +207,7 @@ export function SettingsLayout() {
           </main>
         )}
         <HelpDrawer />
+        <GuidePanel />
       </div>
     </ControlPlaneProvider>
   );
@@ -292,7 +295,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
     if (runnerIsOffline(runner, nowMs)) return 'offline';
     const items = runnerAttention({
       runner,
-      workspaces: workspaces.filter((workspace) => workspace.runnerId === runner.id),
+      workspaces: workspacesOnRunner(workspaces, runner.id),
       nowMs,
       latestVersion,
       managed: runner.managed === true || !!managedRowFor(runner),

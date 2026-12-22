@@ -254,6 +254,23 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         XCTAssertFalse(cards.contains("schedule-run-crumb"))
     }
 
+    /// A session opened from a Scheduled row rides the Scheduled stack (`NavigationStack(path: $model.nav.path)`),
+    /// not a private `.navigationDestination(item:)` beside it — otherwise `model.atDestinationRoot` stays true
+    /// and the compact shell's left-edge drawer strip steals the system back-swipe.
+    func testScheduledColumnPushesOnNavPathForSwipeBack() throws {
+        let shell = code(try appSource("Views/CompactShell.swift"))
+        let scheduled = try slice(shell, from: "case .scheduled:", to: "case .runners:")
+        XCTAssertTrue(scheduled.contains("NavigationStack(path: $model.nav.path)"),
+                      "Scheduled's compact stack binds model.nav.path so atDestinationRoot tracks pushed pages")
+        XCTAssertTrue(scheduled.contains("case .scheduleColumn(let column):"),
+                      "Scheduled's compact stack handles .scheduleColumn frames")
+        XCTAssertTrue(scheduled.contains("ScheduleColumnPage(column: column, presents: true)"))
+
+        let page = code(try appSource("Views/ScheduledPage.swift"))
+        XCTAssertFalse(page.contains(".navigationDestination(item:"),
+                       "ScheduledPage must not push a row column beside nav.path")
+    }
+
     /// The approval push's other reader. The Notification Center reconcile read every server
     /// banner's thread id (the UUID) as "no longer needs you" and cleared them all. (The foreground
     /// card it fed is gone: a wait is noticed from the needs-you rows, 12-once.)

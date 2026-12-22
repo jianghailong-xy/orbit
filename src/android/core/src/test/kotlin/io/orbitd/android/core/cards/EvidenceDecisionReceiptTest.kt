@@ -53,11 +53,11 @@ class EvidenceDecisionReceiptTest {
 
         assertEquals("Show the note", EvidenceDecisionReceipt.noteToggle(confirm, open = false))
         assertEquals("Hide the note", EvidenceDecisionReceipt.noteToggle(confirm, open = true))
-        assertEquals("Note：Verified commit.", EvidenceDecisionReceipt.noteLine(confirm, "Verified commit."))
+        assertEquals("Note: Verified commit.", EvidenceDecisionReceipt.noteLine(confirm, "Verified commit."))
 
         assertEquals("Show the reason", EvidenceDecisionReceipt.noteToggle(sendBack, open = false))
         assertEquals("Hide the reason", EvidenceDecisionReceipt.noteToggle(sendBack, open = true))
-        assertEquals("the reason it was sent back：Missing test.", EvidenceDecisionReceipt.noteLine(sendBack, "Missing test."))
+        assertEquals("Reason: Missing test.", EvidenceDecisionReceipt.noteLine(sendBack, "Missing test."))
     }
 
     @Test fun copyMatchesWebAndIosSources() {

@@ -1,3 +1,4 @@
+import { HelpForError, WhyFailure } from './help/HelpLearnMore';
 import {
   ApartmentOutlined,
   ApiOutlined,
@@ -37,7 +38,7 @@ import { Image } from './ui/Image';
 import { Badge } from './ui/Badge';
 import { ImagePreview, type ImagePreviewItem } from './ui/ImagePreview';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, gapClass, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
+import { ReferenceLink, gapClass, loneSettingsPlace, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
@@ -550,13 +551,16 @@ export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
 export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: AuthErrorHelp; seq?: number }) {
   const machine = help.runnerName || 'this runner';
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
+  const helpError = repair === 'invalidKey' ? 'provider.key-invalid'
+    : repair === 'updateRunner' ? 'runner.outdated' : repair === 'notInstalled' ? 'engine.not-installed' : undefined;
   const needsRetryText = keyProblem && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
   const onNeedRetryText = help.onNeedRetryText;
   useEffect(() => {
     if (needsRetryText) onNeedRetryText?.();
   }, [needsRetryText, onNeedRetryText]);
   return (
-    <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair}>
+    <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
@@ -663,13 +667,16 @@ export function AntigravityRepairCard({ repair, help, seq, ts }: {
   ts?: string;
 }) {
   const machine = help.runnerName || 'this runner';
+  const helpError = repair === 'updateRunner' ? 'runner.outdated'
+    : repair === 'notInstalled' ? 'engine.not-installed' : 'engine.signed-out';
   const needsRetryText = repair === 'needsKey' && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
   const onNeedRetryText = help.onNeedRetryText;
   useEffect(() => {
     if (needsRetryText) onNeedRetryText?.();
   }, [needsRetryText, onNeedRetryText]);
   return (
-    <div className="chat-authfix" data-seq={seq}>
+    <div className="chat-authfix" data-seq={seq} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
@@ -3403,6 +3410,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
               {!log || log.level === 'ERROR' ? '✖' : log.level === 'WARN' ? '⚠' : '·'}
             </span>
             <span className="chat-error-text">{log ? linkifyLogText(log.text) : node.message}</span>
+            {!log && <WhyFailure error={null} />}
             {(node.repeats ?? 1) > 1 && <span className="chat-error-repeat">×{node.repeats}</span>}
           </div>
         </Tooltip>
@@ -3622,8 +3630,11 @@ function AuthErrorCard({
   const signedInAccount = help?.accountLabel ?? help?.readyAccountLabel;
   const signedInTitle = `Signed in to ${engineLabel}${signedInAccount ? ` (${signedInAccount})` : ''}${help?.runnerName ? ` on “${help.runnerName}”` : ''}`;
   const continues = !help?.retryText && !!help?.nothingToResend;
+  // Signed back in, the card reports no failure, so it offers no help for one either.
+  const helpError = signedIn ? undefined : local ? 'engine.signed-out' : provider ? 'provider.key-invalid' : undefined;
   return (
-    <div className="chat-authfix" data-seq={seq} data-signed-in={signedIn ? 'true' : undefined}>
+    <div className="chat-authfix" data-seq={seq} data-signed-in={signedIn ? 'true' : undefined} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         {signedIn ? (
           <CheckCircleFilled className="chat-authfix-settled-ok" />
@@ -3994,7 +4005,8 @@ function AutoRetryCard({
   );
 
   return (
-    <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
+    <div className="chat-quota" data-seq={seq} data-needs-you={needsYou} data-help-error={quota ? 'account.quota-exhausted' : undefined}>
+      {quota && <HelpForError error="account.quota-exhausted" />}
       <div className="chat-quota-head">
         {needsYou ? (
           <WarningFilled className="chat-quota-icon" />
@@ -6022,7 +6034,11 @@ function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]
     const ref = loneReference(pair.text);
     return ref !== null && targetForReference(ref)?.kind === 'task';
   };
-  const pairs: Array<BilingualPair & { taskCard?: boolean }> = [];
+  const isSettingsCard = (pair: BilingualPair) =>
+    !exporting &&
+    (pair.kind === 'item' || pair.kind === 'paragraph') &&
+    loneSettingsPlace(pair.text) !== null;
+  const pairs: Array<BilingualPair & { standaloneCard?: boolean }> = [];
   for (let i = 0; i < blocks.length; ) {
     let end = i;
     while (end < blocks.length && isTaskCard(blocks[end])) end++;
@@ -6030,8 +6046,14 @@ function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]
       const run = blocks.slice(i, end);
       pairs.push({ kind: 'other', depth: run[0].depth, text: run.map((pair) => pair.text.trim()).join('\n\n') });
       i = end;
+    } else if (end > i) {
+      pairs.push({ ...blocks[i], standaloneCard: true });
+      i++;
+    } else if (isSettingsCard(blocks[i])) {
+      pairs.push({ ...blocks[i], original: undefined, standaloneCard: true });
+      i++;
     } else {
-      pairs.push(end > i ? { ...blocks[i], taskCard: true } : blocks[i]);
+      pairs.push(blocks[i]);
       i++;
     }
   }
@@ -6049,7 +6071,7 @@ function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]
         const last = i === pairs.length - 1 ? tail : undefined;
         const textTail = pair.original ? undefined : last;
         let body: ReactNode;
-        if (pair.kind === 'item' && pair.taskCard) {
+        if (pair.kind === 'item' && pair.standaloneCard) {
           body = (
             <>
               <MD tail={textTail}>{pair.text}</MD>

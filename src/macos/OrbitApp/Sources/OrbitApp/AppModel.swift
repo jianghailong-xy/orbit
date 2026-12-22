@@ -340,6 +340,29 @@ final class AppModel {
             }
         }
     }
+    /// iOS: the scheduled row's page (a run's session, or the schedule's Not started column) —
+    /// pushed on a phone's Scheduled stack and drawn in a regular iPad's detail column. A read of
+    /// the section's stack, so a pushed session leaves the leading edge to the system back-swipe
+    /// instead of opening the drawer.
+    var selectedScheduleColumn: ScheduleColumnAddress? {
+        get { nav.scheduleColumnOnTop }
+        set {
+            if let address = newValue {
+                nav.replaceTop(with: .scheduleColumn(address))
+            } else if case .scheduleColumn = nav.path.last {
+                nav.pop()
+            }
+        }
+    }
+    /// The session Scheduled's column draws (a run's, or the schedule's change conversation): read
+    /// from the Scheduled stack on iOS and from `ScheduledModel`'s inspector selection on macOS.
+    var scheduledColumnSessionID: String? {
+        #if os(iOS)
+        return scheduled?.columnSessionID(for: selectedScheduleColumn)
+        #else
+        return scheduled?.columnSessionID
+        #endif
+    }
     /// iOS only: whether Tasks has pushed the searchable directory of every named task list.
     /// The drawer shows only a compact preview; the directory is the second page this section
     /// pushes, and pushing it is what leaves the leading edge to the system back-swipe while it is
@@ -900,7 +923,11 @@ final class AppModel {
         ownerRequests = ownerRequestsModel
         projects = ProjectsModel(baseURL: url, tokenStore: tokenStore)
         wiki = WikiModel(baseURL: url, tokenStore: tokenStore)
-        scheduled = ScheduledModel(baseURL: url, tokenStore: tokenStore)
+        let scheduledModel = ScheduledModel(baseURL: url, tokenStore: tokenStore)
+        scheduledModel.onDeleted = { [weak self] id in
+            self?.nav.clearScheduleColumn(scheduleID: id)
+        }
+        scheduled = scheduledModel
         let driveModel = DriveModel(baseURL: url, tokenStore: tokenStore)
         driveModel.onToast = { [weak self] message, subtitle, tone, undo in
             self?.showToast(message, subtitle: subtitle, tone: tone, undo: undo)
@@ -1573,9 +1600,17 @@ final class AppModel {
         scheduled?.draftPanel = nil
         scheduled?.changeDraft = nil
         scheduled?.inspectedFromChat = false
-        // A phone lands on the list with the schedule's sheet over it, not on a page a row pushed earlier.
-        scheduled?.column = nil
         scheduled?.inspectedID = id
+    }
+
+    /// Show a scheduled run's session in the Scheduled column (Run now, Open run ›): on the
+    /// Scheduled stack on iOS, in the Mac's detail column on macOS.
+    func showScheduleRun(_ scheduleID: String, runID: String) {
+        #if os(iOS)
+        selectedScheduleColumn = ScheduleColumnAddress(scheduleID: scheduleID, runID: runID)
+        #else
+        scheduled?.showRun(scheduleID, runID: runID)
+        #endif
     }
 
     /// A schedule's name in a Scheduled chat's change line (board scheduled-chat 01 part 4 ③): in a column the
@@ -2315,7 +2350,7 @@ final class AppModel {
             : selectedSection == .drive ? driveChat?.focusedSessionID : nil)
             // The Scheduled page's chat streams the same way while it is open on Scheduled, and else the session its
             // right-hand column draws (a run's, or a schedule's change conversation).
-            ?? (selectedSection == .scheduled ? scheduledChat?.focusedSessionID ?? scheduled?.columnSessionID : nil)
+            ?? (selectedSection == .scheduled ? scheduledChat?.focusedSessionID ?? scheduledColumnSessionID : nil)
         // Every focused console needs an exact-detail fallback, not only cold deep links. If an
         // Open row is filed or purged on another client, the next list refresh removes it; retaining
         // this last loaded snapshot makes `needsExactRefresh` detect that absence and GET the new
@@ -2907,16 +2942,13 @@ final class AppModel {
     }
 
     /// Model routing, where the web has it, under Providers: on iOS the Settings sheet's Providers page with Model
-    /// routing pushed over it, so back lands on Providers; on the Mac the Machines & models section with the page in
-    /// its detail pane, as a selected machine's record would be.
+    /// routing pushed over it, so back lands on Providers; on the Mac Settings' Model routing page.
     func openModelRouting() {
         #if os(iOS)
         nav.openSettings(at: .providers)
         nav.push(.settingsPage(.modelRouting))
         #else
-        selectedSection = .runners
-        nav.popRunnerPages()
-        nav.replaceTop(with: .settingsPage(.modelRouting))
+        openSettings(page: .routing)
         #endif
     }
 
@@ -4711,13 +4743,18 @@ final class AppModel {
         nav.selectConsole(.console(sessionID: session.id, origin: .list))
     }
 
+    /// Have a conversation about to open land on the card it is waiting on you with.
+    func focusWaitingCard(in session: Session) {
+        consoleRegistry?.model(for: session.id, agentID: session.agent?.id ?? session.agentId).focusWaitingCard()
+    }
+
     /// A project row whose line says a member is waiting on you (owner 2026-11-14,
     /// `SessionProjectSheet.RowTap.waitingMember`): that member's conversation, opened at the top of
     /// its waiting card rather than at the transcript's end. A phone pushes it over the list, as it
     /// pushes the coordinator; a column shell opens the project's page in its session column and
     /// selects the member beside it, as the web desktop does.
     func openWaitingMember(_ session: Session, project: SessionProjectAddress, push: Bool) {
-        consoleRegistry?.model(for: session.id, agentID: session.agent?.id ?? session.agentId).focusWaitingCard()
+        focusWaitingCard(in: session)
         if !push { openProjectSessions(project) }
         openProjectMember(session, push: push)
     }

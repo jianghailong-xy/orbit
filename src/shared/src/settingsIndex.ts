@@ -52,6 +52,12 @@ export const PERSONAL_SETTINGS = {
     'Run pinned tasks elsewhere',
     "When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way.",
   ),
+  subagentBlockedProviders: setting(
+    'subagentBlockedProviders',
+    '/settings/providers/routing',
+    'SubAgent providers',
+    'Block specific providers from running SubAgents and model routing on this account.',
+  ),
   promptSuggestions: setting(
     'promptSuggestions',
     '/settings/general',

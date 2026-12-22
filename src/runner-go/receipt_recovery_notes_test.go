@@ -99,8 +99,23 @@ func TestReceiptNotesForARefusedSettingsKey(t *testing.T) {
 	fake.refuse.body = `{"code":"SETTING_OWNER_ONLY","message":"\"Let sessions orchestrate\" gives agents more reach; only you can turn it on, in Settings.","settings":[{"key":"enableOrchestration","title":"Let sessions orchestrate","path":"/settings/general","link":"orbit-settings:enableOrchestration"}]}`
 	r := propose()
 	if r.Error == nil || r.Error.Code != errorCodeSettingOwnerOnly || len(r.Notes) != 1 ||
-		!strings.HasPrefix(r.Notes[0], settingOwnerOnlyNote) || !strings.Contains(r.Notes[0], "[Let sessions orchestrate](orbit-settings:enableOrchestration)") {
-		t.Errorf("SETTING_OWNER_ONLY: error %+v notes %q, want the row's link", r.Error, r.Notes)
+		!strings.HasPrefix(r.Notes[0], settingOwnerOnlyNote) || !strings.Contains(r.Notes[0], "\n[Let sessions orchestrate](orbit-settings:enableOrchestration)") {
+		t.Errorf("SETTING_OWNER_ONLY: error %+v notes %q, want the row's link on its own line", r.Error, r.Notes)
+	}
+
+	// Multiple rows place each link on its own line (not comma-joined), and rows with null link are omitted.
+	fake.refuse.body = `{"code":"SETTING_OWNER_ONLY","message":"Only you can make these changes.","settings":[{"key":"enableOrchestration","title":"Let sessions orchestrate","path":"/settings/general","link":"orbit-settings:enableOrchestration"},{"key":"defaultModel","title":"Default model","path":null,"link":null},{"key":"sandboxesEnabled","title":"Sandboxes","path":"/settings/sandboxes","link":"orbit-settings:sandboxesEnabled"}]}`
+	rMulti := propose()
+	wantMulti := settingOwnerOnlyNote + "\n[Let sessions orchestrate](orbit-settings:enableOrchestration)\n[Sandboxes](orbit-settings:sandboxesEnabled)"
+	if len(rMulti.Notes) != 1 || rMulti.Notes[0] != wantMulti {
+		t.Errorf("SETTING_OWNER_ONLY multi+null: got %q, want %q", rMulti.Notes, wantMulti)
+	}
+
+	// When every refused row has a null link, no orbit-settings: link is emitted.
+	fake.refuse.body = `{"code":"SETTING_OWNER_ONLY","message":"Only you can make this change.","settings":[{"key":"defaultModel","title":"Default model","path":null,"link":null}]}`
+	rNull := propose()
+	if len(rNull.Notes) != 1 || strings.Contains(rNull.Notes[0], "orbit-settings:") {
+		t.Errorf("SETTING_OWNER_ONLY all-null: got %q, must not emit an orbit-settings: link", rNull.Notes)
 	}
 	fake.refuse.status = http.StatusConflict
 	fake.refuse.body = `{"code":"SETTINGS_CHANGE_DECLINED","message":"The owner declined this change.","requestId":"req-0"}`

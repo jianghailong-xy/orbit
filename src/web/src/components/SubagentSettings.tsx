@@ -57,7 +57,7 @@ export function SubagentSettings({
         </div>
         <SettingsRow
           title="Providers"
-          description={`${tiers.isSuccess ? `${providersCountText(providers, blocked)} enabled providers` : 'All enabled providers'}. Block one to keep SubAgents off it.`}
+          description={`${tiers.isSuccess ? `${providersCountText(providers, blocked)} enabled providers` : 'All enabled providers'}. Block one to keep SubAgents off it. Applies account-wide.`}
           control={<Button onClick={() => setEditing(true)} disabled={!tiers.isSuccess}>Edit</Button>}
         />
       </SettingsCard>
@@ -73,7 +73,7 @@ export function SubagentSettings({
 }
 
 /** The account's SubAgents block list: every provider with a switch, on where SubAgents may use it. */
-function BlockedProviders({
+export function BlockedProviders({
   providers,
   blocked,
   onClose,

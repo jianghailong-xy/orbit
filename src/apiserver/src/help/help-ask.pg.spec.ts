@@ -17,7 +17,8 @@
  *   4. DeepSeek failing leaves the Ask failed with why, and the person can ask again;
  *   5. /help → Your questions lists the Ask with the page it came from; another account sees none of it;
  *   6. another account: the Ask is not there to read or to follow up, and nothing is written or asked;
- *   7. a server with no DeepSeek key refuses a question HELP_ASK_NO_KEY, and writes nothing.
+ *   7. a server with no DeepSeek key refuses a question HELP_ASK_NO_KEY, and writes nothing; its capabilities read
+ *      says the guide is off (helpAsk.enabled false), where the keyed server's says on — the web shows no guide then.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -37,7 +38,7 @@ import '../test-support/daemon-routes-over-http';
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 const KEY = 'test-deepseek-key';
-const PAGE = { route: '/settings/machines', label: 'Settings → Machines', errors: ['build-box is offline'] };
+const PAGE = { route: '/settings/machines', label: 'Settings → Machines', errors: ['runner.offline', 'raw upstream detail from an older client'] };
 const QUESTION = 'Why is build-box offline?';
 const ANSWER = 'build-box last checked in 2 h ago, so it reads Offline [1].\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/machine-offline)';
 const FOLLOW_UP = 'It is awake now. What next?';
@@ -147,6 +148,7 @@ test('Ask: the server answers on its DeepSeek key, from the articles and the acc
     assert.equal(context.role, 'system');
     assert.ok(context.content.includes(boxName), `the account read names the machine: ${context.content.slice(0, 400)}`);
     assert.ok(context.content.includes(PAGE.label) && context.content.includes(PAGE.errors[0]), 'and the page it was asked from');
+    assert.ok(!context.content.includes(PAGE.errors[1]), 'unclassified page text stays out of the prompt');
     assert.deepEqual(conversation, [{ role: 'user', content: QUESTION }]);
   });
 
@@ -209,7 +211,7 @@ test('Ask: the server answers on its DeepSeek key, from the articles and the acc
     assert.equal(await asksOf(stranger.id), 0);
   });
 
-  await t.test('7. a server with no DeepSeek key refuses a question, and writes nothing', async () => {
+  await t.test('7. a server with no DeepSeek key refuses a question, writes nothing, and offers no guide', async () => {
     const keyless = await startApiserver(url, `help-ask-keyless-${randomUUID()}`, { DEEPSEEK_API_KEY: '', DEEPSEEK_BASE_URL: deepSeek.url });
     servers.push(keyless);
     const login = await api('POST', '/api/auth/login', undefined, { email: owner.email, password: owner.password }, keyless);
@@ -219,5 +221,10 @@ test('Ask: the server answers on its DeepSeek key, from the articles and the acc
     const follow = await api('POST', `/api/help/ask/${uuidToBase62(askId)}/messages`, login.json.accessToken, { content: QUESTION }, keyless);
     assert.deepEqual([follow.status, follow.json?.code], [503, 'HELP_ASK_NO_KEY'], follow.text);
     assert.equal(await asksOf(owner.id), before);
+
+    const offered = await api('GET', '/api/auth/capabilities', ownerToken);
+    assert.deepEqual([offered.status, offered.json?.helpAsk], [200, { enabled: true }], offered.text);
+    const notOffered = await api('GET', '/api/auth/capabilities', login.json.accessToken, undefined, keyless);
+    assert.deepEqual([notOffered.status, notOffered.json?.helpAsk], [200, { enabled: false }], notOffered.text);
   });
 });

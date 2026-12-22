@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"orbit/vm-init/internal/mux"
-	"orbit/vm-init/internal/winpath"
 	"orbit/vm-init/internal/wire"
 )
 
@@ -31,6 +30,7 @@ const (
 
 type command struct {
 	id        string
+	agent     string // Agent.Name
 	dir       string
 	tty       bool
 	startedAt time.Time
@@ -55,7 +55,7 @@ type commandMeta struct {
 	StartedAt string `json:"startedAt"`
 }
 
-type commandStatus struct {
+type CommandStatus struct {
 	ID          string      `json:"id"`
 	State       string      `json:"state"`
 	Tty         bool        `json:"tty"`
@@ -86,7 +86,7 @@ func (c *command) appendRecord(kind byte, p []byte, limit int64) {
 		c.dropped += int64(len(p))
 		if !c.capNoted {
 			c.capNoted = true
-			c.writeLocked(wire.KindStderr, []byte(fmt.Sprintf("\norbit-win-agent: the output passed %d MiB; the rest is not kept\n", limit>>20)))
+			c.writeLocked(wire.KindStderr, []byte(fmt.Sprintf("\n%s: the output passed %d MiB; the rest is not kept\n", c.agent, limit>>20)))
 		}
 		return
 	}
@@ -154,19 +154,18 @@ func (a *Agent) startCommand(req wire.Request) (*command, error) {
 	argv, tty := req.Argv, req.Tty
 	cwd := req.Cwd
 	if len(argv) == 0 {
-		// No command: an interactive shell in C:\work on a terminal.
-		argv, tty = defaultShell(), true
-		if cwd == "" {
-			cwd = `C:\work`
-			if _, err := os.Stat(a.fsPath(cwd)); err != nil {
-				cwd = `C:\`
+		// No command: an interactive shell in the work directory on a terminal.
+		argv, tty = a.Shell, true
+	}
+	if cwd == "" {
+		cwd = a.HomeDir
+		if a.Posix || len(req.Argv) == 0 {
+			if _, err := os.Stat(a.fsPath(a.WorkDir)); err == nil {
+				cwd = a.WorkDir
 			}
 		}
 	}
-	if cwd == "" {
-		cwd = `C:\`
-	}
-	if err := winpath.Check(cwd); err != nil {
+	if err := a.checkPath(cwd); err != nil {
 		return nil, err
 	}
 	env, err := mergeEnv(os.Environ(), req.Env)
@@ -178,7 +177,7 @@ func (a *Agent) startCommand(req wire.Request) (*command, error) {
 		rows, cols = 24, 80
 	}
 	now := time.Now().UTC()
-	c := &command{id: newCommandID(), tty: tty, startedAt: now, detachedAt: now, changed: make(chan struct{})}
+	c := &command{id: newCommandID(), agent: a.Name, tty: tty, startedAt: now, detachedAt: now, changed: make(chan struct{})}
 	c.dir = filepath.Join(a.ExecRoot, c.id)
 	if err := os.MkdirAll(a.ExecRoot, 0o700); err != nil {
 		return nil, fmt.Errorf("the output directory: %w", err)
@@ -430,17 +429,17 @@ func (a *Agent) sweepLoop() {
 	}
 }
 
-func (a *Agent) statuses() []commandStatus {
+func (a *Agent) statuses() []CommandStatus {
 	a.mu.Lock()
 	cmds := make([]*command, 0, len(a.commands))
 	for _, c := range a.commands {
 		cmds = append(cmds, c)
 	}
 	a.mu.Unlock()
-	out := make([]commandStatus, 0, len(cmds))
+	out := make([]CommandStatus, 0, len(cmds))
 	for _, c := range cmds {
 		c.mu.Lock()
-		st := commandStatus{ID: c.id, State: "running", Tty: c.tty, Attached: c.attached,
+		st := CommandStatus{ID: c.id, State: "running", Tty: c.tty, Attached: c.attached,
 			StartedAt: c.startedAt.Format(time.RFC3339), OutputBytes: c.size, Exit: c.end}
 		if c.end != nil {
 			st.State = "ended"

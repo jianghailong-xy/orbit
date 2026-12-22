@@ -52,7 +52,8 @@ vi.mock('../WorkspaceConsole', async () => {
       <div data-page="conversation">
         <Markdown urlTransform={referenceUrlTransform} components={{ a: ReferenceLink }}>
           {"Handing work to other sessions needs **Let sessions orchestrate**, which is off for your account.\n\n"
-            + '[Let sessions orchestrate](orbit-settings:enableOrchestration)'}
+            + '[Let sessions orchestrate](orbit-settings:enableOrchestration)\n\n'
+            + '[SubAgent providers](orbit-settings:subagentBlockedProviders)'}
         </Markdown>
       </div>
     ),
@@ -82,6 +83,7 @@ const { personalPage } = vi.hoisted(() => ({
 vi.mock('../../pages/settings/GeneralPage', async () => ({ GeneralSettingsPage: await personalPage() }));
 vi.mock('../../pages/settings/NotificationsPage', async () => ({ NotificationsSettingsPage: await personalPage() }));
 vi.mock('../../pages/settings/AppearancePage', async () => ({ AppearanceSettingsPage: await personalPage() }));
+vi.mock('../../pages/settings/ModelRoutingPage', async () => ({ ModelRoutingPage: await personalPage() }));
 
 const NOW = Date.now();
 const SESSION_ID = '0196e300-0000-7000-8000-00000000c0de';
@@ -224,6 +226,18 @@ describe('an orbit-settings: link', () => {
     expect(litRow()).toBe('enableOrchestration');
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
+
+  it('opens Model routing and flashes SubAgent providers for orbit-settings:subagentBlockedProviders', async () => {
+    await visit(`/sessions/${SESSION_ID}`);
+    const card = container.querySelector('[data-settings-link="subagentBlockedProviders"]')!;
+    expect(card).toBeTruthy();
+    expect(words(card.querySelector('.settings-link-card-title'))).toBe('SubAgent providers');
+    expect(words(card.querySelector('.settings-link-card-path'))).toBe('Settings › Model routing');
+
+    await click(card.querySelector('button')!);
+    expect(window.location.pathname).toBe('/settings/providers/routing');
+    expect(litRow()).toBe('subagentBlockedProviders');
+  });
 });
 
 describe('a Settings row changed from a conversation', () => {
@@ -247,6 +261,16 @@ describe('a Settings row changed from a conversation', () => {
     expect(writes).toEqual([{ path: '/users/me/preferences', method: 'PATCH', body: { translationLanguage: 'en' } }]);
     expect(row('translationLanguage')!.querySelector('.settings-row-changed')).toBeNull();
     expect(row('translationEnabled')!.querySelector('.settings-row-changed')).not.toBeNull();
+  });
+
+  it("a row changed from one of the guide's cards names the guide, links its Ask, and Undo is the same save", async () => {
+    me = { ...me, changedByGuide: { recaps: { askId: 'ask1', at: new Date(NOW - 2 * 60_000).toISOString(), from: true } } };
+    await visit('/settings/general');
+    const line = row('recaps')!.querySelector('.settings-row-changed')!;
+    expect(words(line)).toBe('Turned off from the guide · 2m ago · Undo');
+    expect(line.querySelector('a')!.getAttribute('href')).toBe('/help/questions/ask1');
+    await click([...line.querySelectorAll('button')].find((b) => b.textContent === 'Undo'));
+    expect(writes).toEqual([{ path: '/users/me/preferences', method: 'PATCH', body: { recaps: true } }]);
   });
 
   it('opening the conversation from the line goes to its session', async () => {

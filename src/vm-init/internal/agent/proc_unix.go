@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -17,7 +16,7 @@ import (
 	"orbit/vm-init/internal/wire"
 )
 
-// The Linux build's commands: a process group, or a session on a pseudo-terminal, as in sandbox-init.
+// The Linux and macOS builds' commands: a process group, or a session on a pseudo-terminal, as in sandbox-init.
 
 const killWait = 10 * time.Second
 
@@ -197,33 +196,13 @@ func (p *unixProc) kill() wire.Killed {
 	}
 }
 
+// procInfo is one live process: neither a zombie nor dead.
+type procInfo struct{ pid, ppid, pgid int }
+
 // groupAndDescendants lists the live processes of process group pgid and every live process descended from one of
 // them, never this process.
 func groupAndDescendants(pgid int) []int {
-	type info struct{ pid, ppid, pgid int }
-	ents, _ := os.ReadDir("/proc")
-	var procs []info
-	for _, e := range ents {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		b, err := os.ReadFile("/proc/" + e.Name() + "/stat")
-		if err != nil {
-			continue
-		}
-		i := strings.LastIndexByte(string(b), ')')
-		if i < 0 {
-			continue
-		}
-		f := strings.Fields(string(b[i+1:]))
-		if len(f) < 3 || f[0] == "Z" || f[0] == "X" {
-			continue
-		}
-		ppid, _ := strconv.Atoi(f[1])
-		g, _ := strconv.Atoi(f[2])
-		procs = append(procs, info{pid, ppid, g})
-	}
+	procs := liveProcesses()
 	self := os.Getpid()
 	in := map[int]bool{}
 	for _, p := range procs {
@@ -245,29 +224,6 @@ func groupAndDescendants(pgid int) []int {
 		out = append(out, pid)
 	}
 	return out
-}
-
-func openPty() (master, slave *os.File, err error) {
-	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
-		unix.Close(fd)
-		return nil, nil, fmt.Errorf("unlocking the terminal: %w", err)
-	}
-	n, err := unix.IoctlGetInt(fd, unix.TIOCGPTN)
-	if err != nil {
-		unix.Close(fd)
-		return nil, nil, fmt.Errorf("naming the terminal: %w", err)
-	}
-	m := os.NewFile(uintptr(fd), "/dev/ptmx")
-	sl, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		m.Close()
-		return nil, nil, err
-	}
-	return m, sl, nil
 }
 
 func setWinsize(f *os.File, rows, cols uint16) error {
