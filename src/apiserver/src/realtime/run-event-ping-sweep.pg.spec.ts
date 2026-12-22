@@ -431,7 +431,7 @@ test('the sweep of stored progress pings', { skip: !URL, concurrency: 1, timeout
       await holder.query('LOCK TABLE run_event IN SHARE MODE'); // no delete gets past it
       const sweep = start();
       await until('the batch gives up its lock wait', () => sweep.log.some((line) => line.startsWith('WARN')));
-      assert.match(sweep.log.find((line) => line.startsWith('WARN'))!, /goes on from its saved page.*lock timeout/s);
+      assert.match(sweep.log.find((line) => line.startsWith('WARN'))!, /failed, and the next try goes on from the saved page:.*lock timeout/s);
       assert.equal((await state())!.next, 0);
       await holder.query('COMMIT');
       await completed();

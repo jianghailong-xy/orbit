@@ -173,7 +173,7 @@ export class RunEventPingSweep implements OnApplicationBootstrap, OnModuleDestro
   private run(work: () => Promise<void>): void {
     if (this.running) return;
     this.running = work()
-      .catch((error) => this.logger.warn(`the sweep did not run, and the next try goes on from its saved page: ${(error as Error).message}`))
+      .catch((error) => this.logger.warn(`failed, and the next try goes on from the saved page: ${(error as Error).message}`))
       .finally(() => {
         this.running = undefined;
       });

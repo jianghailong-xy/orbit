@@ -3198,7 +3198,7 @@ on: not started yet; the process that runs the singleton sweeps starts it
 resuming at page P of M (N row(s) deleted, X MB of WAL so far)
 page P of M done: N row(s) deleted, X MB of WAL
 complete since TIMESTAMP: M page(s) scanned, N row(s) deleted, X MB of WAL
-the sweep did not run, and the next try goes on from its saved page: ERROR
+failed, and the next try goes on from the saved page: ERROR
 ```
 
 The off line names the container variable `ORBIT_RUN_EVENT_PING_SWEEP`. On the host you set
