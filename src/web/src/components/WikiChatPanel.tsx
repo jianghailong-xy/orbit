@@ -1934,16 +1934,17 @@ export function WikiChatSession({
   const scheduleSession = scheduleRun || schedules ? sessionId : null;
   const scheduleCards = useSessionScheduleCards(scheduleSession);
   const scheduleRunOf = useScheduleRunOfSession(scheduleRun ? sessionId : null, scheduleCards);
+  const hasMoreOlder = typeof stream.hasOlderNow === 'function' ? stream.hasOlderNow() : false;
   const timelinePlacement = useMemo(
     () =>
       createTimelinePlacementSource({
-        markers: stream.markers,
-        markersSupported: stream.markersSupported,
-        hasMoreOlder: stream.hasOlderNow(),
-        detached: stream.detached,
+        markers: stream.markers ?? [],
+        markersSupported: stream.markersSupported === true,
+        hasMoreOlder,
+        detached: stream.detached === true,
         fallbackEvents: stream.transcriptEvents,
       }),
-    [stream.markers, stream.markersSupported, stream.hasOlderNow, stream.detached, stream.transcriptEvents],
+    [stream.markers, stream.markersSupported, hasMoreOlder, stream.detached, stream.transcriptEvents],
   );
   const scheduleInserts = useSessionScheduleInserts(scheduleSession, scheduleCards, timelinePlacement, scheduleRunOf, {
     runner: runner ? machineNameOf(runner) : '',

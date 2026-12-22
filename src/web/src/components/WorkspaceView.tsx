@@ -6427,8 +6427,8 @@ export function WorkspaceView({
   });
   const {
     events,
-    markers: streamMarkers,
-    markersSupported,
+    markers: streamMarkers = [],
+    markersSupported = false,
     eventsSessionId,
     transcriptEvents,
     visibleQueuedTurns,
@@ -7334,7 +7334,7 @@ export function WorkspaceView({
       : null;
   }, [coordinatedProjectId, acceptanceConfirmation.data]);
 
-  const windowHasMoreOlder = hasOlderNow();
+  const windowHasMoreOlder = typeof hasOlderNow === 'function' ? hasOlderNow() : false;
   const timelinePlacement = useMemo(
     () =>
       createTimelinePlacementSource({
