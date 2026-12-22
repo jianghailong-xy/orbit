@@ -376,7 +376,9 @@ public extension ProjectDone {
         }
         if !criterion.satisfied { return (met, false) }
         return ("\(met) · \(landingReasonLabel(criterion.landingReason, main: main))",
-                criterion.landingReason == .noBranch)
+                criterion.landingReason == .noBranch
+                    || criterion.landingReason == .onProjectBranch
+                    || criterion.landingReason == .noReceipt)
     }
 
     /// `confirmationLine` — the line under a confirmed criterion's row: who confirmed it, when, what
@@ -431,12 +433,49 @@ public extension ProjectDone {
             }
         }
 
+        /// Whether any warning is ON_PROJECT_BRANCH (commits staged on project branch, not on main yet).
+        public var hasOnProjectBranchWarnings: Bool {
+            warnings.contains { $0.code == "DONE_CRITERION_UNLANDED" && $0.reason == .onProjectBranch }
+        }
+
+        /// Collapse 2+ ON_PROJECT_BRANCH warnings into one summary line while preserving other warnings.
+        public func summarizedWarningLines(main: String) -> [String] {
+            let onBranch = warnings.filter { $0.code == "DONE_CRITERION_UNLANDED" && $0.reason == .onProjectBranch }
+            let others = warnings.filter { !($0.code == "DONE_CRITERION_UNLANDED" && $0.reason == .onProjectBranch) }
+            var lines: [String] = []
+            if onBranch.count >= 2 {
+                let ordinals = onBranch.compactMap { $0.criterion?.ordinal }.filter { $0 > 0 }
+                lines.append(
+                    ProjectDone.checkOnProjectBranchGroup
+                        .replacingOccurrences(of: "{criteria}", with: ProjectDone.criteriaRangePhrase(ordinals))
+                        .replacingOccurrences(of: "{main}", with: main)
+                )
+            } else {
+                for finding in onBranch { lines.append(finding.line(main: main)) }
+            }
+            for finding in others { lines.append(finding.line(main: main)) }
+            return lines
+        }
+
         /// What pressing anyway keeps: the unmet criteria by number, or the gaps in general.
         public var explanation: String {
             unmet.isEmpty ? ProjectDone.findingsAccepted
                 : ProjectDone.anywayKeeps.replacingOccurrences(
                     of: "{criteria}", with: ProjectDone.criteriaPhrase(unmet.map { $0.criterion?.ordinal ?? 0 }))
         }
+    }
+
+    /// Capitalized range phrase for grouped warnings: "Criteria 1–5", "Criteria 1 and 3".
+    static func criteriaRangePhrase(_ ordinals: [Int]) -> String {
+        let sorted = Array(Set(ordinals.filter { $0 > 0 })).sorted()
+        guard let first = sorted.first else { return "Criteria" }
+        if sorted.count == 1 { return "Criterion \(first)" }
+        let contiguous = zip(sorted, sorted.dropFirst()).allSatisfy { $0.1 == $0.0 + 1 }
+        if contiguous && sorted.count >= 3, let last = sorted.last {
+            return "Criteria \(first)–\(last)"
+        }
+        let head = sorted.dropLast().map(String.init).joined(separator: ", ")
+        return "Criteria \(head) and \(sorted.last!)"
     }
 
     /// Whether a finding is about a criterion met by confirmation — its line then says it waits for

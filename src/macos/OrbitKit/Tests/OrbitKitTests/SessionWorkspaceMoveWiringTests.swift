@@ -237,6 +237,7 @@ final class SessionWorkspaceMoveWiringTests: XCTestCase {
         let drop = try slice(model, from: "func applyMovedSession(_ id: String, toWorkspace workspaceID: String) {",
                              to: "\n    }\n")
         XCTAssertTrue(drop.contains("guard lastSessionQuery?.agentID != workspaceID else { return }"))
+        XCTAssertTrue(drop.contains("dropFromListings(id)"))
         XCTAssertTrue(drop.contains("agentSessions = SessionFilter.removing(id, from: agentSessions)"))
     }
 

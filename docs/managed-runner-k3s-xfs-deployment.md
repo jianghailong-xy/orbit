@@ -589,6 +589,112 @@ runner or Linux gVisor sandbox was disrupted.
   - Linux gVisor non-regression check passed (egress isolation intact, Android-only `screenshot`/`reset` refused,
     clean delete to `PURGED`).
 
+### Windows sandboxes (2026-12-13 to 2026-12-15, with the owner's approval)
+
+The owner approved the rollout on 2026-12-13 ("Start W9 now", 09:04Z), including the ephemeral-storage patch below. v1
+ships one profile, `win11-dev`, which is also the default. A Windows sandbox is a QEMU/KVM machine in a hardened runc
+Pod on `workstation`, on the same KVM device plugin as Android. It has no PVC: its disk is `emptyDir` scratch counted
+against the namespace's ephemeral-storage quota, and it is discarded at stop. No k3s or containerd restart was
+needed, and running managed runners and Linux and Android sandboxes carried on.
+
+- **Ephemeral-storage quota (2026-12-13).** A Windows Pod requests 16 GiB of ephemeral storage, which the old `8Gi`
+  total refused. `sandbox-budget` `requests.ephemeral-storage` and `limits.ephemeral-storage` were patched from `8Gi` to
+  `40Gi`, with CPU, memory, Pods and PVCs unchanged. The `orbit.dev/totals` annotation was updated, and the values
+  were read back.
+- **Image pre-pull (2026-12-13).** `10.66.0.3:30500/orbit-windows-win11-dev@sha256:24c57c4c26a83fa47f66c54bdd1303921b9c41d5725bee0c3eec19ea9c590d04`
+  (tag `0f3abf7e1e`) was pre-pulled on `workstation` before any profile named it. The only other `win11-dev` revision
+  in the registry, kept for rollback, is `sha256:f5a0cf2be7f4516c8b04c3d3ff3d37759a102ddd2137da0822cfa73f3d795037`
+  (tag `6affde5c30`).
+- **Registry prune.** The hourly prune keeps the three newest tags of a repository, plus what production pulled in the
+  last 7 days. It cannot see what the node pulls by digest, so it does not protect the profile's pin. The documented
+  route was chosen: the monthly rebuild moves the profile's pin before the third newer tag is pushed
+  ([sandbox operations](sandbox-operations.md)).
+- **Release.** The project landed on `main` as `b49cee5742`. `v0.2.2-beta.22` was tagged at `3562f7968d` and its runner
+  and sandbox images were published (`orbit-cloud-runner:0.2.2-beta.22` = `sha256:e8cfc001…`) and pre-pulled on
+  `workstation`. The additive migrations `2261`/`2262` (the `WINDOWS` sandbox kind and `windows_profile`) went live with
+  `13e09b00ea` on 2026-12-14 at 19:55Z, while Windows was still off. On 2026-12-15 at 00:56Z, `ecb050c1c3` was deployed
+  through the two-stage release without a gap: rollback target `13e09b00ea`, no new migrations, hosted runners' image
+  `0.2.2-beta.21` → `0.2.2-beta.22`, pinned stable image kept. `/dl` serves the `v0.2.2-beta.22` runner.
+- **Profile on `orbit-prod`.** The profile was backed up to `profile.json.bak-20261215T005953Z-before-w9-windows`, under
+  the upgrade lock. `sandbox.windows` was added (`enabled: true`, `kvmGid: 105`,
+  `kvmResourceName: "devices.kubevirt.io/kvm"`, the `workstation` nodeSelector, the digest-pinned `win11-dev`, canary
+  `600/180/60`) and checked with the deployed `parseManagedRunnerProfile` (`ok`, no `error` on `sandbox.windows`). The
+  apiserver was recreated with `--force-recreate`; a plain `up -d` keeps the container for a profile-only change. At
+  01:00:25Z the readiness log showed `RuntimeClass gvisor` and `StorageClass sandbox-data-xfs` ready. The sandbox
+  network was ready at 01:00:33Z. The `win11-dev` Windows canary and both Android canaries were waiting for room: a
+  4-CPU Linux sandbox held 3 of the namespace's 4 CPUs.
+- **Persistent-volume pool (2026-12-15).** Before the rollout, `sandbox-budget` `requests.storage` stood at `1023Gi`
+  of `1Ti`, across 70 PVCs, all of them stopped sandboxes. With the owner's approval of an explicit list (00:10:12Z),
+  the 37 sandboxes idle for 7 days or more (558 GiB) were deleted through Orbit's own delete, one at a time. Each was
+  re-read first, and each went to `PURGED` with its PVC removed by the sweep. That left `565Gi` across 35 PVCs, and
+  the queued 20 GiB Linux sandbox started. The quota's `requests.storage` hard limit was later found at `10Ti`, set
+  outside this rollout.
+- **Canaries.** They started once there was room. On 2026-12-15 the phone, `win11-dev` and tablet canaries were first
+  ready at 02:01:56Z, 02:02:24Z and 02:03:14Z. After another release (`43c43565e1`, about 04:35Z) recreated the
+  apiserver, all three were ready again by 04:53:25Z.
+- **Live matrix (2026-12-15).** A first machine ran from 02:15Z to 02:28Z, then two agreed windows followed: 03:32Z to
+  04:03Z on `9777a6795f`, and 05:55Z to 07:21Z on `43c43565e1`.
+  - Passed: create with a checkout seeded; a wait in the queue with its events and session messages; the security
+    matrix (50 of 50, with untampered templates admitted and tampered ones refused by the deployed webhook);
+    isolation from inside the guest (34 blocked targets refused, public internet reached); wrong-kind, `win2025-dev`
+    and other refusals; a screenshot; an apiserver recreation during three running commands, which went on without
+    losing a line; a reset that kept `stopsAt`; the account cap; metering; no Pod, object or log directory left by
+    any of the five machines checked afterwards. 79 of the agreed 129 root tests of `src/runner-go` passed, in two
+    parts.
+  - Failed: three of the six machines were lost, two to `DISK_FULL` and one to `AGENT_OFFLINE` during its seed.
+    `TestMountWriteBehindWindowGrown` fails in the guest every time, and a full TRIM has never succeeded. Two follow-up
+    tasks cover these, and the rollout is not signed off until an image with the fix has passed.
+  - Not run yet: all 129 tests in one command, the purge at the end of a sandbox's TTL, the reset's removal of an
+    installed program, and the Linux and Android checks beyond their canaries.
+- **What the machines use.** Working, a machine stays at its 8 GiB memory limit: about 6 GiB is the guest's RAM and
+  most of the rest is page cache the kernel can take back. No out-of-memory kill was recorded. The disk is the
+  tighter limit: scratch grew by up to 3.5 GiB a minute, and where the guest's writes were counted the
+  overlay grew about as much as they did.
+- **Cost to others.** In the second window three Linux sandboxes of other sessions waited for room, for 2 min 45 s,
+  about 30 min and 21 min. The last was cancelled by its own session while it waited.
+
+### Windows sandboxes: the fixed image (2026-12-19 to 2026-12-21, with the owner's approval)
+
+The `win11-dev` image with the `DISK_FULL` fix ([sandbox operations](sandbox-operations.md), `DISK_FULL`) replaced
+`sha256:24c57c4c…` in production. No k3s or containerd restart was needed.
+
+- **How the image reached `.3`.** The owner approved a rate-limited push in an evening window, falling back to a local
+  import on the node. The push gate stayed closed on 2026-12-20 at 17:45Z because Ceph reported stalled reads and slow
+  operations, so nothing was pushed. The image was imported into `workstation`'s containerd and pinned, as
+  `10.66.0.3:30500/orbit-windows-win11-dev@sha256:695c1117737eba441cc7df8008169694e7ca5a8a6629b3453f95eff9afd19d83`.
+  A proof Pod from that reference was ready from 17:46:30Z to 17:46:53Z, with no pull. `.3` holds the only copies
+  (the Docker image and the pinned containerd image): keep both until a push to the registry has succeeded.
+- **Room in the pool (2026-12-20).** With the owner's approval of an explicit list, 44 stopped sandboxes of the owner's
+  own account were deleted through Orbit's own delete, from about 02:00Z, each to `PURGED`.
+- **The switch (2026-12-21).** The five pre-checks passed: the upgrade lock was free, the profile was unchanged, both
+  nodes and the runners were Ready, Ceph was `HEALTH_OK`, and both images were present. Then, under the upgrade lock
+  from 00:29:05Z to 00:29:31Z, the profile was backed up to
+  `profile.json.bak-20261221T002905Z-before-w9-digest`. Only the `win11-dev` `image` line was changed (checked by a
+  `diff` that refuses any other line), the parser accepted it, and only the apiserver was recreated, on release
+  `105111e006`, health 200.
+- **Quota (2026-12-21).** The owner raised `sandbox-budget` to `requests.cpu` 16 and `requests.memory` 64Gi at
+  01:02:45Z, annotation included. `workstation`'s 8 allocatable CPU is now the tighter limit for KVM Pods.
+- **Canaries.** Linux was ready at 01:03:01Z, `win11-dev` at 01:03:45Z and the tablet at 01:04:48Z. `win11-dev`
+  stayed ready across later releases by other sessions. Two of them rewrote the profile for the Cloud Runner image
+  (`0.2.4-beta.14` at 05:41Z, `0.2.4-beta.15` at 08:09Z) and kept the pin. The phone canary failed with
+  `PROBE_FAILED` at 01:03:23Z, 01:32:36Z and 05:38:27Z, and was ready at 05:40:21Z. Its cause is a task of its own.
+- **Security (2026-12-21, sandbox `XEA4gCh8tRcST89N5jwcv`).** From 04:28:21Z, 50 of 50: the deployed webhook
+  admitted the valid canary template and denied the 33 tampered or unknown Pods; the manager's two status reads
+  were allowed, and the other 14 CONNECT attempts (the manager's exec, attach and port-forward, and every other
+  account) were refused; the outer Pod had no TCP listener and no unconnected UDP socket. From inside the guest,
+  none of the 31 TCP and 3 UDP private targets connected, and public DNS and HTTPS worked. A screenshot showed the
+  Windows 11 Enterprise Evaluation desktop, with 84 days left.
+- **The Go tests (2026-12-21, sandbox `6tTsh5SNifw8sqYBGmpOf5`).** The agreed root list of `src/runner-go` at
+  `a0addc6900` ran as one command through `bg_run {sandbox}` from 07:37:10Z to 08:12:54Z: `ok orbit 1929.343s`, exit 0.
+  125 of the 129 names ran and passed; the other four were removed from the code by `c047d3a411`.
+- **Machines.** Both were stopped by this session and went to `PURGED`, with no Pod, claim, Service or policy left.
+- **Not run in production.** These were not run on this image: the reset's removal of an installed program, the purge
+  at the end of a TTL, Linux and Android create-command-stop beyond their canaries, and the Windows-only account cap.
+  Creates from macOS and Windows runners were not tried either.
+- **Cost to others.** From 04:25Z to 04:50Z the first machine held one of the account's two Windows/Android slots,
+  while a stopped sandbox of another of the owner's sessions woke beside it. From 08:07Z, with `hpc` cordoned by
+  someone else at 07:40:49Z, the Android canaries could not be placed until the second machine stopped at 08:13Z.
+
 ### Volume expansion (2026-12-17, with the owner's approval)
 
 A wake with more CPU grows a sandbox's volume (docs/sandbox-design.md S26). Checked and applied from workspace

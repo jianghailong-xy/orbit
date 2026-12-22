@@ -87,6 +87,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
     /// also ask the other question: does the web declare a word this client has not got?
     private static let declarations: [(String, String)] = [
         ("DONE_CARD_HEADING", ProjectDone.heading),
+        ("DONE_CARD_RECORD_HEADING", ProjectDone.recordHeading),
         ("DONE_REQUEST_STALE_HEADING", ProjectDone.staleHeading),
         ("DONE_REQUEST_STALE_DETAIL", ProjectDone.staleDetail),
         ("DONE_CARD_COORDINATOR_CALL", ProjectDone.coordinatorCall),
@@ -108,6 +109,17 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         ("DONE_CARD_RECORD_ANYWAY", ProjectDone.recordAsDoneAnyway),
         ("DONE_CARD_NOT_YET", ProjectDone.notYet),
         ("DONE_CARD_MISSING", ProjectDone.missingBeforeDone),
+        ("DONE_CARD_NOT_YET_OPTIONAL_LABEL", ProjectDone.notYetOptionalLabel),
+        ("DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER", ProjectDone.notYetOptionalPlaceholder),
+        ("DONE_CARD_NOT_YET_ESCALATED_HINT", ProjectDone.notYetEscalatedHint),
+        ("DONE_CARD_KEEP_OPEN", ProjectDone.keepProjectOpen),
+        ("DONE_CARD_CANCEL", ProjectDone.cancel),
+        ("DONE_CARD_LAND_ON_MAIN", ProjectDone.landOnMain),
+        ("DONE_CARD_ASK_COORDINATOR_LAND", ProjectDone.askCoordinatorLand),
+        ("DONE_CARD_REVIEW_AND_ACT", ProjectDone.reviewAndAct),
+        ("DONE_CARD_ESCALATED_META", ProjectDone.escalatedMeta),
+        ("DONE_CARD_OWNER_CHECK_META", ProjectDone.ownerCheckMeta),
+        ("DONE_CHECK_ON_PROJECT_BRANCH_GROUP", ProjectDone.checkOnProjectBranchGroup),
         ("DONE_CARD_RECEIPT", ProjectDone.receipt),
         ("DONE_CARD_GAPS_ACCEPTED", ProjectDone.gapsAccepted),
         ("DONE_CARD_SEE_ACCEPTED", ProjectDone.seeWhatAccepted),
@@ -395,7 +407,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
                       "the Why-not-done tally's on-main words are no longer said of the project's main branch")
         for part in [
             "`${counts.criteria} criteria`,\n    `${counts.met} met`,\n    `${counts.onMain} ${landedOn(main)}`,\n    ...reasonParts(counts),",
-            "`${counts.met} met`,\n    `${counts.onMain} ${landedOn(main)}`,\n    ...(noBranch > 0 ? [`${noBranch} ${REASON_LABELS.NO_BRANCH}`] : []),\n    ...(nothing > 0 ? [`${nothing} ${PROJECT_DONE_COPY.nothingToLand}`] : []),\n    ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),\n    ...waitPart,",
+            "`${counts.met} met`,\n    `${counts.onMain} ${landedOn(main)}`,\n    ...(onProjectBranch > 0 ? [`${onProjectBranch} ${REASON_LABELS.ON_PROJECT_BRANCH}`] : []),\n    ...(noBranch > 0 ? [`${noBranch} ${REASON_LABELS.NO_BRANCH}`] : []),\n    ...(nothing > 0 ? [`${nothing} ${PROJECT_DONE_COPY.nothingToLand}`] : []),\n    ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),\n    ...waitPart,",
             "...reasonParts(counts),\n    ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),",
             "const notMet = Math.max(0, notMetCount(counts) - waiting);",
             "return Math.max(0, counts.criteria - counts.met);",
@@ -460,7 +472,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         // An unrequested card shows the server's findings rather than inferred criterion gaps.
         XCTAssertTrue(card.contains("doneCheck.findings.length > 0"))
         XCTAssertTrue(card.contains("{doneFindingLine(finding, main, { confirmation: confirmationMode(finding) })}"))
-        XCTAssertTrue(card.contains("<li key={index}>{doneFindingLine(finding, main)}</li>"))
+        XCTAssertTrue(card.contains("summarizedWarnings.lines.map((line, index) => <li key={index}>{line}</li>)"))
         XCTAssertTrue(card.contains("PROJECT_DONE_COPY.findingsAccepted"))
         XCTAssertTrue(card.contains("acceptedGaps: doneRequest?.gaps ?? []"))
         // The section heads, the toggle, the gap's checked line and the record press.
@@ -479,18 +491,19 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         XCTAssertTrue(card.contains("const state = doneCriterionRowState(criterion, { main });"))
         // Anyway while a criterion is unmet — and, unasked, while the check found something or
         // has not answered (board 02 ⑤ H).
-        XCTAssertTrue(card.contains("{(counts && counts.met < counts.criteria)"))
+        XCTAssertTrue(card.contains("(counts && counts.met < counts.criteria)"))
         XCTAssertTrue(card.contains(
-            "|| (!doneRequest && (!counts || !doneCheck || doneCheck.findings.length > 0))\n              ? PROJECT_DONE_COPY.recordAsDoneAnyway : DONE_CARD_RECORD}"))
+            "|| (!doneRequest && (!counts || !doneCheck || doneCheck.findings.length > 0))"))
+        XCTAssertTrue(card.contains("const recordLabel = isOverride ? PROJECT_DONE_COPY.recordAsDoneAnyway : DONE_CARD_RECORD;"))
         XCTAssertEqual(ProjectDone.recordLabel(counts()), ProjectDone.recordAsDoneAnyway)
         XCTAssertEqual(ProjectDone.recordLabel(all), ProjectDone.recordAsDone)
         XCTAssertEqual(ProjectDone.recordLabel(all, asked: false), ProjectDone.recordAsDoneAnyway)
         XCTAssertEqual(ProjectDone.recordLabel(all, asked: false, check: ProjectDoneCheck(findings: [])),
                        ProjectDone.recordAsDone)
-        // The meta line: who asked and how long the request has waited — or nobody.
+        // The meta line: who asked and how long the request has waited — or escalated / owner check.
         // The title is the translated one when there is one (d11950ba61), as the Apple card draws it.
         XCTAssertTrue(card.contains("const title = words?.title || project.title;"), "the meta line's title drifted")
-        XCTAssertTrue(card.contains("{title} · {doneRequest\n"), "the asked meta line drifted")
+        XCTAssertTrue(card.contains("{title} · {metaTail}"), "the meta line drifted")
         XCTAssertTrue(card.contains(
             "? [PROJECT_DONE_COPY.askedByCoordinator, doneRequestWaiting(requestWaitingSince, now)].filter(Boolean).join(' · ')"),
                       "the asked meta line drifted")
@@ -501,16 +514,23 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: true,
                                         waiting: ProjectDone.requestWaiting("2026-10-05T20:56:00.000Z", now: now)),
                        "Aurora · asked by the coordinator · waiting 4m")
-        XCTAssertTrue(card.contains(": PROJECT_DONE_COPY.noRequestMeta}"), "the unasked meta line drifted")
+        XCTAssertTrue(card.contains(": PROJECT_DONE_COPY.noRequestMeta;"), "the unasked meta line drifted")
+        XCTAssertTrue(card.contains("? PROJECT_DONE_COPY.escalatedMeta"), "the escalated meta line drifted")
+        XCTAssertTrue(card.contains("? PROJECT_DONE_COPY.ownerCheckMeta"), "the owner check meta line drifted")
         XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: true, waiting: "waiting 4m"),
                        "Aurora · asked by the coordinator · waiting 4m")
         XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: true, waiting: nil),
                        "Aurora · asked by the coordinator")
         XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: false, waiting: "waiting 4m"),
                        "Aurora · record as done anyway")
-        // Not yet… is offered only on a card the coordinator asked for, and Send stays dark empty.
-        XCTAssertTrue(card.contains("{doneRequest ? (\n            <button"), "Not yet… is not tied to a request")
-        XCTAssertTrue(card.contains("disabled={notYetBusy || !note.trim()}"))
+        XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: false, waiting: nil, escalated: true),
+                       "Aurora · all criteria met · coordinator hasn’t closed it")
+        XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: false, waiting: nil, ownerInitiated: true),
+                       "Aurora · owner close-out check")
+        // Not yet… is offered on both coordinator requests (note required) and RECORD_AS_DONE escalations (note optional).
+        XCTAssertTrue(card.contains("const canNotYet = Boolean(doneRequest) || (escalated && Boolean(onNotYet));"),
+                      "Not yet… availability drifted")
+        XCTAssertTrue(card.contains("disabled={notYetBusy || (noteRequired && !note.trim())}"))
     }
 
     func testTheReceiptsSentencesAreTheWebs() throws {

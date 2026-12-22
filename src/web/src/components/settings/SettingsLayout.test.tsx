@@ -662,7 +662,7 @@ describe('reordering machines in the nav', () => {
     return click;
   }
 
-  it('draws a grip for each machine, named for it, that shows only on hover or focus', async () => {
+  it('draws a grip for each machine, named for it, that shows only on keyboard focus or mid-drag, not on hover', async () => {
     await visit('/settings/general');
     const grips = [...group('Machines').querySelectorAll<HTMLButtonElement>('button.settings-nav-grip')];
     expect(grips.map((g) => g.getAttribute('aria-label'))).toEqual([
@@ -670,7 +670,7 @@ describe('reordering machines in the nav', () => {
       'Reorder old-laptop',
       'Reorder Studio Mac',
     ]);
-    // Hidden at rest is the stylesheet's to say: opacity 0, shown on the row's hover or the grip's focus.
+    // Hidden at rest and on hover is the stylesheet's to say: opacity 0, shown mid-drag or on the grip's focus.
     const fs = await import('node:fs');
     const css = fs.readFileSync(
       [`${process.cwd()}/src/components/settings/Settings.css`, `${process.cwd()}/src/web/src/components/settings/Settings.css`].find(
@@ -679,7 +679,8 @@ describe('reordering machines in the nav', () => {
       'utf8',
     );
     expect(css).toMatch(/\.settings-nav-grip \{[^}]*opacity: 0;/);
-    expect(css).toMatch(/\.settings-nav-sortable:hover \.settings-nav-grip,[^{]*\.settings-nav-grip:focus-visible \{\s*opacity: 1;/);
+    expect(css).toMatch(/\.settings-nav-sortable\.dragging \.settings-nav-grip,[^{]*\.settings-nav-grip:focus-visible \{\s*opacity: 1;/);
+    expect(css).not.toMatch(/\.settings-nav-sortable:hover \.settings-nav-(grip|icon)/);
     // No other group has one.
     expect(nav().querySelectorAll('button.settings-nav-grip')).toHaveLength(3);
   });

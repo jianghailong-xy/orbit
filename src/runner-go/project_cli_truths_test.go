@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -53,7 +52,7 @@ func projectSwitchActions(t *testing.T) []string {
 	if !ok {
 		t.Fatal("cannot locate project CLI source")
 	}
-	source, err := os.ReadFile(filepath.Join(filepath.Dir(testFile), "project_cli.go"))
+	source, err := readGoSource(filepath.Join(filepath.Dir(testFile), "project_cli.go"))
 	if err != nil {
 		t.Fatalf("read project_cli.go: %v", err)
 	}

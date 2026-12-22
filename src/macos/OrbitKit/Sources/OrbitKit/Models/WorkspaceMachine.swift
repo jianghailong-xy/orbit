@@ -10,8 +10,43 @@ public struct WorkspaceMachine: Codable, Equatable, Sendable, Identifiable {
     public let workDir: String?
     public let cloneState: String?
     public let cloneError: String?
+    /// BIGINT columns serialized as strings by the control plane; numbers are accepted too.
+    public let workDirFreeBytes: Int64?
+    public let workDirTotalBytes: Int64?
 
     public var name: String { runner.map { RunnerPageFormat.displayName($0) } ?? runnerId }
+
+    public init(id: String, runnerId: String, runner: Runner? = nil, schedulingMode: String,
+                workDir: String? = nil, cloneState: String? = nil, cloneError: String? = nil,
+                workDirFreeBytes: Int64? = nil, workDirTotalBytes: Int64? = nil) {
+        self.id = id
+        self.runnerId = runnerId
+        self.runner = runner
+        self.schedulingMode = schedulingMode
+        self.workDir = workDir
+        self.cloneState = cloneState
+        self.cloneError = cloneError
+        self.workDirFreeBytes = workDirFreeBytes
+        self.workDirTotalBytes = workDirTotalBytes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, runnerId, runner, schedulingMode, workDir, cloneState, cloneError
+        case workDirFreeBytes, workDirTotalBytes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        runnerId = try c.decode(String.self, forKey: .runnerId)
+        runner = try c.decodeIfPresent(Runner.self, forKey: .runner)
+        schedulingMode = try c.decode(String.self, forKey: .schedulingMode)
+        workDir = try c.decodeIfPresent(String.self, forKey: .workDir)
+        cloneState = try c.decodeIfPresent(String.self, forKey: .cloneState)
+        cloneError = try c.decodeIfPresent(String.self, forKey: .cloneError)
+        workDirFreeBytes = c.flexibleInt64(forKey: .workDirFreeBytes)
+        workDirTotalBytes = c.flexibleInt64(forKey: .workDirTotalBytes)
+    }
 }
 
 public enum WorkspaceMachineChange: Sendable {
@@ -35,6 +70,12 @@ extension Agent {
     /// Older workspace rows and cached launch snapshots only identify the primary runner.
     public var attachedRunnerIDs: [String] {
         machines?.map(\.runnerId) ?? [runnerId].compactMap { $0 }
+    }
+
+    /// The attachment for `runnerID`, compared canonically across UUID / public-ID spellings.
+    public func attachedMachine(forRunner runnerID: String) -> WorkspaceMachine? {
+        let key = PublicID.storageKey(runnerID)
+        return machines?.first { PublicID.storageKey($0.runnerId) == key }
     }
 
     public var machineCountLabel: String? {

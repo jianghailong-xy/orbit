@@ -324,12 +324,13 @@ describe('Run now on the home', () => {
     maintenance: { look: 'ok', enabled: true, dailyLimitReached: false, running: null, lastRun: null, lastFailure: null, ...maintenance },
   });
   const runNow = (): HTMLButtonElement | undefined =>
-    all('.wk-home-state button').find((one) => words(one) === 'Run now') as HTMLButtonElement | undefined;
+    all('.wk-chat-corner button').find((one) => words(one) === 'Run now') as HTMLButtonElement | undefined;
 
-  it('stands at the end of the line under the head while maintenance is on, and asks for a run', async () => {
+  it('stands beside Agent in the corner while maintenance is on, and asks for a run', async () => {
     healthAnswer = health({});
     await open();
-    expect(words(container.querySelector('.wk-home-state'))).toMatch(/ written ?Run now$/);
+    expect(words(container.querySelector('.wk-home-state'))).not.toMatch(/Run now/);
+    expect(runNow()).toBeTruthy();
     await press(runNow());
     expect(runs).toEqual([{}]);
   });

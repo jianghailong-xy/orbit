@@ -1,0 +1,189 @@
+<!-- Alternative C: the Wiki as a diagram. Finished sessions on any engine feed one wiki; the wiki is checked against main;
+     every new session starts with it. New CSS is the <style> block (prefix .hw-), drawn with the page's own tokens.
+     <i data-check></i> is the page's CheckOutlined; <i data-engine="Codex"></i> is that engine's tile from the hero strip. -->
+<style>
+  #wiki .hw-flow { display: grid; grid-template-columns: 1fr 104px 1.12fr 104px 1fr; align-items: stretch; margin-top: 40px; }
+  #wiki .hw-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  #wiki .hw-stack { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+  #wiki .hw-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin: 0 2px 2px; }
+  #wiki .hw-card { border: 1px solid var(--border); border-radius: 11px; background: var(--bg-raised); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); font-size: 12.5px; line-height: 1.4; }
+  #wiki .hw-sess { display: grid; grid-template-columns: 26px 1fr; gap: 2px 10px; padding: 10px 12px; align-items: center; }
+  #wiki .hw-sess > :first-child { grid-row: span 2; display: flex; }
+  #wiki .hw-sess b { font-weight: 500; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #wiki .hw-sess small { font-size: 11.5px; color: var(--text-3); }
+  #wiki .hw-learn { display: inline-flex; align-items: center; gap: 6px; }
+  #wiki .hw-learn .home-chip { font-size: 10.5px; }
+
+  #wiki .hw-arrow { position: relative; margin-top: 28px; display: flex; align-items: center; justify-content: center; }
+  #wiki .hw-arrow svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  #wiki .hw-pill { position: relative; z-index: 1; padding: 3px 9px; border-radius: 999px; background: var(--bg-base); border: 1px solid var(--border-subtle); font-size: 10.5px; font-weight: 500; text-align: center; line-height: 1.3; }
+  #wiki .hw-pill--in { color: var(--brand); }
+  #wiki .hw-pill--out { color: var(--success); }
+  #wiki .hw-v { display: none; }
+
+  #wiki .hw-hub { border: 1px solid var(--brand-border); border-radius: 14px; background: var(--bg-raised); box-shadow: var(--home-shadow); overflow: hidden; }
+  #wiki .hw-hub-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
+  #wiki .hw-hub-head .anticon { color: var(--brand); font-size: 15px; }
+  #wiki .hw-hub-head span { color: var(--text-3); }
+  #wiki .hw-hub-head small { margin-left: auto; font-size: 11.5px; color: var(--text-3); }
+  #wiki .hw-dir { padding: 6px 0 8px; }
+  #wiki .hw-ch { display: flex; gap: 8px; padding: 8px 14px 3px; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+  #wiki .hw-ch i, #wiki .hw-pg > i { font-style: normal; font-family: var(--font-mono, ui-monospace, monospace); color: var(--text-3); font-weight: 400; }
+  #wiki .hw-ch i { width: 14px; }
+  #wiki .hw-pg { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; margin: 0 8px; padding: 5px 6px 5px 20px; border-radius: 7px; font-size: 12.5px; }
+  #wiki .hw-pg > i { font-size: 11px; }
+  #wiki .hw-pg b { font-weight: 450; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #wiki .hw-pg em { font-style: normal; font-size: 11px; display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; color: var(--text-3); }
+  #wiki .hw-ok .anticon { color: var(--success-solid); }
+  #wiki .hw-pg--live { background: var(--brand-tint); }
+  #wiki .hw-busy { color: var(--brand) !important; }
+  #wiki .hw-spin { width: 10px; height: 10px; border-radius: 50%; border: 1.6px solid color-mix(in srgb, var(--brand) 25%, transparent); border-top-color: var(--brand); }
+  #wiki .hw-pg--warn { background: color-mix(in srgb, var(--warning-solid) 8%, transparent); }
+  #wiki .hw-pg--warn b { color: var(--text-3); }
+  #wiki .hw-warn { color: var(--warning) !important; }
+  #wiki .hw-new { color: var(--success) !important; }
+  #wiki .hw-self { border-top: 1px solid var(--border-subtle); background: var(--bg-subtle); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 11.5px; color: var(--text-2); line-height: 1.4; }
+  #wiki .hw-self > div { display: grid; grid-template-columns: 44px 1fr; gap: 8px; align-items: center; }
+  #wiki .hw-self b { font-weight: 600; color: var(--text-1); }
+  #wiki .hw-self-ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; justify-self: center; }
+  #wiki .hw-self-ic--brand { background: var(--brand-tint); color: var(--brand); }
+  #wiki .hw-commits { display: inline-flex; align-items: center; flex: none; }
+  #wiki .hw-commits i { width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid var(--text-3); background: var(--bg-subtle); }
+  #wiki .hw-commits i + i { margin-left: 10px; position: relative; }
+  #wiki .hw-commits i + i::before { content: ''; position: absolute; right: 100%; top: 2.2px; width: 10px; border-top: 1.6px solid var(--text-3); }
+  #wiki .hw-commits i:last-child { border-color: var(--brand); background: var(--brand); }
+
+  #wiki .hw-next { padding: 12px 14px; }
+  #wiki .hw-next-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  #wiki .hw-next-head b { font-weight: 500; }
+  #wiki .hw-next-head small { margin-left: auto; color: var(--text-3); font-size: 11.5px; }
+  #wiki .hw-ctx { border-radius: 8px; background: var(--success-bg); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+  #wiki .hw-ctx > span:first-child { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--success); }
+  #wiki .hw-ctx div { display: flex; gap: 6px; align-items: center; color: var(--text-2); }
+  #wiki .hw-ctx .anticon { color: var(--success-solid); }
+  #wiki .hw-any { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 11.5px; color: var(--text-3); }
+  #wiki .hw-any > span:first-child { margin-right: 4px; }
+
+  @media (max-width: 1020px) {
+    #wiki .hw-flow { grid-template-columns: 1fr; }
+    #wiki .hw-flow { margin-top: 28px; }
+    #wiki .hw-arrow { height: 64px; margin: 4px 0 12px; }
+    #wiki .hw-h { display: none; }
+    #wiki .hw-v { display: block; }
+  }
+</style>
+<section class="home-sec" id="wiki">
+  <h2>
+    Agents that don&rsquo;t start from zero.
+    <span>Every new session starts with what earlier ones learned, on any engine or machine.</span>
+  </h2>
+
+  <div class="hw-flow">
+    <!-- ① sessions finish, on different engines and machines -->
+    <div class="hw-col">
+      <div class="hw-label">Sessions do the work</div>
+      <div class="hw-stack">
+      <div class="hw-card hw-sess">
+        <i data-engine="OpenCode"></i>
+        <b>Fix the flaky checkout test</b>
+        <small class="hw-learn">build-server · learned a <span class="home-chip">pitfall</span></small>
+      </div>
+      <div class="hw-card hw-sess">
+        <i data-engine="Codex"></i>
+        <b>Smoke-test the Windows installer</b>
+        <small class="hw-learn">win-dev · learned a <span class="home-chip">recipe</span></small>
+      </div>
+      <div class="hw-card hw-sess">
+        <i data-engine="Claude Code"></i>
+        <b>Move webhooks to the job queue</b>
+        <small class="hw-learn">mac-studio · made a <span class="home-chip">decision</span></small>
+      </div>
+      </div>
+    </div>
+
+    <div class="hw-arrow" aria-hidden="true">
+      <svg class="hw-h" viewBox="0 0 92 200" preserveAspectRatio="none">
+        <path d="M 4 40 C 46 40, 46 100, 86 100" fill="none" stroke="var(--brand)" stroke-width="1.6" />
+        <path d="M 4 100 L 86 100" fill="none" stroke="var(--brand)" stroke-width="1.6" />
+        <path d="M 4 160 C 46 160, 46 100, 86 100" fill="none" stroke="var(--brand)" stroke-width="1.6" />
+        <path d="M 80 95 L 87 100 L 80 105" fill="none" stroke="var(--brand)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <svg class="hw-v" viewBox="0 0 40 64" preserveAspectRatio="xMidYMid meet">
+        <path d="M 20 0 L 20 62" stroke="var(--brand)" stroke-width="1.6" />
+        <path d="M 15 56 L 20 63 L 25 56" fill="none" stroke="var(--brand)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span class="hw-pill hw-pill--in">written down<br class="hw-h" /> as they go</span>
+    </div>
+
+    <!-- ② one wiki, kept true against main -->
+    <div class="hw-col">
+      <div class="hw-label">A wiki that keeps itself</div>
+      <div class="hw-stack">
+      <div class="hw-hub">
+          <div class="hw-hub-head"><i data-book></i><b>Wiki</b><span>api-server</span><small>12 documents</small></div>
+          <div class="hw-dir">
+            <div class="hw-ch"><i>1</i>Architecture</div>
+            <div class="hw-pg"><i>1.1</i><b>Request lifecycle</b><em class="hw-ok"><i data-check></i>Checked · 4db4f9f</em></div>
+            <div class="hw-pg hw-pg--live"><i>1.2</i><b>Webhook delivery</b><em class="hw-busy"><span class="hw-spin"></span>Rewriting · 3 sessions</em></div>
+            <div class="hw-ch"><i>2</i>Payments</div>
+            <div class="hw-pg"><i>2.1</i><b>Checkout flow</b><em class="hw-ok"><i data-check></i>Checked · 4db4f9f</em></div>
+            <div class="hw-pg hw-pg--warn"><i>2.2</i><b>The payment mock</b><em class="hw-warn">Code changed · re-checking</em></div>
+            <div class="hw-ch"><i>3</i>Releases</div>
+            <div class="hw-pg"><i>3.1</i><b>Windows installer</b><em class="hw-new">New · from win-dev</em></div>
+          </div>
+          <div class="hw-self">
+            <div><span class="hw-self-ic hw-self-ic--brand">&#8635;</span><span><b>Maintains itself.</b> Finished sessions are read, and the pages they touched are rewritten.</span></div>
+            <div><span class="hw-commits"><i></i><i></i><i></i></span><span><b>Checks itself.</b> After every commit to main. What the code outgrew is held back.</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hw-arrow" aria-hidden="true">
+      <svg class="hw-h" viewBox="0 0 92 200" preserveAspectRatio="none">
+        <path d="M 6 100 L 86 100" fill="none" stroke="var(--success-solid)" stroke-width="1.6" />
+        <path d="M 80 95 L 87 100 L 80 105" fill="none" stroke="var(--success-solid)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <svg class="hw-v" viewBox="0 0 40 64" preserveAspectRatio="xMidYMid meet">
+        <path d="M 20 0 L 20 62" stroke="var(--success-solid)" stroke-width="1.6" />
+        <path d="M 15 56 L 20 63 L 25 56" fill="none" stroke="var(--success-solid)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span class="hw-pill hw-pill--out">into every<br class="hw-h" /> new session</span>
+    </div>
+
+    <!-- ③ the next session, any engine, starts knowing -->
+    <div class="hw-col">
+      <div class="hw-label">The next one starts knowing</div>
+      <div class="hw-stack">
+      <div class="hw-card hw-next">
+        <div class="hw-next-head"><i data-engine="Cursor CLI"></i><b>Add Apple Pay to checkout</b><small>Orbit Cloud</small></div>
+        <div class="hw-ctx">
+          <span>Started with</span>
+          <div><i data-check></i>Reset the payment mock between tests</div>
+          <div><i data-check></i>Webhooks use the job queue</div>
+        </div>
+      </div>
+      <div class="hw-card hw-any">
+        <span>Same wiki for</span>
+        <i data-engine="Claude Code"></i><i data-engine="Codex"></i><i data-engine="Cursor CLI"></i><i data-engine="OpenCode"></i><i data-engine="Kimi Code"></i>
+        <span>and the rest</span>
+      </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="home-points">
+    <p>
+      <b>Nobody has to write it.</b>
+      Agents write down what they learn while they work. You review what goes in, or let it apply on its own.
+    </p>
+    <p>
+      <b>One memory for every engine.</b>
+      Not a CLAUDE.md here and an AGENTS.md there, drifting apart. Every engine on every machine reads the same wiki.
+    </p>
+    <p>
+      <b>It doesn&rsquo;t go stale.</b>
+      Entries are tied to the files they describe. When that code changes, agents stop getting the entry until it is re-checked.
+    </p>
+  </div>
+</section>

@@ -38,8 +38,6 @@ class WikiSettingsFixtureTest {
             assertEquals(mode.fstr("note"), WikiModeCopy.modeNote(mode.fstr("mode")))
             assertEquals(mode["default"].bool(), mode.fstr("mode") == WikiModeLogic.defaultMode)
         }
-        assertEquals(settings.fobj("spotCheck").fstr("title"), WikiModeCopy.spotCheck)
-        assertEquals(settings.fobj("spotCheck").fstr("note"), WikiModeCopy.spotCheckNote)
         assertEquals(settings.fobj("floors").fstr("lead"), WikiModeCopy.floorsLead)
         assertEquals(settings.fobj("floors").fstr("note"), WikiModeCopy.floorsNote)
 
@@ -205,7 +203,6 @@ class WikiSettingsFixtureTest {
         assertEquals("""{"maintenance":{"enabled":true,"workspaceId":"w1","dailyRunLimit":8,"lookbackDays":null}}""",
             body(WikiModeLogic.LookbackChoice.ALL, 14))
         assertEquals("""{"reviewMode":"automatic"}""", wikiReviewModeUpdate("automatic").toString())
-        assertEquals("""{"automaticSpotChecks":true}""", wikiSpotChecksUpdate(true).toString())
         assertEquals("""{"maintenance":{"enabled":false}}""", wikiMaintenanceOff().toString())
     }
 
@@ -220,9 +217,8 @@ class WikiSettingsFixtureTest {
         assertEquals(settings.fobj("reviewMode").fstr("unset"), WikiModeLogic.mode(null))
         val changedBy = settings.fobj("reviewModeChangedBy").fstr("type").split(" | ")
         assertEquals(listOf("owner", "spot_checks", "verification"), changedBy)
-        assertEquals(false, settings.fobj("automaticSpotChecks")["default"].bool())
-        assertEquals("the spot check's sentence says 1 in 200", 200, reviewModes.fobj("rules").fint("automaticSpotCheckEvery"))
-        assertTrue(WikiModeCopy.spotCheckNote.contains("1 in 200"))
+        assertEquals(true, settings.fobj("automaticSpotChecks")["deprecated"].bool())
+        assertEquals(200, reviewModes.fobj("rules").fint("automaticSpotCheckEvery"))
         val routes = contract.fobj("agentSurface").fobj("doors").fobj("user").fstrings("routes").toSet()
         listOf("PATCH /api/wiki/spaces/:id", "POST /api/wiki/entries/:id/confirm", "POST /api/wiki/entries/:id/reject",
             "POST /api/wiki/changesets/:id/revert", "GET /api/wiki/changesets/:id").forEach { assertTrue("$it is not a route the user door declares", it in routes) }

@@ -55,6 +55,9 @@ export type {
 /** The plan page (`/wiki/orbit/plan`), a version of it (`?v=1`), and a phone's document and section pages. */
 export const wikiPlanPath = (spaceSlug: string, version?: number | null): string =>
   `${WIKI_PATH}/${spaceSlug}/plan${version ? `?v=${version}` : ''}`;
+/** Preview in wiki: the plan page with a plan card's draft laid over it (board wiki-plan-change-diff ③). */
+export const wikiPlanPreviewPath = (spaceSlug: string, draftId: string): string =>
+  `${WIKI_PATH}/${spaceSlug}/plan?preview=${encodeURIComponent(draftId)}`;
 export const wikiPlanDocPath = (spaceSlug: string, slug: string, version?: number | null): string =>
   `${WIKI_PATH}/${spaceSlug}/plan/d/${slug}${version ? `?v=${version}` : ''}`;
 export const wikiPlanSectionPath = (spaceSlug: string, slug: string, index: number, version?: number | null): string =>

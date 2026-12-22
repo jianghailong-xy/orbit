@@ -31,14 +31,22 @@ public enum SessionMoveLogic {
     /// the tick goes. Its folder is ticked; one that isn't among the workspace's folders (deleted
     /// since the row was read) ticks No Folder, which is where the list shows such a session
     /// (`SessionFolderGrouping.listing`).
+    ///
+    /// `folderCounts` are the server's tallies for the workspace's list (its first listing page's
+    /// `folders`, `[SessionListingPage].folderCounts`), given when that list is read as pages
+    /// (Completed and All). They are what its folder rows count, so they stand in for counting
+    /// `listed`, which holds only the rows loaded so far; a folder they don't name counts none.
     public static func folderOptions(for session: Session, workspaceID: String,
-                                     folders: [SessionFolder], listed: [Session]) -> [SessionMoveFolderOption] {
+                                     folders: [SessionFolder], listed: [Session],
+                                     folderCounts: [String: Int]? = nil) -> [SessionMoveFolderOption] {
         let own = SessionFolderGrouping.byName(folders.filter { $0.workspaceId == workspaceID })
         let folderID = (listed.first { $0.id == session.id } ?? session).folderId
         let current = own.contains { $0.id == folderID } ? folderID : nil
-        var counts: [String: Int] = [:]
-        for row in listed {
-            if let id = row.folderId { counts[id, default: 0] += 1 }
+        var counts: [String: Int] = folderCounts ?? [:]
+        if folderCounts == nil {
+            for row in listed {
+                if let id = row.folderId { counts[id, default: 0] += 1 }
+            }
         }
         return [SessionMoveFolderOption(folder: nil, sessionCount: nil, isCurrent: current == nil)]
             + own.map { SessionMoveFolderOption(folder: $0, sessionCount: counts[$0.id] ?? 0,

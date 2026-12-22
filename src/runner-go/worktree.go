@@ -690,6 +690,16 @@ func shortSha(sha string) string {
 // set: it never creates or `git init`s the workDir and never falls back to HEAD or to running in the
 // workDir (PSC SR33). Minimal on purpose: repository identity (gate G1) is not checked, and a pinned
 // commit this repository lacks is refused rather than fetched. atRest as in setupCheckout.
+func (j *ClaimedSession) checkoutContext() context.Context {
+	if j != nil && j.startCtx != nil {
+		return j.startCtx
+	}
+	return context.Background()
+}
+
+// setupSourceWorktree checks out a pinned commit (docs/project-source-contract.md §6.3).
+// Unlike setupWorktree, it never falls back to HEAD or to running in the workDir itself: when the
+// pin is missing or unreachable it records job.SourceRefusal and returns "".
 func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) string {
 	src := job.Source
 	pin := src.BaseSha
@@ -791,10 +801,13 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		add = []string{wtPath, job.Branch}
 	}
 	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), base)
-	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, base, add...)
+	cloned, err := addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, base, add...)
 	if err != nil {
 		if !hadBaseRef {
 			_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		}
+		if job.checkoutContext().Err() != nil {
+			return ""
 		}
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add` failed: %v", err))
 	}
@@ -893,9 +906,12 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 	}
 
 	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), pin)
-	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, pin, "--detach", wtPath, pin)
+	cloned, err := addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, pin, "--detach", wtPath, pin)
 	if err != nil {
 		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		if job.checkoutContext().Err() != nil {
+			return ""
+		}
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
 	}
 	job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
@@ -1207,7 +1223,10 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		}
 		// Whatever took the checkout may have left git believing it is still there.
 		_, _ = git(repoRoot, "worktree", "prune")
-		cloned, err = addSessionCheckout(job.SessionID, repoRoot, wtPath, base, wtPath, job.Branch)
+		cloned, err = addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, base, wtPath, job.Branch)
+		if err != nil && job.checkoutContext().Err() != nil {
+			return ""
+		}
 		if err != nil && kept != "" {
 			// This session has had a checkout, its base ref says so, and that is where it goes on. A disk
 			// too full to hold it, or the branch checked out somewhere else, is why it did not come back,
@@ -1224,10 +1243,13 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 			cancel()
 		}
 		_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), base)
-		cloned, err = addSessionCheckout(job.SessionID, repoRoot, wtPath, base, "-b", job.Branch, wtPath, base)
+		cloned, err = addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, base, "-b", job.Branch, wtPath, base)
 	}
 	if err != nil {
 		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		if job.checkoutContext().Err() != nil {
+			return ""
+		}
 		// A session that asked for isolation and cannot get its checkout does not run, rather than
 		// run in the shared checkout: a disk too full, a path in the way, or the branch held by
 		// another run's checkout all end the run with the reason.
@@ -3872,9 +3894,11 @@ const maxRetainedEligibleCheckouts = 128
 //     a finished session's checkout costs the next session on that repository a full rebuild of
 //     everything git does not track; on a roomy disk that trades a resource nobody needs for one
 //     that is actually spent.
-//   - Below the floor that inverts and every eligible checkout goes, oldest first.
+//   - Below the floor that inverts and every eligible checkout goes, oldest first. The disk is read
+//     before each checkout, so one that goes under the floor during the sweep switches it there.
 //   - Above the floor, only the surplus past maxRetainedEligibleCheckouts goes, oldest first, so
-//     "no pressure" can never mean "unbounded".
+//     "no pressure" can never mean "unbounded". A checkout removeWorktree refuses is not part of
+//     the surplus: the next oldest goes in its place.
 //
 // Branches are always preserved — only the checkout directory and the base ref go — so anything
 // reclaimed here can be checked out again from its branch. On any query failure the candidates are
@@ -3931,34 +3955,35 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	for _, name := range removable {
 		eligibleNames[name] = true
 	}
-	var eligible []candidate
+	var detached, onBranch []candidate
 	for _, c := range candidates {
-		if eligibleNames[c.name] {
-			eligible = append(eligible, c)
+		if !eligibleNames[c.name] {
+			continue
+		}
+		if isDetachedWorktree(filepath.Join(root, c.name)) {
+			detached = append(detached, c)
+		} else {
+			onBranch = append(onBranch, c)
 		}
 	}
-	sort.Slice(eligible, func(i, j int) bool { return eligible[i].touched.Before(eligible[j].touched) })
+	sort.Slice(detached, func(i, j int) bool { return detached[i].touched.Before(detached[j].touched) })
+	sort.Slice(onBranch, func(i, j int) bool { return onBranch[i].touched.Before(onBranch[j].touched) })
 
-	var reason string
-	switch surplus := len(eligible) - maxRetainedEligibleCheckouts; {
-	case pressure.belowFloor():
-		reason = "under the free-space floor"
-	case surplus > 0:
-		eligible = eligible[:surplus]
-		reason = "over the retention cap"
-	default:
-		// The branch this whole change exists for: eligible checkouts survive a sweep.
-		return
-	}
-
-	remove := func(c candidate) {
+	// The disk is read again before every on-branch checkout, not judged on the reading the sweep began with: on HPC
+	// on 2026-12-20 that reading was above the floor, the conversation pass found the disk under it seconds later,
+	// and this half, on the old reading, reclaimed nothing. Once under the floor the rest of the sweep stays so.
+	underFloor := false
+	surplus := len(onBranch) - maxRetainedEligibleCheckouts
+	// remove reports whether the checkout is gone. One it refuses does not count against the surplus: the next
+	// oldest goes in its place, so checkouts holding work cannot keep the cap from ever reaching the clean ones.
+	remove := func(c candidate, reason string) bool {
 		release, ok := pool.holdCheckoutForSweep(c.name)
 		if !ok {
-			return
+			return false
 		}
 		defer release()
 		if pool.ids()[c.name] {
-			return // it has started since the candidates were listed
+			return false // it has started since the candidates were listed
 		}
 		path := filepath.Join(root, c.name)
 		// Resolve the main repo via the checkout's common git dir (<repo>/.git), so the checkout
@@ -3973,21 +3998,64 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 			// "reclaimed" beside a directory still on disk is what makes a leak hard to read.
 			if _, err := os.Stat(path); os.IsNotExist(err) {
 				logln("gc: reclaimed checkout", c.name, "—", reason)
+				return true
 			}
-			return
+			return false
 		}
 		// Not a worktree of anything we can find: there is no repo to unregister it from and no
 		// base ref we could name, so the directory itself is all there is to remove.
 		teardownWorktreeProcesses(path)
 		removal := pressure.storage.removing(path)
-		if os.RemoveAll(path) == nil {
+		removed := os.RemoveAll(path) == nil
+		if removed {
 			removal.done()
 		}
 		logln("gc: removed orphan worktree dir", c.name, "—", reason)
+		return removed
 	}
-	for _, c := range eligible {
-		remove(c)
+	for _, c := range detached {
+		remove(c, "detached removable checkout")
 	}
+	for _, c := range onBranch {
+		underFloor = underFloor || pressure.again().belowFloor()
+		var reason string
+		switch {
+		case underFloor:
+			reason = "under the free-space floor"
+		case surplus > 0:
+			reason = "over the retention cap"
+		default:
+			// The branch this whole change exists for: eligible checkouts survive a sweep.
+			return
+		}
+		if remove(c, reason) && !underFloor {
+			surplus--
+		}
+	}
+}
+
+// isDetachedWorktree reports whether path is a linked git worktree whose HEAD is detached (such as
+// a read-only candidate verification or policy-gate checkout). Detached checkouts are never
+// reopened for their ignored build artifacts, so they should not occupy maxRetainedEligibleCheckouts
+// slots. Non-worktree directories and unreadable HEADs return false conservatively.
+func isDetachedWorktree(path string) bool {
+	dotGit, err := os.ReadFile(filepath.Join(path, ".git"))
+	if err != nil {
+		return false
+	}
+	gitDir, ok := strings.CutPrefix(strings.TrimSpace(string(dotGit)), "gitdir: ")
+	if !ok || gitDir == "" {
+		return false
+	}
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(path, gitDir)
+	}
+	headBytes, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	if err != nil {
+		return false
+	}
+	head := strings.TrimSpace(string(headBytes))
+	return head != "" && !strings.HasPrefix(head, "ref: ")
 }
 
 // isScratchCheckoutName says a directory under the worktrees root is not a session's checkout at all.
@@ -4628,8 +4696,11 @@ func restoreAbsentCheckout(pool *sessionPool, job *ClaimedSession) {
 	// Whatever took the checkout may have left git believing it is still there.
 	_, _ = git(wt.RepoDir, "worktree", "prune")
 	restoreBranchOfAbsentCheckout(wt.RepoDir, job.SessionID, branch)
-	cloned, err := addSessionCheckout(job.SessionID, wt.RepoDir, wt.Path, wt.baseSha(), wt.Path, branch)
+	cloned, err := addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, wt.RepoDir, wt.Path, wt.baseSha(), wt.Path, branch)
 	if err != nil {
+		if job.checkoutContext().Err() != nil {
+			return
+		}
 		refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("the session's checkout could not be restored from %s: %v", branch, err))
 		pool.refuseSupervisorCheckout(job.SessionID, job.SourceRefusal)
 		return

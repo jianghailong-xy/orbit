@@ -339,7 +339,7 @@ describe('a card in the panel, and the page beside it (board 42 ②)', () => {
     expect(marked()).toEqual(['s3']);
     expect(text(document.querySelector('section[data-section="s3"] .wk-dc-would-tag'))).toBe('Draft would rewrite this section');
     // The composer asks for a reply to the draft while it is open.
-    expect(field()!.getAttribute('placeholder')).toBe('Reply, or say what to change in the draft');
+    expect(field()!.getAttribute('placeholder')).toBe('Reply or edit the draft');
 
     // A Rewrites section opens on the left, the chat staying beside it.
     await press(buttonIn(drawn!, '3.1 §2'));
@@ -353,7 +353,7 @@ describe('a card in the panel, and the page beside it (board 42 ②)', () => {
     expect(writes.map((write) => write.path)).toEqual(['/api/wiki/chat-drafts/D1/apply']);
     expect(text(panel()!.querySelector('.wk-draft-k'))).toBe('Applied · Confirmed by you');
     expect(marked()).toEqual([]);
-    expect(field()!.getAttribute('placeholder')).toBe('Ask about this page, or say what should change');
+    expect(field()!.getAttribute('placeholder')).toBe('Ask or suggest a change');
   });
 
   it('opens at the card that needs the owner when the Chat button opens the chat', async () => {
@@ -443,19 +443,15 @@ describe('Activity (contract `docs.versions.reads.changes`, `chat.waiting`)', ()
     expect(scrolled).toContain('D1');
   });
 
-  it('says another space’s waiting rewrites with its name, opening that space’s Activity; adds nothing when none wait', async () => {
+  it('ignores another space’s waiting rewrites on this space’s Activity and Activity badge', async () => {
     await open('/wiki/orbit/activity');
     expect(document.querySelector('.wk-chat-banner')).toBeNull();
     expect(document.querySelector('.wk-activity-btn .tp-rail-badge')).toBeNull();
 
     others = [{ ...SPACE, id: '0196f000-0000-7000-8000-000000000002', slug: 'wikova', title: 'wikova', repoUrlNorm: 'github.com/jianghailong-xy/wikova', chatWaiting: 2 }];
     await open('/wiki/orbit/activity');
-    const banner = document.querySelector('a.wk-banner.wk-chat-banner.elsewhere')!;
-    expect(text(banner.querySelector('.t'))).toBe('2 rewrites need you · in wikova');
-    expect(banner.getAttribute('data-waiting')).toBe('2');
-    expect(banner.getAttribute('href')).toBe('/wiki/wikova/activity');
-    expect(document.querySelectorAll('.wk-chat-banner')).toHaveLength(1);
-    expect(text(document.querySelector('.wk-activity-btn .tp-rail-badge'))).toBe('2');
+    expect(document.querySelector('.wk-chat-banner')).toBeNull();
+    expect(document.querySelector('.wk-activity-btn .tp-rail-badge')).toBeNull();
   });
 });
 

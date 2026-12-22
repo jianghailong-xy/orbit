@@ -22,7 +22,6 @@ import {
   wikiPlanWaitingBanners,
   type WikiPlanLook,
 } from '../lib/wikiPlan';
-import { wikiInSpace } from '../lib/wiki';
 import { redraftWikiPlan, useWikiWrite } from '../lib/wikiWrites';
 import { useToast } from '../lib/toast';
 
@@ -46,29 +45,27 @@ function usePlanLook(space: WikiSpace) {
 }
 
 /**
- * Activity's plan banners (design §12.3.3): the plan's banner once for each kind of thing the plan waits
- * on the owner for — how many it is in `data-waiting`, so the page's amber banners add up to the head's
- * badge — and, with nothing waiting, the plan's one banner as it stands. Another space's
- * (`elsewhere`, its name) are only what waits there, each saying which space it is, and a desktop draws
- * them too: its Plan card is this space's alone.
+ * Activity's plan banners (design §12.3.3): the space's plan banner once for each kind of thing the plan waits
+ * on the owner for — how many it is in `data-waiting`, so the page's amber banners add up to this space's
+ * Activity badge — and, with nothing waiting, the plan's one banner as it stands.
  */
-export function WikiPlanBanners({ space, elsewhere = null }: { space: WikiSpace; elsewhere?: string | null }) {
+export function WikiPlanBanners({ space }: { space: WikiSpace }) {
   const { plan, look, counts, maintenance } = usePlanLook(space);
   if (!plan || !look) return null;
   const context = { now: Date.now(), docs: counts, runnerOnline: maintenance.runnerOnline };
   const waiting = wikiPlanWaitingBanners(plan, context);
-  const banners = waiting.length > 0 || elsewhere ? waiting : [{ ...wikiPlanBanner(look, plan, context), look, count: 0 }];
+  const banners = waiting.length > 0 ? waiting : [{ ...wikiPlanBanner(look, plan, context), look, count: 0 }];
   return (
     <>
       {banners.map((banner) => (
         <Link
           key={banner.look}
-          className={`wk-banner wk-plan-banner ${banner.tone}${elsewhere ? ' elsewhere' : ''}`}
+          className={`wk-banner wk-plan-banner ${banner.tone}`}
           data-waiting={banner.tone === 'amber' ? banner.count : undefined}
           to={banner.to === 'settings' ? wikiSettingsPath(space.slug) : wikiPlanPath(space.slug)}
         >
           <WikiDot tone={banner.tone === 'amber' ? 'amber' : 'blue'} />
-          <span className="t">{elsewhere ? `${banner.text} ${wikiInSpace(elsewhere)}` : banner.text}</span>
+          <span className="t">{banner.text}</span>
           <RightOutlined className="ic" />
         </Link>
       ))}

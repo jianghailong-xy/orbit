@@ -1,0 +1,71 @@
+<!-- The proposed Wiki section of the homepage (orbitd.io), between "Give them a project" (#projects) and
+     Orbit Cloud (#cloud). Built only from the classes HomePage.css already has: no new CSS.
+     <i data-check></i> stands for the CheckOutlined icon; capture/shoot.mjs swaps it for the page's own. -->
+<section class="home-sec" id="wiki">
+  <h2>
+    A wiki your agents keep.
+    <span>What one session learns about a codebase is written down, so the next one starts out knowing it.</span>
+  </h2>
+  <div class="home-two">
+    <div class="home-panel">
+      <div class="home-panel-head">
+        <b>Fix the flaky checkout test</b>
+        <span class="home-panel-head-right">build-server · OpenCode</span>
+      </div>
+      <div class="home-panel-body">
+        <p>Before changing the checkout tests, the agent looks up what is already known about them.</p>
+        <div class="home-step"><i data-check></i><span class="home-chip">wiki_search</span><span><span class="home-mono">test/checkout/</span> found 2 entries</span></div>
+        <div class="home-step"><i data-check></i><span>Pitfall: reset the payment mock between tests</span></div>
+        <div class="home-step"><i data-check></i><span>Fixed the test, then proposed an entry on the retry timeout it found</span></div>
+        <p class="home-say">The flake was the shared mock. Fixed, and written down for the next session.</p>
+      </div>
+    </div>
+    <div class="home-panel">
+      <div class="home-panel-head">
+        <b>Wiki</b>
+        <span>api-server</span>
+        <span class="home-panel-head-right">1 waiting for review</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">pitfall</span>
+        <b>Reset the payment mock between tests</b>
+        <span class="home-row-right"><i class="home-dot home-dot--on"></i>Anchors hold</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">convention</span>
+        <b>Migrations are numbered by date</b>
+        <span class="home-row-right"><i class="home-dot home-dot--on"></i>Anchors hold</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">recipe</span>
+        <b>Run the Postgres suite in a sandbox</b>
+        <span class="home-row-right"><i class="home-dot home-dot--on"></i>Anchors hold</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">decision</span>
+        <b>Rate limits are counted per API key</b>
+        <span class="home-row-right"><i class="home-dot home-dot--on"></i>Anchors hold</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">pitfall</span>
+        <b>Checkout retries time out after 30s</b>
+        <span class="home-row-right"><i class="home-dot home-dot--wait"></i>Proposed</span>
+      </div>
+      <div class="home-panel-foot">A proposal applies at once or waits for your review, as you choose</div>
+    </div>
+  </div>
+  <div class="home-points">
+    <p>
+      <b>Read before they write.</b>
+      Sessions search the wiki by file path before they change a file, so a lesson is learned once.
+    </p>
+    <p>
+      <b>Anchored to the code.</b>
+      Entries point at the files they describe, and Orbit checks the anchors still hold as the code moves.
+    </p>
+    <p>
+      <b>Yours to correct.</b>
+      Review what agents propose, or open the chat on any page and say what is wrong.
+    </p>
+  </div>
+</section>

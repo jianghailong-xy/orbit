@@ -228,6 +228,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val attachmentMetadata by rememberUpdatedState(state.window.events.flatMap { event ->
         (event.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     }.associateBy { ObjectId.canonical(it.string("id").orEmpty()) })
+    // The sizes the loaded events state for its pictures, so each holds its final box while its bytes load.
+    val imageSizes by rememberUpdatedState(remember(state.window.events) { ImageSizes.of(state.window.events) })
     // The session's pictures in transcript order: image attachments, inline/linked Markdown images, tool images, and live drafts.
     val liveTranscript = state.session?.transcript
     val galleryImages by rememberUpdatedState(remember(state.window.events, route.id, liveTranscript?.thinkingDrafts, liveTranscript?.textDrafts) {
@@ -243,7 +245,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 (it.string("name") ?: it.string("fileName") ?: "Attachment") to
                     (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
             }
-        }, images = { galleryImages }, imageCache = app.imageCache(handle)) }
+        }, images = { galleryImages }, imageCache = app.imageCache(handle),
+        imageSize = { ImageSizes.lookup(imageSizes, it) }) }
     // The task cards the conversation's replies show, read in one batch and again behind each of the session's snapshot reads.
     val taskLinks = remember(handle, route.id) { TaskLinkCards.of(app.session, handle) }
     TaskLinkCardsReads(taskLinks, state.session?.snapshotReads)

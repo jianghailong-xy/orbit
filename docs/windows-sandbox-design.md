@@ -14,7 +14,7 @@ ephemeral lifecycle of Android. [Linux sandbox design](sandbox-design.md) · [An
 | --- | --- |
 | D1 · Lifetime | One ephemeral Pod per machine. Restore the image's `clean` RAM checkpoint into a thin writable overlay on local NVMe. Reset the live machine in place. Stop discards its state. Windows has no Ceph PVC, kept storage or `sandbox_wake`. |
 | D2 · Profiles | Offer exactly one profile, `win11-dev`, the default for Windows. It selects an Orbit image pinned by digest. Users choose a profile, never a version, an image or a size. |
-| D3 · Size and quota | The profile requests **2 CPU, 8 GiB memory, 16 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal the requests. The guest has 4 vCPU and 6 GiB. A Windows create takes one of the account's two places and queues under S29 when the cluster is full. |
+| D3 · Size and quota | The profile requests **2 CPU, 8 GiB memory, 16 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal the requests. The guest has 4 vCPU and 6 GiB. There is no limit on how many an account runs: a create with no room queues under S29. |
 | D4 · Node | Ship on **workstation (.3)**, sharing its two KVM slots with Android. Raise `sandbox-budget` ephemeral storage **from 8 GiB to 40 GiB**. CPU and memory stay at 4 / 32 GiB. This change is required: at 8 GiB, quota refuses every Windows Pod. |
 | D5 · Interaction | Use the Linux exec operations (`run`, `attach`, `kill`, `tar-in`, `tar-out`) in PowerShell 7, plus Android's one-shot PNG capture and reset. `--seed checkout` places the checkout in `C:\work`. A live viewer, VNC and RDP are deferred to v1.1. |
 | D6 · Licensing | **Owner-only.** The image is built from Microsoft's evaluation media and rebuilt monthly. No other account gets Windows until the owner settles production licensing. See §9. |
@@ -129,6 +129,47 @@ A change to QEMU, OVMF, the machine type, the CPU model, swtpm or the guest requ
 PID 1 creates a thin qcow2 overlay, a VARS copy and a TPM-state copy under `/scratch`. Backing files always resolve inside the pinned image, which containerd keeps on `/` (NVMe).
 No seed extraction or full-disk copy occurs on create. Disable automatic snapshot saves. A restore failure ends startup with its reason.
 
+**The disk budget and the restore burst.** The overlay is the sandbox's whole writable disk, and the watchdog ends the
+machine with `DISK_FULL` when it reaches 14 GiB of the 15 GiB emptyDir. Three facts made that guard reachable in
+production (W9, 2026-12-15), and the image and supervisor answer one each:
+
+1. **The restore burst.** A restored guest left idle wrote about 15 GiB in its first ten minutes (overlay 0.2 →
+   ~12 GiB), nearly no change in `C:` free space. The restore's clock jump makes the scheduled maintenance overdue,
+   and 1.5 min after ready a batch of about 40 tasks starts. The one that fills the overlay is the storage
+   optimizer's `ScheduledDefrag`, which defragments `C:` for about five minutes: in run A (2026-12-16, NGEN tasks
+   off) the overlay went 0.25 → 11.1 GiB during that pass. Every cluster it moves is a new allocation in the
+   overlay, and the old one stays allocated because the pass's closing retrim fails (fact 2). NTFS moves the data on
+   defragsvc's behalf, so no process's write counter is charged. The burst is suppressed at bake: the tasks are
+   disabled by name (the list is in the image
+   [README](../deploy/managed-runner/windows-sandbox-image/README.md#restore-time-tasks)), the NGEN queue is drained
+   with `ngen.exe executeQueuedItems`, and `WSearch`, `SysMain` and `DoSvc` are off. Measured on .3: 15.43 GiB of
+   guest writes on an untouched guest against 4.50 GiB on one with the list applied in the first minute. When the
+   pass runs depends on what else is overdue. In run B (2026-12-16, the production image as shipped, NGEN tasks on)
+   the batch started at +1.9 min with both NGEN tasks. NGEN ran for the whole 20-minute window, and
+   `ScheduledDefrag` never started: the pass waits behind NGEN. That is why production's bursts came at different
+   points in a sandbox's life. Run B's other writers are real but smaller. In 20 min, Defender's signature update
+   wrote about 1.0 GiB (MsMpEng 796 MiB, MpSigStub 226 MiB), Delivery Optimization 538 MiB (`DoSvc`, off at bake),
+   AppX deployment 391 MiB and Windows Update 238 MiB. Defender, AppX and Windows Update stay on. The overlay peaked
+   at 2.21 GiB.
+2. **Freed space returns only through TRIM, and bulk ReTrim was broken.** The overlay grows about 1:1 with guest
+   writes on first-touch 64K qcow2 clusters; a delete returns space only when the guest's TRIM reaches the device.
+   Per-file delete TRIM works (measured 1:1 in seconds), but `Optimize-Volume -ReTrim` always failed with error
+   40004 and Defrag event 264 (`0x80070017`): Windows' defragsvc (2026-05 updates onward) builds its retrim ranges
+   in a way the virtio driver rejects at the default 512-byte discard granularity
+   ([virtio-win issue 1574](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1574)). The supervisor
+   now reports **`discard_granularity=64K`** on the virtio-blk device — the overlay's cluster size — and the retrim
+   completes. A restored guest keeps the driver state it captured, so only a fresh capture carries the value; a
+   rewrap of an older image cannot deliver it.
+3. **The qcow2 high-water mark.** Clusters written once and never trimmed stay allocated. With the burst suppressed
+   and retrim working, the emptyDir stays 15 GiB and the guard 14 GiB. Measured on .3 on the image built from these
+   changes (2026-12-19), at production's 2 CPU request: an hour idle after restore peaked at 1.48 GiB, and three
+   seeded runs (runner-go's tree as the seed, `go mod download`, then the 129 root runner-go tests in one `go test`)
+   peaked at 4.67, 4.74 and 4.71 GiB, at least 9.26 GiB under the guard. A delete's own TRIM reaches the overlay
+   within seconds (4.74 → 4.39 GiB as `go test` exited and removed its files), so the overlay follows what the guest
+   keeps, and after ordinary work a full retrim has little left to return. Space freed without a TRIM stays
+   allocated until a retrim: 2 GiB of random data deleted with NTFS delete notifications off left the overlay at
+   2.33 GiB, and `Optimize-Volume -ReTrim` (Defrag event 258, 28 s) brought it back to 0.40 GiB.
+
 **Shared identity.** Every clone shares the machine SID and the hostname `ORBIT-WIN`. This is acceptable for
 non-domain-joined ephemeral machines. The guest clock wakes at capture time, so PID 1 sets UTC through the agent right after every restore.
 
@@ -149,9 +190,10 @@ An admitted Windows create holds `reservedCpu=2000`, `reservedMemoryMiB=8192`, `
 `reservedPods=1`. Guard every PVC operation by kind, as for Android: sweep, account deletion, orphan reconciliation and disk accounting.
 Windows rows neither consume the kept-volume limit nor recycle another sandbox.
 
-**Account admission.** Under the account transaction lock, count rows of **any** kind that hold a compute
-reservation, including queued and stopping rows. At two or more, a Windows create returns `409 SANDBOX_RUNNING_LIMIT` before writing a row.
-The administrator's largest-sandbox setting applies to Windows' 2 requested cores. Cluster pressure after admission joins S29.
+**Account admission.** A Windows create is admitted whatever the account already runs or has queued: no sandbox kind has a
+per-account running limit (owner, 2026-12-22;
+[the rule for every kind](sandbox-design.md#owner-decision-2026-12-22-no-per-account-running-limit-for-any-sandbox-kind)).
+The administrator's largest-sandbox setting applies to Windows' 2 requested cores. With no room after admission, it joins S29's queue.
 
 ```text
 create → STARTING or QUEUED
@@ -161,7 +203,7 @@ QUEUED ⇄ STARTING → SEEDING? → RUNNING ⇄ STOPPING → PURGED
 | Event | Transition and durable effect |
 | --- | --- |
 | Create or capacity retry | As Android: `STARTING`, or `QUEUED` at the call, with a deterministic run-Pod name. Skip `RESOLVING`, `PROVISIONING` and `UNPACKING`. |
-| No room | S29 unchanged: `QUOTA` on `403 exceeded quota`, `SCHEDULER` after 30 s `Unschedulable`, `BEHIND` behind an earlier request or a waiting canary. A KVM-only refusal cannot hold a Linux request behind it. |
+| No room | S29: `QUOTA` on `403 exceeded quota`, `SCHEDULER` at once with no KVM slot free (no Pod is made) or after 30 s `Unschedulable`, `BEHIND` behind an earlier request or a waiting canary. A waiting Windows request holds no Linux request behind it. |
 | Ready | After §5's checks, compare-and-set `STARTING → RUNNING`, or `→ SEEDING` when `seedRequested`. Set `hasRun`, start the TTL and open one `ManagedSandboxRun(cpu=2000)` in one transaction. |
 | Seed | The Linux `SEEDING` step with its stall allowance (120 s without a byte, 1 h cap) and its routes. The placement script differs (§8). A failed seed goes on to `RUNNING` with `seedFailure` recorded, as on Linux. |
 | Reset | Android's reversible edge: record the reset ID in `ManagedSandboxExec`, move `RUNNING → STOPPING` with **null** `stopReason`, restore `clean` in the same Pod, and return to `RUNNING` with the original TTL, run and reservations. Live commands end with `SANDBOX_RESET`. A seed is not re-applied. |
@@ -263,7 +305,7 @@ The Pod stays within Pod Security "restricted". Both profiles are node files (§
 - set `activeDeadlineSeconds` from `canary.deadlineSeconds`.
 
 It uses the profile's real image, selector, resources and security profiles. PID 1 performs §5's proofs and exits. There is no row, relay or billing.
-Delete it after success, failure or a no-room retry. The canary holds 2 CPU of quota and a KVM slot for about a minute. Run it after any due Android canary.
+Delete it after success, failure or a no-room retry. The canary holds 2 CPU of quota and a KVM slot for about a minute. It never runs beside an Android canary, and it goes first only ahead of queued `win11-dev` sandboxes: any other sandbox that fits has the room before it (`docs/sandbox-design.md` §16.6).
 
 **Admission.** Extend the existing fail-closed sandbox Pod and exec webhooks. The manager and the webhook both build the
 template from the same row and the trusted deployment profile.
@@ -581,7 +623,7 @@ gains `kind: WINDOWS`. `sandbox_wake` and `sandbox_mount` stay Linux-only. The g
 | Readiness | `503 WINDOWS_READINESS_UNPROVEN` | "Windows sandboxes are not proven safe right now: <failed check>." |
 | A second reset | `409 WINDOWS_RESET_IN_PROGRESS` | "This Windows sandbox is already resetting." |
 | CONNECT outside the allowlist | `WINDOWS_EXEC_REFUSED` (admission) | "The sandbox does not authorize this command." |
-| Account cap, not running | `409 SANDBOX_RUNNING_LIMIT`, `409 SANDBOX_NOT_RUNNING` | Unchanged. |
+| Not running | `409 SANDBOX_NOT_RUNNING` | Unchanged. |
 
 Runner-only operations validate the kind and refuse locally before reading the checkout or spawning a job.
 Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another account still gets 404.
@@ -634,7 +676,7 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
    - the canary completes;
    - the guest probes have §5's outcomes;
    - Linux and Android readiness and lifecycles still pass with Windows disabled or broken;
-   - one Windows machine beside Android, two Windows machines, the account cap, queue and cancellation;
+   - one Windows machine beside Android, two Windows machines, a third queued for a KVM slot, queue and cancellation;
    - reset racing stop, idle and TTL expiry, and every watchdog reason.
 7. **Production (W9).** Back up the profile, add `sandbox.windows`, and recreate the apiserver. Verify the live canary and the security matrix.
    Then pass one real test: `bg_run {sandbox}` running `go test` of `src/runner-go` on a seeded checkout. Also verify:

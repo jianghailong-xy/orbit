@@ -310,6 +310,59 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(window.toolbar?.isVisible, true)
     }
 
+    /// A page opened while already in fullscreen makes SwiftUI attach a new toolbar; it must be hidden too.
+    func testWebWindowChromeHidesToolbarOfPageOpenedInFullScreen() {
+        struct Host: View {
+            let showChildToolbar: Bool
+            var body: some View {
+                Color.clear
+                    .frame(width: 1100, height: 720)
+                    .toolbar {
+                        if showChildToolbar {
+                            ToolbarItem(placement: .primaryAction) { Button("Chat") {} }
+                        }
+                    }
+                    .orbitWebWindowChrome()
+            }
+        }
+
+        let size = NSSize(width: 1100, height: 720)
+        let host = NSHostingView(rootView: Host(showChildToolbar: false))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            // Close the posted transition (see the tests above) so later tests still receive key events.
+            window.contentView = nil
+            NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+            window.orderOut(nil)
+        }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: window)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertNil(window.toolbar)
+
+        host.rootView = Host(showChildToolbar: true)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(window.toolbar?.isVisible, false, "The page's toolbar is attached, and hidden")
+
+        NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(window.toolbar?.isVisible, true)
+    }
+
     func testWebWindowChromeSupportsChildToolbarTogglesWithoutCrashing() {
         struct Host: View {
             let showChildToolbar: Bool

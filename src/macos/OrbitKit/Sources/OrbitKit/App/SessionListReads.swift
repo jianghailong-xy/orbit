@@ -9,7 +9,7 @@ import FoundationNetworking
 /// sessions, 55–75 s to build — about 1,700 times an hour, and the stacked reads used up the
 /// apiserver's database pool.
 public enum SessionListPage {
-    /// A workspace list's page, and what Show more adds to it: web's `SESSION_PAGE_SIZE`.
+    /// A workspace list's page, and what scrolling to its end adds to it: web's `SESSION_PAGE_SIZE`.
     public static let size = 40
     /// The Completed sessions a scheduled chat's history reads: web's `SCHEDULED_CHAT_HISTORY_COMPLETED`.
     public static let scheduledHistory = 100
@@ -101,6 +101,17 @@ public struct ProjectPlacement: Decodable, Equatable, Sendable {
     public static func projectIds(in sessions: [Session], view: SessionView) -> [String] {
         guard view != .trash else { return [] }
         return Array(Set(sessions.compactMap { $0.projectMembership?.projectId })).sorted()
+    }
+
+    /// The projects listing entries show, by id and sorted: each project entry's, and the ones the
+    /// session entries are members of. The listing has no Trash view to leave out.
+    public static func projectIds(in entries: [SessionListingEntry]) -> [String] {
+        Array(Set(entries.compactMap { entry in
+            switch entry {
+            case .session(let session): return session.projectMembership?.projectId
+            case .project(let project): return project.projectId
+            }
+        })).sorted()
     }
 
     /// The rows the answers bring for the list's project grouping: coordinators, then waiting members.

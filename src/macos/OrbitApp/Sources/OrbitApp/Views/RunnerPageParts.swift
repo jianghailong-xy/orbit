@@ -464,6 +464,7 @@ struct RunnerEngineRow: View {
 /// One of the runner's workspaces: where it works, and how many of its sessions are running.
 struct RunnerWorkspaceRow: View {
     let workspace: Agent
+    var runnerID: String? = nil
     let running: Int
 
     var body: some View {
@@ -476,7 +477,7 @@ struct RunnerWorkspaceRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(workspace.name)
                     .lineLimit(1)
-                let line = RunnerPageFormat.workspaceLine(workspace)
+                let line = RunnerPageFormat.workspaceLine(workspace, runnerID: runnerID)
                 if !line.isEmpty {
                     Text(line)
                         .font(.orbitListSubtitle)

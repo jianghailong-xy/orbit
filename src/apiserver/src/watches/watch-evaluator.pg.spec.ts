@@ -44,6 +44,7 @@ import {
 import { Client } from 'pg';
 import { filter, Observable, tap } from 'rxjs';
 
+import { loopTicks, resetBackgroundLoopMetrics } from '../common/background-loop-metrics';
 import { sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -1069,6 +1070,17 @@ test('a worker killed holding a lease, an apiserver restarted around waiting wat
   const [parked] = await eventually('the watch to see the parked session', () => readMatches(watched), (m) => m.length === 1);
   assert.ok(parked.matchedAt >= beforeRestart.nextEvaluateAt!, 'matched before its sweep, so something other than the row decided');
   await secondServer.close();
+});
+
+test('a pass is one timed tick, its items the watches it claimed', { skip, timeout: 60_000 }, async () => {
+  const { evaluator } = replica();
+  for (let i = 0; i < 2; i += 1) {
+    await insertWatch([{ kind: 'TASK', id: await insertTask('DONE') }], all('TASK_TERMINAL'));
+  }
+  resetBackgroundLoopMetrics();
+  assert.equal(await evaluator.drain(), 2);
+  const ticked = loopTicks('watch_evaluator');
+  assert.deepEqual([ticked.count, ticked.items, ticked.failed], [1, 2, 0]);
 });
 
 test('next_evaluate_at is the clock: an unhinted watch expires on time, and pausing a watch does not stop it', { skip, timeout: 60_000 }, async () => {

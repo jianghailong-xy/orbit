@@ -50,9 +50,6 @@ internal data class WikiState(
     val principles: List<WikiEntry> = emptyList(), val homeSpaceId: String? = null, val homeState: LoadState = LoadState(),
     /** What Activity draws of the space on screen (design §12.3.2), once its five reads are in. */
     val activity: WikiHomeContent? = null, val activityState: LoadState = LoadState(),
-    /** The plans of the other spaces where something waits on the owner (`planWaiting`), by space id: Activity's banners
-     * for them (design §12.3.3). Read for Activity, and only those. */
-    val otherPlans: Map<String, WikiPlanState> = emptyMap(),
     /** The space's newest entries, as many as one read answers (200): the summaries a document's page shows under the
      * entries its quotes came through. */
     val entries: List<WikiEntry> = emptyList(),
@@ -88,8 +85,10 @@ internal data class WikiState(
      * ([WikiSpaceLogic.defaultSpace]). */
     val currentSpace: WikiSpace? get() = spaces.firstOrNull { it.slug == selectedSlug } ?: WikiSpaceLogic.defaultSpace(spaces, fromWorkspaceId, null)
     /** What waits on the owner across every space, each space's proposals and what its plan waits for: the drawer's
-     * amber number and the bar's Activity badge. */
+     * amber number. */
     val waiting: Int get() = WikiSpaceLogic.waiting(spaces)
+    /** What waits on the owner in the space on screen: the bar's Activity badge. */
+    val currentSpaceWaiting: Int get() = currentSpace?.let(WikiSpaceLogic::waitingIn) ?: 0
     /** Whether the home's content is still on its first read for the space on screen: its head is drawn from the spaces
      * list at once, its own reads once they answer. A read the home already has stays drawn while it is read again. */
     val homeLoading: Boolean get() = homeSpaceId == null || !sameWikiId(homeSpaceId, currentSpace?.id)
@@ -135,8 +134,6 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
     /** A space to choose by the rule, once the spaces are in ([open]). */
     @Volatile private var choosing: Choice? = null
     private class Choice(val workspaceId: String?, val ready: Boolean)
-    /** Whether Activity has read the other spaces' plans, so a nudge reads them again. */
-    @Volatile private var otherPlansRead = false
     /** What each space's seen stamp said before this run moved it, and the stamps as this run knows them. */
     private val seenLog = WikiSeenLog()
     private val stamps = ConcurrentHashMap<String, Double>()
@@ -326,17 +323,6 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
         }
     }
 
-    /** The plans of the other spaces where something waits (`planWaiting`), side by side: Activity says what waits in
-     * each. A read that fails leaves that space's banners out. */
-    suspend fun loadOtherPlans() = supervisorScope {
-        if (current.spaces.isEmpty()) loadSpaces()
-        val currentId = current.currentSpace?.id
-        val read = current.spaces.filter { it.id != currentId && (it.planWaiting ?: 0) > 0 }
-            .map { space -> async { optional { client.plan(space.id) }?.let { space.id to it } } }.mapNotNull { it.await() }.toMap()
-        otherPlansRead = true
-        set { it.copy(otherPlans = read) }
-    }
-
     /** The deployment's System model and the executor switch as it stands for this account (contract `systemModel.read`,
      * P9). A server older than the read answers 404, which reads as none — the server-only parts are then not drawn. */
     suspend fun loadSystemModel() {
@@ -510,7 +496,6 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
         if (current.entries.isNotEmpty()) loadEntries()
         current.docs.keys.toList().forEach { loadDoc(it) }
         if (current.plan != null || current.planState.hasLoaded) loadPlan()
-        if (otherPlansRead) loadOtherPlans()
         if (current.jobs != null) loadJobs()
         current.runs.keys.toList().forEach { loadRun(it) }
         if (current.reviewState.hasLoaded) loadReview()
