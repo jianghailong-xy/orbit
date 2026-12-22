@@ -40,8 +40,8 @@ describe('where the conversation’s exception cards come from', () => {
     const view = source();
     expect(
       view,
-      'the cards are still drawn without a moment of their own or without conversationCreatedAt',
-    ).toContain('exceptionCardRows(openItems.data, transcriptEvents, conversationCreatedAt)');
+      'the cards are still drawn without timelinePlacement or without conversationCreatedAt',
+    ).toContain('exceptionCardRows(openItems.data, timelinePlacement, conversationCreatedAt)');
     expect(view).toContain('live: isOwnerExceptionCard(row)');
     expect(view, 'the row is not handed the card its anchor is about').toContain(
       '<ItemAsCard',

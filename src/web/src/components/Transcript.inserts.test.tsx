@@ -1,4 +1,5 @@
-import { insertsInWindow } from '../lib/decisionReceipt';
+import { timelineMarkerId } from '@orbit/shared';
+import { createTimelinePlacementSource, placeTimelineMarker } from '../lib/decisionReceipt';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { type RunEvent, StreamingDraftsCtx, Transcript, type TranscriptInsert } from './Transcript';
@@ -77,13 +78,41 @@ describe('an insert sits at its moment in the conversation', () => {
     expect(html.indexOf('head@2026-09-10T09:00:00.000Z')).toBeLessThan(html.indexOf('first question'));
   });
 
-  it('draws a live pre-window card while withholding a historical head', () => {
-    const historical = headInsert('2026-09-09T09:00:00.000Z');
-    const live = { ...headInsert('2026-09-10T09:00:00.000Z'), live: true };
-    const html = render(CONVERSATION, insertsInWindow([historical, live], [], true, false));
-    expect(html).not.toContain(historical.key);
-    expect(html).toContain(live.key);
-    expect(render(CONVERSATION, insertsInWindow([historical], [], false, false))).toContain(historical.key);
+  it('withholds a head marker while older pages remain unloaded and renders it once page 1 is loaded', () => {
+    const headMarker = {
+      id: timelineMarkerId('promotion_receipt', 'p1'),
+      kind: 'promotion_receipt' as const,
+      refId: 'p1',
+      at: '2026-09-09T09:00:00.000Z',
+      afterSeq: 'head' as const,
+      summary: { title: 'Merged' },
+    };
+    const partial = createTimelinePlacementSource({
+      markers: [headMarker],
+      markersSupported: true,
+      hasMoreOlder: true,
+    });
+    expect(placeTimelineMarker(partial, 'promotion_receipt', 'p1')).toBeNull();
+
+    const full = createTimelinePlacementSource({
+      markers: [headMarker],
+      markersSupported: true,
+      hasMoreOlder: false,
+    });
+    const anchor = placeTimelineMarker(full, 'promotion_receipt', 'p1');
+    expect(anchor).toBe('head');
+    const html = render(CONVERSATION, [{ ...headInsert('2026-09-09T09:00:00.000Z'), anchor: anchor! }]);
+    expect(html).toContain('head@2026-09-09T09:00:00.000Z');
+  });
+
+  it('places an insert anchored after a leading non-rendering system event ahead of the first message card', () => {
+    const withLeadingSystem = [
+      ev(1, 'system', { subtype: 'init' }),
+      ...CONVERSATION.map((e) => ({ ...e, seq: e.seq + 1 })),
+    ];
+    const html = render(withLeadingSystem, [insert(1)]);
+    expect(occurrences(html, marker(1))).toBe(1);
+    expect(html.indexOf(marker(1))).toBeLessThan(html.indexOf('first question'));
   });
 
   it('reads two head inserts oldest first', () => {

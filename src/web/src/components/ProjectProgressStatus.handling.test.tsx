@@ -3,7 +3,7 @@ import { type JSX } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { OpenItemFacts, ProjectOpenItemRow, ProjectOpenItemsView } from '@orbit/shared';
+import { timelineMarkerId, type OpenItemFacts, type ProjectOpenItemRow, type ProjectOpenItemsView } from '@orbit/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   HANDLED_TAG,
@@ -14,9 +14,10 @@ import {
   exceptionCardRows,
   isOwnerExceptionCard,
   itemStandingLine,
+  ownerExceptionRowsOf,
 } from './ProjectProgressStatus';
 import { projectIntegrationQuery, projectOpenItemsQuery } from '../lib/queries';
-import { insertsInWindow } from '../lib/decisionReceipt';
+import { createTimelinePlacementSource } from '../lib/decisionReceipt';
 
 /**
  * An exception card through the coordinator's handling of it (contract §4.7 H1–H5): handling while
@@ -290,18 +291,36 @@ describe('where exception cards are drawn', () => {
     expect(rows.map(({ row }) => row.itemId)).toEqual([ESCALATED_WHILE_HANDLING.itemId, ownerSettled.itemId]);
   });
 
-  it('withholds settled exceptions outside a paged or detached window and keeps open ones reachable', () => {
-    const events = [{ seq: 1, ts: at(30 * MINUTE) }, { seq: 2, ts: at(20 * MINUTE) }];
-    const make = (row: ProjectOpenItemRow) => ({
-      anchor: exceptionCardRows({ needsYou: [], withCoordinator: [], settled: [row] }, events)[0].anchor!,
-      moment: row.escalatedAt ?? row.waitingSince,
-      live: isOwnerExceptionCard(row),
+  it('places only server-projected page.markers in the transcript while keeping pre-window live exceptions on DecisionRail', () => {
+    const events = [{ seq: 10, ts: at(30 * MINUTE) }, { seq: 11, ts: at(20 * MINUTE) }];
+    const preWindowLive = { ...ESCALATED_WHILE_HANDLING, itemId: 'pre-window-live', escalatedAt: at(40 * MINUTE) };
+    const inWindowSettled = { ...ownerSettled, itemId: 'in-window-settled', escalatedAt: at(25 * MINUTE) };
+    const source = createTimelinePlacementSource({
+      markers: [
+        {
+          id: timelineMarkerId('open_item', inWindowSettled.itemId),
+          kind: 'open_item',
+          refId: inWindowSettled.itemId,
+          at: inWindowSettled.escalatedAt,
+          afterSeq: 10,
+          summary: { title: inWindowSettled.title },
+        },
+      ],
+      markersSupported: true,
+      hasMoreOlder: true,
+      fallbackEvents: events,
     });
-    const old = make({ ...ownerSettled, escalatedAt: at(40 * MINUTE) });
-    const future = make({ ...ownerSettled, escalatedAt: at(10 * MINUTE) });
-    const live = make({ ...ESCALATED_WHILE_HANDLING, escalatedAt: at(40 * MINUTE) });
-    expect(insertsInWindow([old, future, live], events, true, true)).toEqual([live]);
-    expect(insertsInWindow([old], events, false, false)).toEqual([old]);
+    const view: ProjectOpenItemsView = {
+      needsYou: [preWindowLive],
+      withCoordinator: [],
+      settled: [inWindowSettled],
+    };
+    const placed = exceptionCardRows(view, source).filter(({ anchor }) => anchor !== null);
+    expect(placed.map(({ row, anchor }) => [row.itemId, anchor])).toEqual([
+      ['in-window-settled', 10],
+    ]);
+    // Pre-window live exceptions remain visible on DecisionRail so clicking jumps via ?around=open_item:<id>.
+    expect(ownerExceptionRowsOf(view).map((row) => row.itemId)).toEqual(['pre-window-live']);
   });
 
   it('filters settled exceptions before conversationCreatedAt while keeping open owner items across handoffs', () => {
