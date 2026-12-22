@@ -10191,7 +10191,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async modelHintOptions(
     reads: TaskRouteReads,
-    task: { id: string; provider: string | null; assigneeId: string | null },
+    task: { id: string; provider: string | null; assigneeId: string | null; responsibleId: string | null },
     machine?: SeedMachine,
   ) {
     try {
@@ -16726,9 +16726,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         engine: true,
         provider: true,
         model: true,
-        // The suggested tier, which routing reads for a fresh run.
+        // The suggested tier, which routing reads for a fresh run, and the person whose preferences route it.
         modelHint: true,
         modelHintReason: true,
+        responsibleId: true,
         status: true,
         listId: true,
         isForeman: true,
@@ -17274,7 +17275,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const [blocked] = await this.prisma.$queryRaw<Array<{ one: number }>>`
       SELECT 1 AS "one" FROM "account_health" WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED' LIMIT 1`;
     // The account's own switch, read once. A team has none: each of its tasks goes by its responsible person's.
-    const account = await reads.owner();
+    const account = await reads.owner(null);
     if (!blocked && account && !modelRoutingEnabled(account)) return held;
     const ids = [...taskIds].slice(0, 50);
     const tasks = await this.prisma.task.findMany({

@@ -1155,7 +1155,7 @@ export class RunnerSubagentsController {
       if (failed) Object.assign(failed, { outcome: failure, error: dto.error.slice(0, SUBAGENT_ATTEMPT_ERROR_MAX), endedAt: now });
       const decision = row.decision as unknown as SubagentDecision;
       const responsibleFor = async () =>
-        (await tx.session.findUnique({ where: { id: sessionId }, select: WORK_PEOPLE }))?.responsibleId;
+        (await tx.session.findUnique({ where: { id: sessionId }, select: WORK_PEOPLE }))?.responsibleId ?? null;
       const facts = remoteFactsOf(row.remote);
       const save = (data: Prisma.SubagentRunUpdateInput = {}) =>
         tx.subagentRun.update({ where: { id: row.id }, data: { attempts: attempts as unknown as Prisma.InputJsonValue, ...data } });

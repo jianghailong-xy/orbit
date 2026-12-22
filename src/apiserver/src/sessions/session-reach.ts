@@ -102,6 +102,7 @@ interface ReachRow {
   actualPermissionMode: string | null;
   engine: string | null;
   parentSessionId: string | null;
+  responsible: { preferences: unknown } | null;
   owner: { user: { preferences: unknown } | null };
   task: { projectId: string | null; verifiesTaskId: string | null; creatorSessionId: string | null } | null;
 }

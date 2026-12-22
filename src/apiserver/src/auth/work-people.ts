@@ -68,7 +68,7 @@ export const WORK_PREFERENCES = {
   owner: { select: { user: { select: { preferences: true } } } },
 } as const;
 
-export function preferencesHolderOf<P>(work: { responsible?: P | null; owner: { user: P | null } }): P | null {
+export function preferencesHolderOf<P>(work: { responsible: P | null; owner: { user: P | null } }): P | null {
   return work.responsible ?? work.owner.user;
 }
 

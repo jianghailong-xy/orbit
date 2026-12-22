@@ -84,7 +84,7 @@ export function taskRouteReads(prisma: PrismaService, ownerId: string, now: Date
     ownerId,
     now,
     /** Whose preferences route the work: its responsible person's (auth/work-people.ts), else the account's own user. */
-    owner: (responsibleId?: string | null) => once(`owner:${responsibleId ?? ownerId}`, () => prisma.user.findUnique({
+    owner: (responsibleId: string | null) => once(`owner:${responsibleId ?? ownerId}`, () => prisma.user.findUnique({
       where: { id: responsibleId ?? ownerId },
       select: { preferences: true },
     })),
@@ -320,7 +320,7 @@ async function routeBaseline(
  */
 async function routeEnvironment(
   reads: TaskRouteReads,
-  task: { id?: string; engine?: string | null; provider?: string | null; responsibleId?: string | null },
+  task: { id?: string; engine?: string | null; provider?: string | null; responsibleId: string | null },
   workspaceId: string,
   runnerId: string | null,
   machine?: SeedMachine,
@@ -701,7 +701,7 @@ export async function readRunHistory(
 /** What a dispatch already holds of the task it routes. */
 export interface TaskRouteSubject {
   id: string;
-  responsibleId?: string | null;
+  responsibleId: string | null;
   engine?: string | null;
   provider?: string | null;
   model?: string | null;
@@ -1111,7 +1111,7 @@ export interface ModelHintOption {
  */
 export async function readModelHintOptions(
   reads: TaskRouteReads,
-  task: { id?: string; engine?: string | null; provider?: string | null; assigneeId?: string | null; responsibleId?: string | null },
+  task: { id?: string; engine?: string | null; provider?: string | null; assigneeId?: string | null; responsibleId: string | null },
   machine?: SeedMachine,
 ): Promise<ModelHintOption[]> {
   const agent = task.assigneeId ? await reads.workspace(task.assigneeId) : null;

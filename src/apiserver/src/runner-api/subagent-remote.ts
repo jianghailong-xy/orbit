@@ -614,7 +614,7 @@ export async function planRemoteSubagent(
   args: {
     ownerId: string;
     /** `SubagentRouteArgs.responsibleId`, of the parent session. */
-    responsibleId?: string | null;
+    responsibleId: string | null;
     sessionId: string;
     /** The run id being opened, used to claim any due account-health trial (§6.5). */
     runId?: string;

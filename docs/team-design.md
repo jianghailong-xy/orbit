@@ -173,7 +173,7 @@ addressee. In a team account each piece of work names its people:
 What an agent makes is requested by the member whose message it is answering, and on a turn nobody sent by the
 session's own person (`auth/work-people.ts`). How much is done without asking is the choice of the one who would be
 asked, so a piece of work runs with its responsible person's preferences: the default permission mode, orchestration,
-model routing, and how many tasks may be created without a card.
+model routing, how many tasks may be created without a card, and when a question left unanswered is brought up again.
 
 Where each kind of decision goes:
 

@@ -201,7 +201,7 @@ export async function planSubagentRoute(
 export interface SubagentRouteArgs {
   ownerId: string;
   /** The responsible person of the work it is for, whose preferences route it (auth/work-people.ts). */
-  responsibleId?: string | null;
+  responsibleId: string | null;
   /** The workspace and runner the SubAgent runs on: the parent's, or a remote SubAgent's target (§10.3). */
   workspaceId: string | null;
   workspaceEnv?: Record<string, string>;
