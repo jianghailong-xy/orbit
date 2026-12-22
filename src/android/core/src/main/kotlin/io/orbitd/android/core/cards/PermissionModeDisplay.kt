@@ -30,8 +30,10 @@ data class ModeCapsule(val label: String, val gap: Gap? = null, val head: Head? 
 /**
  * One mode change as the transcript says it (board B1): [before], the mode in bold, [after] — what the mode became and who or what
  * made it. [gap]: the change set the mode the session runs in now, and that is not the one asked for; it is drawn amber.
+ * [refusalSeq]: the event of the refusal that is this line or that answers it, which is where both go.
  */
-data class ModeLine(val key: String, val at: String, val before: String, val mode: String, val after: String, val gap: Boolean) {
+data class ModeLine(val key: String, val at: String, val before: String, val mode: String, val after: String, val gap: Boolean,
+    val refusalSeq: Long? = null) {
     val text: String get() = before + mode + after
 }
 
@@ -148,7 +150,7 @@ object PermissionModeDisplay {
         val standing = refusals.lastOrNull()?.takeIf { gapOpen && refusalStands(it, changes.lastOrNull(), actual) }
         // The report a refusal answers is placed with it: the server stamps a change when it took the runner's batch, after the
         // runner's own stamp on the refusal, so by time alone the report would land below its answer.
-        val answeredAt = refusals.mapNotNull { r -> answered(changes, r)?.let { it to r.at } }.toMap()
+        val answeredBy = refusals.mapNotNull { r -> answered(changes, r)?.let { it to r } }.toMap()
         val changed = changes.mapIndexedNotNull { i, change ->
             val next = changes.getOrNull(i + 1)
             if (change.cause in ENGINE_CAUSES && next?.cause == "RUNNER_CORRECTION" && next.fromMode == change.toMode) return@mapIndexedNotNull null
@@ -157,13 +159,13 @@ object PermissionModeDisplay {
             if (change.cause == "CLAIM" && change.fromMode == null && change.reason == null && !gap &&
                 !(scheduledOnClaude && change.toMode == AUTO)) return@mapIndexedNotNull null
             val shown = line(change, changes.getOrNull(i - 1), intent?.takeIf { gap }, noAutoModel, runsAsRoot, scheduledOnClaude)
-            answeredAt[i]?.let { shown.copy(at = it) } ?: shown
+            answeredBy[i]?.let { shown.copy(at = it.at, refusalSeq = it.seq) } ?: shown
         }
         return changed + refusals.map { refusal ->
             val asked = PermissionModes.label(refusal.requested)
             ModeLine(refusal.key, refusal.at, "Claude stays in ", PermissionModes.label(refusal.mode),
                 " — the runner couldn’t switch it to $asked" + (refusal.reason.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""),
-                refusal == standing)
+                refusal == standing, refusal.seq)
         }
     }
 
@@ -225,18 +227,15 @@ object PermissionModeDisplay {
         val grouped = linkedMapOf<Int, MutableList<Pair<io.orbitd.android.core.realtime.TimelineMarker?, ModeLine>>>()
         lines.forEach { line ->
             val marker = when {
+                line.refusalSeq != null ->
+                    index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_REFUSAL, line.refusalSeq.toString())
                 line.key.startsWith("permission-mode:seq-") ->
                     index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_CHANGE,
                         line.key.removePrefix("permission-mode:seq-"))
-                line.key.startsWith("permission-mode-refused:") ->
-                    index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_REFUSAL,
-                        line.key.removePrefix("permission-mode-refused:"))
                 else -> null
             }
             val placement = marker?.afterSeq
-                ?: line.key.takeIf { it.startsWith("permission-mode-refused:") }
-                    ?.removePrefix("permission-mode-refused:")?.toLongOrNull()
-                    ?.takeIf { it > 0L }
+                ?: line.refusalSeq?.takeIf { it > 0L }
                     ?.let { io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(it) }
                 ?: if (line.key in liveTailKeys && liveTailSeq != null) {
                     if (liveTailSeq > 0L) io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(liveTailSeq)
