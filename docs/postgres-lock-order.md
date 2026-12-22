@@ -113,18 +113,18 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 |---|---|---|---|---|---|
 | `TasksService.create` | 有依赖/父/verifies/supersedes 时 | ✔ | ✔ | supersedes 时 ✔ | 普通 create 不排队；failure successor 在同一事务锁 source、推进 current generation、重绑边并设置 durable `run_at` |
 | `TasksService.createMany` | ✔ 无条件 | ✔ | ✔ | — | 批量按 item 顺序写多行 `task`，别人无法共享这个顺序 |
-| `TasksService.update` | 仅当重构 | 仅当改 `listId` | 仅当会**两次**写该行（0132 起只剩 supersession；依赖替换不再算） | 兼容性预锁或 scope fence | 0178 已删除 task → acceptance 触发器；现存预锁不参与 DONE 语义 |
-| `TasksService.dispatchStalledListForemen` | — | — | — | — | 裸 INSERT；0178 后不再触发 project acceptance 写 |
+| `TasksService.update` | 仅当重构 | 仅当改 `listId` | 仅当会**两次**写该行（0132 起只剩 supersession；依赖替换不再算） | 兼容性预锁或 scope fence | 0182 已删除 task → acceptance 触发器；现存预锁不参与 DONE 语义 |
+| `TasksService.dispatchStalledListForemen` | — | — | — | — | 裸 INSERT；0182 后不再触发 project acceptance 写 |
 | `TasksService.applyDag` | ✔ | — | — | — | 0132 起只写边，一个 `task` 行都不写 ⇒ 没有第二次写、没有外键重查 |
 | `TasksService.addDependency` / `removeDependency` | ✔ | — | — | — | 同上；两侧推进同一个 `task_dispatch_epoch` 行（秩 70；HISTORY: until 2341 also 0132's revision row） |
 | `TasksService.deleteAndStopRuns` | ✔ | — | ✔（附着的 run） | ✔（这些 task 的 project） | 锁序**唯一声明的例外**，见 §5 |
 | `TasksService.consumeRunAt` | — | — | — | — | 单行单语句；`run_at` 不在任何触发器的列表里 |
-| `TasksService.clearFailedForRetry` | — | — | — | — | 0178 后单行 `status` 写不再触发 project acceptance 写 |
+| `TasksService.clearFailedForRetry` | — | — | — | — | 0182 后单行 `status` 写不再触发 project acceptance 写 |
 | `TasksService.batchAssign` | ✔ | — | — | — | 多行 `task` 写 ⇒ I1；`assignee_id` 不进任何触发器 |
 | `TaskListsService.writePolicy` | ✔ | ✔ | — | — | 先写列表行再写列表里每个 Task |
 | `TaskListsService.remove` | ✔ | — | — | — | 两次多行 `task` 写（disarm + `listId` SET NULL 级联），现在同一个事务 |
 
-**0178 之后 INSERT 与验收锁无关。** `project_acceptance_task_fact` 及其预锁触发器已经删除；新增、删除、
+**`0182_project_done_gate_acceptance_only` 之后 INSERT 与验收锁无关。** `project_acceptance_task_fact` 及其预锁触发器已经删除；新增、删除、
 改状态或改 verdict 都不会因为任务清单变化而取 project acceptance 锁。原因不是优化，而是
 [DONE 的定义](project-done-gate.md)不再读取任务状态。
 
@@ -153,7 +153,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 | `project_task_event_source` / `project_task_dependency_event_source`（outbox） | `project` 行 `FOR KEY SHARE`（`project_event` 的外键） | **保留** | `FOR KEY SHARE` 只与 `FOR UPDATE` 冲突，而 project 上唯一的 `FOR UPDATE` 持有者（`ProjectAcceptanceService.lockProject('FOR UPDATE')`、`ProjectsService`）在持有期间不会去等任何 `task`/`session` 行——所以这条 50 → 40 的倒序没有对手，见 `LOCK_ORDER_EXCEPTIONS`。 |
 | ~~`session_dispatch_authority_guard`（0122，BEFORE INSERT ON session）~~ | — | **已删除（0164_drop_project_event_outbox）** | 它当时是派发权限的插入时门，为 Session INSERT 定下 50 → 30 的锁形状：先取被派发 `task` 行的 `FOR SHARE`，再写秩 30 的 Session 行；而那个 Session 行同样是别人看不见的新行，与 §2 的 INSERT 论证同构。0164 把它和另外四个 `PROJECT_COORDINATOR` 守卫一起删掉（那批 session 那时已是封闭集合），它读 `project_action` 的 `EXISTS` 子句随函数一起消失；那张表本身到 0272_drop_project_action 才被删（`session.project_action_id` 列同去）。锁序里这条边不再存在。 |
 | ~~0207 的验证 subject 派发守卫（`session` 上两个、`task` 上一个）~~ | — | **已删除（0224_verification_subject_dispatch_guard_removal）** | 它守的规则本来就由服务门执行：`taskStartOwnedByCompletion` 在插入 Session 的同一个事务里以 `FOR SHARE OF t` 读 Task，`manualRunnableTaskSql` 把同一条子句带进每个 Ready 面。0207 自己的注释也这么说——它是"滚动升级期和裸写入者"的第二份副本。删掉后 Session 准入的锁形状回到 50 → 30，与 §2 的 INSERT 论证同构，等待图没有新增边——但这句话引的不是现役机制：当年在 Session INSERT 上取那把 `task` `FOR SHARE` 的 `session_dispatch_authority_guard` 已由 0164_drop_project_event_outbox 删除（见上一行）。 |
-| ~~`project_acceptance_task_fact` / `_update`（0127）~~ | — | **已删除（0178）** | 任务是手段，不是项目完成判据；同时移除了配套的两个 `task_acceptance_fact_lock_order` 预锁触发器。 |
+| ~~`project_acceptance_task_fact` / `_update`（0127）~~ | — | **已删除（0182_project_done_gate_acceptance_only）** | 任务是手段，不是项目完成判据；同时移除了配套的两个 `task_acceptance_fact_lock_order` 预锁触发器。 |
 | ~~`project_acceptance_criteria_fact`（0172）~~ | — | **已删除（0229_project_acceptance_judgment_removal）** | 它把 `project.acceptance_criteria` 遗留文本同步成定义行，并维护 digest/format 两列。0229 连同这三列一起删除：逐条表是唯一的表示，`acceptanceCriteriaItems` 直接写它，等待图里不再有这条 project → definition/audit/run 的边。`project_acceptance_definition_normalize` 保留，它只改正在写入的同一行。 |
 | `task_judgment_delivery_file` / `_stop`（0182） | 已持有 `task`(50) 后插入 request，并由 trigger 写 inbox/push 子行(60)；request 终结只更新它自己的 push 子行 | **新增** | 收件项/outbox 与 request 同事务，且 recipient 由 request 的 `owner_id` 快照约束，不另建 `user` FK，因而不会在 50 之后倒取 owner(10)。worker 的 APNs 调用在事务外，靠 delivery 行 lease/CAS fencing。 |
 | ~~`task_executable_attempt_start_guard`（0200，BEFORE INSERT ON task_executable_attempt）、`task_executable_plan_bind`（0200，BEFORE INSERT/UPDATE ON task）、`project_acceptance_run_closure_guard`（0215）~~ | — | **已删除（0227_executable_acceptance_runtime_removal）** | EXECUTABLE 验收运行时整体移除。start guard 曾在每次 attempt INSERT 上取 `task` FOR UPDATE(50) 再取 admission(60) 并回写 `task.execution_attempt_count`；plan bind 在每次 task 声明写入上重算两个 digest；0215 的闭合守卫挂在 `project_acceptance_run` 上。三者与它们的表一起消失，等待图里不再有 attempt→task 这条边。EXECUTABLE 仍按退出码判定（0177 的两列 + 0181 的 request/result + `task-completion-criterion.ts`），那条路径不取额外行锁。 |
@@ -202,7 +202,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 
 ## 6. 已解决：任务状态造成的 `task → project` 验收边
 
-0178 删除 `project_acceptance_task_fact` / `_update` 以及两个配套预锁触发器。任务 INSERT、DELETE、
+`0182_project_done_gate_acceptance_only` 删除 `project_acceptance_task_fact` / `_update` 以及两个配套预锁触发器。任务 INSERT、DELETE、
 状态、完成策略或任务 verdict 的变化不再触发项目验收重开，因此这里原先记录的
 `task → project` 验收等待边已经不存在。0229 之后连被调用的那个函数本身也不存在了。
 
@@ -248,7 +248,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
   2433 / 2162 / 0 / 271；新增 `lock-order.spec.ts` 的 7 个用例和 2 个 Task 用例，多出的 1 个 skip
   是无 `COORDINATOR_PG_URL` 时跳过的 `lock-order.pg.spec.ts`）。
 * `lock-order.spec.ts`：清单双向闭合、每条 `holds` 仍在源码里、runner 两个 Session 写入者的语句数、
-  秩严格递增、`workspace`/`runner` 的相容性论证仍然描述真代码；0178 的静态守卫另行确认四个已退休
+  秩严格递增、`workspace`/`runner` 的相容性论证仍然描述真代码；0182 的静态守卫另行确认四个已退休
   task-acceptance 触发器不在 live inventory 中。
 
 ### 7.4 探针（本文件里引用的实测）
@@ -263,7 +263,7 @@ INSERT task_dependency(dependent, prerequisite)           → dependent.updated_
 # §4：0132 之后，它一行都不写（读 xmin，不读 updated_at——见 dispatch-dependency-check.pg.spec.ts）
 INSERT task_dependency(dependent, prerequisite)           → dependent.xmin 不变（HISTORY, 0132 to 2341: revision +1）
 
-# §6：task-acceptance 触发器已由 0178 删除
+# §6：task-acceptance 触发器已由 0182 删除
 task status/insert/delete 不再通过该路径取得 project lock
 ```
 
@@ -277,7 +277,7 @@ task status/insert/delete 不再通过该路径取得 project lock
 > functions. The release before it does not read the table, so rolling the code back needs no schema change;
 > the migration's header says so.
 
-> **0178 之后**：本节下方的“没有 migration”仍只描述最初的锁序修复。N4 的语义修正有 migration：
+> **0182 之后**：本节下方的“没有 migration”仍只描述最初的锁序修复。N4 的语义修正有 migration：
 > 它删除四个 task/acceptance 触发器并把数据库 DONE 硬门升级到 digest v4。混版期间 v3/v4 不匹配会
 > fail closed，要求重新验收；回滚不能只换旧应用，必须同时恢复与旧 digest 版本相容的数据库函数和触发器。
 

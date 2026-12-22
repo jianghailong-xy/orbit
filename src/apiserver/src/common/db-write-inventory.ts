@@ -5651,7 +5651,7 @@ export interface TriggerWriteSource {
  * has to fit the canonical order in `docs/postgres-lock-order.md`. That document discusses some of
  * these triggers; it is not derived from this list and does not name every entry with a `takes`. An
  * empty `takes` can still lock other rows of the trigger's own table (see TriggerWriteSource.takes).
- * Migration 0178 removed the four task/acceptance triggers: task-list state is no longer an
+ * Migration 0182 removed the four task/acceptance triggers: task-list state is no longer an
  * acceptance fact and a plain task-status write no longer reaches a project through that path.
  *
  * `node scripts/sync-db-trigger-inventory.mjs --show <table>` prints a table's entries with their

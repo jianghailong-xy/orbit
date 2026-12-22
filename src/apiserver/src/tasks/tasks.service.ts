@@ -11134,7 +11134,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // pre-lock below, that pause and this move take `task_list` and `task` in opposite orders.
     //
     // `status` and `completionPolicy` historically joined the transaction branch because the
-    // task/acceptance AFTER trigger took the project afterwards. Migration 0178 removes that
+    // task/acceptance AFTER trigger took the project afterwards. Migration 0182 removes that
     // trigger and excludes task state from DONE. The legacy predicate remains conservative here
     // for a mixed-version deployment; it is transaction routing only and feeds no acceptance
     // digest or completion decision.
