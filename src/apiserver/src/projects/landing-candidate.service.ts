@@ -2221,6 +2221,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    * Allowed from ANY pre-`PUSH` non-terminal state (`PREPARING`, `PLANNING`, `VERIFYING`,
    * `JUDGING`, `AWAITING_OWNER`, `QUEUED_TO_LAND`, `PULL_REQUEST`, and `LANDING` before its synchronous
    * `PUSH` boundary). Refuses with `409 CANDIDATE_PAST_PUSH_BOUNDARY` once `LAND_CANDIDATE` crosses `PUSH`.
+   * A candidate that was fast-carried since the caller read it is asked of the carried one, which its job lands now
+   * (docs/design/parallel-landing-queue.md §3.9).
    *
    * Rank-60 transaction records `CANCELLED`/`SUPERSEDED`, cancels plan steps, ends `QUEUED` jobs
    * directly (`0433`), and sets `cancelRequestedAt` on `RUNNING` jobs.
@@ -2372,6 +2374,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     }, loggedRetry(this.logger, 'landingCandidate.cancelOrSupersede'));
 
     if (committed.alreadyTerminal) {
+      const carried = await this.prisma.projectLandingCandidate.findFirst({
+        where: { id: fastCarriedCandidateId(committed.candidate.id), state: { in: [...LIVE_CANDIDATE_STATES] } },
+        select: { id: true },
+      });
+      if (carried) return this.cancelOrSupersedeCandidate({ ...input, candidateId: carried.id });
       return {
         candidateId: committed.candidate.id,
         state: committed.state,

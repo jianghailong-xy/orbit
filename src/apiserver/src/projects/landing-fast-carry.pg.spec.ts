@@ -11,6 +11,7 @@
  *   4. A move that matters gives the line up at once, and the catch-up keeps the ticket.
  *   5. It takes the candidate before its job, as a cancel does: two copies of one request make one candidate, and a
  *      candidate cancelled first is not carried.
+ *   6. A cancel that still names the checked candidate stops the carried one, until its push is reported.
  *
  * Which moves matter is the runner's to say (src/runner-go/integrate_candidate_test.go). Both sides together, with the
  * real runner, are runner-api/landing-fast-carry-e2e.pg.spec.ts.
@@ -552,6 +553,35 @@ test('a checked candidate is carried onto a target that moved without touching w
         await settle(held, landedBody(children[0]!));
       }
       assert.deepEqual(await landing(line), []);
+    }
+  });
+
+  await t.test('6. a cancel that names the checked candidate stops the carried one, until its push is reported', async () => {
+    const line = newLine();
+    for (const pushing of [false, true]) {
+      const a = await ready(line);
+      await pass(a);
+      const held = await claim(a);
+      const { candidateId } = await attest(held, carryOf(a, held));
+      const reportPush = () => receiveIntegrationJobProgress(
+        db, runnerId, held.jobId, { claimGeneration: held.claimGeneration, leaseOwner: held.leaseOwner, phase: 'PUSH' }, ownerId,
+      );
+      if (pushing) {
+        await reportPush();
+        await assert.rejects(cancel(a), refusedWith('CANDIDATE_PAST_PUSH_BOUNDARY'));
+        await settle(held, landedBody(await rowOf(candidateId)));
+        assert.equal((await rowOf(candidateId)).state, 'LANDED');
+        const late = await cancel(a);
+        assert.deepEqual([late.candidateId, late.state, late.alreadyTerminal], [a.id, 'SUPERSEDED', true]);
+      } else {
+        const outcome = await cancel(a);
+        assert.deepEqual([outcome.candidateId, outcome.state, outcome.alreadyTerminal, outcome.cancelRequestedRunningJobIds], [
+          candidateId, 'CANCELLED', false, [held.jobId],
+        ]);
+        assert.equal((await reportPush()).cancelRequested, true, 'the runner is told before it pushes');
+        await settle(held, { state: 'CANCELLED', phase: 'PUSH' });
+        assert.deepEqual([(await rowOf(a.id)).state, (await rowOf(candidateId)).state], ['SUPERSEDED', 'CANCELLED']);
+      }
     }
     assert.deepEqual(warnings, []);
   });

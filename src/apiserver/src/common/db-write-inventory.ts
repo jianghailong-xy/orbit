@@ -439,7 +439,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     at: 'projects/landing-candidate.service.ts#cancelOrSupersedeCandidate',
     shape: 'TX_RETRIED',
     locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), read of any RUNNING LAND_CANDIDATE job for synchronous PUSH boundary check, then rank-60 UPDATEs on project_landing_candidate (CANCELLED/SUPERSEDED), project_landing_plan_step (CANCELLED), QUEUED project_integration_job (CANCELLED), and RUNNING project_integration_job (cancel_requested_at). No session row is locked.',
-    identity: 'Candidate id and non-terminal predicate (already-terminal candidate returns no-op; past-PUSH LANDING refuses 409; refuseIfLanding refuses QUEUED_TO_LAND/LANDING/PULL_REQUEST with 409 CANDIDATE_LANDING_IN_PROGRESS).',
+    identity: 'Candidate id and non-terminal predicate (already-terminal candidate returns no-op; one that was fast-carried is asked of its carried candidate instead, by a call and a transaction of its own; past-PUSH LANDING refuses 409; refuseIfLanding refuses QUEUED_TO_LAND/LANDING/PULL_REQUEST with 409 CANDIDATE_LANDING_IN_PROGRESS).',
     isolation: '',
     attempts: 4,
     replay: 'Re-locks candidate and re-reads steps/jobs inside the closure; rollback discards all rank-60 cancellation writes together.',
