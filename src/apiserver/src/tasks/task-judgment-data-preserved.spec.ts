@@ -4063,9 +4063,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2335_attachment_image_size',
-      // 2336 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // 2340 widens two CHECKs on `wiki_plan` and `wiki_plan_proposal` (maintenance confirms an Automatic space's
+      // accepted proposals). Catalog only: no row is written, and no `task`, ledger table or preserved trigger/function
+      // is named.
+      '2340_wiki_plan_accepted_by_maintenance',
+      // 2341 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named.
-      '2336_session_seed_from_record'],
+      '2341_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

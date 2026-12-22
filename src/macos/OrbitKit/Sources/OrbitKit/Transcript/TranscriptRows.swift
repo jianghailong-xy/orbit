@@ -618,6 +618,8 @@ public enum TranscriptRows {
                              watchName: ((WatchWake, WatchWakeTarget) -> String?)? = nil,
                              handoffReceived: SessionCoordinatorHandoffReceived? = nil,
                              createdWorkspace: CreatedWorkspaceLine? = nil,
+                             undeliveredRetry: UserBubble? = nil,
+                             replacedAcceptedID: String? = nil,
                              chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         rows.reserveCapacity(max(16, state.items.count / 4 + 8))
@@ -742,7 +744,14 @@ public enum TranscriptRows {
             }
         }
 
-        for item in state.items {
+        let undeliveredInsertAt = undeliveredRetry != nil ? UndeliveredRetry.insertionIndex(in: state) : nil
+        var emittedUndelivered = false
+        for (index, item) in state.items.enumerated() {
+            if let undeliveredRetry, index == undeliveredInsertAt {
+                flushSteps()
+                rows.append(.item(.user(undeliveredRetry)))
+                emittedUndelivered = true
+            }
             // An AskUserQuestion / ExitPlanMode tool card duplicates the live interactive approval
             // rendered below while the prompt still awaits an answer — show only the interactive
             // card until it resolves, after which this one is the historical record (web parity:
@@ -817,13 +826,17 @@ public enum TranscriptRows {
             }
         }
         flushSteps()
+        if let undeliveredRetry, !emittedUndelivered {
+            rows.append(.item(.user(undeliveredRetry)))
+        }
         // The accepted head waiting on its echo, drawn where that echo will land — after every item —
         // and as the transcript draws a user turn, so with no Cancel: the runner has it. Its row
         // carries the id the echo takes over (`appendUser`), so the echo replaces it in place rather
         // than removing one row and inserting another (web parity: `acceptedUserTurnEvent`, appended
         // after the last event).
         if !state.accepted.isEmpty {
-            for bubble in state.accepted {
+            // The failed message's own head gives way to its undelivered bubble (`UndeliveredRetry`).
+            for bubble in state.accepted where bubble.id != replacedAcceptedID {
                 let subagent = SubagentFinishedText.parse(bubble.note)
                 guard !SubagentCardEnd.drawsNothing(bubble, queued: true),
                       !SubagentCardEnd.drawsNothing(bubble, delivered: subagent),

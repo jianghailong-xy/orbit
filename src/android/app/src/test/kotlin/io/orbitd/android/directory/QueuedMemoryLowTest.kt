@@ -1,6 +1,11 @@
 package io.orbitd.android.directory
 
+import java.io.File
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A queued session its Cloud Runner's memory holds says "Runner low on memory" in the queue's own colour, in web's and OrbitKit's
@@ -16,5 +21,33 @@ class QueuedMemoryLowTest {
 
     @Test fun aHoldOutranksIt() {
         assertEquals("On hold", held.copy(waitingOn = "HOLD").queueWord)
+    }
+
+    @Test fun holdsChecksQueuedStateAndReason() {
+        assertTrue(QueuedMemoryLow.isMemoryLow(held.queuedGate))
+        assertFalse(QueuedMemoryLow.isMemoryLow(held.copy(queuedReason = "disk_below_floor").queuedGate))
+        assertTrue(QueuedMemoryLow.holds(held))
+        assertFalse(QueuedMemoryLow.holds(held.copy(waitingOn = "HOLD")))
+        assertFalse(QueuedMemoryLow.holds(held.copy(status = "RUNNING", runState = "RUNNING")))
+        assertFalse(QueuedMemoryLow.holds(held.copy(queuedReason = "runner_at_capacity")))
+
+        assertTrue(QueuedMemoryLow.holds(buildJsonObject {
+            put("status", "PENDING"); put("runState", "QUEUED"); put("queuedReason", "runner_memory_low")
+        }))
+        assertFalse(QueuedMemoryLow.holds(buildJsonObject {
+            put("status", "PENDING"); put("runState", "QUEUED"); put("waitingOn", "HOLD"); put("queuedReason", "runner_memory_low")
+        }))
+        assertFalse(QueuedMemoryLow.holds(buildJsonObject {
+            put("status", "RUNNING"); put("runState", "RUNNING"); put("queuedReason", "runner_memory_low")
+        }))
+    }
+
+    @Test fun theWordsMatchWebRunnerSlots() {
+        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .first { File(it, "src/web/src/lib/runnerSlots.ts").isFile }
+        val copy = File(root, "src/web/src/lib/runnerSlots.ts").readText()
+        assertTrue(copy.contains("export const MEMORY_LOW_TITLE = '${QueuedMemoryLow.TITLE}';"))
+        assertTrue(copy.contains("export const MEMORY_LOW_WAIT = '${QueuedMemoryLow.WAIT}';"))
+        assertTrue(copy.contains("case '${QueuedMemoryLow.REASON}':"))
     }
 }

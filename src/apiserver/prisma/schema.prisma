@@ -2268,7 +2268,7 @@ model Session {
   // Codex/Kimi/OpenCode/Antigravity mint their own after process initialization, so it stays
   // null then.
   runtimeSessionId     String?   @map("runtime_session_id")
-  // The seed-from-record flag (migration 2336): set by a move that hands the conversation over (sessions/session-move.ts
+  // The seed-from-record flag (migration 2341): set by a move that hands the conversation over (sessions/session-move.ts
   // moveIsHandoff), which also clears runtimeSessionId, to where the session came from — {workspace, branch} — for the
   // note the handoff opens with. While it is set, the claim carries it: the runner starts the engine's new-session path
   // and opens that conversation's first prompt with Orbit's record of the old one (runner-go session_handoff.go). The

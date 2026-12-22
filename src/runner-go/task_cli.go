@@ -77,10 +77,8 @@ a provider pin always meant. --engine alone leaves the credential to the run: th
 sign-in, OpenCode's own configuration, or for DeepSeek Harness the account's first enabled DeepSeek
 key. With neither, the task starts where its assignee's project last started.`
 
-// What --auto-run-when-ready never does, in the sentence the MCP task tools' autoRunWhenReady says
-// it in (mcp.go), so the two doors cannot disagree. No automatic starter selects a task in no
-// project that has no prerequisites — the dependency sweep wants an edge, the independent release a
-// project — and "all of its zero prerequisites are DONE" reads as ready to anybody not told.
+// What --auto-run-when-ready does on create vs update, matching the MCP task tools' descriptions.
+const taskAutoRunCreateStandalone = "For a standalone task with no project, prerequisites, runAt or startWhen, true starts it automatically once created."
 const taskAutoRunUnfiledNoPrerequisites = "A task in no project that has no prerequisites is never started by this flag, however ready it looks: start it with task_start, or give it a runAt."
 
 var taskActionHelp = map[string]string{
@@ -464,11 +462,10 @@ unattended every intervalSeconds, the card shows it to the owner verbatim, and n
 written into it. Run it once first and pass what it read as baseline ({"value": N}, or
 {"exitCode": N} under EXIT_ZERO): a condition without one is refused. It needs an assignee.
 
---auto-run-when-ready, on by default, starts the task without a manual start once it is ready:
+--auto-run-when-ready starts the task without a manual start once it is ready:
 once all its prerequisites are DONE, and — for a task in a project — once the project has started,
-even with no prerequisites at all. A task in no project that has no prerequisites is never started
-by this flag, however ready it looks: start it with task_start, or give it a runAt. At a terminal
-those are 'orbit task start' and --run-at.
+even with no prerequisites at all. For a standalone task with no project, prerequisites, runAt or
+startWhen, true starts it automatically once created; false leaves it recorded until someone starts it.
 `,
 	"create-batch": `orbit task create-batch — create several tasks in one atomic call
 
@@ -1826,7 +1823,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	fs.Var(&attachmentIDs, "attachment-id", "uploaded attachment ids to copy as task inputs (comma-separated, repeatable)")
 	var labels csvFlag
 	fs.Var(&labels, "label", "grouping label, orthogonal to --list-id (comma-separated, repeatable)")
-	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunUnfiledNoPrerequisites)
+	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunCreateStandalone)
 	completionPolicy := fs.String("completion-policy", "", "how this task's completion is decided (MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED)")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(args); err != nil {
@@ -2124,6 +2121,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	if err := requireHandoffNamesItsDestination(body); err != nil {
 		return err
 	}
+	autoStarted := !*startNow && applyStandaloneAutoStart(body, time.Now())
 	t, err := cliTaskTransport()
 	if err != nil {
 		return err
@@ -2146,9 +2144,8 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	// door the tool keeps closed. Headless there is no session, and so nobody to ask — the server
 	// refuses that write outright (task-write-approval.ts): the runner credential is the agent's,
 	// and only a person's own credential (ORBIT_USER_TOKEN / orbit login) files work card-free.
-	startAfterCreate := false
 	if runner, ok := t.(*Transport); ok {
-		declined, start, err := askBeforeTaskCreate(runner, sessionID, body)
+		declined, err := askBeforeTaskCreate(runner, sessionID, body)
 		if err != nil {
 			fork.release()
 			return fmt.Errorf("create task: %w", err)
@@ -2158,11 +2155,6 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 			// as the command's error, so the exit code is non-zero and the reason survives.
 			return errors.New(declinedCardRefusal(taskCreateApprovalToolName, "this task", declined))
 		}
-		startAfterCreate = start
-	}
-	// The owner's "Create and start" on the card, exactly as on the MCP tool.
-	if startAfterCreate && !*startNow {
-		body["runAt"] = dueNow(time.Now())
 	}
 	cliRecord().sentBody(body)
 	raw, err := t.createTask(agentID, sessionID, body)
@@ -2174,7 +2166,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 		// handoff as the way through.
 		return fmt.Errorf("create task: %w%s", err, crossProjectCrossingGuidance(err))
 	}
-	if !*startNow && !startAfterCreate {
+	if !*startNow && !autoStarted {
 		return writeCLIRawJSON(out, raw, *jsonOut)
 	}
 	// The created task stays the whole of stdout, so --json is still one document; what became of the
@@ -2182,7 +2174,7 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	started, deferred := startCreatedTask(t, raw)
 	startedBy := "startNow"
 	if !*startNow {
-		startedBy = "owner"
+		startedBy = "autoRun"
 	}
 	cliRecord().setEntity(raw)
 	cliRecord().startOutcome(startedBy, started, deferred)
@@ -2203,11 +2195,6 @@ func cliTaskCreate(args []string, in io.Reader, out io.Writer) error {
 	if json.Compact(&compact, started) != nil {
 		compact.Reset()
 		compact.Write(started)
-	}
-	if startedBy == "owner" {
-		fmt.Fprintln(cliNoticeOut, "orbit task create: the owner answered the card with Create and start, so it was "+
-			"started at once; that is their decision, so do not clear its start or run 'orbit task start' for it: "+compact.String())
-		return nil
 	}
 	fmt.Fprintln(cliNoticeOut, "orbit task create: started at once, as 'orbit task start' would have started it: "+compact.String())
 	return nil
@@ -2531,9 +2518,11 @@ func parseTaskBatchItems(raw string) ([]map[string]interface{}, error) {
 		}
 		// "startNow" as on task_create_batch: the item's runAt becomes now and the server's scan
 		// starts it. The key itself is the runner's and goes no further — the server knows the schedule.
+		itemStartNow := false
 		if value, present := item["startNow"]; present {
 			delete(item, "startNow")
 			if on, _ := value.(bool); on {
+				itemStartNow = true
 				if err := applyStartNow(item, time.Now()); err != nil {
 					return nil, fmt.Errorf("tasks[%d]: %w", i, err)
 				}
@@ -2547,6 +2536,9 @@ func parseTaskBatchItems(raw string) ([]map[string]interface{}, error) {
 		}
 		if err := requireHandoffNamesItsDestination(item); err != nil {
 			return nil, fmt.Errorf("tasks[%d]: %w", i, err)
+		}
+		if !itemStartNow {
+			applyStandaloneAutoStart(item, time.Now())
 		}
 	}
 	return items, nil
@@ -2608,7 +2600,7 @@ func cliTaskUpdate(args []string, in io.Reader, out io.Writer) error {
 	var labels csvFlag
 	fs.Var(&labels, "label", "replace all labels (comma-separated, repeatable)")
 	clearLabels := fs.Bool("clear-labels", false, "clear all labels")
-	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunUnfiledNoPrerequisites)
+	autoRun := fs.Bool("auto-run-when-ready", false, "start without a manual start once ready. "+taskAutoRunCreateStandalone)
 	priority := fs.Int("priority", 0, "where this task stands in its list's queue: higher is dispatched first")
 	clearPriority := fs.Bool("clear-priority", false, "return this task's priority to the default, 0")
 	completionPolicy := fs.String("completion-policy", "", "how this task's completion is decided (MANUAL|ALL_CHILDREN_DONE|VERIFICATION_PASSED)")

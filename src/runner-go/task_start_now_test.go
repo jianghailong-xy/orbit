@@ -249,13 +249,13 @@ func TestTaskCreateStartNowRefusedStartStillReturnsTheCreatedTask(t *testing.T) 
 	}
 }
 
-func TestTaskCreateCardStartAfterCreateTakesTheStartNowPath(t *testing.T) {
-	srv, hits := startNowServer(t, `{"status":"ALLOWED","startAfterCreate":true}`, http.StatusCreated, `{"id":"s1","status":"PENDING"}`)
+func TestTaskCreateAutoRunWhenReadyStartsStandaloneTaskAutomatically(t *testing.T) {
+	srv, hits := startNowServer(t, `{"status":"ALLOWED"}`, http.StatusCreated, `{"id":"s1","status":"PENDING"}`)
 	mcp := &mcpServer{agentID: "agent-1", sessionID: "sess-1", t: NewTransport(srv.URL, "tok")}
 
 	before := time.Now()
 	res := mcp.callTool("task_create", map[string]interface{}{
-		"title": "Fix login redirect", "completionCriterion": "EVIDENCE_JUDGMENT",
+		"title": "Fix login redirect", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": true,
 	})
 	after := time.Now()
 
@@ -263,23 +263,89 @@ func TestTaskCreateCardStartAfterCreateTakesTheStartNowPath(t *testing.T) {
 		t.Fatalf("task_create returned an error: %v", resultText(res))
 	}
 	got := hits()
-	// The card was raised as a plain create — the owner chose the start on it.
+	want := []string{
+		"POST /api/runner/sessions/sess-1/approvals",
+		"GET /api/runner/sessions/sess-1/approvals/ap1",
+		"POST /api/runner/tasks",
+		"POST /api/runner/tasks/t1/execute",
+	}
+	if strings.Join(startNowPaths(got), "\n") != strings.Join(want, "\n") {
+		t.Fatalf("requests =\n%s\nwant\n%s", strings.Join(startNowPaths(got), "\n"), strings.Join(want, "\n"))
+	}
+	// Scheduled before the card is raised, so the confirmation card shows it starting automatically.
 	card, _ := got[0].body["input"].(map[string]interface{})
-	if _, scheduled := card["runAt"]; scheduled {
-		t.Fatalf("the card carries a runAt the agent never asked for: %#v", card)
+	assertDueNow(t, "card", card["runAt"], before, after)
+	create := got[2].body
+	assertDueNow(t, "create", create["runAt"], before, after)
+	if create["runAt"] != card["runAt"] {
+		t.Fatalf("create runAt %v != card runAt %v", create["runAt"], card["runAt"])
 	}
-	// From the yes on, exactly startNow's path: runAt = now in the create, then the start.
-	creates := hitsTo(got, "POST", "/api/runner/tasks")
-	if len(creates) != 1 {
-		t.Fatalf("creates = %d (%v)", len(creates), startNowPaths(got))
-	}
-	assertDueNow(t, "create", creates[0].body["runAt"], before, after)
-	if starts := hitsTo(got, "POST", "/api/runner/tasks/t1/execute"); len(starts) != 1 {
-		t.Fatalf("the owner's Create and start did not start the task: %v", startNowPaths(got))
-	}
-	// The receipt says the start was the owner's, so the agent does not undo it as a start nobody asked for.
-	if !strings.Contains(resultText(res), startedByOwnerNote) {
+	if !strings.Contains(resultText(res), "Started at once") {
 		t.Fatalf("result = %s", resultText(res))
+	}
+}
+
+func TestTaskCreateAutoRunWhenReadyDoesNotAutoStartWhenScopedOrDeferred(t *testing.T) {
+	cases := map[string]map[string]interface{}{
+		"held": {
+			"title": "a", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": false,
+		},
+		"in project": {
+			"title": "a", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": true, "projectId": "proj-1",
+		},
+		"with prerequisites": {
+			"title": "a", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": true,
+			"dependsOnTaskIds": []interface{}{"t0"},
+		},
+		"with explicit runAt": {
+			"title": "a", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": true,
+			"runAt": "2027-01-01T00:00:00Z",
+		},
+		"verification gate": {
+			"title": "a", "completionCriterion": "VERIFICATION", "completionPolicy": "VERIFICATION_PASSED",
+			"autoRunWhenReady": true,
+		},
+	}
+	for name, args := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv, hits := startNowServer(t, `{"status":"ALLOWED"}`, http.StatusCreated, `{"id":"s1"}`)
+			mcp := &mcpServer{agentID: "agent-1", sessionID: "sess-1", t: NewTransport(srv.URL, "tok")}
+
+			res := mcp.callTool("task_create", args)
+			if res["isError"] == true {
+				t.Fatalf("task_create returned an error: %v", resultText(res))
+			}
+			got := hits()
+			if starts := hitsTo(got, "POST", "/execute"); len(starts) != 0 {
+				t.Fatalf("unexpected execute for %s: %v", name, startNowPaths(got))
+			}
+			if args["runAt"] == nil {
+				card, _ := got[0].body["input"].(map[string]interface{})
+				if card["runAt"] != nil {
+					t.Fatalf("unexpected runAt on card for %s: %#v", name, card)
+				}
+			}
+		})
+	}
+}
+
+func TestTaskCreateIgnoresCardStartAfterCreate(t *testing.T) {
+	// Even if a server returned startAfterCreate: true, the runner does not start a held task from it.
+	srv, hits := startNowServer(t, `{"status":"ALLOWED","startAfterCreate":true}`, http.StatusCreated, `{"id":"s1"}`)
+	mcp := &mcpServer{agentID: "agent-1", sessionID: "sess-1", t: NewTransport(srv.URL, "tok")}
+
+	res := mcp.callTool("task_create", map[string]interface{}{
+		"title": "Fix login redirect", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": false,
+	})
+	if res["isError"] == true {
+		t.Fatalf("task_create returned an error: %v", resultText(res))
+	}
+	got := hits()
+	if creates := hitsTo(got, "POST", "/api/runner/tasks"); len(creates) != 1 || creates[0].body["runAt"] != nil {
+		t.Fatalf("held task unexpectedly got runAt: %#v", creates)
+	}
+	if starts := hitsTo(got, "POST", "/execute"); len(starts) != 0 {
+		t.Fatalf("held task unexpectedly started: %v", startNowPaths(got))
 	}
 }
 
@@ -460,26 +526,64 @@ func TestCLITaskCreateStartNowWithRunAtIsRefusedBeforeAnyCard(t *testing.T) {
 	}
 }
 
-func TestCLITaskCreateCardStartAfterCreateStartsTheTask(t *testing.T) {
-	srv, hits := startNowServer(t, `{"status":"ALLOWED","startAfterCreate":true}`, http.StatusCreated, `{"id":"s1"}`)
+func TestCLITaskCreateAutoRunWhenReadyStartsStandaloneTask(t *testing.T) {
+	srv, hits := startNowServer(t, `{"status":"ALLOWED"}`, http.StatusCreated, `{"id":"s1"}`)
 	configureCLITestRunner(t, srv.URL)
 	t.Setenv("ORBIT_SESSION_ID", "sess-1")
+	t.Setenv("ORBIT_AGENT_ID", "agent-1")
 	t.Setenv(envBgJobID, "")
 	previous := cliNoticeOut
 	cliNoticeOut = &bytes.Buffer{}
 	t.Cleanup(func() { cliNoticeOut = previous })
 
+	before := time.Now()
 	var out bytes.Buffer
-	if err := cmdTaskCLI([]string{"create", "--title", "a", "--completion-criterion", "EVIDENCE_JUDGMENT", "--json"},
-		strings.NewReader(""), &out); err != nil {
+	if err := cmdTaskCLI([]string{"create", "--title", "a", "--completion-criterion", "EVIDENCE_JUDGMENT",
+		"--auto-run-when-ready=true", "--json"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
+	after := time.Now()
 	got := hits()
+	card, _ := got[0].body["input"].(map[string]interface{})
+	assertDueNow(t, "card", card["runAt"], before, after)
 	if creates := hitsTo(got, "POST", "/api/runner/tasks"); len(creates) != 1 || creates[0].body["runAt"] == nil {
-		t.Fatalf("the create does not carry the owner's start: %v", startNowPaths(got))
+		t.Fatalf("the create does not carry auto-start runAt: %v", startNowPaths(got))
 	}
 	if starts := hitsTo(got, "POST", "/api/runner/tasks/t1/execute"); len(starts) != 1 {
 		t.Fatalf("not started: %v", startNowPaths(got))
+	}
+}
+
+func TestTaskCreateBatchAutoRunWhenReadySchedulesStandaloneRootsOnly(t *testing.T) {
+	srv, hits := startNowServer(t, `{"status":"ALLOWED"}`, http.StatusCreated, `{"id":"s1"}`)
+	mcp := &mcpServer{agentID: "agent-1", sessionID: "sess-1", t: NewTransport(srv.URL, "tok")}
+
+	before := time.Now()
+	res := mcp.callTool("task_create_batch", map[string]interface{}{"tasks": []interface{}{
+		map[string]interface{}{"ref": "s1", "title": "root auto", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": true},
+		map[string]interface{}{"ref": "s2", "title": "child auto", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": true, "dependsOnRefs": []interface{}{"s1"}},
+		map[string]interface{}{"ref": "s3", "title": "root held", "completionCriterion": "EVIDENCE_JUDGMENT", "autoRunWhenReady": false},
+	}})
+	after := time.Now()
+
+	if res["isError"] == true {
+		t.Fatalf("task_create_batch returned an error: %v", resultText(res))
+	}
+	got := hits()
+	creates := hitsTo(got, "POST", "/batch-create")
+	if len(creates) != 1 || len(hitsTo(got, "POST", "/execute")) != 0 {
+		t.Fatalf("requests = %v", startNowPaths(got))
+	}
+	list, _ := creates[0].body["tasks"].([]interface{})
+	first, _ := list[0].(map[string]interface{})
+	second, _ := list[1].(map[string]interface{})
+	third, _ := list[2].(map[string]interface{})
+	assertDueNow(t, "root auto", first["runAt"], before, after)
+	if second["runAt"] != nil {
+		t.Fatalf("dependent item got runAt: %#v", second)
+	}
+	if third["runAt"] != nil {
+		t.Fatalf("held item got runAt: %#v", third)
 	}
 }
 
@@ -537,8 +641,8 @@ func TestTaskCreateToolsSayWhenToPassStartNowAndThatOneApprovalCoversIt(t *testi
 			}
 		}
 		autoRun, _ := props["autoRunWhenReady"].(map[string]interface{})
-		if text, _ := autoRun["description"].(string); !strings.Contains(text, "pass startNow instead") {
-			t.Errorf("%s autoRunWhenReady does not point at startNow: %s", label, text)
+		if text, _ := autoRun["description"].(string); !strings.Contains(text, "starts it automatically once created") {
+			t.Errorf("%s autoRunWhenReady does not explain standalone auto-start: %s", label, text)
 		}
 	}
 	if _, present := mcpToolProps(tools, "task_update")["startNow"]; present {
@@ -560,11 +664,9 @@ func TestTaskCreateToolsSayWhenToPassStartNowAndThatOneApprovalCoversIt(t *testi
 	}
 }
 
-// The card says that this runner acts on the owner's "Create and start": the server records it on the
-// card and offers the button only there, so a runner that would ignore the choice is never sent one.
-// It is said beside the input, never in it nor in the body the create sends, and only by the
-// single-task card.
-func TestTaskCreateCardDeclaresItActsOnCreateAndStart(t *testing.T) {
+// The single-task create card does not declare acceptsStartAfterCreate: auto-start is declared
+// on the task body before the card is raised, and there is no "Create and start" card button.
+func TestTaskCreateCardDoesNotDeclareCreateAndStart(t *testing.T) {
 	srv, hits := startNowServer(t, `{"status":"ALLOWED"}`, http.StatusCreated, `{"id":"s1"}`)
 	mcp := &mcpServer{agentID: "agent-1", sessionID: "sess-1", t: NewTransport(srv.URL, "tok")}
 
@@ -573,26 +675,16 @@ func TestTaskCreateCardDeclaresItActsOnCreateAndStart(t *testing.T) {
 	}
 	got := hits()
 	filed := got[0].body
-	if filed["toolName"] != taskCreateApprovalToolName || filed["acceptsStartAfterCreate"] != true {
-		t.Fatalf("the single-task card does not declare it: %#v", filed)
+	if filed["toolName"] != taskCreateApprovalToolName {
+		t.Fatalf("unexpected card: %#v", filed)
+	}
+	if _, declared := filed["acceptsStartAfterCreate"]; declared {
+		t.Fatalf("the single-task card must not declare acceptsStartAfterCreate: %#v", filed)
 	}
 	if input, _ := filed["input"].(map[string]interface{}); input["acceptsStartAfterCreate"] != nil {
-		t.Fatalf("the declaration leaked into the card's input: %#v", input)
+		t.Fatalf("acceptsStartAfterCreate leaked into the card's input: %#v", input)
 	}
 	if create := hitsTo(got, "POST", "/api/runner/tasks"); len(create) != 1 || create[0].body["acceptsStartAfterCreate"] != nil {
-		t.Fatalf("the declaration leaked into the create: %v", startNowPaths(got))
-	}
-
-	// Every other card is filed exactly as before.
-	srv2, hits2 := startNowServer(t, `{"status":"ALLOWED"}`, http.StatusCreated, `{"id":"s1"}`)
-	other := &mcpServer{agentID: "agent-1", sessionID: "sess-1", t: NewTransport(srv2.URL, "tok")}
-	other.callTool("project_create", map[string]interface{}{"title": "P"})
-	other.callTool("task_create_batch", map[string]interface{}{"tasks": []interface{}{
-		map[string]interface{}{"title": "a", "completionCriterion": "EVIDENCE_JUDGMENT"},
-	}})
-	for _, hit := range hitsTo(hits2(), "POST", "/approvals") {
-		if _, declared := hit.body["acceptsStartAfterCreate"]; declared {
-			t.Fatalf("%v declares Create and start: %#v", hit.body["toolName"], hit.body)
-		}
+		t.Fatalf("acceptsStartAfterCreate leaked into the create: %v", startNowPaths(got))
 	}
 }
