@@ -7513,6 +7513,7 @@ export function WorkspaceView({
           moment: row.escalatedAt ?? row.waitingSince,
           live: isOwnerExceptionCard(row),
           key: `open-item:${row.itemId}`,
+          needsReader: true,
           element: (
             <ItemAsCard
               projectId={coordinatedProjectId}
@@ -7587,6 +7588,7 @@ export function WorkspaceView({
       anchor,
       moment: blockedAt,
       key: `promotion-blocked:${current.promotionId}`,
+      needsReader: true,
       element: (
         <ProjectPromotionCard
           projectId={coordinatedProjectId}

@@ -316,11 +316,17 @@ public extension TranscriptItem {
     /// `ReceiptAnchor` takes the last row that HAS one rather than the row beside the moment.
     var clock: String? {
         switch self {
-        case .user(let bubble):      return bubble.ts
-        case .assistant(let bubble): return bubble.ts
-        case .thinking(let block):   return block.finishedTs ?? block.startedTs
-        case .toolCall(let card):    return card.ts
-        case .interrupt, .error, .authError, .autoRetry, .notice, .diagnostic, .mainCheckout: return nil
+        case .user(let bubble):              return bubble.ts
+        case .assistant(let bubble):         return bubble.ts
+        case .thinking(let block):           return block.finishedTs ?? block.startedTs
+        case .toolCall(let card):            return card.ts
+        case .interrupt(_, _, _, _, let ts): return ts
+        case .error(_, _, let ts):           return ts
+        case .authError(_, _, let ts):       return ts
+        case .autoRetry(let notice):         return notice.rawTs
+        case .notice(_, _, _, let ts):       return ts
+        case .diagnostic(let notice):        return notice.ts
+        case .mainCheckout(let item):        return item.ts
         }
     }
 }
@@ -866,6 +872,7 @@ public enum TranscriptRows {
         // multiple SubAgent delegate calls, or potential Orbit-opened turns were emitted so the
         // follow-up passes can be skipped entirely when absent.
         var stepRun: [TranscriptItem] = []
+        var deferredAfterSteps: [TranscriptRow] = []
         var hasDriveTransfer = false
         var delegateCount = 0
         var hasPotentialOrbitTurn = false
@@ -875,6 +882,10 @@ public enum TranscriptRows {
             if !stepRun.isEmpty {
                 rows.append(.steps(stepRun))
                 stepRun.removeAll(keepingCapacity: true)
+            }
+            if !deferredAfterSteps.isEmpty {
+                rows.append(contentsOf: deferredAfterSteps)
+                deferredAfterSteps.removeAll(keepingCapacity: true)
             }
         }
 
@@ -944,12 +955,12 @@ public enum TranscriptRows {
                 for card in cards { rows.append(.statusCard(card)) }
             }
             if !anchoredDecisions.isEmpty, let cards = anchoredDecisions.removeValue(forKey: item.id) {
-                flushSteps()
+                let ordered: [DeliveredDecisionCard]
                 if cards.count > 1 {
                     // Sort timed `.at(moment)` cards chronologically in place while keeping
                     // `.onArrival` cards in their original slots (e.g., an `.onArrival` question
                     // stays ahead of a later `.at(moment)` receipt anchored to the same item).
-                    var ordered = cards
+                    var sorted = cards
                     var timedSlots: [Int] = []
                     var timedEntries: [(card: DeliveredDecisionCard, at: Date, offset: Int)] = []
                     for (offset, card) in cards.enumerated() {
@@ -961,12 +972,17 @@ public enum TranscriptRows {
                     if timedEntries.count > 1 {
                         timedEntries.sort { ($0.at, $0.offset) < ($1.at, $1.offset) }
                         for (slot, entry) in zip(timedSlots, timedEntries) {
-                            ordered[slot] = entry.card
+                            sorted[slot] = entry.card
                         }
                     }
+                    ordered = sorted
+                } else {
+                    ordered = cards
+                }
+                if stepRun.isEmpty {
                     for card in ordered { rows.append(.decisionCard(card)) }
                 } else {
-                    for card in cards { rows.append(.decisionCard(card)) }
+                    for card in ordered { deferredAfterSteps.append(.decisionCard(card)) }
                 }
             }
             if !anchoredChat.isEmpty, let cards = anchoredChat.removeValue(forKey: item.id) {

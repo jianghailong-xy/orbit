@@ -1350,6 +1350,7 @@ private final class TranscriptRowsMemo {
         let scheduleRunStripID: String?
         let chatCards: [TranscriptChatCard]
         let watches: [String: WatchSessionSummary]
+        let settledFoldSignature: [String: SettledExceptionFold.Standing]
         let settledFoldsOpen: Set<String>
     }
 
@@ -2166,6 +2167,7 @@ struct TranscriptView: View {
             scheduleRunStripID: console.scheduleRun?.run.id,
             chatCards: chatCards?.cards ?? [],
             watches: app.watches?.summaries ?? [:],
+            settledFoldSignature: console.settledFoldSignature,
             settledFoldsOpen: settledFoldsOpen)
         return rowsMemo.value(for: key) {
             let built = builtRows
@@ -3495,7 +3497,7 @@ struct TranscriptItemView: View {
             } else {
                 ToolCardView(card: c, fullPayload: fullPayload)
             }
-        case .interrupt(_, _, let runnerRestart, let runnerUpdate):
+        case .interrupt(_, _, let runnerRestart, let runnerUpdate, _):
             if let runnerUpdate {
                 // The owner's Update Now cut it: the web's line, its ⊘ included (D4).
                 Text(RunnerPageCopy.runnerUpdateInterruptedLine(version: runnerUpdate.targetVersion))
@@ -3505,7 +3507,7 @@ struct TranscriptItemView: View {
                 Label(runnerRestart ? "Interrupted — the runner restarted" : "Interrupted", systemImage: "stop.circle")
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
-        case .error(_, let message):
+        case .error(_, let message, _):
             if let console, console.executesDsh, let repair = DshRuntime.repair(message) {
                 DshRepairCardView(console: console, repair: repair).orbitCardWidth()
             } else if let repair = EngineAuth.antigravityRepair(message), let console, console.executesAntigravity {
@@ -3516,7 +3518,7 @@ struct TranscriptItemView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red).textSelection(.enabled)
             }
-        case .authError(let id, let message):
+        case .authError(let id, let message, _):
             if let console {
                 AuthErrorCardView(console: console, message: message,
                                   ts: console.state.authErrorMeta[id]?.ts,
@@ -3536,7 +3538,7 @@ struct TranscriptItemView: View {
                 Label(notice.shownMessage, systemImage: "clock.fill")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
-        case .notice(let id, let message, _):
+        case .notice(let id, let message, _, _):
             // A heads-up, not a failure — web's `.chat-notice`: the warning tone at label size,
             // behind the triangle. An account switch the conversation has moved past is history,
             // muted with the sign-in card it came with.

@@ -372,4 +372,74 @@ final class OrbitExchangeFoldTests: XCTestCase {
         XCTAssertTrue(OrbitExchangeFold.asksOwner("ask_owner"))
         XCTAssertFalse(OrbitExchangeFold.asksOwner("mcp__orbit__task_ask_ownership"))
     }
+
+    func testDoesNotFoldLandingCandidateCall() {
+        let head = UserBubble(id: "u1", text: "From Orbit · project \"Link\" has news about B1",
+                              ts: "2026-11-11T09:00:00Z", pending: false, queued: false,
+                              coordinatorDelivery: CoordinatorDelivery(
+                                kind: .evidenceSubmitted,
+                                task: nil,
+                                revision: 2, count: nil, deliveredAt: "2026-11-11T09:00:00Z",
+                                toCoordinator: true))
+        let call = ToolCard(id: "c1", name: "mcp__orbit__landing_submit_candidate", input: .object([:]),
+                            result: "ok", resultImages: [], status: .ok, inputSeq: 2,
+                            inputTruncated: false, resultSeq: 3, resultTruncated: false)
+        let reply = AssistantBubble(id: "a1", text: "Submitted.", streamingText: "",
+                                    ts: "2026-11-11T09:01:00Z")
+        let tail = UserBubble(id: "u2", text: "Thanks", ts: "2026-11-11T09:02:00Z",
+                              pending: false, queued: false)
+        let rows: [TranscriptRow] = [
+            .item(.user(head)),
+            .item(.toolCall(call)),
+            .item(.assistant(reply)),
+            .item(.user(tail)),
+        ]
+        let folded = OrbitExchangeFold.fold(rows)
+        XCTAssertFalse(folded.contains { if case .exchanges = $0 { return true }; return false })
+    }
+
+    func testFoldsInertPermissionModeLineAndReceiptsWhileKeepingActionableCards() {
+        let delivery = CoordinatorDelivery(
+            kind: .evidenceSubmitted,
+            task: nil,
+            revision: 2, count: nil, deliveredAt: "2026-11-11T09:00:00Z",
+            toCoordinator: true)
+        let head1 = UserBubble(id: "u1", text: "From Orbit", ts: "2026-11-11T09:00:00Z",
+                               pending: false, queued: false, coordinatorDelivery: delivery)
+        let reply1 = AssistantBubble(id: "a1", text: "Confirmed.", streamingText: "", ts: "2026-11-11T09:01:00Z")
+        let modeLine = DeliveredDecisionCard(
+            kind: .permissionModeLine(PermissionModeLine(
+                id: "pm1", at: "2026-11-11T09:00:30Z", seq: 2,
+                before: "Claude stays in ", mode: "Default", after: "", gap: false)),
+            placement: .onArrival(afterItemID: "u1"))
+        let receipt = DeliveredDecisionCard(
+            kind: .evidenceDecisionReceipt(decided: RecordedEvidenceDecision(
+                taskId: "t1", title: "T1", projectId: nil, evidenceRevision: "1",
+                decision: .confirm, note: nil, decidedAt: "2026-11-11T09:00:40Z",
+                decidedByType: "USER")),
+            placement: .at("2026-11-11T09:00:40Z"))
+
+        let head2 = UserBubble(id: "u2", text: "From Orbit", ts: "2026-11-11T09:02:00Z",
+                               pending: false, queued: false, coordinatorDelivery: delivery)
+        let reply2 = AssistantBubble(id: "a2", text: "Blocked.", streamingText: "", ts: "2026-11-11T09:03:00Z")
+        let escalated = DeliveredDecisionCard(kind: .escalatedItem(itemID: "item-1"),
+                                              placement: .onArrival(afterItemID: "u2"))
+        let tail = UserBubble(id: "u3", text: "Latest", ts: "2026-11-11T09:04:00Z",
+                              pending: false, queued: false)
+
+        let rows: [TranscriptRow] = [
+            .item(.user(head1)),
+            .decisionCard(modeLine),
+            .decisionCard(receipt),
+            .item(.assistant(reply1)),
+            .item(.user(head2)),
+            .decisionCard(escalated),
+            .item(.assistant(reply2)),
+            .item(.user(tail)),
+        ]
+        let folded = OrbitExchangeFold.fold(rows)
+        let exchangeCount = folded.filter { if case .exchanges = $0 { return true }; return false }.count
+        XCTAssertEqual(exchangeCount, 1, "turn with inert mode line & receipt folds; turn with escalatedItem stays open")
+        XCTAssertTrue(folded.contains { if case .decisionCard(let c) = $0 { return c.id == escalated.id }; return false })
+    }
 }

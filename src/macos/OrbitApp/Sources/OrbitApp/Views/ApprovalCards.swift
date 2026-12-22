@@ -3339,7 +3339,7 @@ private struct EvidenceDecisionReceiptCard: View {
                     .background(Color.blue.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
                 Text(decided.recordedByAgent ? EvidenceDecisions.agentRecordedHeading
                                              : EvidenceDecisions.recordedHeading)
-                    .font(.orbitLabel.weight(.semibold))
+                    .font(.orbitProse.bold())
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -3366,7 +3366,7 @@ private struct EvidenceDecisionReceiptCard: View {
                 }
                 .buttonStyle(.plain)
                 if noteOpen {
-                    Text("\(EvidenceDecisions.noteLabel(decided))：\(note)")
+                    Text("\(EvidenceDecisions.noteLabel(decided)): \(note)")
                         .font(.orbitLabel).foregroundStyle(.secondary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
