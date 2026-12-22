@@ -8827,7 +8827,7 @@ final class ConsoleModel {
             PendingApproval(id: $0.id, kind: Approvals.kind(toolName: $0.toolName),
                             toolName: $0.toolName, input: $0.input,
                             translation: ApprovalTranslation.parse($0.translation),
-                            toolUseId: $0.toolUseId)
+                            toolUseId: $0.toolUseId, subagentRunId: $0.subagentRunId)
         }, knownBefore: knownBefore)
         publishStateNow()
     }

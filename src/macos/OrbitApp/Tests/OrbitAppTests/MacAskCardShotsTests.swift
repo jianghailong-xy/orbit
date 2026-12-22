@@ -18,6 +18,25 @@ final class MacAskCardShotsTests: XCTestCase {
                 try shoot("\(name)-\(dark ? "dark" : "light")", ApprovalCard(console: console(), approval: approval), dark: dark)
             }
         }
+        // The same three kinds, asked by a SubAgent whose delegate call is not loaded: named "Agent".
+        for (name, kind, tool, input) in [
+            ("subagent-bash", .tool, "Bash", #"{"command":"swift test"}"#),
+            ("subagent-plan", .plan, "ExitPlanMode", #"{"plan":"Read the callback, then fix it."}"#),
+            ("subagent-question", .question, "AskUserQuestion",
+             #"{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A"},{"label":"B"}]}]}"#),
+        ] as [(String, PendingApproval.Kind, String, String)] {
+            let approval = PendingApproval(id: name, kind: kind, toolName: tool,
+                                           input: try JSONDecoder().decode(JSONValue.self, from: Data(input.utf8)),
+                                           toolUseId: "run9:toolu_1", subagentRunId: "run9")
+            for dark in [false, true] {
+                try shoot("\(name)-\(dark ? "dark" : "light")", ApprovalCard(console: console(), approval: approval), dark: dark)
+            }
+        }
+        for dark in [false, true] {
+            try shoot("subagent-named-\(dark ? "dark" : "light")",
+                      frame("Create task?", MacCardFace())
+                        .environment(\.askingSubagent, "Agent · Port the retry to the Go runner"), dark: dark)
+        }
         // The frames the delivered cards wear, whose rows come from the server's reads.
         for dark in [false, true] {
             try shoot("frames-\(dark ? "dark" : "light")", VStack(spacing: 14) {
@@ -98,6 +117,10 @@ final class MacAskCardShotsTests: XCTestCase {
         ("create", "orbit_task_create", #"""
         {"title":"Fix the login redirect","description":"Read the callback first.","acceptanceCriteria":"The redirect lands on the page asked for.",
          "completionCriterion":"EXECUTABLE","preview":{"taskCount":1,"startingNow":1,"lists":[{"title":"Launch"}],"tasks":[{"title":"Fix the login redirect"}]}}
+        """#),
+        ("create-project", "orbit_project_create", #"""
+        {"title":"Atlas","goal":"Ship the atlas.","brief":"Start from the **old map**.","acceptanceCriteriaItems":[{"text":"The atlas opens."}],
+         "coordinator":{"mode":"new","currentProject":{"title":"Launch"},"workspace":{"name":"web"}}}
         """#),
         ("dag", "orbit_dag_change", #"""
         {"note":"The page no longer needs the queue.","preview":{"listTitle":"Launch","becomingRunnable":1,"becomingBlocked":0,

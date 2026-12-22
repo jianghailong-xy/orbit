@@ -43,7 +43,17 @@ private struct StackedCardActionsKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct AskingSubagentKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
 extension EnvironmentValues {
+    /// The SubAgent line over the head of a card one asked (`SubagentBlock.askingLine`).
+    var askingSubagent: String? {
+        get { self[AskingSubagentKey.self] }
+        set { self[AskingSubagentKey.self] = newValue }
+    }
+
     /// Inside `MacAskCard`, whose head already names the card and who composed it.
     var inMacCard: Bool {
         get { self[InMacCardKey.self] }
@@ -117,11 +127,17 @@ struct MacAskCard<Content: View, Actions: View>: View {
         self.actions = actions()
     }
 
+    @Environment(\.askingSubagent) private var askingSubagent
+
     private typealias Palette = OrbitTokens.Palette
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: face.tone == .toolCall ? 12 : 10)
         VStack(alignment: .leading, spacing: 0) {
+            if let askingSubagent {
+                AskingSubagentLine(text: askingSubagent, inset: inset)
+                    .background { Rectangle().fill(headFill) }
+            }
             head
             rule
             VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) { content }
@@ -165,7 +181,7 @@ struct MacAskCard<Content: View, Actions: View>: View {
             if let badge = face.badge { self.badge(badge) }
             if let chip = face.chip { provenance(chip) }
         }
-        .padding(.horizontal, inset).padding(.vertical, 10)
+        .padding(.horizontal, inset).padding(.top, askingSubagent == nil ? 10 : 4).padding(.bottom, 10)
         .background { Rectangle().fill(headFill) }
     }
 
@@ -230,6 +246,21 @@ struct MacAskCard<Content: View, Actions: View>: View {
         case .warning: return Palette.bgRaised
         case .toolCall: return Palette.bgSubtle
         }
+    }
+}
+
+/// Which SubAgent asks, over the card's head (web's `.approval-subagent`).
+struct AskingSubagentLine: View {
+    let text: String
+    let inset: CGFloat
+
+    var body: some View {
+        Text(text)
+            .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+            .lineLimit(1).truncationMode(.tail)
+            .help(text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, inset).padding(.top, 8)
     }
 }
 

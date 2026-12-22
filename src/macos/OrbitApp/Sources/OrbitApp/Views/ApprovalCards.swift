@@ -28,6 +28,10 @@ struct ApprovalCard: View {
             UntranslatedDecisionRow(console: console, approval: approval)
         }
         .environment(\.approvalReviewTarget, .approval(id: approval.id))
+        #if os(macOS)
+        .environment(\.askingSubagent, SubagentBlock.askingLine(approval, state: console.state,
+                                                                runs: console.subagentRuns))
+        #endif
     }
 }
 
@@ -936,6 +940,7 @@ struct QuestionCard: View {
     #if os(macOS)
     /// Which question's own-answer field is being typed in: it draws the field's focused edge.
     @FocusState private var focusedField: String?
+    @Environment(\.askingSubagent) private var askingSubagent
     #else
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -1029,11 +1034,12 @@ struct QuestionCard: View {
         let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius)
         let rule = Rectangle().fill(Color.blue.opacity(0.28)).frame(height: 1)
         return VStack(alignment: .leading, spacing: 0) {
+            if let askingSubagent { AskingSubagentLine(text: askingSubagent, inset: 14) }
             // Web's `.approval-head`: the ❓ and its words, on the card's tint.
             Text("❓ Claude has a question for you")
                 .font(.orbitProse.bold())
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14).padding(.vertical, 12)
+                .padding(.horizontal, 14).padding(.top, askingSubagent == nil ? 12 : 4).padding(.bottom, 12)
             rule
             questionList
                 .padding(.horizontal, 14).padding(.vertical, 6)
