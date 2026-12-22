@@ -1126,6 +1126,8 @@ interface HandedTurn {
 // is swallowing the message, and a fourth hand-over asks the same question the last three asked.
 /** The subtype a runner completes a `setconfig` turn with (runner-go claude_setconfig.go subtypeSetConfig). */
 const TURN_COMPLETE_SETCONFIG = 'setconfig';
+const TURN_COMPLETE_DELIVERY_UNCONFIRMED = 'delivery_unconfirmed';
+const TURN_COMPLETE_DELIVERY_FAILED = 'delivery_failed';
 
 // See the delivery count in `turnComplete` for what it bounds and how it is spent.
 const UNANSWERED_DELIVERY_BUDGET = 3;
@@ -8557,6 +8559,13 @@ export class RunnerApiController {
       // decision ④, §10). It ran, so it is answered and billed like any turn, and it is not replayed; but the session
       // does not fail: it rests resumable with the stopped sentence, or waits under the hold when messages are queued.
       const regionStopped = dto.subtype === CLAUDE_REGION_STOPPED_SUBTYPE;
+      // An unconfirmed delivery means the runner cannot prove whether the engine received the
+      // message, so auto-retrying or requeuing to PENDING could duplicate side effects. Settle
+      // the turn ANSWERED and leave retrying to the user's explicit manual action.
+      const deliveryUnconfirmed =
+        dto.subtype === TURN_COMPLETE_DELIVERY_UNCONFIRMED
+        || (dto.subtype === TURN_COMPLETE_DELIVERY_FAILED
+          && Boolean(dto.result?.includes('delivery unconfirmed:') || dto.error?.includes('delivery unconfirmed:')));
       // A turn that failed mid-run (e.g. an API/content-filter error the workspace couldn't
       // recover from — the runner reports such turns as FAILED) would otherwise park at
       // AWAITING_INPUT, which is indistinguishable from an ordinary idle session: the list
@@ -8652,6 +8661,7 @@ export class RunnerApiController {
         && await stopOvertookTarget(tx, sessionId, completedTurn.seq);
       const unanswered =
         !regionStopped
+        && !deliveryUnconfirmed
         && !settledByItsRun
         && !stoppedUnrun
         && completedTurn?.kind === 'message'
@@ -8728,6 +8738,7 @@ export class RunnerApiController {
         dto.status === RunStatus.FAILED
         // A region stop is no credential's failure: the session waits under the hold (§10, §11).
         && !regionStopped
+        && !deliveryUnconfirmed
         && completedTurn?.kind === 'message'
         && current.retryAt == null
         // Only a configured provider's slug can name a pool, as in quotaRetryAt.
