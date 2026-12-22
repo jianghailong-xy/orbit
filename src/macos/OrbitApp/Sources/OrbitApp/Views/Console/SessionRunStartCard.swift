@@ -15,6 +15,7 @@ struct SessionRunStartCardView: View {
     @Environment(AppModel.self) private var appModel
     /// Use another provider's list of the credentials the session's Claude Code can move to.
     @State private var choosingProvider = false
+    @State private var retryingClone = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -23,8 +24,10 @@ struct SessionRunStartCardView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(card.why).font(.orbitLabel.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                Text(bodyText).font(.orbitLabel).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !card.body.isEmpty || card.link != nil {
+                    Text(bodyText).font(.orbitLabel).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             // The machine facts: the refusal's code and ref, the runner's own words. Monospaced
             // and selectable, because the thing a reader does with a git error is copy it.
@@ -96,10 +99,12 @@ struct SessionRunStartCardView: View {
     private func drawable(_ action: SessionRunStart.Action) -> Bool {
         switch action.kind {
         case .startItAgain, .sendItAgain, .openRunner, .chatAboutThis: return true
+        case .openProviders: return console.runnerID != nil
         case .otherProvider: return !otherProviders.isEmpty
         case .moveSession: return onMove != nil
         // Only where the runner checks at all (`region` is nil where it doesn't).
         case .checkAgain: return console.runnerRegion != nil
+        case .retryClone: return console.cloneWorkspaceID != nil
         }
     }
 
@@ -109,11 +114,22 @@ struct SessionRunStartCardView: View {
         case .startItAgain: Task { await console.startRefusedRunAgain() }
         case .sendItAgain: Task { await console.retryLastMessage() }
         case .chatAboutThis: console.chatAboutRunStart()
+        case .openProviders:
+            if let runnerID = console.runnerID { appModel.openRunnerEngine(runnerID, engine: console.engine) }
         case .openRunner:
             if let runnerID = console.runnerID { appModel.route(to: .runner(runnerID)) }
         case .otherProvider: choosingProvider = true
         case .moveSession: onMove?()
         case .checkAgain: Task { await console.checkRegionAgain() }
+        case .retryClone:
+            guard let workspaceID = console.cloneWorkspaceID, !retryingClone else { return }
+            retryingClone = true
+            Task {
+                if let why = await appModel.retryClone(workspaceID: workspaceID) {
+                    appModel.showToast(MachineSetupCopy.CLONE_RETRY_FAILED, detail: why, tone: .error)
+                }
+                retryingClone = false
+            }
         }
     }
 
@@ -121,9 +137,10 @@ struct SessionRunStartCardView: View {
         switch action.kind {
         case .startItAgain: return console.startingRun || console.taskID == nil
         case .sendItAgain: return console.sending || console.retryInFlight
-        case .openRunner: return console.runnerID == nil
+        case .openProviders, .openRunner: return console.runnerID == nil
         case .chatAboutThis, .otherProvider, .moveSession: return false
         case .checkAgain: return console.regionChecking || console.runnerOnline == false
+        case .retryClone: return retryingClone || console.cloneWorkspaceID == nil
         }
     }
 }

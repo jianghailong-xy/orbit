@@ -79,7 +79,13 @@ export interface WikiPlanPreviewStop {
 export interface WikiPlanPreview {
   docs: WikiPlanPreviewDoc[];
   stops: WikiPlanPreviewStop[];
-  counts: { added: number; removed: number; changed: number; renumbered: number; fields: number };
+  /**
+   * Sections added, removed and changed, not counting the ones moved between the card's documents, which `moved`
+   * counts once each; documents' fields, and their names (`fieldNames`, in the order the documents name them); the
+   * categories the change opens.
+   */
+  counts: { added: number; removed: number; changed: number; moved: number; renumbered: number; fields: number; categories: number };
+  fieldNames: WikiChatPlanField[];
 }
 
 type BaseDoc = WikiPlanVersion['docs'][number];
@@ -119,7 +125,8 @@ export function wikiPlanPreview(base: WikiPlanVersion, change: WikiChatPlanChang
   if (!draft) return null;
   const categories = [...base.categories, ...draft.categories];
   const stops: WikiPlanPreviewStop[] = [];
-  const counts = { added: 0, removed: 0, changed: 0, renumbered: 0, fields: 0 };
+  const counts = { added: 0, removed: 0, changed: 0, moved: change.moves.length, renumbered: 0, fields: 0, categories: draft.categories.length };
+  const fieldNames: WikiChatPlanField[] = [];
   const moveStops = new Map<string, number>();
   const docs = change.docs.map((view): WikiPlanPreviewDoc => {
     const next = draft.docs.find((doc) => doc.slug === view.slug)!;
@@ -192,6 +199,7 @@ export function wikiPlanPreview(base: WikiPlanVersion, change: WikiChatPlanChang
     if (fields.length > 0) {
       fieldsStop = stops.length;
       counts.fields += fields.length;
+      for (const one of fields) if (!fieldNames.includes(one.field)) fieldNames.push(one.field);
       stops.push({ ids: [wikiPlanFieldsId(view.slug)], doc: view.slug, anchor: wikiPlanPreviewAnchor(view.slug, 'fields'), label: `${view.number} document fields` });
     }
     rows.forEach((row, i) => {
@@ -233,7 +241,7 @@ export function wikiPlanPreview(base: WikiPlanVersion, change: WikiChatPlanChang
       sectionsAfter: next.sections.length,
     };
   });
-  return { docs, stops, counts };
+  return { docs, stops, counts, fieldNames };
 }
 
 /** A document's rows as drawn: runs of two or more kept sections fold into one line that says where they were. */
@@ -286,38 +294,78 @@ export function wikiPlanListDiff(before: readonly string[], after: readonly stri
   return wikiDocSentenceDiff(before, after).rows;
 }
 
+export type WikiPlanChipTone = 'add' | 'rem' | 'chg' | 'mv' | 'doc';
+
 /**
- * The counts the card wears (board wiki-plan-change-diff 02 ②): "+1 document", "+8 sections", "−1 section", "~3 changed",
- * "5 fields". Renumbering is left off: it follows from the others, and the preview says each section's "was §N".
+ * The counts the card wears (board wiki-plan-change-diff 04 ①): "+1 document", "+1 category", "+8 sections",
+ * "−1 section", "~3 changed", "3 moved", and the documents' own fields by name in a neutral chip ("Document title ·
+ * category", three at most, then "+2"). Renumbering is left off: it follows from the others, and the preview says
+ * each section's "was §N". A moved section is neither removed nor added: it goes on with its words, elsewhere.
  */
-export function wikiPlanPreviewChips(preview: Pick<WikiPlanPreview, 'docs' | 'counts'>): Array<{ tone: 'add' | 'rem' | 'chg'; text: string }> {
+export function wikiPlanPreviewChips(preview: Pick<WikiPlanPreview, 'docs' | 'counts' | 'fieldNames'>): Array<{ tone: WikiPlanChipTone; text: string }> {
   const { counts } = preview;
-  const chips: Array<{ tone: 'add' | 'rem' | 'chg'; text: string }> = [];
+  const chips: Array<{ tone: WikiPlanChipTone; text: string }> = [];
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const docs = preview.docs.filter((doc) => doc.added).length;
   if (docs > 0) chips.push({ tone: 'add', text: `+${plural(docs, 'document')}` });
+  if (counts.categories > 0) chips.push({ tone: 'add', text: `+${counts.categories} ${counts.categories === 1 ? 'category' : 'categories'}` });
   if (counts.added > 0) chips.push({ tone: 'add', text: `+${plural(counts.added, 'section')}` });
   if (counts.removed > 0) chips.push({ tone: 'rem', text: `−${plural(counts.removed, 'section')}` });
   if (counts.changed > 0) chips.push({ tone: 'chg', text: `~${counts.changed} changed` });
-  if (counts.fields > 0) chips.push({ tone: 'chg', text: plural(counts.fields, 'field') });
+  if (counts.moved > 0) chips.push({ tone: 'mv', text: `${counts.moved} moved` });
+  if (preview.fieldNames.length > 0) {
+    const words = preview.fieldNames.map((field) => (WIKI_CHAT_COPY.planFields as Record<string, string>)[field] ?? field);
+    const more = words.length > 3 ? ` +${words.length - 3}` : '';
+    chips.push({ tone: 'doc', text: `Document ${words.slice(0, 3).join(' · ')}${more}` });
+  }
   return chips;
 }
 
 /** The most ticks a document's change map draws; a longer document's sections share ticks. */
 export const WIKI_PLAN_MAP_TICKS = 40;
 
+/** A tick of a change map: a section's kind, or moved — out of or into another document of the card. */
+export type WikiPlanTick = WikiPlanPreviewRowKind | 'moved';
+
+const tickOf = (row: WikiPlanPreviewRow): WikiPlanTick => (row.movedFrom || row.movedTo ? 'moved' : row.kind);
+
 /**
- * A document's change map on the card (board wiki-plan-change-diff 02 ② c): a tick per section in the change's order,
+ * A document's change map on the card (board wiki-plan-change-diff 04 ① b): a tick per section in the change's order,
  * removed ones where they stood. Past `max` sections, runs of them share a tick, which wears the most telling kind of
- * its sections: added, then changed, then removed.
+ * its sections: removed first, then added, changed and moved, so the change that loses words is never hidden.
  */
-export function wikiPlanMapTicks(rows: readonly WikiPlanPreviewRow[], max = WIKI_PLAN_MAP_TICKS): WikiPlanPreviewRowKind[] {
-  if (rows.length <= max) return rows.map((row) => row.kind);
-  const rank: WikiPlanPreviewRowKind[] = ['added', 'changed', 'removed', 'same'];
+export function wikiPlanMapTicks(rows: readonly WikiPlanPreviewRow[], max = WIKI_PLAN_MAP_TICKS): WikiPlanTick[] {
+  if (rows.length <= max) return rows.map(tickOf);
+  const rank: WikiPlanTick[] = ['removed', 'added', 'changed', 'moved', 'same'];
   return Array.from({ length: max }, (_, i) => {
-    const run = rows.slice(Math.floor((i * rows.length) / max), Math.floor(((i + 1) * rows.length) / max));
-    return rank.find((kind) => run.some((row) => row.kind === kind)) ?? 'same';
+    const run = rows.slice(Math.floor((i * rows.length) / max), Math.floor(((i + 1) * rows.length) / max)).map(tickOf);
+    return rank.find((kind) => run.includes(kind)) ?? 'same';
   });
+}
+
+/** "§2–9", "§13 and §15", "§1, §4 and §6–7": places, runs of consecutive ones joined. */
+function placesOf(numbers: readonly number[]): string {
+  const runs: string[] = [];
+  for (let i = 0; i < numbers.length; ) {
+    let j = i;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j]! + 1) j += 1;
+    runs.push(j > i ? `§${numbers[i]}–${numbers[j]}` : `§${numbers[i]}`);
+    i = j + 1;
+  }
+  return runs.length < 2 ? runs.join('') : `${runs.slice(0, -1).join(', ')} and ${runs[runs.length - 1]}`;
+}
+
+/** The change map in words, for its title and a screen reader: "§2–9 added, §13 and §15 changed, 1 removed, 3 moved". */
+export function wikiPlanMapWords(rows: readonly WikiPlanPreviewRow[]): string {
+  const parts: string[] = [];
+  const at = (kind: WikiPlanTick) => rows.filter((row) => tickOf(row) === kind && row.number !== null).map((row) => row.number!);
+  if (at('added').length > 0) parts.push(`${placesOf(at('added'))} added`);
+  if (at('changed').length > 0) parts.push(`${placesOf(at('changed'))} changed`);
+  const removed = rows.filter((row) => tickOf(row) === 'removed').length;
+  if (removed > 0) parts.push(`${removed} removed`);
+  const moved = rows.filter((row) => tickOf(row) === 'moved').length;
+  if (moved > 0) parts.push(`${moved} moved`);
+  return parts.join(', ') || 'No section changes';
 }
 
 /** The decision of each stop in a preview: kept, dropped, or not yet decided (which an Apply keeps). */
@@ -328,9 +376,191 @@ export function wikiPlanDroppedIds(stops: readonly WikiPlanPreviewStop[], decisi
   return stops.flatMap((stop, i) => (decisions.get(i) === 'dropped' ? stop.ids : []));
 }
 
-/** The banner's tally: "2 kept · 1 dropped · 3 left". */
-export function wikiPlanTally(total: number, decisions: ReadonlyMap<number, WikiPlanStopDecision>): string {
-  const kept = [...decisions.values()].filter((one) => one === 'kept').length;
-  const dropped = [...decisions.values()].filter((one) => one === 'dropped').length;
-  return `${kept} kept · ${dropped} dropped · ${total - kept - dropped} left`;
+/** A document's row in the Documents block (board wiki-plan-change-diff 04 ④). */
+export interface WikiPlanDirRow {
+  /**
+   * changed: a document the change changes, in its category; added: a new one; moved: one the change files under
+   * another category, where it lands; ghost: where that one stood; shifted: one the change leaves as it was, whose
+   * number moves because a document before it left its category.
+   */
+  kind: 'changed' | 'added' | 'moved' | 'ghost' | 'shifted';
+  slug: string;
+  /** Its number once the change is in; a ghost's, where it stood. */
+  number: string;
+  /** Its number in the version the card was drafted on, when that differs; null for a new one. */
+  was: string | null;
+  title: string;
+  /** The title it had, when the change renames it. */
+  titleBefore: string | null;
+  /** What happens to it, tersely: "2 → 3.5 · ~1 changed", "renamed", "new · 6 sections · after 3.4 多端同步", "from 4.2 · Runner", "→ 3.6", "was 4.3". */
+  note: string;
+  /** The preview's stops that change it: what its progress counts and Drop document drops. Empty for ghosts and shifted rows. */
+  stops: number[];
+}
+
+export interface WikiPlanDirGroup {
+  key: string;
+  title: string;
+  /** A category the change opens. */
+  opens: boolean;
+  /** Its rows; a run of two or more shifted documents after the first folds into one line. */
+  rows: Array<{ row: WikiPlanDirRow } | { fold: WikiPlanDirRow[] }>;
+}
+
+type DirDoc = { slug: string; category: string; title: string };
+
+/** Each document's number in a plan: its category's place, then its place among that category's documents ("3.1"). */
+function numbersOf(categories: ReadonlyArray<{ key: string }>, docs: readonly DirDoc[]): Map<string, string> {
+  const counted = new Map<string, number>();
+  const out = new Map<string, string>();
+  for (const doc of docs) {
+    const n = (counted.get(doc.category) ?? 0) + 1;
+    counted.set(doc.category, n);
+    const at = categories.findIndex((one) => one.key === doc.category);
+    out.set(doc.slug, `${at < 0 ? categories.length + 1 : at + 1}.${n}`);
+  }
+  return out;
+}
+
+/**
+ * What a plan card's change does to the plan's table of contents (board wiki-plan-change-diff 04 ④): only the categories
+ * it touches, each with the documents it changes, adds or files there, where a moved one stood, and the documents whose
+ * numbers shift behind it. Documents are placed as the press places them (`applyChange` in the apiserver's
+ * wiki-plan.ts): in place while they keep their category, else after the last of their category. `dropped` holds the
+ * preview's dropped stops: a move dropped is said so ("1 move dropped").
+ */
+export function wikiPlanDirectory(
+  base: Pick<WikiPlanVersion, 'categories' | 'docs'>,
+  change: WikiChatPlanChangeView,
+  preview: WikiPlanPreview,
+  dropped: ReadonlySet<number> = new Set(),
+): WikiPlanDirGroup[] {
+  const draft = change.draft;
+  if (!draft) return [];
+  const categories = [...base.categories, ...draft.categories];
+  const before: DirDoc[] = base.docs.map((doc) => ({ slug: doc.slug, category: doc.category, title: doc.title }));
+  const after: DirDoc[] = [...before];
+  for (const next of draft.docs) {
+    const one = { slug: next.slug, category: next.category, title: next.title };
+    const at = after.findIndex((doc) => doc.slug === next.slug);
+    if (at >= 0 && after[at]!.category === next.category) after[at] = one;
+    else {
+      if (at >= 0) after.splice(at, 1);
+      const last = after.map((doc) => doc.category).lastIndexOf(next.category);
+      after.splice(last < 0 ? after.length : last + 1, 0, one);
+    }
+  }
+  const was = numbersOf(base.categories, before);
+  const now = numbersOf(categories, after);
+  const changed = new Set(draft.docs.map((doc) => doc.slug));
+  const titleOf = (key: string) => categories.find((one) => one.key === key)?.title ?? key;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  const stopsOf = (slug: string): number[] => {
+    const doc = preview.docs.find((one) => one.slug === slug);
+    if (!doc) return [];
+    const stops = new Set<number>();
+    if (doc.fieldsStop !== null) stops.add(doc.fieldsStop);
+    for (const row of doc.rows) if (row.stop !== null) stops.add(row.stop);
+    return [...stops].sort((a, b) => a - b);
+  };
+
+  const noteOf = (slug: string, kind: WikiPlanDirRow['kind']): string => {
+    const doc = preview.docs.find((one) => one.slug === slug)!;
+    const view = change.docs.find((one) => one.slug === slug)!;
+    const parts: string[] = [];
+    if (kind === 'added') {
+      parts.push('new', plural(doc.sectionsAfter, 'section'));
+      const at = after.findIndex((one) => one.slug === slug);
+      const left = after[at - 1];
+      if (left && left.category === after[at]!.category) parts.push(`after ${now.get(left.slug)} ${left.title}`);
+      return parts.join(' · ');
+    }
+    if (kind === 'moved') parts.push(`from ${was.get(slug)} · ${titleOf(before.find((one) => one.slug === slug)!.category)}`);
+    // Its sections moving out, by where they go; a dropped move is said so, not counted.
+    const out = new Map<string, number>();
+    let droppedMoves = 0;
+    for (const row of doc.rows) {
+      if (!row.movedTo) continue;
+      if (row.stop !== null && dropped.has(row.stop)) droppedMoves += 1;
+      else out.set(row.movedTo.split(' §')[0]!, (out.get(row.movedTo.split(' §')[0]!) ?? 0) + 1);
+    }
+    for (const [to, n] of out) parts.push(`${n} → ${to}`);
+    const own = (kindOf: WikiPlanPreviewRowKind) => doc.rows.filter((row) => row.kind === kindOf && !row.movedFrom && !row.movedTo).length;
+    if (own('added') > 0) parts.push(`+${own('added')}`);
+    if (own('removed') > 0) parts.push(`−${own('removed')}`);
+    if (own('changed') > 0) parts.push(`~${own('changed')} changed`);
+    const into = doc.rows.filter((row) => row.movedFrom).length;
+    if (into > 0) parts.push(`${into} moved in`);
+    if (droppedMoves > 0) parts.push(`${plural(droppedMoves, 'move')} dropped`);
+    if (view.fields.includes('title')) parts.push('renamed');
+    const others = view.fields.filter((field) => field !== 'title' && field !== 'category');
+    if (others.length > 0) parts.push(others.map((field) => (WIKI_CHAT_COPY.planFields as Record<string, string>)[field] ?? field).join(' · '));
+    return parts.join(' · ');
+  };
+
+  const groups = new Map<string, WikiPlanDirRow[]>();
+  const push = (category: string, row: WikiPlanDirRow) => groups.set(category, [...(groups.get(category) ?? []), row]);
+  // Where moved documents stood, by category, in the old order, and each category's documents after them, shifted.
+  for (const doc of before) {
+    const next = after.find((one) => one.slug === doc.slug)!;
+    if (next.category !== doc.category) {
+      push(doc.category, { kind: 'ghost', slug: doc.slug, number: was.get(doc.slug)!, was: null, title: doc.title, titleBefore: null, note: `→ ${now.get(doc.slug)}`, stops: [] });
+    }
+  }
+  for (const doc of after) {
+    const old = before.find((one) => one.slug === doc.slug) ?? null;
+    if (!changed.has(doc.slug)) {
+      if (old && was.get(doc.slug) !== now.get(doc.slug)) {
+        push(doc.category, { kind: 'shifted', slug: doc.slug, number: now.get(doc.slug)!, was: was.get(doc.slug)!, title: doc.title, titleBefore: null, note: `was ${was.get(doc.slug)}`, stops: [] });
+      }
+      continue;
+    }
+    const kind: WikiPlanDirRow['kind'] = !old ? 'added' : old.category !== doc.category ? 'moved' : 'changed';
+    push(doc.category, {
+      kind,
+      slug: doc.slug,
+      number: now.get(doc.slug)!,
+      was: old && was.get(doc.slug) !== now.get(doc.slug) ? was.get(doc.slug)! : null,
+      title: doc.title,
+      titleBefore: old && old.title !== doc.title ? old.title : null,
+      note: noteOf(doc.slug, kind),
+      stops: stopsOf(doc.slug),
+    });
+  }
+  const placeOf = (row: WikiPlanDirRow) => {
+    const [c, n] = row.number.split('.').map(Number);
+    // A ghost sits where it stood, just before the document now at its number.
+    return c! * 10000 + n! * 10 + (row.kind === 'ghost' ? 0 : 1);
+  };
+  return categories
+    .filter((category) => groups.has(category.key))
+    .map((category) => {
+      const rows = groups.get(category.key)!.sort((a, b) => placeOf(a) - placeOf(b));
+      const out: WikiPlanDirGroup['rows'] = [];
+      for (let i = 0; i < rows.length; ) {
+        // Shifted documents: the first stays a row, two or more after it fold.
+        if (rows[i]!.kind === 'shifted') {
+          let j = i;
+          while (j + 1 < rows.length && rows[j + 1]!.kind === 'shifted') j += 1;
+          out.push({ row: rows[i]! });
+          if (j - i >= 2) out.push({ fold: rows.slice(i + 1, j + 1) });
+          else for (const row of rows.slice(i + 1, j + 1)) out.push({ row });
+          i = j + 1;
+          continue;
+        }
+        out.push({ row: rows[i]! });
+        i += 1;
+      }
+      return { key: category.key, title: category.title, opens: draft.categories.some((one) => one.key === category.key), rows: out };
+    });
+}
+
+/** A fold of shifted documents: "4.3–4.5 · 3 move up one, were 4.4–4.6". */
+export function wikiPlanDirFoldLine(rows: readonly WikiPlanDirRow[]): string {
+  const first = rows[0]!;
+  const last = rows[rows.length - 1]!;
+  const by = Number(first.was!.split('.')[1]) - Number(first.number.split('.')[1]);
+  const how = by === 1 ? 'move up one' : by === -1 ? 'move down one' : by > 0 ? `move up ${by}` : `move down ${-by}`;
+  return `${first.number}–${last.number} · ${rows.length} ${how}, were ${first.was}–${last.was}`;
 }

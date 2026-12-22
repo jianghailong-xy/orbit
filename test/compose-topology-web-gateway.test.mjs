@@ -141,7 +141,7 @@ test('gateway/nginx.conf includes the internal TLS listener by globs, which matc
   assert.ok(firewall.includes('echo "-A $CHAIN -p tcp -j REJECT --reject-with tcp-reset"'));
   const unit = read('gateway/internal-listener/orbit-gateway-internal-firewall.service');
   assert.match(unit, /^After=docker\.service\nRequires=docker\.service$/m);
-  assert.match(unit, /^ExecStart=\/usr\/local\/sbin\/orbit-gateway-internal-firewall \S+ \S+ \S+$/m);
+  assert.match(unit, /^ExecStart=\/usr\/local\/sbin\/orbit-gateway-internal-firewall \S+ \S+ \S+( \S+)*$/m);
 });
 
 // The runner link on the internal listener (gateway/internal-listener/README.md, "The runner link"): a second server on

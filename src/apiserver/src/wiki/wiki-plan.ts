@@ -54,6 +54,7 @@ import {
   wikiPlanFieldsId,
   wikiPlanMoveId,
   wikiPlanSectionId,
+  wikiSpaceSettings,
 } from '@orbit/shared';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -1027,6 +1028,9 @@ export async function wikiPlanTopics(
 // ── The service ─────────────────────────────────────────────────────────────────────────────────
 
 /** A version about to be written: everything but the number, which is taken under the lock. */
+/** What an Automatic space's maintenance writes as its decision on a proposal it took (`plan.proposals.automatic`). */
+export const WIKI_PLAN_ACCEPTED_IN_AUTOMATIC = 'Accepted and confirmed by maintenance: the wiki is in Automatic mode.';
+
 interface NewVersion {
   origin: WikiPlanOrigin;
   baseVersion: number | null;
@@ -1699,7 +1703,14 @@ export class WikiPlans {
   }
 
   /** `confirm`'s writes, in a transaction the caller holds: a plan card's press confirms the version it stored. */
-  private async confirmIn(tx: Prisma.TransactionClient, ownerId: string, spaceId: string, version: number): Promise<void> {
+  private async confirmIn(
+    tx: Prisma.TransactionClient,
+    ownerId: string,
+    spaceId: string,
+    version: number,
+    /** Who confirmed it: the owner, or null when an Automatic space's maintenance did (`plan.proposals.automatic`). */
+    confirmedByUserId: string | null = ownerId,
+  ): Promise<void> {
     await lockSpaceInUse(tx, ownerId, spaceId);
     const row = await tx.wikiPlan.findFirst({ where: { ownerId, spaceId, version }, select: { id: true, status: true } });
     if (!row) throw new NotFoundException('no such version of this plan');
@@ -1709,7 +1720,7 @@ export class WikiPlans {
     const now = new Date();
     // The one in force steps down first: a space has one confirmed version at a time.
     await tx.wikiPlan.updateMany({ where: { ownerId, spaceId, status: 'confirmed' }, data: { status: 'superseded', supersededAt: now } });
-    await tx.wikiPlan.update({ where: { id: row.id }, data: { status: 'confirmed', confirmedByUserId: ownerId, confirmedAt: now } });
+    await tx.wikiPlan.update({ where: { id: row.id }, data: { status: 'confirmed', confirmedByUserId, confirmedAt: now } });
   }
 
   /** The build a confirmation asks for. Logged, never thrown: the confirmation stands. */
@@ -1874,19 +1885,8 @@ export class WikiPlans {
 
     const base = await this.latest(this.prisma, ownerId, spaceId);
     if (!base) throw stale('this space has no plan left to change');
-    const baseContent = contentOf(base);
-    const recorded = proposal.change as unknown as { doc: unknown; category: unknown };
-    const check = new Walk(declaredOf(baseContent.newFields));
-    const doc = check.doc(recorded.doc, 'change.doc');
-    const category = recorded.category === null || recorded.category === undefined ? null : check.category(recorded.category, 'change.category');
-    const plan = doc ? applyChange(baseContent, doc, category && !baseContent.categories.some((c) => c.key === category.key) ? category : null) : baseContent;
-    checkWhole(check, plan, 'plan.');
-    await this.resolve(check, ownerId, spaceId, plan);
-    const target = { min: base.docsMin, max: base.docsMax };
-    checkDocCount(check, plan, baseContent.docs.length, target, 'plan.docs');
-    checkProtected(check, plan, baseContent, 'plan.');
-    if (check.errors.length > 0 || !doc) throw gateRefusal(check.errors, `This proposal, applied to version ${base.version},`);
-    assignKeys(plan, baseContent);
+    const { plan, target, baseContent, errors } = await this.applyProposal(this.prisma, ownerId, spaceId, base, proposal.change);
+    if (errors !== null) throw gateRefusal(errors, `This proposal, applied to version ${base.version},`);
     const { version: number } = await this.store(
       ownerId,
       spaceId,
@@ -1907,6 +1907,93 @@ export class WikiPlans {
     );
     const accepted = await this.prisma.wikiPlanProposal.findFirstOrThrow({ where: { id: proposalId }, select: PROPOSAL_SELECT });
     return { proposal: proposalView(accepted), draft: await this.version(ownerId, spaceId, number) };
+  }
+
+  /**
+   * A proposal's document applied to a version and gated again (contract `plan.proposals.accept`): schema, references,
+   * document count and protection, since the plan may have moved since it was proposed. Answers the plan with its keys
+   * assigned, or the gate's errors.
+   */
+  private async applyProposal(
+    db: ReferenceReader,
+    ownerId: string,
+    spaceId: string,
+    base: VersionRow,
+    change: Prisma.JsonValue,
+  ): Promise<{ plan: PlanContent; target: { min: number; max: number }; baseContent: PlanContent; errors: Walk['errors'] | null }> {
+    const baseContent = contentOf(base);
+    const recorded = change as unknown as { doc: unknown; category: unknown };
+    const check = new Walk(declaredOf(baseContent.newFields));
+    const doc = check.doc(recorded.doc, 'change.doc');
+    const category = recorded.category === null || recorded.category === undefined ? null : check.category(recorded.category, 'change.category');
+    const plan = doc ? applyChange(baseContent, doc, category && !baseContent.categories.some((c) => c.key === category.key) ? category : null) : baseContent;
+    checkWhole(check, plan, 'plan.');
+    await this.resolve(check, ownerId, spaceId, plan, db);
+    const target = { min: base.docsMin, max: base.docsMax };
+    checkDocCount(check, plan, baseContent.docs.length, target, 'plan.docs');
+    checkProtected(check, plan, baseContent, 'plan.');
+    if (check.errors.length > 0 || !doc) return { plan, target, baseContent, errors: check.errors };
+    assignKeys(plan, baseContent);
+    return { plan, target, baseContent, errors: null };
+  }
+
+  /**
+   * In an Automatic space, maintenance takes the plan's proposals itself (contract `plan.proposals.automatic`; owner,
+   * 2026-12-21): each pending one, oldest first, is applied to the confirmed version, gated again, stored as a version of
+   * origin maintenance authored by the run's wiki job, and confirmed with nobody's name on it, the proposal settled
+   * accepted with no deciding user. Its documents' build is asked for as an owner's confirmation asks. One the gate now
+   * refuses stays pending for the owner. Nothing is taken while a draft the owner has not confirmed waits: confirming on
+   * top of it would confirm what they have not seen. Answers the versions it confirmed; any other space, none.
+   */
+  async acceptPendingInAutomatic(by: { ownerId: string; spaceId: string; wikiJobId: string }): Promise<number[]> {
+    const { ownerId, spaceId } = by;
+    const space = await this.prisma.wikiSpace.findFirst({ where: { id: spaceId, ownerId, deletedAt: null }, select: { settings: true } });
+    if (!space || wikiSpaceSettings(space.settings).reviewMode !== 'automatic') return [];
+    const pending = await this.prisma.wikiPlanProposal.findMany({
+      where: { ownerId, spaceId, status: 'pending' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    const confirmed: number[] = [];
+    for (const { id } of pending) {
+      const version = await withTransactionRetry(
+        this.prisma,
+        async (tx) => {
+          await lockSpaceInUse(tx, ownerId, spaceId);
+          const proposal = await tx.wikiPlanProposal.findFirst({ where: { id, ownerId, spaceId, status: 'pending' }, select: { change: true } });
+          const base = await this.latest(tx, ownerId, spaceId);
+          if (!proposal || !base || base.status !== 'confirmed') return null;
+          const { plan, target, baseContent, errors } = await this.applyProposal(tx, ownerId, spaceId, base, proposal.change);
+          if (errors !== null) return null;
+          const { version: made } = await this.storeIn(tx, ownerId, spaceId, base.version, {
+            origin: 'maintenance',
+            baseVersion: base.version,
+            proposalId: id,
+            plan,
+            target,
+            gate: report(plan, target, true, notesOf(base.gate)),
+            repoCheck: carriedRepoCheck(base.repoCheck as unknown as WikiPlanRepoCheck | null, baseContent, plan),
+            model: null,
+            authorSessionId: null,
+            authorJobId: by.wikiJobId,
+            authorUserId: null,
+          });
+          const settled = await tx.wikiPlanProposal.updateMany({
+            where: { id, ownerId, status: 'pending' },
+            data: { status: 'accepted', decidedByUserId: null, decidedAt: new Date(), decisionNote: WIKI_PLAN_ACCEPTED_IN_AUTOMATIC, resultVersion: made },
+          });
+          if (settled.count !== 1) throw stale('this proposal was decided while maintenance took it up');
+          await this.confirmIn(tx, ownerId, spaceId, made, null);
+          return made;
+        },
+        loggedRetry(this.logger, 'wiki.acceptPlanProposalInAutomatic'),
+      );
+      if (version === null) continue;
+      confirmed.push(version);
+      await this.buildAfterConfirmation(ownerId, spaceId, version);
+    }
+    if (confirmed.length > 0) this.realtime?.publishWikiChanged(ownerId, spaceId);
+    return confirmed;
   }
 
   // ── A chat's plan card (contract `agentSurface.chat.draft.plan`, `chat.presses.apply`; C12) ──────────
@@ -2439,13 +2526,15 @@ type CardDoc = { slug: string; title: string; category: string; sections: Array<
 export function wikiPlanCardChangeOf(base: { categories: unknown; docs: VersionRow['docs'] } | null, change: WikiPlanCardChange): WikiChatPlanChangeView {
   const plan = base ? contentOf({ categories: base.categories, newFields: [], docs: base.docs } as unknown as VersionRow) : { categories: [], docs: [], newFields: [] };
   const nexts = change.docs as unknown as CardDoc[];
-  // The documents' places once the change is in, as numbering reads them: each in place of its slug's, or after its category's last.
+  // The documents' places once the change is in, as numbering reads them (`applyChange`): each in place of its slug's
+  // while it keeps its category, else after its category's last.
   const order = plan.docs.map((doc) => ({ slug: doc.slug, category: doc.category }));
   for (const next of nexts) {
     const at = order.findIndex((one) => one.slug === next.slug);
-    if (at >= 0) {
+    if (at >= 0 && order[at]!.category === next.category) {
       order[at] = { slug: next.slug, category: next.category };
     } else {
+      if (at >= 0) order.splice(at, 1);
       const last = order.map((one) => one.category).lastIndexOf(next.category);
       order.splice(last < 0 ? order.length : last + 1, 0, { slug: next.slug, category: next.category });
     }
@@ -2586,14 +2675,19 @@ export async function wikiPlanCardBase(db: PlanReader, ownerId: string, spaceId:
   return db.wikiPlan.findFirst({ where: { ownerId, spaceId, version }, select: { categories: true, docs: VERSION_SELECT.docs } });
 }
 
-/** The plan with one document put in: in place of the one of its slug, or after the last of its category. */
-function applyChange(base: PlanContent, doc: PlanDoc, category: PlanCategory | null): PlanContent {
+/**
+ * The plan with one document put in: in place of the one of its slug while it stays in its category; else — a new one,
+ * or one moving to another category — after the last of its category, so that a move renumbers only the documents
+ * behind it in the category it leaves, never the ones of the category it joins.
+ */
+export function applyChange(base: PlanContent, doc: PlanDoc, category: PlanCategory | null): PlanContent {
   const docs = base.docs.map((d) => ({ ...d, sections: d.sections.map((s) => ({ ...s })) }));
   const categories = category ? [...base.categories, category] : [...base.categories];
   const at = docs.findIndex((d) => d.slug === doc.slug);
-  if (at >= 0) {
+  if (at >= 0 && docs[at]!.category === doc.category) {
     docs[at] = doc;
   } else {
+    if (at >= 0) docs.splice(at, 1);
     const last = docs.map((d) => d.category).lastIndexOf(doc.category);
     docs.splice(last < 0 ? docs.length : last + 1, 0, doc);
   }
