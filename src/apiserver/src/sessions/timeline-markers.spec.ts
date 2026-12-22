@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { placeMarkerInWindow, type TimelineMarkerWindow } from './timeline-markers';
+import {
+  matchTimelineMarkers,
+  placeMarkerInWindow,
+  type RawTimelineMarker,
+  type TimelineMarkerWindow,
+} from './timeline-markers';
+import { broaden, normalizeSearchQuery, stripEmphasis } from './search-query';
 import { AROUND_VALUE_RE, parseAroundTarget } from './transcript-around';
 
 const ts = (iso: string) => new Date(iso);
@@ -106,4 +112,69 @@ test('parseAroundTarget distinguishes UUIDs, ISO timestamps, marker ids, and too
 
   assert.deepEqual(parseAroundTarget('toolu_abc123'), { kind: 'tool_use', toolUseId: 'toolu_abc123' });
   assert.equal(AROUND_VALUE_RE.test('not-an-id!'), false);
+
+  const rulingMarker = 'project_ruling:35InagWzO4pAsSJpbBEhS';
+  assert.ok(AROUND_VALUE_RE.test(rulingMarker));
+  assert.deepEqual(parseAroundTarget(rulingMarker), {
+    kind: 'marker',
+    markerId: rulingMarker,
+    markerKind: 'project_ruling',
+    refId: '35InagWzO4pAsSJpbBEhS',
+  });
+});
+
+test('matchTimelineMarkers matches phrase first, broadens by words, and builds collapsed snippets', () => {
+  const markers: RawTimelineMarker[] = [
+    {
+      id: 'closed_question:q1',
+      kind: 'closed_question',
+      refId: 'q1',
+      at: ts('2026-12-22T10:01:00.000Z'),
+      historical: true,
+      summary: {
+        title: 'Should we ship dark mode first?',
+        outcome: 'ANSWERED',
+        detail: 'Yes, prioritize dark mode before themes.',
+      },
+    },
+    {
+      id: 'project_ruling:r1',
+      kind: 'project_ruling',
+      refId: 'r1',
+      at: ts('2026-12-22T10:02:00.000Z'),
+      historical: true,
+      summary: {
+        title: 'Keep offline HTML exports self-contained',
+        outcome: 'LIVE',
+        detail: 'No external CDN scripts allowed.',
+      },
+    },
+    {
+      id: 'permission_mode_change:2',
+      kind: 'permission_mode_change',
+      refId: '2',
+      at: ts('2026-12-22T10:03:00.000Z'),
+      historical: false,
+      summary: {
+        title: 'Permission mode changed to auto',
+        outcome: 'auto',
+        meta: { seq: 2, fromMode: 'default', toMode: 'auto', cause: 'OWNER_PICK', reason: 'operator override' },
+      },
+    },
+  ];
+
+  const phraseNorm = normalizeSearchQuery(stripEmphasis('**dark mode**'))!;
+  const phraseHits = matchTimelineMarkers(markers, phraseNorm);
+  assert.deepEqual(phraseHits.map((h) => h.marker.id), ['closed_question:q1']);
+  assert.match(phraseHits[0]!.snippet, /dark mode/i);
+
+  const nonPhrase = normalizeSearchQuery('offline scripts')!;
+  assert.equal(matchTimelineMarkers(markers, nonPhrase).length, 0);
+  const wide = broaden(nonPhrase)!;
+  const wideHits = matchTimelineMarkers(markers, wide);
+  assert.deepEqual(wideHits.map((h) => h.marker.id), ['project_ruling:r1']);
+  assert.match(wideHits[0]!.snippet, /offline|scripts/i);
+
+  const reasonHits = matchTimelineMarkers(markers, normalizeSearchQuery('operator override')!);
+  assert.deepEqual(reasonHits.map((h) => h.marker.id), ['permission_mode_change:2']);
 });

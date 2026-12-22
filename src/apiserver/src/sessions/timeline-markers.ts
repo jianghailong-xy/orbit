@@ -6,12 +6,14 @@ import {
   type TimelineMarkerPlacement,
   type TimelineMarkerSummary,
   parseTimelineMarkerId,
+  sanitizeTimelineMarkerForViewer,
   timelineMarkerId,
   toUuid,
   uuidToBase62,
 } from '@orbit/shared';
 import type { PrismaService } from '../prisma/prisma.service';
 import { LIVE_PROMOTION_STATES } from '../projects/project-promotion';
+import { type NormalizedSearchQuery, stripEmphasis } from './search-query';
 
 /**
  * Server-projected timeline markers ("pointer-from-page, state-from-door", Tier 2 Option B2).
@@ -485,6 +487,7 @@ export async function projectSessionTimelineMarkers(
     mergedPromotions,
     blockedPromotion,
     closedQuestions,
+    projectRulings,
     permissionModeChanges,
     openItems,
     ownerRequests,
@@ -501,6 +504,7 @@ export async function projectSessionTimelineMarkers(
     readMergedPromotionMarkers(prisma, session.ownerId, projectId, historicalGte, maxExclusiveTs),
     readBlockedPromotionMarker(prisma, session.ownerId, projectId),
     readClosedQuestionMarkers(prisma, session.ownerId, projectId, historicalGte, maxExclusiveTs),
+    readProjectRulingMarkers(prisma, session.ownerId, projectId, historicalGte, maxExclusiveTs),
     readPermissionModeChangeMarkers(prisma, session.id, minTs, maxExclusiveTs),
     readOpenItemMarkers(prisma, session.ownerId, projectId),
     readOwnerRequestMarkers(prisma, session.ownerId, session.id, minTs, maxExclusiveTs),
@@ -519,6 +523,7 @@ export async function projectSessionTimelineMarkers(
     ...mergedPromotions,
     ...(blockedPromotion ? [blockedPromotion] : []),
     ...closedQuestions,
+    ...projectRulings,
     ...(project && project.status === 'DONE' && project.doneBy === 'OWNER' && project.doneAt
       ? [projectDoneMarker(project.id, project.doneAt)]
       : []),
@@ -542,6 +547,216 @@ export async function projectSessionTimelineMarkers(
 
   placed.sort(compareTimelineMarkers);
   return placed;
+}
+
+/**
+ * Project sanitized read-only timeline markers for non-owner viewer surfaces (public share pages
+ * and guest sessions). Deliberately omits owner-only action/request sources (`open_item`,
+ * `owner_request`, `crossing_batch`, `schedule_card`) and strips red-line/internal metadata keys
+ * and live action flags through `sanitizeTimelineMarkerForViewer`.
+ */
+export async function projectViewerTimelineMarkers(
+  prisma: PrismaService,
+  session: TimelineMarkerSessionContext,
+  window: TimelineMarkerWindow,
+): Promise<TimelineMarker[]> {
+  if (window.events.length === 0 && window.before !== null) {
+    return [];
+  }
+
+  const { minTs, maxExclusiveTs } = windowBounds(window);
+  const historicalGte = maxDate(session.createdAt, minTs);
+  const project = session.coordinatedProject;
+  const projectId = project?.id ?? null;
+
+  const [
+    criteriaReceipts,
+    evidenceReceipts,
+    acceptanceConfirmation,
+    ownerDecisions,
+    reviewerReturns,
+    mergedPromotions,
+    blockedPromotion,
+    closedQuestions,
+    projectRulings,
+    permissionModeChanges,
+    scheduleRecords,
+    scheduleRunReport,
+  ] = await Promise.all([
+    readCriteriaDecisionMarkers(prisma, session.ownerId, projectId, historicalGte, maxExclusiveTs),
+    readEvidenceDecisionMarkers(prisma, session.ownerId, session.id, historicalGte, maxExclusiveTs),
+    readAcceptanceConfirmationMarker(prisma, session.ownerId, projectId),
+    readOwnerDecisionMarkers(prisma, session.ownerId, session.id, session.taskId, historicalGte, maxExclusiveTs),
+    readReviewerReturnMarkers(prisma, session.ownerId, session.id, session.taskId),
+    readMergedPromotionMarkers(prisma, session.ownerId, projectId, historicalGte, maxExclusiveTs),
+    readBlockedPromotionMarker(prisma, session.ownerId, projectId),
+    readClosedQuestionMarkers(prisma, session.ownerId, projectId, historicalGte, maxExclusiveTs),
+    readProjectRulingMarkers(prisma, session.ownerId, projectId, historicalGte, maxExclusiveTs),
+    readPermissionModeChangeMarkers(prisma, session.id, minTs, maxExclusiveTs),
+    readScheduleRecordMarkers(prisma, session.ownerId, session.id, minTs, maxExclusiveTs),
+    readScheduleRunReportMarker(prisma, session),
+  ]);
+
+  const raw: RawTimelineMarker[] = [
+    ...criteriaReceipts,
+    ...evidenceReceipts,
+    ...(acceptanceConfirmation ? [acceptanceConfirmation] : []),
+    ...ownerDecisions,
+    ...reviewerReturns,
+    ...mergedPromotions,
+    ...(blockedPromotion ? [blockedPromotion] : []),
+    ...closedQuestions,
+    ...projectRulings,
+    ...(project && project.status === 'DONE' && project.doneBy === 'OWNER' && project.doneAt
+      ? [projectDoneMarker(project.id, project.doneAt)]
+      : []),
+    ...permissionModeChanges,
+    ...refusalMarkersFromEvents(window.events),
+    ...scheduleRecords,
+    ...(scheduleRunReport ? [scheduleRunReport] : []),
+  ];
+
+  const placed: TimelineMarker[] = [];
+  for (const item of raw) {
+    if (!passesCleanStart(item, session.createdAt)) continue;
+    const afterSeq = placeMarkerInWindow(item.at, window, item.exactSeq);
+    if (afterSeq === null) continue;
+    const sanitized = sanitizeTimelineMarkerForViewer(toWireMarker(item, afterSeq));
+    if (sanitized) placed.push(sanitized);
+  }
+
+  placed.sort(compareTimelineMarkers);
+  return placed;
+}
+
+/** One sanitized timeline marker that matched an in-session `/events/search` query. */
+export interface MatchedTimelineMarker {
+  marker: RawTimelineMarker;
+  snippet: string;
+}
+
+/**
+ * Collect all sanitized timeline markers across `session`'s full history (honoring the
+ * `session.createdAt` clean-start boundary) for in-session `/events/search`. Never reads
+ * `commitToken`, `crossingKey`, secret material, or owner-only credentials.
+ */
+export async function collectSearchableTimelineMarkers(
+  prisma: PrismaService,
+  session: TimelineMarkerSessionContext,
+): Promise<RawTimelineMarker[]> {
+  const historicalGte = session.createdAt;
+  const project = session.coordinatedProject;
+  const projectId = project?.id ?? null;
+
+  const [
+    criteriaReceipts,
+    evidenceReceipts,
+    acceptanceConfirmation,
+    ownerDecisions,
+    reviewerReturns,
+    mergedPromotions,
+    blockedPromotion,
+    closedQuestions,
+    projectRulings,
+    permissionModeChanges,
+    permissionModeRefusals,
+    openItems,
+    ownerRequests,
+    crossingBatches,
+    scheduleCards,
+    scheduleRecords,
+    scheduleRunReport,
+  ] = await Promise.all([
+    readCriteriaDecisionMarkers(prisma, session.ownerId, projectId, historicalGte, null),
+    readEvidenceDecisionMarkers(prisma, session.ownerId, session.id, historicalGte, null),
+    readAcceptanceConfirmationMarker(prisma, session.ownerId, projectId),
+    readOwnerDecisionMarkers(prisma, session.ownerId, session.id, session.taskId, historicalGte, null),
+    readReviewerReturnMarkers(prisma, session.ownerId, session.id, session.taskId),
+    readMergedPromotionMarkers(prisma, session.ownerId, projectId, historicalGte, null),
+    readBlockedPromotionMarker(prisma, session.ownerId, projectId),
+    readClosedQuestionMarkers(prisma, session.ownerId, projectId, historicalGte, null),
+    readProjectRulingMarkers(prisma, session.ownerId, projectId, historicalGte, null),
+    readPermissionModeChangeMarkers(prisma, session.id, null, null),
+    readPermissionModeRefusalMarkers(prisma, session.id),
+    readOpenItemMarkers(prisma, session.ownerId, projectId),
+    readOwnerRequestMarkers(prisma, session.ownerId, session.id, null, null),
+    readCrossingBatchMarkers(prisma, session.ownerId, session.id, projectId),
+    readScheduleCardMarkers(prisma, session.ownerId, session.id, null, null),
+    readScheduleRecordMarkers(prisma, session.ownerId, session.id, null, null),
+    readScheduleRunReportMarker(prisma, session),
+  ]);
+
+  const raw: RawTimelineMarker[] = [
+    ...criteriaReceipts,
+    ...evidenceReceipts,
+    ...(acceptanceConfirmation ? [acceptanceConfirmation] : []),
+    ...ownerDecisions,
+    ...reviewerReturns,
+    ...mergedPromotions,
+    ...(blockedPromotion ? [blockedPromotion] : []),
+    ...closedQuestions,
+    ...projectRulings,
+    ...(project && project.status === 'DONE' && project.doneBy === 'OWNER' && project.doneAt
+      ? [projectDoneMarker(project.id, project.doneAt)]
+      : []),
+    ...permissionModeChanges,
+    ...permissionModeRefusals,
+    ...openItems,
+    ...ownerRequests,
+    ...crossingBatches,
+    ...scheduleCards,
+    ...scheduleRecords,
+    ...(scheduleRunReport ? [scheduleRunReport] : []),
+  ];
+
+  return raw.filter((item) => passesCleanStart(item, session.createdAt));
+}
+
+function searchableMarkerText(marker: RawTimelineMarker): string {
+  const parts: string[] = [];
+  if (marker.summary.title) parts.push(marker.summary.title);
+  if (marker.summary.detail) parts.push(marker.summary.detail);
+  if (marker.kind === 'permission_mode_change') {
+    const meta = marker.summary.meta;
+    if (typeof meta?.fromMode === 'string' && meta.fromMode) parts.push(`from ${meta.fromMode}`);
+    if (typeof meta?.reason === 'string' && meta.reason) parts.push(meta.reason);
+  }
+  if (marker.summary.outcome) parts.push(marker.summary.outcome);
+  return stripEmphasis(parts.join(' — ')).replace(/\s+/g, ' ').trim();
+}
+
+function markerMatchesQuery(text: string, norm: NormalizedSearchQuery): boolean {
+  const lower = text.toLowerCase();
+  if (!norm.byWord) {
+    return lower.includes(norm.raw.toLowerCase());
+  }
+  return norm.terms.every((alts) => alts.some((word) => lower.includes(word.toLowerCase())));
+}
+
+function markerSnippet(text: string, norm: NormalizedSearchQuery): string {
+  const lower = text.toLowerCase();
+  let pos = lower.indexOf(norm.raw.toLowerCase());
+  if (pos < 0) pos = lower.indexOf(norm.anchor.toLowerCase());
+  if (pos < 0) pos = 0;
+  const start = Math.max(0, pos - 60);
+  return text.slice(start, start + norm.raw.length + 120).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Filter sanitized timeline markers against a normalized search query (phrase or broadened words)
+ * and build a collapsed ±60-char snippet matching `SessionsService.searchEvents`.
+ */
+export function matchTimelineMarkers(
+  markers: readonly RawTimelineMarker[],
+  norm: NormalizedSearchQuery,
+): MatchedTimelineMarker[] {
+  const out: MatchedTimelineMarker[] = [];
+  for (const marker of markers) {
+    const text = searchableMarkerText(marker);
+    if (!text || !markerMatchesQuery(text, norm)) continue;
+    out.push({ marker, snippet: markerSnippet(text, norm) });
+  }
+  return out;
 }
 
 /**
@@ -698,6 +913,17 @@ export async function resolveTimelineMarkerTarget(
         select: { id: true, title: true, resolution: true, resolvedAt: true, resolutionNote: true, payload: true, answer: true },
       });
       if (row && row.resolvedAt) found = closedQuestionMarker(row);
+      break;
+    }
+    case 'project_ruling': {
+      if (!projectId || !prisma.projectRuling?.findFirst) return null;
+      const id = tryDecodeUuid(refId);
+      if (!id) return null;
+      const row = await prisma.projectRuling.findFirst({
+        where: { id, ownerId: session.ownerId, projectId },
+        select: { id: true, ruling: true, quote: true, sourceKind: true, supersededById: true, createdAt: true },
+      });
+      if (row) found = projectRulingMarker(row);
       break;
     }
     case 'project_done_receipt': {
@@ -1237,6 +1463,79 @@ async function readClosedQuestionMarkers(
     },
   });
   return rows.filter((row) => row.resolvedAt !== null).map(closedQuestionMarker);
+}
+
+function projectRulingMarker(row: {
+  id: string;
+  ruling: string;
+  quote: string;
+  sourceKind: string;
+  supersededById: string | null;
+  createdAt: Date;
+}): RawTimelineMarker {
+  const refId = uuidToBase62(row.id);
+  const detail = cleanText(row.quote);
+  return {
+    id: timelineMarkerId('project_ruling', refId),
+    kind: 'project_ruling',
+    refId,
+    at: row.createdAt,
+    historical: true,
+    summary: {
+      title: cleanText(row.ruling) ?? 'Owner ruling',
+      outcome: row.supersededById ? 'SUPERSEDED' : 'LIVE',
+      ...(detail ? { detail } : {}),
+      meta: {
+        sourceKind: row.sourceKind,
+      },
+    },
+  };
+}
+
+async function readProjectRulingMarkers(
+  prisma: PrismaService,
+  ownerId: string,
+  projectId: string | null,
+  gte: Date | null,
+  lt: Date | null,
+): Promise<RawTimelineMarker[]> {
+  if (!projectId || !prisma.projectRuling?.findMany) return [];
+  const rows = await prisma.projectRuling.findMany({
+    where: {
+      ownerId,
+      projectId,
+      ...(dateRangeFilter(gte, lt) ? { createdAt: dateRangeFilter(gte, lt) as Prisma.DateTimeFilter } : {}),
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      ruling: true,
+      quote: true,
+      sourceKind: true,
+      supersededById: true,
+      createdAt: true,
+    },
+  });
+  return rows.map(projectRulingMarker);
+}
+
+async function readPermissionModeRefusalMarkers(
+  prisma: PrismaService,
+  sessionId: string,
+): Promise<RawTimelineMarker[]> {
+  if (!prisma.runEvent?.findMany) return [];
+  const rows = await prisma.runEvent.findMany({
+    where: {
+      sessionId,
+      type: 'system',
+      payload: { path: ['subtype'], equals: PERMISSION_MODE_CORRECTION_FAILED_EVENT_SUBTYPE },
+    },
+    orderBy: [{ seq: 'asc' }],
+    select: { seq: true, type: true, payload: true, createdAt: true },
+  });
+  return refusalMarkersFromEvents(
+    rows.map((row) => ({ seq: row.seq, type: row.type, payload: row.payload, ts: row.createdAt })),
+  );
 }
 
 function projectDoneMarker(projectId: string, doneAt: Date): RawTimelineMarker {
