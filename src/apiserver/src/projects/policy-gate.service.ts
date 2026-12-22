@@ -133,10 +133,10 @@ export interface PolicyGateRecordVerdictResult {
   /** A NEEDS_OWNER verdict named no reason, and was read as OWNER_JUDGMENT (§3.3). */
   reasonDefaulted?: boolean;
   /**
-   * `AWAITING_OWNER` with a PASS that needs no owner press: another landing held the serial line (J1), so
-   * the verdict is recorded and the candidate lands when the line frees. Nobody has to act.
+   * `LANDING` with no land job yet: a PASS that needs no owner press, while another landing holds the serial
+   * line (J1). The verdict is recorded and the candidate lands when the line frees. Nobody has to act.
    */
-  approvalQueued?: true;
+  landingQueued?: true;
 }
 
 export interface PolicyGateAmendPlanResult {
@@ -1698,7 +1698,7 @@ export class PolicyGateService {
    * Turn 2 (`JUDGING` -> `policy_gate_record_verdict`, mandatory per D2):
    * Records `PASS | FAIL | NEEDS_OWNER` and transitions to `LANDING | AWAITING_OWNER | FAILED`.
    * A PASS that needs no owner press while another landing holds the serial line (J1) is recorded and
-   * queued (`approvalQueued`), and `LandingCandidateService.promoteQueuedApprovals` lands it.
+   * queued (`landingQueued`), and `LandingCandidateService.promoteQueuedApprovals` lands it.
    */
   async recordVerdict(input: {
     ownerId: string;
@@ -2038,6 +2038,7 @@ export class PolicyGateService {
             gateVerdict: 'PASS',
             gateSummary: summary,
             ownerApprovalQueuedAt: now,
+            approvalQueuedBy: passMode.kind,
           },
           select: { id: true },
         });
@@ -2046,11 +2047,11 @@ export class PolicyGateService {
           landingId: candidate.landingId,
           verdict,
           summary,
-          candidateState: 'AWAITING_OWNER' as const,
+          candidateState: 'LANDING' as const,
           openItemId: null,
           landJobId: null as string | null,
           inheritedOwnerApproval,
-          approvalQueued: true as const,
+          landingQueued: true as const,
           wakeRunnerId: null as string | null,
         };
       }
@@ -2143,7 +2144,7 @@ export class PolicyGateService {
       if (committed.wakeRunnerId) {
         this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
       }
-    } else if (committed.candidateState === 'AWAITING_OWNER' && !committed.approvalQueued) {
+    } else if (committed.candidateState === 'AWAITING_OWNER') {
       if (committed.openItemId) {
         // Held by the coordinator: its item is delivered, and the owner is not notified yet.
         await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
@@ -2160,7 +2161,7 @@ export class PolicyGateService {
       openItemId: committed.openItemId,
       landJobId: committed.landJobId,
       ...(committed.inheritedOwnerApproval ? { inheritedOwnerApproval: true } : {}),
-      ...(committed.approvalQueued ? { approvalQueued: true as const } : {}),
+      ...(committed.landingQueued ? { landingQueued: true as const } : {}),
       ...(committed.routedTo ? { routedTo: committed.routedTo } : {}),
       ...(committed.workSessionId !== undefined ? { workSessionId: committed.workSessionId } : {}),
       ...(committed.roundsExhausted !== undefined ? { roundsExhausted: committed.roundsExhausted } : {}),
@@ -2780,8 +2781,8 @@ export class PolicyGateService {
    * chain was owner-approved, riskLevel did not increase, requiresOwnerReview is unset and policyRevision is
    * unchanged. Null when the owner has to approve it, or the tree or policy revision no longer matches.
    *
-   * Every fact it reads is fixed while the policy revision stands, so it gives a queued PASS the same answer
-   * when its line frees as when it was queued; null then means that the owner approved it.
+   * `promoteQueuedApprovals` asks again when a queued PASS's line frees: any other answer than the one it was
+   * queued with, null included, lands nothing.
    */
   async passLandingModeInTx(
     tx: Prisma.TransactionClient,

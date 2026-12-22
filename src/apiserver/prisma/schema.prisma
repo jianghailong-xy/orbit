@@ -5193,6 +5193,8 @@ model ProjectLandingCandidate {
   injectionClearedByUserId String? @map("injection_cleared_by_user_id") @db.Uuid
   /// An owner approval, or a PASS that needs none, recorded while the J1 serial line was busy (2307); lands when the line frees.
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
+  /// Whose approval ownerApprovalQueuedAt queued (2354): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL; null is unknown, never the owner's.
+  approvalQueuedBy   String?   @map("approval_queued_by")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)

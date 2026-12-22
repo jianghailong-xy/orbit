@@ -242,7 +242,7 @@ export async function regateWaitingCandidatesInTx(
     // keeps a racing approval (which also locks the row) from being overwritten.
     const moved = await tx.projectLandingCandidate.updateMany({
       where: { id: old.id, state: 'AWAITING_OWNER' },
-      data: { state: 'SUPERSEDED', settledAt: input.now, ownerApprovalQueuedAt: null },
+      data: { state: 'SUPERSEDED', settledAt: input.now, ownerApprovalQueuedAt: null, approvalQueuedBy: null },
     });
     if (moved.count === 0) continue;
     await tx.projectLandingPlanStep.updateMany({
