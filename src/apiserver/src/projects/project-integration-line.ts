@@ -68,6 +68,7 @@ import {
   MOVING_CANDIDATE_STATES_SQL,
 } from './in-flight-job-states';
 import { computeCandidateQuiet, isPolicySessionEnded } from './landing-candidate';
+import { SHOWN_CANDIDATE_STATE_SQL } from './landing-owner-review';
 import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
@@ -1261,7 +1262,7 @@ async function readInFlightJobsForProjects(
       SELECT plc."project_id" AS "candidateProjectId", count(*)::int AS "uncoveredCandidateCount"
         FROM "project_landing_candidate" plc
        WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
-         AND plc."state" IN ${MOVING_CANDIDATE_STATES_SQL}
+         AND ${SHOWN_CANDIDATE_STATE_SQL} IN ${MOVING_CANDIDATE_STATES_SQL}
          AND NOT EXISTS (
            SELECT 1 FROM "project_integration_job" j
             WHERE j."landing_id" = plc."landing_id"
@@ -1275,7 +1276,7 @@ async function readInFlightJobsForProjects(
              plc."id" AS "liveCandidateId",
              plc."project_id" AS "liveCandidateProjectId",
              plc."landing_id" AS "liveCandidateLandingId",
-             plc."state" AS "liveCandidateState",
+             ${SHOWN_CANDIDATE_STATE_SQL} AS "liveCandidateState",
              plc."upstream_ref" AS "liveCandidateUpstreamRef",
              cardinality(plc."source_task_ids")::int AS "liveCandidateTaskCount",
              plc."created_at" AS "liveCandidateCreatedAt",
@@ -1335,7 +1336,7 @@ async function readInFlightJobsForProjects(
        WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
          AND plc."state" IN ${LIVE_CANDIDATE_STATES_SQL}
        ORDER BY plc."project_id" ASC,
-                (plc."state" <> 'AWAITING_OWNER') DESC,
+                (${SHOWN_CANDIDATE_STATE_SQL} <> 'AWAITING_OWNER') DESC,
                 plc."created_at" DESC,
                 plc."id" DESC
     )

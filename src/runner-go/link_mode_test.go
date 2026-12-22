@@ -436,10 +436,10 @@ func TestLinkDaemonRoutesAreTheControllersGuardedRoutes(t *testing.T) {
 	// release report (session-release/v1, docs/session-three-state-plan.md step 6.1), and since 2026-11-25 the slot
 	// return (docs/runner-update-drain-design.md §7.3), and since 2026-12-01 the reply-file wake
 	// (reply_attachments.go requestReplyFileSelfFix), and since 2026-12-12 a sandboxed landing step's sandbox
-	// (landing_step_sandbox.go), and since 2026-12-20 the worktree reclaim result; less /complete,
-	// since the cleanup after the cut-over.
-	if n := len(guarded) + len(open); n != 63 {
-		t.Errorf("the controller has %d routes; 63 since the worktree reclaim result was added", n)
+	// (landing_step_sandbox.go), since 2026-12-18 the guide's machine checks' answer (guide_probe.go), and since
+	// 2026-12-20 the worktree reclaim result (worktree_reclaim.go); less /complete, since the cleanup after the cut-over.
+	if n := len(guarded) + len(open); n != 64 {
+		t.Errorf("the controller has %d routes; 64 since the guide's machine checks and worktree reclaim result", n)
 	}
 }
 

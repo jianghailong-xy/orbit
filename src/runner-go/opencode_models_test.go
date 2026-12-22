@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -8,8 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,27 +171,10 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// The host may already run `opencode serve`, and another session may start a probe of the same
-	// shape meanwhile: only a new server that carries this test's HOME counts as leaked. Without
-	// /proc to read that from, any new server of the probe's shape does.
-	probeServers := func() []string {
-		out, _ := exec.Command("pgrep", "-f", bin+" serve --hostname 127.0.0.1 --port 0").Output()
-		var pids []string
-		for _, pid := range strings.Fields(string(out)) {
-			if runtime.GOOS == "linux" {
-				environ, err := os.ReadFile(filepath.Join("/proc", pid, "environ"))
-				if err != nil || !slices.Contains(strings.Split(string(environ), "\x00"), "HOME="+home) {
-					continue
-				}
-			}
-			pids = append(pids, pid)
-		}
-		return pids
-	}
-	before := map[string]bool{}
-	for _, pid := range probeServers() {
-		before[pid] = true
-	}
+	// Other `opencode serve` processes may be running on this host (Orbit sessions using OpenCode):
+	// the leak check below counts only ones started during the probe, and on Linux only those
+	// carrying the probe's own HOME.
+	before := openCodeServePIDs(bin)
 	models, err := fetchOpenCodeModelCatalog(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -209,15 +191,30 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 			t.Fatal("the probe did not record OpenCode's default model")
 		}
 		var leaked []string
-		for _, pid := range probeServers() {
-			if !before[pid] {
-				leaked = append(leaked, pid)
+		for pid := range openCodeServePIDs(bin) {
+			if before[pid] {
+				continue
 			}
+			if environ, err := os.ReadFile("/proc/" + pid + "/environ"); err == nil &&
+				!bytes.Contains(append([]byte{0}, environ...), []byte("\x00HOME="+home+"\x00")) {
+				continue
+			}
+			leaked = append(leaked, pid)
 		}
 		if len(leaked) > 0 {
-			t.Fatalf("opencode serve left running: %s", strings.Join(leaked, ", "))
+			t.Fatalf("opencode serve left running: %s", strings.Join(leaked, " "))
 		}
 	}
+}
+
+// openCodeServePIDs is the set of running processes whose command line matches `<bin> serve`.
+func openCodeServePIDs(bin string) map[string]bool {
+	out, _ := exec.Command("pgrep", "-f", bin+" serve").Output()
+	pids := map[string]bool{}
+	for _, pid := range strings.Fields(string(out)) {
+		pids[pid] = true
+	}
+	return pids
 }
 
 func TestOpenCode2ModelCatalogOverridesAmbientPassword(t *testing.T) {

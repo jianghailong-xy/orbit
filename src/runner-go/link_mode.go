@@ -513,6 +513,7 @@ var linkDaemonRoutes = []string{
 	"POST /runner/worktree-reclaim-result",
 	"POST /runner/claude-history-result",
 	"POST /runner/dir-probe-result",
+	"POST /runner/guide-probe-result",
 	"POST /runner/install-result",
 	"POST /runner/codex-account-remove-result",
 	"POST /runner/account-remove-result",

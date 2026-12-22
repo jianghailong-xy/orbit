@@ -9,26 +9,23 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"golang.org/x/sys/unix"
 
 	"orbit/vm-init/internal/wire"
 )
 
-// The Linux build: a drive-absolute path C:\x names Root/c/x, and the guest checks that only Windows can answer say
-// so.
+// The Linux and macOS builds. On Linux, without Posix, a drive-absolute path C:\x names Root/c/x. The guest checks that
+// only Windows can answer say so.
 
-// fsPath maps a path that passed winpath.Check.
+// fsPath maps a path that passed checkPath.
 func (a *Agent) fsPath(p string) string {
+	if a.Posix {
+		return filepath.Clean(p)
+	}
 	drive := strings.ToLower(p[:1])
 	rest := strings.ReplaceAll(p[3:], `\`, "/")
 	return filepath.Join(a.Root, drive, rest)
-}
-
-func setSystemTime(t time.Time) error {
-	tv := unix.NsecToTimeval(t.UnixNano())
-	return unix.Settimeofday(&tv)
 }
 
 func diskFree(path string) (wire.Df, error) {
@@ -40,7 +37,7 @@ func diskFree(path string) (wire.Df, error) {
 	return wire.Df{TotalBytes: st.Blocks * bs, UsedBytes: (st.Blocks - st.Bfree) * bs, FreeBytes: st.Bavail * bs}, nil
 }
 
-func postRestore(context.Context) string { return "nothing to renew on a Linux guest" }
+func postRestore(context.Context) string { return "nothing to renew" }
 
 func secureBoot(context.Context) wire.Check {
 	return wire.Check{OK: false, Detail: "Secure Boot and TPM are checked only in a Windows guest."}
