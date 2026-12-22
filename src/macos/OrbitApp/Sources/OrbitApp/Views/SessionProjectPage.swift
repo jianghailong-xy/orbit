@@ -1141,6 +1141,8 @@ struct SessionProjectPage: View {
     /// A member: pushed over a phone's page, selected in the iPad's column, and in the sheet the
     /// conversation the sheet was opened over gives its place to it (`openProjectMemberFromSheet`).
     private func openMember(_ session: Session) {
+        // A row that says it needs you opens at the card that does, as the session list's project row does.
+        if (session.pendingApprovals ?? 0) > 0 || session.waitingKind != nil { app.focusWaitingCard(in: session) }
         #if os(iOS)
         if leaveSheet != nil {
             go { app.openProjectMemberFromSheet(session) }

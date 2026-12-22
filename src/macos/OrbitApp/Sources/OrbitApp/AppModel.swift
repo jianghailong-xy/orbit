@@ -4708,13 +4708,18 @@ final class AppModel {
         nav.selectConsole(.console(sessionID: session.id, origin: .list))
     }
 
+    /// Have a conversation about to open land on the card it is waiting on you with.
+    func focusWaitingCard(in session: Session) {
+        consoleRegistry?.model(for: session.id, agentID: session.agent?.id ?? session.agentId).focusWaitingCard()
+    }
+
     /// A project row whose line says a member is waiting on you (owner 2026-11-14,
     /// `SessionProjectSheet.RowTap.waitingMember`): that member's conversation, opened at the top of
     /// its waiting card rather than at the transcript's end. A phone pushes it over the list, as it
     /// pushes the coordinator; a column shell opens the project's page in its session column and
     /// selects the member beside it, as the web desktop does.
     func openWaitingMember(_ session: Session, project: SessionProjectAddress, push: Bool) {
-        consoleRegistry?.model(for: session.id, agentID: session.agent?.id ?? session.agentId).focusWaitingCard()
+        focusWaitingCard(in: session)
         if !push { openProjectSessions(project) }
         openProjectMember(session, push: push)
     }
