@@ -42,7 +42,8 @@ export function ownerReviewHolderOf(raw: string | null | undefined): OwnerReview
 
 /**
  * Prisma filter: AWAITING_OWNER candidates waiting on the OWNER's decision (not held by the
- * coordinator and not already approved and queued behind another landing on the serial line).
+ * coordinator and not already approved, by the owner or by a PASS that needs no owner press, and
+ * queued behind another landing on the serial line).
  * Spelled with an OR because `{ not: 'COORDINATOR' }` would drop the NULL rows.
  */
 export const OWNER_HELD_CANDIDATE_WHERE = {
