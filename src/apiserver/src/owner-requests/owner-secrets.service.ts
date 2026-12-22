@@ -25,6 +25,7 @@ import {
   type OwnerRequestSecretSpec,
 } from './owner-request';
 import { enqueueResolutions } from './owner-request-endings';
+import { filedBySession } from './owner-request-origin';
 import {
   SECRET_STORE_UNAVAILABLE,
   grantAad,
@@ -800,7 +801,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
           where: { id: result.requestId },
           select: { askedBySessionId: true },
         });
-        if (request) this.realtime?.publishOwnerSignalChanged(runner.ownerId, [request.askedBySessionId]);
+        if (request && filedBySession(request)) this.realtime?.publishOwnerSignalChanged(runner.ownerId, [request.askedBySessionId]);
       }
     }
     if ('ended' in result && result.ended) this.realtime?.markRunnerChanged(runner.id);

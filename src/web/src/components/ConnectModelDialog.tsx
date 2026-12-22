@@ -36,38 +36,65 @@ export function ConnectModelDialog({
   /** The login CLIs installed on it, offered as sign-ins. */
   signInEngines: LoginEngine[];
 }) {
+  return (
+    <Dialog open={open} onClose={onClose} width={440} title={CONNECT_MODEL_TITLE} description={connectModelFor(machine)}>
+      <ConnectModelOptions runnerId={runnerId} signInEngines={signInEngines} onDone={onClose} />
+    </Dialog>
+  );
+}
+
+/** Connect a model's options themselves: in the dialog, and drawn inline by first run's model step (board guide-in-ask/05). */
+export function ConnectModelOptions({
+  runnerId,
+  signInEngines,
+  onDone,
+  onSignedIn,
+}: {
+  runnerId: string;
+  signInEngines: LoginEngine[];
+  /** A sign-in finished, or the person followed the Settings link. */
+  onDone?: () => void;
+  onSignedIn?: () => void;
+}) {
   const [signingIn, setSigningIn] = useState<LoginEngine | null>(null);
   const close = () => {
     setSigningIn(null);
-    onClose();
+    onDone?.();
   };
   return (
-    <Dialog open={open} onClose={close} width={440} title={CONNECT_MODEL_TITLE} description={connectModelFor(machine)}>
-      <div className="fmc-connect" data-testid="connect-model">
-        {signingIn ? (
-          <RunnerSignIn runnerId={runnerId} engine={signingIn} onSignedIn={close} onCancel={() => setSigningIn(null)} autoStart />
-        ) : (
-          <>
-            {signInEngines.length > 0 && <div className="fmc-group">{CONNECT_MODEL_SIGN_IN_GROUP}</div>}
-            {signInEngines.map((engine) => (
-              <button key={engine} type="button" className="fmc-option" onClick={() => setSigningIn(engine)}>
-                <span>{ENGINE_NAME[engine]}</span>
-                <span className="fmc-option-meta">{engine === 'antigravity' ? CONNECT_MODEL_GOOGLE_META : FREE_TRIAL_SIGN_IN_META}</span>
-              </button>
-            ))}
-            <div className="fmc-group">{CONNECT_MODEL_KEY_GROUP}</div>
-            <a className="fmc-option" href={CONNECT_OWN_MODEL_HREF} target="_blank" rel="noopener">
-              <span>{FREE_TRIAL_ADD_KEY} ↗</span>
-              <span className="fmc-option-meta">{FREE_TRIAL_ADD_KEY_META}</span>
-            </a>
-            <p className="fmc-fine">
-              <Link to="/settings/providers" onClick={close}>
-                {CONNECT_MODEL_FOOT}
-              </Link>
-            </p>
-          </>
-        )}
-      </div>
-    </Dialog>
+    <div className="fmc-connect" data-testid="connect-model">
+      {signingIn ? (
+        <RunnerSignIn
+          runnerId={runnerId}
+          engine={signingIn}
+          onSignedIn={() => {
+            onSignedIn?.();
+            close();
+          }}
+          onCancel={() => setSigningIn(null)}
+          autoStart
+        />
+      ) : (
+        <>
+          {signInEngines.length > 0 && <div className="fmc-group">{CONNECT_MODEL_SIGN_IN_GROUP}</div>}
+          {signInEngines.map((engine) => (
+            <button key={engine} type="button" className="fmc-option" onClick={() => setSigningIn(engine)}>
+              <span>{ENGINE_NAME[engine]}</span>
+              <span className="fmc-option-meta">{engine === 'antigravity' ? CONNECT_MODEL_GOOGLE_META : FREE_TRIAL_SIGN_IN_META}</span>
+            </button>
+          ))}
+          <div className="fmc-group">{CONNECT_MODEL_KEY_GROUP}</div>
+          <a className="fmc-option" href={CONNECT_OWN_MODEL_HREF} target="_blank" rel="noopener">
+            <span>{FREE_TRIAL_ADD_KEY} ↗</span>
+            <span className="fmc-option-meta">{FREE_TRIAL_ADD_KEY_META}</span>
+          </a>
+          <p className="fmc-fine">
+            <Link to="/settings/providers" onClick={close}>
+              {CONNECT_MODEL_FOOT}
+            </Link>
+          </p>
+        </>
+      )}
+    </div>
   );
 }
