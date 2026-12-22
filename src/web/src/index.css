@@ -15136,20 +15136,116 @@ a.md-reference:hover .md-reference-name {
   margin-top: 12px;
 }
 /* A decision recorded from the conversation, kept where it was made (`EvidenceDecisionReceipt`):
-   the card's frame at rest, without the brand tone of a question that is waiting for somebody.
-   Two classes, because `.approval-card` is written further down and would win at one. It is kept
-   to the width of the conversation's other cards (`.crc`), not stretched across the stream. */
+   a compact 2-line quiet card on one surface (no heavy header divider or amber warning glare),
+   capped to `--chat-card-max` (720px). */
 .approval-card.evidence-decision-receipt {
   max-width: var(--chat-card-max, 720px);
   border-color: var(--border);
   background: var(--bg-raised);
 }
-.evidence-decision-receipt .approval-head {
-  background: var(--bg-raised);
-  border-bottom-color: var(--border-subtle);
+.evidence-decision-receipt-main {
+  padding: 10px 14px;
+}
+.evidence-decision-receipt-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  min-width: 0;
 }
 .evidence-decision-receipt-mark {
+  flex: none;
+  font-weight: 700;
   color: var(--success-solid);
+}
+.evidence-decision-receipt-mark.is-send-back {
+  color: var(--warning);
+}
+.evidence-decision-receipt-verdict {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.evidence-decision-receipt-meta {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-right {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.evidence-decision-receipt-time {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.evidence-decision-receipt-subject {
+  margin-top: 5px;
+  padding-left: 20px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.evidence-decision-receipt-title {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-1);
+  text-decoration: none;
+}
+a.evidence-decision-receipt-title:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.evidence-decision-receipt-ext {
+  margin-left: 4px;
+  color: var(--brand);
+  font-size: 12px;
+}
+.evidence-decision-receipt-toggle {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-body {
+  padding: 10px 14px 12px 34px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.evidence-decision-receipt-note {
+  margin-bottom: 8px;
+  color: var(--text-1);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.evidence-decision-receipt-note strong {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.evidence-decision-receipt-claim {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .evidence-decision-receipt-subject {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .evidence-decision-receipt-body {
+    padding-left: 14px;
+  }
 }
 /* Handed to the coordinator: the conversation's one-line pill, as a merge's line is drawn. */
 .evidence-sent {
@@ -15250,56 +15346,130 @@ a.md-reference:hover .md-reference-name {
   justify-content: center;
   row-gap: 2px;
 }
-/* A fact told to this session (components/CoordinatorDeliveryLine.tsx): the owner's answer's pill,
-   saying what happened, then when it was sent. The sentence gives way with an ellipsis and the time
-   does not; at phone width the two take a row each, the sentence first, and the dot between them goes. */
-.coordinator-delivery .owner-answer-line {
-  border-color: var(--border-subtle);
+/* A fact told to this session (components/CoordinatorDeliveryLine.tsx): unified compact left-aligned
+   bordered strip matching `.orbitwake`, capped to `--chat-card-max` (720px), with bold event head,
+   muted subject, clock timestamp, and integrated fold drawer. */
+.coordinator-delivery {
+  align-items: flex-start;
+  margin: 8px 0;
+  max-width: var(--chat-card-max, 720px);
+}
+.coordinator-delivery .owner-answer-fold {
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-hover);
+  overflow: hidden;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
+.coordinator-delivery .owner-answer-fold:hover {
+  border-color: var(--scrollbar-hover);
+}
+.coordinator-delivery .owner-answer-line {
+  display: flex;
+  width: 100%;
+  margin: 0;
+  padding: 7px 12px;
+  gap: 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-3);
+  transition: background-color 0.15s ease;
+}
 .coordinator-delivery .owner-answer-line:hover {
-  border-color: var(--border);
-  background: var(--bg-hover-strong);
+  background: rgba(127, 127, 127, 0.06);
 }
 .coordinator-delivery-icon {
   flex: none;
+  color: var(--text-3);
 }
-.coordinator-delivery.is-attention .owner-answer-line {
+.coordinator-delivery.is-attention .owner-answer-fold {
   border-color: var(--warning-border);
   background: var(--warning-bg);
-  color: var(--text-1);
 }
-.coordinator-delivery.is-attention .owner-answer-line:hover {
+.coordinator-delivery.is-attention .owner-answer-fold:hover {
   border-color: var(--warning);
-  background: var(--warning-bg);
 }
-.coordinator-delivery.is-attention .coordinator-delivery-icon {
+.coordinator-delivery.is-attention .coordinator-delivery-icon,
+.coordinator-delivery.is-attention .coordinator-delivery-head {
   color: var(--warning);
 }
-.coordinator-delivery.is-attention .coordinator-delivery-sentence {
-  font-weight: 500;
-}
-.coordinator-delivery.is-queued .owner-answer-line {
+.coordinator-delivery.is-queued .owner-answer-fold {
   border-style: dashed;
 }
+.coordinator-delivery.is-queued .owner-answer-line {
+  border: 0;
+}
 .coordinator-delivery .owner-answer-told {
-  max-width: var(--chat-card-max, 720px);
+  width: 100%;
+  margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
   background: var(--bg-raised);
+}
+.coordinator-delivery.is-attention .owner-answer-told {
+  border-top-color: var(--warning-border);
+}
+.coordinator-delivery-told-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .coordinator-delivery-words {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
 }
-.coordinator-delivery-sep,
+.coordinator-delivery-head {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.coordinator-delivery-sentence {
+  flex: 1 1 auto;
+  color: var(--text-2);
+}
+.coordinator-delivery-sentence.coordinator-delivery-head {
+  color: var(--text-1);
+}
+.coordinator-delivery-sep {
+  flex: none;
+  color: var(--text-3);
+}
 .coordinator-delivery-sent {
   flex: none;
   color: var(--text-3);
+  font-size: 11.5px;
   white-space: nowrap;
+}
+.coordinator-delivery-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.coordinator-delivery .owner-answer-chev {
+  color: var(--text-4);
+  opacity: 1;
+}
+.coordinator-delivery .owner-answer-undelivered,
+.coordinator-delivery .owner-answer-queued {
+  margin-left: 12px;
+}
+.coordinator-delivery .owner-answer-queued .chat-queued-meta {
+  justify-content: flex-start;
 }
 .coordinator-delivery-task {
   display: inline-block;
@@ -15308,11 +15478,13 @@ a.md-reference:hover .md-reference-name {
 }
 @media (max-width: 600px) {
   .coordinator-delivery .owner-answer-line {
-    width: 100%;
-    border-radius: 12px;
+    flex-wrap: wrap;
+    row-gap: 3px;
   }
   .coordinator-delivery-words {
-    flex: 1;
+    order: 2;
+    flex-basis: 100%;
+    padding-left: 20px;
     flex-direction: column;
     align-items: stretch;
     gap: 2px;
@@ -15320,8 +15492,8 @@ a.md-reference:hover .md-reference-name {
   .coordinator-delivery-sep {
     display: none;
   }
-  .coordinator-delivery .owner-answer-chev {
-    align-self: center;
+  .coordinator-delivery-trail {
+    order: 1;
   }
 }
 /* The same turn when the conversation can draw the question it answers: that question's card. */
@@ -17618,6 +17790,14 @@ a.md-reference:hover .md-reference-name {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+.criteria-provenance.is-quiet {
+  margin-left: 0;
+  padding: 1px 6px;
+  border-color: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  font-size: 10.5px;
 }
 .evidence-decision-submitted {
   flex: none;
@@ -27911,7 +28091,7 @@ a.md-reference:hover .md-reference-name {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .orbitwake .bgwake-fold:hover {
-  border-color: var(--border);
+  border-color: var(--scrollbar-hover);
 }
 .orbitwake.is-queued .bgwake-fold {
   border-style: dashed;
@@ -27922,7 +28102,7 @@ a.md-reference:hover .md-reference-name {
 .orbitwake .bgwake-row {
   align-items: center;
   gap: 7px;
-  padding: 8px 12px;
+  padding: 7px 12px;
   border-radius: 0;
 }
 .orbitwake .bgwake-row:hover {
@@ -27939,7 +28119,7 @@ a.md-reference:hover .md-reference-name {
 }
 .orbitwake-sep {
   flex: none;
-  color: var(--text-4);
+  color: var(--text-3);
 }
 .orbitwake .bgwake-name {
   flex: 1 1 auto;
@@ -27948,9 +28128,19 @@ a.md-reference:hover .md-reference-name {
 .orbitwake-trail {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
   margin-left: auto;
+}
+.orbitwake-chev {
+  flex: none;
+  color: var(--text-4);
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.orbitwake .bgwake-fold[open] > .bgwake-row .orbitwake-chev {
+  transform: rotate(90deg);
 }
 .orbitwake.is-tone-ok .bgwake-mark {
   color: var(--success-solid);
