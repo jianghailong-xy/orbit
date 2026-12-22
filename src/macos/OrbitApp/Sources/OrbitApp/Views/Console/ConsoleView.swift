@@ -2454,7 +2454,7 @@ struct TranscriptView: View {
         case .promotionApproval(let promotionID):
             openPromotionReview(promotionID)
         case .criteriaDecision, .acceptanceConfirmation, .startProject, .criteriaChange,
-             .ownerConfirmation, .coordinatorQuestion, .crossingBatch, .projectDone:
+             .ownerConfirmation, .coordinatorQuestion, .projectDone:
             openApprovalReview(.delivered(card))
         default:
             break

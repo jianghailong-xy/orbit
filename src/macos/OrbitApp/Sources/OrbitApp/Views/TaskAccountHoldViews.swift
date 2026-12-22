@@ -33,7 +33,6 @@ struct TaskAccountHoldLine: View {
 /// hold Open account, and for a pinned task held with relaxation off, Run elsewhere (Model routing on the web).
 struct TaskAccountHoldNote: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
     let hold: TaskAccountHold
 
     var body: some View {
@@ -53,8 +52,14 @@ struct TaskAccountHoldNote: View {
             if hold.offersAccount {
                 HStack(spacing: 14) {
                     Button(TaskAccountHoldCopy.openAccount) { app.openAccounts() }
-                    if hold.setting != nil, let base = app.baseURL {
-                        Button(TaskAccountHoldCopy.runElsewhere) { openURL(TaskAccountHoldCopy.relaxPinsURL(base: base)) }
+                    if hold.setting != nil {
+                        Button(TaskAccountHoldCopy.runElsewhere) {
+                            if let place = TaskAccountHoldCopy.relaxSettingPlace {
+                                app.openSettings(at: place)
+                            } else {
+                                app.openModelRouting()
+                            }
+                        }
                     }
                 }
                 .buttonStyle(.borderless)

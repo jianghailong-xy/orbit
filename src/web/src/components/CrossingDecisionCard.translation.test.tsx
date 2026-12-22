@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectCrossingRow } from '../lib/attribution';
 import { crossingBatches } from '../lib/crossingBatches';
 import { TRANSLATION_COPY } from '../lib/translation';
@@ -7,8 +7,6 @@ import { cardHost, clientWithMe, OWNER_LANG, ownerMe } from '../test/ownerCardTr
 import { CrossingDecisionCard } from './CrossingDecisionCard';
 
 /** Board 04-owner-cards.html on a crossing (a task moved or filed across projects). */
-
-vi.mock('./ReviewCard', async () => await import('../test/inlineReviewCard'));
 
 const TARGET = '0195c0de-0000-7000-8000-000000000010';
 const REASON = 'These tasks serve criteria here; their old project is done.';

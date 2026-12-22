@@ -134,7 +134,6 @@ import io.orbitd.android.cards.OwnerRequestInConversation
 import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.cards.CrossingCardStore
 import io.orbitd.android.cards.CrossingCardView
-import io.orbitd.android.cards.CrossingReviewSheet
 import io.orbitd.android.projects.CrossingCards
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.cards.runnerNames
@@ -484,8 +483,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     LaunchedEffect(crossingStore, coordinated, state.session?.snapshotReads) { coordinated?.let(crossingStore::load) }
     LaunchedEffect(crossingStore, route.id, state.session?.snapshotReads, listed?.pendingApprovals, listed?.waitingKind, listed?.taskMoves,
         listed?.lastTurnAt) { crossingStore.loadMoves(route.id!!) }
-    // A review open here is this conversation's: leaving it closes it.
-    DisposableEffect(crossingStore) { onDispose { crossingStore.close() } }
     val crossingBatches = remember(crossingState.rows, crossingState.sessionMoves, coordinated, route.id) { crossingState.batches(coordinated, route.id) }
     // The scheduled tasks' cards this conversation asked and the changes it made, each where it happened; a run's own session gets
     // its strip at its planned time and its report after its end (docs/scheduled-tasks-design.md §8.1, §4, §7.4). Read behind each of the
@@ -1451,7 +1448,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             modePlaced[-1]?.forEach { key(it.key) { PermissionModeLineView(it) } }
                             schedulePlaced[-1]?.forEach { drawSchedule(it) }
                             ownerPlaced[-1]?.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard) } } }
-                            crossingPlaced[-1]?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { crossingStore.open(it.id) } } } }
+                            crossingPlaced[-1]?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { approve -> crossingStore.decide(coordinated, route.id, it, approve) } } } }
                         }
                     }
                     // Board 02 ③: a successor opens with the note its predecessor wrote, and the waits that moved here.
@@ -1559,7 +1556,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 chatThings?.forEach { key(it.key) { it.content() } }
                                 scheduleThings?.forEach { drawSchedule(it) }
                                 asked?.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard) } } }
-                                crossings?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { crossingStore.open(it.id) } } } }
+                                crossings?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { approve -> crossingStore.decide(coordinated, route.id, it, approve) } } } }
                                 cardsEnv?.let { env ->
                                     decisionThings?.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
                                     if (doneHere) SessionDoneCardItem(cards, env, openLink)
@@ -1959,7 +1956,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         }
         }
         if (!state.denied) CardReviewSheet(cards, reviewStates, openLink, discussCard)
-        if (!state.denied) CrossingReviewSheet(crossingStore, coordinated, route.id)
         if (!state.denied) CardReceiptSheet(cards)
         if (!state.denied) EvidenceFilesSheet(cards)
         if (settings && !state.denied) SessionSettingsPage(state.session, api, handle.account.server, data.tags,

@@ -3,6 +3,7 @@ import { usePanelWidth } from '../lib/usePanelWidth';
 import { useLoadsInFlight } from '../lib/loadsInFlight';
 import { useFirstReadsInFlight } from '../lib/firstReadsInFlight';
 import { useRevealHeld } from '../lib/useRevealHeld';
+import { useStripsHeld, useWaitsForStrips } from '../lib/useStripsHeld';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
 import {
@@ -379,7 +380,7 @@ import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../li
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
 import { SessionAgentsStrip } from './SessionAgentsStrip';
-import { SessionSandboxesStrip } from './SessionSandboxesStrip';
+import { SessionSandboxesStrip, sessionSandboxesKey } from './SessionSandboxesStrip';
 import { SessionWatchBadges, SessionWatchStrip } from './WatchRelations';
 import { WatchEditorModal } from './WatchEditor';
 import { WatchWakeNamesCtx } from './WatchWakeCard';
@@ -480,7 +481,7 @@ import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCa
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
-import { approvalAction, delegateCallOfApproval, delegateDescription, useSubagentRuns } from '../lib/subagentRuns';
+import { approvalAction, delegateCallOfApproval, delegateDescription, subagentRunsKnown, useSubagentRuns } from '../lib/subagentRuns';
 import { useComposerMachine, workspaceUsesRunner } from '../lib/composerMachine';
 import { ComposerMachinePicker } from './ComposerMachinePicker';
 import {
@@ -877,7 +878,7 @@ import {
   waitingTotal,
   type WaitingTally,
 } from '../lib/queuedCapacity';
-import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
+import { type QueuedTurn, type RunEvent, sessionBackgroundQuery, useSessionStream } from '../lib/useSessionStream';
 import { SessionConversation } from './SessionConversation';
 import { useWikiChatSessionCards } from './WikiDraftCard';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
@@ -7973,17 +7974,52 @@ export function WorkspaceView({
   // A cold open shows its conversation once, whole (useRevealHeld): its rows are laid out hidden
   // behind the skeleton until the window has settled and what draws around it has come — every card
   // a first read is still coming for (the Tasks strip, schedule cards, a coordinator's open items,
-  // landing and decision cards), the composer band's rows, and the pictures in its rows.
+  // landing and decision cards), the strips above the composer, and the pictures in its rows.
   const firstReadsInFlight = useFirstReadsInFlight();
   const loadsInFlight = useLoadsInFlight();
   const transcriptLanded = !!selectedId && eventsSessionId === selectedId && !seeding;
-  const revealHeld = useRevealHeld({
+  // The strips docked above the composer appear together, and in the same frame as the conversation
+  // however it was opened: drawn after it, they took their height from a conversation already read.
+  const stripsSessionId = selectedId && !selectedTrashed ? selectedId : null;
+  const stripsHeld = useStripsHeld({
+    sessionId: stripsSessionId,
+    reads: stripsSessionId
+      ? [
+          sessionQuery(stripsSessionId).queryKey,
+          watchesQuery().queryKey,
+          sessionBackgroundQuery(stripsSessionId).queryKey,
+          sessionCreatedTasksQuery(stripsSessionId).queryKey,
+          sessionSandboxesKey(stripsSessionId),
+          // The decisions bar, and a coordinator's strip of what its project is waiting on.
+          pendingDecisionsQuery(stripsSessionId).queryKey,
+          ...(coordinatedProjectId
+            ? [projectOpenItemsQuery(coordinatedProjectId).queryKey, pendingCriteriaDecisionsQuery(coordinatedProjectId).queryKey]
+            : []),
+        ]
+      : [],
+    ready: !!stripsSessionId && subagentRunsKnown(stripsSessionId),
+  });
+  const coldHeld = useRevealHeld({
     sessionId: selectedId ?? null,
     seeding: !!selectedId && eventsSessionId === selectedId && seeding,
     landed: transcriptLanded,
     eligible: transcriptEvents.length > 0 && !recordAt && !chatReveal && !waitingReveal,
-    pending: settling || createdTasks.isLoading || firstReadsInFlight || loadsInFlight,
+    pending: settling || stripsHeld || firstReadsInFlight || loadsInFlight,
   });
+  const waitsForStrips = useWaitsForStrips({
+    sessionId: selectedId ?? null,
+    landed: transcriptLanded,
+    hasRows: transcriptEvents.length > 0,
+    stripsHeld,
+  });
+  const revealHeld = coldHeld || waitsForStrips;
+  const stripsHidden = stripsHeld || revealHeld || (!!stripsSessionId && seeding);
+  // They take their height from the conversation: put it back where it stood in the same commit.
+  useLayoutEffect(() => {
+    if (keepLanding()) return;
+    const el = scrollRef.current;
+    if (el && atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
+  }, [stripsHidden, keepLanding]);
   // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
   useReportChatOnScreen(transcriptLanded && !revealHeld);
   // What a watch's wake line calls the targets it names (WatchWakeCard), by either spelling of their
@@ -14718,7 +14754,9 @@ export function WorkspaceView({
             nobody sent. One line until it is asked to be more. */}
         {/* What waits on the reader goes in the top capsule now (the line); the one fold it has
             left, the submissions this session is the one to fix, stays a bar of its own here. */}
-        {selectedId && !selectedTrashed && !isMobile && decisionStrip('fold')}
+        {selectedId && !selectedTrashed && !isMobile && (
+          <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>{decisionStrip('fold')}</div>
+        )}
 
 
         <div className="workspace-scroll-wrap">
@@ -15307,6 +15345,7 @@ export function WorkspaceView({
           rows={pendingTrayRows}
           note={selectedEngine === AgentProvider.CURSOR ? CURSOR_QUEUE_NOTE : null}
         />
+        <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>
         {selectedId && coordinatorWaitingMode && (
           <CoordinatorWaitingStrip
             key={`coord-wait:${selectedId}:${coordinatorWaitingMode}`}
@@ -15498,6 +15537,7 @@ export function WorkspaceView({
           }
         />
         </MainCheckoutCtx.Provider>
+        </div>
         <RefusedSendBack mutation={ownerDecision} when={(press) => press.taskId === selectedTaskId} />
         <RefusedSendBack mutation={evidenceDecision} when={(press) => press.sessionId === selectedId} />
         {replyTo && (

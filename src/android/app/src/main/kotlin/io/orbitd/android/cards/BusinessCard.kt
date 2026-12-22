@@ -295,8 +295,6 @@ private fun actionWeight(verb: CardVerb, visibleActions: List<CardVerb>): Action
     CardVerb.REMEMBER, CardVerb.CHAT, CardVerb.SEND_BACK, CardVerb.KEEP_PLANNING,
     CardVerb.REJECT_CRITERIA, CardVerb.DECLINE_MERGE, CardVerb.WIKI_EDIT, CardVerb.WIKI_AMEND,
     CardVerb.WATCH_PAUSE -> ActionWeight.SECONDARY
-    CardVerb.CREATE_TASK, CardVerb.CREATE_AND_START ->
-        if (visibleActions.firstOrNull() == verb) ActionWeight.PRIMARY else ActionWeight.SECONDARY
     else -> ActionWeight.PRIMARY
 }
 

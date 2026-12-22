@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { WikiChatDraftView } from '@orbit/shared';
 import { Button } from './ui/Button';
+import { useWikiDraftSlot } from './WikiDirectory';
 import { wikiChatDraftQuery, wikiPlanVersionQuery } from '../lib/queries';
 import { ApiError } from '../api';
 import { checkWikiChatDraft, pressWikiChatDraft, wikiChatPressDetails, wikiChatPressError } from '../lib/wikiChat';
@@ -21,6 +23,8 @@ import {
   wikiPlanPreviewChips,
   wikiPlanDirectory,
   wikiPlanDirFoldLine,
+  wikiPlanTree,
+  wikiPlanTreeFoldLine,
   type WikiPlanDirGroup,
   type WikiPlanDirRow,
   wikiPlanTextDiff,
@@ -233,6 +237,8 @@ export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: 
   const [failed, setFailed] = useState<{ line: string; details: string[] } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [menu, setMenu] = useState(false);
+  const slot = useWikiDraftSlot();
+  const [treeHidden, setTreeHidden] = useState(readTreeHidden);
   const close = () => navigate(wikiPlanPath(spaceSlug));
 
   // The card says "Previewing" while this page is open; a review left with nothing decided is forgotten.
@@ -346,8 +352,29 @@ export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: 
   const kept = decisions.size - dropped;
   const decision = decisions.get(at) ?? null;
   const groups = base.data ? wikiPlanDirectory(base.data, change!, preview, new Set([...decisions].filter(([, one]) => one === 'dropped').map(([stop]) => stop))) : [];
+  const treed = slot !== null && !treeHidden && groups.length > 0;
   return (
-    <div className="wk-pl-page wk-pv-page">
+    <div className={`wk-pl-page wk-pv-page${treed ? ' treed' : ''}`}>
+      {slot &&
+        groups.length > 0 &&
+        createPortal(
+          <PreviewTree
+            groups={wikiPlanTree(base.data!, change!, groups)}
+            summary={wikiPlanDirSummary(groups)}
+            hidden={treeHidden}
+            at={at}
+            decisions={decisions}
+            busy={busy !== null}
+            onHide={(hidden) => {
+              setTreeHidden(hidden);
+              writeTreeHidden(hidden);
+            }}
+            onGo={go}
+            onDrop={(which) => void drop(which)}
+            onUndo={(which) => set(which, null)}
+          />,
+          slot,
+        )}
       <PreviewDirectory
         groups={groups}
         docs={preview.docs.length}
@@ -483,20 +510,13 @@ function PreviewDirectory({
   if (groups.length === 0) return null;
   const rows = groups.flatMap((group) => group.rows.flatMap((one) => ('row' in one ? [one.row] : [])));
   const mine = rows.filter((row) => row.stops.length > 0);
-  const changed = rows.filter((row) => row.kind === 'changed' || row.kind === 'moved').length;
-  const added = rows.filter((row) => row.kind === 'added').length;
-  const opens = groups.filter((group) => group.opens).length;
-  const summary = [
-    changed > 0 ? `${changed} change` : null,
-    added > 0 ? `${added} new` : null,
-    opens > 0 ? `${opens} new ${opens === 1 ? 'category' : 'categories'}` : null,
-  ].filter(Boolean).join(', ');
-  const allDropped = (row: WikiPlanDirRow) => row.stops.length > 0 && row.stops.every((stop) => decisions.get(stop) === 'dropped');
+  const summary = wikiPlanDirSummary(groups);
+  const allDropped = (row: WikiPlanDirRow) => dirRowDropped(row, decisions);
   const progress = (row: WikiPlanDirRow) => {
     const decided = row.stops.filter((stop) => decisions.has(stop)).length;
     return decided === row.stops.length ? `✓ ${decided} of ${row.stops.length}` : `${decided} of ${row.stops.length} reviewed`;
   };
-  const first = (row: WikiPlanDirRow) => row.stops.find((stop) => !decisions.has(stop)) ?? row.stops[0]!;
+  const first = (row: WikiPlanDirRow) => dirRowNext(row, decisions);
   return (
     <div className={`wk-pv-dir${collapsed ? ' collapsed' : ''}`}>
       <div className="hd">
@@ -515,6 +535,7 @@ function PreviewDirectory({
             {i > 0 && ' · '}
             <button type="button" className={`lk ${row.kind}${row.stops.includes(at) ? ' cur' : ''}${allDropped(row) ? ' dropped' : ''}`} onClick={() => onGo(first(row))}>
               {row.number}
+              {mine.length === 1 && ` ${row.title}`}
               {row.kind === 'added' && ' new'}
               {row.stops.every((stop) => decisions.has(stop)) && !allDropped(row) && ' ✓'}
             </button>
@@ -576,7 +597,142 @@ function PreviewDirectory({
   );
 }
 
-const DIR_MARK: Record<WikiPlanDirRow['kind'], string> = { changed: '~', added: '+', moved: '→', ghost: '', shifted: '' };
+const DIR_MARK: Record<WikiPlanDirRow['kind'], string> = { changed: '~', added: '+', moved: '→', ghost: '', shifted: '', same: '' };
+
+/** "3 change, 2 new, 1 new category": what the change does to the plan's documents, counted. */
+function wikiPlanDirSummary(groups: readonly WikiPlanDirGroup[]): string {
+  const rows = groups.flatMap((group) => group.rows.flatMap((one) => ('row' in one ? [one.row] : [])));
+  const changed = rows.filter((row) => row.kind === 'changed' || row.kind === 'moved').length;
+  const added = rows.filter((row) => row.kind === 'added').length;
+  const opens = groups.filter((group) => group.opens).length;
+  return [
+    changed > 0 ? `${changed} change` : null,
+    added > 0 ? `${added} new` : null,
+    opens > 0 ? `${opens} new ${opens === 1 ? 'category' : 'categories'}` : null,
+  ].filter(Boolean).join(', ');
+}
+
+type Decisions = ReadonlyMap<number, WikiPlanStopDecision>;
+const dirRowDropped = (row: WikiPlanDirRow, decisions: Decisions) => row.stops.length > 0 && row.stops.every((stop) => decisions.get(stop) === 'dropped');
+/** Where a row goes: its first change not yet decided, else its first. */
+const dirRowNext = (row: WikiPlanDirRow, decisions: Decisions) => row.stops.find((stop) => !decisions.has(stop)) ?? row.stops[0]!;
+
+// Hide on the draft directory stays, in this browser, until Show.
+const TREE_HIDDEN_KEY = 'orbit.wikiDraftDirectoryHidden';
+function readTreeHidden(): boolean {
+  try {
+    return localStorage.getItem(TREE_HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeTreeHidden(hidden: boolean): void {
+  try {
+    if (hidden) localStorage.setItem(TREE_HIDDEN_KEY, '1');
+    else localStorage.removeItem(TREE_HIDDEN_KEY);
+  } catch {
+    // Without storage it holds while the preview is open.
+  }
+}
+
+/**
+ * The draft directory (board 04 ⑤): the wiki's own directory column while a preview is open, listing the plan as the
+ * change leaves it. It has the Documents block's rows and actions, shorter, so where the column shows, the block is only
+ * its heading; Hide brings back the wiki's directory and the block.
+ */
+function PreviewTree({
+  groups,
+  summary,
+  hidden,
+  at,
+  decisions,
+  busy,
+  onHide,
+  onGo,
+  onDrop,
+  onUndo,
+}: {
+  groups: WikiPlanDirGroup[];
+  summary: string;
+  hidden: boolean;
+  at: number;
+  decisions: Decisions;
+  busy: boolean;
+  onHide: (hidden: boolean) => void;
+  onGo: (stop: number) => void;
+  onDrop: (stops: readonly number[]) => void;
+  onUndo: (stops: readonly number[]) => void;
+}) {
+  const word = (row: WikiPlanDirRow): string => {
+    if (row.stops.length === 0) return row.note;
+    const decided = row.stops.filter((stop) => decisions.has(stop)).length;
+    if (decided === row.stops.length) return '✓';
+    if (decided === 0 && row.kind === 'added') return 'new';
+    if (decided === 0 && row.kind === 'moved') return `from ${row.was}`;
+    return `${decided} of ${row.stops.length}`;
+  };
+  return (
+    <>
+      <div className="wk-pv-strip">
+        <b>Draft directory</b>
+        <span className="sub">{hidden ? 'hidden' : summary}</span>
+        <button type="button" className="lk" onClick={() => onHide(!hidden)}>
+          {hidden ? 'Show' : 'Hide'}
+        </button>
+      </div>
+      {!hidden && (
+        <div className="wk-pv-tree">
+          {groups.map((group) => (
+            <div key={group.key}>
+              <div className={`wk-toc-cat${group.opens ? ' opens' : ''}`}>
+                {group.opens && '+ '}
+                {group.title}
+                {group.opens && <span className="wk-pv-chip add">new category</span>}
+              </div>
+              {group.rows.map((one, i) => {
+                if ('fold' in one) return <div key={`f${i}`} className="wk-pv-tr fold">{wikiPlanTreeFoldLine(one.fold)}</div>;
+                const { row } = one;
+                const gone = dirRowDropped(row, decisions);
+                const cur = row.stops.includes(at);
+                const label = (
+                  <>
+                    <span className="m">{DIR_MARK[row.kind]}</span>
+                    <span className="n">{row.number}</span>
+                    <span className="t" title={row.title}>
+                      {row.title}
+                      {row.titleBefore && <del className="was">{row.titleBefore}</del>}
+                    </span>
+                  </>
+                );
+                return (
+                  <div key={`${row.kind}${row.slug}`} className={`wk-pv-tr ${row.kind}${cur ? ' cur' : ''}${gone ? ' dropped' : ''}`}>
+                    {row.stops.length > 0 ? (
+                      <button type="button" className="go" aria-current={cur || undefined} onClick={() => onGo(dirRowNext(row, decisions))}>
+                        {label}
+                      </button>
+                    ) : (
+                      <span className="go">{label}</span>
+                    )}
+                    <span className="w">{gone ? 'dropped' : word(row)}</span>
+                    {gone ? (
+                      <button type="button" className="lk" onClick={() => onUndo(row.stops)}>
+                        Undo
+                      </button>
+                    ) : row.kind === 'added' ? (
+                      <button type="button" className="lk drop" aria-label={`Drop document ${row.number} ${row.title}`} disabled={busy} onClick={() => onDrop(row.stops)}>
+                        Drop
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 function PreviewDoc({
   doc,
