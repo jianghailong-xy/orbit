@@ -40,6 +40,33 @@ class ManagementShellTest {
 
     @Before fun start() { fixture.reset() }
 
+    @Test fun workspaceSettingsStartsFromTheServerAndSavesEditsImmediately() {
+        signIn()
+        compose.pickFromSessionOptions("Settings")
+        await("Working directory")
+        name().assert(hasText("Alpha"))
+        back()
+        await("Fixture session")
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Working directory").fetchSemanticsNodes().isEmpty() }
+        assertTrue(fixture.writes("workspaces/${fixture.WORKSPACE}").isEmpty())
+        // Renamed elsewhere while the form was closed: reopening starts fresh from the server and writes nothing back.
+        fixture.workspaceName = "Web alpha"
+        compose.pickFromSessionOptions("Settings")
+        await("Working directory")
+        name().assert(hasText("Web alpha"))
+        back()
+        await("Fixture session")
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Working directory").fetchSemanticsNodes().isEmpty() }
+        assertTrue(fixture.writes("workspaces/${fixture.WORKSPACE}").isEmpty())
+        // Typing a new name saves immediately once on Done.
+        compose.pickFromSessionOptions("Settings")
+        await("Working directory")
+        name().performTextReplacement("Renamed workspace")
+        name().performImeAction()
+        compose.waitUntil(60_000) { fixture.workspaceName == "Renamed workspace" }
+        assertEquals(listOf("PATCH workspaces/${fixture.WORKSPACE}"), fixture.writes("workspaces/${fixture.WORKSPACE}"))
+    }
+
     @Test fun aWorkspaceNameTypedIsSavedWhenTheFormGoesAndIsThereWhenItOpensAgain() {
         signIn()
         compose.pickFromSessionOptions("Settings")

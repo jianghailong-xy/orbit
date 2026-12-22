@@ -5502,6 +5502,8 @@
     },
     "versionRows": {
       "versions": [
+        { "id": "pv4", "version": 4, "status": "confirmed", "origin": "maintenance", "baseVersion": 3, "proposalId": "pp2", "docCount": 4, "createdAt": "2026-09-30T02:00:00.000Z", "confirmedAt": "2026-09-30T02:00:00.000Z", "supersededAt": null },
+        { "id": "pv3", "version": 3, "status": "superseded", "origin": "maintenance", "baseVersion": 1, "proposalId": "pp1", "docCount": 4, "createdAt": "2026-09-29T02:00:00.000Z", "confirmedAt": "2026-09-29T02:00:00.000Z", "supersededAt": "2026-09-30T02:00:00.000Z" },
         {
           "id": "pv2",
           "version": 2,
@@ -5528,6 +5530,8 @@
         }
       ],
       "rows": [
+        { "version": 4, "status": "confirmed", "note": "Sep 30, 10:00 \u00b7 confirmed by maintenance" },
+        { "version": 3, "status": "superseded", "note": "Change maintenance accepted \u00b7 Sep 29, 10:00" },
         {
           "version": 2,
           "status": "draft",
