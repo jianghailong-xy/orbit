@@ -173,7 +173,7 @@ internal object ProjectShell {
     @Volatile var openItemsStatus = 200
     /** The coordinator's transcript (`sessions/COORD/events/page`), as a JSON array of events; null answers with none, as before. */
     @Volatile var coordEvents: String? = null
-    /** The timeline markers that page projects, as a JSON array. */
+    /** Timeline markers that page projects besides the ones [markers] derives, as a JSON array. */
     @Volatile var coordMarkers: String = "[]"
     /** Whether Quota retry (WAITING) waits on the owner, which Launch's row line then says; false leaves it parked with nothing asked. */
     @Volatile var memberWaiting = true
@@ -277,6 +277,22 @@ internal object ProjectShell {
         "inFlight":${if (mergeCheck) """{"kind":"$mergeJobKind","state":"RUNNING","phase":"CHECK","startedAt":"${ago(7)}","heartbeatAt":"${ago(0)}"}"""
             else """{"kind":"LAND_TASK","state":"RUNNING","phase":"CHECK","taskTitle":"Wire the page","startedAt":"${ago(3)}","heartbeatAt":"${ago(0)}"}"""}${
             landTasks?.let { ""","landTasks":$it""" }.orEmpty()}${inFlightJobs?.let { ""","inFlightJobs":$it""" }.orEmpty()}}"""
+    /** The timeline markers `events/page` projects, as the server does: one for each record the other doors serve, after the page's
+     * newest event, or `head` when it has none. [coordMarkers] adds those a test places itself. */
+    private fun markers(events: String): String {
+        val last = Json.parseToJsonElement(events).jsonArray.lastOrNull()?.jsonObject?.get("seq")?.jsonPrimitive?.long
+        fun rows(json: String?) = Json.parseToJsonElement(json ?: "[]").jsonArray.map { it.jsonObject }
+        fun marker(kind: String, ref: String?, at: String?) = ref?.let { buildJsonObject {
+            put("id", "$kind:$it"); put("kind", kind); put("refId", it); put("at", at ?: ago(1))
+            if (last == null) put("afterSeq", "head") else put("afterSeq", last)
+        } }
+        return JsonArray(Json.parseToJsonElement(coordMarkers).jsonArray +
+            rows(needsYouItems).mapNotNull { marker("open_item", it.text("itemId"), it.text("waitingSince")) } +
+            rows(closedQuestions).mapNotNull { marker("closed_question", it.text("itemId"), it.text("resolvedAt")) } +
+            rows(merged).mapNotNull { marker("promotion_receipt", it.text("promotionId"), (it["merged"] as? JsonObject)?.text("at")) } +
+            rows(promotion?.let { "[$it]" }).filter { it.text("state") == "BLOCKED" }.mapNotNull { marker("promotion_blocked", it.text("promotionId"), it.text("createdAt")) } +
+            rows(ownerRequests).mapNotNull { marker("owner_request", it.text("id"), it.text("createdAt")) }).toString()
+    }
     private val openItems get() = if (!startRequest) """{"needsYou":${needsYouItems ?: "[]"},"withCoordinator":[${holder.orEmpty()}],"closedQuestions":$closedQuestions}""" else
         """{"needsYou":${needsYouItems ?: "[]"},"withCoordinator":[],"closedQuestions":$closedQuestions,
         "startRequest":{"itemId":"start-1","waitingSince":"${ago(130)}","startRequest":{"criteriaDigest":"digest-1","why":"Everything is filed.",
@@ -394,11 +410,11 @@ internal object ProjectShell {
                 trashed = trashed + path.removePrefix("sessions/")
                 ok("{}")
             }
-            path == "sessions/$COORD/events/page" && coordEvents != null -> ok("""{"events":$coordEvents,"hasMore":false,"markers":$coordMarkers}""")
+            path == "sessions/$COORD/events/page" && coordEvents != null -> ok("""{"events":$coordEvents,"hasMore":false,"markers":${markers(coordEvents!!)}}""")
             path == "sessions/$WAITING/events/page" && api.query.any { it.first == "around" } && waitingAround != null -> ok(waitingAround.toString())
-            path == "sessions/$WAITING/events/page" && waitingEvents != null -> ok("""{"events":$waitingEvents,"hasMore":false}""")
+            path == "sessions/$WAITING/events/page" && waitingEvents != null -> ok("""{"events":$waitingEvents,"hasMore":false,"markers":${markers(waitingEvents!!)}}""")
             path == "sessions/$WAITING/approvals" && waitingApprovals != null -> ok(waitingApprovals!!)
-            path.startsWith("sessions/") && path.endsWith("/page") -> ok("""{"events":[],"hasMore":false,"lastSeq":0,"latestSeq":0}""")
+            path.startsWith("sessions/") && path.endsWith("/page") -> ok("""{"events":[],"hasMore":false,"lastSeq":0,"latestSeq":0,"markers":${markers("[]")}}""")
             path == "projects/$LAUNCH/sessions/complete" && method == "POST" ->
                 if (!done) ApiResponse(409, """{"code":"PROJECT_STILL_OPEN","message":"The project is still open."}""".encodeToByteArray())
                 else { completedMembers = setOf(COORD, WORKER, WAITING); ok("""{"completed":3}""") }
