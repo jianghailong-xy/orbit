@@ -73,6 +73,24 @@ final class ExternalLinkTests: XCTestCase {
         }
     }
 
+    /// Mapped `orbit-settings:` links (keys and the `agentLanguage` alias) stay clickable in-app links,
+    /// while unmapped or rowless `orbit-settings:` URLs are dead so every inline renderer draws them as prose.
+    func testOrbitSettingsLinksAreLiveWhenMappedAndDeadWhenUnmapped() throws {
+        for live in ["orbit-settings:theme", "orbit-settings:enableOrchestration",
+                     "orbit-settings:agentLanguage", "orbit-settings:modelRouting",
+                     "ORBIT-SETTINGS:notifyAgentMessage"] {
+            let link = try url(live)
+            XCTAssertFalse(ExternalLink.mayLeaveTheApp(link), live)
+            XCTAssertFalse(ExternalLink.isDead(link), live)
+        }
+        for dead in ["orbit-settings:nonsense", "orbit-settings:defaultModel",
+                     "orbit-settings:", "ORBIT-SETTINGS:unknown", "orbit-settings://theme"] {
+            let link = try url(dead)
+            XCTAssertFalse(ExternalLink.mayLeaveTheApp(link), dead)
+            XCTAssertTrue(ExternalLink.isDead(link), dead)
+        }
+    }
+
     // MARK: the doors
 
     private func root() throws -> URL {

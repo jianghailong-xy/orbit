@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>macOS 沙箱 · Web / macOS / iOS / Android（M8 设计板）</title>
+<link rel="stylesheet" href="native.css">
+<style>
+  body { margin: 0; background: #eef0f3; color: #1f2329; }
+  .b-part { padding: 28px 32px 36px; font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; width: 1400px; box-sizing: border-box; }
+  .b-part + .b-part { border-top: 1px solid #d5d8de; }
+  h1 { margin: 0 0 6px; font-size: 24px; } h2 { margin: 0 0 6px; font-size: 19px; }
+  .b-lede { margin: 0 0 14px; color: #4b5563; max-width: 1300px; }
+  .b-lab { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: #6b7280; margin-top: 8px; }
+  .b-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; align-items: start; }
+  .b-web, .b-cell { margin: 0; border: 1px solid #d5d8de; border-radius: 12px; overflow: hidden; padding: 10px; box-sizing: border-box; background: #fff; }
+  .b-web.dark { background: #1f1f21; }
+  .b-web img { width: 100%; display: block; }
+  .b-cell { padding: 0; } .b-cell .n { width: 656px; border-radius: 0; }
+  .b-phones { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 8px; }
+  .b-ph { display: flex; gap: 14px; align-items: flex-start; margin-top: 8px; }
+  .b-ph .n { box-shadow: 0 0 0 1px #d5d8de; }
+  .b-notes { margin: 14px 0 0; padding-left: 22px; max-width: 1300px; } .b-notes li { margin: 3px 0; }
+  code { font: 13px "JetBrains Mono", "Noto Sans SC", monospace; background: #f3f4f6; padding: 1px 4px; border-radius: 4px; }
+  table.b-t { border-collapse: collapse; background: #fff; max-width: 1336px; }
+  table.b-t td, table.b-t th { border: 1px solid #d5d8de; padding: 6px 10px; text-align: left; vertical-align: top; font-size: 14px; }
+  .b-q { background: #fff; border: 1px solid #d5d8de; border-radius: 10px; padding: 14px 18px; margin: 12px 0; max-width: 1300px; }
+  .b-q h3 { margin: 0 0 6px; font-size: 16px; } .b-q p { margin: 6px 0; }
+  .b-rec { color: #166534; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>macOS 沙箱 · Web / macOS / iOS / Android</h1>
+  <p class="b-lede">照已通过的 Windows 板（<code>windows-sandbox</code>、<code>windows-sandbox-native</code>）来画，只换成 macOS 的文案，加上“Mac 锁屏”这一种新情况。每个场景四端、浅色深色都有。<b>Web 是真实页面</b>：把 <code>prototype.patch</code> 套在今天的 Web 上截的图，数据由 Windows 的真实 payload 改成 macOS。<b>macOS、iOS、Android 是画的示意图</b>，不是截图：排版照今天的客户端源码，尺寸和颜色照 Windows 板里的真机截图，字体是替代字体。界面文案全是英文，中文只是说明。</p>
+  <table class="b-t">
+    <tr><th>场景</th><th>文案（四端一字不差）</th><th>和 Windows 比</th></tr>
+    <tr><td>机器标签</td><td><code>macOS · macos26-dev</code></td><td>同一句式</td></tr>
+    <tr><td>排队</td><td>Settings：<code>Queued · position 2</code><br>会话沙箱条：状态 <code>Queued</code>，第二行 <code>Waiting for room · position 2 · since 17:26</code></td><td>一样（两处今天就是这两种写法）</td></tr>
+    <tr><td>重置</td><td><code>Resetting</code></td><td>一样</td></tr>
+    <tr><td>停止确认</td><td><code>Stopping this macOS sandbox deletes its files and installed programs.</code><br>Settings 里前面多一句 <code>It stops adding core-hours.</code></td><td>同一句式</td></tr>
+    <tr><td>已清除</td><td><code>Stopped · Files deleted</code>；有原因时 <code>Stopped: stopped by you · Files deleted</code></td><td>一样</td></tr>
+    <tr><td><b>Mac 锁屏（新）</b></td><td><code>The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.</code></td><td>Windows 没有，见 ⑨ ⑩ 和 Q1</td></tr>
+    <tr><td>关掉总开关时</td><td><code>macOS sandboxes are discarded with their files and installed programs.</code><br>同时有 Windows 时：<code>Windows and macOS sandboxes are discarded with …</code></td><td>两种合成一句；开关下面的说明也用合起来的这句</td></tr>
+    <tr><td>不会出现</td><td colspan="2">Wake、挂载（mount）、viewer、磁盘大小、“Disk kept until …”</td></tr>
+  </table>
+</section>
+
+<section class="b-part" id="part-2" data-scene="panel-running">
+  <h2>① 会话沙箱条 · 运行中、排队、已清除</h2>
+  <ul class="b-notes">
+    <li>最后一行没有记录停止原因，所以就是 <code>Stopped · Files deleted</code>；上面两行带原因。</li>
+    <li>iPhone 和 Android 上，已清除行的状态放在第二行（Windows 板 Q4 你选的 B）；macOS 和 Web 留在标题右边。</li>
+  </ul>
+</section>
+
+<section class="b-part" id="part-3" data-scene="panel-resetting">
+  <h2>② 会话沙箱条 · Resetting 与 Stopping</h2>
+  <ul class="b-notes"><li>第一行在重置，之后回到 Running；第二行是 agent 停的。</li></ul>
+</section>
+
+<section class="b-part" id="part-4" data-scene="panel-stop">
+  <h2>③ 会话沙箱条 · 停止确认</h2>
+</section>
+
+<section class="b-part" id="part-5" data-scene="settings-running">
+  <h2>④ Settings → Sandboxes · Running and pending（含 Queued · position 2）</h2>
+  <ul class="b-notes"><li>只有 CPU 和内存，没有 Disk。4 cores / 6 GB 是示例，以最后的 profile 为准。iPhone 这一段今天就不画 CPU 和内存。</li></ul>
+</section>
+
+<section class="b-part" id="part-6" data-scene="settings-resetting">
+  <h2>⑤ Settings → Sandboxes · Resetting 与 Stopping</h2>
+</section>
+
+<section class="b-part" id="part-7" data-scene="settings-stop">
+  <h2>⑥ Settings → Sandboxes · 停止确认</h2>
+</section>
+
+<section class="b-part" id="part-8" data-scene="settings-history">
+  <h2>⑦ Settings → Sandboxes · History（已清除：Stopped · Files deleted）</h2>
+  <ul class="b-notes"><li>排队的一行在 History 里一直写 <code>Queued: waiting for room since …</code>，不写位置，四端都一样，这次不改。</li><li>Web 图里没有 <code>Started</code> 时间，是因为借用的 payload 比这个字段早；真实数据会有，和三个原生端一样。</li></ul>
+</section>
+
+<section class="b-part" id="part-9">
+  <h2>⑧ 关掉总开关时的提问（Web；原生端用同一句）</h2>
+  <div class="b-two"><figure class="b-web light"><img src="web/settings-turn-off-light.png"></figure><figure class="b-web dark"><img src="web/settings-turn-off-dark.png"></figure></div>
+</section>
+
+<section class="b-part" id="part-10" data-scene="create-refused">
+  <h2>⑨ Mac 锁屏 · 创建被拒绝（CONSOLE_LOCKED）</h2>
+  <ul class="b-notes">
+    <li>跑沙箱的那台 Mac 锁屏时起不了虚拟机，所以创建当场被拒绝：<b>没有沙箱，也不排队</b>，沙箱条和 Settings 里都不会多一行。</li>
+    <li>人在对话里看到：失败的 <code>sandbox_create</code>（点开是红色的 ERROR），和 agent 转述的一句。用的是今天已有的工具卡片，不加新界面。agent 那句话是示例，由它自己写。</li>
+  </ul>
+</section>
+
+<section class="b-part" id="part-11" data-scene="panel-locked">
+  <h2>⑩ Mac 锁屏 · 已经排上队、轮到时才发现锁屏：会话沙箱条</h2>
+  <ul class="b-notes"><li>这一行变成 <code>Failed</code>，第二行写同一句原因。今天沙箱条的 Failed 不写原因，<b>这是唯一新加的显示</b>，见 Q2。</li></ul>
+</section>
+
+<section class="b-part" id="part-12" data-scene="settings-locked">
+  <h2>⑪ Mac 锁屏 · 同一台在 Settings → History</h2>
+  <ul class="b-notes"><li>用今天已有的红色 <code>Failed: &lt;原因&gt;</code>，不加新样式。</li><li>Web 这一行只有一行高，原因长，后面的机器标签会被截掉；原因本身是完整的。</li></ul>
+</section>
+
+<section class="b-part" id="part-13">
+  <h2>已拍板</h2>
+  <p class="b-lede"><b>owner，2026-12-22，经协调者转达：“OK，照板子做”。</b>Q1 选 A（说明 Mac 锁屏的那句）；Q2 选 A（macOS 的 Failed 行写原因）。</p>
+  <div class="b-q">
+    <h3>Q1 Mac 锁屏时的这句话</h3>
+    <p>方案 A：<code>The Mac that runs macOS sandboxes is locked. Unlock it, then create the sandbox again.</code></p>
+    <p>方案 B：<code>macOS sandboxes are unavailable right now. Try again later.</code></p>
+    <p><span class="b-rec">建议 A</span>：v1 只有你自己的账号能用，那台 Mac 也是你的，说清楚原因你就能马上解决；等着重试没用，因为它不会自己解锁。上面画的是 A。</p>
+  </div>
+  <div class="b-q">
+    <h3>Q2 会话沙箱条的 Failed 行要不要写原因</h3>
+    <p>方案 A：macOS 的 Failed 行把原因写在第二行（⑩ 画的）。方案 B：和今天一样只写 <code>Failed</code>，原因去 Settings → History 看。</p>
+    <p><span class="b-rec">建议 A</span>：锁屏要人去处理，在对话旁边就该看得到。Linux、Android、Windows 这次不动。</p>
+  </div>
+</section>
+
+<script src="native.js"></script>
+</body>
+</html>

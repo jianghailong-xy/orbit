@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STRIPS_HOLD_MAX_MS, useStripsHeld } from './useStripsHeld';
+import { STRIPS_HOLD_MAX_MS, useStripsHeld, useWaitsForStrips } from './useStripsHeld';
 
 let root: Root;
 let client: QueryClient;
@@ -75,5 +75,41 @@ describe('useStripsHeld', () => {
     expect(drawn.at(-1)).toBe(true);
     await render('A');
     expect(drawn.at(-1)).toBe(false);
+  });
+});
+
+describe('useWaitsForStrips', () => {
+  let waits: boolean[];
+  function Pane(v: Parameters<typeof useWaitsForStrips>[0]) {
+    waits.push(useWaitsForStrips(v));
+    return null;
+  }
+  const open = (over: Partial<Parameters<typeof useWaitsForStrips>[0]> = {}) => act(async () => {
+    root.render(<Pane sessionId="A" landed hasRows stripsHeld {...over} />);
+  });
+  beforeEach(() => { waits = []; });
+
+  it('keeps a landed conversation covered until the strips are ready, then never covers it again', async () => {
+    await open();
+    expect(waits.at(-1)).toBe(true);
+    await open({ stripsHeld: false });
+    expect(waits.at(-1)).toBe(false);
+    waits = [];
+    await open({ stripsHeld: true });
+    expect(waits).not.toContain(true);
+  });
+
+  it('does not cover a conversation that landed empty when its first row comes', async () => {
+    await open({ hasRows: false });
+    waits = [];
+    await open();
+    expect(waits).not.toContain(true);
+  });
+
+  it('judges a return afresh', async () => {
+    await open({ stripsHeld: false });
+    await open({ sessionId: 'B', stripsHeld: false });
+    await open();
+    expect(waits.at(-1)).toBe(true);
   });
 });

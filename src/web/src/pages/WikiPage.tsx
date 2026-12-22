@@ -415,6 +415,7 @@ function WikiFrame({
               spaceId={space.id}
               spaceSlug={space.slug}
               at={at}
+              draftSlot
               activity={<WikiActivityRow space={space} waiting={wikiWaitingIn(space)} on={activity} />}
             />
             <div className="wk-rail-foot">
