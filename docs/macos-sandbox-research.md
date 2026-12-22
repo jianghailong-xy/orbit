@@ -283,7 +283,7 @@ about 0.5 s of CPU per 100 MiB, and 78 MB of memory.
   sending it to the gateway, the filter refused it on ports 80 and 443 (`bgj_1c3a99ae6805`).
 - A refused target gets a TCP reset, or "port unreachable" for UDP, in about 1 ms, and a line in the filter's log.
 
-**The filter** is [`scratch/macvm-netfilter`](../scratch/macvm-netfilter/main.go), about 300 lines of Go on gvisor-tap-vsock v0.9.1. It starts `tart run … --net-fd 3` as its child and holds
+**The filter** is now [`src/mac-netfilter`](../src/mac-netfilter/main.go) (M3 moved it from the spike's `scratch/macvm-netfilter`), about 300 lines of Go on gvisor-tap-vsock v0.9.1. It starts `tart run … --net-fd 3` as its child and holds
 the other end of the NIC's datagram socket. It takes the library's switch, DHCP server and UDP proxy, but not its `virtualnetwork` package, whose TCP and UDP forwarders
 call `net.Dial` with no hook for a policy. Each guest flow ends in the filter's own stack and is dialled again from the host user's sockets. One function checks the address of
 each of those sockets just before `connect`, so a DNS name cannot get around it. DNS sent to the gateway goes to 1.1.1.1.
