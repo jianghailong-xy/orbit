@@ -12,7 +12,7 @@ pinned in [pins.env](pins.env):
    `-E noinline_data`, so erofs maps every file directly and DAX works over virtio-pmem
    (finding 3 of [docs/cloud-runner-microvm-spike.md](../../docs/cloud-runner-microvm-spike.md)):
    every VM on the node shares the host's one page-cache copy of the root. It carries the guest's
-   PID 1, `/usr/sbin/orbit-vm-init`, built from [src/vm-init](../../../src/vm-init) with the runner
+   PID 1, `/usr/sbin/orbit-vm-init`, built from [src/vm-runner-init](../../../src/vm-runner-init) with the runner
    image's own Go, and the Drive client `/usr/local/bin/orbit-drive-mount`, built from
    [src/drive-mount](../../../src/drive-mount) with the same Go, which init runs as root (the
    contract §8).

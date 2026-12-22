@@ -28,7 +28,7 @@ daemon that stops cleanly leaves nothing there). Every other flag is the daemon'
 --help`): `--spool-limit` (4 GiB), `--cache-limit` (1 GiB), `--unsent-limit` (1 GiB), `--idle-commit` (30 s),
 `--max-commit-interval` (5 min), `--close-wait` (30 s), `--feed-wait` (15 s).
 
-In a VM runner's guest (`docs/cloud-runner-microvm-contract.md` §8), the guest's init (`src/vm-init`) runs, as guest
+In a VM runner's guest (`docs/cloud-runner-microvm-contract.md` §8), the guest's init (`src/vm-runner-init`) runs, as guest
 root, after it has formatted and mounted the scratch disk at `/var/lib/orbit-drive`:
 
 ```

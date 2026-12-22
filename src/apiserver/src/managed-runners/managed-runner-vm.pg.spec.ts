@@ -156,7 +156,7 @@ test("each VM generation's Pod reads its own credentials though the first one's 
     assert.equal(isManagedVmPod(pod), true);
     const read = mounted(pod);
     assert.equal(read.metadata.name, managedVmSecretName(now.runnerId, generation));
-    assert.equal(text(read, 'generation'), String(generation), 'what the guest init holds to its Pod (src/vm-init/config.go)');
+    assert.equal(text(read, 'generation'), String(generation), 'what the guest init holds to its Pod (src/vm-runner-init/config.go)');
     assert.equal((await db.runner.findUniqueOrThrow({ where: { id: now.runnerId } })).tokenHash, sha256(bootstrapCredentialOf(read)!));
     const live = await db.driveMountCredential.findMany({ where: { runnerId: now.runnerId, revokedAt: null } });
     assert.deepEqual(live.map(c => [c.generation, c.tokenHash]), [[generation, sha256(text(read, 'drive-token'))]], 'its own drive credential, the one live');

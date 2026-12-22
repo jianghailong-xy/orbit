@@ -962,7 +962,7 @@ option A). Everything in §6.1 holds for the runc shape unchanged; for the VM sh
 - **The credential** is the `drive-token` key of the generation's bootstrap Secret `mr-boot-<runner uuid>-<generation>`, not Secret
   `mrf-<runner uuid>`; the launcher puts it on the config disk with the generation and the Pod UID (the contract §4).
   The rule of §4.3 that it never enters the user's container does not hold on this shape (§4.3 says what replaces it).
-- **The parent** is `orbit-drive-mount guest`, run as guest root by the guest's init (`src/vm-init`), which starts it
+- **The parent** is `orbit-drive-mount guest`, run as guest root by the guest's init (`src/vm-runner-init`), which starts it
   again if it dies. It does what the plugin's parent does (§5.1, §5.7): it mounts `fuse.orbit-drive` at
   `/run/orbit-drive/drive` with `allow_other`, starts the daemon as uid 65532 with the descriptor and the credential
   through a pipe, replaces a daemon that dies, aborts and replaces one that freezes, and does not mount again once

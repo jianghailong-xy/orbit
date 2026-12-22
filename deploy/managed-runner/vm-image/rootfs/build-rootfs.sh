@@ -17,7 +17,7 @@ TAG=orbit-vm-rootfs:local
 mkdir -p "$OUT"
 
 docker build -q -f "$HERE/rootfs.Dockerfile" \
-  --build-context vm-init-source="$HERE/../../../../src/vm-init" \
+  --build-context vm-runner-init-source="$HERE/../../../../src/vm-runner-init" \
   --build-context drive-mount-source="$HERE/../../../../src/drive-mount" \
   --build-arg RUNNER_IMAGE="$RUNNER_IMAGE" --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
   -t "$TAG" "$HERE"

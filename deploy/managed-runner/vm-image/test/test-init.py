@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the production guest init (src/vm-init) on a KVM host and check what it does with a volume, a config disk, a
+"""Boot the production guest init (src/vm-runner-init) on a KVM host and check what it does with a volume, a config disk, a
 stop, an idle runner and the clock (docs/cloud-runner-microvm-contract.md §4, §5, §7).
 
     test-init.py VMLINUX ROOTFS_EROFS [WORK] [CASE ...]    (default WORK=/mnt/tmp/orbit-vm-image/test-init, every case)
