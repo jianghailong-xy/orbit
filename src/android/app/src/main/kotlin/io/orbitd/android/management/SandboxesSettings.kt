@@ -516,7 +516,8 @@ private fun SandboxTypes(kinds: List<String>) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(painterResource(sandboxOsIcon(kind)), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(os.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
+                Text(os.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface)
                 Text(os.use, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
         }
