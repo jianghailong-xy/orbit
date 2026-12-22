@@ -217,7 +217,8 @@ test("search, counts and the realtime streams say nothing of another member's pr
     });
     for (const [name, who] of others) assert.deepEqual(await found(who, TITLED), { sessions: [1, `${TITLED} session`], ...titled }, name);
     const shared = await counted(m);
-    for (const path of TELLING) assert.notEqual(shared[path], before[0][path], path);
+    // What waits on O goes on waiting on O alone, so it is in nobody else's count of what waits on them.
+    for (const path of TELLING) assert.equal(shared[path] === before[0][path], path === '/accounts', path);
   });
 
   /** What each server says to somebody who opens the streams of a session: let in, or refused. */

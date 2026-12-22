@@ -215,7 +215,6 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
   'GET /sessions/search': () => ({ params: {}, query: { q: PRIVATE_WORD } }),
   'GET /sessions/:id/created-tasks': AS_IT_IS,
   'GET /sessions/:id/move-targets': AS_IT_IS,
-  'GET /accounts': AS_IT_IS,
 
   // ── tasks ──
   'GET /tasks': () => ({ params: {}, query: { q: PRIVATE_WORD } }),
@@ -301,6 +300,10 @@ export const PRIVATE_ROW_LISTS: Readonly<Record<string, Ask | null>> = {
 
 /** The other routes that read, and the others read by hand: why nobody's work is in what they answer. */
 export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string[] }> = [
+  {
+    why: "how much waits on the person themselves in each of their accounts: another member's work waits on that member, private or shared (§5, §8.2)",
+    routes: ['GET /accounts'],
+  },
   {
     why: "the person's own, the same whichever account they act in: their sign-in, tokens, devices, questions to the help center and invitations",
     routes: [
