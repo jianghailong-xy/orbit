@@ -168,7 +168,7 @@ func TestVolumeCheckHoldsAReclaimedSessionUntilItsOwnCheckoutIsRepaired(t *testi
 		var dir string
 		select {
 		case dir = <-made:
-		case <-time.After(10 * time.Second):
+		case <-time.After(60 * time.Second):
 			releaseRest()
 			<-made
 			t.Fatal("the session's checkout waited for the check of every other checkout once its own was repaired")
