@@ -1295,6 +1295,13 @@ func (t *Transport) integrationJobOutput(ctx context.Context, jobID string, b In
 	return t.do(ctx, "POST", "/runner/integration-jobs/"+jobID+"/output", b, &out, 15*time.Second)
 }
 
+// integrationJobFastCarryAttest has the control plane record the candidate a LAND_CANDIDATE carried onto its moved
+// target (landing_fast_carry.go). Asked again with the same carry it answers the same, and a 409 is a refusal: the claim
+// moved on, or the candidate may not be carried any more.
+func (t *Transport) integrationJobFastCarryAttest(ctx context.Context, jobID string, b IntegrationFastCarryAttestRequest) error {
+	return t.do(ctx, "POST", "/runner/integration-jobs/"+jobID+"/fast-carry-attest", b, nil, 15*time.Second)
+}
+
 // integrationJobRelease hands a claimed job back (contract §2.2 J-T11): released, it is queued for the
 // next heartbeat that asks for work. A 409 is a claim that had already moved on or a job already
 // written down; a 200 that did not release says what the job ended as instead.
