@@ -185,12 +185,18 @@ test('a team: made, its people invited by email, and each role held to what it m
     }
   });
 
-  await t.test('the list of accounts has each one\'s role, size and what waits there', async () => {
+  await t.test('the list of accounts has each one\'s role, size and what waits there that they see', async () => {
     const runnerId = await runner(teamId, 'waiting-runner');
-    teamSession = await session(teamId, await workspace(teamId, runnerId, 'waiting-workspace'), runnerId, 'waits', alex.userId);
-    const sessionId = teamSession;
-    await db.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
-    await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'true' } } });
+    const workspaceId = await workspace(teamId, runnerId, 'waiting-workspace');
+    teamSession = await session(teamId, workspaceId, runnerId, 'waits', alex.userId);
+    await db.session.update({ where: { id: teamSession }, data: { visibility: 'TEAM' } });
+    const privateSession = await session(teamId, workspaceId, runnerId, 'waits in private', alex.userId);
+    await db.session.update({ where: { id: privateSession }, data: { requestedById: alex.userId, responsibleId: alex.userId } });
+    for (const sessionId of [teamSession, privateSession]) {
+      await db.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
+      await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'true' } } });
+    }
+    assert.equal((await accountsOf(alex)).find(({ id }) => id === teamId)?.waitingCount, 2);
     const list = await accountsOf(blair);
     assert.deepEqual(list.map(({ id, kind, name, role, memberCount, waitingCount }) => ({ id, kind, name, role, memberCount, waitingCount })), [
       { id: blair.userId, kind: 'PERSONAL', name: 'Tenant blair', role: 'OWNER', memberCount: 1, waitingCount: 0 },
@@ -241,6 +247,7 @@ test('a team: made, its people invited by email, and each role held to what it m
       refusedAs(await api(who, 'POST', '/api/runners/enrollment-tokens', {}), 403, TEAM_ROLE_REQUIRED, `${what} adding a runner`);
     }
     const task = idOf(await api(member, 'POST', '/api/tasks', newTask('a task to talk about')), "a MEMBER's task");
+    await db.task.update({ where: { id: task }, data: { visibility: 'TEAM' } });
     refusedAs(await api(viewer, 'POST', '/api/tasks', newTask("a VIEWER's")), 403, TEAM_ROLE_REQUIRED);
     refusedAs(await api(viewer, 'PATCH', `/api/tasks/${task}`, { title: 'renamed' }), 403, TEAM_ROLE_REQUIRED);
     refusedAs(await api(viewer, 'DELETE', `/api/tasks/${task}`), 403, TEAM_ROLE_REQUIRED);
@@ -263,6 +270,7 @@ test('a team: made, its people invited by email, and each role held to what it m
     });
     assert.ok(made.outcome === 'CREATED', JSON.stringify(made));
     const { schedule } = made;
+    await db.schedule.update({ where: { id: schedule.id }, data: { visibility: 'TEAM' } });
     // A session asks for more than was allowed, which leaves a card.
     const asked = await schedules.update({ kind: 'SESSION', ownerId: teamId, sessionId: teamSession }, schedule.id, { accessLevel: 'LAND' });
     assert.ok(asked.outcome === 'PENDING', JSON.stringify(asked));

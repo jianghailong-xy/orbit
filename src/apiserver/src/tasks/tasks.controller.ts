@@ -33,6 +33,7 @@ import { requireExplicitCompletionCriterion } from './task-completion-criterion-
 import { TasksService } from './tasks.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole, teamRoleRefusal } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 @Controller('tasks')
@@ -61,26 +62,26 @@ export class TasksController {
     },
   })
   @Post()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTaskDto) {
     requireExplicitCompletionCriterion(dto);
-    return this.tasks.create(user.ownerId, dto, undefined, undefined, user.credential);
+    return this.tasks.create(user.ownerId, dto, { type: CreatorType.USER, id: user.actorId }, undefined, user.credential);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: 'LIST' })
   @Get()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   list(
     @CurrentUser() user: AuthUser,
     @Query('creatorSessionId', PublicIdPipe) creatorSessionId?: string,
   ) {
-    return this.tasks.list(user.ownerId, { creatorSessionId }, workspaceConfinement(user));
+    return this.tasks.list(viewerOf(user), { creatorSessionId }, workspaceConfinement(user));
   }
 
   // Kept above :id so Nest never interprets the literal "page" as a task UUID.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('page')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   listPage(
     @CurrentUser() user: AuthUser,
     @Query('cursor') cursor?: string,
@@ -101,7 +102,7 @@ export class TasksController {
     // A number, never an id: no PublicIdPipe.
     @Query('minPriority') minPriority?: string,
   ) {
-    return this.tasks.listPage(user.ownerId, {
+    return this.tasks.listPage(viewerOf(user), {
       cursor,
       limit,
       status,
@@ -120,7 +121,7 @@ export class TasksController {
   // client holds them across tab changes instead of asking for them with each tab's first page.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('counts')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   taskCounts(
     @CurrentUser() user: AuthUser,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
@@ -129,37 +130,37 @@ export class TasksController {
     @Query('labels') labels?: string | string[],
     @Query('creatorSessionId', PublicIdPipe) creatorSessionId?: string,
   ) {
-    return this.tasks.taskCounts(user.ownerId, { listId, projectId, assigneeId, labels, creatorSessionId });
+    return this.tasks.taskCounts(viewerOf(user), { listId, projectId, assigneeId, labels, creatorSessionId });
   }
 
   // Above :id, like "page" and "labels" — none of these literals is a task uuid.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('active')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   activeTasks(
     @CurrentUser() user: AuthUser,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
     @Query('projectId', PublicIdPipe.allowing('none')) projectId?: string,
   ) {
-    return this.tasks.activeTasks(user.ownerId, { listId, projectId });
+    return this.tasks.activeTasks(viewerOf(user), { listId, projectId });
   }
 
   // Above :id for the same reason as "page" — "labels" is not a task uuid.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('labels')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   labelSummary(
     @CurrentUser() user: AuthUser,
     @Query('listId', PublicIdPipe.allowing('none')) listId?: string,
     @Query('projectId', PublicIdPipe.allowing('none')) projectId?: string,
     @Query('assigneeId', PublicIdPipe) assigneeId?: string,
   ) {
-    return this.tasks.labelSummary(user.ownerId, { listId, projectId, assigneeId });
+    return this.tasks.labelSummary(viewerOf(user), { listId, projectId, assigneeId });
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get(':id/dependency-graph')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   dependencyGraph(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -168,7 +169,7 @@ export class TasksController {
     @Query('maxNodes') maxNodes?: string,
     @Query('pairUnary') pairUnary?: string,
   ) {
-    return this.tasks.dependencyGraph(user.ownerId, id, {
+    return this.tasks.dependencyGraph(viewerOf(user), id, {
       direction,
       maxDepth,
       maxNodes,
@@ -178,24 +179,24 @@ export class TasksController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Post(':id/dependency-graph/expand')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   expandDependencyGraph(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ExpandDependencyGraphDto,
   ) {
-    return this.tasks.expandDependencyGraph(user.ownerId, id, dto);
+    return this.tasks.expandDependencyGraph(viewerOf(user), id, dto);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Post(':id/dependency-graph/nodes')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   dependencyGraphNodes(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: RefreshDependencyGraphNodesDto,
   ) {
-    return this.tasks.dependencyGraphNodes(user.ownerId, id, dto.taskIds);
+    return this.tasks.dependencyGraphNodes(viewerOf(user), id, dto.taskIds);
   }
 
   /**
@@ -257,14 +258,14 @@ export class TasksController {
   // that can disagree with the write.
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('batch-create')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   batchCreate(@CurrentUser() user: AuthUser, @Body() dto: CreateTasksBatchDto) {
     // Before the dryRun branch, so the preview a person decides on is judged by the rule the write
     // will apply: a plan the writer would refuse must not be previewed as one it would accept.
     dto.tasks?.forEach((item, index) => requireExplicitCompletionCriterion(item, index));
     return dto.dryRun
       ? this.tasks.previewPlan(user.ownerId, dto)
-      : this.tasks.createMany(user.ownerId, dto, undefined, undefined, user.credential);
+      : this.tasks.createMany(user.ownerId, dto, { type: CreatorType.USER, id: user.actorId }, undefined, user.credential);
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })

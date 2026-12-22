@@ -186,9 +186,9 @@ test('a create at the kept limit recycles the oldest stopped sandbox', { skip: !
     const history = await control.history(caller, second.id);
     assert.deepEqual(history.map((e) => [e.kind, e.stopReason, e.purgeReason]), [['CREATED', null, null], ['STOPPED', 'AGENT', null], ['PURGED', null, 'RECYCLED']]);
     assert.equal(history.at(-1)!.at, w.clock.now.toISOString());
-    const listed = (await control.accountList(caller)).find((s) => s.id === second.id)!;
+    const listed = (await control.accountList(caller, caller.accountId)).find((s) => s.id === second.id)!;
     assert.deepEqual([listed.state, listed.purgeReason, listed.purgedAt], ['PURGED', 'RECYCLED', w.clock.now.toISOString()]);
-    assert.ok(!(await control.list(caller)).some((s) => s.id === second.id), 'a recycled sandbox leaves sandbox_list, as any purged one does');
+    assert.ok(!(await control.list(caller, caller.accountId)).some((s) => s.id === second.id), 'a recycled sandbox leaves sandbox_list, as any purged one does');
 
     // The new sandbox runs, the account keeps exactly the limit, and the recycled one cannot be woken.
     assert.equal((await w.bringUp(made.id)).state, 'RUNNING');

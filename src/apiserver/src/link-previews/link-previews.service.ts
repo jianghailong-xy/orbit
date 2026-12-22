@@ -17,6 +17,7 @@ import {
   type RunStatus,
   type WikiAnchorInput,
 } from '@orbit/shared';
+import { hiddenWork, viewerFrom, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { readProjectPanorama } from '../projects/project-panorama';
 import { legacySessionStatusSql } from '../sessions/session-legacy-words';
@@ -61,9 +62,9 @@ function firstAnchor(raw: unknown): WikiAnchorInput | null {
  * entry is the one kind whose page has nothing of its own to say: the row IS the current revision
  * (`wikiCards`), so there is no second reading for a card to drift from.
  *
- * Only the caller's own objects are read. Everything else — another account's, deleted, an id that
- * names nothing — is `unavailable`, and the three are the same answer, so the response says nothing
- * about whether an object exists in somebody else's account.
+ * Only the caller's own objects are read. Everything else — another account's, another member's private
+ * work, deleted, an id that names nothing — is `unavailable`, and they are all the same answer, so the
+ * response says nothing about whether an object exists where the caller may not look.
  */
 @Injectable()
 export class LinkPreviewsService {
@@ -73,15 +74,18 @@ export class LinkPreviewsService {
     private readonly tasks: TasksService,
   ) {}
 
-  async read(ownerId: string, refs: readonly LinkPreviewRef[]): Promise<LinkPreviewsResponse<Date>> {
+  async read(reader: WorkReader, refs: readonly LinkPreviewRef[]): Promise<LinkPreviewsResponse<Date>> {
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
     const asked = refs.map((ref) => ({ kind: ref.kind, id: ref.id, uuid: uuidOf(ref.id) }));
+    const hidden = await hiddenWork(this.prisma, viewer, asked.flatMap((ref) => ref.uuid ?? []));
     const idsOf = (kind: LinkPreviewKind) => [
-      ...new Set(asked.flatMap((ref) => (ref.kind === kind && ref.uuid ? [ref.uuid] : []))),
+      ...new Set(asked.flatMap((ref) => (ref.kind === kind && ref.uuid && !hidden.has(ref.uuid) ? [ref.uuid] : []))),
     ];
     const [projects, tasks, lists, wiki] = await Promise.all([
       this.projects(ownerId, idsOf('project')),
       this.taskCards(ownerId, idsOf('task')),
-      this.lists(ownerId, idsOf('list')),
+      this.lists(viewer, idsOf('list')),
       this.wikiCards(ownerId, idsOf('wiki')),
     ]);
     // One read for every session card, the projects' coordinators among them.
@@ -397,17 +401,17 @@ export class LinkPreviewsService {
     );
   }
 
-  private async lists(ownerId: string, ids: string[]): Promise<Map<string, LinkPreviewList>> {
+  private async lists(viewer: WorkViewer, ids: string[]): Promise<Map<string, LinkPreviewList>> {
     if (ids.length === 0) return new Map();
     const rows = await this.prisma.taskList.findMany({
-      where: { id: { in: ids }, ownerId },
+      where: { id: { in: ids }, ownerId: viewer.ownerId },
       select: { id: true, title: true },
     });
     return new Map(
       await Promise.all(
         rows.map(async (row): Promise<[string, LinkPreviewList]> => [
           row.id,
-          { title: row.title, counts: await this.tasks.taskCounts(ownerId, { listId: row.id }) },
+          { title: row.title, counts: await this.tasks.taskCounts(viewer, { listId: row.id }) },
         ]),
       ),
     );

@@ -197,7 +197,7 @@ test('the account sandbox switch: off stops what runs and refuses creates and wa
     assert.deepEqual(await history(live.id), [['CREATED', null], ['STOPPED', REASON]], 'and writes no line of history');
 
     // What is there can still be read, and given up, while it is off.
-    assert.deepEqual((await control.list(caller)).map((row) => row.id), [live.id]);
+    assert.deepEqual((await control.list(caller, caller.accountId)).map((row) => row.id), [live.id]);
     assert.equal((await control.stop(caller, live.id)).state, 'STOPPED');
 
     // On again: nothing wakes by itself.

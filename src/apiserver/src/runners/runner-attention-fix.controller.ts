@@ -19,7 +19,7 @@ export class RunnerAttentionFixController {
   // message is this warning's facts. Owner-scoped like the runner's other controls: it runs an agent there.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/attention/:kind/fix')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   fix(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -27,6 +27,6 @@ export class RunnerAttentionFixController {
     @Body() body: RunnerAttentionFixRequest | undefined,
   ) {
     if (!isAttentionFixKind(kind)) throw new BadRequestException('Unknown warning');
-    return this.fixes.fix(user.ownerId, id, kind, body);
+    return this.fixes.fix(user.ownerId, id, kind, body, user.actorId);
   }
 }

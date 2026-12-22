@@ -94,7 +94,7 @@ test("what reads an owner's user answers for a team, which has none", { skip: !U
           FROM "project_open_item" item WHERE item."id" = ${item.id}::uuid`), [{ reason: 'NO_COORDINATOR', due: true }]],
       ['its Drive counts against its quota', async () => (await driveAtQuota()) - atQuota, 1],
       ["a card for a change to its agent's settings is filed", async () =>
-        (await workspaceWriteCardInput(prisma, { ownerId, runnerId: cloud.id }, 'orbit_agent_update', workspace.id, { systemPrompt: 'x' })).name, 'Project'],
+        (await workspaceWriteCardInput(prisma, { ownerId, runnerId: cloud.id, sessionId: session.id }, 'orbit_agent_update', workspace.id, { systemPrompt: 'x' })).name, 'Project'],
       ['a guest of its session reads who shared it', async () => (await guests.get(guest.id, session.id, {})).ownerName, name],
     ];
     for (const [read, answer, expected] of reads) {

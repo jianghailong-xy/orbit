@@ -7,6 +7,7 @@ import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { viewerKey, type WorkViewer } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { ProjectFuseService } from './project-fuse.service';
@@ -62,8 +63,8 @@ const refuse = (name: string) => () => {
     {
       provide: ProjectsService,
       useValue: {
-        listSidebar: async (ownerId: string) => {
-          reached.push(`sidebar:${ownerId}`);
+        listSidebar: async (viewer: WorkViewer) => {
+          reached.push(`sidebar:${viewerKey(viewer)}`);
           return [railRow];
         },
         get: refuse('the :id read'),
@@ -96,7 +97,7 @@ test('GET /projects/sidebar is the rail read, not a project id', async (t) => {
   const text = await response.text();
 
   assert.equal(response.status, 200, `GET /projects/sidebar answered ${response.status}: ${text}`);
-  assert.deepEqual(reached, [`sidebar:${OWNER_ID}`],
+  assert.deepEqual(reached, [`sidebar:${OWNER_ID}:${OWNER_ID}`],
     'the rail read answered, scoped to the authenticated owner — not the :id route');
   const [row] = JSON.parse(text) as Array<typeof railRow>;
   assert.deepEqual(row.buckets, { running: 2 },

@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { assertRunSessionScope, runSessionScheduleId } from './schedules.service';
 import { workspaceNames } from './schedule-views';
+import { seenWhere, viewerFrom, viewerOf, type WorkReader } from '../auth/work-visibility';
 
 type Tx = Prisma.TransactionClient;
 
@@ -53,10 +54,11 @@ export class SchedulePageChats {
    * The account's open page chat, if any, and the opening a new one starts with. Writes nothing. `viewerTimezone` is the
    * reading device's IANA zone (an account keeps none): the next-run line names the schedule's zone when it differs.
    */
-  async read(ownerId: string, viewerTimezone?: string | null): Promise<SchedulePageChatResponse> {
+  async read(user: AuthUser, viewerTimezone?: string | null): Promise<SchedulePageChatResponse> {
+    const { ownerId, actorId } = user;
     const [open, opening] = await Promise.all([
-      openPageChat(this.prisma, ownerId),
-      schedulePageChatOpeningOf(this.prisma, ownerId, new Date(), viewerTimezone),
+      openPageChat(this.prisma, { ownerId, actorId }),
+      schedulePageChatOpeningOf(this.prisma, viewerOf(user), new Date(), viewerTimezone),
     ]);
     return { sessionId: open, opening };
   }
@@ -69,26 +71,35 @@ export class SchedulePageChats {
   async open(user: AuthUser, workspaceId: string, text: string, senderClient?: TurnSenderClient): Promise<SchedulePageChatOpenAnswer> {
     const words = text.trim();
     if (words === '') throw new BadRequestException("text is the person's first message, and it has to say something");
-    const open = await openPageChat(this.prisma, user.ownerId, workspaceId);
+    const open = await openPageChat(this.prisma, { ownerId: user.ownerId, actorId: user.actorId }, workspaceId);
     if (open) {
       // The person's message, from the app it came from: it goes first in the runner's queue (personWaitingSql).
-      await this.sessions.createTurn(user.ownerId, open, { clientTurnId: randomUUID(), content: words }, { translate: true, senderClient });
+      await this.sessions.createTurn(user.ownerId, open, { clientTurnId: randomUUID(), content: words }, { translate: true, senderClient, sentById: user.actorId });
       return { sessionId: open, created: false };
     }
     const session = await this.sessions.create(
       user.ownerId,
       { workspaceId, prompt: words },
-      { credential: user.credential, scheduleChat: true, translate: true, openingSenderClient: senderClient },
+      {
+        credential: user.credential, requestedById: user.actorId,
+        scheduleChat: true, translate: true, openingSenderClient: senderClient,
+      },
     );
     return { sessionId: (session as { id: string }).id, created: true };
   }
 }
 
-/** The owner's newest page chat that is still open (not completed, archived or deleted), in `workspaceId` if named. */
-export async function openPageChat(tx: Tx, ownerId: string, workspaceId?: string): Promise<string | null> {
+/**
+ * The person's newest page chat in the account that is still open (not completed, archived or deleted), in `workspaceId`
+ * if named. Each member of a team has their own.
+ */
+export async function openPageChat(
+  tx: Tx, { ownerId, actorId }: Pick<AuthUser, 'ownerId' | 'actorId'>, workspaceId?: string,
+): Promise<string | null> {
   const row = await tx.session.findFirst({
     where: {
       ownerId,
+      requestedById: actorId,
       scheduleChatAt: { not: null },
       ...(workspaceId ? { workspaceId } : {}),
       completedAt: null,
@@ -102,17 +113,17 @@ export async function openPageChat(tx: Tx, ownerId: string, workspaceId?: string
 }
 
 /**
- * Orbit's opening (§4.1), from the account's schedules as they are at `now`: the counts of every schedule that has not
+ * Orbit's opening (§4.1), from the schedules the reader sees as they are at `now`: the counts of every one that has not
  * ended, and the soonest next run of an ACTIVE one with the workspace it runs on.
  */
 export async function schedulePageChatOpeningOf(
   tx: Tx,
-  ownerId: string,
+  reader: WorkReader,
   now: Date,
   viewerTimezone?: string | null,
 ): Promise<SchedulePageChatOpening> {
   const schedules = await tx.schedule.findMany({
-    where: { ownerId, state: { not: ScheduleState.ENDED } },
+    where: { ...seenWhere(reader, 'schedule'), state: { not: ScheduleState.ENDED } },
     select: {
       id: true, title: true, state: true, consecutiveFailures: true, nextDueAt: true, timezone: true, workspaceId: true,
     },
@@ -132,7 +143,7 @@ export async function schedulePageChatOpeningOf(
   }
   let next: SchedulePageChatNext | null = null;
   if (soonest) {
-    const names = await workspaceNames(tx, ownerId, [soonest.workspaceId]);
+    const names = await workspaceNames(tx, viewerFrom(reader).ownerId, [soonest.workspaceId]);
     next = {
       scheduleId: soonest.id,
       title: soonest.title,

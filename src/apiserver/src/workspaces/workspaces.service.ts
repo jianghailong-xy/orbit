@@ -20,6 +20,7 @@ import {
 } from '../sessions/session-machine-start';
 import { accountDefaultPermissionMode } from '../common/permission-mode';
 import type { AccountWorkspace } from '../providers/plan-usage-accounts';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { lastProviderByWorkspace, withProviderSeed } from './workspace-provider';
 import { VISIBLE_WORKSPACE, visibleWorkspaceSql } from './visible-workspace';
 import { lastActiveByWorkspace, workspaceSessionCount } from './workspace-usage';
@@ -295,23 +296,24 @@ export class WorkspacesService {
     };
   }
 
-  async resolveMachine(ownerId: string, id: string, dto: ResolveWorkspaceMachineDto) {
+  /** `actorId`: the member who would start the session, whose permission mode it would open in. */
+  async resolveMachine(ownerId: string, id: string, dto: ResolveWorkspaceMachineDto, actorId = ownerId) {
     const workspace = await this.prisma.workspace.findFirst({
       where: { id, ownerId, ...VISIBLE_WORKSPACE },
       include: { machines: activeMachines },
     });
     if (!workspace) throw new NotFoundException('workspace not found');
-    return this.machinePlacement(ownerId, workspace, dto, true);
+    return this.machinePlacement(ownerId, workspace, dto, true, actorId);
   }
 
   private async machinePlacement(
-    ownerId: string, workspace: PlacementWorkspace, dto: ResolveWorkspaceMachineDto, explain: boolean,
+    ownerId: string, workspace: PlacementWorkspace, dto: ResolveWorkspaceMachineDto, explain: boolean, actorId = ownerId,
   ) {
     if (!workspace.enabled) throw new ForbiddenException('workspace is disabled');
-    const owner = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
+    const person = await this.prisma.user.findUnique({ where: { id: actorId }, select: { preferences: true } });
     const input: SessionStartInput = {
       ownerId, workspace, dto: { engine: dto.engine, provider: dto.provider, model: dto.model, workspaceId: workspace.id, prompt: '' },
-      freeTrial: null, accountPermissionMode: accountDefaultPermissionMode(owner),
+      freeTrial: null, accountPermissionMode: accountDefaultPermissionMode(person),
     };
     const deps = this.sessions.engineProviderDeps();
     if (multiMachineReads()) {
@@ -339,7 +341,8 @@ export class WorkspacesService {
   }
 
   /** `only`: the workspaces a token confined to them may see (`workspaceConfinement`). */
-  async list(ownerId: string, only?: readonly string[]) {
+  async list(reader: WorkReader, only?: readonly string[]) {
+    const { ownerId } = viewerFrom(reader);
     const workspaces = await this.prisma.workspace.findMany({
       // Never the owner's Drive-chat workspace (visible-workspace.ts): it is no workspace a person picks.
       where: { ownerId, ...VISIBLE_WORKSPACE, ...(only ? { id: { in: [...only] } } : {}) },
@@ -352,7 +355,7 @@ export class WorkspacesService {
     // One indexed query for the whole list — the provider each project last ran on.
     const ids = workspaces.map((a) => a.id);
     const seeded = withProviderSeed(workspaces, await lastProviderByWorkspace(this.prisma, ids));
-    const lastActive = await lastActiveByWorkspace(this.prisma, ids);
+    const lastActive = await lastActiveByWorkspace(this.prisma, reader, ids);
     return this.withAntigravityKeys(
       ownerId,
       await Promise.all(seeded.map(async (workspace) => ({
@@ -369,7 +372,8 @@ export class WorkspacesService {
    * dropped, so a stale or hostile client can't stamp positions onto another
    * tenant's workspaces.
    */
-  async reorder(ownerId: string, ids: string[]) {
+  async reorder(reader: WorkReader, ids: string[]) {
+    const { ownerId } = viewerFrom(reader);
     const owned = await this.prisma.workspace.findMany({
       // The Drive-chat workspace is dropped as an id the caller does not own is: it takes no position.
       where: { id: { in: ids }, ownerId, ...VISIBLE_WORKSPACE },
@@ -398,7 +402,7 @@ export class WorkspacesService {
     const ranked = [...new Set(ordered)]
       .map((id, position) => ({ id, position }))
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-    if (ranked.length === 0) return this.list(ownerId);
+    if (ranked.length === 0) return this.list(reader);
     // Retried whole. The ordering above removes the reorder-versus-reorder cycle, but a
     // `workspace` row is also touched by other writers, so the residual conflict is answered
     // rather than assumed away — and it is safe to answer this way because every attempt writes
@@ -412,7 +416,7 @@ export class WorkspacesService {
       },
       loggedRetry(this.logger, 'workspaces.reorder'),
     );
-    return this.list(ownerId);
+    return this.list(reader);
   }
 
   /**
@@ -437,11 +441,12 @@ export class WorkspacesService {
    * (docs/design/protected-branch-landing.md §8): the landing setting, whether Push as me can be chosen, and the
    * last refusal GitHub gave it.
    */
-  async getWithUsage(ownerId: string, id: string) {
+  async getWithUsage(reader: WorkReader, id: string) {
+    const { ownerId } = viewerFrom(reader);
     const workspace = await this.get(ownerId, id);
     const [lastActive, sessionCount, connected, recommendedMachineId] = await Promise.all([
-      lastActiveByWorkspace(this.prisma, [workspace.id]),
-      workspaceSessionCount(this.prisma, workspace.id),
+      lastActiveByWorkspace(this.prisma, reader, [workspace.id]),
+      workspaceSessionCount(this.prisma, reader, workspace.id),
       this.githubConnected(ownerId),
       this.recommendedMachineId(ownerId, workspace),
     ]);

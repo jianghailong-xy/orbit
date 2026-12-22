@@ -48,6 +48,7 @@ import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectsService } from './projects.service';
 import { HANDOFF_STORED_STATES, type HandoffStoredState } from './project-handoff';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 const PROJECT_STATUSES = Object.values(ProjectStatus);
 
@@ -101,9 +102,9 @@ export class ProjectsController {
   /** The owner's projects, newest first. `?status=OPEN|DONE|CANCELLED` narrows; absent means all. */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('status') status?: string) {
-    return this.projects.list(user.ownerId, this.parseStatus(status));
+    return this.projects.list(viewerOf(user), this.parseStatus(status));
   }
 
   /**
@@ -120,9 +121,9 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('sidebar')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   sidebar(@CurrentUser() user: AuthUser) {
-    return this.projects.listSidebar(user.ownerId);
+    return this.projects.listSidebar(viewerOf(user));
   }
 
   @PatScope('projects:read', { workspaceConfinable: false })
@@ -547,7 +548,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/criteria/:criterionKey/move')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   moveCriterion(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -555,7 +556,7 @@ export class ProjectsController {
     @Body() dto: MoveCriterionDto,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.projects.moveCriterion(user.ownerId, id, criterionKey, dto, actingSessionId, user.credential);
+    return this.projects.moveCriterion(user.ownerId, id, criterionKey, dto, actingSessionId, user.credential, user.actorId);
   }
 
   /**
@@ -894,13 +895,13 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   openCoordinator(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: OpenProjectCoordinatorDto,
   ) {
-    return this.projects.coordinator(user.ownerId, id, dto?.workspaceId);
+    return this.projects.coordinator(user.ownerId, id, dto?.workspaceId, 'open', undefined, undefined, undefined, { actorId: user.actorId });
   }
 
   /**
@@ -923,13 +924,15 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/coordinator/replace')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   replaceCoordinator(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto?: ReplaceProjectCoordinatorDto,
   ) {
-    return this.projects.coordinator(user.ownerId, id, dto?.workspaceId, 'replace', undefined, dto?.successor, dto?.message);
+    return this.projects.coordinator(
+      user.ownerId, id, dto?.workspaceId, 'replace', undefined, dto?.successor, dto?.message, { actorId: user.actorId },
+    );
   }
 
   /**

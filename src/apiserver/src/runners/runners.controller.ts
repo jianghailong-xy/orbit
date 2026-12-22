@@ -33,6 +33,7 @@ import {
 import { RunnersService } from './runners.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 @TeamRole('ADMIN')
@@ -42,18 +43,18 @@ export class RunnersController {
 
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser) {
-    return this.runners.listRunners(user.ownerId);
+    return this.runners.listRunners(viewerOf(user));
   }
 
   // Keep this static route before every `:id` route so Nest never interprets
   // "reorder" as a runner id.
   @PatForbidden('RUNNER_CONTROL')
   @Post('reorder')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderRunnersDto) {
-    return this.runners.reorderRunners(user.ownerId, dto.ids);
+    return this.runners.reorderRunners(viewerOf(user), dto.ids);
   }
 
   @PatForbidden('RUNNER_CREDENTIALS')
@@ -95,9 +96,9 @@ export class RunnersController {
   // reason `reorder` is: Nest matches in declaration order. Owner-scoped: anyone else's is a 404.
   @PatScope('runners:read', { workspaceConfinable: false })
   @Get(':id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.runners.getRunner(user.ownerId, id);
+    return this.runners.getRunner(viewerOf(user), id);
   }
 
   /** The machine's CPU, memory and disk: its latest reading and its last hour (runner-resources.ts). Polled by the
@@ -396,13 +397,13 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Get(':id/claude-history')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   claudeHistory(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('workDir') workDir?: string,
   ) {
-    return this.runners.getClaudeHistory(user.ownerId, id, workDir ?? '');
+    return this.runners.getClaudeHistory(viewerOf(user), id, workDir ?? '');
   }
 
   // What is at a path on this machine, asked while the folder for its first workspace is being chosen

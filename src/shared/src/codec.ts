@@ -550,6 +550,11 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // Agent is this now", so it has to survive the round trip in the spelling clients use.
   'legacyWorkspaceId',
   'creatorId',
+  // The people of a piece of work, and the member who sent a turn (docs/team-design.md §5, migration 2360): users, named
+  // the way `creatorId` names one.
+  'requestedById',
+  'responsibleId',
+  'sentById',
   'authorId',
   'createdById',
   'approvedById',

@@ -808,6 +808,13 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
           DROP CONSTRAINT "task_owner_id_fkey",
           ADD CONSTRAINT "task_owner_id_fkey" FOREIGN KEY ("owner_id") REFERENCES "account" ("id")
             ON DELETE RESTRICT ON UPDATE CASCADE`);
+        // 2360 gives the task its people and visibility, and three tables besides, `schedule` among them, which 0453
+        // predates. So only its part of the task is replayed, with the keys valid, as 2361 leaves them.
+        const taskPeople = /^ *ALTER TABLE "task"$[^;]*;/m.exec(
+          readFileSync(path.join(MIGRATIONS, '2360_work_people', 'migration.sql'), 'utf8'));
+        assert.ok(taskPeople, 'migration 2360 no longer has its task section');
+        await sql.query(`CREATE TYPE "work_visibility" AS ENUM ('PRIVATE', 'TEAM');
+          ${taskPeople[0].replaceAll(' NOT VALID', '')}`);
         // 1060 adds `task.start_when_condition_id` with its unique index, its foreign key to `condition` and
         // `task_run_at_or_start_when_chk`. The key needs 1030's `condition` table, which needs `schedule` and more,
         // so 1060 cannot be replayed here alone: its four objects, by name, are left out of the empty side instead.

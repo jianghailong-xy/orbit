@@ -30,8 +30,8 @@
 | 机制 | 何时判定 | 默认上限 | 超限后的可见状态 |
 | --- | --- | --- | --- |
 | 创建时权限复核 | 创建 | 观察者能读到每个目标 | 403 `PERMISSION_DENIED` |
-| 求值时权限复核 | 每次求值 | 目标仍属于 owner | Watch `REVOKED`；`RESUME_SESSION` 观察者收到只含 `watchId`、`state` 的 turn |
-| 交付时权限复核 | 每次交付尝试 | 目标与观察者会话仍属于 owner | 死信 `PERMISSION_REVOKED`，不投递载荷、不可重投；Watch 保持 `MATCHED`/`EXPIRED` |
+| 求值时权限复核 | 每次求值 | 目标仍属于 owner，团队里还要观察者会话的人看得到它（契约 §7） | Watch `REVOKED`；`RESUME_SESSION` 观察者收到只含 `watchId`、`state` 的 turn |
+| 交付时权限复核 | 每次交付尝试 | 目标与观察者会话仍属于 owner，团队里还要观察者会话的人看得到目标 | 死信 `PERMISSION_REVOKED`，不投递载荷、不可重投；Watch 保持 `MATCHED`/`EXPIRED` |
 | 目标删除 | 每次求值 | — | 目标 `GONE` 并移出集合；全部删除 → Watch `UNRESOLVABLE` |
 | payload 脱敏 | 构造 turn、推送、写 `last_error` | 白名单（第 2 节） | 形状不对的值写成 `[redacted]` |
 | TTL | 创建与编辑 | `[60s, 30d]`，默认 24h | 400 `TTL_OUT_OF_RANGE`；到期 → Watch `EXPIRED` |
@@ -268,7 +268,8 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" "$ORBIT/api/watches/deliveries
 
 ### 7.1 权限撤销（`WatchPermissionRevoked`；Watch `REVOKED`；死信 `PERMISSION_REVOKED`）
 
-1. 用第 6 节第二条 SQL 找到 Watch 和账号，确认确实是撤销：目标的 `owner_id` 已经不是 Watch 的 `owner_id`。
+1. 用第 6 节第二条 SQL 找到 Watch 和账号，确认确实是撤销：目标的 `owner_id` 已经不是 Watch 的 `owner_id`；团队账号里也可能是目标
+   （或它所属的任务、项目）的 `visibility` 改成了 `PRIVATE`，而观察者会话的 `requested_by_id`、`responsible_id` 都不是它的人。
 2. 这是**预期行为**：系统在拒绝把读不到的东西说出去。不要改库把交付改回 `PENDING`，也不要把目标的 owner 改回来再重投。
    `PERMISSION_REVOKED` 死信不可重投，这是契约。
 3. 撤销若是误操作且已经纠正，让用户**新建**一个 Watch。旧 Watch 保持终态（契约 §11）。
@@ -380,3 +381,4 @@ WATCH_SECURITY_ONLY=S-05,S-06 bash scripts/run-pg-spec.sh src/apiserver/src/watc
 | S-10 | 运维入口、配额拒绝和指标走真实 HTTP |
 | S-11 | 仪表与行一致、评估与交付滞后、租约停滞、重复抑制、对账修复、每次有效唤醒成本、每条告警的触发与熄灭 |
 | S-12 | 同账号 16 个并发创建排在每次放慢 1 秒的容量检查后面：全部 201；同样竞态下账号、目标配额都精确；等不到轮次时返回可重试的 503，什么都不写 |
+| S-13 | 团队里目标被改成别人的私有工作：求值前 → `REVOKED`，交付前 → `PERMISSION_REVOKED` 死信；对它自己的人照常送达；列表按人收窄 |

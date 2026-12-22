@@ -42,6 +42,9 @@ import { SchedulesService, type ScheduleActor, type SchedulePatch } from '../sch
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { MakesWork } from '../auth/work-visibility.interceptor';
+import { AgentViewer } from '../auth/agent-viewer';
+import type { WorkReader } from '../auth/work-visibility';
 
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
@@ -54,6 +57,7 @@ export class RunnerSchedulesController {
     private readonly reads: ScheduleReadsService,
   ) {}
 
+  @MakesWork()
   @Post('schedules')
   async create(
     @CurrentRunner() runner: Runner,
@@ -78,8 +82,8 @@ export class RunnerSchedulesController {
   }
 
   @Get('schedules')
-  list(@CurrentRunner() runner: Runner, @Query('state') state?: string) {
-    return this.reads.list(runner.ownerId, { state });
+  list(@CurrentRunner() runner: Runner, @Query('state') state?: string, @AgentViewer() viewer: WorkReader = runner.ownerId) {
+    return this.reads.list(viewer, { state });
   }
 
   @Get('schedules/:id')

@@ -10,6 +10,8 @@ import {
   type WikiSearchUnavailable,
   type WikiTrust,
 } from '@orbit/shared';
+import { seenAmong, visibleUnderSql } from '../auth/work-places';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   broaden,
@@ -83,6 +85,8 @@ export interface WikiSearchRequest {
   trust?: readonly string[];
   /** The statuses the OWNER asked for. Ignored for a session reader, whose set the role decides. */
   statuses?: readonly string[];
+  /** Who the search is for: in a team, a proposal or a challenge of another member's private session is not shown to them. */
+  viewer?: WorkReader;
   /** Paths the caller is working on, which the path leg matches in place of a path-shaped `q`. */
   paths?: readonly string[];
   limit?: number;
@@ -369,7 +373,7 @@ function visibilitySql(request: WikiSearchRequest): Prisma.Sql {
   const sessionId = request.sessionId ?? null;
   const statuses = sessionId ? ['active'] : [...(request.statuses?.length ? request.statuses : ['active'])];
   const live = Prisma.sql`e."status" = ANY(${textArray(statuses)})`;
-  if (!sessionId) return live;
+  if (!sessionId) return Prisma.sql`(${live} AND ${visibleUnderSql(request.viewer ?? request.ownerId, 'wiki_entry', 'e')})`;
   const vouched = Prisma.sql`(NOT e."tainted" OR e."trust" = ANY(${textArray(WIKI_VOUCHED_TRUST)}))`;
   return Prisma.sql`((${live} AND ${vouched}) OR (e."status" = 'proposed' AND EXISTS (
       SELECT 1
@@ -442,7 +446,7 @@ export class WikiRetrieval {
       { match: 'keyword', ids: keywords },
       { match: 'path', ids: byPath.map((hit) => hit.id), weights: byPath.map((hit) => hit.weight) },
     ]);
-    const hits = await this.rank(request.ownerId, fused, take, request.include ?? []);
+    const hits = await this.rank(request.viewer ?? request.ownerId, fused, take, request.include ?? []);
     return { q: norm?.raw ?? '', semantic: false, hits };
   }
 
@@ -670,12 +674,13 @@ export class WikiRetrieval {
    * an entry that no longer exists.
    */
   private async rank(
-    ownerId: string,
+    reader: WorkReader,
     fused: RankedHit[],
     take: number,
     include: readonly string[],
   ): Promise<WikiSearchRow[]> {
     if (fused.length === 0) return [];
+    const { ownerId } = viewerFrom(reader);
     const ids = fused.map((hit) => hit.id);
     const entries = await this.prisma.wikiEntry.findMany({
       where: { id: { in: ids }, ownerId },
@@ -704,7 +709,10 @@ export class WikiRetrieval {
     const openChallengeReasons = new Map<string, string>();
     if (challengedIds.length > 0) {
       const challengeOps = await this.prisma.wikiChangesetOp.findMany({
-        where: { entryId: { in: challengedIds }, ownerId, op: 'challenge', decision: 'pending' },
+        where: {
+          entryId: { in: challengedIds }, ownerId, op: 'challenge', decision: 'pending',
+          ...(await seenAmong(this.prisma, reader, 'wiki_changeset_op', Prisma.sql`c.entry_id = ANY(${challengedIds}::uuid[]) AND c.op = 'challenge' AND c.decision = 'pending'`)),
+        },
         orderBy: [{ changeset: { createdAt: 'desc' } }, { seq: 'desc' }],
         select: { entryId: true, payload: true },
       });

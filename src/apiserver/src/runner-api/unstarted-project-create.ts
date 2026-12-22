@@ -1,6 +1,7 @@
 import { ProjectStatus } from '@prisma/client';
 import { PermissionMode, toUuid } from '@orbit/shared';
 
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { isWiderThanStarter, resolvePermissionMode, runningPermissionMode } from '../common/permission-mode';
 import type { PrismaService } from '../prisma/prisma.service';
 
@@ -53,7 +54,7 @@ export async function coordinatorCreateAllowedBy(
       select: {
         startedAt: true,
         coordinatorSession: { select: { permissionMode: true, actualPermissionMode: true, engine: true } },
-        owner: { select: { user: { select: { preferences: true } } } },
+        ...WORK_PREFERENCES,
       },
     });
     if (!project) return null;
@@ -61,8 +62,8 @@ export async function coordinatorCreateAllowedBy(
     const starter = {
       // R3: the mode the coordinator is actually running in.
       mode: project.coordinatorSession
-        ? runningPermissionMode(project.coordinatorSession, project.owner.user)
-        : resolvePermissionMode(null, project.owner.user),
+        ? runningPermissionMode(project.coordinatorSession, preferencesHolderOf(project))
+        : resolvePermissionMode(null, preferencesHolderOf(project)),
       engine: project.coordinatorSession?.engine ?? null,
     };
     return isWiderThanStarter(starter, PermissionMode.AUTO, null)

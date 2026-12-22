@@ -72,6 +72,7 @@ function sessionRow() {
       lastHeartbeatAt: NOW,
       capabilities: [] as string[],
     },
+    ownerId: 'owner-1',
     taskId: null,
     taskTitle: null,
     projectId: '33333333-3333-4333-8333-333333333333',

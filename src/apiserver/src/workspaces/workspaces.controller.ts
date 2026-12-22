@@ -21,6 +21,7 @@ import { MainCheckoutService } from './main-checkout.service';
 import { CreateWorkspaceDto, ReorderWorkspacesDto, UpdateWorkspaceDto } from './dto';
 import { Reads } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 // Both paths are live on purpose: `workspaces` is the name, `agents` is what every already-
@@ -43,25 +44,25 @@ export class WorkspacesController {
 
   @PatScope('workspaces:read', { workspaceConfinable: 'LIST' })
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser) {
-    return this.workspaces.list(user.ownerId, workspaceConfinement(user));
+    return this.workspaces.list(viewerOf(user), workspaceConfinement(user));
   }
 
   // Persist the sidebar drag order. Declared before the `:id` routes; the static
   // path keeps it from being shadowed by a param route.
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('reorder')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   reorder(@CurrentUser() user: AuthUser, @Body() dto: ReorderWorkspacesDto) {
-    return this.workspaces.reorder(user.ownerId, dto.ids);
+    return this.workspaces.reorder(viewerOf(user), dto.ids);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Get(':id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.workspaces.getWithUsage(user.ownerId, id);
+    return this.workspaces.getWithUsage(viewerOf(user), id);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })

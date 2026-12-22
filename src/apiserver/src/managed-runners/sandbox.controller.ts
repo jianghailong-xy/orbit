@@ -17,8 +17,10 @@ import {
 } from '@nestjs/common';
 import type { Runner } from '@prisma/client';
 
+import { AgentViewer } from '../auth/agent-viewer';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
+import { viewerOf, type WorkReader } from '../auth/work-visibility';
 import { PublicIdPipe } from '../common/public-id';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
@@ -86,8 +88,12 @@ export class RunnerSandboxController {
   }
 
   @Get()
-  list(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined): Promise<SandboxView[]> {
-    return this.control.list(this.caller(runner, session));
+  list(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
+  ): Promise<SandboxView[]> {
+    return this.control.list(this.caller(runner, session), viewer);
   }
 
   @Get('page')
@@ -99,8 +105,9 @@ export class RunnerSandboxController {
     @Query('query') query?: string,
     @Query('state') state?: string,
     @Query('mine') mine?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ): Promise<RunnerSandboxPage> {
-    return this.control.listPage(this.caller(runner, session), { cursor, limit, query, state, mine });
+    return this.control.listPage(this.caller(runner, session), viewer, { cursor, limit, query, state, mine });
   }
 
   @Post(':id/wake')
@@ -186,19 +193,19 @@ export class OwnerSandboxController {
 
   /** `?runsForSessionId=` narrows to the sandboxes that run for that session: the web session panel's read (§9). */
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('runsForSessionId', PublicIdPipe) runsForSessionId?: string): Promise<SandboxView[]> {
-    return this.control.list(this.caller(user), runsForSessionId);
+    return this.control.list(this.caller(user), viewerOf(user), runsForSessionId);
   }
 
   @Get('account')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   accountList(@CurrentUser() user: AuthUser): Promise<AccountSandboxView[]> {
-    return this.control.accountList(this.caller(user));
+    return this.control.accountList(this.caller(user), viewerOf(user));
   }
 
   @Get('account/page')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   accountPage(
     @CurrentUser() user: AuthUser,
     @Query('cursor') cursor?: string,
@@ -206,9 +213,10 @@ export class OwnerSandboxController {
     @Query('scope') scope?: string,
     @Query('month') month?: string,
   ): Promise<AccountSandboxPage> {
-    return this.control.accountPage(this.caller(user), { cursor, limit, scope, month });
+    return this.control.accountPage(this.caller(user), viewerOf(user), { cursor, limit, scope, month });
   }
 
+  /** The team's allowance, which its members share, so all of it: core-hours by sandbox id, and no word of what each is for. */
   @Get('usage')
   @Reads('ownerId')
   usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage> {

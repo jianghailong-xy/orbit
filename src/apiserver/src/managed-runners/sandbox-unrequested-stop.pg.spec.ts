@@ -58,7 +58,7 @@ async function stopNotice(told: Told, id: string): Promise<Told[number]> {
 
 /** sandbox_list's row for `id` as the agent reads it (GET /runner/sandboxes/page), or undefined when it is not listed. */
 async function listed(control: SandboxControl, accountId: string, id: string) {
-  const page = await control.listPage({ accountId, runnerId: null }, {});
+  const page = await control.listPage({ accountId, runnerId: null }, accountId, {});
   return page.items.find((item) => item.id === id);
 }
 

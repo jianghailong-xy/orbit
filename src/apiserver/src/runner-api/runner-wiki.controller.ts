@@ -17,6 +17,8 @@ import {
 import { Runner } from '@prisma/client';
 import { JUDGMENT_DISPATCH_ORIGIN } from '../projects/coordinator-authority';
 import { toUuid } from '@orbit/shared';
+import { AgentViewer } from '../auth/agent-viewer';
+import type { WorkReader } from '../auth/work-visibility';
 import { PublicIdPipe } from '../common/public-id';
 import { PrismaService } from '../prisma/prisma.service';
 import { WikiProposeDto } from '../wiki/dto';
@@ -99,6 +101,7 @@ export class RunnerWikiController {
     @Query('limit') limit?: string,
     @Query('semantic') semantic?: string,
     @Query('includeChallenged') includeChallenged?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     const sessionId = await this.callingSession(runner, callingSessionId);
     if (!sessionId) {
@@ -114,6 +117,7 @@ export class RunnerWikiController {
     const spaceId = found.spaceId;
     const answer = await this.retrieval.search({
       ownerId: runner.ownerId,
+      viewer,
       sessionId,
       spaceId,
       q,
@@ -434,6 +438,7 @@ export class RunnerWikiController {
     @Param('id', PublicIdPipe) id: string,
     /** What the answer carries: nothing, or `sources` (the default) and `all` for its history too. */
     @Query('include') include?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ) {
     const sessionId = await this.callingSession(runner, callingSessionId);
     if (!sessionId) {
@@ -450,7 +455,7 @@ export class RunnerWikiController {
     }
     const spaceId = found.spaceId;
     const entry = await this.wiki.getEntry(
-      runner.ownerId,
+      viewer,
       id,
       { sources: include !== 'none', history: include === 'all', exposure: false },
       spaceId,

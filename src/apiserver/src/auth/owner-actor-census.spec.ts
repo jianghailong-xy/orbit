@@ -14,6 +14,7 @@ import { refusePageChatFromSession, scheduleActorOf } from '../schedules/schedul
 import { cameThroughTrustedProxy, nearestHop, visitorAddress } from '../shared/public-surface.guard';
 import { tokenIdOf } from './access-tokens.controller';
 import { untilMembershipEnds } from './account-memberships';
+import { viewerOf } from './work-visibility';
 import { OWNER_ACTOR_READS, type OwnerActorField } from './owner-actor-reads.decorator';
 import { workspaceConfinement } from './pat-scope.decorator';
 import { type Controller, handlersOf, join, mountedControllers } from './route-census';
@@ -187,6 +188,7 @@ const FOLLOWED: Readonly<Record<string, Function>> = {
   scheduleActorOf,
   tokenIdOf,
   untilMembershipEnds,
+  viewerOf,
   visitorAddress,
   workspaceConfinement,
   writeHashedTempFile,
@@ -468,7 +470,7 @@ test("the census's reading: fields read directly, in a helper, off req.user or d
       unreachable: 'unseen',
       words: '@ReadsNeither()',
       parameter: 'unseen',
-      followed: "@Reads('ownerId')",
+      followed: "@Reads('actorId', 'ownerId')",
       // A cast is gone from the compiled code: `(req as …).user` is `req.user`.
       requestOn: "@Reads('actorId')",
       rest: 'unseen',

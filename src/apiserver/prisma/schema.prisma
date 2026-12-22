@@ -315,6 +315,16 @@ model User {
   accountInvitesSent      AccountInvite[] @relation("AccountInviteInvitedBy") // the team invitations this user sent (2356)
   accountInvitesAccepted  AccountInvite[] @relation("AccountInviteAcceptedBy") // and those they accepted
   createdSessions  Session[]         @relation("SessionCreator")
+  // The work this person asked for, and what they answer for (docs/team-design.md §5, migration 2360).
+  requestedSessions   Session[]  @relation("SessionRequestedBy")
+  responsibleSessions Session[]  @relation("SessionResponsible")
+  requestedTasks      Task[]     @relation("TaskRequestedBy")
+  responsibleTasks    Task[]     @relation("TaskResponsible")
+  requestedProjects   Project[]  @relation("ProjectRequestedBy")
+  responsibleProjects Project[]  @relation("ProjectResponsible")
+  requestedSchedules   Schedule[] @relation("ScheduleRequestedBy")
+  responsibleSchedules Schedule[] @relation("ScheduleResponsible")
+  sentTurns           ConversationTurn[] @relation("TurnSentBy")
   deviceTokens     DeviceToken[] // APNs (iOS) and FCM (Android) registrations
   poolPlaces       ProviderPoolPerson[] // the shared pools this user is in (migration 0321)
   poolUsage        PoolUsage[] // what this user spent on shared-pool keys, by key and month
@@ -601,6 +611,14 @@ enum AccountRole {
   VIEWER
 
   @@map("account_role")
+}
+
+/// Who in a team sees a piece of work (docs/team-design.md §7.1, migration 2360): its people, or every member.
+enum WorkVisibility {
+  PRIVATE
+  TEAM
+
+  @@map("work_visibility")
 }
 
 /// Who owns things (docs/team-design.md §3, migration 2342): a person's own account, or a team's. Every user has
@@ -2324,6 +2342,15 @@ model Session {
   owner                Account   @relation("SessionOwner", fields: [ownerId], references: [id])
   creatorId            String    @map("creator_id") @db.Uuid
   creator              User      @relation("SessionCreator", fields: [creatorId], references: [id])
+  /// Its people (docs/team-design.md §5, migration 2360): who asked for it, and who answers for it now, the requester
+  /// until it is handed over. A personal account's are always its person; a deleted person leaves them null.
+  requestedById        String?   @map("requested_by_id") @db.Uuid
+  requestedBy          User?     @relation("SessionRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId        String?   @map("responsible_id") @db.Uuid
+  responsible          User?     @relation("SessionResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  /// Who in a team sees it (§7.1). Read only on a session that stands alone: one that works for a task, a project or a
+  /// schedule follows that. Every read goes through auth/work-visibility.ts.
+  visibility           WorkVisibility @default(PRIVATE)
   assignedRunnerId     String?   @map("assigned_runner_id") @db.Uuid
   assignedRunner       Runner?   @relation(fields: [assignedRunnerId], references: [id])
   workspaceId          String?   @map("workspace_id") @db.Uuid
@@ -3579,6 +3606,11 @@ model ConversationTurn {
   externalSenderSource String? @map("external_sender_source")
   externalSenderId     String? @map("external_sender_id")
   externalSenderName   String? @map("external_sender_name")
+  /// The member who sent this turn (docs/team-design.md §5.1, migration 2360), from the request's own person and never
+  /// from a body. Null for every other turn (a session's, a guest's, a Feishu sender's, the platform's) and for one
+  /// written before 2360, when only the account's own person could send.
+  sentById        String?   @map("sent_by_id") @db.Uuid
+  sentBy          User?     @relation("TurnSentBy", fields: [sentById], references: [id], onDelete: SetNull)
   status          String    @default("PENDING") // PENDING | IN_FLIGHT | ANSWERED | HELD (being translated, or its translation failed)
   /// Which client sent this turn (migration 0662, sessions/turn-sender-client.ts): web, ios, macos, android,
   /// terminal, feishu or runner, from the credential and the `X-Orbit-Client` / `X-Orbit-Device` headers of the
@@ -4557,6 +4589,13 @@ model Project {
   // Tenant scope: list/authorization always filter by this column (like tasks and task lists).
   ownerId String @map("owner_id") @db.Uuid
   owner   Account @relation(fields: [ownerId], references: [id])
+  /// Its people and who in a team sees it, with everything filed in it (docs/team-design.md §5, §7.1, migration 2360),
+  /// as on Session.
+  requestedById String?        @map("requested_by_id") @db.Uuid
+  requestedBy   User?          @relation("ProjectRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId String?        @map("responsible_id") @db.Uuid
+  responsible   User?          @relation("ProjectResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility    WorkVisibility @default(PRIVATE)
 
   /// What this project is trying to achieve, in words. Optional: a project is often filed before
   /// anyone can state the outcome precisely, and refusing to record it until then loses the only
@@ -7113,6 +7152,13 @@ model Task {
   // Polymorphic creator (no FK, cf. Activity.actorId): who/what authored the task.
   creatorType      CreatorType @map("creator_type")
   creatorId        String      @map("creator_id") @db.Uuid
+  /// Its people and who in a team sees it (docs/team-design.md §5, §7.1, migration 2360), as on Session. A task in a
+  /// project follows the project, and its own visibility is not read.
+  requestedById    String?     @map("requested_by_id") @db.Uuid
+  requestedBy      User?       @relation("TaskRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId    String?     @map("responsible_id") @db.Uuid
+  responsible      User?       @relation("TaskResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility       WorkVisibility @default(PRIVATE)
   // The session an in-session agent created this task from (real FK, optional; null for
   // user-created tasks). Deleting the session detaches but keeps the task. Lets the task
   // detail page link back to its origin run.
@@ -11581,6 +11627,12 @@ model Schedule {
   nextDueAt                DateTime?           @map("next_due_at") @db.Timestamptz(3)
   consecutiveFailures      Int                 @default(0) @map("consecutive_failures")
   createdFromSessionId     String?             @map("created_from_session_id") @db.Uuid
+  /// Its people and who in a team sees it, with its runs (docs/team-design.md §5, §7.1, migration 2360), as on Session.
+  requestedById            String?             @map("requested_by_id") @db.Uuid
+  requestedBy              User?               @relation("ScheduleRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  responsibleId            String?             @map("responsible_id") @db.Uuid
+  responsible              User?               @relation("ScheduleResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  visibility               WorkVisibility      @default(PRIVATE)
   createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   endedAt                  DateTime?           @map("ended_at") @db.Timestamptz(3)

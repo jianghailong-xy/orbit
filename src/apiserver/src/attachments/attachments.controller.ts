@@ -26,6 +26,7 @@ import { streamable, type FileView, type FolderView, type StorageUsage, type Sto
 import { AttachmentsService } from './attachments.service';
 import { MAX_UPLOAD_BYTES } from './attachments.media';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 @UseGuards(JwtAuthGuard)
 @Controller('attachments')
@@ -73,15 +74,15 @@ export class AttachmentsController {
   // What Settings shows of this account's files. Ahead of `:id`, which would take `usage` for an id.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   usage(@CurrentUser() user: AuthUser): Promise<StorageUsage> {
-    return this.attachments.usage(user.ownerId);
+    return this.attachments.usage(viewerOf(user));
   }
 
   // The files one row of Settings → Storage counts (docs/drive-design.md §2.10). Ahead of `:id`, as `usage` is.
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage/projects/:id/files')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   projectFiles(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -93,7 +94,7 @@ export class AttachmentsController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage/tasks/:id/files')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   taskFiles(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -105,7 +106,7 @@ export class AttachmentsController {
 
   @PatScope('tasks:read', { workspaceConfinable: false })
   @Get('usage/weeks/:week/files')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   weekFiles(
     @CurrentUser() user: AuthUser,
     @Param('week') week: string,
@@ -120,7 +121,7 @@ export class AttachmentsController {
 
   private listed(user: AuthUser, scope: StoredFilesScope, order: string | undefined, cursor: string | undefined): Promise<StoredFilesPage> {
     if (order !== undefined && order !== 'size' && order !== 'newest') throw new BadRequestException('order must be size or newest');
-    return this.attachments.storedFiles(user.ownerId, scope, order ?? 'size', cursor ?? null);
+    return this.attachments.storedFiles(viewerOf(user), scope, order ?? 'size', cursor ?? null);
   }
 
   // Delete a file from Settings → Storage: every row of it this account keeps, as expiry would. 409 FILE_HELD while evidence
@@ -128,9 +129,9 @@ export class AttachmentsController {
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Delete(':id/everywhere')
   @HttpCode(204)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   deleteEverywhere(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<void> {
-    return this.attachments.deleteEverywhere(user.ownerId, id);
+    return this.attachments.deleteEverywhere(viewerOf(user), id);
   }
 
   // A pin keeps a file past its date (docs/drive-design.md §2.8), and brings an expired one back while its bytes remain.

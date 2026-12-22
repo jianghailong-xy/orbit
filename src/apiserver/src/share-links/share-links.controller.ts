@@ -22,6 +22,7 @@ import { documentsDisabledError, documentsEnabled } from '../drive/drive-switch'
 import { PutShareLinkDto, ShareDriveFileDto, TurnOffShareLinksDto } from './dto';
 import { ShareLinksService } from './share-links.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * The owner's side of public links (docs/share-links-design.md §5, §10). Each of a session, a task, a
@@ -128,9 +129,9 @@ export class ShareLinksController {
    * can draw one.
    */
   @Get('share-links')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('kind') kind?: string | string[]) {
-    return this.links.list(user.ownerId, listParam(kind));
+    return this.links.list(viewerOf(user), listParam(kind));
   }
 
   /**
