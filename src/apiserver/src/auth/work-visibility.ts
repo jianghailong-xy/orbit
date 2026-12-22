@@ -44,6 +44,15 @@ export type WorkReader = string | WorkViewer;
 export const viewerFrom = (reader: WorkReader): WorkViewer =>
   typeof reader === 'string' ? { ownerId: reader, people: [reader] } : reader;
 
+/**
+ * Everybody in the account at once: who reads what Orbit gathers by itself and keeps where they all look, as its wiki is.
+ * In a team that is made of what the team shares, and in a person's own account of all of it.
+ */
+export async function everybodyIn(db: Pick<Prisma.TransactionClient, '$queryRaw'>, ownerId: string): Promise<WorkViewer> {
+  const [account] = await db.$queryRaw<Array<{ team: boolean }>>(Prisma.sql`SELECT kind = 'TEAM' AS team FROM account WHERE id = ${ownerId}::uuid`);
+  return account?.team ? { ownerId, people: [NOBODY] } : viewerFrom(ownerId);
+}
+
 /** Whether every row of the account is this viewer's to see, so a query needs nothing added. */
 export const seesAll = (viewer: WorkViewer): boolean => viewer.people.every((person) => person === viewer.ownerId);
 

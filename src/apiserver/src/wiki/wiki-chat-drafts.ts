@@ -21,6 +21,7 @@ import {
   type WikiSimilar,
   type WikiTrust,
 } from '@orbit/shared';
+import type { WorkReader } from '../auth/work-visibility';
 import { sha256 } from '../common/crypto.util';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -166,8 +167,8 @@ export class WikiChatDrafts {
   }
 
   /** Each space's `chatWaiting` (contract `space.list.chatWaiting`): its applied cards whose rewrite waits on the owner. */
-  async chatWaitingOf(ownerId: string, spaceIds: readonly string[]): Promise<Map<string, number>> {
-    return chatWaitingOfSpaces(this.prisma, ownerId, spaceIds);
+  async chatWaitingOf(reader: WorkReader, spaceIds: readonly string[]): Promise<Map<string, number>> {
+    return chatWaitingOfSpaces(this.prisma, reader, spaceIds);
   }
 
   // ── The drafting tools (the runner door) ───────────────────────────────────────────────────────

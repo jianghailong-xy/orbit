@@ -371,7 +371,7 @@ test('the remaining modules read the facts, and answer as the stored word did', 
     const ids = await world(db, 'wiki');
     const rows = await everyRow(db, ids);
     const read = await wikiSessionsOfSpace(db, {
-      ownerId: ids.ownerId, spaceId: randomUUID(), workspaceIds: [ids.workspaceId], projectIds: [], foreignSessionIds: [],
+      ownerId: ids.ownerId, reader: ids.ownerId, spaceId: randomUUID(), workspaceIds: [ids.workspaceId], projectIds: [], foreignSessionIds: [],
       maintenanceListId: null,
     }, rows.map((row) => row.id));
     assert.deepEqual([...read].sort(), notOwed(rows));

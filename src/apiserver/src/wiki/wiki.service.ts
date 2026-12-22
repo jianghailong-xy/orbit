@@ -75,6 +75,8 @@ import {
   type WikiVerificationVerdict,
 } from '@orbit/shared';
 import { refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
+import { seenAmong } from '../auth/work-places';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { sha256 } from '../common/crypto.util';
 import { redactSecrets } from '../common/secret-redaction';
@@ -100,6 +102,7 @@ import { memoryWriteWords, mergeReceiptText, ownerResolutionText } from './wiki-
 import { wikiMaintenanceRunChanges } from './wiki-maintenance-breaker';
 import {
   ChangesetNeighbours,
+  comparedSql,
   neighbourText,
   similarOf,
   verificationRejections,
@@ -1188,7 +1191,8 @@ export class WikiService {
    * (`workspaceIds`), and its confirmed plan's documents, written of how many — the directory's
    * `docs`, null while it has no confirmed plan.
    */
-  async listSpaces(ownerId: string): Promise<Array<Record<string, unknown>>> {
+  async listSpaces(reader: WorkReader): Promise<Array<Record<string, unknown>>> {
+    const { ownerId } = viewerFrom(reader);
     const spaces = await this.prisma.wikiSpace.findMany({
       where: { ownerId, deletedAt: null },
       orderBy: { slug: 'asc' },
@@ -1205,7 +1209,7 @@ export class WikiService {
     });
     const [pending, handled, autoSpotChecks] = await Promise.all([
       this.prisma.wikiChangesetOp.findMany({
-        where: { ownerId, decision: 'pending' },
+        where: { ownerId, decision: 'pending', ...(await seenAmong(this.prisma, reader, 'wiki_changeset_op', Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.decision = 'pending'`)) },
         select: { id: true, changeset: { select: { spaceId: true } } },
       }),
       wikiMaintenanceChallenges(this.prisma, ownerId),
@@ -1572,7 +1576,7 @@ export class WikiService {
     const literals = await this.envLiterals(this.prisma, principal.ownerId);
     // Every draft's near neighbours, read before the transaction opens and re-checked inside it: the one
     // step of an add whose cost grows with the space (wiki-neighbours.ts).
-    const neighbours = await ChangesetNeighbours.read(this.prisma, principal.ownerId, space.id, this.neighbourDrafts(ops, literals));
+    const neighbours = await ChangesetNeighbours.read(this.prisma, principal.ownerId, space.id, this.neighbourDrafts(ops, literals), principal.sessionId);
     const answer = await withTransactionRetry(
       this.prisma,
       async (tx) => {
@@ -2009,7 +2013,7 @@ export class WikiService {
       // challenge waits in Review, as a challenge does (`recordOp`).
       const similar = draft
         ? (lookups?.answer(seq, neighbourText(draft), target?.id ?? null)
-          ?? await this.nearNeighbours(tx, principal.ownerId, spaceId, draft, target?.id ?? null))
+          ?? await this.nearNeighbours(tx, principal.ownerId, spaceId, draft, target?.id ?? null, principal.sessionId))
         : [];
       return {
         seq,
@@ -2104,7 +2108,7 @@ export class WikiService {
     //    before the transaction while nothing since can have changed them, and looked up here otherwise.
     const similar = draft
       ? (lookups?.answer(seq, neighbourText(draft), target?.id ?? null)
-        ?? await this.nearNeighbours(tx, principal.ownerId, spaceId, draft, target?.id ?? null))
+        ?? await this.nearNeighbours(tx, principal.ownerId, spaceId, draft, target?.id ?? null, principal.sessionId))
       : [];
 
     return {
@@ -2301,7 +2305,7 @@ export class WikiService {
       ? sha256(canonicalJson({ spaceId, ops, rationale: input.rationale, replaces: input.replaces ?? null, chat: 'entry' }))
       : null;
     const literals = await this.envLiterals(this.prisma, principal.ownerId);
-    const neighbours = await ChangesetNeighbours.read(this.prisma, principal.ownerId, space.id, this.neighbourDrafts(ops, literals));
+    const neighbours = await ChangesetNeighbours.read(this.prisma, principal.ownerId, space.id, this.neighbourDrafts(ops, literals), principal.sessionId);
     const drafting: WikiPrincipal = { ...principal, chat: 'draft' };
     return withTransactionRetry(
       this.prisma,
@@ -3452,7 +3456,7 @@ export class WikiService {
     if (op.op !== 'add') return [];
     const draft = ((op.payload ?? {}) as Record<string, unknown>).entry;
     if (draft === null || typeof draft !== 'object' || Array.isArray(draft)) return [];
-    return this.nearNeighbours(tx, ownerId, spaceId, draft as Record<string, unknown>, op.resultEntryId);
+    return this.nearNeighbours(tx, ownerId, spaceId, draft as Record<string, unknown>, op.resultEntryId, null);
   }
 
   /**
@@ -6572,6 +6576,7 @@ export class WikiService {
     spaceId: string,
     draft: Record<string, unknown>,
     exclude: string | null,
+    sessionId: string | null,
   ): Promise<WikiSimilar[]> {
     const text = neighbourText(draft);
     if (text === '') return [];
@@ -6616,6 +6621,7 @@ export class WikiService {
              AND e."space_id" = ${spaceId}::uuid
              AND (${exclude}::uuid IS NULL OR e."id" <> ${exclude}::uuid)
              AND (e."status" <> 'retired' OR e."retired_at" >= ${retiredSince})
+             AND ${await comparedSql(tx, ownerId, sessionId)}
              AND wiki_entry_search_text(e."title", e."summary", e."aliases", e."fields") % (SELECT ${text}::text)
            ORDER BY "score" DESC, e."recorded_at" DESC
            LIMIT 5
@@ -6748,11 +6754,12 @@ export class WikiService {
    * does not.
    */
   async getEntry(
-    ownerId: string,
+    reader: WorkReader,
     entryId: string,
     include: { sources: boolean; history: boolean; exposure: boolean; appliedBy?: boolean },
     spaceId?: string,
   ): Promise<Record<string, unknown>> {
+    const { ownerId } = viewerFrom(reader);
     const entry = await this.prisma.wikiEntry.findFirst({
       where: {
         id: entryId,
@@ -6771,7 +6778,10 @@ export class WikiService {
     // and avoid duplicate challenges.
     const challengeOps = entry.challenged
       ? await this.prisma.wikiChangesetOp.findMany({
-          where: { entryId, ownerId, op: 'challenge', decision: 'pending' },
+          where: {
+            entryId, ownerId, op: 'challenge', decision: 'pending',
+            ...(await seenAmong(this.prisma, reader, 'wiki_changeset_op', Prisma.sql`c.entry_id = ${entryId}::uuid AND c.op = 'challenge' AND c.decision = 'pending'`)),
+          },
           orderBy: [{ changeset: { createdAt: 'asc' } }, { seq: 'asc' }],
           select: { id: true, payload: true, changeset: { select: { createdAt: true } } },
         })
@@ -6849,20 +6859,25 @@ export class WikiService {
 
   /** A space's entries, newest first, filtered by what the page shows. */
   async listEntries(
-    ownerId: string,
+    reader: WorkReader,
     spaceId: string,
     filter: { kind?: string; status?: string; limit?: number },
   ): Promise<Array<Record<string, unknown>>> {
+    const { ownerId } = viewerFrom(reader);
     await this.requireSpace(ownerId, spaceId);
+    const take = Math.min(Math.max(filter.limit ?? 50, 1), 200);
     const rows = await this.prisma.wikiEntry.findMany({
       where: {
         ownerId,
         spaceId,
         ...(filter.kind ? { kind: filter.kind } : {}),
         ...(filter.status ? { status: filter.status } : {}),
+        ...(await seenAmong(this.prisma, reader, 'wiki_entry', Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.space_id = ${spaceId}::uuid
+          ${filter.kind ? Prisma.sql`AND c.kind = ${filter.kind}` : Prisma.empty} ${filter.status ? Prisma.sql`AND c.status = ${filter.status}` : Prisma.empty}
+          ORDER BY c.recorded_at DESC, c.id DESC LIMIT ${take}`)),
       },
       orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
-      take: Math.min(Math.max(filter.limit ?? 50, 1), 200),
+      take,
       select: ENTRY_SELECT,
     });
     return rows.map(entryView);
@@ -6883,10 +6898,11 @@ export class WikiService {
    * an entry older than that window was a card that said "An entry".
    */
   async listReview(
-    ownerId: string,
+    reader: WorkReader,
     spaceId?: string,
     options?: { limit?: number; offset?: number; cursor?: string; handled?: boolean },
   ): Promise<Array<Record<string, unknown>>> {
+    const { ownerId } = viewerFrom(reader);
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 200);
     const offset = options?.offset !== undefined && options.offset > 0 ? Math.trunc(options.offset) : 0;
     const rawCursor = options?.cursor?.trim();
@@ -6917,6 +6933,7 @@ export class WikiService {
         // A wiki in Trash waits for nobody (contract `space.trash`): named or not, its changesets are not listed.
         space: { deletedAt: null },
         ...(spaceId ? { spaceId } : {}),
+        ...(await seenAmong(this.prisma, reader, 'wiki_changeset', Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.status = 'pending'`)),
         ...(anchor
           ? {
               OR: [
@@ -6958,10 +6975,15 @@ export class WikiService {
    * A topic nothing carries is a 404 rather than an empty page: `/wiki/orbit/t/typo` is a link
    * somebody followed, and an empty topic page reads as "this topic has no entries" instead.
    */
-  async getTopicView(ownerId: string, spaceId: string, slug: string): Promise<Record<string, unknown>> {
+  async getTopicView(reader: WorkReader, spaceId: string, slug: string): Promise<Record<string, unknown>> {
+    const { ownerId } = viewerFrom(reader);
     await this.requireSpace(ownerId, spaceId);
     const entries = await this.prisma.wikiEntry.findMany({
-      where: { ownerId, spaceId, topics: { has: slug } },
+      where: {
+        ownerId, spaceId, topics: { has: slug },
+        ...(await seenAmong(this.prisma, reader, 'wiki_entry', Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.space_id = ${spaceId}::uuid
+          AND c.topics @> ARRAY[${slug}]::text[] ORDER BY c.valid_from DESC, c.id DESC LIMIT 200`)),
+      },
       orderBy: [{ validFrom: 'desc' }, { id: 'desc' }],
       take: 200,
       select: ENTRY_SELECT,
@@ -7111,14 +7133,15 @@ export class WikiService {
    * exposure table is append-only, so an unwindowed count would be a lifetime total wearing a weekly
    * label.
    */
-  async getSpaceView(ownerId: string, spaceId: string, include: { usage: boolean }): Promise<Record<string, unknown>> {
-    const space = await this.requireSpace(ownerId, spaceId);
+  async getSpaceView(reader: WorkReader, spaceId: string, include: { usage: boolean }): Promise<Record<string, unknown>> {
+    const space = await this.requireSpace(viewerFrom(reader).ownerId, spaceId);
     if (!include.usage) return space;
-    return { ...space, usage: await this.spaceUsage(ownerId, spaceId, WIKI_USAGE_WINDOW_DAYS) };
+    return { ...space, usage: await this.spaceUsage(reader, spaceId, WIKI_USAGE_WINDOW_DAYS) };
   }
 
   /** What the space's entries were read for in the last `days`. See {@link getSpaceView}. */
-  private async spaceUsage(ownerId: string, spaceId: string, days: number): Promise<Record<string, unknown>> {
+  private async spaceUsage(reader: WorkReader, spaceId: string, days: number): Promise<Record<string, unknown>> {
+    const { ownerId } = viewerFrom(reader);
     const since = new Date(Date.now() - days * 86_400_000);
     const rows = await this.prisma.wikiExposure.findMany({
       where: { ownerId, at: { gte: since }, entry: { spaceId } },
@@ -7142,8 +7165,9 @@ export class WikiService {
       byEntry.set(row.entryId, entry);
     }
     const ranked = [...byEntry].sort((a, b) => b[1].total - a[1].total || (a[0] < b[0] ? -1 : 1)).slice(0, 50);
+    const ids = ranked.map(([id]) => id);
     const titles = await this.prisma.wikiEntry.findMany({
-      where: { ownerId, id: { in: ranked.map(([id]) => id) } },
+      where: { ownerId, id: { in: ids }, ...(await seenAmong(this.prisma, reader, 'wiki_entry', Prisma.sql`c.id = ANY(${ids}::uuid[])`)) },
       select: { id: true, title: true },
     });
     const titleById = new Map(titles.map((entry) => [entry.id, entry.title]));

@@ -924,7 +924,7 @@ test('§7.4/§12.1 a run\'s session is in no list but its Scheduled runs folder,
   assert.equal(lastActive?.getTime(), personAt.getTime(), 'a run does not make the workspace "last used"');
   // v1 feeds no run to the wiki: no session_settled fact, and a backfill does not read it.
   await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
-  const scope = { ownerId: w.ownerId, spaceId: randomUUID(), workspaceIds: [w.workspaceId], projectIds: [], foreignSessionIds: [], maintenanceListId: null };
+  const scope = { ownerId: w.ownerId, reader: w.ownerId, spaceId: randomUUID(), workspaceIds: [w.workspaceId], projectIds: [], foreignSessionIds: [], maintenanceListId: null };
   const facts = await db.$queryRaw<Array<{ kind: string; sessionId: string | null }>>(factsSql(scope, null));
   assert.ok(!facts.some((f) => f.sessionId === sessionId), 'no wiki fact names the run');
   assert.deepEqual([...await wikiSessionsOfSpace(db as never, scope, [sessionId])], [], 'wikiSessionsOfSpace leaves it out');

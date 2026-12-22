@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
-import { seesAll, viewerFrom, visibleSql, WORK_KINDS, type WorkReader } from './work-visibility';
+import { idsIn } from './work-redaction';
+import { hiddenWork, seesAll, viewerFrom, visibleSql, WORK_KINDS, type WorkReader } from './work-visibility';
 
 /** A watch says what became of its targets, to the session that asked for it, and so does whatever is its. */
 const ofWatch = (watch: string): string => `SELECT w.observer_session_id FROM watch w WHERE w.id = ${watch}
@@ -114,8 +115,15 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   subagent_run: 'c.session_id',
   subagent_workflow_run: 'c.session_id',
   usage: 'c.session_id',
+  wiki_changeset: 'c.session_id',
+  wiki_changeset_op: '(SELECT k.session_id FROM wiki_changeset k WHERE k.id = c.changeset_id)',
   wiki_chat_draft: 'c.session_id',
   wiki_dossier: 'c.session_id',
+  // The wiki is the team's (below), and what a session proposed becomes the wiki's once it is accepted. `trust` is
+  // `proposed` until then, and stays so when it is rejected.
+  wiki_entry: `SELECT k.session_id FROM wiki_changeset_op o JOIN wiki_changeset k ON k.id = o.changeset_id
+    WHERE o.result_entry_id = c.id AND c.trust = 'proposed'`,
+  wiki_note: 'c.session_id',
   // The sandbox a session works in, and what it ran there.
   managed_sandbox: 'COALESCE(c.runs_for_session_id, c.created_by_session_id)',
   managed_sandbox_event: '(SELECT COALESCE(b.runs_for_session_id, b.created_by_session_id) FROM managed_sandbox b WHERE b.id = c.sandbox_id)',
@@ -151,13 +159,11 @@ export const NOT_UNDER_WORK: Readonly<Record<string, string>> = {
   drive_version: 'a file of the team',
   task_list: "a list of the team's, whose console is the session",
   task_list_revision: "a list of the team's",
-  wiki_changeset: "the team's wiki",
   wiki_doc: "the team's wiki",
   wiki_doc_section_version: "the team's wiki",
   wiki_entry_revision: "the team's wiki",
   wiki_exposure: "the team's wiki",
   wiki_maintenance_run: "the team's wiki",
-  wiki_note: "the team's wiki",
   wiki_plan: "the team's wiki",
   wiki_plan_job: "the team's wiki",
   wiki_plan_proposal: "the team's wiki",
@@ -173,6 +179,13 @@ export async function workOver(db: Pick<Prisma.TransactionClient, '$queryRaw'>, 
     WITH asked AS MATERIALIZED (SELECT unnest(${[...ids]}::uuid[]) AS id)
     SELECT over.id FROM (${PLACES}) over(id) WHERE over.id IS NOT NULL`);
   return rows.map((row) => row.id);
+}
+
+/** Whether a row that `ids` name is hidden work, or under it: what the door asks, for work Orbit does by itself. */
+export async function reachesHidden(db: Pick<Prisma.TransactionClient, '$queryRaw'>, reader: WorkReader, ids: ReadonlyArray<string | null>): Promise<boolean> {
+  if (seesAll(viewerFrom(reader))) return false;
+  const named = idsIn(ids);
+  return (await hiddenWork(db, reader, [...named, ...await workOver(db, named)])).size > 0;
 }
 
 /**
