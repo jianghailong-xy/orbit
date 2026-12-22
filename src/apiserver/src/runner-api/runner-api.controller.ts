@@ -8526,7 +8526,7 @@ export class RunnerApiController {
         } else {
           // Recorded, not written yet. This transaction gets one write of the Session row
           // (common/lock-order.ts, I3): a second one re-runs every Session foreign key and takes
-          // FOR KEY SHARE on `user`, `workspace`, `runner` and `task` while holding the Session
+          // FOR KEY SHARE on `user`, `account`, `workspace`, `runner` and `task` while holding the Session
           // FOR UPDATE — the reverse of the order a Task write takes them in. The CAS this used
           // to carry (`mergeStatus = 'merged'` at this exact `mergedSourceSha`, for this runner)
           // is the state just read under that lock and cannot move underneath it, so evaluating
@@ -10345,7 +10345,7 @@ export class RunnerApiController {
       // transaction held the Session FOR UPDATE, which is the exact reverse of the order a Task
       // write takes them in, and it is the third edge of the 2026-08-21 05:47:43 cycle. Written
       // once, this transaction's lock set is the Session row and its own child rows, and nothing
-      // else. `lock-order.pg.spec.ts` reads those four locks out of pg_locks to keep it that way.
+      // else. `lock-order.pg.spec.ts` reads those locks, and `account`'s, out of pg_locks to keep it that way.
       const sessionData: Prisma.SessionUpdateInput = {};
       const coordinatorContextBoundarySeq = durable.reduce((latest, event) => {
         if (event.type !== RunEventType.SYSTEM) return latest;
