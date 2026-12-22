@@ -51,9 +51,11 @@ final class ExceptionCardPlacementTests: XCTestCase {
     }
 
     private func rows(items: [TranscriptItem], cards: [DeliveredDecisionCard],
-                      canPageOlder: Bool = false) -> [String] {
+                      canPageOlder: Bool = false, detached: Bool = false,
+                      liveBlockerIDs: Set<String>? = nil) -> [String] {
         TranscriptRows.build(state: state(items), statusCards: [], canPageOlder: canPageOlder,
-                             showWorkingIndicator: false, decisionCards: cards).map(\.id)
+                             showWorkingIndicator: false, decisionCards: cards,
+                             detached: detached, liveBlockerIDs: liveBlockerIDs).map(\.id)
     }
 
     /// One open item, as the read serves it (§7.5). The two stamps are the whole point of most of
@@ -123,19 +125,42 @@ final class ExceptionCardPlacementTests: XCTestCase {
 
     // MARK: (b) the two answers a moment can fail to give
 
-    /// Older than every loaded row: drawn at the HEAD of the window — as close to where it happened
-    /// as this device can get, and it walks down into place as older pages arrive. NOT at the tail,
-    /// which is where the cards that are true NOW go and where this one used to pile up.
-    func testAMomentOlderThanTheWindowLeadsTheHead() {
+    /// Older than every loaded row while `canPageOlder == true`: a live exception is NOT stranded
+    /// above `.loadOlder` — it routes to the dedicated reachable earlier-blockers fallback section
+    /// at the tail until its page is loaded (or leads at the head once `!canPageOlder`). A settled
+    /// pre-window exception (`liveBlockerIDs` excludes it) is withheld above `.loadOlder`.
+    func testAMomentOlderThanTheWindowRoutesLiveExceptionToFallbackAndLeadsOnPage1() {
         let items = transcript()
         let row = openItem("ex-4", waitingSince: "2026-09-22T06:00:00.000Z",
                            escalatedAt: "2026-09-22T06:30:00.000Z")
         let cards = [card(row, items: items)]
 
         XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: true),
-                       ["open-item-ex-4", "load-older-0", "i1", "i2", "i3", "transcript-bottom"],
-                       "and above the load-earlier row, so the way up to older rows is not hidden "
-                           + "by the card that is older than all of them")
+                       ["load-older-0", "i1", "i2", "i3", "earlier-blockers-header",
+                        "open-item-ex-4", "transcript-bottom"],
+                       "live pre-window exceptions must stay reachable without rendering above `.loadOlder`")
+
+        XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: true, liveBlockerIDs: []),
+                       ["load-older-0", "i1", "i2", "i3", "transcript-bottom"],
+                       "settled pre-window exceptions are withheld while older pages remain")
+
+        XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: false),
+                       ["open-item-ex-4", "i1", "i2", "i3", "transcript-bottom"],
+                       "once page 1 is loaded, a pre-first-event exception leads at the head")
+    }
+
+    /// Detached middle window (`detached == true`): an exception strictly newer than the window's
+    /// newest loaded clock is suppressed until the window pages forward past it.
+    func testAFutureExceptionIsSuppressedInADetachedWindow() {
+        let items = transcript()
+        let future = openItem("ex-future", waitingSince: "2026-09-22T10:30:00.000Z",
+                              escalatedAt: "2026-09-22T10:30:00.000Z")
+        let cards = [card(future, items: items)]
+
+        XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: true, detached: true),
+                       ["load-older-0", "i1", "i2", "i3", "transcript-bottom"])
+        XCTAssertEqual(rows(items: items, cards: cards, canPageOlder: true, detached: false),
+                       ["load-older-0", "i1", "i2", "i3", "open-item-ex-future", "transcript-bottom"])
     }
 
     /// A stamp no clock can parse: the card goes where it arrived. Unlike a record — which has a row

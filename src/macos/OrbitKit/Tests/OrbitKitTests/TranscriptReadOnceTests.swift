@@ -85,12 +85,19 @@ final class TranscriptReadOnceTests: XCTestCase {
         cards.append(DeliveredDecisionCard(kind: .criteriaDecision(intentID: "q"),
                                            placement: .onArrival(afterItemID: "i1")))
 
-        let read = TranscriptRows.build(state: state, statusCards: [], canPageOlder: true,
-                                        showWorkingIndicator: false, decisionCards: cards)
-        let kept = TranscriptRows.build(state: state, statusCards: [], canPageOlder: true,
-                                        showWorkingIndicator: false, decisionCards: cards,
-                                        clocks: ReceiptAnchor.Clocks(state.items))
-        XCTAssertEqual(kept.map(\.id), read.map(\.id))
+        let readPaged = TranscriptRows.build(state: state, statusCards: [], canPageOlder: true,
+                                             showWorkingIndicator: false, decisionCards: cards)
+        let keptPaged = TranscriptRows.build(state: state, statusCards: [], canPageOlder: true,
+                                             showWorkingIndicator: false, decisionCards: cards,
+                                             clocks: ReceiptAnchor.Clocks(state.items))
+        XCTAssertEqual(keptPaged.map(\.id), readPaged.map(\.id))
+
+        let readPage1 = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
+                                             showWorkingIndicator: false, decisionCards: cards)
+        let keptPage1 = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
+                                             showWorkingIndicator: false, decisionCards: cards,
+                                             clocks: ReceiptAnchor.Clocks(state.items))
+        XCTAssertEqual(keptPage1.map(\.id), readPage1.map(\.id))
 
         // The head, against the sort as it was: in place, each moment read inside the comparator.
         var head = cards.filter {
@@ -102,8 +109,12 @@ final class TranscriptReadOnceTests: XCTestCase {
             guard let x = oldDate(x), let y = oldDate(y) else { return false }
             return x < y
         }
-        XCTAssertEqual(Array(kept.map(\.id).prefix(head.count)), head.map(\.id))
-        XCTAssertEqual(kept.map(\.id)[head.count], "load-older-7")
+        // Page 1 (`canPageOlder == false`): pre-window records render at the head in oldest-first order.
+        XCTAssertEqual(Array(keptPage1.map(\.id).prefix(head.count)), head.map(\.id))
+        // Paged (`canPageOlder == true`): pre-window historical records are withheld above `.loadOlder`,
+        // which leads at index 0 carrying the exact hidden count.
+        XCTAssertEqual(keptPaged.first, .loadOlder(cursor: 7, hiddenRecords: head.count))
+        XCTAssertEqual(keptPaged.map(\.id).first, "load-older-7")
     }
 
     // MARK: questions

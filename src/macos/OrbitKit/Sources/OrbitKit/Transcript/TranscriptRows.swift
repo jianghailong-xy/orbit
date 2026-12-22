@@ -184,6 +184,31 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
                 return false
             }
         }
+
+        /// Whether this card kind can represent a live actionable mid-stream blocker placed by
+        /// moment (`escalatedItem`, `fusePause`, pending `ownerRequest`, pending `scheduleCard`,
+        /// live `crossingBatch`). When its timestamp predates the loaded window while
+        /// `canPageOlder == true`, a live blocker is routed to the dedicated reachable fallback
+        /// slot rather than being stranded above `.loadOlder` or silently withheld.
+        public var canBeLiveBlocker: Bool {
+            switch self {
+            case .escalatedItem, .fusePause, .ownerRequest, .scheduleCard, .crossingBatch:
+                return true
+            default:
+                return false
+            }
+        }
+
+        /// Conversation prologues placed at creation/run-start time; withheld while older pages
+        /// remain (`canPageOlder == true`) without counting as hidden earlier records.
+        fileprivate var isPrologue: Bool {
+            switch self {
+            case .scheduleChangeOpening, .scheduleRunStrip:
+                return true
+            default:
+                return false
+            }
+        }
     }
 
     /// Where this row belongs, which is the whole difference between a question and a record.
@@ -343,8 +368,12 @@ public enum ReceiptAnchor {
         /// After this row: the last row whose own clock is at or before the moment.
         case after(String)
         /// Since conversation creation but older than every loaded row. Drawn at the HEAD of
-        /// the window, and walks into place as older pages arrive.
+        /// the window once page 1 is loaded (`!canPageOlder`), or withheld/routed while older
+        /// pages remain (`canPageOlder == true`).
         case beforeWindow
+        /// Strictly newer than the newest loaded row while the window is detached (`newerCursor != nil`).
+        /// Suppressed until the window pages forward past this moment.
+        case afterWindow
         /// Older than the conversation itself. This record belongs to the previous conversation.
         case beforeConversation
         /// A stamp nothing can parse: a record nobody can place is not drawn in the wrong one.
@@ -363,21 +392,41 @@ public enum ReceiptAnchor {
     /// `TranscriptRows.build`, so the rows are read once per update rather than once per body.
     public struct Clocks {
         fileprivate let rows: [(id: String, at: Date)]
+        fileprivate let newestAt: Date?
 
         public init(_ items: [TranscriptItem]) {
-            rows = items.compactMap { item in
-                guard let own = item.clock, let at = ThinkingSummary.date(own) else { return nil }
-                return (item.id, at)
+            var list: [(id: String, at: Date)] = []
+            list.reserveCapacity(items.count)
+            var maxAt: Date?
+            for item in items {
+                guard let own = item.clock, let at = ThinkingSummary.date(own) else { continue }
+                list.append((item.id, at))
+                if let current = maxAt {
+                    if at > current { maxAt = at }
+                } else {
+                    maxAt = at
+                }
             }
+            rows = list
+            newestAt = maxAt
         }
     }
 
     /// Where `stamp` sits among the rows `clocks` was read from — the whole rule, and the only place
     /// it is stated.
-    public static func place(_ clocks: Clocks, at stamp: String, since createdAt: String? = nil) -> Placement {
+    ///
+    /// While `detached == true` (a middle `?at=` window with `newerCursor != nil`), moments
+    /// strictly newer than the newest loaded item's clock return `.afterWindow` so future records
+    /// do not stack at the bottom of the middle window.
+    public static func place(_ clocks: Clocks, at stamp: String,
+                             since createdAt: String? = nil,
+                             detached: Bool = false) -> Placement {
         guard let at = ThinkingSummary.date(stamp) else { return .unplaceable }
         if let createdAt, let start = ThinkingSummary.date(createdAt), at < start {
             return .beforeConversation
+        }
+        if detached, let newestAt = clocks.newestAt, at > newestAt {
+            return .afterWindow
         }
         var anchor: String?
         for row in clocks.rows where row.at <= at {
@@ -525,7 +574,11 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
     /// A successor coordinator's handoff from the one before it (board 02 ③): the note card and
     /// the waits that moved here, at the top of the conversation it opened.
     case handoffReceived(SessionCoordinatorHandoffReceived)
-    case loadOlder(cursor: Int)
+    case loadOlder(cursor: Int, hiddenRecords: Int = 0)
+    /// Section header introducing live actionable mid-stream blockers whose timestamp predates the
+    /// loaded window while `canPageOlder == true`, keeping them reachable at the tail instead of
+    /// stranding them above `.loadOlder`.
+    case earlierBlockersHeader(count: Int)
     case item(TranscriptItem)
     /// How long a turn worked, or has been working: drawn under the message that opened it and over
     /// everything the turn wrote (`TurnHead`).
@@ -566,7 +619,8 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
         switch self {
         case .createdWorkspace:      return "created-workspace"
         case .handoffReceived:       return "coordinator-handoff-received"
-        case .loadOlder(let cursor): return "load-older-\(cursor)"
+        case .loadOlder(let cursor, _): return "load-older-\(cursor)"
+        case .earlierBlockersHeader:    return "earlier-blockers-header"
         case .item(let item):        return item.id
         case .turnHead(let line):    return "turn-head-\(line.bubbleID)"
         case .steps(let items):      return items.first?.id ?? "steps-empty"
@@ -605,6 +659,26 @@ public enum TranscriptRows {
     /// `createdWorkspace` is the conversation's first line, so it is above everything — and only once
     /// the first page is loaded: first means first, not the top of a window that starts later.
     /// `handoffReceived` (a successor coordinator's note card) follows it, by the same rule.
+    /// Subtle muted label on the `.loadOlder` row when earlier historical records are withheld
+    /// while older pages remain (`canPageOlder == true`).
+    public static func hiddenRecordsLabel(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 earlier record" : "\(count) earlier records"
+    }
+
+    /// Section label introducing pre-window live actionable blockers routed to the reachable tail
+    /// fallback slot while `canPageOlder == true`.
+    public static func earlierBlockersLabel(_ count: Int) -> String {
+        count == 1 ? "Earlier · still waiting on you" : "Earlier · \(count) still waiting on you"
+    }
+
+    private static func isLiveBlocker(_ card: DeliveredDecisionCard,
+                                      liveBlockerIDs: Set<String>?) -> Bool {
+        guard card.kind.canBeLiveBlocker else { return false }
+        guard let liveBlockerIDs else { return true }
+        return liveBlockerIDs.contains(card.id)
+    }
+
     public static func build(state: TranscriptState,
                              statusCards: [LocalStatusCard],
                              canPageOlder: Bool,
@@ -612,6 +686,8 @@ public enum TranscriptRows {
                              running: Bool = false,
                              decisionCards: [DeliveredDecisionCard] = [],
                              clocks known: ReceiptAnchor.Clocks? = nil,
+                             detached: Bool = false,
+                             liveBlockerIDs: Set<String>? = nil,
                              conversationCreatedAt: String? = nil,
                              recap: RecapCard? = nil,
                              foldExchanges: Bool = true,
@@ -635,11 +711,19 @@ public enum TranscriptRows {
         }
         // A delivered decision card follows `placement`: a QUESTION sits where it arrived — and one
         // whose row it cannot place trails at the TAIL rather than being lost, because it is still
-        // waiting on somebody. A RECORD is resolved against the rows loaded right now, and one whose
-        // moment is since creation but above them all leads at the HEAD (see `ReceiptAnchor.Placement`).
+        // waiting on somebody. A RECORD is resolved against the rows loaded right now:
+        // - When `!canPageOlder` (page 1 loaded), `.beforeWindow` records lead at the HEAD.
+        // - When `canPageOlder == true`, historical `.beforeWindow` records are withheld (never
+        //   piled above `.loadOlder`), while live actionable mid-stream blockers route to a
+        //   dedicated reachable fallback section at the tail until their page is loaded.
+        // - When `detached == true` (a middle `?at=` window), `.at(moment)` placements strictly
+        //   newer than the newest loaded item's clock (`.afterWindow`) are suppressed.
         var anchoredDecisions: [String: [DeliveredDecisionCard]] = [:]
         var trailingDecisions: [DeliveredDecisionCard] = []
         var headRecords: [DeliveredDecisionCard] = []
+        var earlierLiveBlockers: [DeliveredDecisionCard] = []
+        var seenEarlierBlockerIDs: Set<String> = []
+        var seenHiddenRecordIDs: Set<String> = []
         var cards: [DeliveredDecisionCard] = []
         if !decisionCards.isEmpty {
             // Every record is placed against the same rows, so their clocks are read once — and only
@@ -677,18 +761,28 @@ public enum TranscriptRows {
                     let read = clocks ?? ReceiptAnchor.Clocks(state.items)
                     clocks = read
                     switch ReceiptAnchor.place(read, at: moment,
-                                               since: card.kind.isRecord ? conversationCreatedAt : nil) {
-                    case .after(let anchor): anchoredDecisions[anchor, default: []].append(card)
-                    case .beforeWindow:      headRecords.append(card)
-                    case .beforeConversation, .unplaceable: break
+                                               since: card.kind.isRecord ? conversationCreatedAt : nil,
+                                               detached: detached) {
+                    case .after(let anchor):
+                        anchoredDecisions[anchor, default: []].append(card)
+                    case .beforeWindow:
+                        if !canPageOlder {
+                            headRecords.append(card)
+                        } else if Self.isLiveBlocker(card, liveBlockerIDs: liveBlockerIDs) {
+                            if seenEarlierBlockerIDs.insert(card.id).inserted {
+                                earlierLiveBlockers.append(card)
+                            }
+                        } else if !card.kind.isPrologue {
+                            seenHiddenRecordIDs.insert(card.id)
+                        }
+                    case .afterWindow, .beforeConversation, .unplaceable:
+                        break
                     }
                 }
             }
         }
-        // Oldest first: the head of the transcript reads top-down in the order things happened, and
-        // these are its oldest rows. Nothing here is frozen — a page of history reaching back past
-        // one of these moments puts that record back where it HAPPENED, because the placement is
-        // re-derived against the rows that then exist.
+        // Oldest first: once page 1 is loaded (`!canPageOlder`), records between conversation
+        // creation and the first event lead at the head of the transcript.
         // Each moment is read once, before the sort, not twice per comparison inside it.
         if !headRecords.isEmpty {
             let headMoments: [(card: DeliveredDecisionCard, at: Date?)] = headRecords.map { card in
@@ -699,10 +793,11 @@ public enum TranscriptRows {
                 .sorted { ReceiptAnchor.ascending($0.at, $1.at) }
                 .map { TranscriptRow.decisionCard($0.card) })
         }
-        // …and the load-earlier row goes UNDER them: it is the way up to the rows these records are
-        // older than, so a record's moment being above the window must not hide the control that
-        // pages the window back to it.
-        if canPageOlder { rows.append(.loadOlder(cursor: state.oldestSeq ?? 0)) }
+        // While older pages remain, `.loadOlder` leads without historical records piled above it,
+        // carrying the count of earlier records withheld from the head.
+        if canPageOlder {
+            rows.append(.loadOlder(cursor: state.oldestSeq ?? 0, hiddenRecords: seenHiddenRecordIDs.count))
+        }
         // A chat's cards go after the last item of their turn: a turn runs from the message that opened it (the one
         // carrying its `turnId`) to the next one that opens another.
         var anchoredChat: [String: [TranscriptChatCard]] = [:]
@@ -858,6 +953,18 @@ public enum TranscriptRows {
         if let recap, !state.items.isEmpty { rows.append(.recap(recap)) }
         // A chat's card whose turn is not among the items loaded: under the conversation, oldest first.
         if !trailingChat.isEmpty { rows.append(contentsOf: trailingChat.map(TranscriptRow.chatCard)) }
+        // Live actionable blockers whose moment predates the loaded window while older pages remain:
+        // surfaced in a clearly labeled reachable section at the tail until their page is loaded.
+        if !earlierLiveBlockers.isEmpty {
+            let blockerMoments: [(card: DeliveredDecisionCard, at: Date?)] = earlierLiveBlockers.map { card in
+                guard case .at(let moment) = card.placement else { return (card, nil) }
+                return (card, ThinkingSummary.date(moment))
+            }
+            rows.append(.earlierBlockersHeader(count: earlierLiveBlockers.count))
+            rows.append(contentsOf: blockerMoments
+                .sorted { ReceiptAnchor.ascending($0.at, $1.at) }
+                .map { TranscriptRow.decisionCard($0.card) })
+        }
         if !trailingDecisions.isEmpty { rows.append(contentsOf: trailingDecisions.map(TranscriptRow.decisionCard)) }
 
         // Approvals render as the agent's latest turn (web's AgentView puts the panel right after

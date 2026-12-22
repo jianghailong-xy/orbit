@@ -2539,6 +2539,13 @@ final class ConsoleModel {
     /// The record a link asked this console to open at, not yet followed. `run()` opens on it in place
     /// of the tail; a console already streaming follows it at once (`openRecord`).
     private var pendingRecord: String?
+    /// Whether the load-earlier control is offered for this console (same OS floor as
+    /// `TranscriptView.canPageOlder` and `trimWindow()`).
+    var canPageOlder: Bool {
+        guard #available(iOS 18, macOS 15, *) else { return false }
+        return state.hasMoreOlder
+    }
+
     /// Non-nil exactly while the loaded window stops short of the tail: the `after=` cursor of the page
     /// newer than it. The live stream is held off meanwhile — what it streams belongs past the gap, not
     /// at the bottom of this window — until paging down (`loadNewer`) or jumping (`jumpToLatest`)
@@ -2645,8 +2652,9 @@ final class ConsoleModel {
         guard let itemID = TranscriptRecordAnchor.itemID(for: anchor, page: page, in: state.items) else { return }
         highlightIsFind = false
         revealedItemID = itemID
-        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
+        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: canPageOlder,
                                         showWorkingIndicator: false, decisionCards: decisionCards,
+                                        detached: detached, liveBlockerIDs: liveBlockerCardIDs,
                                         conversationCreatedAt: conversationCreatedAt)
         scrollTick += 1
         recordRequest = ScrollRequest(rowID: TranscriptRecordAnchor.rowID(containing: itemID, in: rows) ?? itemID,
@@ -2696,8 +2704,9 @@ final class ConsoleModel {
         let state = reducer.state
         guard state.items.contains(where: { $0.id == toolUseID }) else { return }
         revealedItemID = toolUseID
-        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
+        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: canPageOlder,
                                         showWorkingIndicator: false, decisionCards: decisionCards,
+                                        detached: detached, liveBlockerIDs: liveBlockerCardIDs,
                                         conversationCreatedAt: conversationCreatedAt)
         scrollTick += 1
         recordRequest = ScrollRequest(rowID: TranscriptRecordAnchor.rowID(containing: toolUseID, in: rows) ?? toolUseID,
@@ -6479,9 +6488,34 @@ final class ConsoleModel {
                                   side: rows.first.flatMap { side(ofRow: $0.rowID) })
     }
 
+    /// The ids of delivered decision cards that are currently live, actionable mid-stream blockers
+    /// (`escalatedItem`, `fusePause`, pending `ownerRequest`, pending `scheduleCard`, live
+    /// `crossingBatch`). Passed to `TranscriptRows.build` so pre-window live blockers route to the
+    /// reachable earlier-blockers fallback slot while settled ones are withheld above `.loadOlder`.
+    var liveBlockerCardIDs: Set<String> {
+        var ids: Set<String> = []
+        for card in decisionCards {
+            switch card.kind {
+            case .escalatedItem(let itemID), .fusePause(let itemID):
+                if ExceptionCards.isOpen(ownerItemStanding(itemID)) { ids.insert(card.id) }
+            case .ownerRequest(let requestID):
+                if pendingOwnerRequests.contains(PublicID.storageKey(requestID)) { ids.insert(card.id) }
+            case .crossingBatch(let batchID):
+                if crossingBatch(batchID)?.isLive == true { ids.insert(card.id) }
+            case .scheduleCard(let requestID):
+                if scheduleCard(requestID)?.isPending == true { ids.insert(card.id) }
+            default:
+                break
+            }
+        }
+        return ids
+    }
+
     /// Where one delivered card sits in the conversation RIGHT NOW, as an index into `state.items`:
-    /// the item it is drawn after, -1 for one older than everything loaded (drawn at the head of
-    /// the window), and one past the end for one that trails the tail.
+    /// the item it is drawn after, -1 for one older than everything loaded on page 1 (`!canPageOlder`),
+    /// and one past the end for one that trails the tail (including pre-window live blockers routed to
+    /// the reachable earlier-blockers fallback section while `canPageOlder == true`, and `.afterWindow`
+    /// cards suppressed while `detached == true`).
     ///
     /// The same questions `TranscriptRows.build` answers when it assembles the rows, asked here for
     /// the ORDER of the bar's rows and for which way the reader has to look. `clocks` is the rows'
@@ -6497,13 +6531,13 @@ final class ConsoleModel {
             let read = clocks ?? receiptClocks
             clocks = read
             switch ReceiptAnchor.place(read, at: moment,
-                                       since: card.kind.isRecord ? conversationCreatedAt : nil) {
+                                       since: card.kind.isRecord ? conversationCreatedAt : nil,
+                                       detached: detached) {
             case .after(let id): return state.items.firstIndex { $0.id == id } ?? state.items.count
-            case .beforeWindow:  return -1
-            // Nothing draws this one (an unreadable stamp or one before conversation creation), so it is
-            // counted as if it were at the tail: the bar must not send the reader to a row that is
-            // not there.
-            case .beforeConversation, .unplaceable: return state.items.count
+            case .beforeWindow:  return canPageOlder ? state.items.count : -1
+            // Nothing draws this one in the current window (future while detached, unreadable stamp,
+            // or before conversation creation), so it is counted past the loaded rows.
+            case .afterWindow, .beforeConversation, .unplaceable: return state.items.count
             }
         }
     }
@@ -8060,8 +8094,9 @@ final class ConsoleModel {
             pendingWaitingCardAt = nil
             return
         }
-        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
+        let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: canPageOlder,
                                         showWorkingIndicator: false, decisionCards: decisionCards,
+                                        detached: detached, liveBlockerIDs: liveBlockerCardIDs,
                                         conversationCreatedAt: conversationCreatedAt)
         guard let rowID = SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)
         else { return }

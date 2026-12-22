@@ -91,15 +91,39 @@ final class CoordinatorCleanStartTests: XCTestCase {
                 askedAt: stamp, resolvedAt: stamp)
             return DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: closed), placement: .at(stamp))
         }
+        let createdAt = try XCTUnwrap(fixture["createdAt"] as? String)
         let hidden = record("previous", at: "2026-11-15T09:00:00.000Z")
         let head = record("current", at: "2026-11-16T15:05:00.000Z")
+        let future = record("future", at: "2026-11-16T16:00:00.000Z")
         let open = DeliveredDecisionCard(kind: .escalatedItem(itemID: "open"),
                                          placement: .at("2026-11-15T09:00:00.000Z"))
         var state = TranscriptState()
         state.items = try items(fixture)
-        let rows = TranscriptRows.build(
+        state.oldestSeq = 10
+
+        // Page 1 loaded (`canPageOlder == false`): prior-conversation record stays hidden;
+        // post-creation head record and pre-window open item render at head.
+        let page1 = TranscriptRows.build(
             state: state, statusCards: [], canPageOlder: false, showWorkingIndicator: false,
-            decisionCards: [hidden, head, open], conversationCreatedAt: try XCTUnwrap(fixture["createdAt"] as? String))
-        XCTAssertEqual(rows.map(\.id), [open.id, head.id] + state.items.map(\.id) + ["transcript-bottom"])
+            decisionCards: [hidden, head, open], conversationCreatedAt: createdAt)
+        XCTAssertEqual(page1.map(\.id), [open.id, head.id] + state.items.map(\.id) + ["transcript-bottom"])
+
+        // Older pages remain (`canPageOlder == true`): neither `hidden` nor `head` renders above
+        // `.loadOlder`, only `head` (not prior-conversation `hidden`) is counted in `hiddenRecords`,
+        // and the live open item routes to the reachable earlier-blockers fallback section.
+        let paged = TranscriptRows.build(
+            state: state, statusCards: [], canPageOlder: true, showWorkingIndicator: false,
+            decisionCards: [hidden, head, open], conversationCreatedAt: createdAt)
+        XCTAssertEqual(paged.map(\.id),
+                       ["load-older-10"] + state.items.map(\.id)
+                       + ["earlier-blockers-header", open.id, "transcript-bottom"])
+        XCTAssertEqual(paged.first, .loadOlder(cursor: 10, hiddenRecords: 1))
+
+        // Detached middle window (`detached == true`): future records strictly newer than the
+        // newest loaded item (`e12` at 15:30) are suppressed rather than stacked at the bottom.
+        let detached = TranscriptRows.build(
+            state: state, statusCards: [], canPageOlder: true, showWorkingIndicator: false,
+            decisionCards: [hidden, head, future], detached: true, conversationCreatedAt: createdAt)
+        XCTAssertEqual(detached.map(\.id), ["load-older-10"] + state.items.map(\.id) + ["transcript-bottom"])
     }
 }

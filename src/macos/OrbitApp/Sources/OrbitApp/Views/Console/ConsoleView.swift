@@ -1335,6 +1335,8 @@ private final class TranscriptRowsMemo {
         let consoleID: ObjectIdentifier
         let stateRevision: Int
         let canPageOlder: Bool
+        let detached: Bool
+        let liveBlockerIDs: Set<String>
         let showWorkingIndicator: Bool
         let running: Bool
         let statusCards: [LocalStatusCard]
@@ -2117,6 +2119,8 @@ struct TranscriptView: View {
             consoleID: ObjectIdentifier(console),
             stateRevision: console.stateRevision,
             canPageOlder: canPageOlder,
+            detached: console.detached,
+            liveBlockerIDs: console.liveBlockerCardIDs,
             showWorkingIndicator: console.showWorkingIndicator,
             running: console.state.status == .running,
             statusCards: console.localStatusCards,
@@ -2150,6 +2154,8 @@ struct TranscriptView: View {
                              running: console.state.status == .running,
                              decisionCards: console.decisionCards + console.permissionModeCards,
                              clocks: console.receiptClocks,
+                             detached: console.detached,
+                             liveBlockerIDs: console.liveBlockerCardIDs,
                              conversationCreatedAt: conversationCreatedAt,
                              recap: recapCard,
                              watchName: watchWakeName,
@@ -2220,6 +2226,7 @@ struct TranscriptView: View {
         let trailing = panelGutters ? Self.panelGutter : Self.rowTrailing
         switch row {
         case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
+        case .earlierBlockersHeader: return EdgeInsets(top: 12, leading: leading, bottom: 2, trailing: trailing)
         case .bottom:    return EdgeInsets()
         case .turnHead:  return EdgeInsets(top: 0, leading: leading, bottom: 4, trailing: trailing)
         #if os(macOS)
@@ -2276,15 +2283,32 @@ struct TranscriptView: View {
                     createdAt: conversationCreatedAt)) {
                 app.route(to: .session(received.handoffFromSessionId))
             }
-        case .loadOlder:
+        case .loadOlder(_, let hiddenRecords):
             // List laziness keeps this un-materialized — and the fetch un-fired — while the user
             // stays at the tail.
-            HStack {
-                Spacer()
+            VStack(spacing: 4) {
                 ProgressView().controlSize(.small)
-                Spacer()
+                if let label = TranscriptRows.hiddenRecordsLabel(hiddenRecords) {
+                    Text(label)
+                        .font(.orbitMeta)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("load-older-hidden-records")
+                }
             }
+            .frame(maxWidth: .infinity)
             .onAppear { Task { await console.loadOlder() } }
+        case .earlierBlockersHeader(let count):
+            HStack(spacing: 6) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.orbitMicro.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(TranscriptRows.earlierBlockersLabel(count))
+                    .font(.orbitMeta.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .orbitCardWidth()
+            .accessibilityIdentifier("earlier-blockers-header")
         case .item(let item):
             TranscriptItemView(item: item, fullPayload: console.fullPayload, console: console,
                                openSession: { app.route(to: .session($0)) })
