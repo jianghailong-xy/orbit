@@ -162,8 +162,8 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         let listHeader = try slice(agents, from: "private var macListHeader: some View {", to: "/// `3 waiting`")
         XCTAssertTrue(listHeader.contains("Text(agent.name)")
                           && listHeader.contains("macFolderHead(folder, leadingPadding: OrbitTokens.Space.sessionColGutter)")
-                          && listHeader.contains(".padding(.top, 25)"),
-                      "the sessions and folder heads are the pre-bar macListHeader inside the list panel")
+                          && listHeader.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
+                      "the sessions and folder heads are macListHeader's band inside the list panel")
         XCTAssertTrue(agents.contains(".safeAreaInset(edge: .top, spacing: -7) { macListHeader }"))
         let folderHead = try slice(agents, from: "private func macFolderHead(", to: "/// The web's view menu")
         XCTAssertTrue(folderHead.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
@@ -177,6 +177,14 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
                          "Button { showShare = true }", ".frame(height: MacChromeLayout.panelHeaderHeight)",
                          "MacFrostedHeaderBackdrop("] {
             XCTAssertTrue(chatHeader.contains(required), "the chat head keeps its pre-bar content: \(required)")
+        }
+        // The three session-view heads are one band at the very top of their panels, so nothing offsets one of them.
+        let project = try XCTUnwrap(sources["SessionProjectPage.swift"])
+        let projectHead = try slice(project, from: "private var macColumnHeader: some View {", to: "#endif")
+        for (name, head) in [("sessions", listHeader), ("folder", folderHead), ("chat", chatHeader), ("project", projectHead)] {
+            XCTAssertTrue(head.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"), "\(name) head is the shared band")
+            XCTAssertFalse(head.contains(".padding(.top, 25") || head.contains("-(MacChromeLayout.panelHeaderHeight"),
+                           "\(name) head sits at its panel's top edge, with no page-top offset")
         }
         let chatBand = try slice(console, from: "private func transcriptAndBand(", to: "private func composerBand(")
         XCTAssertTrue(chatBand.contains(".safeAreaInset(edge: .top, spacing: 0) {\n                        macHeader.padding(.bottom, Self.headerFade)"),
@@ -212,7 +220,6 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
                        "Wiki Settings, Trash, Review, Activity and a job's page each keep their crumb in the panel")
         XCTAssertFalse(wikiPages.contains("MacWikiBarCrumb"))
 
-        let project = try XCTUnwrap(sources["SessionProjectPage.swift"])
         XCTAssertTrue(project.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            macColumnHeader")
                           && project.contains("Text(titleText)")
                           && project.contains("SessionProjectCopy.pageSubtitle(sessions: $0)"),

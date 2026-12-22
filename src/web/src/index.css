@@ -32914,10 +32914,11 @@ button.agent-progress-agent:hover {
   border-radius: 999px; background: var(--success-solid); color: #fff; font-size: 9px; line-height: 1;
 }
 
-/* Sticky top-right corner slot for Wiki routes where `.wk-title-row` is hidden (railed desktop & phone sub-views).
-   The home's Run now stands beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
+/* Sticky top-right corner slot for Wiki routes where `.wk-title-row` is hidden (railed desktop & phone sub-views). */
+/* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
 .wk-chat-corner {
-  position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end; gap: 8px; align-items: flex-start;
+  position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
+  gap: 8px; align-items: flex-start;
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }

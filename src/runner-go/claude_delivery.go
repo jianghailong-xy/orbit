@@ -378,12 +378,21 @@ var fileWrittenReport = func(turnID string, file func()) { file() }
 // AWAITING_INPUT would leave an ordinary-looking idle conversation with the user's
 // message sitting in it — the fake send in its most durable form. FAILED is what the
 // session list shows; the session stays resumable, so a re-send is one message away.
+const (
+	subtypeDeliveryFailed      = "delivery_failed"
+	subtypeDeliveryUnconfirmed = "delivery_unconfirmed"
+)
+
 func failUndeliveredTurn(turnID string, cause error, job *ClaimedSession, completeTurn turnCompleter) {
+	failUndeliveredTurnWithSubtype(turnID, subtypeDeliveryFailed, cause, job, completeTurn)
+}
+
+func failUndeliveredTurnWithSubtype(turnID, subtype string, cause error, job *ClaimedSession, completeTurn turnCompleter) {
 	if err := completeTurn(TurnCompleteRequest{
 		TurnID:           turnID,
 		Status:           stFailed,
 		Result:           "message not delivered to the engine: " + cause.Error(),
-		Subtype:          "delivery_failed",
+		Subtype:          subtype,
 		RuntimeSessionID: currentRuntimeSessionID(job),
 		BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 	}); err != nil {
@@ -593,6 +602,6 @@ func settleUndeliveredMessages(l *deliveryLedger, job *ClaimedSession, completeT
 			settleSteerTurn(d.turnID, errDeliveryUnconfirmed, job, completeTurn)
 			continue
 		}
-		failUndeliveredTurn(d.turnID, errDeliveryUnconfirmed, job, completeTurn)
+		failUndeliveredTurnWithSubtype(d.turnID, subtypeDeliveryUnconfirmed, errDeliveryUnconfirmed, job, completeTurn)
 	}
 }

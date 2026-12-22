@@ -136,7 +136,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         let now = Date()
         let stamp = { (minutesAgo: Double) in Self.iso.string(from: now.addingTimeInterval(-minutesAgo * 60)) }
         var sessions = [
-            try session(Self.openID, "Session prep time on orbit-ws02", minutesAgo: 2),
+            try session(Self.openID, "Session prep", minutesAgo: 2),
             try session("wbp-shots-S2", "Fix the landing check on main", minutesAgo: 25),
             try session("wbp-shots-S3", "Drive upload stalls on large folders", minutesAgo: 70),
         ]
@@ -224,10 +224,14 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         if app.folderColumn != address { app.openFolder(address) }
     }
 
-    private static let chatWithRightPanel = Page(name: "chat-right-panel", width: 1500, heads: [
+    private static let chatWithRightPanel = chatPage("chat-right-panel", width: 1500)
+    /// Too narrow for the project panel to dock: it floats over the conversation's right side.
+    private static let chatWithFloatingPanel = chatPage("chat-floating-panel", width: 1300)
+
+    private static func chatPage(_ name: String, width: CGFloat) -> Page { Page(name: name, width: width, heads: [
         Head("orbit-ws01", .orbitHeader, rightmost: true),
-        Head(label: "Session prep time on orbit-ws02",
-             content: TextReference(text: "Session prep time on orbit-ws02", font: { .orbitHeader },
+        Head(label: "Session prep",
+             content: TextReference(text: "Session prep", font: { .orbitHeader },
                                     color: OrbitTokens.Palette.text1), threshold: 0.55, gap: 8),
         Head("macOS one window bar", .orbitCardTitle, leftmost: false, rightmost: true, trailingColumn: true),
     ]) { app in
@@ -238,7 +242,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         let address = SessionProjectAddress(projectID: projectID, agentID: "ws1", view: .open)
         if app.nav.projectSessionsColumn != address { app.nav.enterProjectSessions(address) }
         app.setMacProjectColumnFolded(false)
-    }
+    } }
 
     private static let tasks = Page(name: "tasks", heads: [
         Head("All tasks", .orbitPageTitle, icon: .trailing, iconRoom: 24),
@@ -421,6 +425,14 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         return nil
     }
 
+    /// Where a floating card starts: the first row down column `x` in the card's own background, in points (top-down).
+    private func cardStart(at x: CGFloat, from y: CGFloat, in picture: WindowBarPicture,
+                           card: WindowBarPicture.RGB) -> CGFloat? {
+        (Int(y * picture.scale)..<Int(80 * picture.scale))
+            .first { WindowBarPicture.contrast(picture.rgb(Int(x * picture.scale), $0), card) < 0.012 }
+            .map { CGFloat($0) / picture.scale }
+    }
+
     private func rgbString(_ c: WindowBarPicture.RGB) -> String {
         String(format: "#%02X%02X%02X", Int((c.0 * 255).rounded()), Int((c.1 * 255).rounded()), Int((c.2 * 255).rounded()))
     }
@@ -445,7 +457,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         var found: [String: WindowBarHead] = [:]
         var checks: [() -> Void] = []
         for head in page.heads {
-            let xRange: ClosedRange<CGFloat>? = head.trailingColumn ? (width - 400)...width : nil
+            let xRange: ClosedRange<CGFloat>? = head.trailingColumn ? (width - OrbitTextScale.points(400))...width : nil
             let ref = try windowBarReference(head.content, dark: dark, threshold: head.threshold, gap: head.gap)
             let barHit = windowBarHead(ref, in: picture, windowWidth: width, icon: head.icon, iconRoom: head.iconRoom,
                                        threshold: head.threshold, gap: head.gap, xRange: xRange, rightmost: head.rightmost)
@@ -464,7 +476,10 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
             let frame = hit.frame
             let x = min(max(hit.run.midX, frame.minX + 2), frame.maxX - 2)
             let under = picture.rgb(at: x, 50)
-            let top = cardTop(at: x, from: 44, in: picture, canvas: canvas)
+            // A floating card casts its shadow on the bar above it, so its top is where its own background begins.
+            let floats = head.trailingColumn && open.app.macProjectColumnOverlay
+            let top = floats ? cardStart(at: x, from: 44, in: picture, card: cardBackground)
+                : cardTop(at: x, from: 44, in: picture, canvas: canvas)
             let card = picture.rgb(at: x, 54)
             report.append("  \"\(head.label)\": frame \(rectString(frame)) ink run \(rectString(hit.run)); "
                           + "card top \(top.map { String(format: "%.2f", $0) } ?? "nil") at x \(String(format: "%.1f", x)), "
@@ -472,7 +487,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
             checks.append {
                 XCTAssertGreaterThanOrEqual(frame.minY, MacChromeLayout.panelTop,
                                             "\(name): \"\(head.label)\" lies inside its white panel")
-                XCTAssertLessThan(WindowBarPicture.contrast(under, canvas), 0.02,
+                XCTAssertLessThan(WindowBarPicture.contrast(under, canvas), floats ? 0.08 : 0.02,
                                   "\(name): the canvas grey under \"\(head.label)\" at y = 50 (\(self.rgbString(under)))")
                 XCTAssertGreaterThan(WindowBarPicture.contrast(card, canvas), 0.02,
                                      "\(name): the card under \"\(head.label)\" at y = 54 (\(self.rgbString(card)))")
@@ -600,6 +615,90 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
             try await shoot(Self.projects, .rail, dark: false, suffix: "-scale0.75")
             try await shoot(Self.settings, .rail, dark: false, suffix: "-scale0.75")
         }
+    }
+
+    // MARK: the session view's three heads on one row
+
+    /// The folder, chat and right-hand panel heads share one centre line at the top of their panels: docked with the
+    /// sidebar collapsed and open, floating at 1300pt, and fullscreen, at the actual text size and a step either side.
+    /// A two-line head (title over subtitle) is centred on the line as a block.
+    func testSessionViewHeadsShareOneRow() async throws {
+        try await keepingDefaults {
+            for scale in [CGFloat(1), 1.25, 0.75] {
+                OrbitTextScale.shared.reset()
+                while OrbitTextScale.shared.factor < scale { OrbitTextScale.shared.enlarge() }
+                while OrbitTextScale.shared.factor > scale { OrbitTextScale.shared.shrink() }
+                XCTAssertEqual(OrbitTextScale.shared.factor, scale)
+                for (page, layout) in [(Self.chatWithRightPanel, Layout.rail), (Self.chatWithRightPanel, .sidebar),
+                                       (Self.chatWithFloatingPanel, .sidebar), (Self.chatWithRightPanel, .fullScreen)] {
+                    for dark in scale == 1 ? [false, true] : [false] {
+                        try await shoot(page, layout, dark: dark, suffix: "-heads-scale\(scale)") { open, found in
+                            // Larger text widens the columns, so there the panel may float at 1500pt too.
+                            if scale == 1 {
+                                XCTAssertEqual(open.app.macProjectColumnOverlay, page.width == 1300,
+                                               "the project panel floats at 1300pt and docks at 1500pt")
+                            }
+                            try self.assertHeadsShareOneRow(open, found, dark: dark,
+                                                            name: "\(page.name)-\(layout.rawValue)-scale\(scale)-\(dark ? "dark" : "light")")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A folder opened in the list has a two-line head, centred on the same line.
+    func testFolderHeadSitsOnTheWorkspaceHeadsRow() async throws {
+        try await keepingDefaults {
+            for scale in [CGFloat(1), 1.25, 0.75] {
+                OrbitTextScale.shared.reset()
+                while OrbitTextScale.shared.factor < scale { OrbitTextScale.shared.enlarge() }
+                while OrbitTextScale.shared.factor > scale { OrbitTextScale.shared.shrink() }
+                try await shoot(Self.folder, .rail, dark: false, suffix: "-row-scale\(scale)") { open, found in
+                    let title = try XCTUnwrap(found["Design folder"], "the folder's title")
+                    let block = try self.twoLineBlock(under: title.frame, subtitle: "orbit-ws01", in: open.window, dark: false)
+                    XCTAssertEqual(block.midY, self.headsRow, accuracy: 1, "folder head at scale \(scale)")
+                }
+            }
+        }
+    }
+
+    /// The centre line the heads share: half a head's band under the panel's top edge.
+    private var headsRow: CGFloat { MacChromeLayout.panelTop + MacChromeLayout.panelHeaderHeight / 2 }
+
+    private func assertHeadsShareOneRow(_ open: Open, _ found: [String: WindowBarHead], dark: Bool, name: String) throws {
+        let folder = try XCTUnwrap(found["orbit-ws01"], "\(name): the folder head").frame
+        let chat = try XCTUnwrap(found["Session prep"], "\(name): the chat head").frame
+        let panelTitle = try XCTUnwrap(found["macOS one window bar"], "\(name): the right panel's head").frame
+        let panel = try twoLineBlock(under: panelTitle, subtitle: "Project · 1 sessions", in: open.window, dark: dark)
+        let heads = [("folder", folder), ("chat", chat), ("right panel", panel)]
+        let note = "  heads row \(name): " + heads.map { "\($0.0) midY \(String(format: "%.2f", $0.1.midY))" }.joined(separator: ", ")
+            + "; band centre \(String(format: "%.2f", headsRow))"
+        print(note)
+        try note.appending("\n").write(to: outDir.appendingPathComponent("heads-row-\(name).txt"), atomically: true, encoding: .utf8)
+        for (label, frame) in heads {
+            XCTAssertEqual(frame.midY, headsRow, accuracy: 1, "\(name): the \(label) head is centred in its band")
+            XCTAssertGreaterThanOrEqual(frame.minY, MacChromeLayout.panelTop, "\(name): the \(label) head starts inside its panel")
+            XCTAssertLessThanOrEqual(frame.maxY, MacChromeLayout.panelTop + MacChromeLayout.panelHeaderHeight,
+                                     "\(name): the \(label) head ends inside its band")
+        }
+        let centres = heads.map { $0.1.midY }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(centres.max()) - XCTUnwrap(centres.min()), 1,
+                                 "\(name): the three heads share one centre line")
+    }
+
+    /// A head's title at `title` together with the `subtitle` line found by its ink right below it.
+    private func twoLineBlock(under title: CGRect, subtitle: String, in window: NSWindow, dark: Bool) throws -> CGRect {
+        let (picture, _, _) = try picture(of: window)
+        // The line is text-4 and as small as 9pt, so its ink is read at a much lower contrast than a title.
+        let ref = try windowBarReference(subtitle, font: .orbitMeta, color: OrbitTokens.Palette.text4, dark: dark, threshold: 0.1)
+        let ink = try XCTUnwrap(picture.inkBounds(minX: title.minX - 2, maxX: title.minX + ref.size.width + 2,
+                                                  top: title.maxY, bottom: title.maxY + ref.size.height + 2,
+                                                  background: swatch(OrbitTokens.Palette.bgBase, dark: dark), threshold: 0.1),
+                                "\"\(subtitle)\" under its title")
+        XCTAssertEqual(ink.height, ref.ink.height, accuracy: 2, "the ink under the title is \"\(subtitle)\"")
+        XCTAssertEqual(ink.width, ref.ink.width, accuracy: 3, "the ink under the title is \"\(subtitle)\"")
+        return title.union(CGRect(x: title.minX, y: ink.midY - ref.ink.midY, width: ref.size.width, height: ref.size.height))
     }
 
     // MARK: a click in the bar

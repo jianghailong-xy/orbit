@@ -139,6 +139,35 @@ final class AppModel {
     /// folder's page only where the list would have drawn the folder's row. The default is the list
     /// a cold launch draws, before any pane has said otherwise.
     var sessionListShowsFolders = true
+    /// The folders open in place on each workspace's list on this Mac, by workspace, remembered as the
+    /// web remembers them per device. The phone's rows don't open in place, so there it stays empty.
+    private(set) var openFolderIDs = UserDefaults.standard.dictionary(forKey: AppModel.openFoldersKey) as? [String: [String]] ?? [:]
+    private static let openFoldersKey = "orbit.sessionFolders.open"
+
+    func folderIsOpenInPlace(_ folderID: String, in workspaceID: String) -> Bool {
+        openFolderIDs[workspaceID]?.contains(folderID) == true
+    }
+
+    func setFolderOpenInPlace(_ folderID: String, in workspaceID: String, open: Bool) {
+        guard folderIsOpenInPlace(folderID, in: workspaceID) != open else { return }
+        var ids = (openFolderIDs[workspaceID] ?? []).filter { $0 != folderID }
+        if open { ids.append(folderID) }
+        openFolderIDs[workspaceID] = ids.isEmpty ? nil : ids
+        UserDefaults.standard.set(openFolderIDs, forKey: Self.openFoldersKey)
+    }
+
+    /// Whether the workspace's list shows `session` under its folder's row, open in place: the list then
+    /// stays, as on the web (`conversationListPage`). Open's list holds every row of the folder;
+    /// Completed's and All's only the ones read so far.
+    private func listShowsInOpenFolder(_ session: Session) -> Bool {
+        guard let folderID = session.folderId, let workspaceID = session.agent?.id ?? session.agentId,
+              folderIsOpenInPlace(folderID, in: workspaceID) else { return false }
+        let view = sessionListView(for: workspaceID)
+        if view == .open { return session.effectiveLifecycleState == .open }
+        let scope = SessionListScope(agentID: workspaceID, view: view, folderID: folderID)
+        return agents?.pages(scope)?.holdsEntry(session.id) == true
+    }
+
     /// The session whose folder page an open from outside its list has already shown, so leaving
     /// the folder afterwards is not undone by a later refresh of the same open — the web's
     /// `folderShownForRef`. Cleared when another session is opened.
@@ -3595,14 +3624,14 @@ final class AppModel {
 
     /// The Agents list's sessions in on-screen order, published by the three-column list
     /// (`AgentPanes.leaveOrder`); empty in the compact shape.
-    @ObservationIgnored var listedSessionOrder: [String] = []
+    @ObservationIgnored var listedSessionOrder = SessionLeaveOrder()
 
     /// A session leaving the list (completed or moved to Trash) while its console is open opens the
     /// row below it, else the one above, as web's `leaveIfOpen` does; only with no neighbour does the
     /// pane fall back to the new session page.
     private func leaveIfOpen(_ id: String) {
         if currentSessionID == id,
-           let next = KeyboardStepLogic.sessionAfterLeaving(id, orderedIDs: listedSessionOrder) {
+           let next = listedSessionOrder.session(afterLeaving: id) {
             selectedAgentSessionID = next
         }
         dropIfOpen(id)
@@ -5850,6 +5879,7 @@ final class AppModel {
         // Settled for this open whether or not a folder comes of it, as the web marks its ref before
         // it asks about the folder.
         folderShownForSessionID = key
+        if listShowsInOpenFolder(session) { return nil }
         return SessionFolderAddress.forOpening(session, folders: sessionFolders,
                                                listShowsFolders: sessionListShowsFolders,
                                                alreadyShowing: nav.folderColumn != nil)

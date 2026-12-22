@@ -1126,6 +1126,8 @@ interface HandedTurn {
 // is swallowing the message, and a fourth hand-over asks the same question the last three asked.
 /** The subtype a runner completes a `setconfig` turn with (runner-go claude_setconfig.go subtypeSetConfig). */
 const TURN_COMPLETE_SETCONFIG = 'setconfig';
+const TURN_COMPLETE_DELIVERY_UNCONFIRMED = 'delivery_unconfirmed';
+const TURN_COMPLETE_DELIVERY_FAILED = 'delivery_failed';
 
 // See the delivery count in `turnComplete` for what it bounds and how it is spent.
 const UNANSWERED_DELIVERY_BUDGET = 3;
@@ -2241,18 +2243,10 @@ export class RunnerApiController {
     /** The headers a process declares, as the link gateway forwards them from its Hello. */
     @Headers() headers?: Record<string, string | string[] | undefined>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
-    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
-    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
-      ? await this.queuedGateSnapshot(runner.id)
-      : undefined;
-    try {
-      if (link?.admission) {
-        return await this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
-      }
-      return await this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
-    } finally {
-      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
+    if (link?.admission) {
+      return this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
     }
+    return this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
   }
 
   /**
@@ -2346,6 +2340,9 @@ export class RunnerApiController {
         // The plan usage it overwrote was read with the beat (planUsageRead): a plan that changed makes trials due.
         if (written.planUsageStored && row.planUsageRead && verdict.reports.includes('planUsage')) {
           await this.makePlanChangeTrialsDue(runnerId, admission.ownerId, row.planUsage, dto?.planUsage);
+        }
+        for (const sessionId of written.diskHoldChangedSessions) {
+          this.realtime.publishSessionUpdated(sessionId);
         }
         if (reposChanged) {
           for (const workspaceId of workspacesWithChangedRepoHealth(priorRepoHealth, sanitizeRunnerRepoHealth(dto.repos) ?? [])) {
@@ -2502,7 +2499,14 @@ export class RunnerApiController {
         ...(dto?.expiredCommitErrors ?? []).map((e) => e?.sessionId),
       ], (runner as { ownerId?: string }).ownerId);
     }
-    // The reports a link beat's full reconcile could not write, which it leaves unrecorded for the next beat to write.
+    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
+    // Quiet/report link beats handle disk-hold flips inside writeLinkBeatReports (and non-managed runners
+    // have no memory gate); full reconciles (HTTPS, managed runners, FULL link beats) snapshot here.
+    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
+      ? await this.queuedGateSnapshot(runner.id)
+      : undefined;
+    try {
+      // The reports a link beat's full reconcile could not write, which it leaves unrecorded for the next beat to write.
     const unwritten = new Set<HeartbeatFactKind>();
     const reportedEngines = dto?.engines == null ? null : (sanitizeRunnerEngines(dto.engines) ?? []);
     // Whether each engine is signed in, as the runner list says it: an engine whose Default the owner
@@ -3321,8 +3325,11 @@ export class RunnerApiController {
       // Only on a link call, which the gateway takes it out of: an HTTPS response keeps its shape.
       ...(linkHints ? { linkHints } : {}),
     };
-    if (linkBeat) await this.recordLinkBeatReconcile(runner.id, linkBeat, answer, unwritten);
-    return answer;
+      if (linkBeat) await this.recordLinkBeatReconcile(runner.id, linkBeat, answer, unwritten);
+      return answer;
+    } finally {
+      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
+    }
   }
 
   /**
@@ -8557,6 +8564,13 @@ export class RunnerApiController {
       // decision ④, §10). It ran, so it is answered and billed like any turn, and it is not replayed; but the session
       // does not fail: it rests resumable with the stopped sentence, or waits under the hold when messages are queued.
       const regionStopped = dto.subtype === CLAUDE_REGION_STOPPED_SUBTYPE;
+      // An unconfirmed delivery means the runner cannot prove whether the engine received the
+      // message, so auto-retrying or requeuing to PENDING could duplicate side effects. Settle
+      // the turn ANSWERED and leave retrying to the user's explicit manual action.
+      const deliveryUnconfirmed =
+        dto.subtype === TURN_COMPLETE_DELIVERY_UNCONFIRMED
+        || (dto.subtype === TURN_COMPLETE_DELIVERY_FAILED
+          && Boolean(dto.result?.includes('delivery unconfirmed:') || dto.error?.includes('delivery unconfirmed:')));
       // A turn that failed mid-run (e.g. an API/content-filter error the workspace couldn't
       // recover from — the runner reports such turns as FAILED) would otherwise park at
       // AWAITING_INPUT, which is indistinguishable from an ordinary idle session: the list
@@ -8652,6 +8666,7 @@ export class RunnerApiController {
         && await stopOvertookTarget(tx, sessionId, completedTurn.seq);
       const unanswered =
         !regionStopped
+        && !deliveryUnconfirmed
         && !settledByItsRun
         && !stoppedUnrun
         && completedTurn?.kind === 'message'
@@ -8728,6 +8743,7 @@ export class RunnerApiController {
         dto.status === RunStatus.FAILED
         // A region stop is no credential's failure: the session waits under the hold (§10, §11).
         && !regionStopped
+        && !deliveryUnconfirmed
         && completedTurn?.kind === 'message'
         && current.retryAt == null
         // Only a configured provider's slug can name a pool, as in quotaRetryAt.

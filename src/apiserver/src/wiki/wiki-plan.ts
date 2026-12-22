@@ -1724,9 +1724,9 @@ export class WikiPlans {
   }
 
   /** The build a confirmation asks for. Logged, never thrown: the confirmation stands. */
-  private async buildAfterConfirmation(ownerId: string, spaceId: string, version: number): Promise<void> {
+  private async buildAfterConfirmation(ownerId: string, spaceId: string, version: number, requestedByUserId: string | null = ownerId): Promise<void> {
     try {
-      await requestWikiPlanBuild(this.prisma, { ownerId, spaceId, version, requestedByUserId: ownerId });
+      await requestWikiPlanBuild(this.prisma, { ownerId, spaceId, version, requestedByUserId });
     } catch (error) {
       this.logger.warn(`the build of version ${version} of a space's plan was not asked for: ${(error as Error).message}`);
     }
@@ -1990,7 +1990,7 @@ export class WikiPlans {
       );
       if (version === null) continue;
       confirmed.push(version);
-      await this.buildAfterConfirmation(ownerId, spaceId, version);
+      await this.buildAfterConfirmation(ownerId, spaceId, version, null);
     }
     if (confirmed.length > 0) this.realtime?.publishWikiChanged(ownerId, spaceId);
     return confirmed;
