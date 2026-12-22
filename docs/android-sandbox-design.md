@@ -10,7 +10,7 @@ be on Linux, macOS or Windows. The emulator runs on Orbit Cloud.
 | --- | --- |
 | D1 · Lifetime | One ephemeral Pod per device. Restore the image's `clean` snapshot into thin writable overlays on local NVMe. Reset the live device in place. Stop discards its state. Android has no Ceph PVC, kept storage or `sandbox_wake`. |
 | D2 · Profiles | Offer exactly `api36-phone` (default for Android) and `api36-tablet`. Each selects an Orbit image pinned by digest, built from the official API 36 x86_64 Play Store **user** image, with GMS, Gboard and SwiftShader. |
-| D3 · Size and quota | Both profiles request **2 CPU, 8 GiB memory, 2 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal requests. An Android create takes one of two account places and queues under S29 when the cluster is full. |
+| D3 · Size and quota | Both profiles request **2 CPU, 8 GiB memory, 2 GiB ephemeral storage and one KVM slot**. CPU may burst to 4 cores. Memory and ephemeral limits equal requests. There is no limit on how many an account runs: a create with no room queues under S29. |
 | D4 · Node | Ship on **workstation (.3)** under its current `sandbox-budget`. One Android Pod leaves room for Linux work. Two fit when competing requests have freed enough room. The scheduler decides each placement. |
 | D5 · Interaction | Use authenticated ADB over the sandbox exec WebSocket, including `adb reverse`, plus one-shot PNG capture and reset. The live web viewer is deferred to v1.1. |
 
@@ -122,13 +122,10 @@ and leaves the profile and metering history readable. Guard every PVC operation 
 account deletion, orphan reconciliation and disk accounting. Android rows neither consume the kept-volume
 limit nor recycle another sandbox at that limit. [Current schema](../src/apiserver/prisma/schema.prisma) · [Capacity transactions](../src/apiserver/src/managed-runners/managed-sandbox-capacity.ts)
 
-**Account admission.** For an Android create, under the existing account transaction lock, count rows of
-either kind holding a compute reservation, including queued and stopping rows. At two or more, return
-`409 SANDBOX_RUNNING_LIMIT` before writing a row. This admits one Android device beside one Linux build
-sandbox, or two devices on their own. The check applies on the Android create path. Linux admissions follow
-the owner's 2026-12-06 decision removing their per-account running cap. The administrator's largest-sandbox
-setting also applies to Android's 2 requested cores. Cluster pressure after admission joins S29.
-[Linux capacity decision](sandbox-design.md#owner-decision-2026-12-06-no-per-account-running-cap)
+**Account admission.** An Android create is admitted whatever the account already runs or has queued: no sandbox
+kind has a per-account running limit (owner, 2026-12-22). The administrator's largest-sandbox setting applies to
+Android's 2 requested cores. With no room after admission, it joins S29's queue.
+[The rule for every kind](sandbox-design.md#owner-decision-2026-12-22-no-per-account-running-limit-for-any-sandbox-kind)
 
 ```text
 create → STARTING or QUEUED
@@ -138,14 +135,14 @@ QUEUED ⇄ STARTING → RUNNING ⇄ STOPPING → PURGED
 | Event | Transition and durable effect |
 | --- | --- |
 | Create or capacity retry | Start directly at `STARTING`, or `QUEUED` at the call. Skip `RESOLVING`, `PROVISIONING`, `UNPACKING` and `SEEDING`. A deterministic run-Pod name makes retries safe. |
-| No room | Reuse S29 order, lease, position, notices and queue events. Kubernetes `403 exceeded quota` queues with cause `QUOTA`. After 30 s of scheduler `Unschedulable`, delete the pending Pod and queue with `SCHEDULER`. An earlier request or waiting canary queues at the call with `BEHIND`. The queue holds no Pod in steady state, has no deadline and consumes no core-hours. |
+| No room | Reuse S29 order, lease, position, notices and queue events. Kubernetes `403 exceeded quota` queues with cause `QUOTA`. With no KVM slot free, make no Pod and queue with `SCHEDULER`. After 30 s of scheduler `Unschedulable` for any other reason, delete the pending Pod and queue with `SCHEDULER`. An earlier request or waiting canary queues at the call with `BEHIND`. The queue holds no Pod in steady state, has no deadline and consumes no core-hours. |
 | Ready | After the supervisor's checks in §5, compare-and-set `STARTING → RUNNING`. In one transaction set `hasRun`, start the TTL and open one `ManagedSandboxRun(cpu=2000)`. Bill requested cores × elapsed hours. A Pod in Kubernetes phase Running alone cannot start billing. |
 | Reset | Under the row lock, record the reset ID in `ManagedSandboxExec` and move `RUNNING → STOPPING` with **null** `stopReason`. This is the reversible edge. The same Pod reloads `clean`. Successful, verified reset returns to `RUNNING` with the original TTL, run and reservations. No stop event or second billable run. |
 | Stop or delete | Owner, session end, idle, TTL, switch-off, eviction or explicit delete sets a **non-null** stop reason, including during reset. Close execs and the open run once when recording stop. Delete the Pod, confirm its absence, release compute and write `PURGED` and `purgedAt`. `purgeAt` stays null. Automatic discard records the stop reason and a PURGED event with null purge reason. An explicit delete retains the existing actor's purge reason. |
 | Cancel or fail before ready | Stop a queued/starting request through terminal teardown, cancelling its queue entry. A boot failure or S29's proven `CANNOT_FIT` ends `FAILED` with a reason and zero resources after cleanup. A failed row is available for diagnosis. It cannot be woken. |
 
 S29 retries on a release and on its periodic pass. Preserve the original request time and compare requests
-for the kind of capacity refused. A KVM-only refusal cannot hold a Linux request behind it. Only the
+for the kind of capacity refused. A waiting Android request holds no Linux request behind it. Only the
 existing repeated quota refusal in an otherwise empty namespace establishes `SANDBOX_NO_CAPACITY`.
 Node contention alone stays queued. A missing device plugin or failing security canary is a readiness
 refusal (§5). [Queue and cannot-fit rules](sandbox-design.md#16-the-no-room-queue-s29)
