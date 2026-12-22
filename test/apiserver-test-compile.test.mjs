@@ -7,7 +7,7 @@
 // does not exist (macOS) the script compiles without a lock, so only the cases that need no lock run there.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -65,6 +65,24 @@ test('concurrent compiles never overlap, and all of them run', needsFlock, async
   for (let i = 0; i < 6; i += 2) {
     assert.deepEqual([lines[i], lines[i + 1]], [`start ${lines[i].slice(6)}`, `end ${lines[i].slice(6)}`], lines.join('\n'));
   }
+});
+
+test('a flock that refuses a zero timeout, as macOS\'s Homebrew flock does, still serializes', needsFlock, async () => {
+  const shim = path.join(scratch, 'zero-timeout-refused');
+  mkdirSync(shim);
+  const real = spawnSync('bash', ['-c', 'command -v flock'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(path.join(shim, 'flock'), `#!/usr/bin/env bash
+prev=
+for a in "$@"; do
+  if [ "$prev" = -w ] && [ "$a" = 0 ]; then echo "flock: timeout must be greater than 0, was 0.000000" >&2; exit 64; fi
+  prev=$a
+done
+exec ${real} "$@"
+`, { mode: 0o755 });
+  const env = { PATH: `${shim}:${process.env.PATH}`, TEST_COMPILE_PROGRESS_SECONDS: '1' };
+  const runs = await Promise.all(['a', 'b'].map((n) => compile('zero', [n, 1, 0], env).done));
+  for (const r of runs) assert.equal(r.status, 0, r.out);
+  assert.match(read(record('zero')), /^start (\w)\nend \1\nstart (\w)\nend \2\n$/);
 });
 
 test('a killed holder frees the lock, and its compiler dies with it',

@@ -127,11 +127,9 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertTrue(mac.contains("HStack(spacing: 14)"), "web's 14pt gap between ⋯ and Share")
         XCTAssertTrue(mac.contains(".frame(width: 30, height: 30)"), "web's 30×30 Share button")
         let band = try slice(console, from: "private func transcriptAndBand(", to: "private func composerBand(")
-        // The header sits on the window bar above the conversation's card (project "macOS one window bar"); the
-        // fade's room is the transcript's top inset under it (1568b7dc87).
-        XCTAssertTrue(band.contains("macHeader\n            ZStack(alignment: .topTrailing) {")
-                          && band.contains(".safeAreaInset(edge: .top, spacing: 0) {\n                        macHeaderFade"),
-                      "the console draws its header above the transcript")
+        // 1568b7dc87: the header is the transcript's top inset, its fade's room under it.
+        XCTAssertTrue(band.contains(".safeAreaInset(edge: .top, spacing: 0) {\n                        macHeader.padding(.bottom, Self.headerFade)"),
+                      "the console draws its header over the transcript")
         XCTAssertFalse(body.contains("ToolbarItem(placement: .primaryAction)"),
                        "no session action is left in the Mac's window toolbar")
 
@@ -284,8 +282,8 @@ final class ShareEntriesWiringTests: XCTestCase {
         let presented = try slice(agents, from: ".sheet(item: $sharingSession)",
                                   to: "ShareSheet(kind: .session, rootID: s.id, baseURL: baseURL, tokenStore: app.tokenStore,")
         XCTAssertEqual(presented.components(separatedBy: ".sheet(").count, 2, "one sheet, the list's own")
-        XCTAssertEqual(agents.components(separatedBy: "onShare: { sharingSession = $0 }").count - 1, 2,
-                       "the list's entries and its tag groups hand their session over")
-        XCTAssertEqual(agents.components(separatedBy: "onShare:").count - 1, 2, "and nothing else does")
+        XCTAssertEqual(agents.components(separatedBy: "onShare: { sharingSession = $0 }").count - 1, 3,
+                       "the list's entries, the Mac's open folders and its tag groups hand their session over")
+        XCTAssertEqual(agents.components(separatedBy: "onShare:").count - 1, 3, "and nothing else does")
     }
 }

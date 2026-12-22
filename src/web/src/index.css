@@ -53,6 +53,12 @@
   --fixing: #5b4bd6;
   --fixing-bg: #f1effd;
   --fixing-border: #d7d1f7;
+  /* the guide's ✦ (docs/mocks/guide-in-ask 04): its own purple beside the brand's blue */
+  --guide: #7b61ff;
+  --guide-strong: #5b43d6;
+  --guide-tint: #f1edff;
+  --guide-tint-hover: #e7e1ff;
+  --guide-border: #d9d0ff;
   /* high-contrast inverted button (dark CTA on light, light CTA on dark) */
   --invert-surface: #1f2329;
   --invert-surface-hover: #000000;
@@ -101,6 +107,11 @@
   --fixing: #a99bf5;
   --fixing-bg: rgba(124, 108, 240, 0.16);
   --fixing-border: rgba(124, 108, 240, 0.36);
+  --guide: #a594ff;
+  --guide-strong: #b9abff;
+  --guide-tint: rgba(123, 97, 255, 0.18);
+  --guide-tint-hover: rgba(123, 97, 255, 0.28);
+  --guide-border: rgba(123, 97, 255, 0.4);
   --invert-surface: #e6e8eb;
   --invert-surface-hover: #ffffff;
   --invert-text: #16171a;
@@ -1429,14 +1440,43 @@ button.toast--pill:focus-visible {
 }
 .tp-user {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   border-top: 1px solid var(--border-subtle);
   padding: 8px;
+}
+/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, lit while its panel is open. */
+.tp-guide {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--guide-tint);
+  color: var(--guide);
+  font-size: 14px;
+  cursor: pointer;
+}
+.tp-guide:hover,
+.tp-guide.active {
+  background: var(--guide-tint-hover);
+}
+.tp-guide.active {
+  box-shadow: inset 0 0 0 1px var(--guide-border);
+}
+.tp-guide:focus-visible {
+  outline: 2px solid var(--guide);
+  outline-offset: -2px;
 }
 .tp-user-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 44px;
   padding: 0 8px;
   border: 0;
@@ -1801,7 +1841,14 @@ button.toast--pill:focus-visible {
     margin-left: 0;
   }
   .app-nav.collapsed .tp-user-trigger {
+    flex: none;
+    width: 100%;
     justify-content: center;
+  }
+  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  .app-nav.collapsed .tp-user {
+    flex-direction: column;
+    align-items: center;
   }
 }
 
@@ -15200,20 +15247,116 @@ a.md-reference:hover .md-reference-name {
   margin-top: 12px;
 }
 /* A decision recorded from the conversation, kept where it was made (`EvidenceDecisionReceipt`):
-   the card's frame at rest, without the brand tone of a question that is waiting for somebody.
-   Two classes, because `.approval-card` is written further down and would win at one. It is kept
-   to the width of the conversation's other cards (`.crc`), not stretched across the stream. */
+   a compact 2-line quiet card on one surface (no heavy header divider or amber warning glare),
+   capped to `--chat-card-max` (720px). */
 .approval-card.evidence-decision-receipt {
   max-width: var(--chat-card-max, 720px);
   border-color: var(--border);
   background: var(--bg-raised);
 }
-.evidence-decision-receipt .approval-head {
-  background: var(--bg-raised);
-  border-bottom-color: var(--border-subtle);
+.evidence-decision-receipt-main {
+  padding: 10px 14px;
+}
+.evidence-decision-receipt-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  min-width: 0;
 }
 .evidence-decision-receipt-mark {
+  flex: none;
+  font-weight: 700;
   color: var(--success-solid);
+}
+.evidence-decision-receipt-mark.is-send-back {
+  color: var(--warning);
+}
+.evidence-decision-receipt-verdict {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.evidence-decision-receipt-meta {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-right {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.evidence-decision-receipt-time {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.evidence-decision-receipt-subject {
+  margin-top: 5px;
+  padding-left: 20px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.evidence-decision-receipt-title {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-1);
+  text-decoration: none;
+}
+a.evidence-decision-receipt-title:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.evidence-decision-receipt-ext {
+  margin-left: 4px;
+  color: var(--brand);
+  font-size: 12px;
+}
+.evidence-decision-receipt-toggle {
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.evidence-decision-receipt-body {
+  padding: 10px 14px 12px 34px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.evidence-decision-receipt-note {
+  margin-bottom: 8px;
+  color: var(--text-1);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.evidence-decision-receipt-note strong {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.evidence-decision-receipt-claim {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .evidence-decision-receipt-subject {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .evidence-decision-receipt-body {
+    padding-left: 14px;
+  }
 }
 /* Handed to the coordinator: the conversation's one-line pill, as a merge's line is drawn. */
 .evidence-sent {
@@ -15314,56 +15457,130 @@ a.md-reference:hover .md-reference-name {
   justify-content: center;
   row-gap: 2px;
 }
-/* A fact told to this session (components/CoordinatorDeliveryLine.tsx): the owner's answer's pill,
-   saying what happened, then when it was sent. The sentence gives way with an ellipsis and the time
-   does not; at phone width the two take a row each, the sentence first, and the dot between them goes. */
-.coordinator-delivery .owner-answer-line {
-  border-color: var(--border-subtle);
+/* A fact told to this session (components/CoordinatorDeliveryLine.tsx): unified compact left-aligned
+   bordered strip matching `.orbitwake`, capped to `--chat-card-max` (720px), with bold event head,
+   muted subject, clock timestamp, and integrated fold drawer. */
+.coordinator-delivery {
+  align-items: flex-start;
+  margin: 8px 0;
+  max-width: var(--chat-card-max, 720px);
+}
+.coordinator-delivery .owner-answer-fold {
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-hover);
+  overflow: hidden;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
+.coordinator-delivery .owner-answer-fold:hover {
+  border-color: var(--scrollbar-hover);
+}
+.coordinator-delivery .owner-answer-line {
+  display: flex;
+  width: 100%;
+  margin: 0;
+  padding: 7px 12px;
+  gap: 7px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-3);
+  transition: background-color 0.15s ease;
+}
 .coordinator-delivery .owner-answer-line:hover {
-  border-color: var(--border);
-  background: var(--bg-hover-strong);
+  background: rgba(127, 127, 127, 0.06);
 }
 .coordinator-delivery-icon {
   flex: none;
+  color: var(--text-3);
 }
-.coordinator-delivery.is-attention .owner-answer-line {
+.coordinator-delivery.is-attention .owner-answer-fold {
   border-color: var(--warning-border);
   background: var(--warning-bg);
-  color: var(--text-1);
 }
-.coordinator-delivery.is-attention .owner-answer-line:hover {
+.coordinator-delivery.is-attention .owner-answer-fold:hover {
   border-color: var(--warning);
-  background: var(--warning-bg);
 }
-.coordinator-delivery.is-attention .coordinator-delivery-icon {
+.coordinator-delivery.is-attention .coordinator-delivery-icon,
+.coordinator-delivery.is-attention .coordinator-delivery-head {
   color: var(--warning);
 }
-.coordinator-delivery.is-attention .coordinator-delivery-sentence {
-  font-weight: 500;
-}
-.coordinator-delivery.is-queued .owner-answer-line {
+.coordinator-delivery.is-queued .owner-answer-fold {
   border-style: dashed;
 }
+.coordinator-delivery.is-queued .owner-answer-line {
+  border: 0;
+}
 .coordinator-delivery .owner-answer-told {
-  max-width: var(--chat-card-max, 720px);
+  width: 100%;
+  margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
   background: var(--bg-raised);
+}
+.coordinator-delivery.is-attention .owner-answer-told {
+  border-top-color: var(--warning-border);
+}
+.coordinator-delivery-told-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .coordinator-delivery-words {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
 }
-.coordinator-delivery-sep,
+.coordinator-delivery-head {
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+}
+.coordinator-delivery-sentence {
+  flex: 1 1 auto;
+  color: var(--text-2);
+}
+.coordinator-delivery-sentence.coordinator-delivery-head {
+  color: var(--text-1);
+}
+.coordinator-delivery-sep {
+  flex: none;
+  color: var(--text-3);
+}
 .coordinator-delivery-sent {
   flex: none;
   color: var(--text-3);
+  font-size: 11.5px;
   white-space: nowrap;
+}
+.coordinator-delivery-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.coordinator-delivery .owner-answer-chev {
+  color: var(--text-4);
+  opacity: 1;
+}
+.coordinator-delivery .owner-answer-undelivered,
+.coordinator-delivery .owner-answer-queued {
+  margin-left: 12px;
+}
+.coordinator-delivery .owner-answer-queued .chat-queued-meta {
+  justify-content: flex-start;
 }
 .coordinator-delivery-task {
   display: inline-block;
@@ -15372,11 +15589,13 @@ a.md-reference:hover .md-reference-name {
 }
 @media (max-width: 600px) {
   .coordinator-delivery .owner-answer-line {
-    width: 100%;
-    border-radius: 12px;
+    flex-wrap: wrap;
+    row-gap: 3px;
   }
   .coordinator-delivery-words {
-    flex: 1;
+    order: 2;
+    flex-basis: 100%;
+    padding-left: 20px;
     flex-direction: column;
     align-items: stretch;
     gap: 2px;
@@ -15384,8 +15603,8 @@ a.md-reference:hover .md-reference-name {
   .coordinator-delivery-sep {
     display: none;
   }
-  .coordinator-delivery .owner-answer-chev {
-    align-self: center;
+  .coordinator-delivery-trail {
+    order: 1;
   }
 }
 /* The same turn when the conversation can draw the question it answers: that question's card. */
@@ -17682,6 +17901,14 @@ a.md-reference:hover .md-reference-name {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
+}
+.criteria-provenance.is-quiet {
+  margin-left: 0;
+  padding: 1px 6px;
+  border-color: var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-3);
+  font-size: 10.5px;
 }
 .evidence-decision-submitted {
   flex: none;
@@ -24323,6 +24550,11 @@ a.md-reference:hover .md-reference-name {
   font-size: 11px;
 }
 
+/* A phone has no keys to name, and no room for them beside the count. */
+@media (max-width: 639px) {
+  .ssearch-keys { display: none; }
+}
+
 /* ---- New Session provider hero (the compose pane's middle area) ----
    Collapsed to one identity: a big brand mark on the first line, the name on the second.
    Deliberately unframed — a card border at this size reads heavy, and the mark is the anchor.
@@ -27975,7 +28207,7 @@ a.md-reference:hover .md-reference-name {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .orbitwake .bgwake-fold:hover {
-  border-color: var(--border);
+  border-color: var(--scrollbar-hover);
 }
 .orbitwake.is-queued .bgwake-fold {
   border-style: dashed;
@@ -27986,7 +28218,7 @@ a.md-reference:hover .md-reference-name {
 .orbitwake .bgwake-row {
   align-items: center;
   gap: 7px;
-  padding: 8px 12px;
+  padding: 7px 12px;
   border-radius: 0;
 }
 .orbitwake .bgwake-row:hover {
@@ -28003,7 +28235,7 @@ a.md-reference:hover .md-reference-name {
 }
 .orbitwake-sep {
   flex: none;
-  color: var(--text-4);
+  color: var(--text-3);
 }
 .orbitwake .bgwake-name {
   flex: 1 1 auto;
@@ -28012,9 +28244,19 @@ a.md-reference:hover .md-reference-name {
 .orbitwake-trail {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
   margin-left: auto;
+}
+.orbitwake-chev {
+  flex: none;
+  color: var(--text-4);
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.orbitwake .bgwake-fold[open] > .bgwake-row .orbitwake-chev {
+  transform: rotate(90deg);
 }
 .orbitwake.is-tone-ok .bgwake-mark {
   color: var(--success-solid);
@@ -31380,6 +31622,7 @@ button.project-open-item-action:disabled {
   .wk-page--railed > .wk-layout > .wk-dir-col > .wk-dir-resizer:hover { background: rgba(51, 112, 255, 0.12); }
   .wk-rail-top { flex: none; padding: 0 16px 10px 0; }
   .wk-rail-head { height: 32px; }
+  .wk-rail-top > .wk-search { margin-top: 10px; }
   .wk-page--railed > .wk-layout > .wk-dir-col > .wk-toc { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
                                                          padding: 0 10px 12px 0; }
   .wk-rail-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 16px 12px 0;
@@ -32010,6 +32253,12 @@ button.project-open-item-action:disabled {
 /* The wiki palette's rows put their own bits in the palette's slots: a kind tile where a session has its
    status glyph, and the anchor's tick where a hit says what it matched on. */
 .ssearch-row > .wk-kind { flex: none; }
+/* The wiki a result is in, at the row's end, when the search spans more than one. */
+.ssearch-wiki { flex: none; max-width: 40%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                font-size: 12px; color: var(--text-3); }
+.ssearch-row.ssearch-action { align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border-subtle);
+                              color: var(--brand); font-size: 14px; }
+.ssearch-failed { color: var(--error); }
 .ssearch-meta .ok { color: var(--success); }
 
 /* Background agent / workflow progress (TaskProgressBlock): the agents by phase, then the totals.
@@ -32737,6 +32986,8 @@ button.agent-progress-agent:hover {
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
+/* A phone's search, on the pages that draw no search line. */
+.wk-chat-corner > .wk-corner-search.orbit-button { pointer-events: auto; width: 32px; height: var(--page-chat-btn-h, 32px); padding: 0; border-radius: 8px; }
 .wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }
 /* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
    right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
@@ -32752,9 +33003,11 @@ button.agent-progress-agent:hover {
 }
 @media (max-width: 960px) {
   .wk-page > .wk-chat-corner { order: 0; }
+  /* Clear of the search beside Agent. */
+  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 160px; }
 }
 @media (max-width: 639px) {
-  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 40px; }
+  .wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back) { padding-right: 80px; }
 }
 
 .wk-chat-panel { --side-panel-position: fixed; --side-panel-inset: 0 var(--panel-gap, 0px) var(--panel-gap, 0px) auto;
@@ -34794,16 +35047,16 @@ td > .routing-report-tier + .model-routing-flag {
   /* Shell-level columns beside the main view sit directly on the canvas. */
   .app-shell > .task-detail-panel.panel,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -35009,6 +35262,19 @@ td > .routing-report-tier + .model-routing-flag {
   width: var(--panel-gap, 8px);
   z-index: 2;
   cursor: col-resize;
+}
+/* The Help center's and the guide's handle straddles the panel's edge; on the canvas it fills the gap beside it. */
+.side-panel-resizer.help-panel-resizer {
+  width: 8px;
+  margin: 0 -4px;
+}
+.side-panel-resizer.help-panel-resizer:is(:hover, .resizing) {
+  background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
+}
+@media (min-width: 961px) {
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .side-panel-resizer.help-panel-resizer {
+    margin: 0 0 0 -8px;
+  }
 }
 
 /* A session held by its paused account (AccountPausedCard): the Keep Free note's look, its presses wrapping on the
