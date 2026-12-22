@@ -21,14 +21,14 @@ import (
 	"orbit/vm-init/internal/wire"
 )
 
-func dial(t *testing.T, base, bearer, machine, query string, protocols ...string) (*websocket.Conn, *http.Response, error) {
+func dial(t *testing.T, client *http.Client, base, bearer, machine, query string, protocols ...string) (*websocket.Conn, *http.Response, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	h := http.Header{}
 	if bearer != "" {
 		h.Set("Authorization", "Bearer "+bearer)
 	}
-	conn, resp, err := websocket.Dial(ctx, base+"/v1/machines/"+machine+"/exec?"+query, &websocket.DialOptions{HTTPHeader: h, Subprotocols: protocols})
+	conn, resp, err := websocket.Dial(ctx, base+"/v1/machines/"+machine+"/exec?"+query, &websocket.DialOptions{HTTPClient: client, HTTPHeader: h, Subprotocols: protocols})
 	if conn != nil {
 		conn.SetReadLimit(-1)
 		t.Cleanup(func() { conn.CloseNow() })
@@ -43,7 +43,7 @@ func argv(args ...string) string {
 
 func (r *rig) open(query string) *websocket.Conn {
 	r.t.Helper()
-	conn, _, err := dial(r.t, r.url, token, "ms-"+row1, query, execProtocol)
+	conn, _, err := dial(r.t, r.client, r.url, token, "ms-"+row1, query, execProtocol)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestExecRefusesEverythingButTheCtlVerbs(t *testing.T) {
 		if status, code, _ := r.call(token, "GET", "/v1/machines/ms-"+row1+"/exec?"+argv(args...), ""); status != 403 || code != "ARGV_REFUSED" {
 			t.Errorf("%q: %d %s", args, status, code)
 		}
-		if conn, resp, err := dial(t, r.url, token, "ms-"+row1, argv(args...), execProtocol); err == nil || resp.StatusCode != 403 {
+		if conn, resp, err := dial(t, r.client, r.url, token, "ms-"+row1, argv(args...), execProtocol); err == nil || resp.StatusCode != 403 {
 			t.Errorf("%q over a WebSocket: %v, %v", args, conn, err)
 		}
 	}
@@ -133,12 +133,12 @@ func TestExecRefusesOtherRequests(t *testing.T) {
 		r.want(400, "PARAMETER_REFUSED", "GET", path+"command=status&"+extra, "")
 	}
 	for _, protocols := range [][]string{nil, {"v4.channel.k8s.io"}, {"v5.channel.k8s.io.evil"}} {
-		if _, resp, err := dial(t, r.url, token, "ms-"+row1, argv("status"), protocols...); err == nil || resp.StatusCode != 400 {
+		if _, resp, err := dial(t, r.client, r.url, token, "ms-"+row1, argv("status"), protocols...); err == nil || resp.StatusCode != 400 {
 			t.Errorf("%v: %v", protocols, err)
 		}
 	}
 	for _, bearer := range []string{"", "wrong"} {
-		if _, resp, err := dial(t, r.url, bearer, "ms-"+row1, argv("status"), execProtocol); err == nil || resp.StatusCode != 401 {
+		if _, resp, err := dial(t, r.client, r.url, bearer, "ms-"+row1, argv("status"), execProtocol); err == nil || resp.StatusCode != 401 {
 			t.Errorf("token %q: %v", bearer, err)
 		}
 	}

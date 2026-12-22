@@ -267,6 +267,8 @@ type rig struct {
 	c   *Channel
 	url string
 	log *syncBuffer
+	// Its own: a test server that closes also closes the idle connections of the default client, whoever uses them.
+	client *http.Client
 
 	mu     sync.Mutex
 	locked bool
@@ -327,7 +329,7 @@ func newRig(t *testing.T, machines int) *rig {
 	server := httptest.NewUnstartedServer(nil)
 	server.Config = s.HTTP()
 	server.Start()
-	r.url = server.URL
+	r.url, r.client = server.URL, server.Client()
 	t.Cleanup(func() {
 		d.set(func() { d.stuck = false })
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -336,6 +338,7 @@ func newRig(t *testing.T, machines int) *rig {
 		if ctx.Err() != nil {
 			t.Error("the channel does not stop")
 		}
+		server.CloseClientConnections()
 		server.Close()
 	})
 	return r
@@ -357,7 +360,7 @@ func (r *rig) call(bearer, method, path, body string) (status int, code string, 
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := r.client.Do(req)
 	if err != nil {
 		r.t.Fatal(err)
 	}

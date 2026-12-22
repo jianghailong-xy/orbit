@@ -37,7 +37,7 @@ func TestEveryRouteNeedsTheToken(t *testing.T) {
 	for _, header := range []string{"Basic " + token, token, "Bearer  " + token} {
 		req, _ := http.NewRequest("GET", r.url+"/v1/info", nil)
 		req.Header.Set("Authorization", header)
-		if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 401 {
+		if resp, err := r.client.Do(req); err != nil || resp.StatusCode != 401 {
 			t.Errorf("%q: %v, %v", header, resp.StatusCode, err)
 		}
 	}
@@ -275,13 +275,17 @@ func TestADeleteEndsACreate(t *testing.T) {
 		r.want(409, "MACHINE_DELETED", "PUT", "/v1/machines/ms-"+row1, body(row1, "macos26-dev"))
 	}()
 	eventually(t, "the create runs", func() bool { return r.d.has("ms-" + row1) })
+	// The guest starts once the delete has given the create up.
+	r.c.mu.Lock()
+	m := r.c.machines["ms-"+row1]
+	cancel := m.cancel
+	m.cancel = func() { cancel(); close(gate) }
+	r.c.mu.Unlock()
 	deleted := make(chan struct{})
 	go func() {
 		defer close(deleted)
 		r.want(204, "", "DELETE", "/v1/machines/ms-"+row1+"?uid="+row1, "")
 	}()
-	time.Sleep(50 * time.Millisecond) // for the delete to cancel it
-	close(gate)
 	<-created
 	<-deleted
 	if r.d.has("ms-" + row1) {
@@ -298,7 +302,7 @@ func TestACreateOutlivesItsCaller(t *testing.T) {
 	req, _ := http.NewRequestWithContext(ctx, "PUT", r.url+"/v1/machines/ms-"+row1, strings.NewReader(body(row1, "macos26-dev")))
 	req.Header.Set("Authorization", "Bearer "+token)
 	left := make(chan struct{})
-	go func() { defer close(left); _, _ = http.DefaultClient.Do(req) }()
+	go func() { defer close(left); _, _ = r.client.Do(req) }()
 	eventually(t, "the create runs", func() bool { return r.d.has("ms-" + row1) })
 	cancel()
 	<-left
@@ -364,7 +368,7 @@ func TestStopTakesEveryMachine(t *testing.T) {
 		r.want(409, "MACHINE_DELETED", "PUT", "/v1/machines/ms-"+row2, body(row2, "macos26-dev"))
 	}()
 	eventually(t, "the second create runs", func() bool { return r.d.has("ms-" + row2) })
-	time.AfterFunc(50*time.Millisecond, func() { close(gate) })
+	go func() { <-r.c.life.Done(); close(gate) }()
 	r.c.Stop(context.Background())
 	<-created
 	if r.d.has("ms-"+row1) || r.d.has("ms-"+row2) || len(r.d.running) != 0 {

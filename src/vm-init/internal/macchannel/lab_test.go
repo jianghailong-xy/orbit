@@ -66,18 +66,18 @@ func TestLabChannel(t *testing.T) {
 	want(429, "MACHINE_LIMIT", bearer, "PUT", "/v1/machines/ms-"+other, body(other, "macos26-dev"))
 
 	run := argv("run", "--frames")
-	if _, resp, err := dial(t, base, "", "ms-"+row, run, execProtocol); err == nil || resp.StatusCode != 401 {
+	if _, resp, err := dial(t, http.DefaultClient, base, "", "ms-"+row, run, execProtocol); err == nil || resp.StatusCode != 401 {
 		t.Fatalf("an exec without the token: %v", err)
 	}
 	t.Log("exec without the token: 401")
-	if _, resp, err := dial(t, base, bearer, "ms-"+row, argv("/bin/sh", "-c", "id"), execProtocol); err == nil || resp.StatusCode != 403 {
+	if _, resp, err := dial(t, http.DefaultClient, base, bearer, "ms-"+row, argv("/bin/sh", "-c", "id"), execProtocol); err == nil || resp.StatusCode != 403 {
 		t.Fatalf("an exec of a shell: %v", err)
 	}
 	t.Log("exec of /bin/sh with the token: 403")
 
 	exec := func(query string, stdin []byte) ended {
 		t.Helper()
-		conn, _, err := dial(t, base, bearer, "ms-"+row, query, execProtocol)
+		conn, _, err := dial(t, http.DefaultClient, base, bearer, "ms-"+row, query, execProtocol)
 		if err != nil {
 			t.Fatal(err)
 		}
