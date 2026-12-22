@@ -27,11 +27,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 /**
  * The crossing card where the owner meets it (task 34vT0PEhdlq1lILqsg2WG): in the production shell, Launch's coordinator conversation
- * — the owner's message, the agent's answer, and the eight moves it asked for placed right after that answer — Approve pressed on the card and
- * the card answered in place; arriving while the conversation is open; and, seen waiting, answered at another end. A move batch is answered with ONE body through the session's batch door (owner 11-12). NATIVE frames and semantics are written under `$ORBIT_CROSSING_SHOTS` (default: the JVM's tmpdir), `conversation-*`.
+ * — the owner's message, the agent's answer, and the eight moves it asked for placed right after that answer — its details and answers
+ * drawn on the card itself with no sheet, Approve pressed there, and the card answered in place; arriving while the conversation is open; and, seen waiting, answered at
+ * another end. A move batch is answered with ONE body through the session's batch door (owner 11-12). NATIVE frames and semantics are written under `$ORBIT_CROSSING_SHOTS` (default: the JVM's tmpdir), `conversation-*`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = ProjectShellApplication::class, qualifiers = "w393dp-h852dp")
@@ -107,7 +109,7 @@ class ConversationCrossingShotsTest {
         publish()
     }
 
-    @Test fun pendingThenReviewedThenApprovedInTheConversation() {
+    @Test fun pendingThenApprovedInTheConversation() {
         signIn(); open("orbit-session:$coord")
         await { shows("Move these tasks here?") && shows("I asked to move the 8 tasks") }
         // The card is the agent's answer's neighbour in the transcript, not a card in the rail at its foot.
@@ -115,6 +117,7 @@ class ConversationCrossingShotsTest {
         val card = node(batch).fetchSemanticsNode().positionInRoot.y
         assertTrue("card below the agent's message", card > agent)
         assertEquals("move · 8 waiting", text("$batch:badge"))
+        assertEquals("From Runner v1: control-plane link to WebSocket", text("$batch:from"))
         compose.onNodeWithText("False offline alert after a link reconnect", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Show 5 more", useUnmergedTree = true).assertExists()
         shot("conversation-pending-card")
@@ -124,10 +127,12 @@ class ConversationCrossingShotsTest {
         assertEquals("""{"decision":"APPROVE","moves":[""" + (1..8).joinToString(",") { """{"handoffId":"34vMoveRow%02d","crossingKey":"key-${it + 3}"}""".format(it) } + "]}",
             batches.single())
         assertTrue("no per-crossing answer", decisions.isEmpty())
-        // Answered in place: the card in the conversation keeps the receipt.
+        assertNull("no sheet opened over the conversation", ShadowDialog.getLatestDialog())
+        // The card in the conversation folds into its record and keeps the receipt.
         await { shows("Decision recorded") }
         assertTrue(text("$batch:receipt").matches(Regex("Decision recorded · ✓ Approved by you at \\d{1,2}:\\d{2}.*")))
         assertEquals("moved", text("$batch:badge"))
+        assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
         shot("conversation-answered-card")
     }
 
@@ -158,20 +163,15 @@ class ConversationCrossingShotsTest {
     private fun text(tag: String) = node(tag).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { it.text }
     private fun shows(text: String) = compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
-    private fun draw(name: String, vararg views: android.view.View) {
+    private fun shot(name: String) {
         compose.waitForIdle()
         File(output, "$name-semantics.txt").writeText(compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = Int.MAX_VALUE))
-        val base = views.first()
-        val bitmap = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        views.forEach { view ->
-            val at = IntArray(2).also(view::getLocationOnScreen)
-            canvas.save(); canvas.translate(at[0].toFloat(), at[1].toFloat()); view.draw(canvas); canvas.restore()
-        }
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
         File(output, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
-    private fun shot(name: String) = draw(name, compose.activity.window.decorView)
 
     private fun open(link: String) {
         compose.activityRule.scenario.onActivity {
