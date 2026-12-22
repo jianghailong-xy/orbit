@@ -99,7 +99,7 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
         "evidenceDecisionCheckIndependent", "evidenceDecisionSuperseded", "evidenceDecisionAlreadyDecided",
         "evidenceDecisionUnread", "evidenceDecisionRecordedLine", "evidenceDecisionRecordedNote",
         "evidenceDecisionRev", "evidenceDecisionRecordedHeading", "evidenceDecisionAgentRecorded",
-        "evidenceReceiptReason", "evidenceReceiptNote", "evidenceSubmitted", "evidenceDecisionSentToCoordinator",
+        "evidenceReceiptReasonLabel", "evidenceReceiptNoteLabel", "evidenceSubmitted", "evidenceDecisionSentToCoordinator",
     ]
 
     func testWebAndSwiftDrawTheSameCatalogKeys() throws {
@@ -330,15 +330,17 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
     func testTheReceiptMatchesTheWebCardsWords() throws {
         let web = try flatWebCard()
         assertContains(web, "decided.decidedByType === 'AGENT'", "who recorded the decision")
-        assertContains(web, "? t('projects.evidenceDecisionAgentRecorded')", "the heading of one a run recorded")
-        assertContains(web, ": t('projects.evidenceDecisionRecordedHeading')", "the heading of one the owner pressed")
+        assertContains(web, "EVIDENCE_DECISION_AGENT_RECORDED_HEADING = englishT('projects.evidenceDecisionAgentRecorded')",
+                       "the heading of one a run recorded")
+        assertContains(web, "EVIDENCE_DECISION_RECORDED_HEADING = englishT('projects.evidenceDecisionRecordedHeading')",
+                       "the heading of one the owner pressed")
         assertContains(web,
                        "const action = decided.decision === 'CONFIRM' ? t('projects.evidenceDecisionConfirm') : t('projects.evidenceDecisionSendBack');",
                        "which action word the receipt's line quotes")
         assertContains(web, "t('projects.evidenceDecisionRev', { revision: decided.evidenceRevision }),",
                        "the revision on the receipt's line")
         assertContains(web,
-                       "t(decided.decision === 'CONFIRM' ? 'projects.evidenceReceiptNote' : 'projects.evidenceReceiptReason', { note: decided.note })",
+                       "t(isConfirm ? 'projects.evidenceReceiptNoteLabel' : 'projects.evidenceReceiptReasonLabel')",
                        "which label the receipt puts over its note")
 
         let decided = RecordedEvidenceDecision(
@@ -350,8 +352,10 @@ final class EvidenceDecisionCopyParityTests: XCTestCase {
         let sentBack = RecordedEvidenceDecision(
             taskId: "t", title: "T", projectId: nil, evidenceRevision: "8", decision: .sendBack,
             note: "n", decidedAt: "2026-09-16T09:45:00.000Z", decidedByType: "USER")
-        XCTAssertEqual(EvidenceDecisions.noteLine(decided, note: "x"), "Note：x")
-        XCTAssertEqual(EvidenceDecisions.noteLine(sentBack, note: "n"), "the reason it was sent back：n")
+        XCTAssertEqual(EvidenceDecisions.receiptNoteLabel, "Note")
+        XCTAssertEqual(EvidenceDecisions.receiptReasonLabel, "Reason")
+        XCTAssertEqual(EvidenceDecisions.noteLine(decided, note: "x"), "Note: x")
+        XCTAssertEqual(EvidenceDecisions.noteLine(sentBack, note: "n"), "Reason: n")
         XCTAssertEqual(EvidenceDecisions.noteToggle(decided, open: false), "Show the note")
         XCTAssertEqual(EvidenceDecisions.noteToggle(sentBack, open: true), "Hide the reason")
     }

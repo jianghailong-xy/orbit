@@ -117,4 +117,18 @@ class SessionSettingsPageTest {
         assertTrue(fixture.bodies.any { it.contains("users/me/preferences") && it.contains("\"uiLanguage\":\"zh-Hans\"") })
         assertEquals("Appearance", settingsTitle("appearance"))
     }
+
+    @Test fun cardFreeTaskCreatesStepsAndWritesPreference() {
+        val api = api()
+        compose.setContent {
+            SettingsScreen(api, OrbitRoute(Destination.SETTINGS, "sessions"), revision, {}, {}, logout = {}, changed = {}, workspaceDeleted = {},
+                deviceAlerts = { true }, notifications = {}, about = {})
+        }
+        await(CARD_FREE_TASK_CREATES)
+        compose.onNodeWithText(CARD_FREE_TASK_CREATES).performScrollTo().assertExists()
+        compose.onNodeWithTag("card-free-task-creates-value", useUnmergedTree = true).assertTextEquals("8")
+        compose.onNodeWithTag("card-free-task-creates-increase", useUnmergedTree = true).performClick()
+        compose.waitUntil(60_000) { fixture.bodies.any { it.contains("\"cardFreeTaskCreates\":9") } }
+        compose.onNodeWithTag("card-free-task-creates-value", useUnmergedTree = true).assertTextEquals("9")
+    }
 }

@@ -73,6 +73,11 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.valueLabel("defaultPermissionMode", .string("acceptEdits")), "Accept Edits")
         XCTAssertEqual(SettingsFromConversation.valueLabel("subagentBlockedProviders", .array([])), "None")
         XCTAssertEqual(SettingsFromConversation.valueLabel("cardFreeTaskCreates", .int(3)), "3")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(300)), "5 min")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(7_200)), "2 hours")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(86_400)), "1 day")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(604_800)), "7 days")
+        XCTAssertEqual(SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", .int(90)), "90s")
     }
 
     func testRowsShareAPathLineAndTheCardNamesWhereTheyAre() throws {
@@ -85,7 +90,12 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "uiLanguage"), "Settings › Appearance")
         XCTAssertEqual(SettingsFromConversation.place("uiLanguage")?.page, .appearance)
         XCTAssertEqual(SettingsFromConversation.place("theme")?.page, .appearance)
+        XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "subagentBlockedProviders"), "Settings › Model routing")
+        XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "relaxBlockedPins"), "Settings › Model routing")
+        XCTAssertEqual(SettingsFromConversation.place("subagentBlockedProviders")?.page, .modelRouting)
+        XCTAssertEqual(SettingsFromConversation.place("relaxBlockedPins")?.page, .modelRouting)
         XCTAssertNil(SettingsFromConversation.pathLabel(forKey: "defaultModel"))
+        XCTAssertNil(SettingsFromConversation.pathLabel(forKey: "coordinatorLivenessWindowSeconds"))
     }
 
     func testCopyCountsSettings() {
@@ -202,5 +212,117 @@ final class SettingsFromConversationTests: XCTestCase {
         XCTAssertEqual(place.page, .general)
         let unknown = OrbitLinkPlacement.place([.paragraph(text: "[x](orbit-settings:nonsense)")], host: "https://orbit.test")
         XCTAssertEqual(unknown, [.markdown(.paragraph(text: "[x](orbit-settings:nonsense)"))])
+    }
+
+    func testSettingsURLParserAcceptsKeysAndAgentLanguageAlias() throws {
+        XCTAssertEqual(SettingsFromConversation.place(for: try XCTUnwrap(URL(string: "orbit-settings:theme")))?.key, "theme")
+        XCTAssertEqual(SettingsFromConversation.place(for: try XCTUnwrap(URL(string: "orbit-settings:enableOrchestration")))?.page, .general)
+        XCTAssertEqual(SettingsFromConversation.place(for: try XCTUnwrap(URL(string: "orbit-settings:modelRouting")))?.page, .modelRouting)
+        XCTAssertEqual(SettingsFromConversation.place(for: try XCTUnwrap(URL(string: "orbit-settings:agentLanguage")))?.key, "translationAgentLanguage")
+        XCTAssertEqual(SettingsFromConversation.place(for: try XCTUnwrap(URL(string: "ORBIT-SETTINGS:agentLanguage")))?.key, "translationAgentLanguage")
+        XCTAssertEqual(SettingsFromConversation.place(for: try XCTUnwrap(URL(string: "ORBIT-SETTINGS:notifyAgentMessage")))?.page, .notifications)
+        for bad in ["orbit-settings:nonsense", "orbit-settings:defaultModel", "orbit-settings:",
+                    "orbit-settings:theme?x=1", "orbit-settings://theme",
+                    "https://orbit.test/settings/general", "orbit-task:34MUgGQQWqTXPwyihadZ7"] {
+            XCTAssertNil(SettingsFromConversation.place(for: try XCTUnwrap(URL(string: bad))), bad)
+        }
+    }
+
+    func testLoneSettingsPlaceMatchesStandaloneLinksOnly() {
+        XCTAssertEqual(OrbitLinkPlacement.loneSettingsPlace("[Theme](orbit-settings:theme)")?.key, "theme")
+        XCTAssertEqual(OrbitLinkPlacement.loneSettingsPlace("  [Agents work in](orbit-settings:agentLanguage)\n")?.key,
+                       "translationAgentLanguage")
+        XCTAssertEqual(OrbitLinkPlacement.loneSettingsPlace("[Theme](ORBIT-SETTINGS:theme)")?.key, "theme")
+        for nonStandalone in [
+            "See [Theme](orbit-settings:theme) for details.",
+            "**[Theme](orbit-settings:theme)**",
+            "⚙️ [Theme](orbit-settings:theme)",
+            "- [Theme](orbit-settings:theme)",
+            "[Unknown](orbit-settings:nonsense)",
+            "[Default model](orbit-settings:defaultModel)",
+        ] {
+            XCTAssertNil(OrbitLinkPlacement.loneSettingsPlace(nonStandalone), nonStandalone)
+        }
+    }
+
+    // MARK: Apple client wiring
+
+    private func appSource(_ relative: String) throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/\(relative)")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try String(contentsOf: candidate, encoding: .utf8)
+            }
+            dir.deleteLastPathComponent()
+        }
+        throw NSError(domain: "SettingsFromConversationTests", code: 1)
+    }
+
+    private func slice(_ source: String, from start: String, to end: String) throws -> String {
+        let a = try XCTUnwrap(source.range(of: start), "missing \(start)")
+        let rest = source[a.lowerBound...]
+        let b = try XCTUnwrap(rest.range(of: end), "missing \(end) after \(start)")
+        return String(source[a.lowerBound..<b.lowerBound])
+    }
+
+    func testInlineOrbitSettingsLinksAreWiredThroughAppModelAndSelectableText() throws {
+        let linkCards = try appSource("OrbitLinkCards.swift")
+        let openDoor = try slice(linkCards, from: "func openOrbitLink(_ url: URL,", to: "private func open(_ page: OrbitPage)")
+        XCTAssertTrue(openDoor.contains("if let place = SettingsFromConversation.place(for: url) {"))
+        XCTAssertTrue(openDoor.contains("openSettings(at: place)"))
+
+        let selectable = try appSource("Views/Console/SelectableText.swift")
+        let iosHandler = try slice(selectable, from: "func textView(_ textView: UITextView, primaryActionFor",
+                                   to: "private static func linkLabel(in textView: UITextView")
+        XCTAssertTrue(iosHandler.contains("if let place = SettingsFromConversation.place(for: url) {"))
+        XCTAssertTrue(iosHandler.contains("self?.app?.openSettings(at: place)"))
+
+        let macHandler = try slice(selectable, from: "func handleLinkClick(_ url: URL,",
+                                   to: "private func openFileLink(")
+        XCTAssertTrue(macHandler.contains("if let place = SettingsFromConversation.place(for: url), let app {"))
+        XCTAssertTrue(macHandler.contains("app.openSettings(at: place)"))
+    }
+
+    func testMacModelRoutingAndSettingsAnchorScrollHooksAreWired() throws {
+        let appModel = try appSource("AppModel.swift")
+        let routing = try slice(appModel, from: "func openModelRouting() {", to: "func undoSettingsChange(")
+        XCTAssertTrue(routing.contains("openSettings(page: .routing)"),
+                      "macOS openModelRouting() must open Settings > Model routing")
+        XCTAssertFalse(routing.contains("selectedSection = .runners"),
+                       "macOS openModelRouting() must not route to Machines & models")
+
+        let sheet = try appSource("Views/SettingsSheet.swift")
+        let home = try slice(sheet, from: "struct SettingsHomeView: View {", to: "private struct EditBadge: View {")
+        XCTAssertTrue(home.contains(".settingsAnchorScroll()"),
+                      "iOS root SettingsHomeView must attach .settingsAnchorScroll() so flash clears")
+        let iosAppearance = try slice(sheet, from: "private struct AppearanceSettingsPage: View {",
+                                      to: "// MARK: - Change password")
+        XCTAssertTrue(iosAppearance.contains(".settingsAnchorScroll()"),
+                      "iOS AppearanceSettingsPage must attach .settingsAnchorScroll()")
+        XCTAssertTrue(iosAppearance.contains(".settingRow(\"theme\")"),
+                      "iOS AppearanceSettingsPage must mark Theme with .settingRow(\"theme\")")
+        XCTAssertTrue(iosAppearance.contains(".settingRow(\"uiLanguage\")"),
+                      "iOS AppearanceSettingsPage must mark Language with .settingRow(\"uiLanguage\")")
+
+        let macPages = try appSource("Views/SettingsMacPages.swift")
+        let notifications = try slice(macPages, from: "struct SettingsMacNotificationsPage: View {",
+                                      to: "// MARK: - Appearance")
+        XCTAssertTrue(notifications.contains(".settingsAnchorScroll()"),
+                      "macOS SettingsMacNotificationsPage must attach .settingsAnchorScroll()")
+        let appearance = try slice(macPages, from: "struct SettingsMacAppearancePage: View {",
+                                   to: "// MARK: - Shared links")
+        XCTAssertTrue(appearance.contains(".settingsAnchorScroll()"),
+                      "macOS SettingsMacAppearancePage must attach .settingsAnchorScroll()")
+    }
+
+    func testBilingualInterleavedSuppressesDuplicateOriginalUnderStandaloneSettingsCard() throws {
+        let translation = try appSource("Views/Console/TranslationViews.swift")
+        let interleaved = try slice(translation, from: "struct InterleavedReplyView: View {",
+                                    to: "struct BilingualEnglishView: View {")
+        XCTAssertTrue(interleaved.contains("OrbitLinkPlacement.loneSettingsPlace(pair.text) != nil"),
+                      "InterleavedReplyView must suppress the English original sub-line beneath SettingsLinkCardView")
+        XCTAssertTrue(interleaved.contains("if showsOriginal(for: pair), let original = pair.original {"))
+        XCTAssertTrue(interleaved.contains("return showsOriginal(for: pair)"))
     }
 }

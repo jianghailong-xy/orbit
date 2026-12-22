@@ -104,6 +104,7 @@ internal object Subagents {
     val WORKFLOWS_NEEDS_SUBAGENTS: String get() = EN.t(Settings.subagentsWorkflowsNeedsSubagents)
     val PROVIDERS: String get() = EN.t(Settings.subagentsProviders)
     val PROVIDERS_DETAIL: String get() = EN.t(Settings.subagentsProvidersDetail)
+    val PROVIDERS_ACCOUNT_NOTE: String get() = EN.t(Settings.subagentsProvidersAccountNote)
     val NOT_SET: String get() = EN.t(Settings.subagentsNotSet)
     val SUBSCRIPTION: String get() = EN.t(Settings.subagentsSubscription)
     val CLEAR: String get() = EN.t(Common.clear)
@@ -309,6 +310,7 @@ internal fun SubagentsSection(api: ManagementApi, enabled: Boolean, setEnabled: 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(l10n.t(Settings.subagentsProviders))
                 Text(Subagents.providersLine(providers, blocked, l10n), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                Text(l10n.t(Settings.subagentsProvidersAccountNote), style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                 failure?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
             }
             val listed = providers

@@ -630,42 +630,47 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Bo
                 }
                 is Link -> {
                     val dest = n.destination
-                    val linkName = if (dest.startsWith("orbit-attachment:")) n.title?.ifEmpty { null } ?: plain(n).trim().ifEmpty { null } else null
-                    val click: () -> Unit = {
-                        if (linkName != null) resources?.rememberFileMetadata(dest, linkName)
-                        open(dest)
-                    }
-                    val refKind = orbitReferenceKind(dest)
-                    when {
-                        bilingual && isSourceFileLink(dest) ->
-                            withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { children() }
-                        !bilingual && isSourceFileLink(dest) -> spaced(n) {
-                            val reachable = resourceRequest(dest, resources?.sessionId, resources?.guestSessionId) != null
-                            if (reachable) {
-                                withLink(LinkAnnotation.Clickable(dest,
-                                    TextLinkStyles(SpanStyle(color = color))) { click() }) {
-                                    appendInlineContent(FILE_ICON_ACTIVE_ID, "\u2060")
-                                    append("\u202F")
-                                    children()
+                    // An `orbit-settings:` link naming no Settings row reads as its words (web `ReferenceLink`).
+                    val settingsKey = dest.takeIf { it.startsWith("orbit-settings:") }?.removePrefix("orbit-settings:")
+                    if (settingsKey != null && SettingsFromConversation.place(settingsKey) == null) children()
+                    else {
+                        val linkName = if (dest.startsWith("orbit-attachment:")) n.title?.ifEmpty { null } ?: plain(n).trim().ifEmpty { null } else null
+                        val click: () -> Unit = {
+                            if (linkName != null) resources?.rememberFileMetadata(dest, linkName)
+                            open(dest)
+                        }
+                        val refKind = orbitReferenceKind(dest)
+                        when {
+                            bilingual && isSourceFileLink(dest) ->
+                                withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { children() }
+                            !bilingual && isSourceFileLink(dest) -> spaced(n) {
+                                val reachable = resourceRequest(dest, resources?.sessionId, resources?.guestSessionId) != null
+                                if (reachable) {
+                                    withLink(LinkAnnotation.Clickable(dest,
+                                        TextLinkStyles(SpanStyle(color = color))) { click() }) {
+                                        appendInlineContent(FILE_ICON_ACTIVE_ID, "\u2060")
+                                        append("\u202F")
+                                        children()
+                                    }
+                                } else {
+                                    withStyle(SpanStyle(color = mutedColor)) {
+                                        appendInlineContent(FILE_ICON_MUTED_ID, "\u2060")
+                                        append("\u202F")
+                                        children()
+                                    }
                                 }
-                            } else {
-                                withStyle(SpanStyle(color = mutedColor)) {
-                                    appendInlineContent(FILE_ICON_MUTED_ID, "\u2060")
-                                    append("\u202F")
+                            }
+                            refKind != null -> spaced(n) {
+                                // An inline Orbit reference reads as the composer's chip does: its kind's icon,
+                                // then the title in the link colour, with no pill or underline (web `.md-reference` parity).
+                                withLink(LinkAnnotation.Clickable(dest, TextLinkStyles(SpanStyle(color = color))) { click() }) {
+                                    appendInlineContent("$ORBIT_REF_INLINE_PREFIX$refKind", ORBIT_REF_ALT)
                                     children()
                                 }
                             }
+                            else -> withLink(LinkAnnotation.Clickable(dest,
+                                TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) { click() }) { children() }
                         }
-                        refKind != null -> spaced(n) {
-                            // An inline Orbit reference reads as the composer's chip does: its kind's icon,
-                            // then the title in the link colour, with no pill or underline (web `.md-reference` parity).
-                            withLink(LinkAnnotation.Clickable(dest, TextLinkStyles(SpanStyle(color = color))) { click() }) {
-                                appendInlineContent("$ORBIT_REF_INLINE_PREFIX$refKind", ORBIT_REF_ALT)
-                                children()
-                            }
-                        }
-                        else -> withLink(LinkAnnotation.Clickable(dest,
-                            TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) { click() }) { children() }
                     }
                 }
                 is Image -> append(plain(n))

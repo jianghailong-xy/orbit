@@ -3,17 +3,20 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { t } from '@orbit/shared';
 import { describe, expect, it } from 'vitest';
 import { pendingDecisionsQuery } from '../lib/queries';
 import type { PendingDecisionQueue, PendingDecisionRow, RecordedDecisionRow } from './DecisionRail';
 import {
   DECISION_ASK_HEADING,
   DECISION_CONFIRM_ACTION,
+  DECISION_RECEIPT_CONFIRMED,
+  DECISION_RECEIPT_HIDE,
+  DECISION_RECEIPT_NOTE,
   DECISION_RECEIPT_OPEN,
+  DECISION_RECEIPT_PROVENANCE,
+  DECISION_RECEIPT_REASON,
+  DECISION_RECEIPT_SENT_BACK,
   DECISION_SEND_BACK_ACTION,
-  EVIDENCE_DECISION_AGENT_RECORDED_HEADING,
-  EVIDENCE_DECISION_RECORDED_HEADING,
   EvidenceDecisionReceipt,
   SessionEvidenceDecisionCard,
   decisionReceiptLine,
@@ -105,30 +108,40 @@ function sessionCards(read: PendingDecisionQueue): string {
 /** Every rendered button's text, tags stripped. */
 function buttonTexts(html: string): string[] {
   return [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/gu)].map((match) =>
-    match[1].replace(/<[^>]*>/gu, ''),
+    match[1].replace(/<[^>]*>/gu, '').replace(/&amp;/gu, '&'),
   );
 }
 
 describe('the receipt a decision leaves', () => {
-  it('says what was answered and offers nothing to press but its fold', () => {
+  it('leads with the verdict, links the task, uses a quiet provenance badge, and folds the details', () => {
     const html = receipt(decided());
 
-    expect(html).toContain(EVIDENCE_DECISION_RECORDED_HEADING);
+    expect(html).toContain(DECISION_RECEIPT_CONFIRMED);
+    expect(html).toContain('✓');
+    expect(html).toContain('rev 2 · by you');
+    expect(html).toContain(decisionReceiptTime(DECIDED_AT));
+    expect(html).toMatch(new RegExp(`class="criteria-provenance is-quiet"[^>]*>${DECISION_RECEIPT_PROVENANCE}</span>`));
     expect(html).toContain('改写项目硬约束 1、3 与判据 2');
-    expect(html).toContain(decisionReceiptLine(decided()));
+    expect(html).toContain(`/tasks/${TASK_ID}`);
     expect(html).not.toContain(DECISION_ASK_HEADING);
-    expect(buttonTexts(html)).toEqual([`${DECISION_RECEIPT_OPEN} ▾`]);
+    expect(buttonTexts(html)).toEqual([`${DECISION_RECEIPT_OPEN}▾`]);
   });
 
-  it('names who recorded it: the owner, or a run of this session', () => {
-    expect(receipt(decided({ decidedByType: 'AGENT' }))).toContain(EVIDENCE_DECISION_AGENT_RECORDED_HEADING);
-    expect(receipt(decided({ decidedByType: 'AGENT' }))).not.toContain(EVIDENCE_DECISION_RECORDED_HEADING);
-    expect(receipt(decided())).not.toContain(EVIDENCE_DECISION_AGENT_RECORDED_HEADING);
+  it('distinguishes who recorded it and uses a return mark for Send back', () => {
+    const agentConfirm = receipt(decided({ decidedByType: 'AGENT' }));
+    expect(agentConfirm).toContain('by agent');
+    expect(agentConfirm).not.toContain('by you');
+
+    const sentBack = receipt(decided({ decision: 'SEND_BACK', decidedByType: 'AGENT' }));
+    expect(sentBack).toContain(DECISION_RECEIPT_SENT_BACK);
+    expect(sentBack).toContain('is-send-back');
+    expect(sentBack).toContain('↩');
+    expect(sentBack).not.toContain('✓');
   });
 
-  it('folds the reason a send-back gave until it is opened, and a confirm has none', async () => {
+  it('folds the reason a send-back gave until it is opened, and toggles cleanly between open and hide', async () => {
     const note = '把 pg spec 跑一遍，并给出改前先红的原始输出';
-    const reason = t('projects.evidenceReceiptReason', { note });
+    const reason = `${DECISION_RECEIPT_REASON}: ${note}`;
 
     expect(receipt(decided({ decision: 'SEND_BACK', note }))).not.toContain(reason);
 
@@ -140,7 +153,10 @@ describe('the receipt a decision leaves', () => {
         <EvidenceDecisionReceipt decided={decided({ decision: 'SEND_BACK', note })} />
       </QueryClientProvider>,
     ));
-    await act(async () => host.querySelector<HTMLButtonElement>('.decision-ask-toggle')!.click());
+    const toggle = host.querySelector<HTMLButtonElement>('.decision-ask-toggle')!;
+    expect(toggle.textContent).toBe(`${DECISION_RECEIPT_OPEN}▾`);
+    await act(async () => toggle.click());
+    expect(toggle.textContent).toBe(`${DECISION_RECEIPT_HIDE}▴`);
     expect(host.textContent).toContain(reason);
     await act(async () => root.unmount());
     host.remove();
@@ -158,8 +174,8 @@ describe('the receipt a decision leaves', () => {
       </QueryClientProvider>,
     ));
     await act(async () => host.querySelector<HTMLButtonElement>('.decision-ask-toggle')!.click());
-    expect(host.textContent).toContain(t('projects.evidenceReceiptNote', { note: 'all criteria hold' }));
-    expect(host.textContent).not.toContain('the reason it was sent back');
+    expect(host.textContent).toContain(`${DECISION_RECEIPT_NOTE}: all criteria hold`);
+    expect(host.textContent).not.toContain(DECISION_RECEIPT_REASON);
     await act(async () => root.unmount());
     host.remove();
   });

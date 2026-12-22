@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { meQuery, type Me, type UserPreferences } from '../../lib/queries';
+import { subagentTiersQuery } from '../../lib/subagentTiers';
 import { hoverTooltip } from '../../test/tooltipHover';
 
 /**
@@ -250,5 +251,56 @@ describe('smart model selection, one switch for the whole account', () => {
     // The account as returned is the account: an answer without the switch written reads on.
     await answer(me({}));
     expect(checked()).toBe('true');
+  });
+
+  it('mounts SubAgent providers with data-setting-anchor and opens the provider blocklist modal', async () => {
+    const next = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    next.setQueryData(meQuery().queryKey, me({ subagentBlockedProviders: ['kimi'] }));
+    next.setQueryData(subagentTiersQuery().queryKey, {
+      providers: [
+        { slug: 'claude', label: 'Claude Code', kind: 'builtin', providerId: null, billing: 'subscription', models: [] },
+        { slug: 'kimi', label: 'Kimi Code', kind: 'builtin', providerId: null, billing: 'subscription', models: [] },
+      ],
+    });
+    client = next;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    const created = createRoot(container);
+    root = created;
+    await act(async () => {
+      created.render(
+        <QueryClientProvider client={next}>
+          <MemoryRouter>
+            <ModelRoutingPage />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+
+    const row = container.querySelector<HTMLElement>('[data-setting-anchor="subagentBlockedProviders"]')!;
+    expect(row).toBeTruthy();
+    expect(row.closest('section')?.querySelector('h2, .settings-section-title')?.textContent).toBe('Routing');
+    expect(row.querySelector('.settings-row-title')?.textContent).toBe('SubAgent providers');
+    expect(row.querySelector('.settings-row-description')?.textContent).toContain('1 of 2 enabled providers.');
+
+    const editBtn = row.querySelector<HTMLButtonElement>('button')!;
+    expect(editBtn.disabled).toBe(false);
+    await act(async () => {
+      editBtn.click();
+    });
+    await settle();
+
+    const modal = document.body.querySelector('.subagents-providers-list');
+    expect(modal).toBeTruthy();
+    const claudeSwitch = modal!.querySelector<HTMLElement>('[aria-label="Claude Code"]')!;
+    expect(claudeSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(modal!.querySelector('[aria-label="Kimi Code"]')?.getAttribute('aria-checked')).toBe('false');
+
+    await act(async () => {
+      claudeSwitch.click();
+    });
+    await settle();
+    expect(patches()).toEqual([{ subagentBlockedProviders: ['kimi', 'claude'] }]);
   });
 });

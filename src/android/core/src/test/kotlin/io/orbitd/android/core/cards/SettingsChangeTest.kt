@@ -47,6 +47,10 @@ class SettingsChangeTest {
         assertEquals("Accept Edits", SettingsFromConversation.valueLabel("defaultPermissionMode", JsonPrimitive("acceptEdits")))
         assertEquals("Intelligence", SettingsFromConversation.valueLabel("optimizeFor", JsonPrimitive("intelligence")))
         assertEquals("None", SettingsFromConversation.valueLabel("subagentBlockedProviders", JsonArray(emptyList())))
+        assertEquals("5 minutes", SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", JsonPrimitive(300)))
+        assertEquals("2 hours", SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", JsonPrimitive(7200)))
+        assertEquals("7 days", SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", JsonPrimitive(604800)))
+        assertEquals("45 seconds", SettingsFromConversation.valueLabel("coordinatorLivenessWindowSeconds", JsonPrimitive(45)))
         assertEquals("Default", SettingsFromConversation.valueLabel("theme", JsonNull))
     }
 
@@ -72,10 +76,12 @@ class SettingsChangeTest {
         assertEquals("Settings › Appearance", SettingsFromConversation.pathLabel(SettingsFromConversation.place("uiLanguage")!!))
         assertEquals(SettingsFromConversation.APPEARANCE_PAGE, SettingsFromConversation.place("uiLanguage")!!.page)
         // The routing switches are on Providers → Model routing, a page with no sections (web settingPathLabel).
-        for (key in listOf("modelRouting", "optimizeFor")) {
+        for (key in listOf("modelRouting", "optimizeFor", "relaxBlockedPins", "subagentBlockedProviders")) {
             assertEquals("Settings › Model routing", SettingsFromConversation.pathLabel(key))
             assertEquals(SettingsFromConversation.MODEL_ROUTING_PAGE, SettingsFromConversation.place(key)!!.page)
         }
+        assertNull(SettingsFromConversation.place("coordinatorLivenessWindowSeconds"))
+        assertEquals("Coordinator liveness window", SettingsFromConversation.title("coordinatorLivenessWindowSeconds"))
         assertNull(SettingsFromConversation.loneLink("see [x](orbit-settings:translationEnabled) now"))
         assertNull(SettingsFromConversation.loneLink("[x](orbit-settings:nothing)"))
     }

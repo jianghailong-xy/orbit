@@ -17,18 +17,66 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
     private let zh = OrbitL10n(.zhHans)
     private static let nativeKit = "src/macos/OrbitKit/Sources/OrbitKit/App/SettingsFromConversation.swift"
 
-    private func read(_ relative: String) throws -> String {
+    private func readRaw(_ relative: String) throws -> String {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0..<12 {
             let candidate = dir.appendingPathComponent(relative)
             if FileManager.default.fileExists(atPath: candidate.path) {
                 return try String(contentsOf: candidate, encoding: .utf8)
-                    .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             }
             dir = dir.deletingLastPathComponent()
         }
         XCTFail("\(relative) was not found above this test file; if the web half moved, move this check with it")
         throw CocoaError(.fileNoSuchFile)
+    }
+
+    private func read(_ relative: String) throws -> String {
+        try readRaw(relative).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    }
+
+    private func stripJSComments(_ source: String) -> String {
+        source
+            .replacingOccurrences(of: "(?s)/\\*.*?\\*/", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "//[^\n]*", with: "", options: .regularExpression)
+    }
+
+    private func captureMatches(_ pattern: String, in text: String) throws -> [[String]] {
+        let regex = try NSRegularExpression(pattern: pattern)
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.matches(in: text, range: range).map { match in
+            (0..<match.numberOfRanges).map { idx in
+                let r = match.range(at: idx)
+                guard r.location != NSNotFound, let swiftRange = Range(r, in: text) else { return "" }
+                return String(text[swiftRange])
+            }
+        }
+    }
+
+    private func parseSettingsTiers(_ raw: String) throws -> (
+        tieredKeys: [String],
+        rows: [(key: String, personalMember: String?, inlineTitle: String?, isRowless: Bool)]
+    ) {
+        let clean = stripJSComments(raw)
+        let tierBlockMatches = try captureMatches("(?s)export const SETTING_TIER_KEYS = \\{(.*?)\\} as const", in: clean)
+        let tierBlock = try XCTUnwrap(tierBlockMatches.first?[1], "SETTING_TIER_KEYS not found in \(Self.tiers)")
+        let tieredKeys = try captureMatches("'([A-Za-z0-9_]+)'", in: tierBlock).map { $0[1] }
+        XCTAssertFalse(tieredKeys.isEmpty, "No tiered keys parsed from SETTING_TIER_KEYS")
+
+        let rowsBlockMatches = try captureMatches("(?s)export const SETTING_ROWS[^=]*= \\{(.*?)\\};", in: clean)
+        let rowsBlock = try XCTUnwrap(rowsBlockMatches.first?[1], "SETTING_ROWS not found in \(Self.tiers)")
+        var parsedRows: [(key: String, personalMember: String?, inlineTitle: String?, isRowless: Bool)] = []
+        for rawLine in rowsBlock.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            if let m = try captureMatches("^([A-Za-z0-9_]+):\\s*row\\(PERSONAL_SETTINGS\\.([A-Za-z0-9_]+)\\)", in: line).first {
+                parsedRows.append((key: m[1], personalMember: m[2], inlineTitle: nil, isRowless: false))
+            } else if let m = try captureMatches("^([A-Za-z0-9_]+):\\s*\\{\\s*title:\\s*'([^']+)',\\s*path:\\s*null,\\s*anchor:\\s*null\\s*\\}", in: line).first {
+                parsedRows.append((key: m[1], personalMember: nil, inlineTitle: m[2], isRowless: true))
+            } else {
+                XCTFail("Unrecognized SETTING_ROWS entry in \(Self.tiers): \(line)")
+            }
+        }
+        return (tieredKeys, parsedRows)
     }
 
     private func assertSays(_ source: String, _ literal: String, in file: String, line: UInt = #line) {
@@ -53,7 +101,7 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
             "approvalSettingsStale", "approvalSettingsOpen", "approvalSettingsTurnedOn", "approvalSettingsTurnedOff",
             "approvalSettingsSetFrom", "approvalSettingsAConversation", "approvalSettingsUntitled", "approvalSettingsEngineDefault",
             "approvalSettingsDefault", "approvalSettingsDefaultModels", "approvalSettingsDefaultEffort",
-            "approvalSettingsSubagentProviders",
+            "approvalSettingsLivenessWindow",
         ])
         try assertShared("common", ["undo", "on", "off", "none"])
         try assertShared("settings", [
@@ -107,38 +155,52 @@ final class SettingsFromConversationCopyParityTests: XCTestCase {
 
     func testEveryRowTitlePageAndSectionIsTheWebs() throws {
         let index = try read(Self.index)
-        let tiers = try read(Self.tiers)
+        let tiersRaw = try readRaw(Self.tiers)
         let pages = try read(Self.pages)
         let card = try read("src/web/src/lib/settingsChange.ts")
-        for key in ["theme", "uiLanguage", "translationEnabled", "translationLanguage", "translationAgentLanguage", "translationBilingual",
-                    "notifySessionFinished", "notifyAgentMessage", "recaps", "promptSuggestions", "promptOptimizer",
-                    "modelRouting", "optimizeFor", "defaultPermissionMode", "enableOrchestration", "cardFreeTaskCreates"] {
-            let place = try XCTUnwrap(SettingsFromConversation.place(key), key)
-            assertSays(index, "titleKey: '\(place.titleKey)'", in: Self.index)
-            assertSays(pages, "labelKey: '\(place.webPageKey)'", in: Self.pages)
-            XCTAssertNotEqual(SettingsFromConversation.title(key, l10n: zh), SettingsFromConversation.title(key), key)
-            XCTAssertNotEqual(SettingsFromConversation.pathLabel(place, l10n: zh), SettingsFromConversation.pathLabel(place), key)
-            if let section = place.sectionKey {
-                assertSays(card, "\(key == "translationAgentLanguage" ? "agentLanguage" : key): '\(section)'", in: Self.copy)
+        let parsed = try parseSettingsTiers(tiersRaw)
+        XCTAssertEqual(Set(parsed.tieredKeys), Set(parsed.rows.map(\.key)),
+                       "SETTING_TIER_KEYS and SETTING_ROWS must contain the exact same keys")
+
+        for entry in parsed.rows {
+            let key = entry.key
+            if entry.isRowless {
+                XCTAssertNil(SettingsFromConversation.place(key),
+                             "\(key) is rowless in \(Self.tiers) but mapped in SettingsFromConversation.rows")
+                XCTAssertNil(SettingsFromConversation.pathLabel(forKey: key),
+                             "\(key) is rowless and must not have a pathLabel")
+                let expectedTitle = try XCTUnwrap(entry.inlineTitle, key)
+                XCTAssertEqual(SettingsFromConversation.title(key), expectedTitle,
+                               "\(key) title mismatch with \(Self.tiers)")
+                XCTAssertNotEqual(SettingsFromConversation.title(key, l10n: zh), SettingsFromConversation.title(key), key)
+            } else {
+                let place = try XCTUnwrap(SettingsFromConversation.place(key),
+                                          "\(key) has a row in \(Self.tiers) but is missing from SettingsFromConversation.rows")
+                XCTAssertNotNil(SettingsFromConversation.pathLabel(forKey: key), key)
+                assertSays(index, "titleKey: '\(place.titleKey)'", in: Self.index)
+                assertSays(pages, "labelKey: '\(place.webPageKey)'", in: Self.pages)
+                XCTAssertNotEqual(SettingsFromConversation.title(key, l10n: zh), SettingsFromConversation.title(key), key)
+                XCTAssertNotEqual(SettingsFromConversation.pathLabel(place, l10n: zh), SettingsFromConversation.pathLabel(place), key)
+                let member = try XCTUnwrap(entry.personalMember, key)
+                if let section = place.sectionKey {
+                    assertSays(card, "\(member): '\(section)'", in: Self.copy)
+                }
+                if place.page == .modelRouting {
+                    assertSays(index, "'\(member)', '/settings/providers/routing',", in: Self.index)
+                    XCTAssertFalse(card.contains("\(member): '"),
+                                   "the web gave \(key) a section; the native card names none")
+                    XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: key), "Settings › Model routing", key)
+                }
+                if place.page == .sandboxes {
+                    assertSays(index, "'\(member)', '/settings/sandboxes', '\(place.title)'", in: Self.index)
+                    XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: key), "Settings › Sandboxes", key)
+                }
             }
         }
-        // Route by tier and Optimize For are on the web's Model routing page, which has no sections: the card names it
-        // `Settings › Model routing`, as `settingPathLabel` does, and Open in Settings opens that page.
+        // Route by tier, Optimize For, Run pinned tasks elsewhere, and SubAgent providers are on the web's Model
+        // routing page, which has no sections: the card names it `Settings › Model routing`, and Open in Settings opens it.
         assertSays(pages, "MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: 'Model routing', labelKey: 'settings.pageModelRouting' }", in: Self.pages)
         assertSays(card, "[PROFILE_PAGE, ...PERSONAL_PAGES, ...RESOURCE_PAGES, MODEL_ROUTING_PAGE]", in: Self.copy)
-        for key in ["modelRouting", "optimizeFor"] {
-            assertSays(index, "'\(key)', '/settings/providers/routing',", in: Self.index)
-            XCTAssertFalse(card.contains("\(key): '"), "the web gave \(key) a section; the native card names none")
-            XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: key), "Settings › Model routing", key)
-            XCTAssertEqual(SettingsFromConversation.place(key)?.page, .modelRouting, key)
-        }
-        for key in ["defaultModel", "defaultModels", "defaultEffort", "subagentBlockedProviders"] {
-            assertSays(tiers, "'\(SettingsFromConversation.title(key))'", in: Self.tiers)
-        }
-        // Settings → Sandboxes is now a page on iOS too: the card names it `Settings › Sandboxes`, and Open in Settings opens it.
-        assertSays(index, "'sandboxesEnabled', '/settings/sandboxes', '\(SettingsFromConversation.title("sandboxesEnabled"))'", in: Self.index)
-        XCTAssertEqual(SettingsFromConversation.place("sandboxesEnabled")?.page, .sandboxes)
-        XCTAssertEqual(SettingsFromConversation.pathLabel(forKey: "sandboxesEnabled"), "Settings › Sandboxes")
     }
 
     func testValueNamesAreTheWebs() throws {

@@ -171,8 +171,12 @@ public enum ExternalLink {
 
     /// Whether a link in Markdown goes nowhere, and should be drawn as prose rather than as a link
     /// whose tap could only do nothing. The app's own `orbit-…` links never leave and are not dead: an
-    /// `OpenURLAction` or the link door answers them.
+    /// `OpenURLAction` or the link door answers them — except an `orbit-settings:` link naming no
+    /// mapped Settings row, which has nowhere to go.
     public static func isDead(_ url: URL) -> Bool {
-        !mayLeaveTheApp(url) && url.scheme?.lowercased().hasPrefix("orbit-") != true
+        if url.scheme?.lowercased() == SettingsFromConversation.scheme {
+            return SettingsFromConversation.place(for: url) == nil
+        }
+        return !mayLeaveTheApp(url) && url.scheme?.lowercased().hasPrefix("orbit-") != true
     }
 }

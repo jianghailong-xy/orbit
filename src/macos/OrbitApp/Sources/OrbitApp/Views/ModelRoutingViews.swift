@@ -22,6 +22,9 @@ struct ModelRoutingPage: View {
     @State private var modelRouting = true
     /// Optimize For. Absent on the server means Balance.
     @State private var optimizeFor: OptimizeFor = .balance
+    /// Run pinned tasks elsewhere. Absent on the server means off.
+    @State private var relaxPins = false
+    @State private var editingProviders = false
     @State private var seeded = false
     @State private var period: ModelRoutingPeriod = .default
     @State private var report: SubagentRoutingReport?
@@ -62,6 +65,38 @@ struct ModelRoutingPage: View {
                     Text(l10n.t(OrbitL10n.Settings.optimizeForDescription)).routingHint()
                 }
             }
+            Section {
+                Toggle(SettingsCopy.runPinnedElsewhere, isOn: $relaxPins)
+                    .settingRow("relaxBlockedPins")
+                SettingChangedLineView(key: "relaxBlockedPins")
+            } footer: {
+                Text(SettingsCopy.runPinnedElsewhereHint).routingHint()
+            }
+            if let agents = model.agents {
+                Section {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(SubagentSettings.accountProvidersTitle)
+                            Text(SubagentSettings.accountProvidersLine(
+                                agents.subagentTiers?.providers,
+                                blocked: model.user?.preferences?.subagentBlockedProviders ?? []))
+                                .font(.orbitLabel)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Button(SubagentSettings.edit) { editingProviders = true }
+                            .buttonStyle(.bordered)
+                            .disabled(agents.subagentTiers?.providers == nil)
+                            .accessibilityIdentifier("modelRouting.subagentProviders")
+                            .sheet(isPresented: $editingProviders) {
+                                SubagentProvidersSheet(agents: agents)
+                            }
+                    }
+                    .settingRow("subagentBlockedProviders")
+                    SettingChangedLineView(key: "subagentBlockedProviders")
+                }
+            }
             models
         }
         .formStyle(.grouped)
@@ -77,6 +112,11 @@ struct ModelRoutingPage: View {
             guard OptimizeFor(stored: model.user?.preferences?.optimizeFor) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(optimizeFor: value.rawValue)) }
         }
+        .onChange(of: relaxPins) { _, value in
+            let saved = model.user?.preferences?.relaxBlockedPins ?? false
+            guard saved != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(relaxBlockedPins: value)) }
+        }
         .task { await model.agents?.loadSubagentTiers() }
         .task(id: period) { await loadReport() }
     }
@@ -87,6 +127,7 @@ struct ModelRoutingPage: View {
         let p = model.user?.preferences
         modelRouting = p?.smartModelSelection ?? true
         optimizeFor = OptimizeFor(stored: p?.optimizeFor)
+        relaxPins = p?.relaxBlockedPins == true
     }
 
     private func loadReport() async {
@@ -658,6 +699,7 @@ struct SettingsMacRoutingPage: View {
     @State private var optimizeFor: OptimizeFor = .balance
     /// Run pinned tasks elsewhere. Absent on the server means off.
     @State private var relaxPins = false
+    @State private var editingProviders = false
     @State private var seeded = false
     @State private var period: ModelRoutingPeriod = .default
     @State private var agentID = SettingsMacRoutingPage.allAgents
@@ -748,6 +790,17 @@ struct SettingsMacRoutingPage: View {
                     SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.runPinnedElsewhere), isOn: $relaxPins)
                 }
                 .settingRow("relaxBlockedPins")
+                if let agents = model.agents {
+                    let blocked = model.user?.preferences?.subagentBlockedProviders ?? []
+                    SettingsMacRow(title: SubagentSettings.accountProvidersTitle,
+                                   description: SubagentSettings.accountProvidersLine(agents.subagentTiers?.providers, blocked: blocked)) {
+                        Button(SubagentSettings.edit) { editingProviders = true }
+                            .buttonStyle(MacWebButtonStyle())
+                            .disabled(agents.subagentTiers?.providers == nil)
+                            .sheet(isPresented: $editingProviders) { SubagentProvidersSheet(agents: agents) }
+                    }
+                    .settingRow("subagentBlockedProviders")
+                }
             }
         }
     }
