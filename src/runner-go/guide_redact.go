@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/netip"
 	"regexp"
 	"sort"
 	"strings"
@@ -36,6 +37,13 @@ const (
 	guideNameMark  = "[name]"
 	guideEmailMark = "[email]"
 	guideIPMark    = "[ip]"
+)
+
+// Stand-ins for an IPv6 address while the other passes run, so that a path or a git address with one in it is still
+// read as one. No text brings its own: guideControlChars has removed them.
+const (
+	guideIPv6Removed = "\x01" // becomes guideIPMark
+	guideIPv6Any     = "\x02" // the "::" of "::/0", which would otherwise read as a colon and the path /0
 )
 
 // guidePathWords are the folder and file names a redacted path keeps: system directories, the engines' and Orbit's own
@@ -80,16 +88,24 @@ var (
 	// path after a character a path can follow.
 	guideLocation = regexp.MustCompile(
 		`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>]+` +
-			`|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^\s"'<>]+` +
-			`|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+` +
+			`|[A-Za-z0-9._-]+@(?:[A-Za-z0-9.-]+|\x01):[^\s"'<>]+` +
+			`|[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\x01)` +
 			`|\b[A-Za-z]:\\[^\s"'<>|]*` +
 			`|\\\\[^\s"'<>|]+` +
-			`|(?:^|[\s"'=(\[:,])~?/[^\s"'()\[\]<>|,;]*`)
+			`|(?:^|[\s"'=(\[:,\x01])~?/[^\s"'()\[\]<>|,;]*`)
 	guideURL     = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)([^/\s?#]*)(.*)$`)
 	guideHexKey  = regexp.MustCompile(`\b[A-Fa-f0-9]{32,}\b`)
 	guideLongKey = regexp.MustCompile(`[A-Za-z0-9+/_=-]{40,}`)
 	guideIPv4    = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
+	// A run of word characters, dots and colons that may hold an IPv6 address, then a zone (%en0, or %25en0 in a URL)
+	// and a prefix length. guideIPv6Spans says what in the run is an address.
+	guideIPv6Run = regexp.MustCompile(
+		`([0-9A-Za-z_.:]*:[0-9A-Za-z_.:]*)(%[\p{L}\p{N}_%~-]+(?:\.[\p{L}\p{N}_%~-]+)*)?(/\d{1,3}\b)?`)
+	guideAnyPort = regexp.MustCompile(`^:::\d{1,5}$`) // netstat's [::]:8080
 )
+
+// The longest an IPv6 address is written, without its zone: six groups and an IPv4 address.
+const guideIPv6Chars = 45
 
 // guideRedactor redacts one collection's text. Its names are this machine's own: who runs the runner, what the machine
 // is called, and what its workspaces' folders are called.
@@ -122,6 +138,9 @@ func newGuideRedactor(names ...string) *guideRedactor {
 func (r *guideRedactor) text(s string) string {
 	s = guideControlChars.ReplaceAllString(s, " ")
 	s = strings.ReplaceAll(s, "\n", " ")
+	// Before every other pass: a name (a folder called "cafe"), a path (the /64 of "2001:db8::/64") or a key would
+	// take a piece of an address and leave the rest in a form that no longer reads as one.
+	s = redactGuideIPv6(s)
 	s = guidePEM.ReplaceAllString(s, guideKeyMark)
 	s = guideURLUserinfo.ReplaceAllString(s, "${1}"+guideKeyMark+"@")
 	// Before the named values: "Authorization: Bearer <key>" would otherwise lose the word and keep the key.
@@ -155,10 +174,90 @@ func (r *guideRedactor) text(s string) string {
 		}
 		return guideIPMark
 	})
+	s = strings.NewReplacer(guideIPv6Removed, guideIPMark, guideIPv6Any, "::").Replace(s)
 	if utf8.RuneCountInString(s) > guideProbeLineChars {
 		s = string([]rune(s)[:guideProbeLineChars]) + "…"
 	}
 	return strings.TrimSpace(s)
+}
+
+// redactGuideIPv6 puts guideIPv6Removed in the place of every IPv6 address, with its zone, its prefix length and the
+// brackets around it. Loopback and unspecified stay, as 127.0.0.1 and 0.0.0.0 do.
+func redactGuideIPv6(s string) string {
+	var out strings.Builder
+	done := 0
+	for _, m := range guideIPv6Run.FindAllStringSubmatchIndex(s, -1) {
+		run := s[m[2]:m[3]]
+		if guideAnyPort.MatchString(run) {
+			continue
+		}
+		for _, span := range guideIPv6Spans(run) {
+			from, to := m[2]+span[0], m[2]+span[1]
+			zone := false
+			if to == m[3] { // the zone and the prefix length belong to an address that ends the run
+				zone, to = m[4] >= 0, m[1]
+			}
+			if !zone && guideIPv6Local(run[span[0]:span[1]]) {
+				if strings.HasPrefix(s[from:to], "::/") && (to == len(s) || !strings.ContainsRune("/.-", rune(s[to]))) {
+					out.WriteString(s[done:from] + guideIPv6Any)
+					done = from + len("::")
+				}
+				continue
+			}
+			if from > done && s[from-1] == '[' && to < len(s) && s[to] == ']' {
+				from, to = from-1, to+1
+			}
+			out.WriteString(s[done:from] + guideIPv6Removed)
+			done = to
+		}
+	}
+	return out.String() + s[done:]
+}
+
+// guideIPv6Spans is where run holds IPv6 addresses. One may follow a label or a line number ("peer:2001:db8::1") and be
+// followed by a port or a full stop, so every piece between separators is tried, and pieces that overlap are one span:
+// which of them is the address cannot be told. A piece never starts or ends inside a word, so "std::cafe" holds none;
+// "dead::beef" is an address as much as a name, and is taken. An underscore ends a word only for a piece with a digit
+// in it: "peer_fe80::1", not "read_fd::add_ref".
+func guideIPv6Spans(run string) [][2]int {
+	var spans [][2]int
+	if strings.Count(run, ":") < 2 {
+		return nil
+	}
+	for from := range run {
+		if from > 0 && run[from-1] != ':' && run[from-1] != '_' {
+			continue
+		}
+		for to := min(len(run), from+guideIPv6Chars); to > from; to-- {
+			if to < len(run) && !strings.ContainsRune(":._", rune(run[to])) {
+				continue
+			}
+			piece := run[from:to]
+			if (from > 0 && run[from-1] == '_' || to < len(run) && run[to] == '_') && !strings.ContainsAny(piece, "0123456789") {
+				continue
+			}
+			if addr, err := netip.ParseAddr(piece); err != nil || !addr.Is6() {
+				continue
+			}
+			if last := len(spans) - 1; last >= 0 && from < spans[last][1] {
+				spans[last][1] = max(spans[last][1], to)
+			} else {
+				spans = append(spans, [2]int{from, to})
+			}
+			break
+		}
+	}
+	return spans
+}
+
+// guideIPv6Local is whether an address says nothing about a network: ::1, ::, and 127.0.0.1 or 0.0.0.0 mapped to IPv6.
+func guideIPv6Local(address string) bool {
+	addr, err := netip.ParseAddr(address)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	return addr.IsLoopback() || addr.IsUnspecified()
 }
 
 // looksOpaque is whether a long run of key characters reads as a key rather than as words: it mixes digits with both

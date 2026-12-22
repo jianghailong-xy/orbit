@@ -113,6 +113,97 @@ func TestGuideRedactionRemovesNames(t *testing.T) {
 	}
 }
 
+func TestGuideRedactionRemovesIPv6Addresses(t *testing.T) {
+	// A machine whose workspace folders are also pieces of an address.
+	r := newGuideRedactor("mia", "shop", "cafe", "db8", "wlan-mia")
+	for _, c := range []struct{ what, line, want string }{
+		{"full", "dial tcp6 2001:0db8:85a3:0000:0000:8a2e:0370:7334 failed", "dial tcp6 [ip] failed"},
+		{"full, then a port", "peer 2001:db8:85a3:1:2:8a2e:370:7334:443 closed", "peer [ip] closed"},
+		{"full, after a line number", "dial.go:12:2001:db8:85a3:1:2:8a2e:370:7334 closed", "dial.go:[ip] closed"},
+		{"compressed", "connect to 2001:db8::8a2e:370:7334: connection refused", "connect to [ip]: connection refused"},
+		{"compressed, upper case", "no route to host 2001:DB8::CAFE:1.", "no route to host [ip]."},
+		{"compressed at the end", "network 2001:db8:: is unreachable", "network [ip] is unreachable"},
+		{"a unique local address", "nameserver fd12:3456:789a::53 timed out", "nameserver [ip] timed out"},
+		{"holding the names of folders", "lookup via 2001:db8:cafe::1 failed", "lookup via [ip] failed"},
+		{"after a label", "remote:2001:db8::1 local=2001:db8::2, up", "remote:[ip] local=[ip], up"},
+		{"after an underscore", "tunnel_fe80::12.conf is missing", "tunnel_[ip].conf is missing"},
+		{"tcpdump's port", "IP6 2001:db8::1.51234 > 2001:db8::2.443: Flags [S]", "IP6 [ip].51234 > [ip].443: Flags [S]"},
+		{"IPv4-mapped", "accepted ::ffff:192.0.2.1 on the relay", "accepted [ip] on the relay"},
+		{"IPv4-mapped, with a port", "accepted [::ffff:192.0.2.1]:50122", "accepted [ip]:50122"},
+		{"IPv4-mapped, in hexadecimal", "accepted ::ffff:c000:201 on the relay", "accepted [ip] on the relay"},
+		{"NAT64", "resolved to 64:ff9b::192.0.2.33", "resolved to [ip]"},
+		{"zone-scoped", "ping fe80::1%en0: sendmsg: no route to host", "ping [ip]: sendmsg: no route to host"},
+		{"a zone with a dot and a dash", "bind fe80::a00:27ff:fe4e:66a1%br-lan.100 failed", "bind [ip] failed"},
+		{"a zone named after the person", "bind fe80::1%wlan-mia failed", "bind [ip] failed"},
+		{"a zone and a prefix", "inet6 fe80::1c2b:3d4e%utun3/64 scopeid 0x5", "inet6 [ip] scopeid 0x5"},
+		{"a zone and a port", "dial tcp [fe80::1%en0]:443: i/o timeout", "dial tcp [ip]:443: i/o timeout"},
+		{"a zone on loopback", "inet6 ::1%utun7 is down", "inet6 [ip] is down"},
+		{"a prefix", "inet6 2001:db8:1:2::5/64 scope global", "inet6 [ip] scope global"},
+		{"a network", "route 2001:db8::/32 via fe80::1 dev eth0", "route [ip] via [ip] dev eth0"},
+		{"bracketed", "resolver [2001:db8::53] did not answer", "resolver [ip] did not answer"},
+		{"bracketed, with a port", "dial tcp [2001:db8::1]:443: connect: connection refused", "dial tcp [ip]:443: connect: connection refused"},
+		{"both ends", "read tcp [2001:db8::5]:51234->[2606:4700::6810:85e5]:443: reset", "read tcp [ip]:51234->[ip]:443: reset"},
+		{"in a URL", `Get "https://[2001:db8::1]:8443/api/mia?x=1": EOF`, `Get "https://[ip]:8443/[path]": EOF`},
+		{"in a URL with no path", "proxy http://[2001:db8::1]:3128 refused", "proxy http://[ip]:3128 refused"},
+		{"in a URL with a zone", "GET http://[fe80::1%25en0]:8080/status 502", "GET http://[ip]:8080/[path] 502"},
+		{"in a URL with a password", "proxy http://bob:hunter2@[2001:db8::1]:3128 refused", "proxy http://[key]@[ip]:3128 refused"},
+		{"in a URL's query", "GET https://example.com/?peer=2001:db8::1 404", "GET https://example.com/[path] 404"},
+		// As an IPv4 address after a user is: the account goes with it.
+		{"after a user", "deploy@2001:db8::5: Permission denied", "[email]: Permission denied"},
+		{"in a git address", "fetch git@[2001:db8::5]:acme/plan.git failed", "fetch [email]:[path] failed"},
+		{"before a path", "mount [2001:db8::5]:/srv/acme failed", "mount [ip]:[path] failed"},
+		{"inside a path", "open /srv/acme/2001:db8::5/plan.md", "open [path]"},
+		{"in a key", "auth_token=ab::12/64 refused", "auth_token=[key] refused"},
+		// Too much rather than too little: nothing tells these from an address.
+		{"a name of hexadecimal letters", "undefined: dead::beef", "undefined: [ip]"},
+		{"loopback and an unbracketed port", "listening on ::1:8080", "listening on [ip]"},
+	} {
+		if got := r.text(c.line); got != c.want {
+			t.Errorf("%s: redacting %q:\n got  %q\n want %q", c.what, c.line, got, c.want)
+		}
+	}
+}
+
+func TestGuideRedactionKeepsWhatIsNotAnIPv6Address(t *testing.T) {
+	r := testGuideRedactor()
+	for _, line := range []string{
+		// Loopback and unspecified, as 127.0.0.1 and 0.0.0.0 are.
+		"listening on [::1]:2086 and [::]:8080",
+		"listening on 127.0.0.1:2086 and 0.0.0.0:8080",
+		"dial tcp ::1: connection refused",
+		"bound to :: and 0:0:0:0:0:0:0:1",
+		"tcp6 0 0 :::8080 LISTEN",
+		"inet6 ::1/128 scope host",
+		"default route ::/0 and 0.0.0.0/0",
+		"accepted ::ffff:127.0.0.1",
+		"probe http://[::1]:2086 refused",
+		// Times.
+		"12:34:56 heartbeat sent",
+		"12:34:56.789 heartbeat sent, 01:02:03:04 up",
+		"2026-12-22T06:17:20.707Z claimed",
+		"2026-12-22 06:17:20+08:00 claimed",
+		"2026/12/22 06:17:20 runner.go:42: claimed",
+		"[22/Dec/2026:06:17:20 +0000] claimed",
+		// Names in code.
+		"terminate called after throwing std::runtime_error",
+		"panicked at core::option::Option::unwrap and std::cafe",
+		"Foo::Bar::add called ::Init from read_fd::add_ref",
+		"error[E0433]: tokio::net::TcpStream::connect, serde::de::Error",
+		"--- FAIL: TestProbe/engine::claude",
+		// Versions, ports and other runs of colons.
+		"claude 2.4.1, go1.27.1, node v22.11.0, git 1:2.39.5-0+deb12u2",
+		"dial tcp api.example.com:443: connection refused",
+		"localhost:8080 and build-7:22",
+		"link/ether 52:54:00:12:34:56 up",
+		"image orbit/web:2.4:latest",
+		"exit status: 1: retry: 5",
+	} {
+		if got := r.text(line); got != line {
+			t.Errorf("a line with no address in it changed:\n got  %q\n want %q", got, line)
+		}
+	}
+}
+
 func TestGuideRedactionKeepsWhatAGuideReads(t *testing.T) {
 	r := testGuideRedactor()
 	for _, line := range []string{
