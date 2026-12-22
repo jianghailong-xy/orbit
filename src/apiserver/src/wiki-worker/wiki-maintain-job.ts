@@ -290,6 +290,8 @@ export interface WikiMaintainDocsReport {
   withdrawn: { paths: number; sentences: number };
   sections: { written: number; unchanged: number; failed: number };
   unplaced: { designDocs: number; entries: number };
+  /** The plan versions an Automatic space's run confirmed from its proposals (`plan.proposals.automatic`). */
+  planConfirmed?: number[];
   proposal: {
     outcome: string;
     id?: string;
@@ -2326,6 +2328,19 @@ class WikiMaintainRun {
       if (isWikiJobCancellation(error, this.jobContext.signal)) throw error;
       report.error = cutRunes((error as Error).message, 600);
       this.jobContext.log(`documents: ${(error as Error).message} — the run goes on; the next run takes them up again`);
+    }
+    // An Automatic space's plan proposals are maintenance's to take (contract `plan.proposals.automatic`): this run's, and
+    // any an earlier one left pending. Never the run's failure: one left untaken waits for the next run, or the owner.
+    try {
+      const { job } = this.jobContext;
+      const confirmed = await this.deps.plans.acceptPendingInAutomatic({ ownerId: job.ownerId, spaceId: job.spaceId, wikiJobId: job.id });
+      if (confirmed.length > 0) {
+        report.planConfirmed = confirmed;
+        this.jobContext.log(`accepted and confirmed ${confirmed.length} plan proposal(s) itself, as Automatic does: version(s) ${confirmed.join(', ')}`);
+      }
+    } catch (error) {
+      if (isWikiJobCancellation(error, this.jobContext.signal)) throw error;
+      this.jobContext.log(`the plan's proposals were left pending: ${cutRunes((error as Error).message, 300)} — the next run takes them up again`);
     }
     // The step's tokens are its requests', read with the run's (`wholeReport`).
     report.seconds = Math.trunc((Date.now() - started) / 1000);

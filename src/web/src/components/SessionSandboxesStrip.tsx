@@ -1,3 +1,4 @@
+import { STRIPS_KEEP_MS } from '../lib/useStripsHeld';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
@@ -39,12 +40,15 @@ const SETTLED = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
  * person's next message: the panel keeps every sandbox of the session, deleted ones too. Hidden while the session has
  * none and while the server has sandboxes off (the route is a 404).
  */
+export const sessionSandboxesKey = (sessionId: string) => [QUERY_KEY, sessionId] as const;
+
 /** Shared query for the session's sandboxes (deduplicated across the Sandboxes strip and transcript cards). */
 export function useSessionSandboxes(sessionId: string, enabled = true) {
   return useQuery({
-    queryKey: [QUERY_KEY, sessionId],
+    queryKey: sessionSandboxesKey(sessionId),
     queryFn: () => listSandboxes(sessionId),
     enabled,
+    gcTime: STRIPS_KEEP_MS,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
     // A stop or a wake takes seconds: read again soon while any sandbox is between states; never re-poll a 404.
     refetchInterval: (q) => {

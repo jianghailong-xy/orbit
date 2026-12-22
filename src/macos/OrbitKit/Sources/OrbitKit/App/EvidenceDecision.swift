@@ -849,7 +849,7 @@ public enum EvidenceDecisions {
     public static let recordedHeading = "Decision recorded"
     public static let agentRecordedHeading = "An agent recorded a decision"
     /// The label over a send-back's reason, as the receipt shows it (web: `DECISION_RECEIPT_REASON`).
-    public static let receiptReasonLabel = "the reason it was sent back"
+    public static let receiptReasonLabel = "Reason"
     /// The label over a confirm's note: it is not a reason anything was sent back (web:
     /// `DECISION_RECEIPT_NOTE`).
     public static let receiptNoteLabel = "Note"

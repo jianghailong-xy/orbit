@@ -34,6 +34,8 @@ object ManagementFixture {
     @Volatile var modelRouting: Boolean? = null
     /** The account-wide Optimize For as users/me's preferences carry it; null leaves it out, which reads as "balance". */
     @Volatile var optimizeFor: String? = null
+    @Volatile var relaxBlockedPins: Boolean? = null
+    @Volatile var cardFreeTaskCreates: Int? = null
     /** The account's Session recaps switch as users/me's preferences carry it; null leaves it out, as before it was written. */
     @Volatile var recaps: Boolean? = null
     /** GET access-tokens' tokens, newest first; DELETE access-tokens/:id revokes one (REVOKED, by its USER). */
@@ -174,7 +176,7 @@ object ManagementFixture {
         agentFixBodies.clear(); onAgentFix = {}; agentFixRefusal = null
         deviceStatus = "PENDING"; deviceConflict = false; deviceLastSeen = null; deviceGate = null; deviceGone = false
         drop = CompletableDeferred(); opened = 0
-        queries.clear(); modelRouting = null; optimizeFor = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; providerCatalog = "[]"; providersMine = "[]" ; accountHealth = """{"blocks":[]}"""
+        queries.clear(); modelRouting = null; optimizeFor = null; relaxBlockedPins = null; cardFreeTaskCreates = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; providerCatalog = "[]"; providersMine = "[]" ; accountHealth = """{"blocks":[]}"""
         balances.clear(); balanceGates.clear(); task = "{}"; attachments.clear(); evidence = "[]"; project = "{}"
         keyCheckAnswer = """{"ok":true,"keyCheck":"VALID","message":"Cursor accepted this key.","recorded":true,"keyCheckState":"VALID","keyCheckedAt":null}"""
         onKeyCheck = {}; keyTestAnswer = """{"ok":true,"message":"Connected."}"""
@@ -216,7 +218,7 @@ object ManagementFixture {
 
     private val now get() = Instant.now()
     private fun user() = """{"id":"$ME","email":"a13@example.test","name":"Fixture","role":"MEMBER","avatarUpdatedAt":null,
-        "preferences":{"theme":"$theme","defaultPermissionMode":"auto","enableOrchestration":true${modelRouting?.let { ",\"modelRouting\":$it" }.orEmpty()}${optimizeFor?.let { ",\"optimizeFor\":\"$it\"" }.orEmpty()}${recaps?.let { ",\"recaps\":$it" }.orEmpty()}${subagentBlocked?.let { ",\"subagentBlockedProviders\":" + JsonArray(it.map(::JsonPrimitive)) }.orEmpty()}}}"""
+        "preferences":{"theme":"$theme","defaultPermissionMode":"auto","enableOrchestration":true${modelRouting?.let { ",\"modelRouting\":$it" }.orEmpty()}${optimizeFor?.let { ",\"optimizeFor\":\"$it\"" }.orEmpty()}${relaxBlockedPins?.let { ",\"relaxBlockedPins\":$it" }.orEmpty()}${cardFreeTaskCreates?.let { ",\"cardFreeTaskCreates\":$it" }.orEmpty()}${recaps?.let { ",\"recaps\":$it" }.orEmpty()}${subagentBlocked?.let { ",\"subagentBlockedProviders\":" + JsonArray(it.map(::JsonPrimitive)) }.orEmpty()}}}"""
     private fun workspace() = """{"id":"$WORKSPACE","name":"$workspaceName","runnerId":"$RUNNER","enabled":true,"workDir":"/srv/alpha",
         "lastProvider":"claude","effort":"","env":{},"position":0,"createdAt":"2026-09-01T00:00:00Z"$workspaceExtra}"""
     private fun runners() = runnerOrder.filter { (it == RUNNER || secondRunner) && it !in removedRunners }.joinToString(",", "[", "]") {
@@ -285,6 +287,8 @@ object ManagementFixture {
                 body()["theme"]?.let { theme = it.jsonPrimitive.content }
                 body()["modelRouting"]?.let { modelRouting = it.jsonPrimitive.boolean }
                 body()["optimizeFor"]?.let { optimizeFor = it.jsonPrimitive.content }
+                body()["relaxBlockedPins"]?.let { relaxBlockedPins = it.jsonPrimitive.boolean }
+                body()["cardFreeTaskCreates"]?.let { cardFreeTaskCreates = it.jsonPrimitive.int }
                 body()["recaps"]?.let { recaps = it.jsonPrimitive.boolean }
                 body()["subagentBlockedProviders"]?.let { list -> subagentBlocked = list.jsonArray.map { it.jsonPrimitive.content } }
                 ok(user())

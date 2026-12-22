@@ -56,6 +56,7 @@ import { firstPaintSlice } from './transcriptPaint';
 import { loadTranscript, saveTranscript, type TranscriptSnapshot } from './transcriptStore';
 import { foldTranslationEvent } from './translation';
 import { turnPlacementOf } from './turnPlacement';
+import { STRIPS_KEEP_MS } from './useStripsHeld';
 import { useControlPlaneLive } from './useControlPlane';
 
 export interface RunEvent {
@@ -187,6 +188,7 @@ export const sessionBackgroundQuery = (sessionId: string) =>
     // only a reconnect's catch-up does.
     meta: { entities: ['session'], sessionReach: 'none' satisfies SessionReach },
     queryFn: () => getBackgroundShells(sessionId),
+    gcTime: STRIPS_KEEP_MS,
   });
 
 interface TranscriptCacheEntry {
@@ -655,7 +657,9 @@ export function useSessionStream({
     setEvents(cached);
     setSeeding(cached.length === 0); // nothing to paint yet — show the skeleton, not a blank pane
     setSettling(cached.length === 0);
-    setServerBgShells([]); // clear the previous session's list until the fetch below repopulates it
+    // This session's held list, not the previous one's, until the fetch below answers: its row is drawn
+    // at once on a return.
+    setServerBgShells(qc.getQueryData(sessionBackgroundQuery(selectedId).queryKey) ?? []);
     seen.current = new Set(cached.map((e) => e.seq).filter(isSeq));
     oldestSeqRef.current = entry ? entry.oldestSeq : null;
     hasMoreOlderRef.current = entry ? entry.hasMoreOlder : false;
@@ -1491,6 +1495,9 @@ export function useSessionStream({
           })
           .catch(() => undefined);
       };
+      // Not after the seed: the conversation is shown with the strips above the composer (useStripsHeld),
+      // this one's row among them. The seed has had SWITCH_DEBOUNCE_MS to itself by now.
+      loadBackgroundShells();
       // Open the stream once the seed above has established the resume point, so the SSE
       // streams only what's newer than the page (no full-history replay). The seed started at
       // t=0 and this block at t=SWITCH_DEBOUNCE_MS, so on a cache hit — or a seed that already
@@ -1504,11 +1511,6 @@ export function useSessionStream({
         // No stream is opening to read the cards (a window opened at a record, a hidden tab): read
         // them here, once.
         if (!es && !approvalsAsked) refreshApprovals();
-        // Last, deliberately: the tray it feeds sits below the fold and nothing else waits on it,
-        // whereas the scan behind it is the most expensive read on this path. Issuing it here
-        // rather than alongside the seed keeps it from competing for the connection — and, on the
-        // server, the event loop — with the one request the transcript is actually waiting for.
-        loadBackgroundShells();
       })();
     }, SWITCH_DEBOUNCE_MS);
     document.addEventListener('visibilitychange', onVisibility);
