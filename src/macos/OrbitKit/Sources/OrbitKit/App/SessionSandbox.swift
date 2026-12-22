@@ -171,7 +171,11 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         AccountSandboxes.deletedLine(accountSnapshot, l10n: l10n)
     }
 
-    public static func stopReasonWord(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    public static func stopReasonWord(_ reason: String) -> String {
+        AccountSandboxes.stopWord(reason, l10n: OrbitL10n(.en))
+    }
+
+    public static func stopReasonWord(_ reason: String, l10n: OrbitL10n) -> String {
         AccountSandboxes.stopWord(reason, l10n: l10n)
     }
 
