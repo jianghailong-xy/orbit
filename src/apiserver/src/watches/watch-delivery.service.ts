@@ -26,6 +26,7 @@ import { sessionHasEnded } from '../common/session-release';
 
 import { ownerRequestResolutionTurn, ownerRequestTurnClientId } from '../owner-requests/owner-request';
 import { projectReopenAskers } from '../owner-requests/project-reopen';
+import { hiddenFromAll } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -702,19 +703,22 @@ export class WatchDeliveryService implements OnModuleInit, OnModuleDestroy {
  * Contract `deliveryGuards.permissionRecheck`: whether this delivery may still say what it would say. Every target
  * of the watch that still exists must belong to the watch's owner — a deleted one has nothing left to leak — unless
  * the delivery is a REVOKED or UNRESOLVABLE end, whose turn names no target; and the session it would wake must
- * belong to the owner too. Read once, before any payload is built.
+ * belong to the owner too, to people who still see the targets. Read once, before any payload is built.
  */
 async function permissionRecheck(db: PrismaService, watch: DeliveredWatch, kind: string): Promise<DeliveryRefused | null> {
-  const [held] = await db.$queryRaw<Array<{ targets: number; observer: boolean }>>`
+  const telling = kind === 'MATCH' || kind === 'EXPIRY';
+  const [held] = await db.$queryRaw<Array<{ targets: number; observer: boolean; observers: Array<string | null> | null; watched: string[] }>>`
     SELECT
       (SELECT count(*)::int
          FROM "watch_target" t
          LEFT JOIN "task" k ON t."target_kind" = 'TASK' AND k."id" = t."target_resource_id"
          LEFT JOIN "session" s ON t."target_kind" = 'SESSION' AND s."id" = t."target_resource_id"
-        WHERE t."watch_id" = ${watch.id}::uuid AND ${kind === 'MATCH' || kind === 'EXPIRY'}::boolean
+        WHERE t."watch_id" = ${watch.id}::uuid AND ${telling}::boolean
           AND COALESCE(k."owner_id", s."owner_id") <> ${watch.ownerId}::uuid) AS "targets",
       EXISTS (SELECT 1 FROM "session" o
-               WHERE o."id" = ${watch.observerSessionId}::uuid AND o."owner_id" <> ${watch.ownerId}::uuid) AS "observer"`;
+               WHERE o."id" = ${watch.observerSessionId}::uuid AND o."owner_id" <> ${watch.ownerId}::uuid) AS "observer",
+      (SELECT ARRAY[o."requested_by_id", o."responsible_id"] FROM "session" o WHERE o."id" = ${watch.observerSessionId}::uuid) AS "observers",
+      ARRAY(SELECT t."target_resource_id" FROM "watch_target" t WHERE t."watch_id" = ${watch.id}::uuid) AS "watched"`;
   if (held.targets > 0) {
     return new DeliveryRefused(
       'PERMISSION_REVOKED',
@@ -723,6 +727,13 @@ async function permissionRecheck(db: PrismaService, watch: DeliveredWatch, kind:
   }
   if (held.observer) {
     return new DeliveryRefused('PERMISSION_REVOKED', "the observer session no longer belongs to the watch's owner, so it was not woken");
+  }
+  const hidden = telling ? await hiddenFromAll(db, watch.ownerId, held.observers ?? [], held.watched) : new Set();
+  if (hidden.size > 0) {
+    return new DeliveryRefused(
+      'PERMISSION_REVOKED',
+      `${hidden.size} of the watch's targets are no longer shown to whose session waits on them, so nothing about them was delivered`,
+    );
   }
   return null;
 }
