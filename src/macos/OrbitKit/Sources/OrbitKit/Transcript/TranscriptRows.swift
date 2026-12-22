@@ -334,11 +334,17 @@ public extension TranscriptItem {
     /// `ReceiptAnchor` takes the last row that HAS one rather than the row beside the moment.
     var clock: String? {
         switch self {
-        case .user(let bubble):      return bubble.ts
-        case .assistant(let bubble): return bubble.ts
-        case .thinking(let block):   return block.finishedTs ?? block.startedTs
-        case .toolCall(let card):    return card.ts
-        case .interrupt, .error, .authError, .autoRetry, .notice, .diagnostic, .mainCheckout: return nil
+        case .user(let bubble):              return bubble.ts
+        case .assistant(let bubble):         return bubble.ts
+        case .thinking(let block):           return block.finishedTs ?? block.startedTs
+        case .toolCall(let card):            return card.ts
+        case .interrupt(_, _, _, _, let ts): return ts
+        case .error(_, _, let ts):           return ts
+        case .authError(_, _, let ts):       return ts
+        case .autoRetry(let notice):         return notice.rawTs
+        case .notice(_, _, _, let ts):       return ts
+        case .diagnostic(let notice):        return notice.ts
+        case .mainCheckout(let item):        return item.ts
         }
     }
 }
@@ -825,6 +831,7 @@ public enum TranscriptRows {
         // multiple SubAgent delegate calls, or potential Orbit-opened turns were emitted so the
         // follow-up passes can be skipped entirely when absent.
         var stepRun: [TranscriptItem] = []
+        var deferredAfterSteps: [TranscriptRow] = []
         var hasDriveTransfer = false
         var delegateCount = 0
         var hasPotentialOrbitTurn = false
@@ -834,6 +841,10 @@ public enum TranscriptRows {
             if !stepRun.isEmpty {
                 rows.append(.steps(stepRun))
                 stepRun.removeAll(keepingCapacity: true)
+            }
+            if !deferredAfterSteps.isEmpty {
+                rows.append(contentsOf: deferredAfterSteps)
+                deferredAfterSteps.removeAll(keepingCapacity: true)
             }
         }
 
@@ -903,8 +914,11 @@ public enum TranscriptRows {
                 for card in cards { rows.append(.statusCard(card)) }
             }
             if !anchoredDecisions.isEmpty, let cards = anchoredDecisions.removeValue(forKey: item.id) {
-                flushSteps()
-                for card in cards { rows.append(.decisionCard(card)) }
+                if stepRun.isEmpty {
+                    for card in cards { rows.append(.decisionCard(card)) }
+                } else {
+                    for card in cards { deferredAfterSteps.append(.decisionCard(card)) }
+                }
             }
             if !anchoredChat.isEmpty, let cards = anchoredChat.removeValue(forKey: item.id) {
                 flushSteps()

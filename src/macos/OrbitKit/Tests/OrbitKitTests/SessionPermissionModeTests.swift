@@ -390,4 +390,32 @@ final class SessionPermissionModeTests: XCTestCase {
         SessionPermissionModeChange(fromMode: from, toMode: to, cause: cause, client: nil,
                                     at: "2026-11-22T12:00:00.000Z")
     }
+
+    func testPermissionModeLinePropagatesRefusalSeqAndPrecedingItemAnchor() {
+        let eventRefusal = PermissionModeRefusal(seq: 12, at: stamp(12), mode: "default",
+                                                 requested: "auto", reason: "rejected")
+        let detailRefusal = PermissionModeRefusal(detail: SessionPermissionModeCorrectionRefusal(
+            mode: "default", requestedMode: "auto", reason: "rejected", at: stamp(20)))
+        let lines = PermissionModeLine.lines(
+            [change(from: nil, to: "default", cause: "ENGINE_REPORT")],
+            facts: ModeFacts(intent: .auto, engine: "claude", modelHasAuto: true, modelLabel: "Opus",
+                             runsAsRoot: false, scheduled: false),
+            actual: "default",
+            refusals: [eventRefusal, detailRefusal])
+        XCTAssertNil(lines[0].seq)
+        XCTAssertEqual(lines[1].seq, 12)
+        XCTAssertNil(lines[2].seq)
+
+        var u1 = UserBubble(id: "u1", text: "hi", ts: stamp(10), pending: false, queued: false)
+        u1.seq = 10
+        var u2 = UserBubble(id: "u2", text: "next", ts: stamp(15), pending: false, queued: false)
+        u2.seq = 15
+        let items: [TranscriptItem] = [
+            .user(u1),
+            .assistant(AssistantBubble(id: "a1", text: "ok", streamingText: "", seq: 11, ts: stamp(11))),
+            .user(u2),
+        ]
+        XCTAssertEqual(TranscriptRecordAnchor.precedingItemID(forSeq: 12, in: items), "a1")
+        XCTAssertNil(TranscriptRecordAnchor.precedingItemID(forSeq: 5, in: items))
+    }
 }

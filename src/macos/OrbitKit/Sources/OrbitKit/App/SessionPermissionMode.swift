@@ -360,15 +360,18 @@ public struct PermissionModeLine: Equatable, Hashable, Sendable {
     public let id: String
     /// Where it goes in the conversation: the change's moment, or for a report a refusal answers, the refusal's.
     public var at: String
+    /// Exact event seq for a refused correction (`PermissionModeRefusal.seq`), when read from an event.
+    public let seq: Int?
     public let before: String
     /// The mode's word, drawn bold.
     public let mode: String
     public let after: String
     public let gap: Bool
 
-    public init(id: String, at: String, before: String, mode: String, after: String, gap: Bool) {
+    public init(id: String, at: String, seq: Int? = nil, before: String, mode: String, after: String, gap: Bool) {
         self.id = id
         self.at = at
+        self.seq = seq
         self.before = before
         self.mode = mode
         self.after = after
@@ -469,7 +472,8 @@ public struct PermissionModeLine: Equatable, Hashable, Sendable {
             if let answered = refusal.answeredChange(in: changes), let at = lineOf[answered] { lines[at].at = refusal.at }
             let asked = label(refusal.requested)
             lines.append(PermissionModeLine(
-                id: refusal.rowID, at: refusal.at, before: "Claude stays in ", mode: label(refusal.mode),
+                id: refusal.rowID, at: refusal.at, seq: refusal.seq >= 0 ? refusal.seq : nil,
+                before: "Claude stays in ", mode: label(refusal.mode),
                 after: refusal.reason.isEmpty ? " — the runner couldn’t switch it to \(asked)"
                                               : " — the runner couldn’t switch it to \(asked): \(refusal.reason)",
                 gap: refusal == standing))

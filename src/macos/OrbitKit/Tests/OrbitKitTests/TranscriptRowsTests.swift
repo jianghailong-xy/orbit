@@ -711,4 +711,63 @@ final class TranscriptRowsTests: XCTestCase {
             return XCTFail("expected single SubAgent to stay standalone, got \(rows[10])")
         }
     }
+
+    func testAnchoredPermissionModeLineDoesNotSplitStepsRun() {
+        var state = TranscriptState()
+        let tool1 = ToolCard(id: "t1", name: "Bash", input: .object([:]), result: "ok",
+                             resultImages: [], status: .ok, inputSeq: 1, inputTruncated: false,
+                             resultSeq: 2, resultTruncated: false)
+        let tool2 = ToolCard(id: "t2", name: "Read", input: .object([:]), result: "ok",
+                             resultImages: [], status: .ok, inputSeq: 3, inputTruncated: false,
+                             resultSeq: 4, resultTruncated: false)
+        state.items = [.toolCall(tool1), .toolCall(tool2)]
+
+        let modeCard = DeliveredDecisionCard(
+            kind: .permissionModeLine(PermissionModeLine(
+                id: "pm-1", at: "2026-11-11T09:00:00Z", seq: 2,
+                before: "Claude stays in ", mode: "Default", after: "", gap: false)),
+            placement: .onArrival(afterItemID: "t1"))
+
+        let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
+                                        showWorkingIndicator: false, running: false,
+                                        decisionCards: [modeCard])
+        XCTAssertEqual(rows.count, 3) // .steps, .decisionCard, .transcriptBottom
+        guard case .steps(let stepItems) = rows[0] else {
+            return XCTFail("expected single unbroken .steps row, got \(rows)")
+        }
+        XCTAssertEqual(stepItems.map(\.id), ["t1", "t2"])
+        guard case .decisionCard(let card) = rows[1] else {
+            return XCTFail("expected deferred decisionCard after .steps, got \(rows)")
+        }
+        XCTAssertEqual(card.id, modeCard.id)
+    }
+
+    func testTranscriptItemClockCoversAllRemainingEventCases() {
+        var reducer = TranscriptReducer()
+        let ts1 = "2026-11-11T09:00:01Z"
+        let ts2 = "2026-11-11T09:00:02Z"
+        let ts3 = "2026-11-11T09:00:03Z"
+        let ts4 = "2026-11-11T09:00:04Z"
+        let ts5 = "2026-11-11T09:00:05Z"
+        let ts6 = "2026-11-11T09:00:06Z"
+        let ts7 = "2026-11-11T09:00:07Z"
+
+        reducer.apply(RunEvent(seq: 1, type: .interrupt, ts: ts1, payload: .object([:])))
+        reducer.apply(RunEvent(seq: 2, type: .error, ts: ts2, payload: .object(["message": .string("boom")])))
+        reducer.apply(RunEvent(seq: 3, type: .error, ts: ts3, payload: .object(["message": .string("Not logged in · Please run /login")])))
+        reducer.apply(RunEvent(seq: 4, type: .error, ts: ts4, payload: .object(["message": .string("You've hit your limit · resets 5pm (UTC)")])))
+        reducer.apply(RunEvent(seq: 5, type: .system, ts: ts5, payload: .object(["notice": .string("Switched account")])))
+        reducer.apply(RunEvent(seq: 6, type: .system, ts: ts6, payload: .object([
+            "stderr": .string("warn"),
+            "diagnostic": .object(["label": .string("startup"), "message": .string("warn")])
+        ])))
+        reducer.apply(RunEvent(seq: 7, type: .system, ts: ts7, payload: .object([
+            "noticeKind": .string(MainCheckoutNoticeItem.changedKind),
+            "notice": .string("Changed main checkout"),
+            "changed": .object(["branch": .string("main"), "files": .array([.string("a.txt")])])
+        ])))
+
+        let clocks = reducer.state.items.map(\.clock)
+        XCTAssertEqual(clocks, [ts1, ts2, ts3, ts4, ts5, ts6, ts7])
+    }
 }

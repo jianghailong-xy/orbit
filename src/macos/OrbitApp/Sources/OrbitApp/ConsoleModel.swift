@@ -828,7 +828,16 @@ final class ConsoleModel {
     var permissionModeCards: [DeliveredDecisionCard] {
         PermissionModeLine.lines(permissionModeChanges, facts: modeFacts, actual: actualPermissionMode,
                                  refusals: permissionModeRefusals)
-            .map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
+            .map { line in
+                let placement: DeliveredDecisionCard.Placement
+                if let seq = line.seq,
+                   let anchorID = TranscriptRecordAnchor.precedingItemID(forSeq: seq, in: state.items) {
+                    placement = .onArrival(afterItemID: anchorID)
+                } else {
+                    placement = .at(line.at)
+                }
+                return DeliveredDecisionCard(kind: .permissionModeLine(line), placement: placement)
+            }
     }
 
     /// The refusal that is the gap the mode control shows now, if one is.
@@ -6509,6 +6518,23 @@ final class ConsoleModel {
             }
         }
         return ids
+    }
+
+    /// Standing of every exception card in `decisionCards` (`escalatedItem` / `fusePause`),
+    /// keyed by item id. Included in `TranscriptRowsMemo.Key` so `SettledExceptionFold` recomputes
+    /// immediately whenever an exception settles locally (`ownerItemReceipts`) or remotely
+    /// (`openItems`).
+    var settledFoldSignature: [String: SettledExceptionFold.Standing] {
+        var result: [String: SettledExceptionFold.Standing] = [:]
+        for card in decisionCards {
+            switch card.kind {
+            case .escalatedItem(let itemID), .fusePause(let itemID):
+                result[itemID] = settledFoldStanding(itemID)
+            default:
+                break
+            }
+        }
+        return result
     }
 
     /// Where one delivered card sits in the conversation RIGHT NOW, as an index into `state.items`:

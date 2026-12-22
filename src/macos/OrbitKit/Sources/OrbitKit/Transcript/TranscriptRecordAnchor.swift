@@ -44,6 +44,12 @@ public enum TranscriptRecordAnchor {
     /// The id of the transcript item that holds or precedes `seq` (for in-session find jumps where
     /// the server returns an `EventSearchHit.seq` without a `TranscriptAnchor` or raw page).
     public static func itemID(forSeq seq: Int, in items: [TranscriptItem]) -> String? {
+        precedingItemID(forSeq: seq, in: items) ?? items.first?.id
+    }
+
+    /// The id of the transcript item that holds or precedes `seq`, or `nil` when every loaded
+    /// item is newer than `seq` (unlike `itemID(forSeq:in:)`, does not fall back to `items.first`).
+    public static func precedingItemID(forSeq seq: Int, in items: [TranscriptItem]) -> String? {
         if let item = items.first(where: { seqs(of: $0).contains(seq) }) { return item.id }
         var before: String?
         for item in items {
@@ -51,7 +57,7 @@ public enum TranscriptRecordAnchor {
             if first > seq { break }
             before = item.id
         }
-        return before ?? items.first?.id
+        return before
     }
 
     /// The row an item is drawn in: its own, or the steps line it went into
@@ -83,7 +89,7 @@ public enum TranscriptRecordAnchor {
         case .assistant(let b):        return b.seq.map { [$0] } ?? []
         case .thinking(let b):         return b.seq.map { [$0] } ?? []
         case .toolCall(let c):         return [c.inputSeq] + (c.resultSeq.map { [$0] } ?? [])
-        case .interrupt(_, let seq, _, _): return [seq]
+        case .interrupt(_, let seq, _, _, _): return [seq]
         case .autoRetry(let n):        return [n.seq]
         case .user(let b):             return b.seq.map { [$0] } ?? []
         case .mainCheckout(let m):     return [m.seq]
