@@ -287,10 +287,10 @@ export class PushService {
   /**
    * Where an alert about `ownerId`'s work reaches `personId`: their own devices, and the account's Feishu app when alerts
    * reach them there ("Send alerts to Feishu" on). A personal account's person is its owner. In a team it is whoever the
-   * work waits on (docs/team-design.md §8.2): somebody who left, or who only looks on, is told nothing.
+   * work waits on (docs/team-design.md §8.2): somebody who left, or who only looks on (unless `viewers`), is told nothing.
    */
-  private async channels(ownerId: string, personId = ownerId): Promise<{ tokens: PushToken[]; feishu: FeishuTarget | null }> {
-    const accounts = await this.accountsOf(personId);
+  private async channels(ownerId: string, personId = ownerId, viewers = false): Promise<{ tokens: PushToken[]; feishu: FeishuTarget | null }> {
+    const accounts = await this.accountsOf(personId, viewers);
     const account = accounts.find((a) => a.id === ownerId);
     if (personId !== ownerId && !account) return { tokens: [], feishu: null };
     const [tokens, feishu] = await Promise.all([this.targets(personId), this.feishu ? this.feishu.target(ownerId, personId) : null]);
@@ -301,13 +301,13 @@ export class PushService {
   }
 
   /**
-   * The accounts something can wait on this person in: every one they are in and not a VIEWER of. None on a failed read,
+   * The accounts something can wait on this person in: every one they are in and, unless `viewers`, not a VIEWER of. None on a failed read,
    * so an alert is sent without an account's name, and a badge without the other accounts, rather than not at all.
    */
-  private async accountsOf(personId: string): Promise<PushAccount[]> {
+  private async accountsOf(personId: string, viewers = false): Promise<PushAccount[]> {
     try {
       const rows = await this.prisma.accountMember.findMany({
-        where: { userId: personId, removedAt: null, role: { not: 'VIEWER' } },
+        where: { userId: personId, removedAt: null, ...(viewers ? {} : { role: { not: 'VIEWER' } }) },
         select: { account: { select: { id: true, name: true } } },
       });
       return rows.map((row) => row.account);
@@ -1033,7 +1033,7 @@ export class PushService {
     personId = ownerId,
   ): Promise<OwnerNotificationResult> {
     if (!this.devicePushEnabled) return { delivered: false, reason: 'PUSH_NOT_CONFIGURED' };
-    const { tokens } = await this.channels(ownerId, personId);
+    const { tokens } = await this.channels(ownerId, personId, true);
     if (tokens.length === 0) return { delivered: false, reason: 'NO_DEVICES' };
     const body = JSON.stringify({
       aps: {

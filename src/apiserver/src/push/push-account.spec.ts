@@ -17,7 +17,7 @@ const VALUES: Record<string, string> = {
 const OWN = { id: 'person', name: 'Ada' };
 const LAB = { id: 'lab', name: 'Lab' };
 
-function harness(accounts: Array<{ id: string; name: string }> | 'unreadable') {
+function harness(accounts: Array<{ id: string; name: string; role?: 'VIEWER' }> | 'unreadable') {
   const ios = { id: 'ios-row', userId: 'person', token: 'apns-token', platform: 'ios', environment: 'sandbox',
     bundleId: 'io.orbitd.app', updatedAt: new Date(0) };
   const android = { ...ios, id: 'android-row', token: 'fcm-token', platform: 'android', bundleId: 'io.orbitd.android', environment: 'production' };
@@ -25,9 +25,9 @@ function harness(accounts: Array<{ id: string; name: string }> | 'unreadable') {
     session: { findFirst: async () => ({ title: 'Fix the build', ownerId: 'person' }) },
     deviceToken: { findMany: async () => [ios, android], findFirst: async () => ({ id: 'current' }), deleteMany: async () => undefined },
     accountMember: {
-      findMany: async () => {
+      findMany: async ({ where }: { where: { role?: { not: string } } }) => {
         if (accounts === 'unreadable') throw new Error('no database');
-        return accounts.map((account) => ({ account }));
+        return accounts.filter(({ role }) => !role || role !== where.role?.not).map(({ id, name }) => ({ account: { id, name } }));
       },
     },
   };
@@ -85,6 +85,16 @@ test('answering in one account syncs a badge that still counts the other, and na
   h.waiting.person = [];
   await (h.service as unknown as { reconcileBadge(ownerId: string): Promise<void> }).reconcileBadge('person');
   assert.deepEqual(h.apns[1], { aps: { 'content-available': 1, badge: 2 }, clearSessions: ['here'] });
+});
+
+test('a team somebody only looks on counts nothing for them, and names what they send themselves from it', async () => {
+  const h = harness([OWN, { ...LAB, role: 'VIEWER' }]);
+  await h.service.notifyApprovalRequest('here', 'approval-1', 'Bash');
+  assert.equal(h.apns[0].aps.badge, 1, 'nothing waits on a VIEWER');
+  const input = { title: 'Disk over 85%', message: '/ is 91% full', priority: 'normal' as const };
+  assert.deepEqual(await h.service.notifyOwner('lab', input, 'person'), { delivered: true, devices: 2 });
+  assert.equal(h.apns[1].accountName, 'Lab');
+  assert.deepEqual(await h.service.notifyOwner('elsewhere', input, 'person'), { delivered: false, reason: 'NO_DEVICES' }, 'not from a team they are not in');
 });
 
 test('the browser and Android say the name in the title', () => {

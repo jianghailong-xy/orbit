@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatScope } from '../auth/pat-scope.decorator';
+import { TeamRole } from '../auth/team-role';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { SharedRateLimiter } from '../shared/public-surface.guard';
 import { SendNotificationDto } from './dto';
@@ -26,7 +27,9 @@ export class NotifyController {
 
   constructor(private readonly push: PushService) {}
 
+  // To the caller's own devices, whatever their role: the account is read only to name it on the push.
   @UseGuards(JwtAuthGuard)
+  @TeamRole('VIEWER')
   @PatScope('notify', { workspaceConfinable: false })
   @Post()
   @HttpCode(HttpStatus.OK)
