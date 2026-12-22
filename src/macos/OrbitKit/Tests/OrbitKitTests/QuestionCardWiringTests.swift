@@ -113,7 +113,7 @@ final class QuestionCardWiringTests: XCTestCase {
                                     to: "RowHeightNudge(open: isOpen)"))
         XCTAssertTrue(folded.hasSuffix(".animation(nil, value: isOpen) #if os(macOS) .background { RowHeightNudge(open: isOpen)"),
                       "the card's own body asks for the re-measure, on macOS only")
-        let nudge = code(try slice(cards, from: "private struct RowHeightNudge: NSViewRepresentable {",
+        let nudge = code(try slice(cards, from: "struct RowHeightNudge: NSViewRepresentable {",
                                    to: "private static func table(holding view: NSView)"))
         XCTAssertTrue(nudge.contains("guard context.coordinator.open != open else { return }"))
         XCTAssertTrue(nudge.contains("table.noteHeightOfRows(withIndexesChanged: IndexSet(integer: row))"))

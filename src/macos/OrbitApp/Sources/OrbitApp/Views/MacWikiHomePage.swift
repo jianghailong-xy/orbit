@@ -36,8 +36,7 @@ struct MacWikiHomePage: View {
 
     var body: some View {
         ScrollView {
-            // The line starts 16 pt under the card's top edge (the window bar above holds the directory's head), and
-            // its first card 6 pt under it; the cards keep their 16 pt gaps (parity run 48233256689).
+            // The pre-bar line starts 33pt into the white panel, with its first card 6pt under it and 16pt card gaps.
             VStack(alignment: .leading, spacing: 6) {
                 stateLine
                 VStack(alignment: .leading, spacing: 16) {
@@ -48,11 +47,10 @@ struct MacWikiHomePage: View {
                 }
             }
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.top, 16)
+            .padding(.top, 25 + 8)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // Not into the top safe area: windowed, that is the window bar's band above the card.
         .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .onGeometryChange(for: Bool.self) { proxy in
             let contentWidth = proxy.size.width

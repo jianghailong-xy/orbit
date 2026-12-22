@@ -547,10 +547,14 @@ extension OrbitL10n {
         public static let failedCheckFile = "drive.failedCheckFile"
         public static let failedReadThisFile = "drive.failedReadThisFile"
         public static let failedDeleteForGood = "drive.failedDeleteForGood"
+        public static let spaceUsed = "drive.spaceUsed"
+        public static let spaceFoot = "drive.spaceFoot"
+        public static let spaceCapacity = "drive.spaceCapacity"
+        public static let spaceFiles = "drive.spaceFiles"
     }
 
     static let driveEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 546)
+        var m = [String: [Node]](minimumCapacity: 550)
         fillDriveEn0(&m)
         fillDriveEn1(&m)
         fillDriveEn2(&m)
@@ -1122,10 +1126,14 @@ extension OrbitL10n {
         m["drive.failedCheckFile"] = [.text("Couldn't check the file")]
         m["drive.failedReadThisFile"] = [.text("Couldn't read the file")]
         m["drive.failedDeleteForGood"] = [.text("Couldn't delete for good")]
+        m["drive.spaceUsed"] = [.text("Used")]
+        m["drive.spaceFoot"] = [.text("Files stay until you delete them. Trash includes older versions; emptying it makes room.")]
+        m["drive.spaceCapacity"] = [.text("of "), .arg("size")]
+        m["drive.spaceFiles"] = [.text("Files")]
     }
 
     static let driveZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 546)
+        var m = [String: [Node]](minimumCapacity: 550)
         fillDriveZhHans0(&m)
         fillDriveZhHans1(&m)
         fillDriveZhHans2(&m)
@@ -1697,5 +1705,9 @@ extension OrbitL10n {
         m["drive.failedCheckFile"] = [.text("无法检查文件")]
         m["drive.failedReadThisFile"] = [.text("无法读取文件")]
         m["drive.failedDeleteForGood"] = [.text("无法永久删除")]
+        m["drive.spaceUsed"] = [.text("已使用")]
+        m["drive.spaceFoot"] = [.text("文件会保留到你删除为止。回收站包含旧版本，清空后可以释放空间。")]
+        m["drive.spaceCapacity"] = [.text("共 "), .arg("size")]
+        m["drive.spaceFiles"] = [.text("文件")]
     }
 }

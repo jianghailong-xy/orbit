@@ -88,7 +88,7 @@ public struct ApprovalWords: Sendable {
     }
 
     /// `Approvals.describeBatchShape`: what the arrows add up to.
-    private func shape(_ tasks: [BatchPreviewTask]) -> String? {
+    func shape(_ tasks: [BatchPreviewTask]) -> String? {
         guard !tasks.isEmpty else { return nil }
         if tasks.count == 1 { return t(S.approvalBatchShapeSingle) }
         let layers = Approvals.batchLayers(tasks)

@@ -43,6 +43,7 @@ export const settingsChangeCopy = (t: TranslateFn = englishT) => ({
   turnedOn: t('sessions.approvalSettingsTurnedOn'),
   turnedOff: t('sessions.approvalSettingsTurnedOff'),
   setFrom: t('sessions.approvalSettingsSetFrom'),
+  theGuide: t('sessions.approvalSettingsTheGuide'),
   aConversation: t('sessions.approvalSettingsAConversation'),
   untitledConversation: t('sessions.approvalSettingsUntitled'),
   saved: t('sessions.approvalSettingsSaved'),
@@ -208,6 +209,13 @@ export interface SettingChangedBy {
   at: string;
   from: unknown;
   sessionTitle: string | null;
+}
+
+/** A setting's mark when it was changed from one of the guide's cards (`changedByGuide`): the Ask, when, and what it was. */
+export interface SettingChangedByGuide {
+  askId: string;
+  at: string;
+  from: unknown;
 }
 
 /** The first words of a changed row's line: a switch was turned on or off; any other value was set. */

@@ -206,8 +206,8 @@ final class SessionMoveWiringTests: XCTestCase {
         XCTAssertEqual(try branches(of: ".sheet(item: $movingSession)", in: agents), [])
         XCTAssertEqual(try branches(of: "await app.loadSessionFolders()", in: agents), [],
                        "the Mac reads the library too: its list draws the folder rows")
-        XCTAssertEqual(agents.components(separatedBy: "onMove: { movingSession = $0 }").count - 1, 2,
-                       "the list's entries and its tag groups hand their session over")
+        XCTAssertEqual(agents.components(separatedBy: "onMove: { movingSession = $0 }").count - 1, 3,
+                       "the list's entries, the Mac's open folders and its tag groups hand their session over")
         // The project's row is the project variant's, through the shared shell; its Move acts on the
         // coordinator, and both row kinds draw the one Move builder.
         let project = code(try appSource("Views/SessionProjectPage.swift"))
@@ -216,8 +216,8 @@ final class SessionMoveWiringTests: XCTestCase {
                       "the project row has one Move callback, acting on its coordinator")
         XCTAssertEqual(projectRow.components(separatedBy: "onMove(").count - 1, 2,
                        "the swipe and the menu both reach the coordinator through the callback")
-        XCTAssertEqual(agents.components(separatedBy: "onMove:").count - 1, 2,
-                       "the list hands a session over from its entries and its tag groups")
+        XCTAssertEqual(agents.components(separatedBy: "onMove:").count - 1, 3,
+                       "the list hands a session over from its entries, the Mac's open folders and its tag groups")
         XCTAssertEqual(try branches(of: "Label(SessionProjectCopy.Words(l10n).move, systemImage: \"folder\")", in: project), [],
                        "the project's menu Move is every platform's")
 

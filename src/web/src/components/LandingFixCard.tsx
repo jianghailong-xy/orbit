@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import type { JSX, ReactNode } from 'react';
 import { WarningFilled } from '@ant-design/icons';
 import {
@@ -33,6 +34,7 @@ export function LandingFixCard({
   const copy = landingFixCopy(t);
   const failure = landingFixFailureWords(turn, t);
   const branch = landingFixBranchWords(turn.target, t);
+  const helpError = turn.state === 'CONFLICT' ? 'landing.conflict' : 'landing.checks-failed';
   const pillLabel = turn.state === 'CONFLICT'
     ? copy.CONFLICT
     : turn.state === 'AGENT_CHECK_FAILED'
@@ -50,7 +52,7 @@ export function LandingFixCard({
   }
   const evidenceItems = [...byCaption].map(([caption, fileIds]) => ({ fileIds, caption, failed: true }));
   return (
-    <div className="landing-fix-card" data-seq={seq} data-landing-fix={turn.state}>
+    <div className="landing-fix-card" data-seq={seq} data-landing-fix={turn.state} data-help-error={helpError}>
       <div className="landing-fix-card-eyebrow">
         <WarningFilled aria-hidden="true" />
         <span>{copy.FROM_ORBIT_LANDING}</span>
@@ -62,7 +64,7 @@ export function LandingFixCard({
         {failure.sha ? <code>{failure.sha}</code> : null}
         {failure.after}
         {' '}
-        <b>{turn.candidateId ? copy.NOTHING_WAS_MERGED : copy.NOTHING_WAS_PUSHED}</b>
+        <b>{turn.candidateId ? copy.NOTHING_WAS_MERGED : copy.NOTHING_WAS_PUSHED}</b> <HelpForError object={turn.candidateId ? { objectKind: 'candidate', objectId: turn.candidateId } : undefined} error={helpError} />
       </div>
       {agentFailures.length > 0 ? (
         <div className="landing-fix-agent-list" data-landing-fix-agent="true">

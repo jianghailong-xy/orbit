@@ -547,3 +547,51 @@ public struct SubagentSessionSummary: Equatable, Sendable {
 protocol HasCount { var count: Int { get } }
 extension SubagentSessionSummary.ModelCount: HasCount {}
 extension SubagentSessionSummary.MachineCount: HasCount {}
+
+// MARK: - a SubAgent's approval card
+
+public extension SubagentBlock {
+    /// The grey line over a card a SubAgent asked: `Agent · <what it was sent to do>`, `Agent` alone while
+    /// that is not known, nil for a card the session asked itself (web's `.approval-subagent`).
+    static func askingLine(_ approval: PendingApproval, state: TranscriptState,
+                           runs: [String: SubagentRunView]) -> String? {
+        guard let run = approval.subagentRunId, !run.isEmpty else { return nil }
+        // The call itself may be above the loaded window; the session's list of runs still names it.
+        let description = delegateCall(of: approval, state: state)?.input["description"]?.stringValue
+            ?? runs.values.first { $0.runId == run }?.description
+        let said = description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return said.isEmpty ? label : "\(label) · \(said)"
+    }
+
+    /// The `delegate` call a SubAgent's card was asked from (web's `delegateCallOfApproval`). The card's
+    /// `toolUseId` is the child's call as this transcript spells it, `<run id>:<the child's own id>`; before
+    /// that call arrives, any other call of the same run says where the run nests.
+    private static func delegateCall(of approval: PendingApproval, state: TranscriptState) -> ToolCard? {
+        guard let asked = approval.toolUseId else { return nil }
+        func card(in items: [TranscriptItem], where matches: (ToolCard) -> Bool) -> ToolCard? {
+            for case .toolCall(let card) in items where matches(card) { return card }
+            return nil
+        }
+        func call(_ id: String) -> ToolCard? {
+            if let own = card(in: state.items, where: { $0.id == id }) { return own }
+            for list in state.subagentItems.values {
+                if let nested = card(in: list, where: { $0.id == id }) { return nested }
+            }
+            return nil
+        }
+        func parent(where matches: (ToolCard) -> Bool) -> String? {
+            state.subagentItems.first { card(in: $0.value, where: matches) != nil }?.key
+        }
+        var id = parent { $0.id == asked }
+        if id == nil, let colon = asked.firstIndex(of: ":") {
+            id = parent { $0.id.hasPrefix(asked[...colon]) }
+        }
+        // Up through the child's own nesting, if the call was one of its sub-agent's.
+        for _ in 0..<8 {
+            guard let at = id else { return nil }
+            if let found = call(at), found.name == toolName { return found }
+            id = parent { $0.id == at }
+        }
+        return nil
+    }
+}

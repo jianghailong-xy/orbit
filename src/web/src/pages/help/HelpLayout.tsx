@@ -7,6 +7,7 @@ import { getToken } from '../../api';
 import { HelpDrawer } from '../../components/HelpDrawer';
 import { SignedOutLanguageSwitcher } from '../../components/SignedOutLanguageSwitcher';
 import { helpCategoryTitle } from '../../lib/help/helpContent';
+import { GuidePanel } from '../../components/GuidePanel';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery } from '../../lib/help/helpQueries';
 import { useLocale } from '../../lib/locale';
@@ -121,6 +122,7 @@ export function HelpLayout() {
         </div>
       </div>
       <HelpDrawer />
+      <GuidePanel />
     </div>
   );
 }

@@ -554,5 +554,9 @@
   "failedMakeLink": "无法创建链接",
   "failedCheckFile": "无法检查文件",
   "failedReadThisFile": "无法读取文件",
-  "failedDeleteForGood": "无法永久删除"
+  "failedDeleteForGood": "无法永久删除",
+  "spaceUsed": "已使用",
+  "spaceFoot": "文件会保留到你删除为止。回收站包含旧版本，清空后可以释放空间。",
+  "spaceCapacity": "共 {size}",
+  "spaceFiles": "文件"
 }

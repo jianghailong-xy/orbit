@@ -353,14 +353,14 @@ extension DriveLogic {
         l10n.t(OrbitL10n.Drive.shareWarningLine, ["line": .number(warning.line)])
     }
 
-    // MARK: Trash (frames 11-12)
+    // MARK: Trash (frames 11-12): sizes in binary units, as the Drive page that opens it
 
     /// A group's heading: "Orbit UI migration · Today 14:20" (the phone draws it in capitals).
     public static func trashHeading(_ group: DriveTrashGroup, now: Date = Date(), calendar: Calendar = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         "\(groupTitle(group, l10n: l10n)) · \(formatWhenLong(group.createdAt, now: now, calendar: calendar, l10n: l10n))"
     }
 
-    /// An item's second line in Trash: a folder "Folder · 18 items · 46 MB · by an agent on Orbit Cloud", a file
+    /// An item's second line in Trash: a folder "Folder · 18 items · 43.9 MiB · by an agent on Orbit Cloud", a file
     /// "Deleted by you", an earlier version "Earlier version · replaced 09:12 by Agent in Redesign".
     public static func trashLine(_ item: DriveEntry, in group: DriveTrashGroup, writer: String,
                                  folderCount: Int? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
@@ -369,7 +369,7 @@ extension DriveLogic {
             : writer
         if item.isFolder {
             let count = folderCount.map { " · \(items($0, l10n: l10n))" } ?? ""
-            return "\(l10n.t(OrbitL10n.Drive.folder))\(count) · \(formatSize(group.sizeBytes)) · \(l10n.t(OrbitL10n.Drive.trashBy, ["who": .text(who)]))"
+            return "\(l10n.t(OrbitL10n.Drive.folder))\(count) · \(storageSize(group.sizeBytes)) · \(l10n.t(OrbitL10n.Drive.trashBy, ["who": .text(who)]))"
         }
         return l10n.t(OrbitL10n.Drive.trashDeletedBy, ["who": .text(who)])
     }
@@ -390,11 +390,37 @@ extension DriveLogic {
 
     // MARK: Storage (frame 13)
 
-    public static var inThisAccount: String { phoneEn.t(OrbitL10n.Settings.storageInThisAccount) }
-    public static var otherStorage: String { phoneEn.t(OrbitL10n.Settings.storageOtherStorage) }
-    public static var storedFiles: String { phoneEn.t(OrbitL10n.Settings.storageStoredFiles) }
-    public static var storageFoot: String { phoneEn.t(OrbitL10n.Settings.storageFoot) }
-    public static var addedEachWeek: String { phoneEn.t(OrbitL10n.Settings.storageAddedEachWeek) }
+    public static var used: String { phoneEn.t(OrbitL10n.Drive.spaceUsed) }
+    public static var spaceFoot: String { phoneEn.t(OrbitL10n.Drive.spaceFoot) }
+
+    /// The parts of the Drive's bar, 0 to 1: its live files and its Trash, against the quota, or against what the Drive
+    /// keeps where it has no quota or is past it.
+    public struct SpaceBar: Equatable, Sendable {
+        public let files: Double
+        public let trash: Double
+    }
+
+    public static func spaceBar(_ usage: DriveUsage) -> SpaceBar {
+        let whole = Double(max(usage.quotaBytes ?? 0, usage.driveBytes, 1))
+        let trash = min(usage.trashBytes, usage.driveBytes)
+        return SpaceBar(files: Double(usage.driveBytes - trash) / whole, trash: Double(trash) / whole)
+    }
+
+    /// The Drive's live files: "2.6 TiB". Older versions live in Trash.
+    public static func filesSize(_ usage: DriveUsage) -> String {
+        storageSize(max(0, usage.driveBytes - usage.trashBytes))
+    }
+
+    /// "of 10 TiB", or nil when the account has no Drive quota.
+    public static func capacity(_ usage: DriveUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        guard let limit = usage.quotaBytes, limit > 0 else { return nil }
+        return l10n.t(OrbitL10n.Drive.spaceCapacity, ["size": .text(storageSize(limit))])
+    }
+
+    /// Trash's row: "822 items · 93.4 GiB", the size alone until Trash is read.
+    public static func trashValue(count: Int?, usage: DriveUsage?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        [count.map { items($0, l10n: l10n) }, usage.map { storageSize($0.trashBytes) }].compactMap { $0 }.joined(separator: " · ")
+    }
 
     // MARK: uploads (frames 8, 16-18)
 

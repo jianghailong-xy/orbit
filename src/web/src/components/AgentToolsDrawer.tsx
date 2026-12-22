@@ -134,7 +134,7 @@ function SessionAgentTools({
                       {row.reason && row.served === 0 && row.reason !== 'not_connected'
                         ? t('sessions.agentToolsFamilyOff')
                         : row.served < row.total
-                          ? t('sessions.agentToolsFamilyOf', { served: row.served, total: row.total })
+                          ? t('sessions.agentToolsFamilyOf', { served: String(row.served), total: String(row.total) })
                           : row.total}
                     </span>
                   </div>
@@ -300,7 +300,7 @@ function InstructionList({
             <div className="agent-tools-layer-detail">
               {layer.id === 'skill' && skill && skillWord(skill, t)}
               {layer.detail}
-              {layer.id === 'workspace' && workspaceChars ? t('sessions.agentToolsWorkspaceChars', { count: workspaceChars }) : null}
+              {layer.id === 'workspace' && workspaceChars ? t('sessions.agentToolsWorkspaceChars', { count: String(workspaceChars) }) : null}
               {layer.id === 'workspace' && onEditInstructions ? (
                 <>
                   {' '}
@@ -351,7 +351,7 @@ function HowAgentsUseOrbit({ examplesOpen }: { examplesOpen: boolean }) {
             <details key={section.id} className="agent-tools-fold">
               <summary>
                 {section.title}
-                {section.id === 'troubleshooting' && <span className="agent-tools-fold-hint">{t('sessions.agentToolsSymptoms', { count: guide.troubleshooting.length })}</span>}
+                {section.id === 'troubleshooting' && <span className="agent-tools-fold-hint">{t('sessions.agentToolsSymptoms', { count: String(guide.troubleshooting.length) })}</span>}
               </summary>
               <div className="agent-tools-fold-body">
                 <p>{section.lead}</p>
@@ -384,7 +384,7 @@ function HowAgentsUseOrbit({ examplesOpen }: { examplesOpen: boolean }) {
           {!examplesOpen && (
             <details className="agent-tools-fold">
               <summary>
-                {t('sessions.agentToolsSecTryAsking')}<span className="agent-tools-fold-hint">{t('sessions.agentToolsExamples', { count: guide.examples.length })}</span>
+                {t('sessions.agentToolsSecTryAsking')}<span className="agent-tools-fold-hint">{t('sessions.agentToolsExamples', { count: String(guide.examples.length) })}</span>
               </summary>
               <div className="agent-tools-fold-body">
                 <Examples />

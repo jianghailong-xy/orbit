@@ -157,12 +157,25 @@ describe('the compact card in the conversation', () => {
     expect(host.querySelector('[data-candidate-steps="true"]')).toBeNull();
   });
 
-  it('blocked: one line names the check that failed', async () => {
+  it.each([
+    ['CONFLICT', 'landing.conflict'],
+    ['FAILED', 'landing.error'],
+  ] as const)('renders the %s receipt with %s', async (state, slug) => {
+    await mount(wikovaCandidate({
+      state, gateVerdict: null, gateSummary: null, reviewHolder: null, needsOwnerReason: null,
+    }, []));
+    const receipt = host.querySelector('.candidate-receipt-card')!;
+    expect(receipt.getAttribute('data-help-error')).toBe(slug);
+    expect(receipt.querySelector('[data-help-article="when-a-merge-fails"]')).not.toBeNull();
+  });
+
+  it('renders landing.checks-failed and names the check that failed', async () => {
     const failed = { ...WIKOVA_SHELL_STEPS[4]!, status: 'FAILED' as const, exitCode: 1 };
     await mount(wikovaCandidate(
       { state: 'FAILED', failureCode: 'SHELL_FAILED', gateVerdict: null, gateSummary: null, reviewHolder: null, needsOwnerReason: null },
       [...WIKOVA_SHELL_STEPS.slice(0, 4), failed],
     ));
+    expect(host.querySelector('.candidate-receipt-card')?.getAttribute('data-help-error')).toBe('landing.checks-failed');
     expect(host.querySelector('.candidate-compact-line')?.textContent).toContain('✕ Run native unit and UI tests on iPhone');
     expect(hostButton(COPY.CANCEL)).toBeUndefined();
   });

@@ -466,6 +466,17 @@ reachable by agents (`refuseLandingCandidateActingSession`).
   CAS) and returns `{ state: 'AWAITING_OWNER', approvalQueued: true }`. The job that frees the line
   promotes the queued approval to `LANDING` once `assertLandTreePreconditions` passes again. The
   card says "Approved · lands after the landing ahead" (choice 8).
+  A Policy Gate PASS that needs no owner press (an `AUTOMATIC` policy, or inherited owner approval)
+  queues the same way: `policy_gate_record_verdict` records the verdict and returns
+  `landingQueued: true` instead of a 409, since the judging session cannot wait for the line.
+  `approval_queued_by` records who queued a candidate (`OWNER`, `AUTOMATIC` or
+  `INHERITED_OWNER_APPROVAL`), and it lands on that authority only: nothing but the owner's own press
+  lands as an owner approval, and an unknown origin lands nothing. A queued candidate whose tree, steps
+  or policy revision no longer match when the line frees is re-gated or goes to agents. One that only
+  lost its authority (the policy now asks the owner) stops being queued and asks the owner.
+  The owner neither approved a queued PASS nor is asked to, so every reader shows it as `LANDING` with
+  `landingQueued: true` and no job, although it is stored `AWAITING_OWNER` (J1 allows one stored
+  `LANDING` per line). `approvalQueued` is the owner's approval alone.
 
 ## 4. The 4fa1906 case, step by step
 
@@ -637,7 +648,8 @@ columns, and every existing row satisfies the new CHECKs.
   - `plan_amend_count int NOT NULL DEFAULT 0`;
   - `owner_brief text NULL` (≤ 600);
   - `injection_cleared_at timestamptz NULL` and `injection_cleared_by_user_id uuid NULL`;
-  - `owner_approval_queued_at timestamptz NULL` (choice 8).
+  - `owner_approval_queued_at timestamptz NULL` (choice 8);
+  - `approval_queued_by text NULL` (migration 2354, §3.6).
 - `failure_code` has no CHECK constraint. `VERIFICATION_INCOMPLETE` is added in code only.
 
 ### 8.2 Shared enums
@@ -664,6 +676,7 @@ ProjectLandingCandidateDto += {
   ownerBrief: string | null;
   planAmendCount: number;
   approvalQueued: boolean;
+  landingQueued?: true;  // a queued PASS, shown as LANDING (§3.6)
 }
 ```
 

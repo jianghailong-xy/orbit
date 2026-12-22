@@ -436,7 +436,7 @@ struct ScheduleNotStartedCard: View {
                 door(l10n.t(SC.Actions.runNow), prominent: true) {
                     let (_, started) = await scheduled?.runNowRun(s.id) ?? (nil, nil)
                     // The column becomes that run's session (02 ⑤).
-                    if let started { scheduled?.showRun(s.id, runID: started.id) }
+                    if let started { model.showScheduleRun(s.id, runID: started.id) }
                 }
                 if s.state == "PAUSED" || s.state == "HELD" {
                     door(l10n.t(SC.Actions.resume)) { await scheduled?.resume(s.id) }
@@ -506,7 +506,7 @@ struct ScheduleNotStartedCard: View {
                                             ?? OrbitTokens.Palette.text1)
                 if lastRun.sessionId != nil {
                     Text(" ")
-                    Button(l10n.t(SC.Inspector.openRun)) { model.scheduled?.showRun(schedule.id, runID: lastRun.id) }
+                    Button(l10n.t(SC.Inspector.openRun)) { model.showScheduleRun(schedule.id, runID: lastRun.id) }
                     .buttonStyle(.plain).foregroundStyle(OrbitTokens.Palette.brand)
                     .accessibilityIdentifier("schedule-card-open-run")
                 }

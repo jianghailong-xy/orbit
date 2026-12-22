@@ -14,6 +14,7 @@ import { ImpersonationBanner } from './ImpersonationBanner';
 import { WebPushOffer } from './WebPushOffer';
 import { SessionSearch } from './SessionSearch';
 import { HelpDrawer } from './HelpDrawer';
+import { GuidePanel } from './GuidePanel';
 import { ControlPlaneProvider } from '../lib/useControlPlane';
 import { LazyBoundary } from './ErrorBoundary';
 import { isTaskHome, useTaskLinksOpenInPlace, useTaskOverPage } from '../lib/taskInPlace';
@@ -120,6 +121,8 @@ export function AppShell() {
       )}
       {/* Help, docked at the right: a column that narrows the page (lib/helpDrawer). */}
       <HelpDrawer />
+      {/* The guide's own panel, in the same slot (lib/guide). */}
+      <GuidePanel />
       {overPage && (
         <LazyBoundary fallback={null}>
           <LazyTaskOverPagePanel taskId={overPage} />

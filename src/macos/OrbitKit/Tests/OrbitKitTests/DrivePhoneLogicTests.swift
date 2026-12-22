@@ -101,7 +101,7 @@ final class DrivePhoneLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.trashHeading(group, now: now, calendar: utc), "Orbit UI migration · Today 14:20")
         let folder = DriveEntry(id: "f", parentId: "p", kind: "FOLDER", name: "old-screens")
         XCTAssertEqual(DriveLogic.trashLine(folder, in: group, writer: DriveLogic.uncheckedAgent, folderCount: 18),
-                       "Folder · 18 items · 46 MB · by an agent on Orbit Cloud")
+                       "Folder · 18 items · 43.9 MiB · by an agent on Orbit Cloud")
         let file = DriveEntry(id: "x", parentId: "p", kind: "FILE", name: "labels-old.csv")
         XCTAssertEqual(DriveLogic.trashLine(file, in: group, writer: "You"), "Deleted by you")
         XCTAssertEqual(DriveLogic.trashVersionLine(group, writer: "Agent in Redesign the sign-in page", now: now, calendar: utc),

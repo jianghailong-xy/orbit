@@ -1209,8 +1209,8 @@ private struct ToolResultPanelView: View {
 /// it, and not when one row grows while everything still fits: an opened question card kept its folded
 /// height, its replay clipped top and bottom under the next row, until the transcript was scrolled (the
 /// probe's Mac pass, run 38020631149). This moves nothing: it only says the row's height is stale.
-private struct RowHeightNudge: NSViewRepresentable {
-    let open: Bool
+struct RowHeightNudge: NSViewRepresentable {
+    let open: AnyHashable
 
     func makeCoordinator() -> Coordinator { Coordinator(open: open) }
     func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
@@ -1240,8 +1240,8 @@ private struct RowHeightNudge: NSViewRepresentable {
     }
 
     final class Coordinator {
-        var open: Bool
-        init(open: Bool) { self.open = open }
+        var open: AnyHashable
+        init(open: AnyHashable) { self.open = open }
     }
 }
 #endif

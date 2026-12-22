@@ -204,7 +204,7 @@ describe('the Documents block (board 04 ④)', () => {
     docs: [
       viewDoc('run', 'Session runtime', '1.1', false, 'session', [], []),
       viewDoc('state', 'State model', '1.3', true, 'session', [], [{ key: 's2', title: 'Phases', number: 2, edit: 'added', fields: [], covers: 'Phases.' }]),
-      viewDoc('mv', 'Session resume on the runner', '2.2', false, 'session', ['title', 'category'], []),
+      viewDoc('mv', 'Session resume on the runner', '1.4', false, 'session', ['title', 'category'], []),
       viewDoc('rel', 'Two-stage release', '3.1', true, 'release', [], [{ key: 's1', title: 'One', number: 1, edit: 'added', fields: [], covers: 'One.' }]),
     ],
     moves: [{ title: 'Old states', from: { doc: 'run', number: '1.1', key: 's2', section: 2 }, to: { doc: 'state', number: '1.3', key: 's1', section: 1 }, fields: [], covers: null }],
@@ -303,6 +303,9 @@ describe('the Documents block (board 04 ④)', () => {
       expect(container.querySelector('.wk-pv-page')!.classList.contains('treed')).toBe(true);
       expect(row('Session resume on the runner').textContent).toContain('from 2.2');
       expect(row('Sync').querySelector('button')).toBeNull();
+      // The page numbers a document as the tree does, and says the number it had.
+      const heads = [...container.querySelectorAll('.wk-pv-doc > .dh')].map((one) => `${one.querySelector('.no')!.textContent} ${one.querySelector('.tt')!.textContent} | ${one.querySelector('.ct')!.textContent}`);
+      expect(heads).toEqual(['1.1 Session runtime | 2 sections (was 3)', '1.3 State model | 2 sections', '1.4 Session resume on the runner | was 2.2 · 1 sections (was 1)', '3.1 Two-stage release | 1 sections']);
       await click(row('Two-stage release').querySelector('.go'));
       expect(row('Two-stage release').classList.contains('cur')).toBe(true);
       expect(container.querySelector('.wk-pv-doc .cur')!.id).toContain('wk-pv-rel');

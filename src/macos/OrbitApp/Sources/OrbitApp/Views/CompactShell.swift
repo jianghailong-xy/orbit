@@ -466,13 +466,22 @@ private struct CompactSections: View {
             // (board drive-chat 02 ⑤-⑧).
             .driveChatSheetHost()
 
-        // SCHEDULED — the timeline and its bottom panel.
+        // SCHEDULED — the timeline and its pushed row page (a run's session, or the schedule's Not
+        // started column). The path IS the section's stack, like every section here, so a pushed
+        // session leaves the leading edge to the system back-swipe instead of opening the drawer.
         case .scheduled:
-            NavigationStack {
-                // A row pushes its page here: a run's session, or the schedule's Not started column.
+            NavigationStack(path: $model.nav.path) {
                 ScheduledPage(pushesColumn: true)
                     .drawerToggle(open: openDrawer)
                     .refreshable { await model.scheduled?.load() }
+                    .navigationDestination(for: NavNode.self) { node in
+                        switch node {
+                        case .scheduleColumn(let column):
+                            ScheduleColumnPage(column: column, presents: true)
+                        default:
+                            EmptyView()
+                        }
+                    }
             }
             // The chat as a two-height sheet from the toolbar's button (board scheduled-chat 01 part 4 ②).
             .scheduledChatSheetHost()

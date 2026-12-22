@@ -36,6 +36,15 @@ public struct DagApprovalPreview: Equatable, Sendable {
     public let cycle: [String]
     public let edgesBefore: Int
     public let edgesAfter: Int
+    /// Tasks whose state the restructure changes, drawn on the Mac's card as on web's.
+    public var changes: [DagStateChange] = []
+}
+
+/// One task a restructure moves from one state to another.
+public struct DagStateChange: Equatable, Sendable {
+    public let title: String
+    public let from: String
+    public let to: String
 }
 
 /// One task in the window the card was given, with the wiring needed to show the batch's shape.
@@ -83,6 +92,10 @@ public struct CreateApprovalPreview: Equatable, Sendable {
     /// The completion criterion the caller declared (`EXECUTABLE`, `OWNER_CONFIRMED`, …). Empty on
     /// a project, which states acceptance criteria instead of declaring how the work settles.
     public let criterion: String
+    /// What the caller wrote for a new project's coordinator. Empty on a task.
+    public let brief: String
+    /// Which session will coordinate the project. Empty on a task, and from a runner that does not say.
+    public let coordinatorLine: String
 
     /// The consequence lines, first and largest — the batch card's own, which is the point: one
     /// task is a batch of one and the two cards should say the same kind of thing first.
@@ -438,7 +451,7 @@ public extension Approvals {
 
     /// The body carried on an `orbit_task_create` / `orbit_project_create` approval, or nil for any
     /// other approval.
-    static func createPreview(toolName: String, from input: JSONValue) -> CreateApprovalPreview? {
+    static func createPreview(toolName: String, from input: JSONValue, l10n: OrbitL10n = OrbitL10n(.en)) -> CreateApprovalPreview? {
         let isProject = isProjectCreate(toolName: toolName)
         guard isProject || isTaskCreate(toolName: toolName) else { return nil }
         var criteria: [String] = []
@@ -458,7 +471,28 @@ public extension Approvals {
             // and the body is not. Absent on an older runner, which costs the card its pill and
             // nothing else.
             preview: batchPreview(from: input),
-            criterion: input["completionCriterion"]?.stringValue ?? "")
+            criterion: input["completionCriterion"]?.stringValue ?? "",
+            brief: isProject ? input["brief"]?.stringValue ?? "" : "",
+            coordinatorLine: isProject ? coordinatorLine(input["coordinator"], l10n: l10n) : "")
+    }
+
+    /// Who will coordinate a new project, in web's words (`createInput` in `ApprovalPanel.tsx`): this
+    /// session, or a new one the approval opens.
+    private static func coordinatorLine(_ coordinator: JSONValue?, l10n: OrbitL10n) -> String {
+        func text(_ value: JSONValue?) -> String { value?.stringValue ?? "" }
+        switch text(coordinator?["mode"]) {
+        case "bind":
+            return l10n.t(OrbitL10n.Sessions.approvalCreateCoordinatorBind)
+        case "new":
+            let current = text(coordinator?["currentProject"]?["title"])
+            let workspace = text(coordinator?["workspace"]?["name"])
+            let stays = current.isEmpty ? "" : l10n.t(OrbitL10n.Sessions.approvalCreateCoordinatorStays, ["project": .text(current)]) + " "
+            let opens = workspace.isEmpty ? l10n.t(OrbitL10n.Sessions.approvalCreateCoordinatorNew)
+                : l10n.t(OrbitL10n.Sessions.approvalCreateCoordinatorNewIn, ["workspace": .text(workspace)])
+            return stays + opens
+        default:
+            return ""
+        }
     }
 
     /// The caption over the field the owner is agreeing to. The same two words web puts over it.
@@ -550,6 +584,13 @@ public extension Approvals {
         if case .array(let raw)? = p["cycle"] {
             cycle = raw.compactMap { $0["title"]?.stringValue }
         }
+        var changes: [DagStateChange] = []
+        if case .array(let raw)? = p["changes"] {
+            changes = raw.map {
+                DagStateChange(title: $0["title"]?.stringValue ?? $0["taskId"]?.stringValue ?? "",
+                               from: $0["from"]?.stringValue ?? "", to: $0["to"]?.stringValue ?? "")
+            }
+        }
         return DagApprovalPreview(
             listTitle: p["listTitle"]?.stringValue ?? "this list",
             note: input["note"]?.stringValue ?? "",
@@ -559,7 +600,8 @@ public extension Approvals {
             ops: ops,
             cycle: cycle,
             edgesBefore: p["edgesBefore"]?.intValue ?? 0,
-            edgesAfter: p["edgesAfter"]?.intValue ?? 0)
+            edgesAfter: p["edgesAfter"]?.intValue ?? 0,
+            changes: changes)
     }
 
     /// The `tasks` array of a batch, from wherever it appears.

@@ -39,7 +39,7 @@ import type { ProviderModelRow } from './providerAdmin';
 import type { ProjectDependencyGraphResponse } from './projectDependencyGraph';
 import type { SidebarProject } from './projectAttention';
 import type { AccountSecret, OwnerRequest, OwnerRequestListFilter } from './ownerRequests';
-import type { SettingChangedBy } from './settingsChange';
+import type { SettingChangedBy, SettingChangedByGuide } from './settingsChange';
 import type { ProjectFilter } from '../components/ProjectsToolbar';
 import type { CoordinatorStatus } from '../components/ProjectCoordinatorCard';
 import type { PendingDecisionQueue } from '../components/DecisionRail';
@@ -280,6 +280,8 @@ export interface Me {
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
   changedBy?: Record<string, SettingChangedBy>;
+  /** Each setting last changed from one of the guide's cards, by preference key. Absent from a server that predates it. */
+  changedByGuide?: Record<string, SettingChangedByGuide>;
 }
 
 /** The signed-in user — backs the account page and the nav footer's avatar + name. */
@@ -1752,17 +1754,19 @@ export const wikiEntryQuery = (entryId: string | null) =>
  * `SessionSearchHit` would fail on the whole answer), and every session hit's click goes to
  * `/sessions/:id`, which is not where an entry lives.
  *
+ * `spaceId` narrows it to one wiki; null searches every wiki this owner has.
+ *
  * `include=space,topics` because this caller OPENS what it finds: an entry's page is
  * `/wiki/<space>/e/<id>`, a space AND an id (`WikiSearchRowAdditions`). The last anchor check its row
  * marks comes on every hit.
  */
-export const wikiSearchQuery = (q: string) =>
+export const wikiSearchQuery = (q: string, spaceId: string | null) =>
   queryOptions({
-    queryKey: ['wiki', 'search', q] as const,
+    queryKey: ['wiki', 'search', q, spaceId] as const,
     meta: { entities: ['wiki'] },
     queryFn: () =>
       api<{ q: string; semantic: boolean; hits: WikiSearchRow[] }>(
-        `/wiki/search?q=${encodeURIComponent(q)}&include=space,topics`,
+        `/wiki/search?q=${encodeURIComponent(q)}${spaceId ? `&space=${encodeURIComponent(spaceId)}` : ''}&include=space,topics`,
       ),
     // The same minute the session search keeps: a result set is a snapshot of a corpus that moves
     // when somebody writes, and one palette session is not a reason to re-read it per keystroke.

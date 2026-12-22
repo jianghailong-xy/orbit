@@ -684,6 +684,73 @@ test('(5) the completion that settles a project whose line already carries d6b55
     }
   });
 
+// (6) — the coordinator doing what the message asks: each receipt it records shrinks the leftover ───
+test('(6) landing the leftover one receipt at a time tells the coordinator nothing again, and new work does',
+  { skip, timeout: 240_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await settledProject(stack, 'landed-one-by-one', {
+        settle: false, work: { title: 'leftover one' },
+      });
+      const works = [w.work!];
+      for (const title of ['leftover two', 'leftover three']) {
+        const work = await tasksWithWork(stack, w, { title });
+        await settleExecutable(stack.db, work.taskId);
+        works.push(work);
+      }
+      const land = (index: number, targetBranch: string, source: string, tip: string) =>
+        recordMerge(stack, w.ownerId, works[index]!.sessionId, {
+          result: 'MERGED',
+          sourceSha: sha(source),
+          targetBranch,
+          targetShaBefore: sha('3'),
+          targetShaAfter: sha(tip),
+        });
+      const line = w.line.replace('refs/heads/', '');
+      await land(0, line, '4', 'a');
+      await land(1, line, '5', 'c');
+      await land(2, line, '6', 'd');
+
+      const definitions = await stack.db.projectAcceptanceCriterionDefinition.findMany({
+        where: { projectId: w.projectId },
+      });
+      const standing = standardSetVersion(criteriaFromDefinitions(definitions));
+      await stack.db.projectStandardSetConfirmation.create({
+        data: {
+          projectId: w.projectId,
+          ownerId: w.ownerId,
+          criteriaDigest: standing.digest,
+          criteriaMaterial: standing.material as unknown as Prisma.InputJsonValue,
+          confirmedById: w.ownerId,
+        },
+      });
+      await coordinatorReads(stack.db, w.coordinatorSessionId);
+      await stack.tasks.dispatchDependentsAfterCompletion(w.ownerId, w.work!.taskId);
+      const told = await settledUnmergedWakes(stack.db, w.projectId);
+      assert.deepEqual(told.map((wake) => [wake.status, commitsOf(wake.detail)]),
+        [['DELIVERED', [sha('a'), sha('c'), sha('d')]]]);
+
+      // Two of the three reach main, each with its own receipt: a shorter list, and no news in it.
+      for (const [index, source] of [[0, '4'], [1, '5']] as const) {
+        await coordinatorReads(stack.db, w.coordinatorSessionId);
+        await land(index, 'main', source, 'e');
+      }
+      assert.deepEqual((await settledUnmergedWakes(stack.db, w.projectId)).map((wake) => wake.id),
+        told.map((wake) => wake.id),
+        'what is left was all named the first time, so the coordinator is not told again');
+
+      // A commit nobody was told about is news, and is delivered.
+      await coordinatorReads(stack.db, w.coordinatorSessionId);
+      await land(2, line, '7', 'f');
+      const after = (await settledUnmergedWakes(stack.db, w.projectId))
+        .filter((wake) => wake.id !== told[0]!.id);
+      assert.deepEqual(after.map((wake) => [wake.status, commitsOf(wake.detail)]),
+        [['DELIVERED', [sha('f')]]]);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
 test('the settled-unmerged PostgreSQL target is explicitly disposable', { skip }, () => {
   assertCoordinatorPgUrlIsIsolated(URL);
 });
