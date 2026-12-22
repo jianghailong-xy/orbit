@@ -23,6 +23,7 @@ function harness(accounts: Array<{ id: string; name: string; role?: 'VIEWER' }> 
   const android = { ...ios, id: 'android-row', token: 'fcm-token', platform: 'android', bundleId: 'io.orbitd.android', environment: 'production' };
   const prisma = {
     session: { findFirst: async () => ({ title: 'Fix the build', ownerId: 'person' }) },
+    account: { findUnique: async () => ({ kind: 'PERSONAL' }) },
     deviceToken: { findMany: async () => [ios, android], findFirst: async () => ({ id: 'current' }), deleteMany: async () => undefined },
     accountMember: {
       findMany: async ({ where }: { where: { role?: { not: string } } }) => {
@@ -36,7 +37,7 @@ function harness(accounts: Array<{ id: string; name: string; role?: 'VIEWER' }> 
   const apns: Array<Record<string, any>> = [];
   const fcm: Array<Record<string, any>> = [];
   Object.assign(service as object, {
-    needsYouSessions: async (accountId: string) => waiting[accountId],
+    needsYouSessions: async ({ ownerId }: { ownerId: string }) => waiting[ownerId],
     claimApprovalAlert: async () => true,
     authToken: () => 'apns-auth',
     send: async (_host: string, _token: string, body: string) => { apns.push(JSON.parse(body)); return { status: 200 }; },

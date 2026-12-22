@@ -1,0 +1,189 @@
+/**
+ * Who a team's work rings, and what the app's badge counts (docs/team-design.md §5, §8.2), over a real PostgreSQL and
+ * the PushService of one apiserver, whose APNs requests are recorded instead of sent. A device is the person's, so each
+ * alert says who got it, which account it named, and the badge it carried:
+ *
+ *   (1) a permission prompt rings the member whose turn is running, names the team, and its badge adds their other
+ *       accounts;
+ *   (2) the badge counts only what waits on its person: not a conversation of another member's, shared or private;
+ *   (3) a question for the owner of a project's work rings the one who answers for the project, whose session it is asked
+ *       in or not; an owner request the one who answers for the conversation; a conversation's end whoever sent the last
+ *       message; a matched watch the one its session answers to;
+ *   (4) somebody who only looks on, or has left, is told nothing;
+ *   (5) an answer, and leaving the team, lower the badge to what waits on that person elsewhere.
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/push/team-push.pg.spec.ts
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+
+import type { ConfigService } from '@nestjs/config';
+import { type AccountRole, Prisma, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { Client } from 'pg';
+
+import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { PushService } from './push.service';
+
+const URL_ = process.env.COORDINATOR_PG_URL;
+const RUN = randomUUID().slice(0, 8);
+const TEAM = `Harbor ${RUN}`;
+const CONFIG = {
+  get: (key: string) => ({ APNS_KEY_ID: 'team-push', APNS_TEAM_ID: 'team-push', APNS_KEY: Buffer.from('unused').toString('base64') })[key],
+} as unknown as ConfigService;
+
+test("a team's work rings the member it waits on, and the badge adds up what waits on them", {
+  skip: !URL_, concurrency: 1, timeout: 300_000,
+}, async (t) => {
+  const url = URL_!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  const db = prismaClientFor(url);
+  t.after(async () => {
+    await db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+  await verifyCoordinatorPgIdentity(sql);
+
+  type Payload = { aps: { alert?: { title: string; body: string; subtitle?: string }; badge?: number }; accountID?: string; accountName?: string; kind?: string };
+  const sent: Array<{ to: string; payload: Payload }> = [];
+  const push = new PushService(db as unknown as PrismaService, CONFIG);
+  Object.assign(push as object, {
+    authToken: () => 'unused',
+    send: async (_host: string, token: string, body: string) => {
+      sent.push({ to: token.split(':')[0]!, payload: JSON.parse(body) as Payload });
+      return { status: 200 };
+    },
+  });
+  /** What `act` sent: who got it, the account it named, and the badge it carried. */
+  const rang = async (act: () => Promise<unknown>) => {
+    sent.length = 0;
+    await act();
+    return sent.map(({ to, payload }) => [to, payload.aps.alert?.subtitle ?? null, payload.aps.badge ?? null]);
+  };
+
+  // ── the team, its members with a phone each, and where their work runs ────────────────────────────────────────────
+  const teamId = randomUUID();
+  await db.account.create({ data: { id: teamId, kind: 'TEAM', plan: 'TEAM', name: TEAM, slug: `harbor-${RUN}` } });
+  const place = async (ownerId: string) => {
+    const runnerId = randomUUID();
+    await db.runner.create({ data: {
+      id: runnerId, ownerId, name: 'runner', tokenHash: `team-push-${runnerId}`, status: RunnerStatus.ONLINE, capabilities: [], lastHeartbeatAt: new Date(),
+    } });
+    return { ownerId, runnerId, workspaceId: (await db.workspace.create({ data: { ownerId, runnerId, name: 'workspace', enabled: true } })).id };
+  };
+  const member = async (name: string, role: AccountRole) => {
+    const id = randomUUID();
+    await db.user.create({ data: { id, email: `${name}-${RUN}@team-push.invalid`, name, passwordHash: 'x' } });
+    await db.accountMember.create({ data: { accountId: teamId, userId: id, role } });
+    await db.deviceToken.create({ data: { userId: id, token: `${name}:${RUN}`, platform: 'ios', bundleId: 'io.orbitd.app', environment: 'sandbox' } });
+    return id;
+  };
+  const olive = await member('olive', 'OWNER');
+  const mina = await member('mina', 'MEMBER');
+  const vera = await member('vera', 'VIEWER');
+  const team = await place(teamId);
+  const minasOwn = await place(mina);
+
+  /** A conversation of `person`'s, running a turn `sender` sent. */
+  const session = async (at: typeof team, person: string, data: Partial<Prisma.SessionUncheckedCreateInput> = {}, sender: string | null = person) => {
+    const id = randomUUID();
+    await db.session.create({ data: {
+      id, ownerId: at.ownerId, creatorId: person, requestedById: person, responsibleId: person, workspaceId: at.workspaceId, assignedRunnerId: at.runnerId,
+      title: 'Deploy the docs', prompt: 'the work', provider: 'claude', turnState: 'IN_FLIGHT', engineTurnActive: true,
+      dispatchOrigin: SessionDispatchOrigin.USER, startedAt: new Date(), runtimeSessionId: randomUUID(), ...data,
+    } });
+    await db.conversationTurn.create({ data: {
+      sessionId: id, seq: 1, clientTurnId: randomUUID(), content: 'the work', sentById: sender,
+      status: 'IN_FLIGHT', deliveredAt: new Date(), leaseDeadlineAt: new Date(Date.now() + 3_600_000),
+    } });
+    return id;
+  };
+  const ask = async (sessionId: string) =>
+    (await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'ls' }, toolUseId: `tu-${randomUUID()}` }, select: { id: true } })).id;
+  const prompt = async (sessionId: string) => { const id = await ask(sessionId); return () => push.notifyApprovalRequest(sessionId, id, 'Bash'); };
+  const answer = (sessionId: string) => db.approval.updateMany({ where: { sessionId }, data: { status: 'ALLOWED', decidedAt: new Date() } });
+  const reconcile = () => (push as unknown as { reconcileBadge(ownerId: string): Promise<void> }).reconcileBadge(teamId);
+
+  // Mina has one thing waiting in their own account all along.
+  await ask(await session(minasOwn, mina));
+  let shared = '';
+
+  await t.test('(1) a permission prompt rings the member whose turn is running', async () => {
+    shared = await session(team, olive, { visibility: 'TEAM' }, mina);
+    const ring = await prompt(shared);
+    assert.deepEqual(await rang(ring), [['mina', TEAM, 2]], "one in the team, one in Mina's own account");
+    assert.deepEqual([sent[0]!.payload.accountID, sent[0]!.payload.accountName], [teamId, TEAM]);
+    assert.deepEqual(sent[0]!.payload.aps.alert, { title: 'Deploy the docs', body: 'Needs your reply · Bash', subtitle: TEAM });
+  });
+
+  await t.test('(2) the badge counts only what waits on its person', async () => {
+    const privately = await session(team, olive);
+    assert.deepEqual(await rang(await prompt(privately)), [['olive', TEAM, 1]], "not the one waiting on Mina's turn in Olive's conversation");
+    const openly = await session(team, olive, { visibility: 'TEAM' });
+    assert.deepEqual(await rang(await prompt(openly)), [['olive', TEAM, 2]]);
+    const waiting = async (person: string) => (await push.needsYouSessions({ ownerId: teamId, people: [person] })).sort();
+    assert.deepEqual(await waiting(mina), [shared]);
+    assert.deepEqual(await waiting(olive), [privately, openly].sort());
+    assert.deepEqual(await waiting(vera), []);
+    await answer(privately);
+    await answer(openly);
+  });
+
+  await t.test('(3) everything else rings the one it answers to', async () => {
+    const coordinator = await session(team, olive, { visibility: 'TEAM', turnState: null });
+    const projectId = randomUUID();
+    await db.project.create({ data: {
+      id: projectId, ownerId: teamId, title: 'Docs', requestedById: olive, responsibleId: mina, visibility: 'TEAM',
+      coordinatorWorkspaceId: team.workspaceId, coordinatorSessionId: coordinator,
+    } });
+    await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
+    const { id: itemId } = await db.projectOpenItem.create({ data: {
+      projectId, ownerId: teamId, kind: 'COORDINATOR_QUESTION', state: 'OPEN', assignee: 'OWNER', assigneeReason: 'DEFAULT',
+      dedupeKey: `team-push-${projectId}`, title: 'Coordinator asks: Take the slower fix?',
+      payload: { question: 'Take the slower fix?', options: [], blocksTaskIds: [], ifUnanswered: null }, waitingSince: new Date(), assignedAt: new Date(),
+    } });
+    assert.deepEqual(await rang(() => push.notifyOwnerItem(itemId)), [['mina', TEAM, null]], "the project's, not its coordinator session's");
+    assert.deepEqual((await push.needsYouSessions({ ownerId: teamId, people: [mina] })).sort(), [shared, coordinator].sort());
+    assert.deepEqual(await push.needsYouSessions({ ownerId: teamId, people: [olive] }), []);
+    await db.projectOpenItem.update({ where: { id: itemId }, data: { state: 'RESOLVED', resolvedAt: new Date() } });
+
+    const { id: requestId } = await db.ownerRequest.create({ data: {
+      ownerId: teamId, askedBySessionId: shared, kind: 'SECRET', title: 'The deploy key', why: 'the deploy needs it',
+      secretSpec: { name: 'deploy key', runnerId: team.runnerId, envVar: 'DEPLOY_KEY' },
+    } });
+    assert.deepEqual((await rang(() => push.notifyOwnerRequest(requestId))).map(([to, account]) => [to, account]), [['olive', TEAM]]);
+    await db.ownerRequest.delete({ where: { id: requestId } });
+
+    const failed = await session(team, olive, { visibility: 'TEAM', turnState: null, engineTurnActive: false, finishedAt: new Date(), lastTurnOutcome: 'FAILED', error: 'x' }, mina);
+    assert.deepEqual(await rang(() => push.notifySessionSettled(failed)), [['mina', TEAM, null]], 'who sent the message it ended on');
+
+    const { id: watchId } = await db.watch.create({ data: {
+      ownerId: teamId, observerType: 'SESSION', observerSessionId: shared, predicate: {}, action: 'NOTIFY_USER', expiresAt: new Date(Date.now() + 3_600_000),
+    } });
+    assert.deepEqual(await rang(() => push.notifyWatchMatched({ ownerId: teamId, watchId, generation: 1, reason: 'done' })), [['olive', TEAM, null]]);
+  });
+
+  await t.test('(4) somebody who only looks on, or has left, is told nothing', async () => {
+    const role = (data: Prisma.AccountMemberUpdateInput) => db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: mina } }, data });
+    const asked = await session(team, mina);
+    const ring = await prompt(asked);
+    await role({ role: 'VIEWER' });
+    assert.deepEqual(await rang(ring), []);
+    await role({ role: 'MEMBER', removedAt: new Date() });
+    assert.deepEqual(await rang(ring), []);
+    await role({ removedAt: null });
+    assert.deepEqual(await rang(ring), [['mina', TEAM, 3]], 'and is again once back');
+    await answer(asked);
+  });
+
+  await t.test('(5) an answer, and leaving, lower the badge to what waits elsewhere', async () => {
+    assert.deepEqual(await rang(reconcile), [['mina', null, 2], ['olive', null, 0]], 'silently, each their own count');
+    await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: mina } }, data: { removedAt: new Date() } });
+    assert.deepEqual(await rang(reconcile), [['mina', null, 1]], 'only what waits in their own account');
+    assert.deepEqual(await rang(reconcile), [], 'once');
+  });
+});
