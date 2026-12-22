@@ -146,9 +146,13 @@ test('a message a member sends a session names them', { skip: !URL, timeout: 120
     const taskId = await task(o, 'shared', { visibility: 'TEAM', assigneeId: workspaceId });
     const run = await running({ taskId, startsTaskWork: true });
     await db.taskComment.create({ data: { taskId, authorType: 'USER', authorId: m, body: WORDS, mentions: [workspaceId], mentionDeliveryVersion: 1 } });
-    await new TasksService(prisma, sessions, quiet).deliverMentions();
+    const tasks = new TasksService(prisma, sessions, quiet);
+    await tasks.deliverMentions();
     const [[, opener], [comment, author]] = await sent(run);
     assert.deepEqual([opener, comment?.includes(WORDS), author], ['O', true, 'M']);
+    // And one the run's own runner writes, naming no agent: the person's the run is working for.
+    const { authorType, authorId } = await tasks.addComment(ownerId, taskId, { body: 'done' }, undefined, run);
+    assert.deepEqual([authorType, authorId], ['USER', o]);
 
     const projectId = await project(o, 'shared', { visibility: 'TEAM', coordinatorWorkspaceId: workspaceId });
     const { sessionId } = await new ProjectsService(prisma, undefined, sessions)
