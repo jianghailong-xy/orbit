@@ -182,7 +182,8 @@ test("what a member's own screens and agents are told leaves out another member'
     await saidTwice('the newest tasks', () => readTasks(prisma, asM));
   });
 
-  await t.test("a project's place in the session list", async () => {
+  await t.test("the session list, and a project's place in it", async () => {
+    await saidTwice('the open list', () => sessions.list(asM, { view: 'open' }));
     const placed = async (id: string) => (await sessions.projectPlacement(asM, { projectIds: [id], view: 'open' })).map((row) => row.sessionCount);
     await readTwice('a private project', () => placed(theirs), [], [0]);
     await session(o, 'about it', { contextTaskId: await task(m, 'asked about', { projectId: mine }), changeScheduleId: theirSchedule });
@@ -190,9 +191,12 @@ test("what a member's own screens and agents are told leaves out another member'
   });
 
   await t.test('what a Drive chat waits to be allowed to do', async () => {
-    const sessionId = await session(o, 'Drive chat', { openedBy: 'DRIVE_CHAT' });
-    const { id: groupId } = await db.driveChatChangeGroup.create({ data: { ownerId, sessionId, turnId: randomUUID(), status: 'PENDING', held: true } });
-    await db.driveChatHeldChange.create({ data: { ownerId, groupId, kind: 'TRASH', op: {}, name: 'x', fromPath: `/${WORD}/x` } });
+    // M's own chat waits too, so that the day is read either way.
+    for (const [person, fromPath] of [[o, `/${WORD}/x`], [m, '/x']]) {
+      const sessionId = await session(person, 'Drive chat', { openedBy: 'DRIVE_CHAT' });
+      const { id: groupId } = await db.driveChatChangeGroup.create({ data: { ownerId, sessionId, turnId: randomUUID(), status: 'PENDING', held: true } });
+      await db.driveChatHeldChange.create({ data: { ownerId, groupId, kind: 'TRASH', op: {}, name: 'x', fromPath } });
+    }
     await saidTwice('the activity page', async () => (await new DriveActivity(prisma).page(asM)).groups.map((group) => group.lines));
   });
 
