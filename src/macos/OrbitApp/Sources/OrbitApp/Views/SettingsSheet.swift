@@ -249,6 +249,7 @@ struct SettingsHomeView: View {
             signOutSection
             deleteAccountSection
         }
+        .settingsAnchorScroll()
         .navigationTitle(l10n.t(OrbitL10n.Settings.title))
         // Beside the page the list has no header to stand in for its title, so it says it large.
         .navigationBarTitleDisplayMode(selection == nil ? .inline : .large)
@@ -1100,6 +1101,8 @@ private struct SessionSettingsPage: View {
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
     @State private var orchestration = true
+    /// Tasks a session files without asking (0–50; absent = 8).
+    @State private var cardFreeTaskCreates = 8
     /// The account's switch for suggested replies. Absent on the server means on.
     @State private var promptSuggestions = true
     /// The account's switch for session recaps. Absent on the server means on.
@@ -1140,6 +1143,9 @@ private struct SessionSettingsPage: View {
             } footer: {
                 Text(SessionSettings.footer(row, l10n: l10n))
             }
+            if row == .orchestration {
+                cardFreeTaskCreatesSection
+            }
         case .translation:
             translationSection
         case .promptOptimizer:
@@ -1160,6 +1166,11 @@ private struct SessionSettingsPage: View {
         .onChange(of: orchestration) { _, value in
             guard (model.user?.preferences?.enableOrchestration ?? true) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(enableOrchestration: value)) }
+        }
+        .onChange(of: cardFreeTaskCreates) { _, value in
+            let saved = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+            guard saved != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(cardFreeTaskCreates: value)) }
         }
         .onChange(of: promptSuggestions) { _, value in
             guard (model.user?.preferences?.suggestedReplies ?? true) != value else { return }
@@ -1198,6 +1209,28 @@ private struct SessionSettingsPage: View {
         content
         .onChange(of: model.user?.preferences?.translationBilingual) { _, value in bilingual = value == true }
         .onChange(of: model.user?.preferences?.acceptBetaUpdates) { _, value in betaUpdates = value == true }
+        .onChange(of: model.user?.preferences?.cardFreeTaskCreates) { _, value in
+            cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+        }
+    }
+
+    private var cardFreeTaskCreatesSection: some View {
+        Section {
+            Stepper(value: $cardFreeTaskCreates, in: 0...50) {
+                HStack {
+                    Text(SettingsCopy.cardFreeTaskCreatesTitle)
+                    Spacer()
+                    Text("\(cardFreeTaskCreates)")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            .settingRow("cardFreeTaskCreates")
+            .accessibilityIdentifier("settings-card-free-task-creates")
+            SettingChangedLineView(key: "cardFreeTaskCreates")
+        } footer: {
+            Text(SettingsCopy.cardFreeTaskCreatesShortHint)
+        }
     }
 
     /// The preference key a General row writes.
@@ -1317,6 +1350,7 @@ private struct SessionSettingsPage: View {
         // a mode the account isn't actually running.
         permMode = PermissionMode(rawValue: p?.defaultPermissionMode ?? "") ?? AgentDefaults.defaultPermissionMode
         orchestration = p?.enableOrchestration ?? true
+        cardFreeTaskCreates = p?.cardFreeTaskAllowance ?? 8
         promptSuggestions = p?.suggestedReplies ?? true
         recaps = p?.showRecaps ?? true
         translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true

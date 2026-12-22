@@ -44,6 +44,19 @@ const ATTENTION_DELIVERY_KINDS = new Set<CoordinatorDeliveryKind>([
   'EVIDENCE_UNDECIDED',
 ]);
 
+/** Split `<event>: <subject>` into a bold event heading and muted subject on the compact strip. */
+function splitDeliverySentence(sentence: string): { head: string; detail: string } | null {
+  const ascii = sentence.indexOf(': ');
+  if (ascii > 0 && ascii + 2 < sentence.length) {
+    return { head: sentence.slice(0, ascii), detail: sentence.slice(ascii + 2) };
+  }
+  const cjk = sentence.indexOf('：');
+  if (cjk > 0 && cjk + 1 < sentence.length) {
+    return { head: sentence.slice(0, cjk), detail: sentence.slice(cjk + 1) };
+  }
+  return null;
+}
+
 export function CoordinatorDeliveryLine({
   card,
   text,
@@ -61,6 +74,8 @@ export function CoordinatorDeliveryLine({
 }) {
   const { t, resolved } = useLocale();
   const sentence = deliverySentence(card, t);
+  const split = splitDeliverySentence(sentence);
+  const locales = dateLocales(resolved);
   const taskPublic = card.task ? routeId(card.task.id) : null;
   const attention = ATTENTION_DELIVERY_KINDS.has(card.kind);
   return (
@@ -79,16 +94,30 @@ export function CoordinatorDeliveryLine({
               <ArrowRightOutlined className="coordinator-delivery-icon" aria-hidden="true" />
             )}
             <span className="coordinator-delivery-words">
-              <span className="owner-answer-text coordinator-delivery-sentence">{sentence}</span>
-              <span className="coordinator-delivery-sep" aria-hidden="true">·</span>
-              <span className="coordinator-delivery-sent">{sentLine(card, t, dateLocales(resolved))}</span>
+              {split ? (
+                <>
+                  <span className="coordinator-delivery-head">{split.head}</span>
+                  <span className="coordinator-delivery-sep" aria-hidden="true">·</span>
+                  <span className="owner-answer-text coordinator-delivery-sentence">{split.detail}</span>
+                </>
+              ) : (
+                <span className="owner-answer-text coordinator-delivery-sentence coordinator-delivery-head">
+                  {sentence}
+                </span>
+              )}
             </span>
-            <span className="owner-answer-chev" aria-hidden="true">›</span>
+            <span className="coordinator-delivery-trail">
+              <span className="coordinator-delivery-time">{decisionReceiptTime(card.deliveredAt, undefined, locales)}</span>
+              <span className="owner-answer-chev" aria-hidden="true">›</span>
+            </span>
           </summary>
         </Tooltip>
         <div className="owner-answer-told">
-          <div className="owner-answer-told-head">
-            {t(card.toCoordinator ? 'sessions.ownerAnswerTold' : 'sessions.deliveryLineSessionTold')}
+          <div className="coordinator-delivery-told-bar">
+            <div className="owner-answer-told-head">
+              {t(card.toCoordinator ? 'sessions.ownerAnswerTold' : 'sessions.deliveryLineSessionTold')}
+            </div>
+            <span className="coordinator-delivery-sent">{sentLine(card, t, dateLocales(resolved))}</span>
           </div>
           <pre>{text}</pre>
           {taskPublic && (
@@ -132,6 +161,8 @@ export function deliverySentence(card: CoordinatorDeliveryCard, t: TranslateFn):
     case 'LOOKS_FINISHED': return t('sessions.deliveryLineLooksFinished');
     case 'SETTLED_UNMERGED': return t('sessions.deliveryLineSettledUnmerged', { count });
     case 'MERGED_INTO_MAIN': return t('sessions.deliveryLineMerged', { count });
+    case 'LANDING_WORK_READY': return t('sessions.deliveryLineLandingWorkReady', { count });
+    case 'LANDING_CANDIDATE_DECLINED': return t('sessions.deliveryLineLandingCandidateDeclined');
     case 'CRITERIA_APPROVED': return t('sessions.deliveryLineCriteriaApproved');
     case 'CRITERIA_REJECTED': return t('sessions.deliveryLineCriteriaRejected');
     case 'NOBODY_HAS_THIS': return t('sessions.deliveryLineNobodyHasThis', { task });

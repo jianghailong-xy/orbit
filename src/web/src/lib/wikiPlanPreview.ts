@@ -314,7 +314,8 @@ export function wikiPlanFoldPlace(rows: readonly WikiPlanPreviewRow[]): string {
 
 /** A covers or question rewritten, sentence by sentence (the comparison See changes draws), kept sentences included. */
 export function wikiPlanTextDiff(before: string, after: string): WikiDocSentenceRow[] {
-  const split = (text: string) => text.split(/(?<=[。！？.!?;；])\s*/u).filter((one) => one.trim().length > 0);
+  // An ASCII stop ends a sentence only before a space: "session.status" is one name.
+  const split = (text: string) => text.split(/(?<=[。！？；])\s*|(?<=[.!?;])\s+/u).filter((one) => one.trim().length > 0);
   return wikiDocSentenceDiff(split(before), split(after)).rows;
 }
 
@@ -412,9 +413,10 @@ export interface WikiPlanDirRow {
   /**
    * changed: a document the change changes, in its category; added: a new one; moved: one the change files under
    * another category, where it lands; ghost: where that one stood; shifted: one the change leaves as it was, whose
-   * number moves because a document before it left its category.
+   * number moves because a document before it left its category; same: one it leaves alone, number and all (only the
+   * directory tree lists these).
    */
-  kind: 'changed' | 'added' | 'moved' | 'ghost' | 'shifted';
+  kind: 'changed' | 'added' | 'moved' | 'ghost' | 'shifted' | 'same';
   slug: string;
   /** Its number once the change is in; a ghost's, where it stood. */
   number: string;
@@ -453,6 +455,33 @@ function numbersOf(categories: ReadonlyArray<{ key: string }>, docs: readonly Di
   return out;
 }
 
+/** The plan's documents before a change and after it, placed as the press places them, with their numbers. */
+function placedBy(base: Pick<WikiPlanVersion, 'categories' | 'docs'>, draft: NonNullable<WikiChatPlanChangeView['draft']>) {
+  const categories = [...base.categories, ...draft.categories];
+  const before: DirDoc[] = base.docs.map((doc) => ({ slug: doc.slug, category: doc.category, title: doc.title }));
+  const after: DirDoc[] = [...before];
+  for (const next of draft.docs) {
+    const one = { slug: next.slug, category: next.category, title: next.title };
+    const at = after.findIndex((doc) => doc.slug === next.slug);
+    if (at >= 0 && after[at]!.category === next.category) after[at] = one;
+    else {
+      if (at >= 0) after.splice(at, 1);
+      const last = after.map((doc) => doc.category).lastIndexOf(next.category);
+      after.splice(last < 0 ? after.length : last + 1, 0, one);
+    }
+  }
+  return { categories, before, after, was: numbersOf(base.categories, before), now: numbersOf(categories, after) };
+}
+
+/** Rows in the order of their numbers; a ghost sits where it stood, just before the document now at its number. */
+function byPlace(a: WikiPlanDirRow, b: WikiPlanDirRow): number {
+  const placeOf = (row: WikiPlanDirRow) => {
+    const [c, n] = row.number.split('.').map(Number);
+    return c! * 10000 + n! * 10 + (row.kind === 'ghost' ? 0 : 1);
+  };
+  return placeOf(a) - placeOf(b);
+}
+
 /**
  * What a plan card's change does to the plan's table of contents (board wiki-plan-change-diff 04 ④): only the categories
  * it touches, each with the documents it changes, adds or files there, where a moved one stood, and the documents whose
@@ -470,21 +499,7 @@ export function wikiPlanDirectory(
 ): WikiPlanDirGroup[] {
   const draft = change.draft;
   if (!draft) return [];
-  const categories = [...base.categories, ...draft.categories];
-  const before: DirDoc[] = base.docs.map((doc) => ({ slug: doc.slug, category: doc.category, title: doc.title }));
-  const after: DirDoc[] = [...before];
-  for (const next of draft.docs) {
-    const one = { slug: next.slug, category: next.category, title: next.title };
-    const at = after.findIndex((doc) => doc.slug === next.slug);
-    if (at >= 0 && after[at]!.category === next.category) after[at] = one;
-    else {
-      if (at >= 0) after.splice(at, 1);
-      const last = after.map((doc) => doc.category).lastIndexOf(next.category);
-      after.splice(last < 0 ? after.length : last + 1, 0, one);
-    }
-  }
-  const was = numbersOf(base.categories, before);
-  const now = numbersOf(categories, after);
+  const { categories, before, after, was, now } = placedBy(base, draft);
   const changed = new Set(draft.docs.map((doc) => doc.slug));
   const titleOf = (key: string) => categories.find((one) => one.key === key)?.title ?? key;
 
@@ -563,15 +578,10 @@ export function wikiPlanDirectory(
       stops: stopsOf(doc.slug),
     });
   }
-  const placeOf = (row: WikiPlanDirRow) => {
-    const [c, n] = row.number.split('.').map(Number);
-    // A ghost sits where it stood, just before the document now at its number.
-    return c! * 10000 + n! * 10 + (row.kind === 'ghost' ? 0 : 1);
-  };
   return categories
     .filter((category) => groups.has(category.key))
     .map((category) => {
-      const rows = groups.get(category.key)!.sort((a, b) => placeOf(a) - placeOf(b));
+      const rows = groups.get(category.key)!.sort(byPlace);
       const out: WikiPlanDirGroup['rows'] = [];
       for (let i = 0; i < rows.length; ) {
         // Shifted documents: the first stays a row, two or more after it fold.
@@ -611,4 +621,64 @@ export function wikiPlanDirFoldLine(rows: readonly WikiPlanDirRow[], t: WikiT = 
     wasFirst: first.was!,
     wasLast: last.was!,
   });
+}
+
+/**
+ * The wiki's directory column while a preview is open (board wiki-plan-change-diff 04 ⑤): every category of the plan as
+ * the change leaves it, the Documents block's rows among the documents it leaves alone. Beside a change one neighbour
+ * stays on each side; the rest of a run folds, as does a category the change does not touch.
+ */
+export function wikiPlanTree(
+  base: Pick<WikiPlanVersion, 'categories' | 'docs'>,
+  change: WikiChatPlanChangeView,
+  directory: readonly WikiPlanDirGroup[],
+): WikiPlanDirGroup[] {
+  if (!change.draft) return [];
+  const { categories, after, now } = placedBy(base, change.draft);
+  const calm = (row: WikiPlanDirRow | undefined) => row === undefined || row.kind === 'same' || row.kind === 'shifted';
+  return categories.flatMap((category) => {
+    const group = directory.find((one) => one.key === category.key);
+    const touched = (group?.rows ?? []).flatMap((one) => ('row' in one ? [one.row] : one.fold));
+    const listed = new Set(touched.filter((row) => row.kind !== 'ghost').map((row) => row.slug));
+    const same = after
+      .filter((doc) => doc.category === category.key && !listed.has(doc.slug))
+      .map((doc): WikiPlanDirRow => ({ kind: 'same', slug: doc.slug, number: now.get(doc.slug)!, was: null, title: doc.title, titleBefore: null, note: '', stops: [] }));
+    const rows = [...touched, ...same].sort(byPlace);
+    if (rows.length === 0) return [];
+    const out: WikiPlanDirGroup['rows'] = [];
+    let run: WikiPlanDirRow[] = [];
+    const flush = () => {
+      if (run.length > 1) out.push({ fold: run });
+      else for (const row of run) out.push({ row });
+      run = [];
+    };
+    rows.forEach((row, i) => {
+      if (calm(row) && calm(rows[i - 1]) && calm(rows[i + 1])) run.push(row);
+      else {
+        flush();
+        out.push({ row });
+      }
+    });
+    flush();
+    return [{ key: category.key, title: category.title || category.key, opens: group?.opens ?? false, rows: out }];
+  });
+}
+
+/** A fold of the directory column: "1.1–1.3 · 3 unchanged", "4.3–4.5 · 3 unchanged, were 4.4–4.6". */
+export function wikiPlanTreeFoldLine(rows: readonly WikiPlanDirRow[], t: WikiT = activeT()): string {
+  const first = rows[0]!;
+  const last = rows[rows.length - 1]!;
+  return first.was
+    ? t('wiki.previewTreeFoldWere', {
+        first: first.number,
+        last: last.number,
+        count: String(rows.length),
+        wasFirst: first.was,
+        wasLast: last.was!,
+      })
+    : t('wiki.previewTreeFold', {
+        first: first.number,
+        last: last.number,
+        count: String(rows.length),
+      });
 }

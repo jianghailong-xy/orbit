@@ -56,11 +56,11 @@ class EvidenceDecisionReceiptTest {
 
         assertEquals("Show the note", EvidenceDecisionReceipt.noteToggle(confirm, open = false))
         assertEquals("Hide the note", EvidenceDecisionReceipt.noteToggle(confirm, open = true))
-        assertEquals("Note：Verified commit.", EvidenceDecisionReceipt.noteLine(confirm, "Verified commit."))
+        assertEquals("Note: Verified commit.", EvidenceDecisionReceipt.noteLine(confirm, "Verified commit."))
 
         assertEquals("Show the reason", EvidenceDecisionReceipt.noteToggle(sendBack, open = false))
         assertEquals("Hide the reason", EvidenceDecisionReceipt.noteToggle(sendBack, open = true))
-        assertEquals("the reason it was sent back：Missing test.", EvidenceDecisionReceipt.noteLine(sendBack, "Missing test."))
+        assertEquals("Reason: Missing test.", EvidenceDecisionReceipt.noteLine(sendBack, "Missing test."))
     }
 
     @Test fun copyMatchesWebAndIosSources() {
@@ -84,9 +84,13 @@ class EvidenceDecisionReceiptTest {
             assertEquals(english.t(key), word(EvidenceDecisionReceipt))
             assertEquals(chinese.t(key), word(zh))
         }
-        for (key in listOf(Projects.evidenceReceiptNote, Projects.evidenceReceiptReason, Projects.evidenceDecisionRev)) {
+        for (key in listOf(Projects.evidenceReceiptNoteLabel, Projects.evidenceReceiptReasonLabel, Projects.evidenceDecisionRev)) {
             assertTrue("the web reads $key", web.contains("'$key'"))
         }
+        assertEquals(english.t(Projects.evidenceReceiptNoteLabel), EvidenceDecisionReceipt.receiptNoteLabel)
+        assertEquals(chinese.t(Projects.evidenceReceiptNoteLabel), zh.receiptNoteLabel)
+        assertEquals(english.t(Projects.evidenceReceiptReasonLabel), EvidenceDecisionReceipt.receiptReasonLabel)
+        assertEquals(chinese.t(Projects.evidenceReceiptReasonLabel), zh.receiptReasonLabel)
         val confirm = decided(decision = "CONFIRM", note = "ok")
         val sendBack = decided(decision = "SEND_BACK", note = "no")
         assertEquals(chinese.t(Projects.evidenceReceiptNote, mapOf("note" to "ok")), zh.noteLine(confirm, "ok"))

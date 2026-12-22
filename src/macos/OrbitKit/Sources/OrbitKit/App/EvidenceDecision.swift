@@ -613,6 +613,8 @@ public enum EvidenceDecisions {
         public var claimHide: String { l10n.t(OrbitL10n.Projects.evidenceDecisionClaimHide) }
         public var recordedHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionRecordedHeading) }
         public var agentRecordedHeading: String { l10n.t(OrbitL10n.Projects.evidenceDecisionAgentRecorded) }
+        public var receiptReasonLabel: String { l10n.t(OrbitL10n.Projects.evidenceReceiptReasonLabel) }
+        public var receiptNoteLabel: String { l10n.t(OrbitL10n.Projects.evidenceReceiptNoteLabel) }
         public var sentToCoordinator: String { l10n.t(OrbitL10n.Projects.evidenceDecisionSentToCoordinator) }
         /// `rev 8`, after the task's id on a card's address.
         public func rev(_ revision: String) -> String {
@@ -878,6 +880,11 @@ public enum EvidenceDecisions {
     /// card, and the heading is where a reader tells them apart.
     public static let recordedHeading = en.recordedHeading
     public static let agentRecordedHeading = en.agentRecordedHeading
+    /// The label over a send-back's reason, as the receipt shows it (web: `DECISION_RECEIPT_REASON`).
+    public static let receiptReasonLabel = en.receiptReasonLabel
+    /// The label over a confirm's note: it is not a reason anything was sent back (web:
+    /// `DECISION_RECEIPT_NOTE`).
+    public static let receiptNoteLabel = en.receiptNoteLabel
 
     /// A receipt's note under its label: a send-back's reason (`projects.evidenceReceiptReason`), or a
     /// confirm's note, which is not a reason anything was sent back (`projects.evidenceReceiptNote`).

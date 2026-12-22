@@ -77,7 +77,12 @@ public enum TaskAccountHoldCopy {
     /// Where "Run pinned tasks elsewhere" is: Model routing (`SETTING_ROWS.relaxBlockedPins`).
     public static let relaxSettingKey = "relaxBlockedPins"
 
-    /// Model routing on the web, at "Run pinned tasks elsewhere": the apps have no page of their own for it.
+    /// Where "Run pinned tasks elsewhere" is in-app: Model routing (`SettingsPage.modelRouting`).
+    public static var relaxSettingPlace: SettingPlace? {
+        SettingsFromConversation.place(relaxSettingKey)
+    }
+
+    /// Model routing on the web, at "Run pinned tasks elsewhere".
     public static func relaxPinsURL(base: URL) -> URL {
         var parts = URLComponents(url: base.appendingPathComponent("settings/providers/routing"),
                                   resolvingAgainstBaseURL: false)

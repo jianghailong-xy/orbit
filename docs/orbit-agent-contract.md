@@ -343,7 +343,7 @@ not created again. A declined card stops at the owner, and a CLI call cannot ove
 §0 is also the first thing every agent Orbit runs reads. The text is not one constant: it is a registry of **units**
 composed per **session shape** and **engine profile** (`src/runner-go/instruction_units.go`; design:
 [`agent-instructions-design.md`](./agent-instructions-design.md), §8 is how to extend it). The first unit is the
-**agent primer** (`agent_primer.go`; primer `1.8.2`, written from contract `1.16.0`): its first line names both versions, it
+**agent primer** (`agent_primer.go`; primer `1.8.3`, written from contract `1.16.0`): its first line names both versions, it
 says the rules of §0 in short paragraphs, names tools by their MCP names and carries no engine's spelling of them and
 no path. The units after it are the paragraphs only some sessions need, each with its owner, its kind, the sessions it
 applies to, the Orbit tools it names and the eval scenarios that fail without it.

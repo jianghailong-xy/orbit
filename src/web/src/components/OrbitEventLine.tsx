@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { CheckOutlined, CloudServerOutlined, CopyOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloudServerOutlined, CopyOutlined, WarningOutlined } from '@ant-design/icons';
 import { t as englishT, type createTranslator } from '@orbit/shared';
 import { copyText } from '../lib/clipboard';
 import { describeNote } from '../lib/deliveredMessage';
 import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import type { OrbitEventFact, OrbitEventKind, OrbitEventTone } from '../lib/orbitWrittenNotice';
-import { relTime } from './Transcript';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
+import { Tooltip } from './ui/Tooltip';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -41,7 +43,7 @@ function eventMark(kind: OrbitEventKind): ReactNode {
 
 /** A sandbox's id in a fact: a button that copies it, and the way to it in the session's Sandboxes when it is there. */
 function SandboxIdActions({ id, onOpen }: { id: string; onOpen?: () => void }) {
-  const { t } = useLocale();
+  const { t, resolved } = useLocale();
   const [copied, setCopied] = useState(false);
   const copyLabel = copied ? t('sessions.transcriptCopied') : t('sessions.transcriptCopySandboxId');
   return (
@@ -118,7 +120,7 @@ export function OrbitEventLine({
   /** How far a turn written into the running turn has got (`steerDeliveryState(...).label`). */
   steer?: string;
 }) {
-  const { t } = useLocale();
+  const { t, resolved } = useLocale();
   const displayTitle = title ?? t('sessions.transcriptFromOrbit');
   const displayName = name ?? orbitEventName(note, t);
   const hasFacts = Boolean(facts && facts.length > 0);
@@ -132,20 +134,20 @@ export function OrbitEventLine({
       data-orbit-event-tone={tone}
     >
       <details className="bgwake-fold">
-        <summary className="bgwake-row">
-          <span className="bgwake-mark orbitwake-mark">{eventMark(kind)}</span>
-          <span className="bgwake-title">{displayTitle}</span>
-          {displayName && <span className="orbitwake-sep" aria-hidden="true">·</span>}
-          {displayName && <span className="bgwake-name">{displayName}</span>}
-          {badge && <span className="bgwake-status orbitwake-badge">{badge}</span>}
-          <span className="orbitwake-trail">
-            {ts && <span className="bgwake-time">{relTime(ts, t)}</span>}
-            <span className="bgwake-details-label">
-              {t('sessions.transcriptDetails')}
-              <RightOutlined className="bgwake-caret" />
+        <Tooltip content={displayName} truncatedOnly>
+          <summary className="bgwake-row">
+            <span className="bgwake-mark orbitwake-mark">{eventMark(kind)}</span>
+            <span className="bgwake-title">{displayTitle}</span>
+            {displayName && <span className="orbitwake-sep" aria-hidden="true">·</span>}
+            {displayName && <span className="bgwake-name">{displayName}</span>}
+            {badge && <span className="bgwake-status orbitwake-badge">{badge}</span>}
+            <span className="orbitwake-trail">
+              {ts && <span className="bgwake-time">{decisionReceiptTime(ts, undefined, dateLocales(resolved))}</span>}
+              <span className="sr-only">{t('sessions.transcriptDetails')}</span>
+              <span className="orbitwake-chev" aria-hidden="true">›</span>
             </span>
-          </span>
-        </summary>
+          </summary>
+        </Tooltip>
         <div className="bgwake-body">
           {hasFacts && (
             <dl className="orbitwake-facts">

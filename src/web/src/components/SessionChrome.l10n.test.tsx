@@ -283,7 +283,8 @@ describe('a delivery line’s sentence', () => {
 
   it('is drawn in Chinese with where it was sent', async () => {
     await mountZh(<CoordinatorDeliveryLine card={card('DEPENDENT_READY', 1)} text="told" />, zh('sessions.deliveryLineSessionTold'));
-    expect(container.querySelector('.coordinator-delivery-sentence')?.textContent).toBe(zh('sessions.deliveryLineDependentReady', { task: 'Use {count} and $&' }));
+    expect(container.querySelector('.coordinator-delivery-head')?.textContent).toBe('现在可以开始');
+    expect(container.querySelector('.coordinator-delivery-sentence')?.textContent).toBe('Use {count} and $&');
     expect(container.querySelector('.coordinator-delivery-sent')?.textContent).toContain('已发送给此会话');
   });
 });

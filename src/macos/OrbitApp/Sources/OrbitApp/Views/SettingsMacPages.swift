@@ -296,6 +296,7 @@ struct SettingsMacNotificationsPage: View {
                 .settingRow("notifyAgentMessage")
             }
         }
+        .settingsAnchorScroll()
         .onAppear {
             guard !seeded else { return }
             seeded = true
@@ -356,6 +357,7 @@ struct SettingsMacAppearancePage: View {
                 .settingRow("uiLanguage")
             }
         }
+        .settingsAnchorScroll()
     }
 }
 

@@ -24,10 +24,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -214,6 +216,13 @@ internal fun settingsNeedsYouValue(count: Int, l10n: OrbitL10n = OrbitL10n(UiLan
 /** SettingsCopy's hints for the Sessions page's other rows, each its row's footer there, in the web Settings page's words. */
 internal const val DEFAULT_PERMISSION_HINT = "The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in."
 internal const val SESSION_ORCHESTRATION_HINT = "Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused."
+internal const val CARD_FREE_TASK_CREATES = "Tasks a session files without asking"
+internal const val CARD_FREE_TASK_CREATES_HINT = "After this many, each task a session creates waits for your OK on a card. 0 asks for every one."
+internal const val DEFAULT_CARD_FREE_TASK_CREATES = 8
+internal const val MAX_CARD_FREE_TASK_CREATES = 50
+internal fun cardFreeTaskCreates(preferences: JsonObject?): Int =
+    (preferences?.get("cardFreeTaskCreates") as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.coerceIn(0, MAX_CARD_FREE_TASK_CREATES)
+        ?: DEFAULT_CARD_FREE_TASK_CREATES
 internal const val SUGGESTED_REPLIES = "Suggested replies"
 internal const val SUGGESTED_REPLIES_HINT = "When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account."
 
@@ -648,6 +657,13 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
             SettingsSwitch(l10n.t(Settings.sessionOrchestration), on("enableOrchestration"), record.ready, Modifier.settingRow("enableOrchestration")) { preference("enableOrchestration", JsonPrimitive(it)) }
             SettingChangedLine("enableOrchestration", user, preference)
         }
+        val cardFreeCount = cardFreeTaskCreates(preferences)
+        SettingsGroup(null, footer = CARD_FREE_TASK_CREATES_HINT) {
+            CardFreeTaskCreatesRow(cardFreeCount, record.ready, Modifier.settingRow("cardFreeTaskCreates")) { next ->
+                if (next != cardFreeCount) preference("cardFreeTaskCreates", JsonPrimitive(next))
+            }
+            SettingChangedLine("cardFreeTaskCreates", user, preference)
+        }
         // The engine's guess at the next message after a Claude turn (docs/prompt-suggestions-design.md).
         SettingsGroup(null, footer = l10n.t(Settings.suggestedRepliesFull)) {
             SettingsSwitch(l10n.t(Settings.suggestedReplies), on("promptSuggestions"), record.ready, Modifier.settingRow("promptSuggestions")) { preference("promptSuggestions", JsonPrimitive(it)) }
@@ -737,6 +753,33 @@ internal fun SettingsSwitch(title: String, checked: Boolean, enabled: Boolean, m
     ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), supportingContent = detail?.let { { Text(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = change))
+}
+
+@Composable
+private fun CardFreeTaskCreatesRow(count: Int, enabled: Boolean, modifier: Modifier = Modifier, change: (Int) -> Unit) {
+    ListItem(
+        headlineContent = { Text(CARD_FREE_TASK_CREATES) },
+        colors = settingsRowColors(),
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { change((count - 1).coerceAtLeast(0)) }, enabled = enabled && count > 0,
+                    modifier = Modifier.testTag("card-free-task-creates-decrease")) {
+                    Text("−", Modifier.clearAndSetSemantics { contentDescription = "Decrease $CARD_FREE_TASK_CREATES" },
+                        style = MaterialTheme.typography.titleMedium)
+                }
+                Text("$count", Modifier.widthIn(min = 24.dp).testTag("card-free-task-creates-value"),
+                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { change((count + 1).coerceAtMost(MAX_CARD_FREE_TASK_CREATES)) },
+                    enabled = enabled && count < MAX_CARD_FREE_TASK_CREATES,
+                    modifier = Modifier.testTag("card-free-task-creates-increase")) {
+                    Text("+", Modifier.clearAndSetSemantics { contentDescription = "Increase $CARD_FREE_TASK_CREATES" },
+                        style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 /**

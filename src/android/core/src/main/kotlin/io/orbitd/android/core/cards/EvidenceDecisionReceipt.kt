@@ -18,6 +18,8 @@ open class EvidenceDecisionReceiptWords(val l10n: OrbitL10n = OrbitL10n(UiLangua
     val agentRecordedHeading get() = l10n.t(Projects.evidenceDecisionAgentRecorded)
     val confirmAction get() = l10n.t(Projects.evidenceDecisionConfirm)
     val sendBackAction get() = l10n.t(Projects.evidenceDecisionSendBack)
+    val receiptNoteLabel get() = l10n.t(Projects.evidenceReceiptNoteLabel)
+    val receiptReasonLabel get() = l10n.t(Projects.evidenceReceiptReasonLabel)
 
     fun recordedByAgent(decided: JsonObject): Boolean = decided.text("decidedByType") == "AGENT"
 
@@ -39,7 +41,7 @@ open class EvidenceDecisionReceiptWords(val l10n: OrbitL10n = OrbitL10n(UiLangua
         if (open) Projects.evidenceReceiptHideNote else Projects.evidenceReceiptShowNote
     } else if (open) Projects.evidenceReceiptHideReason else Projects.evidenceReceiptShowReason)
 
-    /** `Note：…` under a confirmation, `the reason it was sent back：…` under a send-back. */
+    /** `Note: …` under a confirmation, `Reason: …` under a send-back. */
     fun noteLine(decided: JsonObject, note: String): String =
         l10n.t(if (decided.text("decision") == "CONFIRM") Projects.evidenceReceiptNote else Projects.evidenceReceiptReason, mapOf("note" to note))
 }

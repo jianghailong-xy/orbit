@@ -115,6 +115,8 @@ public enum SettingsFromConversation {
             // Providers → Model routing on the web, a page with no sections: `Settings › Model routing`.
             row("modelRouting", Settings.routeByTier, .modelRouting, Settings.pageModelRouting, nil),
             row("optimizeFor", Settings.optimizeFor, .modelRouting, Settings.pageModelRouting, nil),
+            row("relaxBlockedPins", Settings.runPinnedElsewhere, .modelRouting, Settings.pageModelRouting, nil),
+            row("subagentBlockedProviders", Settings.subagentBlockedProviders, .modelRouting, Settings.pageModelRouting, nil),
             row("defaultPermissionMode", Settings.defaultPermissionMode, .general, Settings.pageGeneral, Settings.sectionNewSessions),
             row("enableOrchestration", Settings.letSessionsOrchestrate, .general, Settings.pageGeneral, Settings.sectionOrchestration),
             row("cardFreeTaskCreates", Settings.cardFreeTaskCreates, .general, Settings.pageGeneral, Settings.sectionOrchestration),
@@ -123,19 +125,29 @@ public enum SettingsFromConversation {
         ])
     }()
 
-    /// The keys with no row of their own in Settings (the composer's defaults, the SubAgent providers list), by title.
+    /// The keys with no row of their own in Settings (the composer's defaults, the coordinator liveness window), by title.
     private static let rowless: [String: String] = [
         "defaultModel": OrbitL10n.Settings.providersDefaultModel,
         "defaultModels": OrbitL10n.Sessions.approvalSettingsDefaultModels,
         "defaultEffort": OrbitL10n.Sessions.approvalSettingsDefaultEffort,
-        "subagentBlockedProviders": OrbitL10n.Sessions.approvalSettingsSubagentProviders,
-        "relaxBlockedPins": OrbitL10n.Sessions.approvalSettingsPinnedElsewhere,
+        "coordinatorLivenessWindowSeconds": OrbitL10n.Sessions.approvalSettingsLivenessWindow,
     ]
+
+    /// The URL scheme for links to a Settings row (`orbit-settings:<key or anchor>`).
+    public static let scheme = "orbit-settings"
 
     /// The row an `orbit-settings:` link or a key names, in either spelling the web takes (`agentLanguage` is the
     /// row's anchor, `translationAgentLanguage` its key). Nil for a name with no row in Settings.
     public static func place(_ name: String) -> SettingPlace? {
         rows[name == "agentLanguage" ? "translationAgentLanguage" : name]
+    }
+
+    /// The row an `orbit-settings:<name>` URL names (accepting both preference keys and the `agentLanguage`
+    /// anchor alias), or nil for any other scheme or an unmapped name.
+    public static func place(for url: URL) -> SettingPlace? {
+        guard url.scheme?.lowercased() == scheme else { return nil }
+        let name = String(url.absoluteString.dropFirst(scheme.count + 1))
+        return place(name)
     }
 
     /// A key's title as the card shows it, row or not.
@@ -215,6 +227,19 @@ public enum SettingsFromConversation {
                 return providers.compactMap(\.asString).joined(separator: ", ")
             }
             return l10n.t(OrbitL10n.Common.none)
+        case "coordinatorLivenessWindowSeconds":
+            if let seconds = value.intValue {
+                if seconds > 0, seconds % 86_400 == 0 {
+                    return l10n.t(OrbitL10n.Sessions.approvalSettingsDurationDays, ["count": .number(seconds / 86_400)])
+                }
+                if seconds > 0, seconds % 3_600 == 0 {
+                    return l10n.t(OrbitL10n.Sessions.approvalSettingsDurationHours, ["count": .number(seconds / 3_600)])
+                }
+                if seconds > 0, seconds % 60 == 0 {
+                    return l10n.t(OrbitL10n.Sessions.approvalSettingsDurationMinShort, ["count": .number(seconds / 60)])
+                }
+                return l10n.t(OrbitL10n.Sessions.approvalSettingsDurationSecShort, ["count": .text(String(seconds))])
+            }
         default: break
         }
         if case .null = value { return l10n.t(OrbitL10n.Sessions.approvalSettingsDefault) }

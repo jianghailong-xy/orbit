@@ -44,6 +44,15 @@ internal fun ModelRoutingPage(api: ManagementApi, revision: Long) {
     val preference = rememberPreferenceWrite(api, record)
     val user = record.value as? JsonObject
     val preferences = user?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
+    var providers by remember(api) { mutableStateOf<List<SubagentProvider>?>(null) }
+    var tiersFailure by remember(api) { mutableStateOf<String?>(null) }
+    var tierReads by remember { mutableIntStateOf(0) }
+    var retries by remember { mutableIntStateOf(0) }
+    var editingProviders by remember { mutableStateOf(false) }
+    LaunchedEffect(api, revision, tierReads, retries) {
+        try { providers = Subagents.decode(api.get("providers/subagent-tiers")); tiersFailure = null }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { tiersFailure = ModelRouting.errorMessage(e) }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(l10n.t(Settings.modelRoutingDescription), Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -77,29 +86,55 @@ internal fun ModelRoutingPage(api: ManagementApi, revision: Long) {
                 }
                 SettingChangedLine("optimizeFor", user, preference)
             }
+            HorizontalDivider()
+            val relaxBlockedPins = (preferences["relaxBlockedPins"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
+            SettingsSwitch(l10n.t(Settings.runPinnedElsewhere), relaxBlockedPins, record.ready, Modifier.settingRow("relaxBlockedPins"),
+                detail = l10n.t(Settings.runPinnedElsewhereDescription)) {
+                preference("relaxBlockedPins", JsonPrimitive(it))
+            }
+            SettingChangedLine("relaxBlockedPins", user, preference)
+            HorizontalDivider()
+            val blocked = Subagents.blocked(user ?: JsonObject(emptyMap()))
+            ListItem(
+                headlineContent = { Text(l10n.t(Settings.subagentBlockedProviders)) },
+                supportingContent = { Text(Subagents.providersLine(providers, blocked, l10n)) },
+                trailingContent = {
+                    OutlinedButton(onClick = { editingProviders = true }, enabled = providers != null && record.ready,
+                        modifier = Modifier.testTag("model-routing-subagent-providers")) {
+                        Text(l10n.t(Common.edit), maxLines = 1)
+                    }
+                },
+                colors = settingsRowColors(),
+                modifier = Modifier.settingRow("subagentBlockedProviders")
+                    .clickable(enabled = providers != null && record.ready, role = Role.Button) { editingProviders = true },
+            )
+            SettingChangedLine("subagentBlockedProviders", user, preference)
         }
-        ModelsGroup(api, revision)
+        val listedProviders = providers
+        if (editingProviders && listedProviders != null) {
+            SubagentProvidersDialog(listedProviders, Subagents.blocked(user ?: JsonObject(emptyMap())),
+                onDismiss = { editingProviders = false }) { list ->
+                if (!record.mutate {
+                        api.patch("users/me/preferences", buildJsonObject { putJsonArray("subagentBlockedProviders") { list.forEach { add(it) } } })
+                    }) throw IllegalStateException(l10n.t(Settings.subagentsSaveBlockedFailed))
+            }
+        }
+        ModelsGroup(api, revision, providers, tiersFailure, onTierSaved = { tierReads++ }, onRetry = { tiersFailure = null; retries++ })
         Spacer(Modifier.height(48.dp))
     }
 }
 
 /** The Models group: the period, then every model's row in its section, then the two footnotes. */
 @Composable
-private fun ModelsGroup(api: ManagementApi, revision: Long) {
+private fun ModelsGroup(api: ManagementApi, revision: Long, providers: List<SubagentProvider>?, tiersFailure: String?,
+                        onTierSaved: () -> Unit, onRetry: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     var period by rememberSaveable { mutableStateOf(ReportPeriod.DEFAULT) }
-    var providers by remember(api) { mutableStateOf<List<SubagentProvider>?>(null) }
     var groups by remember(api) { mutableStateOf<List<SubagentReportGroup>?>(null) }
-    var tiersFailure by remember(api) { mutableStateOf<String?>(null) }
     var reportFailure by remember(api) { mutableStateOf<String?>(null) }
     var saveFailure by remember { mutableStateOf<String?>(null) }
-    var tierReads by remember { mutableIntStateOf(0) }
     var retries by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(api, revision, tierReads, retries) {
-        try { providers = Subagents.decode(api.get("providers/subagent-tiers")); tiersFailure = null }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { tiersFailure = ModelRouting.errorMessage(e) }
-    }
     LaunchedEffect(api, revision, period, retries) {
         val since = ModelRouting.since(period, System.currentTimeMillis())
         try {
@@ -111,7 +146,7 @@ private fun ModelsGroup(api: ManagementApi, revision: Long) {
         scope.launch {
             try {
                 api.patch(path, buildJsonObject { put("model", model); put("tier", tier?.let(::JsonPrimitive) ?: JsonNull) })
-                tierReads++; saveFailure = null
+                onTierSaved(); saveFailure = null
             } catch (e: CancellationException) { throw e } catch (_: Exception) { saveFailure = l10n.t(Settings.subagentsTierSaveFailed) }
         }
     }
@@ -130,7 +165,7 @@ private fun ModelsGroup(api: ManagementApi, revision: Long) {
                 failure != null -> Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(ModelRouting.loadFailed(failure, l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = { tiersFailure = null; reportFailure = null; retries++ }) { Text(l10n.t(Common.retry)) }
+                    OutlinedButton(onClick = { onRetry(); reportFailure = null; retries++ }) { Text(l10n.t(Common.retry)) }
                 }
                 listed == null || report == null -> Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(28.dp).testTag("model-routing-loading"))

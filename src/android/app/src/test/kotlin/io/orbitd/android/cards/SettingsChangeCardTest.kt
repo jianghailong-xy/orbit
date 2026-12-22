@@ -8,8 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.OwnerRequests
@@ -19,6 +21,8 @@ import io.orbitd.android.navigation.OrbitLinks
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.navigation.Origin
 import io.orbitd.android.text.MarkdownText
+import io.orbitd.android.text.ReaderResources
+import io.orbitd.android.text.rememberReaderLinkHandler
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -191,15 +195,69 @@ class SettingsChangeCardTest {
             assertEquals(OrbitRoute(Destination.SETTINGS, "appearance", recordId = it, origin = Origin.LINK), OrbitLinks.parse("orbit-settings:$it"))
         }
         // The routing switches open Providers → Model routing at their row.
-        listOf("modelRouting", "optimizeFor").forEach {
+        listOf("modelRouting", "optimizeFor", "relaxBlockedPins", "subagentBlockedProviders").forEach {
             assertEquals(OrbitRoute(Destination.SETTINGS, "model-routing", recordId = it, origin = Origin.LINK), OrbitLinks.parse("orbit-settings:$it"))
         }
         assertNull(OrbitLinks.parse("orbit-settings:nothing"))
     }
 
+    private fun linkTags(label: String): List<String> =
+        compose.onNodeWithText(label, substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .flatMap { text -> text.getLinkAnnotations(0, text.length) }
+            .mapNotNull { (it.item as? LinkAnnotation.Clickable)?.tag }
+
     @Test fun aLinkInsideAProseLineStaysALink() {
-        compose.setContent { OrbitTheme(darkTheme = false) { MarkdownText("Open [it](orbit-settings:theme) later") } }
+        val opened = mutableListOf<String>()
+        compose.setContent { OrbitTheme(darkTheme = false) {
+            MarkdownText("Open [it](orbit-settings:theme) later", Modifier, { opened += it })
+        } }
         compose.onAllNodesWithText(SettingsChangeCopy.openInSettings, useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(listOf("orbit-settings:theme"), linkTags("Open it later"))
+        compose.onNodeWithText("Open it later", substring = true, useUnmergedTree = true).performFirstLinkClick()
+        assertEquals(listOf("orbit-settings:theme"), opened)
+        val route = OrbitLinks.parse(opened.single())!!
+        assertEquals(Destination.SETTINGS, route.destination)
+        assertEquals("theme", route.recordId)
+    }
+
+    @Test fun aBoldOrbitSettingsLinkInsideAProseLineOpensSettings() {
+        val opened = mutableListOf<String>()
+        compose.setContent { OrbitTheme(darkTheme = false) {
+            MarkdownText("Open **[Theme](orbit-settings:theme)** later", Modifier, { opened += it })
+        } }
+        compose.onAllNodesWithText(SettingsChangeCopy.openInSettings, useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(listOf("orbit-settings:theme"), linkTags("Open Theme later"))
+        compose.onNodeWithText("Open Theme later", substring = true, useUnmergedTree = true).performFirstLinkClick()
+        assertEquals(listOf("orbit-settings:theme"), opened)
+        assertEquals(Destination.SETTINGS, OrbitLinks.parse(opened.single())!!.destination)
+    }
+
+    @Test fun anUnmappedOrRowlessOrbitSettingsLinkReadsAsPlainProse() {
+        val handle = runBlocking { fixture.signIn() }
+        val resources = ReaderResources(fixture.auth, handle)
+        val opened = mutableListOf<OrbitRoute>()
+        compose.setContent { OrbitTheme(darkTheme = false) {
+            val open = rememberReaderLinkHandler(resources) { opened += it }
+            Column {
+                MarkdownText("[Nothing](orbit-settings:nothing)", Modifier, open)
+                MarkdownText("See [Default model](orbit-settings:defaultModel) later", Modifier, open)
+                MarkdownText("[Coordinator liveness window](orbit-settings:coordinatorLivenessWindowSeconds)", Modifier, open)
+                MarkdownText("Try **[it](orbit-settings:nothing)** now", Modifier, open)
+            }
+        } }
+        compose.onNodeWithText("Nothing", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("See Default model later", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Coordinator liveness window", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Try it now", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText(SettingsChangeCopy.openInSettings, useUnmergedTree = true).assertCountEquals(0)
+        listOf("Nothing", "See Default model later", "Coordinator liveness window", "Try it now").forEach { label ->
+            assertEquals("$label has no tappable settings link", emptyList<String>(), linkTags(label))
+            compose.onNodeWithText(label, useUnmergedTree = true).performTouchInput { click() }
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("This file or link is unavailable on this device.", useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(emptyList<OrbitRoute>(), opened)
     }
 
     @Test fun theSettingsRowLineNamesTheConversationAndUndoWritesTheOldValue() {
