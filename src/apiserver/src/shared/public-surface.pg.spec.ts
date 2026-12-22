@@ -368,7 +368,7 @@ test('the public share surface: stored artifacts only, a paged transcript, no-st
     assert.equal(root.status, 200, root.body.toString());
     assert.deepEqual(
       Object.keys(root.json).sort(),
-      [...OLD_FIELDS, ...LINK_FIELDS, ...STATE_FIELDS, 'events', 'hasMore', 'agentName', 'activity', 'runningBgCount'].sort(),
+      [...OLD_FIELDS, ...LINK_FIELDS, ...STATE_FIELDS, 'events', 'markers', 'hasMore', 'agentName', 'activity', 'runningBgCount'].sort(),
     );
     assert.ok(root.json.activity === null || ['TURN', 'BACKGROUND_JOB', 'WAITING'].includes(root.json.activity));
     assert.ok(Number.isInteger(root.json.runningBgCount), 'runningBgCount is a count');
@@ -533,7 +533,7 @@ test('the public share surface: stored artifacts only, a paged transcript, no-st
 
     // The header is the root's — its fields, as the root answers them, and nothing else.
     const root = await visit(at(''));
-    assert.deepEqual(Object.keys(rest.json).sort(), [...OLD_FIELDS, ...STATE_FIELDS, 'agentName', 'activity', 'runningBgCount', 'events', 'after'].sort());
+    assert.deepEqual(Object.keys(rest.json).sort(), [...OLD_FIELDS, ...STATE_FIELDS, 'agentName', 'activity', 'runningBgCount', 'events', 'markers', 'after'].sort());
     for (const field of [...OLD_FIELDS, ...STATE_FIELDS, 'agentName', 'activity', 'runningBgCount']) assert.deepEqual(rest.json[field], root.json[field], field);
 
     // A conversation that moves on: the next read holds what it added and how it stands now.
@@ -637,7 +637,11 @@ test('the public share surface: stored artifacts only, a paged transcript, no-st
       const held = streams[i]!;
       const page = await visit(`${encodeURIComponent(door.token)}${door.at}/events?after=${REPLAYABLE.at(-201)}&limit=500`);
       assert.equal(page.status, 200, page.body.toString());
-      const { events: readEvents, after: _after, ...readHeader } = page.json;
+      // The page's timeline markers are its own, as its events are: the header, and so the stream's head, has none.
+      const { events: readEvents, markers: readMarkers, after: _after, ...readHeader } = page.json;
+      assert.ok(Array.isArray(readMarkers), `${door.name}: markers`);
+      for (const secret of [...OWNER_ONLY, ownerId, pub(ownerId), runnerId, pub(runnerId), 'commitToken', 'crossingKey'])
+        assert.equal(JSON.stringify(readMarkers).includes(secret), false, `${door.name}: the markers name ${secret}`);
       assert.deepEqual(
         viewerStreamCrossings({
           readEvents, readHeader, toolOutput: door.toolOutput, frames: held.frames, texts: held.texts,
@@ -757,7 +761,7 @@ test('the public share surface: stored artifacts only, a paged transcript, no-st
       assert.equal(root.status, 200, root.body.toString());
       assert.deepEqual(
         Object.keys(root.json).sort(),
-        [...OLD_FIELDS, ...LINK_FIELDS, ...STATE_FIELDS, 'events', 'hasMore', 'agentName', 'activity', 'runningBgCount'].sort(),
+        [...OLD_FIELDS, ...LINK_FIELDS, ...STATE_FIELDS, 'events', 'markers', 'hasMore', 'agentName', 'activity', 'runningBgCount'].sort(),
         end.label,
       );
       assert.equal(root.json.endReason, end.row.endReason, end.label);

@@ -91,7 +91,7 @@ final class EngineAuthTests: XCTestCase {
         r.apply(RunEvent(seq: 2, type: .assistant, payload: .object(["text": .string(expired)])))
 
         XCTAssertEqual(r.state.items.count, 2)
-        guard case .authError(_, let message) = r.state.items[1] else {
+        guard case .authError(_, let message, _) = r.state.items[1] else {
             return XCTFail("expected an authError item, got \(r.state.items[1])")
         }
         XCTAssertEqual(message, expired)
@@ -105,7 +105,7 @@ final class EngineAuthTests: XCTestCase {
         r.apply(RunEvent(seq: 3, type: .assistant, payload: .object([:])))   // no text of its own
 
         XCTAssertEqual(r.state.items.count, 1)
-        guard case .authError(_, let message) = r.state.items[0] else {
+        guard case .authError(_, let message, _) = r.state.items[0] else {
             return XCTFail("expected the streaming bubble to become an authError item")
         }
         XCTAssertEqual(message, expired)
@@ -117,7 +117,7 @@ final class EngineAuthTests: XCTestCase {
         var r = TranscriptReducer()
         r.apply(RunEvent(seq: 1, type: .error, payload: .object(["message": .string(signedOut)])))
 
-        guard case .authError(_, let message) = r.state.items.first else {
+        guard case .authError(_, let message, _) = r.state.items.first else {
             return XCTFail("expected an authError item, got \(String(describing: r.state.items.first))")
         }
         XCTAssertEqual(message, signedOut)

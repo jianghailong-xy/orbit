@@ -173,8 +173,7 @@ public enum CoordinatorQuestions {
             .map { (offset: $0.offset, record: $0.element, at: ThinkingSummary.date($0.element.resolvedAt)) }
         return oldestFirst
             .sorted { a, b in
-                if ReceiptAnchor.ascending(a.at, b.at) { return true }
-                if ReceiptAnchor.ascending(b.at, a.at) { return false }
+                if let ax = a.at, let bx = b.at, ax != bx { return ax < bx }
                 return a.offset < b.offset
             }
             .map { Receipt(record: $0.record) }

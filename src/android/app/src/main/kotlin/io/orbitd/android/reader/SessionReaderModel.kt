@@ -16,10 +16,21 @@ import kotlinx.serialization.encodeToString
 @Serializable
 internal data class ReadingBookmark(val seq: Long = 0, val offset: Int = 0, val following: Boolean = true,
     val window: ReadingWindow = ReadingWindow(), val accessRevision: Long = 0)
-internal data class ReadingState(val window: ReadingWindow = ReadingWindow(), val session: SessionState? = null,
-    val ready: Boolean = false, val loading: Boolean = false, val error: String? = null,
-    val targetSeq: Long? = null, val targetOffset: Int = 0, val targetTick: Long = 0,
-    val highlightSeq: Long? = null, val denied: Boolean = false, val firstSeed: ReadingSource? = null)
+internal data class ReadingState(
+    val window: ReadingWindow = ReadingWindow(),
+    val session: SessionState? = null,
+    val ready: Boolean = false,
+    val loading: Boolean = false,
+    val error: String? = null,
+    val targetSeq: Long? = null,
+    val targetOffset: Int = 0,
+    val targetTick: Long = 0,
+    val targetMarkerId: String? = null,
+    val targetHead: Boolean = false,
+    val highlightSeq: Long? = null,
+    val denied: Boolean = false,
+    val firstSeed: ReadingSource? = null,
+)
 
 /** Where a reading window's first content came from, kept once it is seeded (D09 P02 `source`): the device's saved copies — the
  * reader's bookmark, or the store's transcript as RealtimeCache held it — or a read from the server. */
@@ -71,6 +82,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             } else mutable.value = ReadingState(ready = true, denied = access.denied)
             if (record != null && !restoreSaved && !access.denied) openRecord(record)
             var previousEvents: List<RunEvent>? = null
+            var previousMarkers: List<TimelineMarker>? = null
             store.state.collect { live ->
                 val s = live.session?.takeIf { live.handle === handle && it.id == id } ?: return@collect
                 val denied = s.accessDenied
@@ -88,8 +100,9 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
                 } else {
                     val old = mutable.value
                     val restoring = !old.window.seeded && old.targetSeq != null
-                    val window = if ((previousEvents !== s.transcript.events || !old.window.seeded && s.transcript.seeded) && !old.loading && !restoring) old.window.live(s.transcript, following) else old.window
+                    val window = if ((previousEvents !== s.transcript.events || previousMarkers !== s.transcript.markers || !old.window.seeded && s.transcript.seeded) && !old.loading && !restoring) old.window.live(s.transcript, following) else old.window
                     previousEvents = if (!old.loading) s.transcript.events else previousEvents
+                    previousMarkers = if (!old.loading) s.transcript.markers else previousMarkers
                     val seed = old.firstSeed ?: if (!window.seeded) null else if (s.seededFromCache) ReadingSource.CACHE else ReadingSource.NETWORK
                     mutable.value = old.copy(window = window, session = s, denied = false, firstSeed = seed)
                 }
@@ -119,8 +132,20 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         fun slice(): ReadingBookmark {
             val from = if (bookmark.following) (window.events.size - count).coerceAtLeast(0) else (index - count / 3).coerceAtLeast(0)
             val events = window.events.drop(from).take(count)
-            return bookmark.copy(accessRevision = access.revision, window = window.copy(events = events, hasOlder = window.hasOlder || from > 0,
-                newerAfter = if (from + events.size < window.events.size) events.lastOrNull()?.seq else window.newerAfter))
+            val nextHasOlder = window.hasOlder || from > 0
+            val nextMarkers = TimelineMarker.merge(
+                window.markers,
+                emptyList(),
+                hasOlder = nextHasOlder,
+                minSeq = events.firstOrNull()?.seq,
+                maxSeq = if (from + events.size < window.events.size) events.lastOrNull()?.seq else null,
+            )
+            return bookmark.copy(accessRevision = access.revision, window = window.copy(
+                events = events,
+                hasOlder = nextHasOlder,
+                newerAfter = if (from + events.size < window.events.size) events.lastOrNull()?.seq else window.newerAfter,
+                markers = nextMarkers,
+            ))
         }
         var saved = slice()
         var bytes = Wire.json.encodeToString(saved).encodeToByteArray()
@@ -230,7 +255,18 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             try {
                 val page = read(recordScoped = true) { api.page("around" to record) }
                 val anchor = page.anchor ?: error("Missing anchor")
-                old.copy(window = ReadingWindow().seed(page), targetSeq = anchor.seq, targetOffset = 0, targetTick = old.targetTick + 1, highlightSeq = anchor.seq)
+                val anchorSeq = anchor.seq ?: anchor.afterSeq?.seqOrNull
+                val isHead = anchor.afterSeq == TimelineMarkerPlacement.Head || anchorSeq == null
+                val markerId = anchor.id.takeIf { anchor.kind == "marker" }
+                old.copy(
+                    window = ReadingWindow().seed(page),
+                    targetSeq = anchorSeq,
+                    targetOffset = 0,
+                    targetTick = old.targetTick + 1,
+                    targetMarkerId = markerId,
+                    targetHead = isHead,
+                    highlightSeq = anchorSeq,
+                )
             } catch (error: ApiError) {
                 if (error.status == 404) old.copy(error = "That message is not in this session") else throw error
             }
@@ -239,7 +275,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
     fun latest() {
         following = true
         page(replace = true) { old -> old.copy(window = ReadingWindow().seed(read { api.page("tail" to "200") }),
-            targetSeq = null, targetTick = old.targetTick + 1, highlightSeq = null) }
+            targetSeq = null, targetMarkerId = null, targetHead = false, targetTick = old.targetTick + 1, highlightSeq = null) }
     }
     private fun restore(seq: Long, offset: Int) {
         page(replace = true) { old ->

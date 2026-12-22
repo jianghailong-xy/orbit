@@ -32,7 +32,7 @@ import {
   type CoordinatorChatSubject,
 } from '../lib/coordinatorChat';
 import { JOB_PHASES, jobPhases, landingClockTime, landingRoundClause } from './ProjectPanoramaHeader';
-import { decisionReceiptAnchor, type ReceiptPlacement } from '../lib/decisionReceipt';
+import { placeTimelineMarker, type ReceiptPlacement, type TimelinePlacementInput } from '../lib/decisionReceipt';
 import { encodeId } from '../lib/idCodec';
 import { LANDING_FIX_COPY, heldByItsSession, openItemFixLine, openItemFixTitle } from '../lib/landingFix';
 import { abandonJob } from '../lib/projectMerge';
@@ -3097,12 +3097,43 @@ export function isOwnerExceptionCard(row: ProjectOpenItemRow): boolean {
  */
 export function exceptionCardRows(
   items: ProjectOpenItemsView | undefined,
-  events: ReadonlyArray<{ seq: number; ts?: string }>,
+  placement: TimelinePlacementInput,
+  createdAt?: string | null,
 ): Array<{ row: ProjectOpenItemRow; anchor: ReceiptPlacement | null }> {
-  return ordered(items).map((row) => ({
-    row,
-    anchor: decisionReceiptAnchor(events, row.escalatedAt ?? row.waitingSince),
-  }));
+  const settledIds = new Set((items?.settled ?? []).map((row) => row.itemId));
+  return ordered(items).map((row) => {
+    const settled = Boolean(row.outcome || settledIds.has(row.itemId));
+    const serverProjectsOpenItem =
+      !hasCardOfItsOwn(row) && row.kind !== 'START_REQUEST' && row.kind !== 'DONE_REQUEST';
+    return {
+      row,
+      anchor: placeTimelineMarker(
+        placement,
+        'open_item',
+        row.itemId,
+        {
+          at: row.escalatedAt ?? row.waitingSince,
+          historical: settled,
+          live: isOwnerExceptionCard(row),
+          createdAt: settled ? createdAt : null,
+          trackMissing: serverProjectsOpenItem,
+        },
+      ),
+    };
+  });
+}
+
+/**
+ * Every live owner exception card on the open-items read, in `ordered` priority order, regardless
+ * of whether its timeline page is currently loaded — so `DecisionRail` still points at pre-window
+ * escalations and jumps to them via `?around=open_item:<itemId>`.
+ */
+export function ownerExceptionRowsOf(
+  items: ProjectOpenItemsView | undefined,
+): ProjectOpenItemRow[] {
+  return ordered(items).filter(
+    (row) => isOwnerExceptionCard(row) && Number.isFinite(Date.parse(row.escalatedAt ?? row.waitingSince ?? '')),
+  );
 }
 
 /**

@@ -31,7 +31,7 @@ describe('a conversation', () => {
   it('draws its scheduled-task cards and change lines where they happened', () => {
     expect(SOURCE).toContain('const scheduleCards = useSessionScheduleCards(selectedTrashed ? null : selectedId);');
     expect(SOURCE).toMatch(
-      /const scheduleInserts = useSessionScheduleInserts\(\n\s+selectedTrashed \? null : selectedId,\n\s+scheduleCards,\n\s+transcriptEvents,\n\s+scheduleRun,/,
+      /const scheduleInserts = useSessionScheduleInserts\(\n\s+selectedTrashed \? null : selectedId,\n\s+scheduleCards,\n\s+timelinePlacement,\n\s+scheduleRun,/,
     );
     expect(SOURCE).toMatch(/\[\.\.\.movedInserts, \.\.\.decisionReceipts, \.\.\.questionRecords, \.\.\.ownerRequestCards, \.\.\.scheduleInserts,/);
   });

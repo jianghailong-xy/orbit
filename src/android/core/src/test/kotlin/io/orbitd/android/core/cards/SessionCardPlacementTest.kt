@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.realtime.TimelineMarker
+import io.orbitd.android.core.realtime.TimelineMarkerKind
+import io.orbitd.android.core.realtime.TimelineMarkerPlacement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -7,40 +10,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionCardPlacementTest {
-    private val created = "2026-12-07T16:00:00Z"
-    private val rowTimes = listOf(
-        "2026-12-07T17:00:00Z", // 0
-        "2026-12-07T19:00:00Z", // 1
-        "2026-12-07T23:12:00Z", // 2
-    )
+    private val rowSeqs = listOf(10L, 20L, 30L)
 
-    private fun startReceipt(at: String) = InteractionCard(
-        key = "receipt:ACCEPTANCE:p1:$at",
+    private fun marker(kind: String, refId: String, afterSeq: TimelineMarkerPlacement, at: String = "2026-12-07T17:14:00Z") =
+        TimelineMarker(
+            id = TimelineMarker.id(kind, refId),
+            kind = kind,
+            afterSeq = afterSeq,
+            at = at,
+            refId = refId,
+        )
+
+    private fun startReceipt(at: String, projectId: String = "p1") = InteractionCard(
+        key = "receipt:ACCEPTANCE:$projectId:$at",
         family = CardFamily.ACCEPTANCE,
         title = StartReceipt.heading,
         source = buildJsonObject { put("confirmedAt", at) },
         sessionId = "s1",
-        projectId = "p1",
-        objectId = "p1",
+        projectId = projectId,
+        objectId = projectId,
         binding = at,
         status = "Recorded",
     )
 
-    private fun exceptionCard(id: String, escalatedAt: String? = null, waitingSince: String? = null) = InteractionCard(
+    private fun exceptionCard(id: String, settled: Boolean = false) = InteractionCard(
         key = "item:$id",
         family = CardFamily.EXCEPTION,
         title = "Check failed",
         source = buildJsonObject {
             put("itemId", id)
             put("kind", "INTEGRATION_CHECK_FAILED")
-            escalatedAt?.let { put("escalatedAt", it) }
-            waitingSince?.let { put("waitingSince", it) }
+            if (settled) putJsonObject("outcome") { put("state", "RESOLVED") }
         },
         sessionId = "s1",
         projectId = "p1",
         objectId = id,
         binding = id,
-        actions = listOf(CardVerb.RETURN_COORDINATOR),
+        actions = if (settled) emptyList() else listOf(CardVerb.RETURN_COORDINATOR),
     )
 
     private fun approvalCard(id: String) = InteractionCard(
@@ -54,49 +60,82 @@ class SessionCardPlacementTest {
         actions = listOf(CardVerb.ALLOW, CardVerb.DENY),
     )
 
-    @Test fun startReceiptIsPlacedAtItsConfirmedMomentNeverAtTail() {
-        val fiveFourteen = startReceipt("2026-12-07T17:14:00Z")
+    @Test fun headMarkersRenderOnlyWhenNoOlderRowsExist() {
+        val old = startReceipt("2026-12-07T16:15:00Z")
+        val markers = listOf(marker(TimelineMarkerKind.ACCEPTANCE_CONFIRMATION_RECEIPT, "p1", TimelineMarkerPlacement.Head))
+
+        val pageOne = SessionCardPlacement.place(rowSeqs, markers, listOf(old), hasOlder = false)
+        assertEquals(listOf(old), pageOne.head)
+        assertTrue(pageOne.after.isEmpty())
+        assertTrue(pageOne.tail.isEmpty())
+        assertEquals(-1, pageOne.slotOf(old.key))
+
+        val paged = SessionCardPlacement.place(rowSeqs, markers, listOf(old), hasOlder = true)
+        assertTrue("head markers are suppressed when older pages remain", paged.isEmpty)
+    }
+
+    @Test fun numericAfterSeqPlacesReceiptsAndMergesAndDoneStrictlyBySeq() {
+        val receipt = startReceipt("2026-12-07T17:14:00Z")
         val approval = approvalCard("a1")
-        val placed = SessionCardPlacement.place(created, rowTimes, listOf(fiveFourteen, approval))
-        assertTrue(placed.head.isEmpty())
-        assertEquals(listOf(fiveFourteen), placed.after[0])
-        assertEquals(listOf(approval), placed.tail)
-        assertEquals(0, placed.slotOf(fiveFourteen.key))
-        assertNull(placed.slotOf(approval.key))
-    }
-
-    @Test fun receiptsOlderThanWindowLeadAtHeadOldestFirstAndPreConversationOnesAreHidden() {
-        val beforeSession = startReceipt("2026-12-07T15:00:00Z")
-        val headSecond = InteractionCard(
-            key = "receipt:CRITERIA_CHANGE:i1:",
-            family = CardFamily.CRITERIA_CHANGE,
-            title = "Decision recorded",
-            source = buildJsonObject { put("intentId", "i1"); put("decidedAt", "2026-12-07T16:40:00Z") },
-            sessionId = "s1",
-            projectId = "p1",
-            objectId = "i1",
-            binding = "",
-            status = "Recorded",
+        val merge = PromotionReceipt(buildJsonObject { put("promotionId", "pr1") }, "2026-12-07T19:00:00Z")
+        val markers = listOf(
+            marker(TimelineMarkerKind.ACCEPTANCE_CONFIRMATION_RECEIPT, "p1", TimelineMarkerPlacement.Seq(10L)),
+            marker(TimelineMarkerKind.PROMOTION_RECEIPT, "pr1", TimelineMarkerPlacement.Seq(20L)),
+            marker(TimelineMarkerKind.PROJECT_DONE_RECEIPT, "p1", TimelineMarkerPlacement.Seq(30L)),
         )
-        val headFirst = startReceipt("2026-12-07T16:15:00Z")
-        val placed = SessionCardPlacement.place(created, rowTimes, listOf(beforeSession, headSecond, headFirst))
-        assertEquals(listOf(headFirst, headSecond), placed.head)
-        assertTrue(placed.after.isEmpty())
-        assertTrue(placed.tail.isEmpty())
-        assertEquals(-1, placed.slotOf(headFirst.key))
+
+        val placed = SessionCardPlacement.place(rowSeqs, markers, listOf(receipt, approval), hasOlder = false)
+        assertTrue(placed.head.isEmpty())
+        assertEquals(listOf(receipt), placed.after[0])
+        assertEquals(listOf(approval), placed.tail)
+        assertEquals(0, placed.slotOf(receipt.key))
+        assertNull(placed.slotOf(approval.key))
+
+        val merges = SessionCardPlacement.placeMerges(rowSeqs, markers, listOf(merge), hasOlder = false)
+        assertEquals(listOf(merge), merges.after[1])
+        assertTrue(merges.head.isEmpty())
+
+        assertEquals(2, SessionCardPlacement.placeDoneReceipt(rowSeqs, markers, hasOlder = false))
     }
 
-    @Test fun exceptionsCrossHandoffBoundaryAndFallbackToTailWithoutTimestamp() {
-        val carriedOver = exceptionCard("x-old", escalatedAt = "2026-12-07T14:00:00Z")
-        val midSession = exceptionCard("x-mid", waitingSince = "2026-12-07T19:30:00Z")
-        val unparseable = exceptionCard("x-bad", waitingSince = "not-a-timestamp")
-        val placed = SessionCardPlacement.place(created, rowTimes, listOf(carriedOver, midSession, unparseable))
-        assertEquals(listOf(carriedOver), placed.head)
-        assertEquals(listOf(midSession), placed.after[1])
-        assertEquals(listOf(unparseable), placed.tail)
+    @Test fun groupedRowsMatchStepSeqViaRowContains() {
+        val receipt = startReceipt("2026-12-07T17:14:00Z")
+        val markers = listOf(marker(TimelineMarkerKind.ACCEPTANCE_CONFIRMATION_RECEIPT, "p1", TimelineMarkerPlacement.Seq(15L)))
+        val placed = SessionCardPlacement.place(
+            rowFirstSeqs = listOf(10L, 20L),
+            markers = markers,
+            cards = listOf(receipt),
+            hasOlder = false,
+            rowContains = { idx, seq -> idx == 0 && seq in 10L..19L },
+        )
+        assertEquals(listOf(receipt), placed.after[0])
     }
 
-    @Test fun ownerReceiptsAndReturnedRecordsFollowIosPlacement() {
+    @Test fun settledExceptionsWithoutMarkerStayHiddenWhileLiveExceptionsWaitOrFallbackAtTail() {
+        val settledOffWindow = exceptionCard("old-settled", settled = true)
+        val liveInWindow = exceptionCard("in-win", settled = false)
+        val liveNewUnprojected = exceptionCard("brand-new", settled = false)
+        val markers = listOf(
+            marker(TimelineMarkerKind.OPEN_ITEM, "in-win", TimelineMarkerPlacement.Seq(20L)),
+        )
+
+        val tailWindow = SessionCardPlacement.place(
+            rowSeqs, markers, listOf(settledOffWindow, liveInWindow, liveNewUnprojected),
+            hasOlder = false, liveTailSeq = 30L,
+        )
+        assertEquals(listOf(liveInWindow), tailWindow.after[1])
+        assertEquals(listOf(liveNewUnprojected), tailWindow.tail)
+        assertFalse(settledOffWindow in (tailWindow.head + tailWindow.after.values.flatten() + tailWindow.tail))
+
+        val pagedWindow = SessionCardPlacement.place(
+            rowSeqs, markers, listOf(settledOffWindow, liveInWindow, liveNewUnprojected),
+            hasOlder = true, liveTailSeq = null,
+        )
+        assertEquals(listOf(liveInWindow), pagedWindow.after[1])
+        assertTrue("when detached/paged, off-window live exceptions do not jump to tail", pagedWindow.tail.isEmpty())
+    }
+
+    @Test fun ownerReceiptsAndReturnedRecordsPlaceByMarkerAndOpenQuestionStaysAtTail() {
         val ownerReceipt = InteractionCard(
             key = "owner:t1:r1",
             family = CardFamily.OWNER_CONFIRMATION,
@@ -133,14 +172,19 @@ class SessionCardPlacementTest {
             actions = listOf(CardVerb.CONFIRM_OWNER, CardVerb.SEND_BACK),
             context = buildJsonObject { put("ownerCard", "question") },
         )
-        val placed = SessionCardPlacement.place(created, rowTimes, listOf(ownerReceipt, ownerReturned, ownerWaiting))
+        val markers = listOf(
+            marker(TimelineMarkerKind.REVIEWER_RETURN, "r2", TimelineMarkerPlacement.Seq(10L)),
+            marker(TimelineMarkerKind.OWNER_DECISION_RECEIPT, "d1", TimelineMarkerPlacement.Seq(20L)),
+        )
+        val placed = SessionCardPlacement.place(rowSeqs, markers, listOf(ownerReceipt, ownerReturned, ownerWaiting))
         assertEquals(listOf(ownerReturned), placed.after[0])
         assertEquals(listOf(ownerReceipt), placed.after[1])
         assertEquals(listOf(ownerWaiting), placed.tail)
-        assertFalse(CoordinatorCleanStart.drawsCard("2026-12-07T20:00:00Z", ownerReceipt))
+        assertEquals("owner_decision_receipt:d1", SessionCardPlacement.markerIdOf(ownerReceipt))
+        assertEquals("reviewer_return:r2", SessionCardPlacement.markerIdOf(ownerReturned))
     }
 
-    @Test fun blockedPromotionPlacesAtDecidedAtWhileLivePromotionStaysAtTail() {
+    @Test fun blockedPromotionPlacesByMarkerWhileLivePromotionStaysAtTail() {
         val blocked = InteractionCard(
             key = "promotion:p-blocked",
             family = CardFamily.PROMOTION,
@@ -164,7 +208,8 @@ class SessionCardPlacementTest {
             binding = "abc:READY",
             actions = listOf(CardVerb.CONFIRM_MERGE, CardVerb.DECLINE_MERGE),
         )
-        val placed = SessionCardPlacement.place(created, rowTimes, listOf(blocked, ready))
+        val markers = listOf(marker(TimelineMarkerKind.PROMOTION_BLOCKED, "p-blocked", TimelineMarkerPlacement.Seq(10L)))
+        val placed = SessionCardPlacement.place(rowSeqs, markers, listOf(blocked, ready))
         assertEquals(listOf(blocked), placed.after[0])
         assertEquals(listOf(ready), placed.tail)
     }

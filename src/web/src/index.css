@@ -9823,6 +9823,70 @@ button.composer-usage:focus-visible {
 .chat-mode-line.is-gap b {
   color: var(--warning);
 }
+/* Sanitized read-only timeline marker summaries on public share pages, guest views, and HTML exports. */
+.timeline-marker-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: var(--bg-subtle, rgba(127, 127, 127, 0.06));
+  border: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.timeline-marker-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.timeline-marker-summary.is-positive .timeline-marker-kind {
+  color: var(--success, var(--text-2));
+}
+.timeline-marker-summary.is-warning .timeline-marker-kind {
+  color: var(--warning);
+}
+.timeline-marker-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  flex: 1;
+}
+.timeline-marker-title {
+  color: var(--text-1);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.timeline-marker-outcome {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  color: var(--text-2);
+}
+.timeline-marker-summary.is-warning .timeline-marker-outcome {
+  color: var(--warning);
+}
+.timeline-marker-detail {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.timeline-marker-time {
+  margin-left: auto;
+  padding-left: 8px;
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
+}
 /* What is above the loaded window: a page in flight, or the way back to the first message. Sticky
    inside the scroller — it has to stay reachable wherever the reader is, and the top of the content
    is not a place they can stop: arriving there pulls in the next page, which lands anchored and
@@ -32856,13 +32920,13 @@ button.agent-progress-agent:hover {
 }
 
 /* Sticky top-right corner slot for Wiki routes where `.wk-title-row` is hidden (railed desktop & phone sub-views). */
+/* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
 .wk-chat-corner {
   position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
+  gap: 8px; align-items: flex-start;
   pointer-events: none; height: 0; overflow: visible;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
-/* The home's Run now beside Agent, 8px apart as an action beside Agent is (board docs/mocks/page-chat-trigger ⑤). */
-.wk-chat-corner { gap: 8px; align-items: flex-start; }
 .wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }
 /* Align the top breadcrumb / back row with the 32px Agent button and keep clearance so long crumbs, Contents, and
    right-aligned controls below it (e.g. Plan version, Activity space tag) never collide with the corner trigger. */
@@ -33160,13 +33224,12 @@ button.agent-progress-agent:hover {
 .wk-pv-bar > .vbar { width: 1px; height: 22px; background: var(--warning-border); }
 .wk-pv-step { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-raised); overflow: hidden; flex: none; }
 .wk-pv-step > * { padding: 2px 9px; font-size: 12.5px; line-height: 20px; white-space: nowrap; }
-.wk-pv-step > button { border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
+.wk-pv-step > button { border: 0; background: none; font: inherit; font-size: 15px; line-height: 20px; color: var(--brand); cursor: pointer; }
 .wk-pv-step > button:disabled { color: var(--text-4); cursor: default; }
 .wk-pv-step > .pv { border-right: 1px solid var(--border); }
 .wk-pv-step > .nx { border-left: 1px solid var(--border); font-weight: 600; }
 .wk-pv-step > .at { color: var(--text-1); font-variant-numeric: tabular-nums; }
 .wk-pv-step > .at > .short { display: none; }
-.wk-pv-step > button { font-size: 15px; line-height: 20px; }
 .wk-pv-bar > .wk-pv-discard { color: var(--text-2); }
 .wk-pv-more, .wk-pv-x { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0;
   border-radius: 6px; background: none; font: inherit; font-size: 17px; color: var(--text-2); cursor: pointer; }

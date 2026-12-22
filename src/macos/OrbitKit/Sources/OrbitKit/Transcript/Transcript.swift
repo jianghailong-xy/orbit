@@ -15,12 +15,12 @@ public enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
     /// turn and cut it off (`TranscriptReducer.cutByRunnerRestart`), so the row says that instead.
     /// `runnerUpdate`: the owner's Update Now cut it (`reason: runner_update`), and the row names the
     /// release it updated to (`TranscriptReducer.cutByRunnerUpdate`).
-    case interrupt(id: String, seq: Int, runnerRestart: Bool = false, runnerUpdate: RunnerUpdateCut? = nil)
-    case error(id: String, message: String)
+    case interrupt(id: String, seq: Int, runnerRestart: Bool = false, runnerUpdate: RunnerUpdateCut? = nil, ts: String? = nil)
+    case error(id: String, message: String, ts: String? = nil)
     /// A sign-in failure, rendered as a remedy card rather than an error line: the runtime reports
     /// it as ordinary assistant text (or an `error` event, when the engine never got to spawn), but
     /// the fix is a human action — so the transcript offers the sign-in instead of a diagnosis.
-    case authError(id: String, message: String)
+    case authError(id: String, message: String, ts: String? = nil)
     /// A failure that fixes itself — a spent quota, or the provider briefly unable to answer. Also
     /// plain assistant text, but neither an error to act on nor a reply: a pause, with a retry the
     /// server has already armed.
@@ -30,7 +30,7 @@ public enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
     /// runner's own login, left edits in the shared checkout. A calm note, not an error: nothing is
     /// broken (web parity: `NoticeNode`). `accountSwitch`: the session moved to another account
     /// (`noticeKind: pool-member-switched`), a line `TranscriptSettlement` mutes once it is history.
-    case notice(id: String, message: String, accountSwitch: Bool = false)
+    case notice(id: String, message: String, accountSwitch: Bool = false, ts: String? = nil)
     /// A runtime diagnostic its runner marked recoverable: an auxiliary path degraded while the turn
     /// went on (Codex failing to refresh its model catalog, say). Quieter than a notice, as web's
     /// `.chat-notice.chat-diagnostic` draws it: only the mark keeps the warning tone.
@@ -46,11 +46,11 @@ public enum TranscriptItem: Identifiable, Equatable, Sendable, Codable {
         case .assistant(let b): return b.id
         case .thinking(let b): return b.id
         case .toolCall(let c): return c.id
-        case .interrupt(let id, _, _, _): return id
-        case .error(let id, _): return id
-        case .authError(let id, _): return id
+        case .interrupt(let id, _, _, _, _): return id
+        case .error(let id, _, _): return id
+        case .authError(let id, _, _): return id
         case .autoRetry(let n): return n.id
-        case .notice(let id, _, _): return id
+        case .notice(let id, _, _, _): return id
         case .diagnostic(let d): return d.id
         case .mainCheckout(let m): return m.id
         }
@@ -151,9 +151,10 @@ public struct DiagnosticNotice: Equatable, Sendable, Codable, Identifiable {
     /// snapshot written before these were kept still decodes.
     public let component: String?
     public let code: String?
+    public let ts: String?
 
     public init(id: String, label: String, text: String, message: String, repeats: Int = 1,
-                component: String? = nil, code: String? = nil) {
+                component: String? = nil, code: String? = nil, ts: String? = nil) {
         self.id = id
         self.label = label
         self.text = text
@@ -161,6 +162,7 @@ public struct DiagnosticNotice: Equatable, Sendable, Codable, Identifiable {
         self.repeats = repeats
         self.component = component
         self.code = code
+        self.ts = ts
     }
 
     /// Whether this is Codex's missing system bubblewrap: the row that offers Fix with an agent.
@@ -190,13 +192,16 @@ public struct AutoRetryNotice: Equatable, Sendable, Codable, Identifiable {
     public var afterUserMsg: Bool
     /// Event timestamp, used to anchor relative reset durations like "Resets in 40m27s.".
     public let ts: Date?
+    /// Raw event timestamp string (`RunEvent.ts`) for `TranscriptItem.clock` / `ReceiptAnchor`.
+    public let rawTs: String?
     /// How many identical failures in a row this card stands for (web `times`): agy says its network
     /// sentence up to three times a turn, and that is one outage. Nil for one — and for a snapshot
     /// written before the count existed, which decodes without it.
     public var times: Int?
 
     public init(id: String, message: String, variant: Variant, seq: Int,
-                stale: Bool = false, afterUserMsg: Bool = false, ts: Date? = nil, times: Int? = nil) {
+                stale: Bool = false, afterUserMsg: Bool = false, ts: Date? = nil, rawTs: String? = nil,
+                times: Int? = nil) {
         self.id = id
         self.message = message
         self.variant = variant
@@ -204,6 +209,7 @@ public struct AutoRetryNotice: Equatable, Sendable, Codable, Identifiable {
         self.stale = stale
         self.afterUserMsg = afterUserMsg
         self.ts = ts
+        self.rawTs = rawTs
         self.times = times
     }
 
@@ -324,7 +330,8 @@ public struct UserBubble: Equatable, Sendable, Codable {
              taskFailure: TaskFailureCard?, sessionOpening: SessionOpeningCard?,
              scheduledRun: ScheduledRunCard?, shell: Bool, receipt: Bool,
              deliveryCode: String?, deliveryReason: String?,
-             opensTurn: TurnOpening?, translation: TurnTranslation?) {
+             opensTurn: TurnOpening?, translation: TurnTranslation?,
+             seq: Int? = nil) {
             self.id = id
             self.text = text
             self.attachments = attachments
@@ -363,6 +370,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
             self.deliveryReason = deliveryReason
             self.opensTurn = opensTurn
             self.translation = translation
+            self.seq = seq
         }
 
         init(from decoder: Decoder) throws {
@@ -722,7 +730,8 @@ public struct UserBubble: Equatable, Sendable, Codable {
                 scheduledRun: ScheduledRunCard? = nil,
                 shell: Bool = false, receipt: Bool = false,
                 deliveryCode: String? = nil, deliveryReason: String? = nil,
-                opensTurn: TurnOpening? = nil, translation: TurnTranslation? = nil) {
+                opensTurn: TurnOpening? = nil, translation: TurnTranslation? = nil,
+                seq: Int? = nil) {
         self.storage = Storage(Fields(
             id: id, text: text, attachments: attachments, ts: ts,
             clientTurnId: clientTurnId, turnId: turnId, pending: pending, queued: queued,
@@ -737,7 +746,8 @@ public struct UserBubble: Equatable, Sendable, Codable {
             runQuestion: runQuestion, runNotice: runNotice, taskFailure: taskFailure,
             sessionOpening: sessionOpening, scheduledRun: scheduledRun,
             shell: shell, receipt: receipt, deliveryCode: deliveryCode,
-            deliveryReason: deliveryReason, opensTurn: opensTurn, translation: translation
+            deliveryReason: deliveryReason, opensTurn: opensTurn, translation: translation,
+            seq: seq
         ))
     }
 

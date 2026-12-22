@@ -2418,11 +2418,18 @@ export const Transcript = memo(function Transcript({
       },
     };
   }, [activity, ended, subagentRuns, delegateStatuses]);
-  // Where each insert goes: after the last top-level card at or before its seq, keyed by that
-  // card's seq. Whichever half of the split holds the card draws it, so nothing is drawn twice,
-  // and an insert older than every loaded card is not drawn at all — UNLESS it says `head`, which
-  // is the record whose moment is above this whole window: it leads, above everything.
+  // Where each insert goes: strictly by its server-projected `afterSeq` (`anchor: number | 'head'`),
+  // placed after the last top-level card at or before `anchor`. Whichever half of the streaming split
+  // holds the card draws it, so nothing is drawn twice. An insert at a seq within the loaded `events`
+  // slice that precedes the first rendered top-level `Node` (e.g. a leading non-rendering `system`
+  // event) leads at `head` rather than being dropped.
   const { head, at: placed } = useMemo(() => {
+    let minEventSeq: number | null = null;
+    for (const ev of events) {
+      if (Number.isFinite(ev.seq) && (minEventSeq === null || ev.seq < minEventSeq)) {
+        minEventSeq = ev.seq;
+      }
+    }
     const at = new Map<number, TranscriptInsert[]>();
     const head: TranscriptInsert[] = [];
     for (const insert of inserts ?? []) {
@@ -2434,13 +2441,26 @@ export const Transcript = memo(function Transcript({
       for (const node of nodes) {
         if (Number.isFinite(node.seq) && node.seq <= insert.anchor) seq = node.seq;
       }
-      if (seq !== null) at.set(seq, [...(at.get(seq) ?? []), insert]);
+      if (seq !== null) {
+        at.set(seq, [...(at.get(seq) ?? []), insert]);
+      } else if (minEventSeq !== null && insert.anchor >= minEventSeq) {
+        head.push(insert);
+      }
     }
-    // Oldest first, because the head of a conversation reads top-down in the order things
-    // happened, and these are its oldest rows (native: `ReceiptAnchor.ascending`).
-    head.sort((a, b) => Date.parse(a.moment) - Date.parse(b.moment));
+    // Prologue inserts (`moment === ''`) lead in insertion order, followed by timestamped `'head'`
+    // markers ordered oldest-first so page 1's head reads top-down in chronological order.
+    head.sort((a, b) => {
+      const timeA = Date.parse(a.moment);
+      const timeB = Date.parse(b.moment);
+      const validA = Number.isFinite(timeA);
+      const validB = Number.isFinite(timeB);
+      if (!validA && !validB) return 0;
+      if (!validA) return -1;
+      if (!validB) return 1;
+      return timeA - timeB;
+    });
     return { head, at };
-  }, [nodes, inserts]);
+  }, [events, nodes, inserts]);
   const artifactResolve = useMemo(
     () =>
       artifactSessionId ? (artifactPath: string) => fetchSessionArtifactObjectUrl(artifactSessionId, artifactPath) : null,
@@ -2543,19 +2563,22 @@ function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
 }
 
 /**
- * Something drawn into the conversation that is not an event: it has a moment but no seq of its
- * own, like a decision recorded from this session.
+ * Something drawn into the conversation that is not a `run_event`: a server-projected timeline
+ * marker (`page.markers`) or session prologue row.
  *
- * `anchor` is where it goes — after the row holding that seq, or `'head'` when the moment is older
- * than every loaded row, which `decisionReceiptAnchor` answers for `moment`. The caller works both
- * out from the events' clocks; this component only draws the answer.
+ * `anchor` is the server-computed `afterSeq` (`number | 'head'`) — after the row holding that seq,
+ * or `'head'` on page 1 when the marker precedes the first event.
  */
 export interface TranscriptInsert {
   anchor: number | 'head';
+  /** An actionable card remains available when its original page is not loaded. */
+  live?: boolean;
   /** The door's clock. Read only to order the inserts that all lead at the head — oldest first. */
   moment: string;
   key: string;
   element: ReactNode;
+  /** True when this insert is an open/actionable card that needs the reader and must not fold. */
+  needsReader?: boolean;
 }
 
 type NodeListItem =
@@ -2605,8 +2628,8 @@ function NodeList({
   };
   // A static export has no way to open a fold, so it draws every turn as it always has.
   const blocks = useMemo(
-    () => (exporting ? items.map((item) => ({ kind: 'item' as const, item })) : foldOrbitExchanges(items, wakeName)),
-    [items, exporting, wakeName],
+    () => (exporting ? items.map((item) => ({ kind: 'item' as const, item })) : foldOrbitExchanges(items, wakeName, placed)),
+    [items, exporting, wakeName, placed],
   );
   return (
     <>
@@ -2738,8 +2761,11 @@ function orbitTurnOf(
   return null;
 }
 
-/** A turn that asks the reader something, submits a landing candidate, or went wrong, stays in view whatever opened it. */
-export function turnNeedsReader(items: NodeListItem[]): boolean {
+/** A turn that asks the reader something, submits a landing candidate, has a live actionable insert, or went wrong, stays in view whatever opened it. */
+export function turnNeedsReader(
+  items: NodeListItem[],
+  placed?: ReadonlyMap<number, TranscriptInsert[]>,
+): boolean {
   return items.some((item) =>
     (item.kind === 'node' ? [item.node] : item.nodes).some(
       (node) =>
@@ -2748,7 +2774,8 @@ export function turnNeedsReader(items: NodeListItem[]): boolean {
         || (node.kind === 'tool' && (
           /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)
           || isLandingSubmitCandidateTool(node.name)
-        )),
+        ))
+        || (placed?.get(node.seq)?.some((insert) => insert.needsReader) ?? false),
     ),
   );
 }
@@ -2761,6 +2788,7 @@ export function turnNeedsReader(items: NodeListItem[]): boolean {
 function foldOrbitExchanges(
   items: NodeListItem[],
   wakeName: WakeName,
+  placed?: ReadonlyMap<number, TranscriptInsert[]>,
 ): FoldBlock[] {
   const turns: NodeListItem[][] = [];
   for (const item of items) {
@@ -2784,7 +2812,7 @@ function foldOrbitExchanges(
     // single line its card draws, and folding it would only take that line away. An answer long
     // enough to say something stays drawn too (`foldsAtLength`).
     const answered = replies.reduce((n, text) => n + text.length, 0);
-    if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn)) {
+    if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn, placed)) {
       const seqs = turn.flatMap((item) => (item.kind === 'node' ? [item.node] : item.nodes).map((node) => node.seq));
       run.push({
         summary: {

@@ -3,7 +3,7 @@ import { type JSX } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { OpenItemFacts, ProjectOpenItemRow, ProjectOpenItemsView } from '@orbit/shared';
+import { timelineMarkerId, type OpenItemFacts, type ProjectOpenItemRow, type ProjectOpenItemsView } from '@orbit/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   HANDLED_TAG,
@@ -14,8 +14,10 @@ import {
   exceptionCardRows,
   isOwnerExceptionCard,
   itemStandingLine,
+  ownerExceptionRowsOf,
 } from './ProjectProgressStatus';
 import { projectIntegrationQuery, projectOpenItemsQuery } from '../lib/queries';
+import { createTimelinePlacementSource } from '../lib/decisionReceipt';
 
 /**
  * An exception card through the coordinator's handling of it (contract §4.7 H1–H5): handling while
@@ -287,6 +289,53 @@ describe('where exception cards are drawn', () => {
   it('keeps only owner items in the conversation, including settled owner items', () => {
     const rows = exceptionCardRows(items, [{ seq: 1, ts: at(60 * MINUTE) }]);
     expect(rows.map(({ row }) => row.itemId)).toEqual([ESCALATED_WHILE_HANDLING.itemId, ownerSettled.itemId]);
+  });
+
+  it('places only server-projected page.markers in the transcript while keeping pre-window live exceptions on DecisionRail', () => {
+    const events = [{ seq: 10, ts: at(30 * MINUTE) }, { seq: 11, ts: at(20 * MINUTE) }];
+    const preWindowLive = { ...ESCALATED_WHILE_HANDLING, itemId: 'pre-window-live', escalatedAt: at(40 * MINUTE) };
+    const inWindowSettled = { ...ownerSettled, itemId: 'in-window-settled', escalatedAt: at(25 * MINUTE) };
+    const source = createTimelinePlacementSource({
+      markers: [
+        {
+          id: timelineMarkerId('open_item', inWindowSettled.itemId),
+          kind: 'open_item',
+          refId: inWindowSettled.itemId,
+          at: inWindowSettled.escalatedAt,
+          afterSeq: 10,
+          summary: { title: inWindowSettled.title },
+        },
+      ],
+      markersSupported: true,
+      hasMoreOlder: true,
+      fallbackEvents: events,
+    });
+    const view: ProjectOpenItemsView = {
+      needsYou: [preWindowLive],
+      withCoordinator: [],
+      settled: [inWindowSettled],
+    };
+    const placed = exceptionCardRows(view, source).filter(({ anchor }) => anchor !== null);
+    expect(placed.map(({ row, anchor }) => [row.itemId, anchor])).toEqual([
+      ['in-window-settled', 10],
+    ]);
+    // Pre-window live exceptions remain visible on DecisionRail so clicking jumps via ?around=open_item:<id>.
+    expect(ownerExceptionRowsOf(view).map((row) => row.itemId)).toEqual(['pre-window-live']);
+  });
+
+  it('filters settled exceptions before conversationCreatedAt while keeping open owner items across handoffs', () => {
+    const events = [{ seq: 1, ts: at(20 * MINUTE) }];
+    const createdAt = at(30 * MINUTE);
+    const oldSettled = { ...ownerSettled, itemId: 'old-settled', escalatedAt: at(45 * MINUTE) };
+    const newSettled = { ...ownerSettled, itemId: 'new-settled', escalatedAt: at(25 * MINUTE) };
+    const oldOpen = { ...ESCALATED_WHILE_HANDLING, itemId: 'old-open', escalatedAt: at(45 * MINUTE) };
+    const rows = exceptionCardRows(
+      { needsYou: [oldOpen], withCoordinator: [], settled: [oldSettled, newSettled] },
+      events,
+      createdAt,
+    );
+    const placed = rows.filter(({ anchor }) => anchor !== null).map(({ row }) => row.itemId);
+    expect(placed).toEqual(['old-open', 'new-settled']);
   });
 
   it('never points the owner’s pinned line at a card that has ended', () => {

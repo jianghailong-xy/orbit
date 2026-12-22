@@ -35,6 +35,7 @@ import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managed
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { TimelineMarkerKind } from './timelineMarkers';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
 export type SessionResumeBlockedReason =
@@ -5277,12 +5278,14 @@ export interface SessionSearchResponse {
   hits: SessionSearchHit[];
 }
 
-/** One matching event from GET /sessions/:id/events/search — a place in the open transcript,
- *  which the client reaches by loading back to `seq`. */
+/** One matching event or sanitized timeline marker from GET /sessions/:id/events/search — a place
+ *  in the open transcript, reached by loading back to `seq` or jumping via `?around=<around>`. */
 export interface EventSearchHit {
+  /** Event sequence number for run_event hits, or the nearest preceding event seq (0 for head) for
+   *  timeline marker hits so clients that only read `seq` keep decoding cleanly. */
   seq: number;
-  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …),
-   *  so the row can show what kind of thing matched without re-deriving it from the snippet. */
+  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …) or
+   *  `'marker'` for a sanitized timeline marker hit. */
   type: string;
   /** The tool's name for a tool_use/tool_result hit, null otherwise. */
   toolName: string | null;
@@ -5292,6 +5295,13 @@ export interface EventSearchHit {
    *  every word. What to mark is found by the client inside the finished snippet, the same way the
    *  ⌘K palette does: collapsing shifts every position, so no offset can be carried. */
   snippet: string;
+  /** Jump target usable directly with `GET /sessions/:id/events/page?around=<around>` (set on
+   *  timeline marker hits as `<kind>:<refId>`). */
+  around?: string;
+  /** Canonical timeline marker id (`<kind>:<refId>`) when this hit matched a sanitized timeline marker. */
+  markerId?: string;
+  /** Timeline marker family when this hit matched a sanitized timeline marker. */
+  markerKind?: TimelineMarkerKind;
 }
 
 /** GET /sessions/:id/events/search — find within one session, over its whole history rather

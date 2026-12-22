@@ -159,26 +159,35 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         /// The record a change inside the envelope left here (§4): "Changed Codex stable check: time 10:00 →
         /// 09:00 · Undo", placed at its own `createdAt`.
         case scheduleRecord(scheduleID: String, revision: Int)
-        /// A scheduled task's change conversation (§8.2, board 03-change): Orbit's opening — the strip naming the
-        /// schedule and the schedule as it was when the conversation was opened — at the conversation's head,
-        /// before the person's first words, placed at the conversation's creation.
-        case scheduleChangeOpening
-        /// A scheduled task's run, at the head of its own session: "Scheduled run · planned 10:00, started 10:01 ·
-        /// access Check only · …" (§7.4), placed at the run's planned time.
-        case scheduleRunStrip(runID: String)
-        /// What that run reported, after its last event: placed at the run's end.
+        /// What that run reported, after its last event: placed at the run's end and gated on `!detached`.
         case scheduleRunReport(runID: String)
         /// A line recording a change of the session's permission mode, or a correction Claude refused
         /// (`PermissionModeLine.lines`), placed at its moment.
         case permissionModeLine(PermissionModeLine)
 
         /// Historical records obey the conversation's creation boundary when placed by moment.
-        /// A promotion approval placed by moment is a blocked candidate's record.
+        /// A promotion approval placed by moment is a blocked candidate's record; a `projectDone`
+        /// placed by moment is a recorded done receipt.
         public var isRecord: Bool {
             switch self {
             case .criteriaDecisionReceipt, .evidenceDecisionReceipt,
                  .acceptanceConfirmationReceipt, .ownerDecisionReceipt, .promotionReceipt,
-                 .coordinatorQuestionRecord, .promotionApproval, .permissionModeLine:
+                 .coordinatorQuestionRecord, .promotionApproval, .projectDone, .permissionModeLine:
+                return true
+            default:
+                return false
+            }
+        }
+
+        /// Whether this card kind can represent a live actionable mid-stream blocker placed by
+        /// moment (`escalatedItem`, `fusePause`, pending `ownerRequest`, pending `scheduleCard`,
+        /// live `crossingBatch`). When its timestamp predates the loaded window while
+        /// `canPageOlder == true`, a live blocker is routed to the dedicated reachable fallback
+        /// slot rather than being stranded above `.loadOlder` or silently withheld. When settled
+        /// (absent from `liveBlockerIDs`), it obeys `conversationCreatedAt` clean-start filtering.
+        public var canBeLiveBlocker: Bool {
+            switch self {
+            case .escalatedItem, .fusePause, .ownerRequest, .scheduleCard, .crossingBatch:
                 return true
             default:
                 return false
@@ -186,25 +195,18 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Where this row belongs, which is the whole difference between a question and a record.
+    /// Where this row belongs, which is the whole difference between a live tail question and a
+    /// server-projected timeline marker.
     public enum Placement: Equatable, Sendable {
-        /// What a card delivered LIVE gets: after the transcript item that was last when it ARRIVED
-        /// — the same anchoring `LocalStatusCard` uses, and for the same reason: a question
-        /// delivered an hour ago must not walk back down to the tail every time somebody says
-        /// something. Nil is not "unknown": it is a card that FOLLOWS the tail, which `build` renders
-        /// below every item there is. `DeliveryAnchor` says which kind gets which, and why one does.
+        /// What a live open question gets: nil trails at the tail (`trailingDecisions`), below
+        /// recap and above pending approvals. A non-nil item ID anchors after that specific item.
         case onArrival(afterItemID: String?)
-        /// What a RECORD of something that happened gets: the door's own clock, which `build`
-        /// resolves against the rows loaded AT RENDER TIME (`ReceiptAnchor.place`). A record has no
-        /// arrival of its own on a device that was not there, so there is nothing to freeze at
-        /// delivery: the same moment answers "which row" on every console, and answers it again
-        /// when the window has moved.
-        ///
-        /// A record since conversation creation but older than every loaded row leads at the HEAD
-        /// of the window — as close to where it happened as this device can get, and it walks into
-        /// place as older pages arrive. NOT at the tail: that is where what is true NOW goes, and
-        /// it is where these records used to pile up (`ReceiptAnchor.place` has the whole story).
-        case at(String)
+        /// Server-projected timeline placement from `GET /sessions/:id/events/page` (`TimelineMarker.afterSeq`):
+        /// - `.head`: render before the first item on page 1 (`!canPageOlder`)
+        /// - `.seq(Int)`: render immediately after the transcript item at or preceding that durable `seq`.
+        /// `at` is carried only to tie-break chronological ordering among markers sharing the same
+        /// `afterSeq`, never to match against transcript row timestamps.
+        case afterSeq(TimelineMarkerPlacement, at: String? = nil)
     }
 
     private final class Storage: Sendable {
@@ -292,8 +294,6 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         case .scheduleCard(let requestID):        return "schedule-card-\(PublicID.storageKey(requestID))"
         case .scheduleRecord(let scheduleID, let revision):
             return "schedule-record-\(PublicID.storageKey(scheduleID))@\(revision)"
-        case .scheduleChangeOpening:              return "schedule-change-opening"
-        case .scheduleRunStrip(let runID):        return "schedule-run-strip-\(PublicID.storageKey(runID))"
         case .scheduleRunReport(let runID):       return "schedule-run-report-\(PublicID.storageKey(runID))"
         case .permissionModeLine(let line):       return line.id
         }
@@ -309,212 +309,60 @@ public extension TranscriptItem {
     /// `ReceiptAnchor` takes the last row that HAS one rather than the row beside the moment.
     var clock: String? {
         switch self {
-        case .user(let bubble):      return bubble.ts
-        case .assistant(let bubble): return bubble.ts
-        case .thinking(let block):   return block.finishedTs ?? block.startedTs
-        case .toolCall(let card):    return card.ts
-        case .interrupt, .error, .authError, .autoRetry, .notice, .diagnostic, .mainCheckout: return nil
+        case .user(let bubble):              return bubble.ts
+        case .assistant(let bubble):         return bubble.ts
+        case .thinking(let block):           return block.finishedTs ?? block.startedTs
+        case .toolCall(let card):            return card.ts
+        case .interrupt(_, _, _, _, let ts): return ts
+        case .error(_, _, let ts):           return ts
+        case .authError(_, _, let ts):       return ts
+        case .autoRetry(let notice):         return notice.rawTs
+        case .notice(_, _, _, let ts):       return ts
+        case .diagnostic(let notice):        return notice.ts
+        case .mainCheckout(let item):        return item.ts
         }
     }
 }
 
-/// Where a record that arrived from a READ — not from the stream — belongs in the conversation.
+/// Where a live open question being delivered right now belongs.
 ///
-/// A card delivered live anchors to the item that was last when it ARRIVED. A record has no arrival
-/// of its own on a device that was not there: the five records (`CriteriaDecisions.receipts`,
-/// `EvidenceDecisions.receipts`, `AcceptanceConfirmations.receipt`, `OwnerConfirmations.receipts`,
-/// `PromotionCards.receipts`) are derived from what the server publishes, on every console open and
-/// every reload, so they are placed by the door's own clock against the rows' clocks instead. One
-/// function, because two ends of one rule is how a phone and a browser come to disagree about where
-/// the same answer happened.
-///
-/// ASKED AT RENDER TIME, NOT ONCE AT ADOPTION. What this answers is where the moment sits among the
-/// rows THIS console holds RIGHT NOW — and the window moves: the caller keeps the newest
-/// `maxWindowItems` rows and trims their head, so a row that was loaded when the read landed is
-/// gone a day of conversation later. Freezing that row's id at adoption is what put the account
-/// owner's `Decision recorded` cards at the bottom of a conversation they long predated (the iOS
-/// report of 2026-09-22: this session, 3217 rows, the confirmation 1316 rows above the tail — the
-/// row it was pinned to had been trimmed 316 rows earlier, and an anchor that cannot be placed
-/// trails at the tail). Asking again every render makes the answer follow the window instead of
-/// outliving it.
-public enum ReceiptAnchor {
-    /// Where a record belongs among the rows loaded right now.
-    public enum Placement: Equatable, Sendable {
-        /// After this row: the last row whose own clock is at or before the moment.
-        case after(String)
-        /// Since conversation creation but older than every loaded row. Drawn at the HEAD of
-        /// the window, and walks into place as older pages arrive.
-        case beforeWindow
-        /// Older than the conversation itself. This record belongs to the previous conversation.
-        case beforeConversation
-        /// A stamp nothing can parse: a record nobody can place is not drawn in the wrong one.
-        case unplaceable
-    }
-
-    /// The rows' own clocks, read ONCE for every record placed against them.
-    ///
-    /// Reading a clock is what this rule costs — an `ISO8601DateFormatter` parse, microseconds on a
-    /// phone — and a render places every record against every row. Read per record, a coordinator's
-    /// nineteen records over a full window (1,000 rows) were 19,000 parses on each update of the
-    /// console — 2.8 s a render with that session's own tail replayed on Linux — and the account
-    /// owner's iOS console froze on open (2026-09-23). Read once, it is one parse a row.
-    ///
-    /// A console keeps one per published state (`ConsoleModel.receiptClocks`) and hands it to
-    /// `TranscriptRows.build`, so the rows are read once per update rather than once per body.
-    public struct Clocks {
-        fileprivate let rows: [(id: String, at: Date)]
-
-        public init(_ items: [TranscriptItem]) {
-            rows = items.compactMap { item in
-                guard let own = item.clock, let at = ThinkingSummary.date(own) else { return nil }
-                return (item.id, at)
-            }
-        }
-    }
-
-    /// Where `stamp` sits among the rows `clocks` was read from — the whole rule, and the only place
-    /// it is stated.
-    public static func place(_ clocks: Clocks, at stamp: String, since createdAt: String? = nil) -> Placement {
-        guard let at = ThinkingSummary.date(stamp) else { return .unplaceable }
-        if let createdAt, let start = ThinkingSummary.date(createdAt), at < start {
-            return .beforeConversation
-        }
-        var anchor: String?
-        for row in clocks.rows where row.at <= at {
-            anchor = row.id
-        }
-        guard let anchor else { return .beforeWindow }
-        return .after(anchor)
-    }
-
-    /// The moment one record carries, for ordering the ones that are all above the window: the head
-    /// of the transcript reads top-down oldest-first, like the conversation it is the head of.
-    public static func ascending(_ a: String, _ b: String) -> Bool {
-        ascending(ThinkingSummary.date(a), ThinkingSummary.date(b))
-    }
-
-    /// The same order over moments already read, for a sort that reads each one once rather than
-    /// twice per comparison. A moment that cannot be read is ordered before nothing.
-    public static func ascending(_ x: Date?, _ y: Date?) -> Bool {
-        guard let x, let y else { return false }
-        return x < y
-    }
-}
-
-/// Where a card being delivered RIGHT NOW belongs — the other half of the rule `ReceiptAnchor`
-/// states for a record that has a moment of its own.
-///
-/// Nearly every delivered card anchors to the item that was last when it arrived, and must: a
-/// question delivered an hour ago walking back down to the tail every time somebody says something
-/// is the thing the "needs you" bar points UP at. The owner-confirmation QUESTION is the one that
-/// cannot be placed that way, because its arrival is not its own. It is delivered by a read the
-/// CONTROL PLANE triggers — `adoptServerSnapshot` re-reads the moment the run's row moves — and
-/// that snapshot reaches the device before this turn's own transcript rows do, so the item that was
-/// last at delivery is the owner's question rather than the reply being asked about. Anchored
-/// there, the card was drawn ABOVE the report it quotes: the account owner's beta v0.1.2-beta.77
-/// screenshot, 2026-09-16 — `↑ Your question …`, the card, and only then the run's report.
-///
-/// It follows the tail instead, which is where the browser has always drawn it: a fixed slot after
-/// the transcript (`WorkspaceView.tsx`'s `SessionOwnerConfirmationCard`), re-derived on every render
-/// rather than frozen at delivery. That is the same guarantee, not a second one — the card sits
-/// below its own report however late the report arrives.
-///
-/// An ANSWERED card is not this. It is a receipt: a record of a decision, which keeps the place it
-/// was given (`adoptReceipts`) so a read coming round again cannot walk it down the conversation.
+/// Live open standing questions follow the tail (`trailingDecisions`, below recap and above
+/// pending approvals), matching Web and Android. Timeline records and mid-stream blockers
+/// (receipts, closed questions, merge receipts, blocked merges, exceptions, owner requests,
+/// crossings, schedule cards/records/reports, permission mode lines) are placed directly by
+/// server-projected `TimelineMarker.afterSeq` (`DeliveredDecisionCard.Placement.afterSeq`).
 public enum DeliveryAnchor {
     /// The id `kind` anchors to, against the transcript as it stands this instant. Nil is a card
     /// that trails: `TranscriptRows.build` draws an unanchored question below every item.
     public static func onArrival(of kind: DeliveredDecisionCard.Kind,
                                  items: [TranscriptItem]) -> String? {
         switch kind {
-        case .ownerConfirmation:
+        // Live open standing questions follow the tail (trailingDecisions, below recap and above
+        // pending approvals), matching Web and Android. Once settled, they transition to `.at(...)`
+        // timeline receipts anchored to their recorded moment.
+        case .ownerConfirmation,
+             .criteriaDecision,
+             .evidenceDecision,
+             .coordinatorQuestion,
+             .startProject,
+             .criteriaChange,
+             .acceptanceConfirmation,
+             .projectDone,
+             .promotionApproval:
             return nil
         // Exhaustive rather than defaulted: a card added later has to say which of the two it is.
-        // The owner cards — the question, the merge — anchor where they arrived, like every
-        // question the platform files: what they are about happened before the read that found
-        // them.
-        //
-        // The exception that became the owner's and the pause they lift are NOT delivered this way
-        // any more: they carry a moment of their own and are placed by it (`exception(_:items:)`).
-        // Their arm here is what that rule falls back to for a stamp nothing can parse — the same
-        // arrival, kept because these two are questions still waiting on the reader: dropping one
-        // for a bad stamp would take away the only thing on screen that can be pressed.
-        //
-        // All the receipts are placed by the door's own clock rather than here —
-        // `CriteriaDecisions.receipts`, `EvidenceDecisions.receipts`,
-        // `AcceptanceConfirmations.receipt`, `OwnerConfirmations.receipts`,
-        // `PromotionCards.receipts` and `CoordinatorQuestions.receipts`: a record has no arrival of
-        // its own on a device that was not there. They answer the same question this switch asks — where a row delivered RIGHT NOW
-        // would go — and none of them is delivered that way. The last of them arrived here first,
-        // and the owner's iOS screenshot of 2026-09-20 is what that cost: three records stacked
-        // under the newest row.
-        //
-        // The start card and the change card anchor where they arrived too: both are delivered by
-        // the read that follows the coordinator's turn, and what they ask about — the plan it asked
-        // to start, the criteria it changed — is in that turn, above them. So do the two closing
-        // cards: the request is in the coordinator's turn above the done card, and the card that
-        // explains why the project is not done stays where the reader first saw it. (A project
-        // already recorded done is placed by its record's moment instead — the console's
-        // `donePlacement`.)
-        case .criteriaDecision, .criteriaDecisionReceipt, .acceptanceConfirmation,
-             .startProject, .projectDone, .projectNotDone, .criteriaChange,
+        // Mid-stream timestamped blockers (exceptions, owner requests, crossings, schedule cards)
+        // and historical records are normally placed via `.at(moment)`; their arm here is the
+        // fallback when a stamp cannot be parsed.
+        case .criteriaDecisionReceipt, .projectNotDone,
              .acceptanceConfirmationReceipt,
-             .evidenceDecision, .ownerDecisionReceipt, .evidenceDecisionReceipt,
-             .promotionApproval, .promotionReceipt, .coordinatorQuestion,
+             .ownerDecisionReceipt, .evidenceDecisionReceipt,
+             .promotionReceipt,
              .coordinatorQuestionRecord, .escalatedItem, .fusePause, .ownerRequest, .crossingBatch,
-             .scheduleCard, .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport,
+             .scheduleCard, .scheduleRecord, .scheduleRunReport,
              .permissionModeLine:
             return items.last?.id
         }
-    }
-
-    /// Where an exception card belongs — the escalation that became the owner's, and the pause they
-    /// are the only one who can lift: at its OWN moment, the point in the conversation it happened
-    /// at.
-    ///
-    /// These two carry a clock the way the five records do (`ExceptionCards.moment`), and they are
-    /// placed the same way, by `ReceiptAnchor` — because arrival is not theirs. A task failed, a
-    /// clock ran out, and the read that publishes the item runs later still: anchored by arrival, a
-    /// card that escalated thirty-four minutes ago landed wherever the reader happened to be when
-    /// that read came back, which on a cold open is the tail. There it read `waiting 34m` under the
-    /// newest message in the conversation — one card telling two different stories about when it
-    /// happened. The account owner's iOS screenshot, 2026-09-22, is what that looks like; its
-    /// counterpart for the records is `ReceiptAnchor`'s own note.
-    ///
-    /// Arrival stays the fallback for a stamp nothing can parse (see `onArrival`): unlike a record,
-    /// which has a row of its own to be read from, this card is the only pressable thing here.
-    public static func exception(_ row: ProjectOpenItemRow,
-                                 items: [TranscriptItem]) -> DeliveredDecisionCard.Placement {
-        let moment = ExceptionCards.moment(row)
-        guard ThinkingSummary.date(moment) != nil else {
-            return .onArrival(afterItemID: items.last?.id)
-        }
-        return .at(moment)
-    }
-
-    /// Where the merge card belongs — at the moment a check blocked the candidate, or wherever a
-    /// question delivered right now goes (`onArrival`), which is the fallback this shares with
-    /// `exception`.
-    ///
-    /// ONE OF THE FOUR STATES IS NOT A QUESTION. A candidate a check blocked is state D: nothing on
-    /// the card is pressable, and what it says is what already happened and what happens next.
-    /// Anchored by arrival it landed wherever the reader happened to be when the read came back —
-    /// which, on a conversation opened afterwards, is the tail. The owner read
-    /// `orbit/runner-web-714027 can’t merge into main yet` under the newest message of a
-    /// conversation whose block had happened nine hours earlier and eleven messages before
-    /// (2026-09-24), which is the same report the merge's record was fixed for on 2026-09-21 and the
-    /// exceptions' on 2026-09-22.
-    ///
-    /// The moment is the row's own (`decided_at`), the instant the check refused it, and a candidate
-    /// with no stamp this build can read trails the tail rather than being dropped — `blockedAt` is
-    /// nil for every other state, so a candidate still asking is delivered the ordinary way.
-    public static func promotion(_ view: ProjectPromotionView,
-                                 items: [TranscriptItem]) -> DeliveredDecisionCard.Placement {
-        guard let moment = PromotionCards.blockedAt(view),
-              ThinkingSummary.date(moment) != nil else {
-            return .onArrival(afterItemID: items.last?.id)
-        }
-        return .at(moment)
     }
 }
 
@@ -525,7 +373,17 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
     /// A successor coordinator's handoff from the one before it (board 02 ③): the note card and
     /// the waits that moved here, at the top of the conversation it opened.
     case handoffReceived(SessionCoordinatorHandoffReceived)
-    case loadOlder(cursor: Int)
+    /// A scheduled task's change conversation opening (§8.2, board 03-change): explicit prologue
+    /// row shown only once page 1 is loaded (`!canPageOlder`).
+    case scheduleChangeOpening
+    /// A scheduled task's run strip (and optional not-started status card) at the head of its run
+    /// session (§7.4): explicit prologue row shown only once page 1 is loaded (`!canPageOlder`).
+    case scheduleRunStrip(runID: String)
+    case loadOlder(cursor: Int, hiddenRecords: Int = 0)
+    /// Section header introducing live actionable mid-stream blockers whose timestamp predates the
+    /// loaded window while `canPageOlder == true`, keeping them reachable at the tail instead of
+    /// stranding them above `.loadOlder`.
+    case earlierBlockersHeader(count: Int)
     case item(TranscriptItem)
     /// How long a turn worked, or has been working: drawn under the message that opened it and over
     /// everything the turn wrote (`TurnHead`).
@@ -566,7 +424,10 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
         switch self {
         case .createdWorkspace:      return "created-workspace"
         case .handoffReceived:       return "coordinator-handoff-received"
-        case .loadOlder(let cursor): return "load-older-\(cursor)"
+        case .scheduleChangeOpening: return "schedule-change-opening"
+        case .scheduleRunStrip(let runID): return "schedule-run-strip-\(PublicID.storageKey(runID))"
+        case .loadOlder(let cursor, _): return "load-older-\(cursor)"
+        case .earlierBlockersHeader:    return "earlier-blockers-header"
         case .item(let item):        return item.id
         case .turnHead(let line):    return "turn-head-\(line.bubbleID)"
         case .steps(let items):      return items.first?.id ?? "steps-empty"
@@ -587,6 +448,40 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
         case .bottom:                return "transcript-bottom"
         }
     }
+
+    /// Whether this row is a content row that participates in viewport tracking (`AnchorRow`:
+    /// top-edge anchor + on-screen visibility). Excludes sentinel/chrome rows (`.loadOlder`,
+    /// `.working`, `.bottom`) so spinners never claim the top anchor.
+    public var tracksViewport: Bool {
+        switch self {
+        case .loadOlder, .working, .bottom:
+            return false
+        case .createdWorkspace, .handoffReceived, .scheduleChangeOpening, .scheduleRunStrip,
+             .earlierBlockersHeader, .item, .turnHead,
+             .steps, .agents, .transfer, .exchanges, .statusCard, .chatCard, .decisionCard,
+             .approval, .recap, .queued:
+            return true
+        }
+    }
+
+    /// Whether this row directly represents `targetID` or folds it inside `.steps`, `.agents`,
+    /// `.transfer`, or `.exchanges`. Used to resolve a pre-prepend anchor when boundary items
+    /// merge into a folded row after an older history page arrives above them.
+    public func containsRowOrItem(id targetID: String) -> Bool {
+        if id == targetID { return true }
+        switch self {
+        case .steps(let items):
+            return items.contains { $0.id == targetID }
+        case .agents(let cards):
+            return cards.contains { $0.id == targetID }
+        case .transfer(_, let cards):
+            return cards.contains { $0.id == targetID }
+        case .exchanges(let turns):
+            return turns.contains { $0.itemIDs.contains(targetID) }
+        default:
+            return false
+        }
+    }
 }
 
 public enum TranscriptRows {
@@ -605,19 +500,96 @@ public enum TranscriptRows {
     /// `createdWorkspace` is the conversation's first line, so it is above everything — and only once
     /// the first page is loaded: first means first, not the top of a window that starts later.
     /// `handoffReceived` (a successor coordinator's note card) follows it, by the same rule.
+    /// Subtle muted label on the `.loadOlder` row when earlier historical records are withheld
+    /// while older pages remain (`canPageOlder == true`).
+    public static func hiddenRecordsLabel(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 earlier record" : "\(count) earlier records"
+    }
+
+    /// Section label introducing pre-window live actionable blockers routed to the reachable tail
+    /// fallback slot while `canPageOlder == true`.
+    public static func earlierBlockersLabel(_ count: Int) -> String {
+        count == 1 ? "Earlier · still waiting on you" : "Earlier · \(count) still waiting on you"
+    }
+
+    /// Resolve a pre-prepend anchor ID to a rendered row ID in `rows`: returns `anchorID` directly
+    /// when it kept its own row, or the enclosing `.steps` / `.agents` / `.transfer` / `.exchanges`
+    /// row's `id` when a boundary item folded into a group row after older items joined ahead of it.
+    public static func resolveAnchor(_ anchorID: String, in rows: [TranscriptRow]) -> String? {
+        if rows.contains(where: { $0.id == anchorID }) { return anchorID }
+        return rows.first(where: { $0.containsRowOrItem(id: anchorID) })?.id
+    }
+
+    private static func isLiveBlocker(_ card: DeliveredDecisionCard,
+                                      liveBlockerIDs: Set<String>?) -> Bool {
+        guard card.kind.canBeLiveBlocker else { return false }
+        guard let liveBlockerIDs else { return true }
+        return liveBlockerIDs.contains(card.id)
+    }
+
+    /// Whether a moment-placed card must obey `conversationCreatedAt` clean-start filtering:
+    /// always true for historical records (including recorded `projectDone` and blocked
+    /// `promotionApproval`), and true for terminal/settled states of dual-mode cards
+    /// (`escalatedItem`, `fusePause`, `ownerRequest`, `scheduleCard`, `crossingBatch`) when
+    /// `liveBlockerIDs` excludes them.
+    public static func obeysConversationStart(_ card: DeliveredDecisionCard,
+                                              liveBlockerIDs: Set<String>?) -> Bool {
+        if card.kind.isRecord { return true }
+        guard card.kind.canBeLiveBlocker, let liveBlockerIDs else { return false }
+        return !liveBlockerIDs.contains(card.id)
+    }
+
+    private static func itemSeqs(of item: TranscriptItem,
+                                 authErrorMeta: [String: AuthErrorMeta]) -> [Int] {
+        let direct = TranscriptRecordAnchor.seqs(of: item)
+        if !direct.isEmpty { return direct }
+        if case .authError(let id, _, _) = item, let seq = authErrorMeta[id]?.seq, seq > 0 {
+            return [seq]
+        }
+        return []
+    }
+
+    private static func sortAfterSeqCards(_ cards: [DeliveredDecisionCard]) -> [DeliveredDecisionCard] {
+        guard cards.count > 1 else { return cards }
+        var sorted = cards
+        var slots: [Int] = []
+        var entries: [(card: DeliveredDecisionCard, placement: TimelineMarkerPlacement, at: Date?, rawAt: String, offset: Int)] = []
+        for (offset, card) in cards.enumerated() {
+            if case .afterSeq(let placement, let at) = card.placement {
+                slots.append(offset)
+                entries.append((card, placement, at.flatMap(ThinkingSummary.date), at ?? "", offset))
+            }
+        }
+        guard entries.count > 1 else { return cards }
+        entries.sort { a, b in
+            if a.placement != b.placement { return a.placement < b.placement }
+            if let ax = a.at, let bx = b.at, ax != bx { return ax < bx }
+            if a.rawAt != b.rawAt { return a.rawAt < b.rawAt }
+            return a.offset < b.offset
+        }
+        for (slot, entry) in zip(slots, entries) {
+            sorted[slot] = entry.card
+        }
+        return sorted
+    }
+
     public static func build(state: TranscriptState,
                              statusCards: [LocalStatusCard],
                              canPageOlder: Bool,
                              showWorkingIndicator: Bool,
                              running: Bool = false,
                              decisionCards: [DeliveredDecisionCard] = [],
-                             clocks known: ReceiptAnchor.Clocks? = nil,
+                             detached: Bool = false,
+                             liveBlockerIDs: Set<String>? = nil,
                              conversationCreatedAt: String? = nil,
                              recap: RecapCard? = nil,
                              foldExchanges: Bool = true,
                              watchName: ((WatchWake, WatchWakeTarget) -> String?)? = nil,
                              handoffReceived: SessionCoordinatorHandoffReceived? = nil,
                              createdWorkspace: CreatedWorkspaceLine? = nil,
+                             scheduleChangeOpening: Bool = false,
+                             scheduleRunStripID: String? = nil,
                              undeliveredRetry: UserBubble? = nil,
                              replacedAcceptedID: String? = nil,
                              chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
@@ -626,6 +598,9 @@ public enum TranscriptRows {
         if let createdWorkspace, !canPageOlder { rows.append(.createdWorkspace(createdWorkspace)) }
         // The note the conversation opened with, by the same rule: first, once the first page is in.
         if let handoffReceived, !canPageOlder { rows.append(.handoffReceived(handoffReceived)) }
+        // Schedule conversation prologues: explicit `!canPageOlder` prologue rows.
+        if scheduleChangeOpening, !canPageOlder { rows.append(.scheduleChangeOpening) }
+        if let scheduleRunStripID, !canPageOlder { rows.append(.scheduleRunStrip(runID: scheduleRunStripID)) }
         // A command run before the first transcript event belongs above events that arrive later;
         // the rest are placed after the item that was last at invocation time.
         var anchored: [String: [LocalStatusCard]] = [:]
@@ -635,18 +610,50 @@ public enum TranscriptRows {
                 anchored[anchor, default: []].append(card)
             }
         }
-        // A delivered decision card follows `placement`: a QUESTION sits where it arrived — and one
-        // whose row it cannot place trails at the TAIL rather than being lost, because it is still
-        // waiting on somebody. A RECORD is resolved against the rows loaded right now, and one whose
-        // moment is since creation but above them all leads at the HEAD (see `ReceiptAnchor.Placement`).
+        // Delivered decision cards follow `placement`:
+        // - `.onArrival(nil)`: live open questions trailing at the tail.
+        // - `.onArrival(itemID)`: anchored after that specific item ID (trailing if dropped).
+        // - `.afterSeq(placement, at:)`: server-projected `TimelineMarker.afterSeq`, placed
+        //   strictly by integer sequence order against `state.items` (no client timestamp joins).
         var anchoredDecisions: [String: [DeliveredDecisionCard]] = [:]
         var trailingDecisions: [DeliveredDecisionCard] = []
         var headRecords: [DeliveredDecisionCard] = []
+        var pageStartRecords: [DeliveredDecisionCard] = []
+        var earlierLiveBlockers: [DeliveredDecisionCard] = []
+        var seenEarlierBlockerIDs: Set<String> = []
+        var seenHiddenRecordIDs: Set<String> = []
         var cards: [DeliveredDecisionCard] = []
         if !decisionCards.isEmpty {
-            // Every record is placed against the same rows, so their clocks are read once — and only
-            // when there is a record to place (`ReceiptAnchor.Clocks`) and the caller has not read them.
-            var clocks: ReceiptAnchor.Clocks? = known
+            // Precompute item sequence index once when any `.afterSeq` card is present.
+            var exactSeqToItemID: [Int: String]?
+            var orderedItemSeqs: [(id: String, minSeq: Int)]?
+
+            func ensureSeqIndex() {
+                guard orderedItemSeqs == nil else { return }
+                var exact: [Int: String] = [:]
+                var ordered: [(id: String, minSeq: Int)] = []
+                ordered.reserveCapacity(state.items.count)
+                for item in state.items {
+                    let seqs = Self.itemSeqs(of: item, authErrorMeta: state.authErrorMeta)
+                    guard let minSeq = seqs.min() else { continue }
+                    for s in seqs { exact[s] = item.id }
+                    ordered.append((item.id, minSeq))
+                }
+                exactSeqToItemID = exact
+                orderedItemSeqs = ordered
+            }
+
+            func anchorItemID(forSeq targetSeq: Int) -> String? {
+                ensureSeqIndex()
+                if let direct = exactSeqToItemID?[targetSeq] { return direct }
+                var anchor: String?
+                for entry in orderedItemSeqs ?? [] {
+                    if entry.minSeq > targetSeq { break }
+                    anchor = entry.id
+                }
+                return anchor
+            }
+
             // A question's record that a turn of this conversation draws itself — the turn handing the
             // owner's answer to the coordinator is that question's card, where the coordinator was told
             // (`OwnerAnswer.handedOver`) — is not drawn a second time at the moment it was answered.
@@ -670,41 +677,48 @@ public enum TranscriptRows {
                 }
             }
             for card in cards {
+                // Schedule run reports are epilogues and never render inside a detached middle window.
+                if case .scheduleRunReport = card.kind, detached { continue }
                 switch card.placement {
                 case .onArrival(nil):
                     trailingDecisions.append(card)
                 case .onArrival(let anchor?):
                     anchoredDecisions[anchor, default: []].append(card)
-                case .at(let moment):
-                    let read = clocks ?? ReceiptAnchor.Clocks(state.items)
-                    clocks = read
-                    switch ReceiptAnchor.place(read, at: moment,
-                                               since: card.kind.isRecord ? conversationCreatedAt : nil) {
-                    case .after(let anchor): anchoredDecisions[anchor, default: []].append(card)
-                    case .beforeWindow:      headRecords.append(card)
-                    case .beforeConversation, .unplaceable: break
+                case .afterSeq(.head, _):
+                    if !canPageOlder {
+                        headRecords.append(card)
+                    } else if Self.isLiveBlocker(card, liveBlockerIDs: liveBlockerIDs) {
+                        if seenEarlierBlockerIDs.insert(card.id).inserted {
+                            earlierLiveBlockers.append(card)
+                        }
+                    } else {
+                        seenHiddenRecordIDs.insert(card.id)
+                    }
+                case .afterSeq(.seq(let seq), _):
+                    if let anchor = anchorItemID(forSeq: seq) {
+                        anchoredDecisions[anchor, default: []].append(card)
+                    } else if !canPageOlder {
+                        headRecords.append(card)
+                    } else {
+                        // A marker projected onto this page whose `afterSeq` belongs to an early
+                        // non-rendered event (e.g. `status` / `turn_end`) before the page's first
+                        // rendered item: render directly under `.loadOlder`, never above it.
+                        pageStartRecords.append(card)
                     }
                 }
             }
         }
-        // Oldest first: the head of the transcript reads top-down in the order things happened, and
-        // these are its oldest rows. Nothing here is frozen — a page of history reaching back past
-        // one of these moments puts that record back where it HAPPENED, because the placement is
-        // re-derived against the rows that then exist.
-        // Each moment is read once, before the sort, not twice per comparison inside it.
+        // Page-1 head markers render oldest-first above the first event.
         if !headRecords.isEmpty {
-            let headMoments: [(card: DeliveredDecisionCard, at: Date?)] = headRecords.map { card in
-                guard case .at(let moment) = card.placement else { return (card, nil) }
-                return (card, ThinkingSummary.date(moment))
-            }
-            rows.append(contentsOf: headMoments
-                .sorted { ReceiptAnchor.ascending($0.at, $1.at) }
-                .map { TranscriptRow.decisionCard($0.card) })
+            rows.append(contentsOf: Self.sortAfterSeqCards(headRecords).map(TranscriptRow.decisionCard))
         }
-        // …and the load-earlier row goes UNDER them: it is the way up to the rows these records are
-        // older than, so a record's moment being above the window must not hide the control that
-        // pages the window back to it.
-        if canPageOlder { rows.append(.loadOlder(cursor: state.oldestSeq ?? 0)) }
+        // While older pages remain, `.loadOlder` leads without historical records piled above it.
+        if canPageOlder {
+            rows.append(.loadOlder(cursor: state.oldestSeq ?? 0, hiddenRecords: seenHiddenRecordIDs.count))
+            if !pageStartRecords.isEmpty {
+                rows.append(contentsOf: Self.sortAfterSeqCards(pageStartRecords).map(TranscriptRow.decisionCard))
+            }
+        }
         // A chat's cards go after the last item of their turn: a turn runs from the message that opened it (the one
         // carrying its `turnId`) to the next one that opens another.
         var anchoredChat: [String: [TranscriptChatCard]] = [:]
@@ -732,6 +746,7 @@ public enum TranscriptRows {
         // multiple SubAgent delegate calls, or potential Orbit-opened turns were emitted so the
         // follow-up passes can be skipped entirely when absent.
         var stepRun: [TranscriptItem] = []
+        var deferredAfterSteps: [TranscriptRow] = []
         var hasDriveTransfer = false
         var delegateCount = 0
         var hasPotentialOrbitTurn = false
@@ -741,6 +756,10 @@ public enum TranscriptRows {
             if !stepRun.isEmpty {
                 rows.append(.steps(stepRun))
                 stepRun.removeAll(keepingCapacity: true)
+            }
+            if !deferredAfterSteps.isEmpty {
+                rows.append(contentsOf: deferredAfterSteps)
+                deferredAfterSteps.removeAll(keepingCapacity: true)
             }
         }
 
@@ -817,8 +836,12 @@ public enum TranscriptRows {
                 for card in cards { rows.append(.statusCard(card)) }
             }
             if !anchoredDecisions.isEmpty, let cards = anchoredDecisions.removeValue(forKey: item.id) {
-                flushSteps()
-                for card in cards { rows.append(.decisionCard(card)) }
+                let ordered = Self.sortAfterSeqCards(cards)
+                if stepRun.isEmpty {
+                    for card in ordered { rows.append(.decisionCard(card)) }
+                } else {
+                    for card in ordered { deferredAfterSteps.append(.decisionCard(card)) }
+                }
             }
             if !anchoredChat.isEmpty, let cards = anchoredChat.removeValue(forKey: item.id) {
                 flushSteps()
@@ -871,6 +894,12 @@ public enum TranscriptRows {
         if let recap, !state.items.isEmpty { rows.append(.recap(recap)) }
         // A chat's card whose turn is not among the items loaded: under the conversation, oldest first.
         if !trailingChat.isEmpty { rows.append(contentsOf: trailingChat.map(TranscriptRow.chatCard)) }
+        // Live actionable blockers whose moment predates the loaded window while older pages remain:
+        // surfaced in a clearly labeled reachable section at the tail until their page is loaded.
+        if !earlierLiveBlockers.isEmpty {
+            rows.append(.earlierBlockersHeader(count: earlierLiveBlockers.count))
+            rows.append(contentsOf: Self.sortAfterSeqCards(earlierLiveBlockers).map(TranscriptRow.decisionCard))
+        }
         if !trailingDecisions.isEmpty { rows.append(contentsOf: trailingDecisions.map(TranscriptRow.decisionCard)) }
 
         // Approvals render as the agent's latest turn (web's AgentView puts the panel right after

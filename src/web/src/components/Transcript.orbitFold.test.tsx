@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CoordinatorDeliveryKind } from '@orbit/shared';
 import type { ExchangeTreeLookup } from '../lib/orbitExchangeFold';
 import { EXCHANGE_REVEAL_EVENT, ExchangeTreeCtx } from './OrbitExchangeFold';
-import { ExportCtx, Transcript, type RunEvent } from './Transcript';
+import { ExportCtx, Transcript, type RunEvent, type TranscriptInsert } from './Transcript';
 import { SUBAGENT_DONE, SUBAGENT_FAILED, SUBAGENT_STEER } from '../lib/subagentFinished.fixtures';
 
 /**
@@ -91,8 +91,8 @@ afterEach(() => {
   container.remove();
 });
 
-function mount(events: RunEvent[], { exporting = false } = {}) {
-  const transcript = <Transcript events={events} />;
+function mount(events: RunEvent[], { exporting = false, inserts }: { exporting?: boolean; inserts?: TranscriptInsert[] } = {}) {
+  const transcript = <Transcript events={events} inserts={inserts} />;
   act(() =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
@@ -297,5 +297,31 @@ describe('turns Orbit opened, folded', () => {
     expect(q(`.orbit-exchange.is-open [data-seq="${hit}"]`)!.textContent).toContain('这是之前设的提醒');
     // Only the exchange holding the hit opens.
     expect(all('.orbit-exchange.is-open')).toHaveLength(1);
+  });
+
+  it('keeps an Orbit-opened turn unfolded when a placed live insert with needsReader is anchored inside it', () => {
+    const events = conversation();
+    const targetSeq = events.find((e) => e.type === 'assistant' && String(e.payload.text).startsWith('我确认了 B1'))!.seq;
+    const liveInsert: TranscriptInsert = {
+      anchor: targetSeq,
+      moment: '2026-11-11T09:01:00Z',
+      key: 'open-item:live-1',
+      needsReader: true,
+      element: <div data-testid="live-open-card">Live exception card</div>,
+    };
+    mount(events, { inserts: [liveInsert] });
+    expect(q('[data-testid="live-open-card"]')).not.toBeNull();
+    expect(q('.orbit-exchanges-count')!.textContent).toBe('2 Orbit updates handled');
+
+    // Without needsReader, an inert insert does not block folding.
+    const inertInsert: TranscriptInsert = {
+      anchor: targetSeq,
+      moment: '2026-11-11T09:01:00Z',
+      key: 'mode-change:1',
+      element: <div data-testid="inert-card">Mode line</div>,
+    };
+    mount(events, { inserts: [inertInsert] });
+    expect(q('[data-testid="inert-card"]')).toBeNull();
+    expect(q('.orbit-exchanges-count')!.textContent).toBe('3 Orbit updates handled');
   });
 });
