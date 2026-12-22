@@ -21,6 +21,7 @@ import { DeepSeekBalanceService } from './deepseek-balance.service';
 import { ProvidersService } from './providers.service';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * Model providers for signed-in users. GET / is the de-sensitized picker catalog (shared +
@@ -142,9 +143,9 @@ export class ProvidersController {
   // The Providers page's Tier column and the SubAgents settings' provider list (docs/subagent-design.md §7).
   @PatScope('workspaces:read', { workspaceConfinable: false })
   @Get('subagent-tiers')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   subagentTiers(@CurrentUser() user: AuthUser) {
-    return subagentTierView(this.prisma, user.ownerId, new Date(), (sightings) => void learnModelIdentities(this.prisma, sightings));
+    return subagentTierView(this.prisma, viewerOf(user), new Date(), (sightings) => void learnModelIdentities(this.prisma, sightings));
   }
 
   // The owner's tier for a model the catalogue gives none. Human-only: the runner's provider doors take no tier.
