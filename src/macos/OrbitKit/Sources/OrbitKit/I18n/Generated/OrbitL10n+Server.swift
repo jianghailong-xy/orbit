@@ -437,10 +437,21 @@ extension OrbitL10n {
         public static let feishuEventSchedule = "server.feishuEventSchedule"
         public static let feishuEventCondition = "server.feishuEventCondition"
         public static let feishuEventOrbitAlert = "server.feishuEventOrbitAlert"
+        public static let errHelpAskRateLimit = "server.errHelpAskRateLimit"
+        public static let errHelpAskSurface = "server.errHelpAskSurface"
+        public static let errHelpAskSessionId = "server.errHelpAskSessionId"
+        public static let errHelpAskCollection = "server.errHelpAskCollection"
+        public static let errGuideOwnerChannel = "server.errGuideOwnerChannel"
+        public static let errHelpAskStuckChoice = "server.errHelpAskStuckChoice"
+        public static let helpAskFailureQuestion = "server.helpAskFailureQuestion"
+        public static let helpAskChecksQuestion = "server.helpAskChecksQuestion"
+        public static let helpAskFailureUnknown = "server.helpAskFailureUnknown"
+        public static let helpAskFailureRetry = "server.helpAskFailureRetry"
+        public static let helpAskNoModel = "server.helpAskNoModel"
     }
 
     static let serverEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 436)
+        var m = [String: [Node]](minimumCapacity: 447)
         fillServerEn0(&m)
         fillServerEn1(&m)
         fillServerEn2(&m)
@@ -898,10 +909,21 @@ extension OrbitL10n {
         m["server.feishuEventSchedule"] = [.text("Scheduled task")]
         m["server.feishuEventCondition"] = [.text("Condition")]
         m["server.feishuEventOrbitAlert"] = [.text("Orbit alert")]
+        m["server.errHelpAskRateLimit"] = [.text("Ask allows "), .arg("count"), .text(" questions per account per hour, including follow-ups. Please try again later.")]
+        m["server.errHelpAskSurface"] = [.text("Unknown Ask surface.")]
+        m["server.errHelpAskSessionId"] = [.text("Invalid session id.")]
+        m["server.errHelpAskCollection"] = [.text("no such collection")]
+        m["server.errGuideOwnerChannel"] = [.text("Only the account owner, signed in, can do this; a request on a session's behalf cannot.")]
+        m["server.errHelpAskStuckChoice"] = [.text("Choose github or retry.")]
+        m["server.helpAskFailureQuestion"] = [.text("Why did this "), .arg("kind"), .text(" fail?")]
+        m["server.helpAskChecksQuestion"] = [.text("Here are the checks "), .arg("machine"), .text(" collected. What do they show?")]
+        m["server.helpAskFailureUnknown"] = [.text("Orbit could not classify this failure. You can ask a follow-up or choose Still stuck.")]
+        m["server.helpAskFailureRetry"] = [.text("Orbit scheduled a retry for "), .arg("when"), .text(".")]
+        m["server.helpAskNoModel"] = [.text("No model was used.")]
     }
 
     static let serverZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 436)
+        var m = [String: [Node]](minimumCapacity: 447)
         fillServerZhHans0(&m)
         fillServerZhHans1(&m)
         fillServerZhHans2(&m)
@@ -1359,5 +1381,16 @@ extension OrbitL10n {
         m["server.feishuEventSchedule"] = [.text("定时任务")]
         m["server.feishuEventCondition"] = [.text("条件触发")]
         m["server.feishuEventOrbitAlert"] = [.text("Orbit 提醒")]
+        m["server.errHelpAskRateLimit"] = [.text("每个账号每小时最多可提问 "), .arg("count"), .text(" 次，包括追问。请稍后重试。")]
+        m["server.errHelpAskSurface"] = [.text("未知的提问入口。")]
+        m["server.errHelpAskSessionId"] = [.text("无效的会话 ID。")]
+        m["server.errHelpAskCollection"] = [.text("没有此收集记录")]
+        m["server.errGuideOwnerChannel"] = [.text("只有已登录的账号所有者可以执行此操作，会话代表发出的请求无法执行。")]
+        m["server.errHelpAskStuckChoice"] = [.text("请选择 GitHub 或重试。")]
+        m["server.helpAskFailureQuestion"] = [.text("为什么这个 "), .arg("kind"), .text(" 失败了？")]
+        m["server.helpAskChecksQuestion"] = [.text("这是 "), .arg("machine"), .text(" 收集的检查结果。它们说明了什么？")]
+        m["server.helpAskFailureUnknown"] = [.text("Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。")]
+        m["server.helpAskFailureRetry"] = [.text("Orbit 已安排在 "), .arg("when"), .text(" 重试。")]
+        m["server.helpAskNoModel"] = [.text("未使用任何模型。")]
     }
 }

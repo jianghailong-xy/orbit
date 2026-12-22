@@ -101,6 +101,13 @@ describe('LocaleProvider and settingValueLabel', () => {
       container!.querySelector<HTMLButtonElement>('[data-testid="to-zh"]')!.click();
     });
     await settle();
+    // The Chinese catalog is a lazy import; wait for the provider to render it rather than
+    // assuming a fixed number of event-loop turns is enough to load the generated module.
+    const deadline = Date.now() + 3000;
+    while (container!.querySelector('[data-testid="ready"]')?.textContent !== 'true' && Date.now() < deadline) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    }
+    expect(container!.querySelector('[data-testid="ready"]')?.textContent).toBe('true');
 
     expect(container!.querySelector('[data-testid="pref"]')?.textContent).toBe('zh-Hans');
     expect(container!.querySelector('[data-testid="resolved"]')?.textContent).toBe('zh-Hans');

@@ -33,36 +33,24 @@ struct CrossingDecisionCard: View {
         let live = standing == .live
         let shown = batch.shown(owner: owner, showOriginal: showOriginal)
         if live {
+            #if os(macOS)
+            MacAskCard(title: CrossingBatches.title(batch, l10n: l10n),
+                       face: MacCardFace(tone: .warning, symbol: "arrow.left.arrow.right",
+                                         badge: CrossingBatches.waitingLine(batch, l10n: l10n))) {
+                question(batch, shown)
+            } actions: {
+                answers(batch)
+            }
+            #else
             VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
                 ApprovalHeader(symbol: "arrow.left.arrow.right", title: CrossingBatches.title(batch, l10n: l10n),
                                tone: .orange, badge: CrossingBatches.waitingLine(batch, l10n: l10n))
-                details(shown)
-                TranslationFootView(parts: batch.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
-                    showOriginal.toggle()
-                }
-                if let refusal = console.crossingBatchRefusals[batch.id] {
-                    refused(refusal)
-                }
-                if let note = CrossingBatches.refusalNote(refusedCount(batch), l10n: l10n) {
-                    Label(note, systemImage: "exclamationmark.circle.fill")
-                        .font(.orbitLabel).foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                question(batch, shown)
                 Divider()
-                ApprovalActions {
-                    Button { decide(.approve) } label: {
-                        Text(CrossingBatches.approveLabel(for: batch, l10n: l10n)).approvalActionLabel()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(deciding)
-                    Button { decide(.deny) } label: {
-                        Text(CrossingBatches.refuseLabel(for: batch, l10n: l10n)).approvalActionLabel()
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(deciding)
-                }
+                answers(batch)
             }
             .approvalChrome(.orange)
+            #endif
         } else {
             VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
                 Button { open.toggle() } label: {
@@ -105,6 +93,38 @@ struct CrossingDecisionCard: View {
             }
             .approvalChrome(.gray)
             .contentShape(Rectangle())
+        }
+    }
+
+    /// What a live batch asks, and why its last answer did not land.
+    @ViewBuilder
+    private func question(_ batch: CrossingBatch, _ shown: CrossingBatch) -> some View {
+        details(shown)
+        TranslationFootView(parts: batch.translationFoot(owner: owner, showOriginal: showOriginal)) { _ in
+            showOriginal.toggle()
+        }
+        if let refusal = console.crossingBatchRefusals[batch.id] {
+            refused(refusal)
+        }
+        if let note = CrossingBatches.refusalNote(refusedCount(batch), l10n: l10n) {
+            Label(note, systemImage: "exclamationmark.circle.fill")
+                .font(.orbitLabel).foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func answers(_ batch: CrossingBatch) -> some View {
+        ApprovalActions {
+            Button { decide(.approve) } label: {
+                Text(CrossingBatches.approveLabel(for: batch, l10n: l10n)).approvalActionLabel()
+            }
+            .cardAction(.primary)
+            .disabled(deciding)
+            Button { decide(.deny) } label: {
+                Text(CrossingBatches.refuseLabel(for: batch, l10n: l10n)).approvalActionLabel()
+            }
+            .cardAction(.secondary)
+            .disabled(deciding)
         }
     }
 

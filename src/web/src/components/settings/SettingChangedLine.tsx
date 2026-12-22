@@ -37,6 +37,25 @@ export function SettingChangedLine({ anchor }: { anchor: string }): JSX.Element 
     onError: (e: Error) => message.error(COPY.saveFailed, e.message),
   });
   const mark = key ? me.data?.changedBy?.[key] : undefined;
+  const byGuide = key && !mark ? me.data?.changedByGuide?.[key] : undefined;
+  // Changed from one of the guide's cards (docs/guide-in-ask-design.md §4.3): the line names the guide, and opens the Ask.
+  if (key && byGuide) {
+    return (
+      <div className="settings-row-changed" data-changed-by={key}>
+        {`${changedByLead(byGuide, t)} `}
+        <AppLink to={`/help/questions/${byGuide.askId}`}>{COPY.theGuide}</AppLink>
+        {` · ${cardAgo(byGuide.at, Date.now(), t)} · `}
+        <button
+          type="button"
+          className="settings-row-changed-undo"
+          disabled={undo.isPending}
+          onClick={() => undo.mutate({ [key]: byGuide.from })}
+        >
+          {COPY.undo}
+        </button>
+      </div>
+    );
+  }
   if (!key || !mark) return null;
   return (
     <div className="settings-row-changed" data-changed-by={key}>

@@ -15,7 +15,7 @@ An agent needs a model to think with. There are two ways to give it one, and you
 
 Use the plan you already pay for. You sign in on the machine that runs the agent, and the sign-in stays on that machine.
 
-1. On the welcome card, step 2 is **A model to think with**. Later, open the machine under **Settings → Machines**.
+1. On the Getting started page, step 1 is **A model to think with**. Later, open the machine under **Settings → Machines**.
 2. Pick the engine: **Claude Code** for Claude, **Codex** for ChatGPT.
 3. Press **Sign in** and follow the vendor's sign-in page.
 4. The engine's row turns to **Signed in**.

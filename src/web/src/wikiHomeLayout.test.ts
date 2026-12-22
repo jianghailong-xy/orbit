@@ -203,7 +203,7 @@ describe("the home's Run now", () => {
   });
 
   it('stands 8px from Agent in the corner, whatever width Agent has (board docs/mocks/page-chat-trigger ⑤)', () => {
-    expect(css).toMatch(/\n\.wk-chat-corner \{[^}]*\bgap: 8px; align-items: flex-start;\n\}/);
+    expect(css).toMatch(/\.wk-chat-corner\s*\{[^}]*gap:\s*8px;\s*align-items:\s*flex-start;/);
     expect(css).toContain('.wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }');
   });
 

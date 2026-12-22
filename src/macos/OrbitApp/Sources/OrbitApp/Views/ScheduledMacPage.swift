@@ -39,6 +39,7 @@ struct ScheduledMacPage: View {
         return ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                header(scheduled)
                 // A condition's items and a scheduled task's, whole, under the head: each answers at its own door. There is
                 // no Waiting on you sheet (docs/mocks/waiting-on-you-removal; the owner, 2026-11-16).
                 ForEach(model.ownerRequests?.conditionItems ?? []) { item in
@@ -83,11 +84,8 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            // The head is on the window bar: the timeline starts 16pt under the card's top edge.
-            .padding(.top, 16)
             .padding(.bottom, 28)
         }
-        .macWindowBarHeadAbove { header(scheduled) }
         // ↑ / ↓ move the selection to the row above or below, as a click on it would, and stop at the ends (the web's
         // ScheduledPage keyboard). Typing, sheets and other tables keep the keys (`MacArrowKeyHandling`).
         .onMacSessionListArrowStep(
@@ -168,8 +166,7 @@ struct ScheduledMacPage: View {
         return true
     }
 
-    /// "Scheduled" with its inline total and the top-right Chat toggle (docs/mocks/page-chat-trigger/01-desktop-board.html),
-    /// on the window bar above the timeline's card (project "macOS one window bar", layout A).
+    /// "Scheduled" with its inline total and top-right Chat toggle inside the timeline's white panel.
     private func header(_ scheduled: ScheduledModel) -> some View {
         HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -186,8 +183,11 @@ struct ScheduledMacPage: View {
             Spacer()
             chatButton
         }
-        .padding(.trailing, 44)
-        .macWindowBarHead(leading: 44, leftmost: true)
+        // The pre-bar 44pt band centred on the 34pt title line. The 11 under it keeps the filter's original spacing.
+        .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 34) / 2)
+        .padding(.top, 25 + 8)
+        .padding(.bottom, 11)
     }
 
     /// The workspace filter (web board ① ④).

@@ -1,5 +1,6 @@
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { AskTheGuideAbout } from '../../components/GuidePanel';
 import { HelpMarkdown } from '../../components/help/HelpMarkdown';
 import { Spinner } from '../../components/ui/Spinner';
 import { articleMeta, forPlatform, helpCategoryTitle, tableOfContents } from '../../lib/help/helpContent';
@@ -21,7 +22,7 @@ export function HelpArticlePage() {
   const { category = '', slug = '' } = useParams();
   const { language } = useHelpLanguage();
   const article = useQuery(helpArticleQuery(slug, language));
-  const { links } = useHelpAccount();
+  const { signedIn, links } = useHelpAccount();
   const { vote, choose } = useHelpVote('article', slug);
   useDocumentTitle(article.data?.title);
   if (article.isPending) {
@@ -67,6 +68,8 @@ export function HelpArticlePage() {
             {t('common.helpNo')}
           </button>
         </div>
+        {/* Signed in, every article ends by handing the reader to the guide, holding the article (board 04 ④ ④). */}
+        {signedIn && <AskTheGuideAbout slug={a.slug} />}
       </article>
       {toc.length > 0 && (
         <aside className="help-toc" aria-label={t('common.helpOnThisPage')}>

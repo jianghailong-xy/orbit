@@ -4,8 +4,9 @@ import { formatUiDate, type HelpAskOutcome, type HelpAskRow, type UiLanguage } f
 import { Spinner } from '../../components/ui/Spinner';
 import { AskConversation } from '../../components/help/HelpAsk';
 import '../../components/help/HelpAsk.css';
+import { useGuide } from '../../lib/guide';
+import { useGuideAvailable } from '../../lib/guideSwitch';
 import { helpAskListQuery } from '../../lib/help/helpAsk';
-import { openHelpDrawer } from '../../lib/help/openHelpDrawer';
 import { routeId } from '../../lib/idCodec';
 import { englishTranslator, useLocale, type Translator } from '../../lib/locale';
 import { useDocumentTitle } from './useDocumentTitle';
@@ -62,9 +63,11 @@ export function questionLine(
  * question as its title, the page it was asked from, and how it ended. Opening one continues it here.
  */
 export function HelpQuestionsPage() {
-  const { t, resolved } = useLocale();
+  const { t } = useLocale();
   useDocumentTitle(t('common.helpNavYourQuestions'));
   const navigate = useNavigate();
+  const guide = useGuide();
+  const guideAvailable = useGuideAvailable();
   const list = useQuery(helpAskListQuery());
   const rows = list.data?.questions ?? [];
   return (
@@ -74,39 +77,44 @@ export function HelpQuestionsPage() {
           <h1 className="help-title">{t('common.helpNavYourQuestions')}</h1>
           <p className="help-sub">{t('common.helpQuestionsSub')}</p>
         </div>
-        <button type="button" className="help-ask-pill" onClick={() => openHelpDrawer({ tab: 'ask', askSession: null })}>
-          {t('common.helpAskButton')}
-        </button>
+        {guideAvailable && (
+          <button type="button" className="help-ask-pill" onClick={() => guide.openGuide({ askSession: null })}>
+            {t('common.helpAskButton')}
+          </button>
+        )}
       </div>
       {list.isPending ? (
         <Spinner aria-busy="true" />
       ) : rows.length === 0 ? (
-        <p className="help-sub">{t('common.helpQuestionsEmpty')}</p>
+        <p className="help-sub">
+          {t('common.helpQuestionsEmpty')}{guideAvailable && ' ' + t('common.helpQuestionsEmptyHint')}
+        </p>
       ) : (
         <div className="help-questions-list">
           {rows.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              className="help-questions-row"
-              data-row-focus=""
-              data-help-question={row.id}
-              onClick={() => navigate(`/help/questions/${row.id}`)}
-            >
-              <span>
-                <span>{row.title}</span>
-                <br />
-                <span className="help-questions-sub">{questionLine(row, new Date(), t, resolved)}</span>
-              </span>
-              <span className="help-questions-outcome">
-                <span className={`help-questions-dot is-${row.outcome}`} aria-hidden />
-                {t(OUTCOME_KEY[row.outcome])}
-              </span>
-            </button>
+            <QuestionRow key={row.id} row={row} onOpen={() => navigate(`/help/questions/${row.id}`)} />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+/** One question in a list of them: its title, when and where it was asked, and how it ended. Also the guide's ◷ list. */
+export function QuestionRow({ row, onOpen }: { row: HelpAskRow; onOpen: () => void }) {
+  const { t, resolved } = useLocale();
+  return (
+    <button type="button" className="help-questions-row" data-row-focus="" data-help-question={row.id} onClick={onOpen}>
+      <span>
+        <span>{row.title}</span>
+        <br />
+        <span className="help-questions-sub">{questionLine(row, new Date(), t, resolved)}</span>
+      </span>
+      <span className="help-questions-outcome">
+        <span className={`help-questions-dot is-${row.outcome}`} aria-hidden />
+        {t(OUTCOME_KEY[row.outcome])}
+      </span>
+    </button>
   );
 }
 

@@ -159,7 +159,7 @@ internal object MachinesAndModels {
             Attention(Kind.Offline(runner.text("id")), offlineLine(machine, l10n), listOf(machine), offlineDetail(runner.str("lastHeartbeatAt"), nowMs, l10n))
         }
         val noCli = runners.filter { it.bool("online") == true }.mapNotNull { runner ->
-            val engines = RunnerPage.noCliSignedIn(runner, workspaces.filter { ObjectId.same(it.text("runnerId"), runner.text("id")) })
+            val engines = RunnerPage.noCliSignedIn(runner, RunnerPage.workspacesOnRunner(runner.text("id"), workspaces))
                 ?: return@mapNotNull null
             val machine = RunnerPage.displayName(runner, l10n = l10n)
             Attention(Kind.NoCliSignedIn(runner.text("id")), noCliLine(machine, l10n), listOf(machine), RunnerPage.noCliSignedInDetail(engines, l10n))

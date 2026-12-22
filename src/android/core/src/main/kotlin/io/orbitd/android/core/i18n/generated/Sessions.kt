@@ -2970,6 +2970,18 @@ object Sessions {
     const val agentToolsSkillLoaded = "sessions.agentToolsSkillLoaded"
     const val agentToolsSkillOfferedUnlisted = "sessions.agentToolsSkillOfferedUnlisted"
     const val agentToolsSkillOffered = "sessions.agentToolsSkillOffered"
+    const val listSearchWikiEmptyIn = "sessions.listSearchWikiEmptyIn"
+    const val listSearchWikiFailed = "sessions.listSearchWikiFailed"
+    const val listSearchWikiScopeHint = "sessions.listSearchWikiScopeHint"
+    const val listSearchWikiNoResults = "sessions.listSearchWikiNoResults"
+    const val listSearchWikiTop = "sessions.listSearchWikiTop"
+    const val listSearchWikiFound = "sessions.listSearchWikiFound"
+    const val approvalSettingsTheGuide = "sessions.approvalSettingsTheGuide"
+    const val folderLoadFailed = "sessions.folderLoadFailed"
+    const val folderShowAll = "sessions.folderShowAll"
+    const val folderCollapse = "sessions.folderCollapse"
+    const val folderExpand = "sessions.folderExpand"
+    const val approvalBatchWaitsOutside = "sessions.approvalBatchWaitsOutside"
 }
 
 private fun putSessionsEn0(m: MutableMap<String, List<Node>>) {
@@ -6026,9 +6038,21 @@ private fun putSessionsEn29(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsSkillLoaded"] = listOf(Node.Text("Loaded. "))
     m["sessions.agentToolsSkillOfferedUnlisted"] = listOf(Node.Text("Offered, but the engine did not list it. "))
     m["sessions.agentToolsSkillOffered"] = listOf(Node.Text("Offered. "))
+    m["sessions.listSearchWikiEmptyIn"] = listOf(Node.Text("No entries in "), Node.Arg("wiki"), Node.Text(" match “"), Node.Arg("query"), Node.Text("”."))
+    m["sessions.listSearchWikiFailed"] = listOf(Node.Text("Search failed"))
+    m["sessions.listSearchWikiScopeHint"] = listOf(Node.Text("⌫ searches all wikis"))
+    m["sessions.listSearchWikiNoResults"] = listOf(Node.Text("No results"))
+    m["sessions.listSearchWikiTop"] = listOf(Node.Text("Top "), Node.Arg("count"), Node.Text(" entries"))
+    m["sessions.listSearchWikiFound"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" entry")), "other" to listOf(Node.Arg("count"), Node.Text(" entries")))))
+    m["sessions.approvalSettingsTheGuide"] = listOf(Node.Text("the guide"))
+    m["sessions.folderLoadFailed"] = listOf(Node.Text("Couldn’t load sessions."))
+    m["sessions.folderShowAll"] = listOf(Node.Text("Show all "), Node.Arg("count"))
+    m["sessions.folderCollapse"] = listOf(Node.Text("Collapse "), Node.Arg("name"))
+    m["sessions.folderExpand"] = listOf(Node.Text("Expand "), Node.Arg("name"))
+    m["sessions.approvalBatchWaitsOutside"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" waits on a task outside this batch")), "other" to listOf(Node.Arg("count"), Node.Text(" wait on tasks outside this batch")))))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(2966) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(2978) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9115,9 +9139,21 @@ private fun putSessionsZhHans29(m: MutableMap<String, List<Node>>) {
     m["sessions.agentToolsSkillLoaded"] = listOf(Node.Text("已加载。"))
     m["sessions.agentToolsSkillOfferedUnlisted"] = listOf(Node.Text("已提供，但引擎未列出。"))
     m["sessions.agentToolsSkillOffered"] = listOf(Node.Text("已提供。"))
+    m["sessions.listSearchWikiEmptyIn"] = listOf(Node.Arg("wiki"), Node.Text(" 中没有匹配“"), Node.Arg("query"), Node.Text("”的条目。"))
+    m["sessions.listSearchWikiFailed"] = listOf(Node.Text("搜索失败"))
+    m["sessions.listSearchWikiScopeHint"] = listOf(Node.Text("⌫ 搜索所有知识库"))
+    m["sessions.listSearchWikiNoResults"] = listOf(Node.Text("没有结果"))
+    m["sessions.listSearchWikiTop"] = listOf(Node.Text("前 "), Node.Arg("count"), Node.Text(" 个条目"))
+    m["sessions.listSearchWikiFound"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个条目")), "other" to listOf(Node.Arg("count"), Node.Text(" 个条目")))))
+    m["sessions.approvalSettingsTheGuide"] = listOf(Node.Text("向导"))
+    m["sessions.folderLoadFailed"] = listOf(Node.Text("无法加载会话。"))
+    m["sessions.folderShowAll"] = listOf(Node.Text("显示全部 "), Node.Arg("count"), Node.Text(" 个"))
+    m["sessions.folderCollapse"] = listOf(Node.Text("收起 "), Node.Arg("name"))
+    m["sessions.folderExpand"] = listOf(Node.Text("展开 "), Node.Arg("name"))
+    m["sessions.approvalBatchWaitsOutside"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" 个任务等待批次外的任务")), "other" to listOf(Node.Arg("count"), Node.Text(" 个任务等待批次外的任务")))))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(2966) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(2978) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

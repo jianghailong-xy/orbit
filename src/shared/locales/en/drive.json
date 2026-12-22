@@ -554,5 +554,9 @@
   "failedMakeLink": "Couldn't make the link",
   "failedCheckFile": "Couldn't check the file",
   "failedReadThisFile": "Couldn't read the file",
-  "failedDeleteForGood": "Couldn't delete for good"
+  "failedDeleteForGood": "Couldn't delete for good",
+  "spaceUsed": "Used",
+  "spaceFoot": "Files stay until you delete them. Trash includes older versions; emptying it makes room.",
+  "spaceCapacity": "of {size}",
+  "spaceFiles": "Files"
 }

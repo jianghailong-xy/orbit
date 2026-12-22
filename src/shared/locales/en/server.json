@@ -434,5 +434,16 @@
   "feishuEventLandingAwaitingOwner": "Merge approval needed",
   "feishuEventSchedule": "Scheduled task",
   "feishuEventCondition": "Condition",
-  "feishuEventOrbitAlert": "Orbit alert"
+  "feishuEventOrbitAlert": "Orbit alert",
+  "errHelpAskRateLimit": "Ask allows {count} questions per account per hour, including follow-ups. Please try again later.",
+  "errHelpAskSurface": "Unknown Ask surface.",
+  "errHelpAskSessionId": "Invalid session id.",
+  "errHelpAskCollection": "no such collection",
+  "errGuideOwnerChannel": "Only the account owner, signed in, can do this; a request on a session's behalf cannot.",
+  "errHelpAskStuckChoice": "Choose github or retry.",
+  "helpAskFailureQuestion": "Why did this {kind} fail?",
+  "helpAskChecksQuestion": "Here are the checks {machine} collected. What do they show?",
+  "helpAskFailureUnknown": "Orbit could not classify this failure. You can ask a follow-up or choose Still stuck.",
+  "helpAskFailureRetry": "Orbit scheduled a retry for {when}.",
+  "helpAskNoModel": "No model was used."
 }

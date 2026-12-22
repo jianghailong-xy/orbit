@@ -94,7 +94,7 @@ final class BatchReviewWiringTests: XCTestCase {
     /// grouped page, the consequence rows, the levels, a page per task.
     func testTheBatchCardDrawsTheApprovedReview() throws {
         let card = code(try appSource("Views/ApprovalCards.swift"))
-        let details = try slice(card, from: "@ViewBuilder private var details: some View",
+        let details = try slice(card, from: "@ViewBuilder private var sharedDetails: some View",
                                 to: "} else if let dag {")
         XCTAssertTrue(details.contains("BatchCreateReviewBody(batch: batch,"))
         // `orbitInput` is the input itself, with the owner's language over it once translated.

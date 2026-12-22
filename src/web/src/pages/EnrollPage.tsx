@@ -1,3 +1,5 @@
+import { WhyFailure } from '../components/help/HelpLearnMore';
+import { sha256 } from '../lib/sha256';
 import { CheckOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DesktopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -61,7 +63,7 @@ function EnrollShell({ mark, children }: { mark: Mark; children: ReactNode }) {
       <div style={{ position: 'absolute', top: 16, right: 20 }}>
         <SignedOutLanguageSwitcher />
       </div>
-      <main className="enroll-form">
+      <main className="enroll-form" data-help-error={mark === 'expired' ? 'runner.enrollment-failed' : undefined}>
         <EnrollMark mark={mark} />
         {children}
       </main>
@@ -217,6 +219,8 @@ export function EnrollPage() {
   }
 
   if (!code || expired || !info) {
+    // The register code is a credential. Identify the failed enrollment without putting its code in Ask.
+    const objectId = code ? Array.from(sha256(new TextEncoder().encode(code)), byte => byte.toString(16).padStart(2, '0')).join('') : null;
     return (
       <EnrollShell mark="expired">
         <h1 className="login-title">{code ? t('auth.enrollLinkExpired') : t('auth.enrollLinkMissingCode')}</h1>
@@ -241,6 +245,8 @@ export function EnrollPage() {
         <a className="enroll-quiet-link" href="/">
           {t('auth.enrollGoToOrbit')}
         </a>
+        <a href="/help/machines-and-engines/add-a-machine">{t('common.helpLearnMore')}</a>
+        <WhyFailure error="runner.enrollment-failed" object={{ objectKind: 'enrollment', objectId }} />
       </EnrollShell>
     );
   }

@@ -22,6 +22,9 @@ import OrbitKit
 struct SessionFolderRowView: View {
     @Environment(\.l10n) private var l10n
     @Environment(\.folderRowHovered) private var folderRowHovered
+    #if os(macOS)
+    @Environment(\.folderRowSurface) private var ring
+    #endif
     private let name: String
     private let sessionCount: Int
     private let status: WorkspaceNavigationStatus
@@ -46,7 +49,8 @@ struct SessionFolderRowView: View {
         #if os(macOS)
         // Matches web's `.session-folder-row`: 44pt height, 8pt side inset, 16pt indigo folder glyph
         // so folder names align with session titles, a 6pt brand dot on the icon while a session runs,
-        // amber needs-you pill without a raw total count, and a quiet 10pt `--text-4` chevron.
+        // amber needs-you pill without a raw total count. A folder with sessions in it opens in place by
+        // the triangle `orbitFolderRow` lays in the leading 28pt; an empty one has a 10pt chevron instead.
         HStack(spacing: 12) {
             ZStack {
                 Image(systemName: "folder")
@@ -60,26 +64,26 @@ struct SessionFolderRowView: View {
                         .scaleEffect(0.65)
                         .frame(width: 11, height: 11)
                         .background(Circle().fill(Color.indigo))
-                        .overlay(Circle().stroke(folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase, lineWidth: 1.5))
+                        // The dark tint is translucent: laid over the list's colour, it hides the icon under it.
+                        .overlay(Circle().stroke(OrbitTokens.Palette.bgBase, lineWidth: 1.5))
+                        .overlay(Circle().stroke(ring, lineWidth: 1.5))
                         .offset(x: 7, y: -6)
                 }
                 if status == .running {
-                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
                     Circle()
                         .fill(OrbitTokens.Palette.brand)
                         .frame(width: 6, height: 6)
-                        .background(Circle().fill(ring).frame(width: 9, height: 9))
+                        .background(Circle().fill(ring).background(Circle().fill(OrbitTokens.Palette.bgBase)).frame(width: 9, height: 9))
                         .offset(x: 7, y: 6)
                 } else if waiting > 0 || queued {
                     // A full runner holds a session here, or any other turn is queued, and nothing runs: web's
                     // `.session-folder-waiting` clock, in the running dot's corner (board queue-on-folder-and-workspace).
-                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
                     Image(systemName: "clock")
                         .font(.orbitMicroLabel.weight(.semibold))
                         .scaleEffect(0.8)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .frame(width: 11, height: 11)
-                        .background(Circle().fill(ring))
+                        .background(Circle().fill(ring).background(Circle().fill(OrbitTokens.Palette.bgBase)))
                         .offset(x: 8, y: 7)
                         .help(clockHint)
                 }
@@ -100,8 +104,10 @@ struct SessionFolderRowView: View {
                 .foregroundStyle(OrbitTokens.Palette.text4)
                 .frame(width: 16)
                 .opacity(folderRowHovered ? 0 : 1)
+                .opacity(sessionCount > 0 ? 0 : 1)
                 .accessibilityHidden(true)
         }
+        .padding(.leading, OrbitTokens.ListRow.folderIndent)
         .padding(.horizontal, OrbitTokens.Space.listRowH)
         .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.folderHeight, alignment: .leading)
         .contentShape(Rectangle())
@@ -267,7 +273,7 @@ private struct FolderRowHoveredKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-private struct FolderRowShowsDividerKey: EnvironmentKey {
+private struct SessionRowShowsHairlineKey: EnvironmentKey {
     static let defaultValue = true
 }
 
@@ -277,23 +283,25 @@ extension EnvironmentValues {
         set { self[FolderRowHoveredKey.self] = newValue }
     }
 
-    var folderRowShowsDivider: Bool {
-        get { self[FolderRowShowsDividerKey.self] }
-        set { self[FolderRowShowsDividerKey.self] = newValue }
+    /// macOS: whether a session row draws the hairline under it. Off for the rows of a folder opened in place.
+    var sessionRowShowsHairline: Bool {
+        get { self[SessionRowShowsHairlineKey.self] }
+        set { self[SessionRowShowsHairlineKey.self] = newValue }
     }
 }
 
 extension View {
-    /// macOS: gives a folder row the web's hover background (`--bg-hover`) and swaps its trailing
-    /// chevron for a `⋯` actions menu (`New Session`, `Pin`/`Unpin`, `Rename…`, `Delete Folder…`)
-    /// while hovered. No-op on iOS.
-    @ViewBuilder func orbitFolderRow(isPinned: Bool = false,
+    /// macOS: gives a folder row the web's hover background (`--bg-hover`), the triangle that opens it in
+    /// place (`onToggle`, nil for an empty folder), and a trailing `⋯` actions menu (`New Session`,
+    /// `Pin`/`Unpin`, `Rename…`, `Delete Folder…`) while hovered. No-op on iOS.
+    @ViewBuilder func orbitFolderRow(folder: SessionFolder, expanded: Bool, onToggle: (() -> Void)?,
                                      onNewSession: (() -> Void)? = nil,
                                      onTogglePin: (() -> Void)? = nil,
                                      onRename: @escaping () -> Void,
                                      onDelete: @escaping () -> Void) -> some View {
         #if os(macOS)
-        self.modifier(MacFolderRowHighlight(isPinned: isPinned, onNewSession: onNewSession,
+        self.modifier(MacFolderRowHighlight(folder: folder, expanded: expanded, onToggle: onToggle,
+                                            onNewSession: onNewSession,
                                             onTogglePin: onTogglePin, onRename: onRename, onDelete: onDelete))
         #else
         self
@@ -302,22 +310,58 @@ extension View {
 }
 
 #if os(macOS)
+private struct FolderRowSurfaceKey: EnvironmentKey {
+    static let defaultValue: Color = OrbitTokens.Palette.bgBase
+}
+
+extension EnvironmentValues {
+    /// What a folder row is filled with, which the ring around its icon's marks blends into (web `--row-bg`).
+    var folderRowSurface: Color {
+        get { self[FolderRowSurfaceKey.self] }
+        set { self[FolderRowSurfaceKey.self] = newValue }
+    }
+}
+
 private struct MacFolderRowHighlight: ViewModifier {
     @Environment(\.l10n) private var l10n
-    @Environment(\.folderRowShowsDivider) private var showsDivider
-    let isPinned: Bool
+    @Environment(AppModel.self) private var app
+    let folder: SessionFolder
+    let expanded: Bool
+    let onToggle: (() -> Void)?
     let onNewSession: (() -> Void)?
     let onTogglePin: (() -> Void)?
     let onRename: () -> Void
     let onDelete: () -> Void
     @State private var hovering = false
     @State private var hoveringMore = false
+    @State private var hoveringToggle = false
     @State private var menuOpen = false
     @State private var hoverID = UUID()
 
+    /// Not while the pointer is on the triangle: only its box lights there, so the row's click (the page)
+    /// reads apart from the triangle's (open in place).
+    private var lit: Bool { (hovering && !hoveringToggle) || menuOpen }
+
+    /// The open conversation is in this folder, folded away: the row says so in the selection's tint.
+    private var holdsOpenSession: Bool {
+        guard !expanded, let id = app.selectedAgentSessionID else { return false }
+        return app.session(id: id)?.folderId == folder.id
+    }
+
+    private var surface: Color {
+        if holdsOpenSession { return lit ? OrbitTokens.Palette.brandTintHover : OrbitTokens.Palette.brandTint }
+        return lit ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
+    }
+
     func body(content: Content) -> some View {
         content
-            .environment(\.folderRowHovered, hovering || menuOpen)
+            .environment(\.folderRowHovered, lit)
+            .environment(\.folderRowSurface, surface)
+            .overlay(alignment: .leading) {
+                if let onToggle {
+                    toggle(onToggle).padding(.leading, OrbitTextScale.points(4))
+                }
+            }
             .overlay(alignment: .trailing) {
                 if hovering || menuOpen {
                     OrbitMenu(align: .trailing, minWidth: 180, onOpenChange: { menuOpen = $0 }) {
@@ -325,8 +369,8 @@ private struct MacFolderRowHighlight: ViewModifier {
                             OrbitMenuAction(SessionFolderCopy.Words(l10n).newSession, systemImage: "square.and.pencil", action: onNewSession)
                         }
                         if let onTogglePin {
-                            OrbitMenuAction(isPinned ? SessionFolderCopy.Words(l10n).unpin : SessionFolderCopy.Words(l10n).pin,
-                                            systemImage: isPinned ? "pin.slash" : "pin", action: onTogglePin)
+                            OrbitMenuAction(folder.isPinned ? SessionFolderCopy.Words(l10n).unpin : SessionFolderCopy.Words(l10n).pin,
+                                            systemImage: folder.isPinned ? "pin.slash" : "pin", action: onTogglePin)
                         }
                         OrbitMenuAction(SessionFolderCopy.Words(l10n).rename, systemImage: "pencil", action: onRename)
                         OrbitMenuAction(SessionFolderCopy.Words(l10n).delete, systemImage: "trash", role: .destructive, action: onDelete)
@@ -346,24 +390,120 @@ private struct MacFolderRowHighlight: ViewModifier {
                     .padding(.trailing, 4)
                 }
             }
-            .overlay(alignment: .bottom) {
-                if showsDivider && !hovering {
-                    Rectangle()
-                        .fill(OrbitTokens.Palette.bgHover)
-                        .frame(height: 1)
-                }
-            }
             .onHover { inside in
                 hovering = inside
-                if !inside { hoveringMore = false }
-                let hovering = $hovering, hoveringMore = $hoveringMore
+                if !inside { (hoveringMore, hoveringToggle) = (false, false) }
+                let hovering = $hovering, hoveringMore = $hoveringMore, hoveringToggle = $hoveringToggle
                 OrbitExclusiveRowHover.set(hoverID, hovering: inside) {
                     hovering.wrappedValue = false
                     hoveringMore.wrappedValue = false
+                    hoveringToggle.wrappedValue = false
                 }
             }
-            .orbitListRow(selected: false, hovered: hovering || menuOpen)
+            .orbitListRow(selected: holdsOpenSession, hovered: lit)
             .environment(\.orbitListRowHorizontalInset, 0)
+    }
+
+    /// The web's `.session-folder-toggle`: a 32pt target, with hover lighting a 20pt box around the 9pt triangle.
+    private func toggle(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "arrowtriangle.right.fill")
+                .font(.orbitMicroLabel)
+                .scaleEffect(0.8)
+                .foregroundStyle(hoveringToggle ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text4)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+                .animation(.easeInOut(duration: 0.15), value: expanded)
+                .frame(width: OrbitTextScale.points(20), height: OrbitTextScale.points(20))
+                .background(RoundedRectangle(cornerRadius: OrbitTextScale.points(5), style: .continuous)
+                    .fill(hoveringToggle ? OrbitTokens.Palette.bgHoverStrong : Color.clear))
+                .frame(width: OrbitTextScale.points(32), height: OrbitTextScale.points(32))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveringToggle = $0 }
+        .accessibilityLabel(SessionFolderCopy.toggle(folder.name, expanded: expanded, l10n: l10n))
+    }
+}
+
+/// One row of the Mac list's folder block: a folder, or what stands under one opened in place. The block
+/// is one array drawn by one `ForEach`, each element one row view.
+struct MacFolderBlockRow: Identifiable {
+    enum Kind {
+        case folder
+        case session(Session, project: SessionProjectRow?, mark: SessionProjectMark?)
+        case loading
+        case failed
+        case empty
+        case showAll(Int)
+    }
+    let folder: SessionFolderRow
+    let kind: Kind
+    /// The last row of an open folder, which ends in 8pt of space.
+    var endsFolder = false
+
+    /// A session's own row id, so the list scrolls to it as to any other session's.
+    var id: String {
+        switch kind {
+        case .folder: return "folder:\(folder.id)"
+        case .session(let session, _, _): return session.id
+        case .loading: return "loading:\(folder.id)"
+        case .failed: return "failed:\(folder.id)"
+        case .empty: return "empty:\(folder.id)"
+        case .showAll: return "all:\(folder.id)"
+        }
+    }
+
+    /// What the list selects by, as `SessionListRow` tags it; nil for a row that is not a session's.
+    var selectionID: String? {
+        guard case .session(let session, let project, _) = kind else { return nil }
+        return project?.coordinator?.id ?? session.id
+    }
+}
+
+/// A line of an open folder that is not a session's: grey rows while its first read is out, why it
+/// failed, that it holds nothing here, or Show all (web `.session-folder-note`, `.session-folder-show-all`).
+struct MacFolderNoteRow: View {
+    @Environment(\.l10n) private var l10n
+    let kind: MacFolderBlockRow.Kind
+    let onRetry: () -> Void
+    let onShowAll: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            switch kind {
+            case .loading:
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(OrbitTokens.Palette.bgHover)
+                    .frame(width: OrbitTextScale.points(180), height: OrbitTextScale.points(8))
+                    .accessibilityLabel(l10n.t(OrbitL10n.Common.loading))
+            case .failed:
+                Text(SessionFolderCopy.loadFailed(l10n)).foregroundStyle(OrbitTokens.Palette.error)
+                Button(SessionFolderCopy.tryAgain(l10n), action: onRetry)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
+            case .empty:
+                Text(SessionFolderCopy.Words(l10n).emptyPreview).foregroundStyle(OrbitTokens.Palette.text4)
+            case .showAll(let count):
+                Button(action: onShowAll) {
+                    HStack(spacing: 4) {
+                        Text(SessionFolderCopy.showAll(count, l10n: l10n))
+                        Image(systemName: "chevron.right").font(.orbitMicroLabel).accessibilityHidden(true)
+                    }
+                    .foregroundStyle(hovering ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+                    .frame(maxWidth: .infinity, minHeight: OrbitTextScale.points(32), alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+            case .folder, .session:
+                EmptyView()
+            }
+        }
+        .font(.orbitSubtext)
+        // Under the session titles: the row's 28 step, its 8 inset, the 16 icon and the 12 after it.
+        .padding(.leading, OrbitTextScale.points(64))
+        .frame(maxWidth: .infinity, minHeight: OrbitTextScale.points(32), alignment: .leading)
     }
 }
 #endif

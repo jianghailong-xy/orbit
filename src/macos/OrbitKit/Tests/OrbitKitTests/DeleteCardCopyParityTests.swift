@@ -83,7 +83,7 @@ final class DeleteCardCopyParityTests: XCTestCase {
             "if deleting.isRunner && (deleting.workspaceImpact == nil || !deleting.workspaces.isEmpty) {\n                    deletedWithIt(deleting.workspaces)",
             "Text(words.note(deleting))",
             "Text(l10n.t(OrbitL10n.Sessions.approvalDeleteNoWorkspaces))",
-            "Text(l10n.t(OrbitL10n.Sessions.approvalDeleteGoesWith))",
+            "CardCaption(l10n.t(OrbitL10n.Sessions.approvalDeleteGoesWith))",
             "if deleting != nil { return l10n.t(OrbitL10n.Sessions.approvalDeleteIt) }",
             "if let deleting { return deleting.declineName }",
         ] {

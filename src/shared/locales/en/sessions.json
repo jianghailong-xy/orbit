@@ -2964,5 +2964,17 @@
   "agentToolsSkillNotOfferedReason": "Not offered: {reason} ",
   "agentToolsSkillLoaded": "Loaded. ",
   "agentToolsSkillOfferedUnlisted": "Offered, but the engine did not list it. ",
-  "agentToolsSkillOffered": "Offered. "
+  "agentToolsSkillOffered": "Offered. ",
+  "listSearchWikiEmptyIn": "No entries in {wiki} match “{query}”.",
+  "listSearchWikiFailed": "Search failed",
+  "listSearchWikiScopeHint": "⌫ searches all wikis",
+  "listSearchWikiNoResults": "No results",
+  "listSearchWikiTop": "Top {count} entries",
+  "listSearchWikiFound": "{count, plural, one {# entry} other {# entries}}",
+  "approvalSettingsTheGuide": "the guide",
+  "folderLoadFailed": "Couldn’t load sessions.",
+  "folderShowAll": "Show all {count}",
+  "folderCollapse": "Collapse {name}",
+  "folderExpand": "Expand {name}",
+  "approvalBatchWaitsOutside": "{count, plural, one {# waits on a task outside this batch} other {# wait on tasks outside this batch}}"
 }

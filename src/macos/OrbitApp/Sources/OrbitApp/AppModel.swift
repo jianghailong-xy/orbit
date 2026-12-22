@@ -142,6 +142,35 @@ final class AppModel {
     /// folder's page only where the list would have drawn the folder's row. The default is the list
     /// a cold launch draws, before any pane has said otherwise.
     var sessionListShowsFolders = true
+    /// The folders open in place on each workspace's list on this Mac, by workspace, remembered as the
+    /// web remembers them per device. The phone's rows don't open in place, so there it stays empty.
+    private(set) var openFolderIDs = UserDefaults.standard.dictionary(forKey: AppModel.openFoldersKey) as? [String: [String]] ?? [:]
+    private static let openFoldersKey = "orbit.sessionFolders.open"
+
+    func folderIsOpenInPlace(_ folderID: String, in workspaceID: String) -> Bool {
+        openFolderIDs[workspaceID]?.contains(folderID) == true
+    }
+
+    func setFolderOpenInPlace(_ folderID: String, in workspaceID: String, open: Bool) {
+        guard folderIsOpenInPlace(folderID, in: workspaceID) != open else { return }
+        var ids = (openFolderIDs[workspaceID] ?? []).filter { $0 != folderID }
+        if open { ids.append(folderID) }
+        openFolderIDs[workspaceID] = ids.isEmpty ? nil : ids
+        UserDefaults.standard.set(openFolderIDs, forKey: Self.openFoldersKey)
+    }
+
+    /// Whether the workspace's list shows `session` under its folder's row, open in place: the list then
+    /// stays, as on the web (`conversationListPage`). Open's list holds every row of the folder;
+    /// Completed's and All's only the ones read so far.
+    private func listShowsInOpenFolder(_ session: Session) -> Bool {
+        guard let folderID = session.folderId, let workspaceID = session.agent?.id ?? session.agentId,
+              folderIsOpenInPlace(folderID, in: workspaceID) else { return false }
+        let view = sessionListView(for: workspaceID)
+        if view == .open { return session.effectiveLifecycleState == .open }
+        let scope = SessionListScope(agentID: workspaceID, view: view, folderID: folderID)
+        return agents?.pages(scope)?.holdsEntry(session.id) == true
+    }
+
     /// The session whose folder page an open from outside its list has already shown, so leaving
     /// the folder afterwards is not undone by a later refresh of the same open — the web's
     /// `folderShownForRef`. Cleared when another session is opened.
@@ -342,6 +371,29 @@ final class AppModel {
                 nav.pop()
             }
         }
+    }
+    /// iOS: the scheduled row's page (a run's session, or the schedule's Not started column) —
+    /// pushed on a phone's Scheduled stack and drawn in a regular iPad's detail column. A read of
+    /// the section's stack, so a pushed session leaves the leading edge to the system back-swipe
+    /// instead of opening the drawer.
+    var selectedScheduleColumn: ScheduleColumnAddress? {
+        get { nav.scheduleColumnOnTop }
+        set {
+            if let address = newValue {
+                nav.replaceTop(with: .scheduleColumn(address))
+            } else if case .scheduleColumn = nav.path.last {
+                nav.pop()
+            }
+        }
+    }
+    /// The session Scheduled's column draws (a run's, or the schedule's change conversation): read
+    /// from the Scheduled stack on iOS and from `ScheduledModel`'s inspector selection on macOS.
+    var scheduledColumnSessionID: String? {
+        #if os(iOS)
+        return scheduled?.columnSessionID(for: selectedScheduleColumn)
+        #else
+        return scheduled?.columnSessionID
+        #endif
     }
     /// iOS only: whether Tasks has pushed the searchable directory of every named task list.
     /// The drawer shows only a compact preview; the directory is the second page this section
@@ -907,7 +959,11 @@ final class AppModel {
         let wikiModel = WikiModel(baseURL: url, tokenStore: tokenStore)
         wikiModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
         wiki = wikiModel
-        scheduled = ScheduledModel(baseURL: url, tokenStore: tokenStore)
+        let scheduledModel = ScheduledModel(baseURL: url, tokenStore: tokenStore)
+        scheduledModel.onDeleted = { [weak self] id in
+            self?.nav.clearScheduleColumn(scheduleID: id)
+        }
+        scheduled = scheduledModel
         let driveModel = DriveModel(baseURL: url, tokenStore: tokenStore)
         driveModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
         driveModel.onToast = { [weak self] message, subtitle, tone, undo in
@@ -1665,9 +1721,17 @@ final class AppModel {
         scheduled?.draftPanel = nil
         scheduled?.changeDraft = nil
         scheduled?.inspectedFromChat = false
-        // A phone lands on the list with the schedule's sheet over it, not on a page a row pushed earlier.
-        scheduled?.column = nil
         scheduled?.inspectedID = id
+    }
+
+    /// Show a scheduled run's session in the Scheduled column (Run now, Open run ›): on the
+    /// Scheduled stack on iOS, in the Mac's detail column on macOS.
+    func showScheduleRun(_ scheduleID: String, runID: String) {
+        #if os(iOS)
+        selectedScheduleColumn = ScheduleColumnAddress(scheduleID: scheduleID, runID: runID)
+        #else
+        scheduled?.showRun(scheduleID, runID: runID)
+        #endif
     }
 
     /// A schedule's name in a Scheduled chat's change line (board scheduled-chat 01 part 4 ③): in a column the
@@ -2407,7 +2471,7 @@ final class AppModel {
             : selectedSection == .drive ? driveChat?.focusedSessionID : nil)
             // The Scheduled page's chat streams the same way while it is open on Scheduled, and else the session its
             // right-hand column draws (a run's, or a schedule's change conversation).
-            ?? (selectedSection == .scheduled ? scheduledChat?.focusedSessionID ?? scheduled?.columnSessionID : nil)
+            ?? (selectedSection == .scheduled ? scheduledChat?.focusedSessionID ?? scheduledColumnSessionID : nil)
         // Every focused console needs an exact-detail fallback, not only cold deep links. If an
         // Open row is filed or purged on another client, the next list refresh removes it; retaining
         // this last loaded snapshot makes `needsExactRefresh` detect that absence and GET the new
@@ -3652,14 +3716,14 @@ final class AppModel {
 
     /// The Agents list's sessions in on-screen order, published by the three-column list
     /// (`AgentPanes.leaveOrder`); empty in the compact shape.
-    @ObservationIgnored var listedSessionOrder: [String] = []
+    @ObservationIgnored var listedSessionOrder = SessionLeaveOrder()
 
     /// A session leaving the list (completed or moved to Trash) while its console is open opens the
     /// row below it, else the one above, as web's `leaveIfOpen` does; only with no neighbour does the
     /// pane fall back to the new session page.
     private func leaveIfOpen(_ id: String) {
         if currentSessionID == id,
-           let next = KeyboardStepLogic.sessionAfterLeaving(id, orderedIDs: listedSessionOrder) {
+           let next = listedSessionOrder.session(afterLeaving: id) {
             selectedAgentSessionID = next
         }
         dropIfOpen(id)
@@ -4798,13 +4862,18 @@ final class AppModel {
         nav.selectConsole(.console(sessionID: session.id, origin: .list))
     }
 
+    /// Have a conversation about to open land on the card it is waiting on you with.
+    func focusWaitingCard(in session: Session) {
+        consoleRegistry?.model(for: session.id, agentID: session.agent?.id ?? session.agentId).focusWaitingCard()
+    }
+
     /// A project row whose line says a member is waiting on you (owner 2026-11-14,
     /// `SessionProjectSheet.RowTap.waitingMember`): that member's conversation, opened at the top of
     /// its waiting card rather than at the transcript's end. A phone pushes it over the list, as it
     /// pushes the coordinator; a column shell opens the project's page in its session column and
     /// selects the member beside it, as the web desktop does.
     func openWaitingMember(_ session: Session, project: SessionProjectAddress, push: Bool) {
-        consoleRegistry?.model(for: session.id, agentID: session.agent?.id ?? session.agentId).focusWaitingCard()
+        focusWaitingCard(in: session)
         if !push { openProjectSessions(project) }
         openProjectMember(session, push: push)
     }
@@ -5900,6 +5969,7 @@ final class AppModel {
         // Settled for this open whether or not a folder comes of it, as the web marks its ref before
         // it asks about the folder.
         folderShownForSessionID = key
+        if listShowsInOpenFolder(session) { return nil }
         return SessionFolderAddress.forOpening(session, folders: sessionFolders,
                                                listShowsFolders: sessionListShowsFolders,
                                                alreadyShowing: nav.folderColumn != nil)

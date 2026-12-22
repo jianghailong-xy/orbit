@@ -1,3 +1,4 @@
+import type { PlainMessageKey } from '@orbit/shared';
 import { Link } from 'react-router-dom';
 import { useLocale } from '../lib/locale';
 import { Tooltip } from './ui/Tooltip';
@@ -28,7 +29,7 @@ export interface MentionDelivery {
 }
 
 /** What each state means to somebody reading a thread, in the fewest words that stay true. */
-const LABEL_KEY = {
+const LABEL_KEY: Record<MentionDelivery['status'], PlainMessageKey> = {
   // Nothing has gone wrong and nothing has arrived yet. Worth one quiet word, because a mention
   // that shows nothing at all is indistinguishable from one that was never made.
   PENDING: 'sessions.mentionSending',
@@ -41,7 +42,7 @@ const LABEL_KEY = {
   DELIVERED: 'sessions.mentionDelivered',
   BLOCKED: 'sessions.mentionBlocked',
   DEAD: 'sessions.mentionDead',
-} as const satisfies Record<MentionDelivery['status'], string>;
+};
 
 export function MentionDeliveryNotes({
   deliveries,

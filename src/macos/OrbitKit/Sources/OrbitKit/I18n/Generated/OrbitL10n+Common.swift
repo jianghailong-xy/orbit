@@ -374,14 +374,75 @@ extension OrbitL10n {
         public static let sharedWithMeHours = "common.sharedWithMeHours"
         public static let sharedWithMeDays = "common.sharedWithMeDays"
         public static let openInSafari = "common.openInSafari"
+        public static let helpAskGreeting = "common.helpAskGreeting"
+        public static let helpAskClassifiedCause = "common.helpAskClassifiedCause"
+        public static let helpAskUnclassifiedCause = "common.helpAskUnclassifiedCause"
+        public static let helpQuestionsEmptyHint = "common.helpQuestionsEmptyHint"
+        public static let helpNoArticlesMatch = "common.helpNoArticlesMatch"
+        public static let guideTitle = "common.guideTitle"
+        public static let guideWhy = "common.guideWhy"
+        public static let guideNewConversation = "common.guideNewConversation"
+        public static let guideHistory = "common.guideHistory"
+        public static let guideClose = "common.guideClose"
+        public static let guideReadingArticle = "common.guideReadingArticle"
+        public static let guideLookingForArticle = "common.guideLookingForArticle"
+        public static let guideHelpCenterLink = "common.guideHelpCenterLink"
+        public static let guideNoConversations = "common.guideNoConversations"
+        public static let guideStillNotSure = "common.guideStillNotSure"
+        public static let guideAskAbout = "common.guideAskAbout"
+        public static let guideObjectSession = "common.guideObjectSession"
+        public static let guideObjectMachine = "common.guideObjectMachine"
+        public static let guideObjectEngine = "common.guideObjectEngine"
+        public static let guideObjectAccount = "common.guideObjectAccount"
+        public static let guideObjectCandidate = "common.guideObjectCandidate"
+        public static let guideObjectToken = "common.guideObjectToken"
+        public static let guideObjectEnrollment = "common.guideObjectEnrollment"
+        public static let guideCopied = "common.guideCopied"
+        public static let guideCopyCommand = "common.guideCopyCommand"
+        public static let guideApproveError = "common.guideApproveError"
+        public static let guideDismissError = "common.guideDismissError"
+        public static let guideChanged = "common.guideChanged"
+        public static let guideSentAgain = "common.guideSentAgain"
+        public static let guideChangeSetting = "common.guideChangeSetting"
+        public static let guideResendLast = "common.guideResendLast"
+        public static let guideProposed = "common.guideProposed"
+        public static let guideReason = "common.guideReason"
+        public static let guideResend = "common.guideResend"
+        public static let guideDismissed = "common.guideDismissed"
+        public static let guideSettingStale = "common.guideSettingStale"
+        public static let guideResendStale = "common.guideResendStale"
+        public static let guideMachineOffline = "common.guideMachineOffline"
+        public static let guideMachineOfflineDetail = "common.guideMachineOfflineDetail"
+        public static let guideMachineOutdated = "common.guideMachineOutdated"
+        public static let guideMachineOutdatedDetail = "common.guideMachineOutdatedDetail"
+        public static let guideCollectError = "common.guideCollectError"
+        public static let guideCheckMachine = "common.guideCheckMachine"
+        public static let guideCheckMachineDesc = "common.guideCheckMachineDesc"
+        public static let guideChecksOn = "common.guideChecksOn"
+        public static let guideCollectPrivacy = "common.guideCollectPrivacy"
+        public static let guideAsking = "common.guideAsking"
+        public static let guideCollect = "common.guideCollect"
+        public static let guideLogLines = "common.guideLogLines"
+        public static let guideNoLines = "common.guideNoLines"
+        public static let guideNothingFound = "common.guideNothingFound"
+        public static let guideHide = "common.guideHide"
+        public static let guideView = "common.guideView"
+        public static let guideDiscardError = "common.guideDiscardError"
+        public static let guideSendError = "common.guideSendError"
+        public static let guideCollecting = "common.guideCollecting"
+        public static let guideChecksSent = "common.guideChecksSent"
+        public static let guideChecksCollected = "common.guideChecksCollected"
+        public static let guideDiscard = "common.guideDiscard"
+        public static let guideSendChecks = "common.guideSendChecks"
     }
 
     static let commonEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 373)
+        var m = [String: [Node]](minimumCapacity: 433)
         fillCommonEn0(&m)
         fillCommonEn1(&m)
         fillCommonEn2(&m)
         fillCommonEn3(&m)
+        fillCommonEn4(&m)
         return m
     }()
 
@@ -627,16 +688,16 @@ extension OrbitL10n {
         m["common.helpNavLanguage"] = [.text("Language")]
         m["common.helpNavArticleLanguageAria"] = [.text("Article language")]
         m["common.helpHeroTitle"] = [.text("How can we help?")]
-        m["common.helpHeroSubSignedIn"] = [.text("Search the guides, or ask an agent that has read them.")]
-        m["common.helpHeroSubSignedOut"] = [.text("Search the guides.")]
-        m["common.helpAskButton"] = [.text("✦ Ask")]
+        m["common.helpHeroSubSignedIn"] = [.text("Search the articles, or ask the guide, which has read them.")]
+        m["common.helpHeroSubSignedOut"] = [.text("Search the articles.")]
+        m["common.helpAskButton"] = [.text("✦ Ask the guide")]
         m["common.helpBrowseByTopic"] = [.text("Browse by topic")]
         m["common.helpArticleCount"] = [.plural("count", ["one": [.text("1 article")], "other": [.arg("count"), .text(" articles")]])]
         m["common.helpCommonProblems"] = [.text("Common problems")]
         m["common.helpSearchPlaceholder"] = [.text("Search help")]
         m["common.helpSearchResultsAria"] = [.text("Search results")]
-        m["common.helpAskQuery"] = [.text("Ask “"), .arg("query"), .text("”")]
-        m["common.helpAskQueryHint"] = [.text("Get an answer from an agent that reads these articles.")]
+        m["common.helpAskQuery"] = [.text("Ask the guide “"), .arg("query"), .text("”")]
+        m["common.helpAskQueryHint"] = [.text("It reads the articles and your account, and answers.")]
         m["common.helpGetStartedTitle"] = [.text("Get started")]
         m["common.helpGetStartedDone"] = [.text("You're set up")]
         m["common.helpGetStartedProgress"] = [.text("Get started · "), .arg("done"), .text(" of "), .arg("total"), .text(" done")]
@@ -699,8 +760,8 @@ extension OrbitL10n {
         m["common.helpLearnMore"] = [.text("Learn more →")]
         m["common.helpCopy"] = [.text("Copy")]
         m["common.helpCopied"] = [.text("Copied")]
-        m["common.helpQuestionsSub"] = [.text("Every Ask chat you started.")]
-        m["common.helpQuestionsEmpty"] = [.text("You haven't asked anything yet. Press Ask, or ? anywhere in Orbit.")]
+        m["common.helpQuestionsSub"] = [.text("Every conversation you started with the guide.")]
+        m["common.helpQuestionsEmpty"] = [.text("You haven't asked the guide anything yet.")]
         m["common.helpOutcomeAnswered"] = [.text("Answered")]
         m["common.helpOutcomeWorking"] = [.text("Working")]
         m["common.helpOutcomeFailed"] = [.text("Did not finish")]
@@ -708,12 +769,12 @@ extension OrbitL10n {
         m["common.helpAskedToday"] = [.text("Today "), .arg("time")]
         m["common.helpQuestionSentTo"] = [.text("sent to "), .arg("name")]
         m["common.helpQuestionFrom"] = [.text("from "), .arg("origin")]
-        m["common.helpAskHeroTitle"] = [.text("Ask about Orbit")]
-        m["common.helpAskHeroDesc"] = [.text("Answers come from the help articles and what Orbit can see on your account. Nothing is changed unless you press a button.")]
+        m["common.helpAskHeroTitle"] = [.text("What can I help with?")]
+        m["common.helpAskHeroDesc"] = [.text("I can set things up with you, or work out what went wrong. I read your account's status and the help center; I change nothing unless you approve.")]
         m["common.helpAskSuggestionsAria"] = [.text("Suggested questions")]
-        m["common.helpAskPlaceholder"] = [.text("Ask a question")]
+        m["common.helpAskPlaceholder"] = [.text("Ask the guide")]
         m["common.helpAskFollowUpPlaceholder"] = [.text("Ask a follow-up")]
-        m["common.helpAskReadOnly"] = [.text("Read-only")]
+        m["common.helpAskReadOnly"] = [.text("Reads only · asks before changing")]
         m["common.helpAskSendAria"] = [.text("Send")]
         m["common.helpAskRemoveChipAria"] = [.text("Remove "), .arg("label")]
         m["common.helpAskArticleChip"] = [.text("Article: "), .arg("title")]
@@ -733,7 +794,7 @@ extension OrbitL10n {
         m["common.helpAskErrorMeanQ"] = [.text("What does \""), .arg("title"), .text("\" mean?")]
         m["common.helpAskHowDoIQ"] = [.text("How do I "), .arg("action"), .text("?")]
         m["common.helpStuckTitle"] = [.text("Still stuck?")]
-        m["common.helpStuckSub"] = [.text("Say what's still wrong and the agent tries again, or hand it to a person.")]
+        m["common.helpStuckSub"] = [.text("Say what's still wrong and the guide tries again, or hand it to a person.")]
         m["common.helpStuckRetry"] = [.text("Tell it what's still wrong")]
         m["common.helpStuckAskAdmin"] = [.text("Ask your admin")]
         m["common.helpStuckSentToAdmin"] = [.text("Sent to "), .arg("name"), .text(". It is in their tasks.")]
@@ -768,14 +829,78 @@ extension OrbitL10n {
         m["common.sharedWithMeHours"] = [.arg("count"), .text("h")]
         m["common.sharedWithMeDays"] = [.arg("count"), .text("d")]
         m["common.openInSafari"] = [.text("Open in Safari")]
+        m["common.helpAskGreeting"] = [.text("Hi "), .arg("name"), .text(". What can I help with?")]
+        m["common.helpAskClassifiedCause"] = [.text("Classified cause · "), .arg("cause")]
+        m["common.helpAskUnclassifiedCause"] = [.text("Cause not classified")]
+        m["common.helpQuestionsEmptyHint"] = [.text("Press Ask the guide, or ✦ beside your avatar in Orbit.")]
+        m["common.helpNoArticlesMatch"] = [.text("No articles match")]
+        m["common.guideTitle"] = [.text("Guide")]
+        m["common.guideWhy"] = [.text("✦ Why?")]
+        m["common.guideNewConversation"] = [.text("New conversation")]
+        m["common.guideHistory"] = [.text("Past conversations")]
+        m["common.guideClose"] = [.text("Close guide")]
+        m["common.guideReadingArticle"] = [.text("Reading the help article…")]
+        m["common.guideLookingForArticle"] = [.text("Looking for an article?")]
+        m["common.guideHelpCenterLink"] = [.text("Help center ›")]
+        m["common.guideNoConversations"] = [.text("No conversations yet.")]
+        m["common.guideStillNotSure"] = [.text("Still not sure what to do?")]
+        m["common.guideAskAbout"] = [.text("✦ Ask the guide about this")]
+        m["common.guideObjectSession"] = [.text("Session")]
+        m["common.guideObjectMachine"] = [.text("Machine")]
+        m["common.guideObjectEngine"] = [.text("Engine")]
+        m["common.guideObjectAccount"] = [.text("Account")]
+        m["common.guideObjectCandidate"] = [.text("Candidate")]
+        m["common.guideObjectToken"] = [.text("Token")]
+        m["common.guideObjectEnrollment"] = [.text("Enrollment")]
+        m["common.guideCopied"] = [.text("Copied")]
+        m["common.guideCopyCommand"] = [.text("Copy command")]
+        m["common.guideApproveError"] = [.text("The card could not be approved.")]
+        m["common.guideDismissError"] = [.text("The card could not be dismissed.")]
+    }
+
+    private static func fillCommonEn4(_ m: inout [String: [Node]]) {
+        m["common.guideChanged"] = [.text("✓ Changed")]
+        m["common.guideSentAgain"] = [.text("✓ Sent again")]
+        m["common.guideChangeSetting"] = [.text("Change a setting")]
+        m["common.guideResendLast"] = [.text("Re-send the last message")]
+        m["common.guideProposed"] = [.text("Proposed by the guide")]
+        m["common.guideReason"] = [.text("The guide's reason: "), .arg("reason")]
+        m["common.guideResend"] = [.text("Re-send")]
+        m["common.guideDismissed"] = [.text("Dismissed. Nothing was changed.")]
+        m["common.guideSettingStale"] = [.text("This setting changed since it was proposed. Nothing was changed.")]
+        m["common.guideResendStale"] = [.text("This card no longer applies. Nothing was sent.")]
+        m["common.guideMachineOffline"] = [.arg("machine"), .text(" is offline")]
+        m["common.guideMachineOfflineDetail"] = [.text("It can only be checked while it is connected. Start it, then try again.")]
+        m["common.guideMachineOutdated"] = [.arg("machine"), .text(" needs an update first")]
+        m["common.guideMachineOutdatedDetail"] = [.text("Its runner can't collect checks yet. It updates itself; try again in a few minutes.")]
+        m["common.guideCollectError"] = [.arg("machine"), .text(" could not be asked.")]
+        m["common.guideCheckMachine"] = [.text("Check "), .arg("machine")]
+        m["common.guideCheckMachineDesc"] = [.arg("machine"), .text(" can collect these and show them to you first.")]
+        m["common.guideChecksOn"] = [.text("Checks on "), .arg("machine")]
+        m["common.guideCollectPrivacy"] = [.text("You see the result before anything is sent. Then it goes to the model this Orbit server uses.")]
+        m["common.guideAsking"] = [.text("Asking…")]
+        m["common.guideCollect"] = [.text("Collect")]
+        m["common.guideLogLines"] = [.arg("label"), .text(" · "), .arg("count"), .text(" lines")]
+        m["common.guideNoLines"] = [.text("No lines.")]
+        m["common.guideNothingFound"] = [.text("Nothing found.")]
+        m["common.guideHide"] = [.text("Hide")]
+        m["common.guideView"] = [.text("View")]
+        m["common.guideDiscardError"] = [.text("The checks could not be discarded.")]
+        m["common.guideSendError"] = [.text("The checks could not be sent.")]
+        m["common.guideCollecting"] = [.text("Collecting from "), .arg("machine"), .text("…")]
+        m["common.guideChecksSent"] = [.text("Sent to the guide from "), .arg("machine"), .text(" · "), .arg("time")]
+        m["common.guideChecksCollected"] = [.text("Collected from "), .arg("machine"), .text(" · "), .arg("time")]
+        m["common.guideDiscard"] = [.text("Discard")]
+        m["common.guideSendChecks"] = [.text("Send to the guide")]
     }
 
     static let commonZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 373)
+        var m = [String: [Node]](minimumCapacity: 433)
         fillCommonZhHans0(&m)
         fillCommonZhHans1(&m)
         fillCommonZhHans2(&m)
         fillCommonZhHans3(&m)
+        fillCommonZhHans4(&m)
         return m
     }()
 
@@ -1021,16 +1146,16 @@ extension OrbitL10n {
         m["common.helpNavLanguage"] = [.text("语言")]
         m["common.helpNavArticleLanguageAria"] = [.text("文章语言")]
         m["common.helpHeroTitle"] = [.text("需要什么帮助？")]
-        m["common.helpHeroSubSignedIn"] = [.text("搜索指南，或向读过全部文档的助手提问。")]
-        m["common.helpHeroSubSignedOut"] = [.text("搜索使用指南。")]
-        m["common.helpAskButton"] = [.text("✦ 提问")]
+        m["common.helpHeroSubSignedIn"] = [.text("搜索文章，或询问已阅读这些文章的向导。")]
+        m["common.helpHeroSubSignedOut"] = [.text("搜索文章。")]
+        m["common.helpAskButton"] = [.text("✦ 询问向导")]
         m["common.helpBrowseByTopic"] = [.text("按主题浏览")]
         m["common.helpArticleCount"] = [.plural("count", ["one": [.text("1 篇文章")], "other": [.arg("count"), .text(" 篇文章")]])]
         m["common.helpCommonProblems"] = [.text("常见问题")]
         m["common.helpSearchPlaceholder"] = [.text("搜索帮助")]
         m["common.helpSearchResultsAria"] = [.text("搜索结果")]
-        m["common.helpAskQuery"] = [.text("提问“"), .arg("query"), .text("”")]
-        m["common.helpAskQueryHint"] = [.text("由读过这些文章的助手为你解答。")]
+        m["common.helpAskQuery"] = [.text("询问向导“"), .arg("query"), .text("”")]
+        m["common.helpAskQueryHint"] = [.text("向导会读取文章及你的账号信息并回答。")]
         m["common.helpGetStartedTitle"] = [.text("快速开始")]
         m["common.helpGetStartedDone"] = [.text("已完成全部配置")]
         m["common.helpGetStartedProgress"] = [.text("快速开始 · 已完成 "), .arg("done"), .text(" / "), .arg("total")]
@@ -1093,8 +1218,8 @@ extension OrbitL10n {
         m["common.helpLearnMore"] = [.text("了解更多 →")]
         m["common.helpCopy"] = [.text("复制")]
         m["common.helpCopied"] = [.text("已复制")]
-        m["common.helpQuestionsSub"] = [.text("你发起过的所有智能问答。")]
-        m["common.helpQuestionsEmpty"] = [.text("你还没有提过问题。点击“提问”，或在 Orbit 任意页面按 ? 键开始。")]
+        m["common.helpQuestionsSub"] = [.text("你与向导发起的所有对话。")]
+        m["common.helpQuestionsEmpty"] = [.text("你还没有向向导提问。")]
         m["common.helpOutcomeAnswered"] = [.text("已回答")]
         m["common.helpOutcomeWorking"] = [.text("回答中")]
         m["common.helpOutcomeFailed"] = [.text("未完成")]
@@ -1102,12 +1227,12 @@ extension OrbitL10n {
         m["common.helpAskedToday"] = [.text("今天 "), .arg("time")]
         m["common.helpQuestionSentTo"] = [.text("已发给 "), .arg("name")]
         m["common.helpQuestionFrom"] = [.text("来自 "), .arg("origin")]
-        m["common.helpAskHeroTitle"] = [.text("向 Orbit 提问")]
-        m["common.helpAskHeroDesc"] = [.text("回答基于帮助文章以及 Orbit 在你账号中可见的状态。除非你点击按钮，否则不会做任何改动。")]
+        m["common.helpAskHeroTitle"] = [.text("我能帮你做什么？")]
+        m["common.helpAskHeroDesc"] = [.text("我可以和你一起完成设置，或找出问题所在。我会读取你的账号状态和帮助中心，只有经过你批准才会进行更改。")]
         m["common.helpAskSuggestionsAria"] = [.text("推荐问题")]
-        m["common.helpAskPlaceholder"] = [.text("输入你的问题")]
+        m["common.helpAskPlaceholder"] = [.text("询问向导")]
         m["common.helpAskFollowUpPlaceholder"] = [.text("继续追问")]
-        m["common.helpAskReadOnly"] = [.text("只读")]
+        m["common.helpAskReadOnly"] = [.text("只读 · 更改前会询问")]
         m["common.helpAskSendAria"] = [.text("发送")]
         m["common.helpAskRemoveChipAria"] = [.text("移除 "), .arg("label")]
         m["common.helpAskArticleChip"] = [.text("文章："), .arg("title")]
@@ -1127,7 +1252,7 @@ extension OrbitL10n {
         m["common.helpAskErrorMeanQ"] = [.text("“"), .arg("title"), .text("”是什么意思？")]
         m["common.helpAskHowDoIQ"] = [.text("如何"), .arg("action"), .text("？")]
         m["common.helpStuckTitle"] = [.text("还没解决？")]
-        m["common.helpStuckSub"] = [.text("告诉它哪里还有问题让它再试一次，或转交给人工处理。")]
+        m["common.helpStuckSub"] = [.text("说说还有什么问题，向导会再次尝试，也可以交给真人处理。")]
         m["common.helpStuckRetry"] = [.text("告诉它哪里还有问题")]
         m["common.helpStuckAskAdmin"] = [.text("联系管理员")]
         m["common.helpStuckSentToAdmin"] = [.text("已发送给 "), .arg("name"), .text("，已加入对方的任务列表。")]
@@ -1162,5 +1287,68 @@ extension OrbitL10n {
         m["common.sharedWithMeHours"] = [.arg("count"), .text("小时")]
         m["common.sharedWithMeDays"] = [.arg("count"), .text("天")]
         m["common.openInSafari"] = [.text("在 Safari 中打开")]
+        m["common.helpAskGreeting"] = [.text("你好，"), .arg("name"), .text("。我能帮你做什么？")]
+        m["common.helpAskClassifiedCause"] = [.text("已识别原因 · "), .arg("cause")]
+        m["common.helpAskUnclassifiedCause"] = [.text("原因尚未识别")]
+        m["common.helpQuestionsEmptyHint"] = [.text("点击“询问向导”，或 Orbit 中头像旁的 ✦。")]
+        m["common.helpNoArticlesMatch"] = [.text("没有匹配的文章")]
+        m["common.guideTitle"] = [.text("向导")]
+        m["common.guideWhy"] = [.text("✦ 为什么？")]
+        m["common.guideNewConversation"] = [.text("新对话")]
+        m["common.guideHistory"] = [.text("历史对话")]
+        m["common.guideClose"] = [.text("关闭向导")]
+        m["common.guideReadingArticle"] = [.text("正在阅读帮助文章…")]
+        m["common.guideLookingForArticle"] = [.text("在找帮助文章？")]
+        m["common.guideHelpCenterLink"] = [.text("帮助中心 ›")]
+        m["common.guideNoConversations"] = [.text("还没有对话。")]
+        m["common.guideStillNotSure"] = [.text("仍然不确定该怎么做？")]
+        m["common.guideAskAbout"] = [.text("✦ 向向导询问此事")]
+        m["common.guideObjectSession"] = [.text("会话")]
+        m["common.guideObjectMachine"] = [.text("机器")]
+        m["common.guideObjectEngine"] = [.text("引擎")]
+        m["common.guideObjectAccount"] = [.text("账号")]
+        m["common.guideObjectCandidate"] = [.text("合并候选项")]
+        m["common.guideObjectToken"] = [.text("令牌")]
+        m["common.guideObjectEnrollment"] = [.text("注册")]
+        m["common.guideCopied"] = [.text("已复制")]
+        m["common.guideCopyCommand"] = [.text("复制命令")]
+        m["common.guideApproveError"] = [.text("无法批准此卡片。")]
+        m["common.guideDismissError"] = [.text("无法关闭此卡片。")]
+    }
+
+    private static func fillCommonZhHans4(_ m: inout [String: [Node]]) {
+        m["common.guideChanged"] = [.text("✓ 已更改")]
+        m["common.guideSentAgain"] = [.text("✓ 已重新发送")]
+        m["common.guideChangeSetting"] = [.text("更改设置")]
+        m["common.guideResendLast"] = [.text("重新发送上一条消息")]
+        m["common.guideProposed"] = [.text("向导提出的建议")]
+        m["common.guideReason"] = [.text("向导的理由："), .arg("reason")]
+        m["common.guideResend"] = [.text("重新发送")]
+        m["common.guideDismissed"] = [.text("已关闭。未进行任何更改。")]
+        m["common.guideSettingStale"] = [.text("提出建议后此设置已更改。未进行任何更改。")]
+        m["common.guideResendStale"] = [.text("此卡片已不再适用。未发送任何内容。")]
+        m["common.guideMachineOffline"] = [.arg("machine"), .text(" 已离线")]
+        m["common.guideMachineOfflineDetail"] = [.text("只能在机器连接时进行检查。请启动机器后重试。")]
+        m["common.guideMachineOutdated"] = [.arg("machine"), .text(" 需要先更新")]
+        m["common.guideMachineOutdatedDetail"] = [.text("该机器的运行器尚无法收集检查结果。它会自动更新，请几分钟后重试。")]
+        m["common.guideCollectError"] = [.text("无法请求 "), .arg("machine"), .text("。")]
+        m["common.guideCheckMachine"] = [.text("检查 "), .arg("machine")]
+        m["common.guideCheckMachineDesc"] = [.arg("machine"), .text(" 可以收集这些信息并先显示给你。")]
+        m["common.guideChecksOn"] = [.arg("machine"), .text(" 上的检查")]
+        m["common.guideCollectPrivacy"] = [.text("发送前你可以先查看结果，随后结果会发给此 Orbit 服务器使用的模型。")]
+        m["common.guideAsking"] = [.text("正在请求…")]
+        m["common.guideCollect"] = [.text("收集")]
+        m["common.guideLogLines"] = [.arg("label"), .text(" · "), .arg("count"), .text(" 行")]
+        m["common.guideNoLines"] = [.text("没有日志行。")]
+        m["common.guideNothingFound"] = [.text("没有找到内容。")]
+        m["common.guideHide"] = [.text("隐藏")]
+        m["common.guideView"] = [.text("查看")]
+        m["common.guideDiscardError"] = [.text("无法丢弃检查结果。")]
+        m["common.guideSendError"] = [.text("无法发送检查结果。")]
+        m["common.guideCollecting"] = [.text("正在从 "), .arg("machine"), .text(" 收集…")]
+        m["common.guideChecksSent"] = [.text("已将 "), .arg("machine"), .text(" 的检查结果发送给向导 · "), .arg("time")]
+        m["common.guideChecksCollected"] = [.text("已从 "), .arg("machine"), .text(" 收集 · "), .arg("time")]
+        m["common.guideDiscard"] = [.text("丢弃")]
+        m["common.guideSendChecks"] = [.text("发送给向导")]
     }
 }

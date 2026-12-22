@@ -97,6 +97,7 @@ function connect(url: string): Harness {
     publishSessionUpdated: () => undefined,
     publishQueuedTurnsChanged: () => undefined,
     notifyInbox: () => undefined,
+    markRunnerChanged: () => undefined,
   } as unknown as RealtimeService;
   const queue = { notifySessionQueued: () => undefined } as unknown as QueueService;
   const sessions = new SessionsService(prisma, queue, realtime);
@@ -657,5 +658,139 @@ test('a failure that produced nothing enters the auto-retry ladder', {
     const queued = await queuedTurns(h, f.sessionId);
     assert.equal(queued.length, 1);
     assert.equal(queued[0].content, followUp, 'the sweep must re-send the un-echoed follow-up turn');
+  });
+
+  await t.test('(10) delivery_unconfirmed suppresses auto-retry and settles turn ANSWERED with delivered_at preserved', async () => {
+    const f = await h.fixture('delivery-unconfirmed');
+    const errText = 'message not delivered to the engine: delivery unconfirmed: ack timeout';
+    await h.api.events({ id: f.runnerId }, f.sessionId, {
+      events: [{
+        seq: 2,
+        type: RunEventType.USER_DELIVERY,
+        ts: new Date().toISOString(),
+        turnId: f.turnId,
+        payload: { turnId: f.turnId, delivery: 'failed', reason: errText, retryable: false },
+      }],
+    });
+    const beforeComplete = new Date();
+    await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: f.turnId,
+      status: SharedRunStatus.FAILED,
+      subtype: 'delivery_unconfirmed',
+      numTurns: 0,
+      costUsd: 0,
+      result: errText,
+      error: errText,
+    });
+
+    const armed = await h.armOf(f.sessionId);
+    assert.equal(armed.status, 'FAILED');
+    assert.equal(armed.retryAt, null, 'delivery_unconfirmed must not arm auto-retry');
+    assert.equal(armed.attempts, 0);
+
+    const sessionRow = await h.db.session.findUniqueOrThrow({
+      where: { id: f.sessionId },
+      select: { error: true },
+    });
+    assert.equal(sessionRow.error, errText);
+
+    const turnRow = await h.db.conversationTurn.findUniqueOrThrow({
+      where: { id: f.turnId },
+      select: { status: true, deliveredAt: true },
+    });
+    assert.equal(turnRow.status, 'ANSWERED');
+    assert.ok(turnRow.deliveredAt instanceof Date && turnRow.deliveredAt <= beforeComplete,
+      'delivered_at must be preserved');
+
+    const retryOffer = await h.autoRetry.retryMessage(f.ownerId, f.sessionId);
+    assert.equal(retryOffer.text, '把这两张图里的报错讲清楚');
+    assert.equal(retryOffer.turnId, f.turnId);
+  });
+
+  await t.test('(11) legacy delivery_failed carrying delivery unconfirmed suppresses auto-retry even at swallowed budget', async () => {
+    const f = await h.fixture('delivery-unconfirmed-legacy');
+    const errText = 'message not delivered to the engine: delivery unconfirmed: channel closed';
+    // h.fixture already wrote 1 USER event; add 2 more so deliveries >= UNANSWERED_DELIVERY_BUDGET (3).
+    await h.api.events({ id: f.runnerId }, f.sessionId, {
+      events: [
+        {
+          seq: 2,
+          type: RunEventType.USER,
+          ts: new Date().toISOString(),
+          turnId: f.turnId,
+          payload: { text: '把这两张图里的报错讲清楚' },
+        },
+        {
+          seq: 3,
+          type: RunEventType.USER,
+          ts: new Date().toISOString(),
+          turnId: f.turnId,
+          payload: { text: '把这两张图里的报错讲清楚' },
+        },
+        {
+          seq: 4,
+          type: RunEventType.USER_DELIVERY,
+          ts: new Date().toISOString(),
+          turnId: f.turnId,
+          payload: { turnId: f.turnId, delivery: 'failed', reason: errText, retryable: false },
+        },
+      ],
+    });
+    await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: f.turnId,
+      status: SharedRunStatus.FAILED,
+      subtype: 'delivery_failed',
+      numTurns: 0,
+      costUsd: 0,
+      result: errText,
+    });
+
+    const armed = await h.armOf(f.sessionId);
+    assert.equal(armed.status, 'FAILED');
+    assert.equal(armed.retryAt, null, 'legacy delivery_failed with delivery unconfirmed must not arm auto-retry');
+
+    const sessionRow = await h.db.session.findUniqueOrThrow({
+      where: { id: f.sessionId },
+      select: { error: true },
+    });
+    assert.equal(sessionRow.error, errText, 'swallowed must not overwrite the delivery unconfirmed error');
+
+    const turnRow = await h.db.conversationTurn.findUniqueOrThrow({
+      where: { id: f.turnId },
+      select: { status: true, deliveredAt: true },
+    });
+    assert.equal(turnRow.status, 'ANSWERED');
+    assert.ok(turnRow.deliveredAt instanceof Date);
+  });
+
+  await t.test('(12) provably-undelivered delivery_failed still arms auto-retry on BACKOFF_MS[0]', async () => {
+    const f = await h.fixture('delivery-failed-broken-pipe');
+    const errText = 'message not delivered to the engine: write |1: broken pipe';
+    await h.api.events({ id: f.runnerId }, f.sessionId, {
+      events: [{
+        seq: 2,
+        type: RunEventType.USER_DELIVERY,
+        ts: new Date().toISOString(),
+        turnId: f.turnId,
+        payload: { turnId: f.turnId, delivery: 'failed', reason: errText, retryable: true },
+      }],
+    });
+    const before = Date.now();
+    await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: f.turnId,
+      status: SharedRunStatus.FAILED,
+      subtype: 'delivery_failed',
+      numTurns: 0,
+      costUsd: 0,
+      result: errText,
+    });
+    const after = Date.now();
+
+    const armed = await h.armOf(f.sessionId);
+    assert.equal(armed.status, 'FAILED');
+    assert.ok(armed.retryAt instanceof Date, 'provably-undelivered delivery_failed must arm retryAt');
+    const delay = armed.retryAt.getTime() - before;
+    assert.ok(delay >= BACKOFF_MS[0] - 1_000 && armed.retryAt.getTime() <= after + BACKOFF_MS[0] + 1_000,
+      `expected retryAt on BACKOFF_MS[0] (${BACKOFF_MS[0]}ms), got ${delay}ms`);
   });
 });

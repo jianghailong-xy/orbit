@@ -440,6 +440,17 @@ object Server {
     const val feishuEventSchedule = "server.feishuEventSchedule"
     const val feishuEventCondition = "server.feishuEventCondition"
     const val feishuEventOrbitAlert = "server.feishuEventOrbitAlert"
+    const val errHelpAskRateLimit = "server.errHelpAskRateLimit"
+    const val errHelpAskSurface = "server.errHelpAskSurface"
+    const val errHelpAskSessionId = "server.errHelpAskSessionId"
+    const val errHelpAskCollection = "server.errHelpAskCollection"
+    const val errGuideOwnerChannel = "server.errGuideOwnerChannel"
+    const val errHelpAskStuckChoice = "server.errHelpAskStuckChoice"
+    const val helpAskFailureQuestion = "server.helpAskFailureQuestion"
+    const val helpAskChecksQuestion = "server.helpAskChecksQuestion"
+    const val helpAskFailureUnknown = "server.helpAskFailureUnknown"
+    const val helpAskFailureRetry = "server.helpAskFailureRetry"
+    const val helpAskNoModel = "server.helpAskNoModel"
 }
 
 private fun putServerEn0(m: MutableMap<String, List<Node>>) {
@@ -891,9 +902,20 @@ private fun putServerEn4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventSchedule"] = listOf(Node.Text("Scheduled task"))
     m["server.feishuEventCondition"] = listOf(Node.Text("Condition"))
     m["server.feishuEventOrbitAlert"] = listOf(Node.Text("Orbit alert"))
+    m["server.errHelpAskRateLimit"] = listOf(Node.Text("Ask allows "), Node.Arg("count"), Node.Text(" questions per account per hour, including follow-ups. Please try again later."))
+    m["server.errHelpAskSurface"] = listOf(Node.Text("Unknown Ask surface."))
+    m["server.errHelpAskSessionId"] = listOf(Node.Text("Invalid session id."))
+    m["server.errHelpAskCollection"] = listOf(Node.Text("no such collection"))
+    m["server.errGuideOwnerChannel"] = listOf(Node.Text("Only the account owner, signed in, can do this; a request on a session's behalf cannot."))
+    m["server.errHelpAskStuckChoice"] = listOf(Node.Text("Choose github or retry."))
+    m["server.helpAskFailureQuestion"] = listOf(Node.Text("Why did this "), Node.Arg("kind"), Node.Text(" fail?"))
+    m["server.helpAskChecksQuestion"] = listOf(Node.Text("Here are the checks "), Node.Arg("machine"), Node.Text(" collected. What do they show?"))
+    m["server.helpAskFailureUnknown"] = listOf(Node.Text("Orbit could not classify this failure. You can ask a follow-up or choose Still stuck."))
+    m["server.helpAskFailureRetry"] = listOf(Node.Text("Orbit scheduled a retry for "), Node.Arg("when"), Node.Text("."))
+    m["server.helpAskNoModel"] = listOf(Node.Text("No model was used."))
 }
 
-internal val serverEn: Map<String, List<Node>> = buildMap(436) {
+internal val serverEn: Map<String, List<Node>> = buildMap(447) {
     putServerEn0(this)
     putServerEn1(this)
     putServerEn2(this)
@@ -1350,9 +1372,20 @@ private fun putServerZhHans4(m: MutableMap<String, List<Node>>) {
     m["server.feishuEventSchedule"] = listOf(Node.Text("定时任务"))
     m["server.feishuEventCondition"] = listOf(Node.Text("条件触发"))
     m["server.feishuEventOrbitAlert"] = listOf(Node.Text("Orbit 提醒"))
+    m["server.errHelpAskRateLimit"] = listOf(Node.Text("每个账号每小时最多可提问 "), Node.Arg("count"), Node.Text(" 次，包括追问。请稍后重试。"))
+    m["server.errHelpAskSurface"] = listOf(Node.Text("未知的提问入口。"))
+    m["server.errHelpAskSessionId"] = listOf(Node.Text("无效的会话 ID。"))
+    m["server.errHelpAskCollection"] = listOf(Node.Text("没有此收集记录"))
+    m["server.errGuideOwnerChannel"] = listOf(Node.Text("只有已登录的账号所有者可以执行此操作，会话代表发出的请求无法执行。"))
+    m["server.errHelpAskStuckChoice"] = listOf(Node.Text("请选择 GitHub 或重试。"))
+    m["server.helpAskFailureQuestion"] = listOf(Node.Text("为什么这个 "), Node.Arg("kind"), Node.Text(" 失败了？"))
+    m["server.helpAskChecksQuestion"] = listOf(Node.Text("这是 "), Node.Arg("machine"), Node.Text(" 收集的检查结果。它们说明了什么？"))
+    m["server.helpAskFailureUnknown"] = listOf(Node.Text("Orbit 无法识别这次失败的原因。你可以追问或选择“仍然无法解决”。"))
+    m["server.helpAskFailureRetry"] = listOf(Node.Text("Orbit 已安排在 "), Node.Arg("when"), Node.Text(" 重试。"))
+    m["server.helpAskNoModel"] = listOf(Node.Text("未使用任何模型。"))
 }
 
-internal val serverZhHans: Map<String, List<Node>> = buildMap(436) {
+internal val serverZhHans: Map<String, List<Node>> = buildMap(447) {
     putServerZhHans0(this)
     putServerZhHans1(this)
     putServerZhHans2(this)

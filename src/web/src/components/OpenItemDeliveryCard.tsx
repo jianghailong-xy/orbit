@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
-import { t as englishT, type OpenItemDeliveryCard as Delivery, type OpenItemKind } from '@orbit/shared';
+import { t as englishT, type OpenItemDeliveryCard as Delivery, type OpenItemKind, type PlainMessageKey } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
 import { useLocale } from '../lib/locale';
 import { AppLink } from './AppLink';
@@ -28,16 +28,7 @@ const FILES_SHOWN = 3;
 
 /** The kinds a delivery can be about. Partial: a start request (`START_REQUEST`) is the owner's and is
  *  never delivered to a coordinator, and a kind the table lacks is called 'Exception item'. */
-type KindLabelKey =
-  | 'sessions.openItemKindConflict'
-  | 'sessions.openItemKindCheckFailed'
-  | 'sessions.openItemKindIntegrationError'
-  | 'sessions.openItemKindTaskFailed'
-  | 'sessions.openItemKindPromotionApproval'
-  | 'sessions.openItemKindCoordinatorQuestion'
-  | 'sessions.openItemKindFusePaused';
-
-const KIND_LABEL_KEY: Partial<Record<OpenItemKind, KindLabelKey>> = {
+const KIND_LABEL_KEY: Partial<Record<OpenItemKind, PlainMessageKey>> = {
   INTEGRATION_CONFLICT: 'sessions.openItemKindConflict',
   INTEGRATION_CHECK_FAILED: 'sessions.openItemKindCheckFailed',
   INTEGRATION_ERROR: 'sessions.openItemKindIntegrationError',
@@ -53,7 +44,7 @@ export const GO_TO_ITEM_CARD = englishT('sessions.openItemGoToCard');
 export const ITEM_CARD_NOT_HERE = englishT('sessions.openItemCardNotHere');
 export const SENT_TO_COORDINATOR = englishT('sessions.ownerAnswerSentNoTime');
 
-function howKey(how: string | null) {
+function howKey(how: string | null): PlainMessageKey {
   switch (how) {
     case 'ACCEPTANCE_EXIT_MISMATCH': return 'sessions.openItemHowExitMismatch';
     case 'RUN_FAILED': return 'sessions.openItemHowRunFailed';
