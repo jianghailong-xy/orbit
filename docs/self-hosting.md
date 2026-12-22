@@ -3177,13 +3177,14 @@ releases stored OpenCode's bare `step_start`, which the re-delivery guard reads;
 session has a later row, and an unanswered turn handed out again after that gets the original message instead of the
 continuation.
 
-**What it costs.** The sweep holds the WAL of its own batches to about 1 GB an hour, so the archive and any replica
-see that much from the sweep itself. That figure, and the duration that follows from it, come from the constants in
-`run-event-ping-sweep.ts`: `walBytesPerHour` is 1 000 000 000, `pagesPerBatch` is 256, `minPauseMs` is 250, and
-`tickMs` is 60 000. A pass that writes *W* bytes of its own WAL therefore takes about *W* / 1 000 000 000 hours; a
-million pings take as long as the WAL those deletes write, at that rate. The autovacuum that follows the deletes
-(heap pruning, and the entries leaving `run_event_pkey`, `run_event_session_id_seq_key` and `run_event_turn_id_idx`)
-writes its own WAL in bursts. That WAL is not counted by the pace and is extra; its volume is not yet measured.
+**What it costs.** The sweep holds the WAL of its own batches to about 250 MB an hour, so the archive and any replica
+see that much from the sweep itself. That pace is `walBytesPerHour` 250 000 000 in `run-event-ping-sweep.ts`
+(`pagesPerBatch` is 256, `minPauseMs` is 250, and `tickMs` is 60 000). A million pings take about 1.4 hours: that
+duration is a projection from the rehearsal, which deleted 1.45 million rows an hour at 500 MB/h, so about 0.72
+million an hour at 250 MB/h. The autovacuum that follows the deletes (heap pruning, and the entries leaving
+`run_event_pkey`, `run_event_session_id_seq_key` and `run_event_turn_id_idx`) writes about 0.7 byte for each byte
+the sweep writes, in bursts the pace does not control. Sweep and vacuum together wrote about 0.55 GB per million
+pings.
 
 **On disk.** The table file does not shrink. Postgres keeps the freed space and reuses it.
 
