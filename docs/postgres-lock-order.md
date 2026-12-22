@@ -15,7 +15,7 @@
 
 ```
 scripts/deadlock-barrier.sh lock-order   # 只跑本文件的回归
-scripts/deadlock-barrier.sh all          # harness 自检 + 两条基线 + 本回归 + 0132 commit-time check + 0130 事件域回归
+scripts/deadlock-barrier.sh all          # harness 自检 + 两条基线 + 本回归 + 0132 commit-time check 等
 ```
 
 ## 0. 为什么锁序必须写成"关系级"而且必须算上隐式锁
@@ -50,9 +50,9 @@ UPDATE "session" SET last_assistant_text = …          → 持有 session "user
 | 10 | `user` | `FOR UPDATE`（owner graph mutex）· `FOR KEY SHARE`（task/session 的 owner 外键） | 每个多行 Task 写入的第一把锁。见 I1。 |
 | 20 | `task_list` | `FOR UPDATE`（列表策略写）· `FOR KEY SHARE`（`task.list_id` 外键） | 暂停一个列表要先写列表行、再写列表里的每个 Task，所以列表在 Task 之前。 |
 | 30 | `session` | `FOR UPDATE`（runner lease fence / inbox / lifecycle）· `FOR KEY SHARE`（`task.creator_session_id` 外键） | 见 I2、I3。也是 runner events 事务的**全部**锁集合。 |
-| 40 | `project` | `FOR NO KEY UPDATE`（容量 fence、verdict 门、acceptance reopen、reconcile）· `FOR KEY SHARE`（外键、outbox） | 在 `session` 之下：`session_project_capacity_serialize` 是 Session 写入的 BEFORE 触发器，那时 Session 行已经在手。在 `task` 之上：这是全系统那一个顺序（project → task）——`session_admission_lock_order`（0130）在**同一条 Session 写入**里先取 project、再取它的 task `FOR SHARE`，而现役取锁方也都取这个方向（`SessionsService.resume` 先取 project `FOR NO KEY UPDATE`、再用 `FOR SHARE OF t NOWAIT` 确认 scope；`ProjectHandoffService.declare` 先两个 project、再它声明的那些 task）。 |
+| 40 | `project` | `FOR NO KEY UPDATE`（容量 fence、verdict 门、acceptance reopen、reconcile）· `FOR KEY SHARE`（外键；HISTORY: until 0164 也有 outbox） | 在 `session` 之下：`session_project_capacity_serialize` 是 Session 写入的 BEFORE 触发器，那时 Session 行已经在手。在 `task` 之上：这是全系统那一个顺序（project → task）——`session_admission_lock_order`（0130）在**同一条 Session 写入**里先取 project、再取它的 task `FOR SHARE`，而现役取锁方也都取这个方向（`SessionsService.resume` 先取 project `FOR NO KEY UPDATE`、再用 `FOR SHARE OF t NOWAIT` 确认 scope；`ProjectHandoffService.declare` 先两个 project、再它声明的那些 task）。 |
 | 50 | `task` | `FOR UPDATE`（删除）· `FOR NO KEY UPDATE`（更新）· `FOR SHARE`（准入与权限复核：`SessionsService.resume`、`taskWorkRefusalFor`、`ProjectHandoffService.declare`、`TasksService.assertPlanAuthorityUnchanged`）· `FOR KEY SHARE`（边、`session.task_id` 外键） | 多行一律 `ORDER BY id`。 |
-| 60 | `task_dependency` / `task_comment` / `task_completion_evidence` / `task_completion_evidence_idempotency` / `conversation_turn` / `run_event` / `attachment` / `project_event` / `project_acceptance_criterion_definition` | 只插入/更新/删除 | 子行：到这一步它们的外键父行都已经在手，不会引入新的等待边。完成证据先锁 `task`(50)，再追加 evidence 与幂等键子行；来源 Session/Attempt 是不取锁、无外键的审计快照。Acceptance definition 的整组替换先锁 `project`(40)，再移动/删除/写入这些子行。0179 的 conclusion 子行原本也在这一秩，0229 随项目验收判定一起删除。0210–0212 的失败 receipt/obligation/outbox/route/handoff 子行原本也在这一秩，0226 随失败路由一起删除，它们在等待图中不复存在。 |
+| 60 | `task_dependency` / `task_comment` / `task_completion_evidence` / `task_completion_evidence_idempotency` / `conversation_turn` / `run_event` / `attachment` / `project_acceptance_criterion_definition` | 只插入/更新/删除 | 子行：到这一步它们的外键父行都已经在手，不会引入新的等待边。完成证据先锁 `task`(50)，再追加 evidence 与幂等键子行；来源 Session/Attempt 是不取锁、无外键的审计快照。Acceptance definition 的整组替换先锁 `project`(40)，再移动/删除/写入这些子行。0179 的 conclusion 子行原本也在这一秩，0229 随项目验收判定一起删除。0210–0212 的失败 receipt/obligation/outbox/route/handoff 子行原本也在这一秩，0226 随失败路由一起删除，它们在等待图中不复存在。HISTORY: until 0164 这一秩还有 `project_event`。 |
 | 70 | `task_dispatch_epoch` | `FOR NO KEY UPDATE`（0137：边写或 Task 写之后由语句级触发器推进；触发器之外有两个写入方：auto-run sweep 的 re-arm `TasksService.rearmAutoRunMoment`，以及 startWhen 触发时的 `TasksService.onStartWhenFired`，后者在持有该 condition 行 `FOR UPDATE` 的触发事务里调 `task_dispatch_epoch_advance`） | 最后一把。在边（60）与 Task（50）**之下**，因为推进它的语句级触发器在边或 Task 写之后才触发，写入方那时已经持有它们。一个 Task 一行，`ORDER BY task_id FOR NO KEY UPDATE` 一次取到（0154）。HISTORY: until 2341 this rank also held 0132's `task_dependency_revision`, the dispatch decision's version, unread since `6418a1e5`; see `docs/task-dependency-revision.md`. |
 
 ### 三条让它可执行的不变量
@@ -149,8 +149,8 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 | ~~`task_dependency_revision_insert/update/delete`~~（HISTORY） | — | **已删除（2341）** | 0132 added them at rank 70 to advance a dependent's revision row, sorted by Task UUID, once per statement. Their reader went with `6418a1e5`; 2341 dropped them with the seed trigger, the five functions and the table. |
 | `session_dispatch_dependency_check`（0132，DEFERRABLE INITIALLY DEFERRED，AFTER INSERT ON session） | 不取行锁，只在 COMMIT 重读 | **新增（0132）** | 提交边界那一半，也是滚动升级期间**旧副本**绕不过去的网：旧副本不知道要取 revision（HISTORY: the revision is gone since 2341; this check stays），它的错误 dispatch 会在 COMMIT 拿到 `DISPATCH_DEPENDENCY_CHANGED` 并整笔回滚。0200 起对每个开始任务工作的 session 生效（`starts_task_work` 且 `task_id` 非空），不再只限 `PROJECT_COORDINATOR`。 |
 | `session_project_capacity_serialize`（0122）→ `session_admission_lock_order`（main 的 0130 换掉了它） | 该 Session 的 Task 所属 `project` 行 `FOR NO KEY UPDATE`，**0130 起是 NOWAIT**：拿不到就抛 `SESSION_PROJECT_BUSY`(55P03)，什么都不写、让调用方重试 | **保留，不再收窄** | 它是 Project/Agent 准入线性化的那把锁：准入按 Session 行计数，进出"活跃认领集合"的变化必须和那些先取 project、再取它的 task 的路径排成序（`ProjectHandoffService.declare`、`SessionsService.resume`、`TasksService.refenceProjectScope` 都取这个方向）。它已经是**秩 30 → 秩 40**，即**顺序内**的一步，不是倒序；而且 0122 的 `UPDATE OF` + 函数开头的提前返回已经把 telemetry 写完全挡在外面（`lock-order.pg.spec.ts` 的 `a telemetry-only Session write takes no Project lock` 实测锁集合只有 `session`）。正反两个到达顺序都有回归（`capacityFenceScenario`）。 |
-| `project_session_event_source` / `_update`（0117/0130） | `task`/`project` 的 `AccessShareLock` + `project_event` 插入 | **已在 0130 收窄，保持** | 见 `docs/session-event-trigger-scope.md`。telemetry 写既不查 `task` 也不查 `project`。 |
-| `project_task_event_source` / `project_task_dependency_event_source`（outbox） | `project` 行 `FOR KEY SHARE`（`project_event` 的外键） | **保留** | `FOR KEY SHARE` 只与 `FOR UPDATE` 冲突，而 project 上唯一的 `FOR UPDATE` 持有者（`ProjectAcceptanceService.lockProject('FOR UPDATE')`、`ProjectsService`）在持有期间不会去等任何 `task`/`session` 行——所以这条 50 → 40 的倒序没有对手，见 `LOCK_ORDER_EXCEPTIONS`。 |
+| ~~`project_session_event_source` / `_update`（0117/0130）~~ | — | **已删除（0164_drop_project_event_outbox）** | HISTORY: 它取 `task`/`project` 的 `AccessShareLock` 并插入 `project_event`；0130 收窄过触发条件，见 `docs/session-event-trigger-scope.md`。 |
+| ~~`project_task_event_source` / `project_task_dependency_event_source`（outbox）~~ | — | **已删除（0164_drop_project_event_outbox）** | HISTORY: 经 `project_event` 的外键取 `project` 行 `FOR KEY SHARE`，是 §5 第 2 条那个 50 → 40 倒序的来源。 |
 | ~~`session_dispatch_authority_guard`（0122，BEFORE INSERT ON session）~~ | — | **已删除（0164_drop_project_event_outbox）** | 它当时是派发权限的插入时门，为 Session INSERT 定下 50 → 30 的锁形状：先取被派发 `task` 行的 `FOR SHARE`，再写秩 30 的 Session 行；而那个 Session 行同样是别人看不见的新行，与 §2 的 INSERT 论证同构。0164 把它和另外四个 `PROJECT_COORDINATOR` 守卫一起删掉（那批 session 那时已是封闭集合），它读 `project_action` 的 `EXISTS` 子句随函数一起消失；那张表本身到 0272_drop_project_action 才被删（`session.project_action_id` 列同去）。锁序里这条边不再存在。 |
 | ~~0207 的验证 subject 派发守卫（`session` 上两个、`task` 上一个）~~ | — | **已删除（0224_verification_subject_dispatch_guard_removal）** | 它守的规则本来就由服务门执行：`taskStartOwnedByCompletion` 在插入 Session 的同一个事务里以 `FOR SHARE OF t` 读 Task，`manualRunnableTaskSql` 把同一条子句带进每个 Ready 面。0207 自己的注释也这么说——它是"滚动升级期和裸写入者"的第二份副本。删掉后 Session 准入的锁形状回到 50 → 30，与 §2 的 INSERT 论证同构，等待图没有新增边——但这句话引的不是现役机制：当年在 Session INSERT 上取那把 `task` `FOR SHARE` 的 `session_dispatch_authority_guard` 已由 0164_drop_project_event_outbox 删除（见上一行）。 |
 | ~~`project_acceptance_task_fact` / `_update`（0127）~~ | — | **已删除（0182_project_done_gate_acceptance_only）** | 任务是手段，不是项目完成判据；同时移除了配套的两个 `task_acceptance_fact_lock_order` 预锁触发器。 |
@@ -182,9 +182,9 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
    "在这条语句和 Task 锁之间刚好提交了一次派发"这一个窄窗口是倒序的，而这个事务持有 owner mutex，
    所以它的对手永远不可能是另一个 Task 写入。
 
-2. **`project_event` outbox 插入：`project`(40) 在 `task`/`session` 写(50/30)之后。**
-   模式是 `FOR KEY SHARE`，只与 `FOR UPDATE` 冲突；project 上的 `FOR UPDATE` 持有者不会回过头去等
-   `task`/`session`，所以这条倒序没有可以配对的另一半。
+2. **`project_event` outbox 插入：`project`(40) 在 `task`/`session` 写(50/30)之后。**（HISTORY: until 0164）
+   当时的模式是 `FOR KEY SHARE`，只与 `FOR UPDATE` 冲突。0164 删除了 `project_event`，今天没有任何取锁方；
+   `LOCK_ORDER_EXCEPTIONS` 仍列着这一条并说明了这一点。
 
 3. **`task_list_task_count_sync`（0280；0287 在同一函数里加维护 `task_done_count`）：`task_list`(20) 在 `task` 写(50)之后。**
    这三个语句级触发器把列表的任务计数与 DONE 计数按写维护，取的是被计数列表行的 `FOR NO KEY UPDATE`。

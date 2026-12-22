@@ -400,22 +400,15 @@ fixture; rolling the application back across 2341 needs no schema change (the mi
 
 Run these after an upgrade, after a rollback, and whenever a conflict incident makes you wonder
 whether a transaction committed half of itself. Each is a count that must be zero, or a definition
-that must match. All five were run against a database at 0133; 1 and 3 have since been retired.
+that must match. All five were run against a database at 0133; 1, 2 and 3 have since been retired.
 
 ```bash
 psql "$DATABASE_URL" -f - <<'SQL'
 -- 1. Retired. It counted Tasks without their 0132 dispatch version row; migration 2341 dropped
 --    that table, which nothing had read since the dispatch decision was deleted (6418a1e5).
 
--- 2. What the Session event source is actually declared over. After 0133 there must be exactly two:
---    an unconditional INSERT OR DELETE trigger, and an UPDATE trigger declared over
---    status, deleted_at and merge_status with a WHEN that requires the value to have changed.
---    A single AFTER INSERT OR UPDATE OR DELETE row means 0133 is not applied (or was rolled back).
-SELECT tgname, pg_get_triggerdef(oid)
-  FROM pg_trigger
- WHERE tgrelid = '"session"'::regclass AND NOT tgisinternal
-   AND tgname LIKE 'project_session_event_source%'
- ORDER BY tgname;
+-- 2. Retired. It listed the triggers of the Session event source that 0133 narrowed; migration 0164
+--    dropped them with `project_event`.
 
 -- 3. Retired. It counted the dispatch claims a refused or aborted commit left behind in
 --    `project_action`, which lost its writer with the control loop and was dropped in 0272.
@@ -435,7 +428,7 @@ SQL
 There is deliberately no "find the half-committed batch" query, because there cannot be one. A
 transaction PostgreSQL aborts is aborted whole: nothing it wrote is visible, which is why re-running
 the closure is the correct response and why the barrier regressions assert the victim left no
-partial Task, no partial dependency set and no orphan `project_event`
+partial Task and no partial dependency set
 ([the barrier fixture](postgres-deadlock-barrier.md) §4 and §9). If a partial write is ever
 observed, that is not a conflict — it is a bug in a unit that spans more than one transaction, and
 the inventory is where to look for one.
