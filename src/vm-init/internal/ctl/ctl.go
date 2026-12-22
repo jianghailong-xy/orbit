@@ -31,22 +31,23 @@ const (
 
 // Client is one program's ctl: where its server is and what it accepts.
 type Client struct {
-	Name  string // what its messages start with
-	Usage string
-	Dial  func() (net.Conn, error)
-	Check func(wire.Request) error // the argument rules
+	Name   string // what its messages start with
+	Server string // what it calls the other end
+	Usage  string
+	Dial   func() (net.Conn, error)
+	Check  func(wire.Request) error // the argument rules
 }
 
 // Windows is orbit-win-init's ctl, against PID 1's control socket at addr.
 func Windows(addr string) Client {
-	return Client{Name: "orbit-win-init", Usage: winUsage, Check: CheckRequest, Dial: func() (net.Conn, error) {
+	return Client{Name: "orbit-win-init", Server: "the supervisor", Usage: winUsage, Check: CheckRequest, Dial: func() (net.Conn, error) {
 		return net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: addr, Net: "unixpacket"})
 	}}
 }
 
 // Mac is orbit-mac-agent's ctl, against the socket of its serve at addr.
 func Mac(addr string) Client {
-	return Client{Name: "orbit-mac-agent", Usage: macUsage, Check: CheckMacRequest, Dial: func() (net.Conn, error) {
+	return Client{Name: "orbit-mac-agent", Server: "the guest agent", Usage: macUsage, Check: CheckMacRequest, Dial: func() (net.Conn, error) {
 		c, err := net.Dial("unix", addr)
 		if err != nil {
 			return nil, err
@@ -171,7 +172,7 @@ func (cl Client) Main(args []string, in io.Reader, out, errw io.Writer) int {
 	}
 	c, err := cl.Dial()
 	if err != nil {
-		say("the supervisor is not running: " + err.Error())
+		say(cl.Server + " is not running: " + err.Error())
 		return ExitLost
 	}
 	defer c.Close()
@@ -180,12 +181,12 @@ func (cl Client) Main(args []string, in io.Reader, out, errw io.Writer) int {
 		return ExitLost
 	}
 	if frames {
-		return session(c, in, fw, say)
+		return cl.session(c, in, fw, say)
 	}
 	if req.Op == "tar-in" {
 		go sendRaw(c, in)
 	}
-	return answer(c, req.Op, out, errw, say)
+	return cl.answer(c, req.Op, out, errw, say)
 }
 
 // readRunRequest is §7's first record of a run: kind 3, at most 64 KiB, the command.
@@ -227,7 +228,7 @@ func (f *frameWriter) control(m wire.Control) error { return f.record(wire.KindC
 
 // session is run and attach: PID 1's packets go to the client as records, and once the command has started, the
 // client's stdin records and resizes go to the command.
-func session(c net.Conn, in io.Reader, fw *frameWriter, say func(string)) int {
+func (cl Client) session(c net.Conn, in io.Reader, fw *frameWriter, say func(string)) int {
 	var refused, clientGone atomic.Bool
 	started := make(chan struct{})
 	go func() {
@@ -250,7 +251,7 @@ func session(c net.Conn, in io.Reader, fw *frameWriter, say func(string)) int {
 			case clientGone.Load():
 				return ExitLost
 			}
-			say("the connection to the supervisor was lost; the command's state is unknown")
+			say("the connection to " + cl.Server + " was lost; the command's state is unknown")
 			return ExitLost
 		}
 		if fw.record(p[0], p[1:]) != nil {
@@ -347,13 +348,13 @@ func sendRaw(c net.Conn, in io.Reader) {
 }
 
 // answer is every other verb: PID 1's packets until its final message. stdout data goes to out raw, stderr to errw.
-func answer(c net.Conn, op string, out, errw io.Writer, say func(string)) int {
+func (cl Client) answer(c net.Conn, op string, out, errw io.Writer, say func(string)) int {
 	buf := make([]byte, MaxPacket+1)
 	var wrote int64
 	for {
 		p, err := ReadPacket(c, buf)
 		if err != nil {
-			say("no answer from the supervisor")
+			say("no answer from " + cl.Server)
 			return ExitLost
 		}
 		switch p[0] {
