@@ -6859,7 +6859,8 @@ export class SessionsService {
    *
    * Two things shrink what a page costs on a slow link. The `system` progress pings no client
    * renders and any live-only events a legacy API accidentally persisted are filtered out in the
-   * query (`replayableEventSql`) — they stay stored, but do not ride a historical wire. Filtering
+   * query (`replayableEventSql`): new pings are no longer stored, and rows stored before that do
+   * not ride a historical wire. Filtering
    * in SQL rather than after it means `take` counts events the reader can actually use. And
    * `maxPayload` (opt-in, see truncate-payload) clips bulky tool call/result bodies to a preview
    * and marks those events `truncated`, so the client downloads what the folded transcript shows

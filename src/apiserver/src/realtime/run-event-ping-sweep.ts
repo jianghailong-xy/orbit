@@ -11,8 +11,12 @@ import { ControlPlaneLeader } from './control-plane-leader';
 /** How long one batch may wait for a lock on the table or on the sweep's own row. It never waits for a run_event row. */
 const LOCK_TIMEOUT_MS = 2_000;
 
-/** How long one statement of a batch may run. */
-const STATEMENT_TIMEOUT_MS = 30_000;
+/**
+ * How long one statement of a batch may run. A stop waits for the batch in flight, and the apiserver exits 1 at STOP_MS
+ * (25 s, common/graceful-stop.ts): this leaves 10 s of it. In the rehearsal (2026-12-21, a disk reading 0.66 MB/s) the
+ * DELETE's parse, bind and execute took 3.8 s at p99 and 14.4 s at most; one that times out runs again at the next try.
+ */
+const STATEMENT_TIMEOUT_MS = 15_000;
 
 /** How long the client allows a whole batch: longer than its statements may take, so PostgreSQL is what ends one. */
 const BATCH_TRANSACTION = { timeout: 90_000, maxWait: 10_000 };
@@ -35,7 +39,10 @@ export interface RunEventPingSweepPace {
 
 const PACE: RunEventPingSweepPace = {
   pagesPerBatch: 256,
-  walBytesPerHour: 1_000_000_000,
+  // Run at this pace in the rehearsal (2026-12-22): 680,000 pings an hour, and the autovacuum that follows writes 0.7 to
+  // 0.9 bytes for each byte the sweep writes. Production writes about 0.7 GB an hour of its own, so the standby receives
+  // 1.1 to 1.2 GB an hour, and production's 12.7 million pings take 17 to 20 hours, or more if its disk stalls.
+  walBytesPerHour: 250_000_000,
   minPauseMs: 250,
   tickMs: 60_000,
 };

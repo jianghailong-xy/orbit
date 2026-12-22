@@ -1,6 +1,124 @@
 # run_event 保留/归档策略提案
 
-**状态：待账号所有者裁定。本文只产出决策依据，不落地任何改动。**
+**Status: ruled on 2026-12-18. The ruling below settles this proposal; everything after it is the original proposal of 2026-09-18, kept unchanged as history (its figures, line numbers and recommendations are from that date).**
+
+In the ruling section, plain dates are local dates (commit dates as git records them); times marked Z, and the day
+range 2026-12-04..17, are UTC.
+
+## Ruling, 2026-12-18
+
+The account owner ruled on 2026-12-18 on eight points put to them after the architecture review of that date raised
+finding F2 ("run_event has no retention design and is mostly noise"), each as recommended in the investigation that
+followed. The review's own recommendation, to stop storing pings, had already been carried out on 2026-09-18 (see
+below). The work is carried out by the Orbit project
+"run_event: delete the stored progress pings and set its retention rule (F2)" (project id `35GOGXD8h8J95QoVCdhWQ`).
+
+### The eight rulings
+
+1. `run_event` is not "the complete archive"; it holds durable events. A progress ping is not one.
+2. Old pings are deleted by a background sweep. No cold export.
+3. No rollup table. One aggregate result (pings per provider, day and subtype) is saved as a file before the
+   production sweep.
+4. Freed space is reused in place. No `VACUUM FULL`, no `pg_repack`. A `REINDEX CONCURRENTLY` of the three affected
+   indexes on production is optional and decided from the closing report.
+5. One environment switch, on by default. (In the project's design it is `ORBIT_RUN_EVENT_PING_SWEEP_MODE` in the
+   host `.env`, `on` or `off`.)
+6. Pace: about 1 GB of WAL an hour, finished within a day.
+7. The OpenCode `step_start` regression is its own task. (OpenCode's `step_start` is ping-shaped, so after the ingest
+   drop it was no longer stored. The re-delivery guard that looked for it, and also for a stored assistant, thinking
+   or tool_use row, could then no longer tell that an OpenCode turn had started in the window before that turn's first
+   such row. The OpenCode task of the project named above fixes it.)
+8. Growth of real data is reported, not acted on: no partitioning, no second store, no archive tier.
+
+### Answers to the three questions in section 8
+
+1. *Does `run_event` stay "the complete archive of runtime output"?* No. It holds durable events, and a progress ping
+   (a `system` event whose payload holds only `model` / `subtype` / `sessionId`, subtype not `init` or `resumed`) is
+   not one (ruling 1). This goes further than the proposal's "complete archive except pure pings". The rule is
+   written in the doc comment of `isNoiseSystemEvent` in `src/apiserver/src/common/system-noise.ts`.
+2. *What happens to the stored pings?* Option B: they are to be deleted in place, by a background sweep (ruling 2). Not D:
+   there is no cold export. Unlike the proposal's B, the space is not returned to the filesystem: no `VACUUM FULL`
+   or `pg_repack`; the freed heap is reused in place (ruling 4).
+3. *Is the rollup table of section 5-E needed?* No (ruling 3). A single aggregate (pings per provider, day and
+   subtype) is saved as a file before the production sweep instead.
+
+### Options A to E
+
+- **A, ingress drop: chosen, and already done before the ruling** (see below).
+- **B, delete the stored pings in place: chosen, changed; being built by the project named above.** It is to be a
+  one-pass background sweep in the apiserver, not a periodic reaper job: it is to run on the control-plane leader only,
+  walk the heap once in paced batches without waiting on row locks, resume from a saved position after a restart, and,
+  once it has covered the table, record completion and never scan again. It is to delete only ping rows and never a
+  session's highest-seq row (the proposal's "keep each session's highest-seq row" patch). There is to be no age
+  cutoff, and no `VACUUM FULL` or `pg_repack` after it.
+- **C, partitioning by time: not chosen** (ruling 8).
+- **D, export then delete (cold archive): not chosen** (ruling 2).
+- **E, fold pings into counts / a `run_event_ping_rollup` table: not chosen** (ruling 3). The proposal's recommended
+  combination A + B + E therefore became A + B, with a one-off aggregate file in place of E.
+
+### Already done before the ruling
+
+- 2026-07-27 (commit `7862ae3bd8`): pings were filtered out of the live SSE broadcast, the SSE replay and the paged
+  transcript read (`isNoiseSystemEvent` / `notNoiseSql`). The public share read (`getShared`, `GET /api/shared/:token`)
+  still returned every row until 2026-08-31 (commit `324e71018c`).
+- 2026-09-18 (commit `8d5336a3eb`): the apiserver stops storing pings at ingest
+  (`runner-api.controller.ts`, `durable.filter((e) => !isNoiseSystemEvent(e))`). This is option A.
+- 2026-10-26 (commit `6b4a1eadc5`): the runner drops pings at source in link mode (`src/runner-go/link_events_kind.go`,
+  fate `linkDropped`); they take no seq.
+
+### Measured baseline, 2026-12-17 17:37Z
+
+Read-only on the production primary (PostgreSQL 16.14).
+
+| what | bytes | GB |
+| --- | ---: | ---: |
+| run_event total | 24,075,493,376 | 24.08 |
+| run_event heap (910,623 pages) | 7,459,930,112 | 7.46 |
+| run_event indexes (10) | 4,505,337,856 | 4.51 |
+| run_event TOAST | 12,108,144,640 | 12.11 |
+| whole database | 35,631,545,367 | 35.63 |
+
+Stored pings:
+
+| session state | sessions | rows | ping rows | ping % | sessions with pings | ping row bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ALL | 15,492 | 20,965,854 | 12,738,623 | 60.76 | 2,906 | 2,829,745,840 |
+| COMPLETED | 13,553 | 17,958,346 | 10,705,568 | 59.61 | 2,526 | 2,418,138,480 |
+| OPEN | 1,808 | 2,989,816 | 2,033,055 | 68.00 | 380 | 411,607,360 |
+| TRASH | 131 | 17,692 | 0 | 0.00 | 0 | 0 |
+
+- Oldest ping 2026-06-17 12:18:46Z; **newest ping 2026-09-18 17:58:14.655Z**: none has been stored since the ingest
+  drop went live.
+- By subtype: `thinking_tokens` 12,431,109; `step_start` 8; bare `compact_boundary` / `compact_summary` /
+  `context_compacted` 25; the rest other bare subtypes.
+- Ping payload bytes 1,284,707,421; average ping row 222 bytes; 12,617,945 pings carry a `turn_id`.
+- `system` rows whose payload is not a JSON object: 0. Sessions whose runtime session id is only on pings: 0.
+- Sessions whose highest-seq row is a ping: 104 (9 of them open). The sweep is to keep each session's highest-seq
+  row, so at most these 104 ping rows will stay: an open session that stores a new event no longer ends on its ping.
+
+What the table grows with now (last 30 days, stored payload bytes):
+
+| type | rows | payload bytes | avg bytes |
+| --- | ---: | ---: | ---: |
+| tool_result | 741,605 | 3,996,052,975 | 5,388 |
+| tool_use | 745,312 | 418,520,214 | 562 |
+| background_task | 586,010 | 392,828,011 | 670 |
+| user | 71,524 | 205,025,783 | 2,867 |
+| assistant | 194,808 | 145,613,709 | 747 |
+| thinking | 403,811 | 108,790,529 | 269 |
+| system (not pings) | 362,731 | 108,778,364 | 300 |
+| user_delivery | 130,742 | 10,542,906 | 81 |
+| turn_end | 54,880 | 7,756,079 | 141 |
+| prompt_suggestion | 15,168 | 2,468,359 | 163 |
+| error | 549 | 86,656 | 158 |
+| interrupt | 236 | 9,482 | 40 |
+| total | 3,307,376 | 5,396,473,067 | |
+
+About 110,000 rows and 180 MB of payload a day, 74% of the bytes in `tool_result`. The 14 days 2026-12-04..17 ran
+between 77,419 and 181,360 rows and 86 to 385 MB a day. Per ruling 8 this growth is reported, not acted on.
+
+---
+
 实测时间 2026-09-18 00:00 UTC（生产库 orbit-postgres）。所有数字都可用文末的复核命令重跑。
 
 ---

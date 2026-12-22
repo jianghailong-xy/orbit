@@ -1,0 +1,19 @@
+{
+  "events": [
+    {
+      "type": "user",
+      "payload": {
+        "text": "deploy it"
+      }
+    },
+    {
+      "type": "system",
+      "payload": {
+        "provider": "opencode",
+        "sessionId": "ses_1",
+        "subtype": "step_start"
+      }
+    }
+  ],
+  "generatedBy": "src/runner-go/opencode_turn_start_test.go, with ORBIT_UPDATE_OPENCODE_TURN_START=1"
+}

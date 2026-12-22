@@ -127,7 +127,7 @@ export class PushAsMeService {
        WHERE j."id" = ${jobId}::uuid AND j."owner_id" = ${runner.ownerId}::uuid`);
     const gen = BigInt(generation);
     if (!job || job.workspaceId !== workspaceId) throw refused('That landing is not one of this workspace\'s.');
-    if (job.kind !== 'LAND_TASK' && job.kind !== 'LAND_PROMOTION') throw refused('Only a landing pushes as you.');
+    if (job.kind !== 'LAND_TASK' && job.kind !== 'LAND_PROMOTION' && job.kind !== 'LAND_CANDIDATE') throw refused('Only a landing pushes as you.');
     if (job.state !== 'RUNNING' || job.runnerId !== runner.id || job.leaseOwner !== leaseOwner || job.claimGeneration !== gen) {
       throw refused('This runner does not hold that landing\'s claim.');
     }

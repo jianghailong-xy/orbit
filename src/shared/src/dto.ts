@@ -4493,6 +4493,10 @@ export interface RunInboxResponse {
    *  the runner says so to the agent, after the words, so it does not take them as the account owner's. On the
    *  first delivery of a `message` or `steer` only; absent for every other turn, and ignored by an older runner. */
   externalSender?: ExternalMessageFrom;
+  /** This `message` turn is handed out again and a stored event says its runtime had started, so `content` is a
+   *  continuation rather than the message. The OpenCode runner records a turn's start once, and reads here that it
+   *  has. Absent otherwise; an older runner ignores it. */
+  runtimeStarted?: true;
   /** The process environment to re-spawn the engine with, present only on a `reload` that moved
    *  the session to another provider on the same runtime. It carries the new provider's decrypted
    *  key, so it is resolved here at delivery — the queued turn stores the provider's slug and

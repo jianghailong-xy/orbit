@@ -28,7 +28,6 @@ struct MacTasksTable<Banners: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            headRow
             header
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
@@ -66,31 +65,27 @@ struct MacTasksTable<Banners: View>: View {
 
     // MARK: header
 
-    /// The title with its scope menu (and a list's steering session) on the window bar above the table's card
-    /// (project "macOS one window bar", layout A): the table is the leftmost column, so the row clears the traffic
-    /// lights and the sidebar toggle where they share its stretch of the bar.
-    private var headRow: some View {
-        HStack(spacing: 10) {
-            scopeMenu
-            if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
-                Button(TaskListCopy.steeringSession) {
-                    Task {
-                        if let sessionID = await tasks.openListConsole(listID) {
-                            model.route(to: .session(sessionID))
-                        }
-                    }
-                }
-                .buttonStyle(MacWebButtonStyle(small: true))
-                .disabled(tasks.openingConsole)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.trailing, OrbitTokens.Space.pageSide)
-        .macWindowBarHead(leading: OrbitTokens.Space.pageSide, leftmost: true)
-    }
-
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                scopeMenu
+                if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
+                    Button(TaskListCopy.steeringSession) {
+                        Task {
+                            if let sessionID = await tasks.openListConsole(listID) {
+                                model.route(to: .session(sessionID))
+                            }
+                        }
+                    }
+                    .buttonStyle(MacWebButtonStyle(small: true))
+                    .disabled(tasks.openingConsole)
+                }
+                Spacer(minLength: 0)
+            }
+            // The pre-bar 44pt band centred on the 24pt head row; the view switch and rows keep their original spacing.
+            .frame(height: MacChromeLayout.panelHeaderHeight)
+            .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 24) / 2)
+            .padding(.top, 25 + 5)
             // The gaps below are measured by ink against the web's header (`.tasks-viewswitch`, `.task-progress`,
             // `.tasks-scope-note`, `.tasks-toolbar`), whose controls are taller than the Mac's: each line lands on the web's.
             if hasLabels {
