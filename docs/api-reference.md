@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 646 |
+| `user` | 656 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1039** |
+| **Total** | **1049** |
 
 ## Public routes
 
@@ -172,6 +172,14 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/account/members` | — | `AccountController.members` |
 | `DELETE` | `/api/account/members/:userId` | path `userId` | `AccountController.removeMember` |
 | `PATCH` | `/api/account/members/:userId` | body `ChangeRoleDto`; path `userId` | `AccountController.changeRole` |
+| `PATCH` | `/api/account/members/:userId/visibility-default` | body `WorkVisibilityDto`; path `userId` | `AccountController.setVisibilityDefault` |
+| `GET` | `/api/account/move-requests` | — | `AccountController.moveRequests` |
+| `POST` | `/api/account/move-requests/:id/approve` | path `id` | `AccountController.approveMove` |
+| `POST` | `/api/account/move-requests/:id/decline` | path `id` | `AccountController.declineMove` |
+| `GET` | `/api/account/visibility-default` | — | `AccountController.visibilityDefault` |
+| `PATCH` | `/api/account/work/:kind/:id/visibility` | body `WorkVisibilityDto`; path `id`, `kind` | `AccountController.setWorkVisibility` |
+| `POST` | `/api/account/work/task/:id/move-in` | path `id` | `AccountController.moveTaskIn` |
+| `POST` | `/api/account/work/task/:id/move-out` | path `id` | `AccountController.requestTaskMoveOut` |
 | `GET` | `/api/accounts` | — | `AccountsController.list` |
 | `POST` | `/api/accounts` | body `TeamNameDto` | `AccountsController.create` |
 | `POST` | `/api/accounts/invites/accept` | body `AcceptInviteDto` | `AccountsController.accept` |
@@ -346,9 +354,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/metrics` | — | `MetricsController.read` |
 | `POST` | `/api/notify` | body `SendNotificationDto` | `NotifyController.send` |
 | `GET` | `/api/outcomes/inbox` | query `limit` | `OutcomeSurfacesController.inbox` |
-| `GET` | `/api/owner-requests` | query `state` | `OwnerRequestsController.list` |
+| `GET` | `/api/owner-requests` | query `scope`, `state` | `OwnerRequestsController.list` |
 | `GET` | `/api/owner-requests/:id` | path `id` | `OwnerRequestsController.get` |
 | `POST` | `/api/owner-requests/:id/apply` | body `ApplyOwnerRequestChangeDto`; path `id` | `OwnerRequestsController.applyChange` |
+| `POST` | `/api/owner-requests/:id/apply-account-settings` | path `id` | `OwnerRequestsController.applyAccountSettings` |
 | `POST` | `/api/owner-requests/:id/apply-landing-policy` | path `id` | `OwnerRequestsController.applyLandingPolicy` |
 | `POST` | `/api/owner-requests/:id/apply-settings` | path `id` | `OwnerRequestsController.applySettings` |
 | `POST` | `/api/owner-requests/:id/create-wiki` | path `id` | `OwnerRequestsController.createWiki` |
@@ -359,9 +368,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/owner-requests/:id/secret` | body `SubmitOwnerSecretDto`; path `id` | `OwnerRequestsController.submitSecret` |
 | `POST` | `/api/owner-requests/:id/secret/cancel` | path `id` | `OwnerRequestsController.cancelSecret` |
 | `POST` | `/api/owner-requests/:id/secret/revoke` | path `id` | `OwnerRequestsController.revokeSecret` |
+| `GET` | `/api/owner-requests/account-settings` | — | `OwnerRequestsController.accountSettings` |
 | `DELETE` | `/api/pat/self` | — | `PatSelfController.revokeSelf` |
 | `GET` | `/api/pat/self` | — | `PatSelfController.self` |
-| `GET` | `/api/projects` | query `status` | `ProjectsController.list` |
+| `GET` | `/api/projects` | query `scope`, `status` | `ProjectsController.list` |
 | `POST` | `/api/projects` | body `CreateProjectDto` | `ProjectsController.create` |
 | `DELETE` | `/api/projects/:id` | path `id` | `ProjectsController.remove` |
 | `GET` | `/api/projects/:id` | path `id` | `ProjectsController.get` |
@@ -406,7 +416,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/landings/:candidateId/clear-injection` | path `candidateId`, `id` | `LandingCandidateController.clearInjection` |
 | `POST` | `/api/projects/:id/landings/:candidateId/decline` | body `Object`; path `candidateId`, `id` | `LandingCandidateController.decline` |
 | `POST` | `/api/projects/:id/landings/candidates` | body `Object`; path `id` | `LandingCandidateController.submit` |
-| `GET` | `/api/projects/:id/open-items` | path `id` | `ProjectsController.openItemsOf` |
+| `GET` | `/api/projects/:id/open-items` | path `id`; query `scope` | `ProjectsController.openItemsOf` |
 | `POST` | `/api/projects/:id/open-items/:itemId/accept` | path `id`, `itemId` | `ProjectsController.acceptOpenItem` |
 | `POST` | `/api/projects/:id/open-items/:itemId/answer` | body `AnswerOpenItemDto`; path `id`, `itemId` | `ProjectsController.answerOpenItem` |
 | `POST` | `/api/projects/:id/open-items/:itemId/resolve` | body `ResolveOpenItemDto`; path `id`, `itemId` | `ProjectsController.resolveOpenItem` |
@@ -435,7 +445,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:projectId/promotions/:promotionId/decline` | path `projectId`, `promotionId` | `ProjectPromotionController.decline` |
 | `GET` | `/api/projects/:projectId/promotions/current` | path `projectId` | `ProjectPromotionController.current` |
 | `GET` | `/api/projects/:projectId/promotions/merged` | path `projectId` | `ProjectPromotionController.merged` |
-| `GET` | `/api/projects/sidebar` | — | `ProjectsController.sidebar` |
+| `GET` | `/api/projects/sidebar` | query `scope` | `ProjectsController.sidebar` |
 | `POST` | `/api/prompt-optimizations` | body `PromptOptimizationDto` | `PromptOptimizerController.optimize` |
 | `GET` | `/api/providers` | — | `ProvidersController.list` |
 | `PATCH` | `/api/providers/builtin/:engine/model-tier` | body `UpdateProviderModelTierDto`; path `engine` | `ProvidersController.setBuiltinModelTier` |
@@ -534,12 +544,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
 | `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
 | `GET` | `/api/sandboxes/usage` | query `tz` | `OwnerSandboxController.usage` |
-| `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
+| `GET` | `/api/schedule-requests` | query `kind`, `scope`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
 | `POST` | `/api/schedule-requests/:id/allow` | body `ScheduleDecisionDto`; path `id` | `SchedulesController.allow` |
 | `POST` | `/api/schedule-requests/:id/decline` | path `id` | `SchedulesController.decline` |
 | `POST` | `/api/schedule-runs/:id/stop` | path `id` | `SchedulesController.stop` |
-| `GET` | `/api/schedules` | query `state`, `workspaceId` | `SchedulesController.list` |
+| `GET` | `/api/schedules` | query `scope`, `state`, `workspaceId` | `SchedulesController.list` |
 | `DELETE` | `/api/schedules/:id` | path `id` | `SchedulesController.remove` |
 | `GET` | `/api/schedules/:id` | path `id` | `SchedulesController.get` |
 | `GET` | `/api/schedules/:id/change` | path `id` | `SchedulesController.change` |
@@ -552,7 +562,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/schedules/:id/undo` | body `ScheduleUndoDto`; path `id` | `SchedulesController.undo` |
 | `GET` | `/api/schedules/chat` | query `timezone` | `SchedulesController.pageChat` |
 | `POST` | `/api/schedules/chat` | body `SchedulePageChatDto` | `SchedulesController.openPageChat` |
-| `GET` | `/api/schedules/drafts` | — | `SchedulesController.drafts` |
+| `GET` | `/api/schedules/drafts` | query `scope` | `SchedulesController.drafts` |
 | `POST` | `/api/schedules/drafts` | body `ScheduleDraftDto` | `SchedulesController.draft` |
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
@@ -563,7 +573,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/session-tags` | body `CreateSessionTagDto` | `SessionTagsController.create` |
 | `DELETE` | `/api/session-tags/:id` | path `id` | `SessionTagsController.remove` |
 | `PATCH` | `/api/session-tags/:id` | body `UpdateSessionTagDto`; path `id` | `SessionTagsController.update` |
-| `GET` | `/api/sessions` | query `agentId`, `includeLanding`, `limit`, `projectId`, `runnerId`, `scheduled`, `since`, `tagId`, `view`, `workspaceId` | `SessionsController.list` |
+| `GET` | `/api/sessions` | query `agentId`, `includeLanding`, `limit`, `projectId`, `runnerId`, `scheduled`, `scope`, `since`, `tagId`, `view`, `workspaceId` | `SessionsController.list` |
 | `POST` | `/api/sessions` | body `Object` | `SessionsController.create` |
 | `DELETE` | `/api/sessions/:id` | path `id` | `SessionsController.remove` |
 | `GET` | `/api/sessions/:id` | path `id` | `SessionsController.get` |
@@ -637,12 +647,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sessions/:id/turns/current-work-routing` | body `Object`; path `id` | `SessionsController.routedTurn` |
 | `GET` | `/api/sessions/:id/workflows` | path `id` | `SessionsController.workflowRuns` |
 | `GET` | `/api/sessions/:id/worktree-file` | path `id`; query `path` | `SessionsController.worktreeFile` |
-| `GET` | `/api/sessions/compact` | query `folderId`, `parentSessionId`, `status` | `SessionsController.listCompact` |
+| `GET` | `/api/sessions/compact` | query `folderId`, `parentSessionId`, `scope`, `status` | `SessionsController.listCompact` |
 | `GET` | `/api/sessions/counts` | — | `SessionsController.counts` |
 | `POST` | `/api/sessions/import` | body `Object` | `SessionsController.importSession` |
 | `POST` | `/api/sessions/import-batch` | body `Object` | `SessionsController.importBatch` |
 | `GET` | `/api/sessions/imported` | query `workspaceId` | `SessionsController.importedCount` |
-| `GET` | `/api/sessions/listing` | query `after`, `folderId`, `limit`, `view`, `workspaceId` | `SessionsController.listing` |
+| `GET` | `/api/sessions/listing` | query `after`, `folderId`, `limit`, `scope`, `view`, `workspaceId` | `SessionsController.listing` |
 | `GET` | `/api/sessions/project-placement` | query `projectIds`, `view` | `SessionsController.projectPlacement` |
 | `POST` | `/api/sessions/remove-imported` | body `Object` | `SessionsController.removeImported` |
 | `GET` | `/api/sessions/search` | query `folderId`, `limit`, `q` | `SessionsController.search` |
@@ -659,7 +669,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/task-lists/:id/console` | body `OpenTaskListConsoleDto`; path `id` | `TaskListsController.openConsole` |
 | `GET` | `/api/task-lists/:id/revisions` | path `id` | `TaskListsController.revisions` |
 | `POST` | `/api/task-lists/:id/revisions/:version/restore` | body `RestoreTaskListRevisionDto`; path `id`, `version` | `TaskListsController.restoreRevision` |
-| `GET` | `/api/tasks` | query `creatorSessionId` | `TasksController.list` |
+| `GET` | `/api/tasks` | query `creatorSessionId`, `scope` | `TasksController.list` |
 | `POST` | `/api/tasks` | body `CreateTaskDto` | `TasksController.create` |
 | `DELETE` | `/api/tasks/:id` | path `id` | `TasksController.remove` |
 | `GET` | `/api/tasks/:id` | path `id` | `TasksController.get` |
@@ -688,7 +698,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/tasks/:taskId/evidence/legacy-import` | body `ImportLegacyTaskCommentEvidenceDto`; path `taskId` | `TaskCompletionEvidenceController.importLegacyComment` |
 | `GET` | `/api/tasks/:taskId/owner-confirmation` | path `taskId` | `TaskOwnerConfirmationController.read` |
 | `POST` | `/api/tasks/:taskId/owner-confirmation` | body `DecideOwnerConfirmationDto`; path `taskId` | `TaskOwnerConfirmationController.decide` |
-| `GET` | `/api/tasks/active` | query `listId`, `projectId` | `TasksController.activeTasks` |
+| `GET` | `/api/tasks/active` | query `listId`, `projectId`, `scope` | `TasksController.activeTasks` |
 | `POST` | `/api/tasks/batch-assign` | body `BatchAssignDto` | `TasksController.batchAssign` |
 | `POST` | `/api/tasks/batch-create` | body `CreateTasksBatchDto` | `TasksController.batchCreate` |
 | `POST` | `/api/tasks/batch-delete` | body `BatchDeleteDto` | `TasksController.batchDelete` |
@@ -696,10 +706,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/tasks/batch-stop` | body `BatchStopDto` | `TasksController.batchStop` |
 | `GET` | `/api/tasks/counts` | query `assigneeId`, `creatorSessionId`, `labels`, `listId`, `projectId` | `TasksController.taskCounts` |
 | `GET` | `/api/tasks/evidence-decisions/pending` | query `decidingSessionId` | `PendingEvidenceJudgmentsController.pending` |
-| `GET` | `/api/tasks/labels` | query `assigneeId`, `listId`, `projectId` | `TasksController.labelSummary` |
+| `GET` | `/api/tasks/labels` | query `assigneeId`, `listId`, `projectId`, `scope` | `TasksController.labelSummary` |
 | `GET` | `/api/tasks/model-routing/report` | query `agentId`, `since` | `TaskModelRoutingReportController.read` |
 | `GET` | `/api/tasks/model-routing/report/subagents` | query `agentId`, `since` | `TaskModelRoutingReportController.readSubagents` |
-| `GET` | `/api/tasks/page` | query `assigneeId`, `counts`, `creatorSessionId`, `cursor`, `labels`, `limit`, `listId`, `minPriority`, `projectId`, `q`, `status` | `TasksController.listPage` |
+| `GET` | `/api/tasks/page` | query `assigneeId`, `counts`, `creatorSessionId`, `cursor`, `labels`, `limit`, `listId`, `minPriority`, `projectId`, `q`, `scope`, `status` | `TasksController.listPage` |
 | `DELETE` | `/api/users/me` | — | `UsersController.closeAccount` |
 | `GET` | `/api/users/me` | — | `UsersController.me` |
 | `PATCH` | `/api/users/me` | body `UpdateProfileDto` | `UsersController.updateProfile` |

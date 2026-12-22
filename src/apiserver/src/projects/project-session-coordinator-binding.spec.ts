@@ -338,7 +338,9 @@ test('both halves of the binding are part of the insert, not a second write', as
     'requestedById',
     'runtime',
     'title',
+    'visibility',
   ]);
+  assert.equal(f.creates[0].visibility, 'PRIVATE');
 });
 
 // Both halves of the scope, stated together in the one query that resolves the session. The owner

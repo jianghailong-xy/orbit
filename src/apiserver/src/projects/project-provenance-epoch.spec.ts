@@ -118,6 +118,10 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   'src/apiserver/src/projects/project-scope-decision.ts': 'carries provenance, decides without it',
   // The one write path. `resolveOwnedSession` derives them; `taskCreateData` writes them.
   'src/apiserver/src/tasks/tasks.service.ts': 'the create path, and the only writer',
+  // A cross-account transfer must leave no reference back into the old account. After checking the
+  // responsible person independently, the transfer rejects a task with provenance links just as it
+  // rejects one with dependencies or attachments. Provenance grants no project authority here.
+  'src/apiserver/src/accounts/accounts.service.ts': 'checks the portability of references across accounts; decides no project authority',
   // Both directions of the public-id classification.
   'src/shared/src/codec.ts': 'classifies the ids as addresses',
   // The trigger inventory names the columns `task_provenance_immutable_guard` fires ON, which is a
