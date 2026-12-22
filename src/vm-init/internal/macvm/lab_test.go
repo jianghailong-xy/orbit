@@ -1,0 +1,623 @@
+//go:build !windows
+
+package macvm
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"orbit/vm-init/internal/wire"
+)
+
+// The lab tests run real macOS VMs, on a Mac whose console is unlocked, and are skipped without ORBIT_MACVM_LAB: the
+// directory with tart.app, tart-2.42.0, orbit-mac-netfilter, orbit-mac-agent and its plist, tart-home and network.json
+// (a wire.NetworkCheck of that Mac's neighbours). In order: TestLabImage makes an image from ORBIT_MACVM_BASE,
+// TestLabBake saves its clean state, and the others restore clones of it.
+
+const (
+	labImage = "orbit-m3-image"
+	labClean = "orbit-m3-clean"
+	labVM    = "orbit-m3-vm"
+	labFloor = 15 << 30
+)
+
+type lab struct {
+	*Host
+	t    *testing.T
+	dir  string
+	tart *Tart
+}
+
+func newLab(t *testing.T) *lab {
+	dir := os.Getenv("ORBIT_MACVM_LAB")
+	if dir == "" {
+		t.Skip("ORBIT_MACVM_LAB names no lab")
+	}
+	d, err := NewTart(context.Background(), filepath.Join(dir, "tart.app/Contents/MacOS/tart"),
+		filepath.Join(dir, "tart-2.42.0/tart.app/Contents/MacOS/tart"), filepath.Join(dir, "orbit-mac-netfilter"), filepath.Join(dir, "tart-home"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clean Clean
+	if b, err := os.ReadFile(filepath.Join(dir, "clean.json")); err == nil {
+		if err := json.Unmarshal(b, &clean); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &lab{t: t, dir: dir, tart: d, Host: NewHost(d, "macos26-dev", clean, dir, log.New(os.Stdout, "    host: ", log.Lmicroseconds))}
+	l.MinFreeBytes = labFloor
+	b, err := os.ReadFile(filepath.Join(dir, "network.json"))
+	if err == nil {
+		err = json.Unmarshal(b, &l.Network)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// guard stops the named VM and fails the test when the Mac's disk reaches the floor while no Machine watches it.
+func (l *lab) guard(name string) {
+	stop, low := make(chan struct{}), ^uint64(0)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			free, err := l.FreeBytes()
+			low = min(low, free)
+			if err != nil || free < labFloor {
+				l.t.Errorf("stopping %s: %d bytes free, %v", name, free, err)
+				l.teardown(name)
+				return
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+	l.t.Cleanup(func() { close(stop); wg.Wait(); l.t.Logf("lowest free disk: %.2f GiB", gib(low)) })
+}
+
+func (l *lab) create() *Machine {
+	l.t.Helper()
+	m, err := l.Create(context.Background(), labVM)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.t.Cleanup(func() { _ = m.Stop(context.Background()); l.nothingLeft() })
+	return m
+}
+
+func (l *lab) nothingLeft() {
+	if _, err := os.Stat(filepath.Join(l.dir, "tart-home/vms", labVM)); !errors.Is(err, os.ErrNotExist) {
+		l.t.Errorf("the clone is still there: %v", err)
+	}
+	if out, _ := exec.Command("/usr/bin/pgrep", "-fl", "run "+labVM).Output(); len(out) > 0 {
+		l.t.Errorf("processes left: %s", out)
+	}
+}
+
+// shell runs a script in the guest through Tart's own agent, for a guest that has no orbit-mac-agent yet.
+func (l *lab) shell(name, script string, stdin io.Reader) (string, error) {
+	cmd := l.tart.command(context.Background(), l.tart.execBin, "exec", "-i", name, "/bin/bash", "-c", script)
+	cmd.Stdin = stdin
+	out, err := cmd.CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func (l *lab) mustShell(name, script string, stdin io.Reader) string {
+	l.t.Helper()
+	out, err := l.shell(name, script, stdin)
+	if err != nil {
+		l.t.Fatalf("%s: %v: %s", script, err, out)
+	}
+	return out
+}
+
+func TestLabImage(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	base := os.Getenv("ORBIT_MACVM_BASE")
+	if base == "" {
+		t.Skip("ORBIT_MACVM_BASE names no VM")
+	}
+	if err := errors.Join(l.checkConsole(ctx), l.checkDisk()); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.tart.Clone(ctx, base, labImage); err != nil {
+		t.Fatal(err)
+	}
+	made := false
+	defer func() {
+		if !made {
+			l.teardown(labImage)
+		}
+	}()
+	_ = os.Remove(filepath.Join(l.dir, "tart-home/vms", labImage, stateFile)) // a base's saved state is not wanted
+	l.guard(labImage)
+	start := time.Now()
+	p, err := l.tart.Run(labImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := l.shell(labImage, "true", nil); err == nil {
+			break
+		}
+		select {
+		case <-p.Done():
+			t.Fatal(p.Failure())
+		case <-time.After(200 * time.Millisecond):
+		}
+		if time.Since(start) > 3*time.Minute {
+			t.Fatal("the base does not boot")
+		}
+	}
+	t.Logf("booted in %s", time.Since(start).Round(100*time.Millisecond))
+	for file, to := range map[string]string{"orbit-mac-agent": AgentPath, "org.orbit.mac-agent.plist": "/Library/LaunchAgents/org.orbit.mac-agent.plist"} {
+		f, err := os.Open(filepath.Join(l.dir, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode := map[bool]string{true: "755", false: "644"}[file == "orbit-mac-agent"]
+		l.mustShell(labImage, fmt.Sprintf("sudo mkdir -p $(dirname %[1]s) && sudo tee %[1]s >/dev/null && sudo chown root:wheel %[1]s && sudo chmod %[2]s %[1]s", to, mode), f)
+		f.Close()
+	}
+	t.Log(l.mustShell(labImage, "sw_vers -productVersion; id; ls -l "+AgentPath+" /Library/LaunchAgents; sync", nil))
+	_, _ = l.shell(labImage, "sudo shutdown -h now", nil)
+	select {
+	case <-p.Done():
+	case <-time.After(time.Minute):
+		t.Fatal("the image does not shut down")
+	}
+	if err := l.tart.Stop(ctx, labImage); err != nil {
+		t.Fatal(err)
+	}
+	made = true
+}
+
+func TestLabBake(t *testing.T) {
+	l := newLab(t)
+	l.guard(labClean)
+	start := time.Now()
+	c, err := l.Bake(context.Background(), labImage, labClean, 3*time.Minute, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(c)
+	if err := os.WriteFile(filepath.Join(l.dir, "clean.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("baked %s in %s, 30 s of it settling; state SHA-256 %s", b, time.Since(start).Round(time.Second), l.cleanSum())
+}
+
+func (l *lab) cleanSum() string {
+	f, err := os.Open(filepath.Join(l.dir, "tart-home/vms", labClean, stateFile))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return fmt.Sprintf("%s (%d bytes)", hex.EncodeToString(h.Sum(nil)), n)
+}
+
+// ctlSession is one run or attach: its records, read as they come.
+type ctlSession struct {
+	t    *testing.T
+	in   *io.PipeWriter
+	code chan int
+	err  error
+	mu   sync.Mutex
+	raw  []byte
+}
+
+func (s *ctlSession) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.raw = append(s.raw, p...)
+	return len(p), nil
+}
+
+func openCtl(t *testing.T, m *Machine, args ...string) *ctlSession {
+	pr, pw := io.Pipe()
+	s := &ctlSession{t: t, in: pw, code: make(chan int, 1)}
+	go func() {
+		code, err := m.Ctl(context.Background(), args, Stdio{In: pr, Out: s, Err: os.Stdout})
+		s.err = err
+		s.code <- code
+	}()
+	return s
+}
+
+func (s *ctlSession) send(kind byte, p []byte) { _ = wire.WriteRecord(s.in, kind, p) }
+
+func startRun(t *testing.T, m *Machine, r wire.RunRequest) *ctlSession {
+	s := openCtl(t, m, "run", "--frames")
+	b, _ := json.Marshal(r)
+	s.send(wire.KindControl, b)
+	return s
+}
+
+type records struct {
+	stdout, stderr string
+	started        *wire.Started
+	exit           *wire.Ended
+	firstEnd       int64 // where the first record of output ends
+	err            string
+}
+
+func (s *ctlSession) records() (r records) {
+	s.mu.Lock()
+	in := bytes.NewReader(s.raw)
+	s.mu.Unlock()
+	for {
+		kind, p, err := wire.ReadRecord(in, wire.MaxClientFrame)
+		if err != nil {
+			return r
+		}
+		switch kind {
+		case wire.KindStdout:
+			r.stdout += string(p)
+		case wire.KindStderr:
+			r.stderr += string(p)
+		default:
+			var c wire.Control
+			_ = json.Unmarshal(p, &c)
+			if c.Started != nil {
+				r.started = c.Started
+			}
+			if c.Exit != nil {
+				r.exit = c.Exit
+			}
+			r.err += c.Error
+			continue
+		}
+		if r.firstEnd == 0 {
+			r.firstEnd = r.started.Offset + wire.RecordHeader + int64(len(p))
+		}
+	}
+}
+
+func (s *ctlSession) until(want string) records {
+	s.t.Helper()
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if r := s.records(); strings.Contains(r.stdout, want) {
+			return r
+		} else if time.Now().After(end) {
+			s.t.Fatalf("no %q in %+v", want, r)
+		}
+	}
+}
+
+func (s *ctlSession) exit() (int, records) {
+	s.t.Helper()
+	select {
+	case code := <-s.code:
+		return code, s.records()
+	case <-time.After(60 * time.Second):
+		s.t.Fatalf("the call does not end: %+v", s.records())
+	}
+	return 0, records{}
+}
+
+// sh runs a script to its end and returns its output.
+func sh(t *testing.T, m *Machine, script string) string {
+	t.Helper()
+	s := startRun(t, m, wire.RunRequest{Argv: []string{"/bin/bash", "-lc", script}})
+	code, r := s.exit()
+	if code != 0 || s.err != nil {
+		t.Fatalf("%s: code %d, %v, %+v", script, code, s.err, r)
+	}
+	return strings.TrimSpace(r.stdout)
+}
+
+// TestLabVerbs is the acceptance: every ctl verb through `tart exec -i` against a VM restored from the clean state.
+func TestLabVerbs(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	before := l.cleanSum()
+	m := l.create()
+
+	t.Run("status", func(t *testing.T) {
+		var out bytes.Buffer
+		code, err := m.Ctl(ctx, []string{"status"}, Stdio{Out: &out})
+		if code != 0 || err != nil || !strings.Contains(out.String(), l.Clean.Instance) {
+			t.Fatalf("code %d, %v, %s", code, err, out.String())
+		}
+		t.Logf("%s", out.String())
+	})
+	t.Run("run with stdin and exit code", func(t *testing.T) {
+		s := startRun(t, m, wire.RunRequest{Argv: []string{"/bin/bash", "-lc", `cat; echo "to stderr" >&2; exit 7`}})
+		s.send(wire.KindStdin, []byte("from the host's stdin"))
+		s.send(wire.KindStdin, nil)
+		code, r := s.exit()
+		if code != 7 || r.stdout != "from the host's stdin" || r.stderr != "to stderr\n" || r.exit == nil || *r.exit.Code != 7 {
+			t.Fatalf("code %d, %+v", code, r)
+		}
+		t.Logf("exit %d, stdout %q, stderr %q", code, r.stdout, r.stderr)
+	})
+	t.Run("run on a terminal", func(t *testing.T) {
+		s := startRun(t, m, wire.RunRequest{Tty: true, Rows: 33, Cols: 101})
+		s.send(wire.KindStdin, []byte("stty size; pwd; exit 4\n"))
+		if code, r := s.exit(); code != 4 || !strings.Contains(r.stdout, "33 101") {
+			t.Fatalf("code %d, %q", code, r.stdout)
+		}
+	})
+	t.Run("attach from an offset, then kill", func(t *testing.T) {
+		s := startRun(t, m, wire.RunRequest{Argv: []string{"/bin/bash", "-c",
+			`echo one; until [ -e /tmp/m3-gate ]; do sleep 0.1; done; echo two; perl -MPOSIX -e 'setsid; sleep 600' & echo "child $!"; wait`}})
+		first := s.until("one\n")
+		s.in.Close() // the client goes; the command stays
+		if code, _ := s.exit(); code != 255 {
+			t.Errorf("a client that went exits %d", code)
+		}
+		sh(t, m, "touch /tmp/m3-gate")
+		again := openCtl(t, m, "attach", "--frames", first.started.ID, fmt.Sprint(first.firstEnd))
+		child := strings.Fields(again.until("child ").stdout)[2]
+		var out bytes.Buffer
+		code, err := m.Ctl(ctx, []string{"kill", first.started.ID}, Stdio{Out: &out})
+		if code != 0 || err != nil || !strings.Contains(out.String(), `"left":0`) {
+			t.Fatalf("kill: code %d, %v, %s", code, err, out.String())
+		}
+		code, r := again.exit()
+		if code != 137 || strings.Contains(r.stdout, "one") || r.exit.Killed != wire.KilledByCtl {
+			t.Fatalf("attached: code %d, %+v", code, r)
+		}
+		if left := sh(t, m, "ps -p "+child+" -o pid= || true"); left != "" {
+			t.Errorf("the detached child %s outlived the kill", child)
+		}
+		t.Logf("attached at %d: %q, killed: %s", first.firstEnd, r.stdout, strings.TrimSpace(out.String()))
+	})
+	t.Run("tar-in and tar-out of a directory", func(t *testing.T) {
+		src := t.TempDir()
+		tree := filepath.Join(src, "tree")
+		if err := errors.Join(os.MkdirAll(filepath.Join(tree, "sub/empty"), 0o755), os.WriteFile(filepath.Join(tree, "run.sh"), []byte("echo ran"), 0o755),
+			os.WriteFile(filepath.Join(tree, "sub/a b.txt"), []byte("alpha"), 0o644), os.Symlink("sub/a b.txt", filepath.Join(tree, "link"))); err != nil {
+			t.Fatal(err)
+		}
+		archive, err := exec.Command("tar", "-C", src, "-cf", "-", "tree").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, errw bytes.Buffer
+		if code, err := m.Ctl(ctx, []string{"tar-in", "/tmp/m3-in"}, Stdio{In: bytes.NewReader(archive), Err: &errw}); code != 0 || err != nil {
+			t.Fatalf("tar-in: code %d, %v, %s", code, err, errw.String())
+		}
+		if got := sh(t, m, "cd /tmp/m3-in/tree && ./run.sh && cat link && ls -d sub/empty"); got != "ran\nalphasub/empty" {
+			t.Fatalf("in the guest: %q", got)
+		}
+		if code, err := m.Ctl(ctx, []string{"tar-out", "/tmp/m3-in/tree"}, Stdio{Out: &out, Err: &errw}); code != 0 || err != nil {
+			t.Fatalf("tar-out: code %d, %v, %s", code, err, errw.String())
+		}
+		back := t.TempDir()
+		untar := exec.Command("tar", "-C", back, "-xf", "-")
+		untar.Stdin = &out
+		if b, err := untar.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		if b, err := exec.Command("diff", "-r", tree, filepath.Join(back, "tree")).CombinedOutput(); err != nil {
+			t.Fatalf("the copy differs: %s", b)
+		}
+		if to, _ := os.Readlink(filepath.Join(back, "tree/link")); to != "sub/a b.txt" {
+			t.Errorf("the link came back as %q", to)
+		}
+	})
+	t.Run("a copy past 64 MiB", func(t *testing.T) {
+		const size = 300 << 20
+		sum := sha256.New()
+		pr, pw := io.Pipe()
+		go func() {
+			tw := tar.NewWriter(pw)
+			_ = tw.WriteHeader(&tar.Header{Name: "big", Typeflag: tar.TypeReg, Mode: 0o644, Size: size})
+			_, err := io.CopyN(io.MultiWriter(tw, sum), rand.Reader, size)
+			pw.CloseWithError(errors.Join(err, tw.Close()))
+		}()
+		start := time.Now()
+		if code, err := m.Ctl(ctx, []string{"tar-in", "/tmp/m3-big"}, Stdio{In: pr, Err: os.Stdout}); code != 0 || err != nil {
+			t.Fatalf("tar-in: code %d, %v", code, err)
+		}
+		in := time.Since(start)
+		pr, pw = io.Pipe()
+		start = time.Now()
+		go func() {
+			code, err := m.Ctl(ctx, []string{"tar-out", "/tmp/m3-big/big"}, Stdio{Out: pw, Err: os.Stdout})
+			if code != 0 && err == nil {
+				err = fmt.Errorf("tar-out exited %d", code)
+			}
+			pw.CloseWithError(err)
+		}()
+		back := sha256.New()
+		tr := tar.NewReader(pr)
+		if _, err := tr.Next(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(back, tr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(io.Discard, pr); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(sum.Sum(nil), back.Sum(nil)) {
+			t.Fatal("the bytes that came back differ")
+		}
+		rate := func(d time.Duration) string { return fmt.Sprintf("%.0f MB/s", size/1e6/d.Seconds()) }
+		t.Logf("300 MiB: in %s, out %s, same SHA-256", rate(in), rate(time.Since(start)))
+		sh(t, m, "rm -r /tmp/m3-big")
+	})
+	t.Run("screenshot and ip", func(t *testing.T) {
+		start := time.Now()
+		png, err := m.Screenshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%d bytes of PNG in %s", len(png), time.Since(start).Round(10*time.Millisecond))
+		_ = os.WriteFile(filepath.Join(l.dir, "screenshot.png"), png, 0o600)
+		ip, err := l.tart.IP(ctx, labVM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("guest address %s", ip)
+	})
+	t.Run("set-time", func(t *testing.T) {
+		if out, err := l.shell(labVM, "sudo date -u 010203042026 && date -u", nil); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		_, wrong, err := l.status(ctx, labVM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pr proof
+		if err := l.setClock(ctx, labVM, &pr); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s off, then %.0f ms after set-time", wrong.Round(time.Second), pr.SkewAfterMs)
+	})
+	if err := m.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if after := l.cleanSum(); after != before {
+		t.Errorf("the clean state changed from %s to %s", before, after)
+	} else {
+		t.Logf("clean state unchanged: %s", after)
+	}
+}
+
+// TestLabReset replaces a used guest: the files, commands and calls of the old one are gone, and the heartbeat holds under
+// a full CPU load before that.
+func TestLabReset(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	m := l.create()
+	sh(t, m, "echo used > /tmp/m3-used")
+	load := startRun(t, m, wire.RunRequest{Argv: []string{"/bin/bash", "-c", "for i in 1 2 3 4 5 6 7 8; do yes > /dev/null & done; echo busy; wait"}})
+	load.until("busy")
+	worst := time.Duration(0)
+	for i := 0; i < 20; i++ {
+		start := time.Now()
+		if _, _, err := l.status(ctx, labVM); err != nil {
+			t.Error(err)
+		}
+		worst = max(worst, time.Since(start))
+		time.Sleep(800 * time.Millisecond)
+	}
+	if s := m.State(); !s.Ready {
+		t.Fatalf("under load: %+v", s)
+	}
+	t.Logf("8 busy loops on 4 vCPU: the slowest of 20 status calls took %s", worst.Round(time.Millisecond))
+	start := time.Now()
+	if err := m.Reset(ctx, strings.Repeat("ab", 16)); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("reset in %s", time.Since(start).Round(10*time.Millisecond))
+	if <-load.code; !errors.Is(load.err, Fenced{wire.KilledReset}) {
+		t.Errorf("the live call ended with %v", load.err)
+	}
+	if got := sh(t, m, "ls /tmp/m3-used 2>&1 | grep -c 'No such file'; pgrep -x yes || echo no-yes"); got != "1\nno-yes" {
+		t.Errorf("after the reset: %q", got)
+	}
+}
+
+// TestLabWatchdog breaks a real machine in each way the driver must notice.
+func TestLabWatchdog(t *testing.T) {
+	pidOf := func(t *testing.T, pattern string) int {
+		out, err := exec.Command("/usr/bin/pgrep", "-f", pattern).Output()
+		pid, aerr := strconv.Atoi(strings.TrimSpace(string(out)))
+		if err != nil || aerr != nil {
+			t.Fatalf("pgrep %s: %q, %v", pattern, out, err)
+		}
+		return pid
+	}
+	for _, tc := range []struct {
+		want string
+		do   func(t *testing.T, l *lab)
+	}{
+		{HelperExit, func(t *testing.T, _ *lab) {
+			_ = syscall.Kill(pidOf(t, "^[^ ]*orbit-mac-netfilter -- .*"+labVM), syscall.SIGKILL)
+		}},
+		{VMExit, func(t *testing.T, _ *lab) { _ = syscall.Kill(pidOf(t, "^[^ ]*MacOS/tart run "+labVM), syscall.SIGKILL) }},
+		{AgentOffline, func(t *testing.T, l *lab) { l.mustShell(labVM, "pkill -9 -f 'orbit-mac-agent serve'", nil) }},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			l := newLab(t)
+			m := l.create()
+			start := time.Now()
+			tc.do(t, l)
+			select {
+			case <-m.Done():
+			case <-time.After(40 * time.Second):
+				t.Fatal("nothing noticed")
+			}
+			s := m.State()
+			if s.Failure == nil || s.Failure.Reason != tc.want {
+				t.Fatalf("got %+v, %v", s, s.Failure)
+			}
+			t.Logf("%v, %s after the cause", s.Failure, time.Since(start).Round(100*time.Millisecond))
+			l.nothingLeft()
+		})
+	}
+}
+
+// TestLabUnconfined names a public address as private, which the guest then does reach.
+func TestLabUnconfined(t *testing.T) {
+	l := newLab(t)
+	l.Network.Blocked = append(l.Network.Blocked, "1.1.1.1:443")
+	_, err := l.Create(context.Background(), labVM)
+	if reason(err) != NetworkUnconfined || !strings.Contains(err.Error(), "1.1.1.1:443") {
+		t.Fatalf("got %v", err)
+	}
+	t.Log(err)
+	l.nothingLeft()
+}
+
+// TestLabLocked waits, up to ORBIT_MACVM_LOCK_WAIT, for the console to lock by itself. A create is then refused and nothing
+// is cloned.
+func TestLabLocked(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	limit, err := time.ParseDuration(os.Getenv("ORBIT_MACVM_LOCK_WAIT"))
+	if err != nil {
+		t.Skip("ORBIT_MACVM_LOCK_WAIT names no time")
+	}
+	for end := time.Now().Add(limit); ; time.Sleep(2 * time.Second) {
+		locked, err := ConsoleIsLocked(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if locked {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the console did not lock")
+		}
+	}
+	out, _ := exec.Command("/bin/sh", "-c", "ioreg -n Root -d1 -a | grep -A1 IOConsoleLocked").Output()
+	t.Logf("ioreg: %s", strings.Join(strings.Fields(string(out)), ""))
+	start := time.Now()
+	m, err := l.Create(ctx, labVM)
+	if m != nil || reason(err) != ConsoleLocked {
+		t.Fatalf("got %v", err)
+	}
+	t.Logf("refused in %s: %v", time.Since(start).Round(time.Millisecond), err)
+	l.nothingLeft()
+}
