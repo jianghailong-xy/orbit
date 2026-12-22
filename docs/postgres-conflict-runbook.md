@@ -368,6 +368,35 @@ During a rolling upgrade, an old replica being refused at the commit boundary sh
 `DISPATCH_TASK` claims such a refusal left CLAIMED in `project_action`; that ledger lost its writer
 with the control loop (6418a1e5) and was dropped in migration 0272.
 
+## Migration 2341 gave up on its lock
+
+`2341_retire_task_dependency_revision` needs `ACCESS EXCLUSIVE` on `task`. Each try waits 2 s at most,
+with 1 s between tries, and it gives up after 45 tries, about two and a quarter minutes. Then nothing is
+dropped, `prisma migrate deploy` fails with `canceling statement due to lock timeout` (`55P03`), and the
+new apiserver does not start, because its image runs `migrate deploy` first.
+
+Prisma records the migration as failed, so deploying again stops with `P3009` until that record is
+resolved. First find the transaction that holds `task`, and end it:
+
+```sql
+SELECT a.pid, a.state, a.xact_start, l.mode, left(a.query, 120) AS query
+  FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+ WHERE l.relation = '"task"'::regclass AND l.granted AND a.pid <> pg_backend_pid()
+ ORDER BY a.xact_start;
+```
+
+Then, with the new image:
+
+```bash
+docker compose run --rm --no-deps apiserver sh -c \
+  'cd src/apiserver && node "$(node -p '"'"'require.resolve("prisma/build/index.js")'"'"')" migrate resolve --rolled-back 2341_retire_task_dependency_revision'
+docker compose up -d apiserver
+```
+
+`resolve` changes only Prisma's own record; the second `migrate deploy`, run at boot, applies 2341 and
+whatever follows it. Without Compose it is `prisma migrate resolve --rolled-back
+2341_retire_task_dependency_revision` in `src/apiserver`, then `prisma migrate deploy`.
+
 ## Rolling the application back
 
 Deploy the previous image. There is nothing to undo in the database, and the migrations do **not**
