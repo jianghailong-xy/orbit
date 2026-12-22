@@ -28,7 +28,7 @@ function makeService(target: Target | null) {
         rootSessionId: 'root',
         spawnDepth: 0,
         workspaceId: 'workspace-1',
-        owner: { preferences: {} },
+        owner: { user: { preferences: {} } },
       }),
       update: async () => ({}),
       findMany: async () => [],

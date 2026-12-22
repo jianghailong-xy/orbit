@@ -55,6 +55,7 @@ import { SCHEDULE_COPY, scheduleFill, RunFailureKind, runFailureIs } from '@orbi
 import { Prisma, type Schedule, type ScheduleRun } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+import { personOf } from '../auth/work-people';
 import { sessionExecutingOutsideTurnSql } from '../common/session-working';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -172,6 +173,8 @@ export interface ScheduleRunReport {
 export interface OpenRunSession {
   runnerId: string;
   ownerId: string;
+  /** The schedule's person, whom its runs are for (auth/work-people.ts). */
+  requestedById?: string;
   sessionId: string;
   scheduleRunId: string;
   workspaceId: string;
@@ -1844,6 +1847,7 @@ export class ScheduleRunsService {
   private openInput(schedule: Schedule, run: ScheduleRun, sessionId: string, prompt: string, plan: StartPlan, runnerId: string): OpenRunSession {
     return {
       ownerId: schedule.ownerId,
+      requestedById: personOf(schedule),
       sessionId,
       scheduleRunId: run.id,
       workspaceId: schedule.workspaceId,

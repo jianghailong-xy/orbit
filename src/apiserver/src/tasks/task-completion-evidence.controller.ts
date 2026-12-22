@@ -11,6 +11,7 @@ import {
   SubmitTaskCompletionEvidenceDto,
 } from './dto';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /** The user REST face of N10's evidence fact. It shares the service and response with runner/MCP. */
 @UseGuards(JwtAuthGuard)
@@ -20,29 +21,31 @@ export class TaskCompletionEvidenceController {
 
   @PatScope('tasks:write', { workspaceConfinable: { params: { taskId: 'task' }, body: { sourceSessionId: 'session' } } })
   @Post()
+  @Reads('actorId', 'ownerId')
   submit(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
     @Body() dto: SubmitTaskCompletionEvidenceDto,
   ) {
     return this.evidence.submit(
-      user.userId,
+      user.ownerId,
       taskId,
-      { type: CreatorType.USER, id: user.userId },
+      { type: CreatorType.USER, id: user.actorId },
       dto,
     );
   }
 
   @PatScope('tasks:write', { workspaceConfinable: false })
   @Post('legacy-import')
+  @Reads('actorId', 'ownerId')
   importLegacyComment(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
     @Body() dto: ImportLegacyTaskCommentEvidenceDto,
   ) {
-    return this.evidence.importLegacyComment(user.userId, taskId, {
+    return this.evidence.importLegacyComment(user.ownerId, taskId, {
       type: CreatorType.USER,
-      id: user.userId,
+      id: user.actorId,
     }, dto);
   }
 
@@ -62,6 +65,7 @@ export class TaskCompletionEvidenceController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post('decision')
+  @Reads('actorId', 'ownerId')
   decide(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
@@ -69,11 +73,11 @@ export class TaskCompletionEvidenceController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
     return this.evidence.decide(
-      user.userId,
+      user.ownerId,
       taskId,
-      { type: CreatorType.USER, id: user.userId },
+      { type: CreatorType.USER, id: user.actorId },
       dto,
-      { door: 'USER', userId: user.userId, actingSessionId },
+      { door: 'USER', userId: user.ownerId, actingSessionId },
     );
   }
 
@@ -84,30 +88,33 @@ export class TaskCompletionEvidenceController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':revision/restart')
+  @Reads('ownerId')
   restart(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
     @Param('revision') revision: string,
     @Body() dto: RunTaskDto,
   ) {
-    return this.evidence.restartFromEvidence(user.userId, taskId, revision, dto?.triggerId);
+    return this.evidence.restartFromEvidence(user.ownerId, taskId, revision, dto?.triggerId);
   }
 
   @PatScope('tasks:read', { workspaceConfinable: { params: { taskId: 'task' } } })
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser, @Param('taskId', PublicIdPipe) taskId: string) {
-    return this.evidence.list(user.userId, taskId);
+    return this.evidence.list(user.ownerId, taskId);
   }
 
   /** What one version cites, a page at a time, for the card that shows it (`FilesService.evidenceFiles`). */
   @PatScope('tasks:read', { workspaceConfinable: { params: { taskId: 'task' } } })
   @Get(':revision/files')
+  @Reads('ownerId')
   files(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
     @Param('revision') revision: string,
     @Query('offset') offset?: string,
   ) {
-    return this.evidence.citedFiles(user.userId, taskId, revision, offset);
+    return this.evidence.citedFiles(user.ownerId, taskId, revision, offset);
   }
 }

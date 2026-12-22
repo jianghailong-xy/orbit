@@ -189,7 +189,7 @@ suite('OWNER_CONFIRMED: the owner settles it, no session can, and a send-back go
       },
     });
     const runner = await db.runner.findUniqueOrThrow({ where: { id: runnerId } });
-    const owner = { userId: ownerId, email: `owner-${ownerId}@invalid.test` };
+    const owner = { ownerId: ownerId, actorId: ownerId, email: `owner-${ownerId}@invalid.test` };
 
     const statusOf = async (taskId: string): Promise<string> => (await sql.query<{ status: string }>(
       'SELECT "status" FROM "task" WHERE "id" = $1', [taskId],

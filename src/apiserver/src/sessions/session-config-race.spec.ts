@@ -17,6 +17,7 @@ test('config update seeds the prompt before the control turn when claim just cha
       findUniqueOrThrow: async () => ({
         id,
         ownerId,
+        owner: { user: { preferences: {} } },
         status: RunStatus.RUNNING,
         provider: 'codex',
         providerBuiltin: true,
@@ -78,6 +79,7 @@ test('a live model change keeps the intent and hands the engine the Auto it aske
       findUniqueOrThrow: async () => ({
         id,
         ownerId,
+        owner: { user: { preferences: {} } },
         status: RunStatus.AWAITING_INPUT,
         provider: 'claude',
         providerBuiltin: true,
@@ -139,6 +141,7 @@ test('concurrent partial config patches serialize without restoring a stale mode
       findUniqueOrThrow: async () => ({
         id,
         ownerId,
+        owner: { user: { preferences: {} } },
         status: RunStatus.AWAITING_INPUT,
         provider: 'claude',
         providerBuiltin: true,

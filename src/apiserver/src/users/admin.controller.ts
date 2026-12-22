@@ -21,6 +21,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { GoogleLoginService } from '../auth/google-login.service';
 import { Impersonation, USER_IMPERSONATED_ACTIVITY } from '../auth/impersonation';
+import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { PatService } from '../auth/pat.service';
@@ -34,6 +35,7 @@ import { AdminRoleGuard } from './admin-role.guard';
 import { CreateUserDto, ImpersonateDto, SetDisabledDto, SetDriveQuotaDto, UpdateRoleDto } from './dto';
 import { SIGN_IN_METHODS_SELECT, signInMethodsOf } from './sign-in-methods';
 import { createOrResetUser } from './users.util';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** The Activity rows of an account disabled and enabled again (docs/google-sign-in-design.md §5.5): the administrator's. */
 export const USER_DISABLED_ACTIVITY = 'user.disabled';
@@ -98,6 +100,7 @@ export class AdminController {
    * has none.
    */
   @Get('users')
+  @ReadsNeither()
   async listUsers() {
     const users = await this.prisma.user.findMany({
       select: {
@@ -107,27 +110,34 @@ export class AdminController {
         role: true,
         createdAt: true,
         disabledAt: true,
-        driveQuotaBytes: true,
-        driveQuotaUnlimited: true,
         avatar: { select: { updatedAt: true } },
         ...SIGN_IN_METHODS_SELECT,
         clientVersions: { select: { kind: true, lastSeenAt: true } },
-        personalAccessTokens: { where: { lastUsedAt: { not: null } }, orderBy: { lastUsedAt: 'desc' }, take: 1, select: { lastUsedAt: true } },
+        personalAccount: {
+          select: { personalAccessTokens: { where: { lastUsedAt: { not: null } }, orderBy: { lastUsedAt: 'desc' }, take: 1, select: { lastUsedAt: true } } },
+        },
         emailOutbox: { where: { kind: WELCOME }, select: { status: true, lastError: true, lastAttemptAt: true, updatedAt: true } },
       },
       orderBy: { createdAt: 'asc' },
     });
     const driveUsage = await this.driveQuota?.usageByOwner();
-    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, driveQuotaBytes, driveQuotaUnlimited, ...user }) => ({
+    // Each user's PERSONAL account holds the quota; its id is the user's.
+    const accounts = new Map(this.driveQuota
+      ? (await this.prisma.account.findMany({
+          where: { kind: 'PERSONAL' },
+          select: { id: true, driveQuotaBytes: true, driveQuotaUnlimited: true },
+        })).map((account) => [account.id, account] as const)
+      : []);
+    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccount, emailOutbox, ...user }) => ({
       ...user,
       // What the account's Drive keeps (versions and Trash too) and its quota (docs/mocks/drive-account-quota); absent
       // where no DriveQuotaService is provided.
       ...(this.driveQuota && driveUsage
-        ? { driveUsedBytes: driveUsage.get(user.id) ?? 0, driveQuota: this.driveQuota.quotaOf({ driveQuotaBytes, driveQuotaUnlimited }) }
+        ? { driveUsedBytes: driveUsage.get(user.id) ?? 0, driveQuota: this.driveQuota.quotaOf(accounts.get(user.id)) }
         : {}),
       avatarUpdatedAt: avatar?.updatedAt ?? null,
       signInMethods: signInMethodsOf({ passwordHash, identities }),
-      lastActive: lastActiveOf(clientVersions, personalAccessTokens),
+      lastActive: lastActiveOf(clientVersions, personalAccount?.personalAccessTokens ?? []),
       // The account's welcome email (docs/welcome-email-design.md §3.5); null for one created before the outbox.
       welcomeEmail: emailOutbox[0] ?? null,
     }));
@@ -139,6 +149,7 @@ export class AdminController {
    * with the account's own. 404 while the account has none.
    */
   @Get('users/:id/avatar')
+  @ReadsNeither()
   async userAvatar(@Param('id', PublicIdPipe) id: string): Promise<StreamableFile> {
     const photo = await this.prisma.userAvatar.findUnique({
       where: { userId: id },
@@ -151,11 +162,13 @@ export class AdminController {
   /** Create a user, or reset an existing one's password (force). Returns the generated
    *  password once when none was supplied — the admin shows it to the new user. */
   @Post('users')
+  @Reads('actorId')
   createUser(@CurrentUser() admin: AuthUser, @Body() dto: CreateUserDto) {
-    return createOrResetUser(this.prisma, dto, admin.userId);
+    return createOrResetUser(this.prisma, dto, admin.actorId);
   }
 
   @Patch('users/:id/role')
+  @ReadsNeither()
   async setRole(@Param('id', PublicIdPipe) id: string, @Body() dto: UpdateRoleDto) {
     // Never let the last admin be demoted — that would lock everyone out of this area. A disabled
     // admin is not counted: it cannot sign in to this area either.
@@ -179,14 +192,16 @@ export class AdminController {
    * refused for anything else; 409 ACCOUNT_SANDBOXES_LEFT while one of them cannot be.
    */
   @Delete('users/:id')
+  @Reads('actorId')
   async deleteUser(@CurrentUser() me: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    if (id === me.userId) throw new BadRequestException('you cannot delete your own account');
+    if (id === me.actorId) throw new BadRequestException('you cannot delete your own account');
     const target = await this.prisma.user.findUnique({ where: { id }, select: { role: true, disabledAt: true } });
     if (!target) return { id, deleted: false };
     if (target.role === 'ADMIN' && target.disabledAt === null) {
       const admins = await this.prisma.user.count({ where: ENABLED_ADMINS });
       if (admins <= 1) throw new BadRequestException('cannot delete the last admin');
     }
+    await refuseLastTeamOwner(this.prisma, id);
     if ((await this.prisma.managedSandbox.count({ where: { accountId: id } })) > 0) {
       if (!(await this.deletableWithoutSandboxes(id))) throw stillOwns();
       await purgeAccountSandboxes(this.prisma, this.sandboxes, id);
@@ -231,8 +246,9 @@ export class AdminController {
    * tokens at once, every other within 30 seconds.
    */
   @Patch('users/:id/disabled')
+  @Reads('actorId')
   async setDisabled(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SetDisabledDto) {
-    if (dto.disabled && id === admin.userId) throw new BadRequestException('you cannot disable your own account');
+    if (dto.disabled && id === admin.actorId) throw new BadRequestException('you cannot disable your own account');
     const target = await this.prisma.user.findUnique({ where: { id }, select: { email: true, role: true, disabledAt: true } });
     if (!target) throw new NotFoundException('user not found');
     if (dto.disabled && target.role === 'ADMIN' && target.disabledAt === null) {
@@ -249,7 +265,7 @@ export class AdminController {
         else await tx.refreshToken.deleteMany({ where: { userId: id } });
         await tx.activity.create({
           data: {
-            actorId: admin.userId,
+            actorId: admin.actorId,
             type: dto.disabled ? USER_DISABLED_ACTIVITY : USER_ENABLED_ACTIVITY,
             payload: { userId: id, email: target.email },
             credentialKind: 'LOGIN',
@@ -273,6 +289,7 @@ export class AdminController {
    * before and after. Takes effect on this server's next Drive write; on another server within 10 seconds' cached usage.
    */
   @Patch('users/:id/drive-quota')
+  @Reads('actorId')
   async setDriveQuota(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SetDriveQuotaDto) {
     if (dto.mode === 'CUSTOM' ? dto.bytes === undefined : dto.bytes !== undefined) {
       throw new BadRequestException('bytes is given exactly when mode is CUSTOM');
@@ -283,17 +300,19 @@ export class AdminController {
       driveQuotaBytes: dto.mode === 'CUSTOM' ? BigInt(dto.bytes!) : null,
       driveQuotaUnlimited: dto.mode === 'UNLIMITED',
     };
-    const select = { email: true, driveQuotaBytes: true, driveQuotaUnlimited: true } as const;
-    const user = await this.prisma.$transaction(async (tx) => {
-      const before = await tx.user.findUnique({ where: { id }, select });
+    const select = { driveQuotaBytes: true, driveQuotaUnlimited: true } as const;
+    const account = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id }, select: { email: true } });
+      // The user's PERSONAL account, whose id is the user's.
+      const before = user && await tx.account.findUnique({ where: { id }, select });
       if (!before) throw new NotFoundException('user not found');
       if (before.driveQuotaBytes === next.driveQuotaBytes && before.driveQuotaUnlimited === next.driveQuotaUnlimited) return before;
-      const after = await tx.user.update({ where: { id }, data: next, select });
+      const after = await tx.account.update({ where: { id }, data: next, select });
       await tx.activity.create({
         data: {
-          actorId: admin.userId,
+          actorId: admin.actorId,
           type: USER_DRIVE_QUOTA_ACTIVITY,
-          payload: { userId: id, email: before.email, before: quota.quotaOf(before), after: quota.quotaOf(after) } as unknown as Prisma.InputJsonValue,
+          payload: { userId: id, email: user.email, before: quota.quotaOf(before), after: quota.quotaOf(after) } as unknown as Prisma.InputJsonValue,
           credentialKind: 'LOGIN',
         },
       });
@@ -301,7 +320,7 @@ export class AdminController {
     });
     quota.forget(id);
     const used = (await quota.usageByOwner(id)).get(id) ?? 0;
-    return { id, driveQuota: quota.quotaOf(user), driveUsedBytes: used };
+    return { id, driveQuota: quota.quotaOf(account), driveUsedBytes: used };
   }
 
   /**
@@ -312,18 +331,19 @@ export class AdminController {
    * answered.
    */
   @Post('users/:id/impersonate')
+  @Reads('actorId')
   async impersonate(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ImpersonateDto) {
     const reason = dto.reason.trim();
     if (!reason) throw new BadRequestException('a reason is required');
-    if (id === admin.userId) throw new BadRequestException('you cannot view Orbit as yourself');
+    if (id === admin.actorId) throw new BadRequestException('you cannot view Orbit as yourself');
     const target = await this.prisma.user.findUnique({ where: { id }, select: { id: true, email: true, name: true, role: true, disabledAt: true } });
     if (!target) throw new NotFoundException('user not found');
     if (target.role === 'ADMIN') throw new BadRequestException('you cannot view Orbit as another administrator');
     if (target.disabledAt !== null) throw new BadRequestException('this account is disabled');
-    const { accessToken, expiresAt } = await this.impersonation!.issue(admin.userId, target);
+    const { accessToken, expiresAt } = await this.impersonation!.issue(admin.actorId, target);
     await this.prisma.activity.create({
       data: {
-        actorId: admin.userId,
+        actorId: admin.actorId,
         type: USER_IMPERSONATED_ACTIVITY,
         payload: { userId: id, email: target.email, reason, expiresAt: expiresAt.toISOString() },
         credentialKind: 'LOGIN',
@@ -335,6 +355,7 @@ export class AdminController {
   /** A user's personal access tokens, as their own list shows them (§11.4). Never the token itself:
    *  it is not kept. */
   @Get('users/:id/access-tokens')
+  @ReadsNeither()
   async listAccessTokens(@Param('id', PublicIdPipe) id: string) {
     const user = await this.prisma.user.findUnique({ where: { id }, select: { id: true } });
     if (!user) throw new NotFoundException('user not found');
@@ -343,6 +364,7 @@ export class AdminController {
 
   /** Revoke one of a user's tokens at once, recorded as revoked by an administrator. Idempotent. */
   @Delete('users/:id/access-tokens/:tokenId')
+  @ReadsNeither()
   revokeAccessToken(@Param('id', PublicIdPipe) id: string, @Param('tokenId', PublicIdPipe) tokenId: string) {
     return this.pats.revoke(id, tokenId, 'ADMIN');
   }
@@ -353,7 +375,8 @@ export class AdminController {
    * Answers the user's `signInMethods`; nothing linked is answered as it is.
    */
   @Delete('users/:id/identities/google')
+  @Reads('actorId')
   unlinkGoogle(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.google.unlinkByAdmin(admin.userId, id);
+    return this.google.unlinkByAdmin(admin.actorId, id);
   }
 }

@@ -369,11 +369,12 @@ async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | un
            COALESCE(max(a.ratio), 0)::float8 AS max_ratio
       FROM (
         SELECT d.drive_bytes::float8 / q.quota AS ratio
-          FROM "user" u
-          JOIN drive_usage d ON d.owner_id = u.id
+          FROM account ac
+          JOIN drive_usage d ON d.owner_id = ac.id
+          LEFT JOIN "user" u ON u.id = ac.id
          CROSS JOIN LATERAL (
-           SELECT CASE WHEN u.drive_quota_unlimited THEN NULL
-                       ELSE COALESCE(u.drive_quota_bytes, ${defaultQuotaBytes ?? null}::bigint) END AS quota) q
+           SELECT CASE WHEN ac.drive_quota_unlimited THEN NULL
+                       ELSE COALESCE(ac.drive_quota_bytes, ${defaultQuotaBytes ?? null}::bigint) END AS quota) q
          WHERE u.closed_at IS NULL AND q.quota > 0
       ) a`);
   return { accountsAt80: Number(row?.at_80 ?? 0), accountsAt100: Number(row?.at_100 ?? 0), maxUsageRatio: Number(row?.max_ratio ?? 0) };

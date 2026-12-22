@@ -7,6 +7,8 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { CreatorType } from '@prisma/client';
+import { askerInSession } from '../auth/work-people';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { SessionsService } from '../sessions/sessions.service';
@@ -26,7 +28,7 @@ import { refreshProjectDone } from './project-done-request';
 
 /** Who is acting at one of these doors. */
 export type CriterionConfirmationActor =
-  | { kind: 'OWNER' }
+  | { kind: 'OWNER'; userId?: string }
   | { kind: 'COORDINATOR'; sessionId: string | undefined };
 
 /** What every door answers with: the row it wrote and where the criterion stands afterwards. */
@@ -150,7 +152,8 @@ export class ProjectCriterionConfirmationService {
     dto: StartCriterionCheckDto,
   ): Promise<CriterionConfirmationResult & { checkTaskId: string; run: unknown }> {
     if (!this.tasks) throw new Error('ProjectCriterionConfirmationService was built without TasksService');
-    const { definition, project } = await this.admit(ownerId, projectId, definitionId, actor);
+    const { definition, project, sessionId } = await this.admit(ownerId, projectId, definitionId, actor);
+    const person = actor.kind === 'OWNER' ? actor.userId : await askerInSession(this.prisma, sessionId);
     const workspaceId = dto.workspaceId
       ?? (await this.prisma.projectMember.findFirst({
         where: { projectId, role: 'COORDINATOR' },
@@ -174,7 +177,7 @@ export class ProjectCriterionConfirmationService {
       acceptanceCommand: 'true',
       acceptanceExpectedExitCode: 0,
       autoRunWhenReady: false,
-    } as never) as { id: string };
+    } as never, person ? { type: CreatorType.USER, id: person } : undefined) as { id: string };
     await this.prisma.projectCriterionConfirmation.create({
       data: {
         ownerId,

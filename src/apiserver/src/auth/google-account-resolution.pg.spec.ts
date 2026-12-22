@@ -58,6 +58,7 @@ import {
 } from '../projects/coordinator-pg-test-safety';
 import { FakeGoogle, type FakeGoogleAccount } from '../test-support/fake-google';
 import { RESOLUTION_CASES, tagged, type ResolutionCase } from '../test-support/google-account-resolution-cases';
+import { assertOnePersonalAccountPerUser } from '../test-support/personal-accounts';
 import { AdminController } from '../users/admin.controller';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -322,6 +323,7 @@ test('Google account resolution on PostgreSQL: 0392, §5.2 row by row under both
     const opened = await rows('SELECT id, email, name, role, password_hash FROM "user" WHERE NOT (id = ANY($1::uuid[]))', [before.users.map((user) => user.id)]);
     assert.deepEqual(opened, [{ id: signedIn, email: me.email, name: tagged(outcome.opens.name, tag), role: 'MEMBER', password_hash: null }],
       'one account opened: a MEMBER without a password, named as Google names the person');
+    await assertOnePersonalAccountPerUser(sql, 'a Google sign-up');
     assert.deepEqual(await activitySince(before.activity), [{
       actor_id: signedIn,
       type: IDENTITY_LINKED_ACTIVITY,

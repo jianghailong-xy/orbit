@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { APPLE, AppleSignInClient } from '../auth/apple-sign-in';
+import { refuseLastTeamOwner } from '../accounts/last-team-owner';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -34,7 +35,8 @@ const ENABLED_ADMINS = { role: 'ADMIN', disabledAt: null } as const;
  * What it owns — workspaces, sessions, tasks, projects, files — is left, unreachable, for the purge
  * that erases it within ACCOUNT_PURGE_DAYS and finds it by `closed_at`. After the commit, an Apple
  * identity's refresh token is revoked at Apple, as Apple requires; a failure there is logged and the
- * closure stands. Refused for the server's last enabled administrator, who would lock everyone out.
+ * closure stands. Refused for the server's last enabled administrator, who would lock everyone out, and for the last
+ * owner of a team, which has to keep one (docs/team-design.md §4); they leave every other team they are in.
  */
 @Injectable()
 export class AccountClosure {
@@ -49,9 +51,17 @@ export class AccountClosure {
   async close(userId: string): Promise<{ closed: true; purgeBy: string }> {
     const closedAt = new Date();
     const appleTokens = await withTransactionRetry(this.prisma, async (tx) => {
-      const held = await tx.$queryRaw<Array<{ role: string; closed: boolean }>>`
-        SELECT "role", "closed_at" IS NOT NULL AS "closed" FROM "user" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const held = await tx.$queryRaw<Array<{ role: string; email: string; closed: boolean }>>`
+        SELECT "role", "email", "closed_at" IS NOT NULL AS "closed" FROM "user" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       if (held.length === 0) throw new NotFoundException('user not found');
+      // And its account, which the credentials below name as their owner: one being minted now commits before this and
+      // goes with the others, or waits.
+      // The teams they are in with it, so that no other owner leaves one while this one goes.
+      await tx.$queryRaw`
+        SELECT "id" FROM "account"
+         WHERE "id" = ${userId}::uuid
+            OR "id" IN (SELECT "account_id" FROM "account_member" WHERE "user_id" = ${userId}::uuid AND "removed_at" IS NULL)
+         ORDER BY "id" FOR UPDATE`;
       // Already closed, by a request that got here first: the same answer.
       if (held[0].closed) return [];
       if (held[0].role === 'ADMIN' && (await tx.user.count({ where: ENABLED_ADMINS })) <= 1) {
@@ -60,6 +70,7 @@ export class AccountClosure {
           message: "You are this server's only administrator — make someone else an administrator before deleting your account",
         });
       }
+      await refuseLastTeamOwner(tx, userId);
       const sealed = await tx.userIdentity.findMany({
         where: { userId, provider: APPLE, refreshTokenEnc: { not: null } },
         select: { refreshTokenEnc: true },
@@ -94,6 +105,9 @@ export class AccountClosure {
       await tx.driveMountCredential.deleteMany({ where: { ownerId: userId } });
       await tx.shareLink.deleteMany({ where: { ownerId: userId } });
       await tx.sessionGuest.deleteMany({ where: { userId } });
+      await tx.accountMember.updateMany({ where: { userId, accountId: { not: userId }, removedAt: null }, data: { removedAt: closedAt } });
+      // Their address, on the invitations they accepted and the ones still waiting for them.
+      await tx.accountInvite.deleteMany({ where: { OR: [{ acceptedById: userId }, { email: held[0].email.toLowerCase() }] } });
       await tx.activity.create({
         data: { actorId: userId, type: ACCOUNT_CLOSED_ACTIVITY, payload: { purgeDays: ACCOUNT_PURGE_DAYS }, credentialKind: 'LOGIN' },
       });

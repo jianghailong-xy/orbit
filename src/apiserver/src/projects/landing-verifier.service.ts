@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { PermissionMode, type AgentInspectionStep } from '@orbit/shared';
+import { personOfProject } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { ManagedRunnerBrowserService } from '../managed-runners/browser-state';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -306,6 +307,7 @@ export class LandingVerifierService {
         },
         {
           id: input.plannedSessionId,
+          requestedById: await personOfProject(this.prisma, input.projectId),
           dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR,
           runSource: SessionRunSource.PROJECT_COORDINATOR,
           promptByOrbit: true,

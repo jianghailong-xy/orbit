@@ -10,15 +10,17 @@
  */
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { ScheduleChangeOpening, ScheduleRunSessionStatus, ScheduleRunTry, ScheduleWaitingTask } from '@orbit/shared';
-import type {
+import {
   Prisma,
-  Schedule,
-  ScheduleChangeRequestKind,
-  ScheduleChangeRequestState,
-  ScheduleRun,
-  ScheduleState,
+  type Schedule,
+  type ScheduleChangeRequestKind,
+  type ScheduleChangeRequestState,
+  type ScheduleRun,
+  type ScheduleState,
 } from '@prisma/client';
 
+import { seenAmong } from '../auth/work-places';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { PrismaService } from '../prisma/prisma.service';
 import { openingTurnKey } from '../sessions/orbit-authored-turn';
@@ -95,7 +97,8 @@ export class ScheduleReadsService {
    * the runs of the shown window (every run under way, and the ended runs planned in the last day, which holds the
    * viewer's today in any zone), each with whether its finding was new and whether the owner was told.
    */
-  async list(ownerId: string, filter: { state?: string; workspaceId?: string; timeline?: boolean } = {}) {
+  async list(reader: WorkReader, filter: { state?: string; workspaceId?: string; timeline?: boolean } = {}) {
+    const { ownerId } = viewerFrom(reader);
     const states = filter.state === 'all'
       ? [...SCHEDULE_STATES]
       : filter.state
@@ -106,7 +109,7 @@ export class ScheduleReadsService {
           })
         : (['ACTIVE', 'PAUSED', 'HELD'] as ScheduleState[]);
     const rows = await this.prisma.schedule.findMany({
-      where: { ownerId, state: { in: states }, ...(filter.workspaceId ? { workspaceId: filter.workspaceId } : {}) },
+      where: { ...seenWhere(reader, 'schedule'), state: { in: states }, ...(filter.workspaceId ? { workspaceId: filter.workspaceId } : {}) },
       orderBy: [{ nextDueAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
       take: 200,
     });
@@ -129,7 +132,7 @@ export class ScheduleReadsService {
     return {
       schedules: schedules.map((s) => ({ ...s, pausedAt: timeline.pausedAt.get(s.id) ?? null })),
       runs: timeline.runs,
-      waitingTasks: await this.waitingTasks(ownerId, filter.workspaceId),
+      waitingTasks: await this.waitingTasks(reader, filter.workspaceId),
     };
   }
 
@@ -138,10 +141,10 @@ export class ScheduleReadsService {
    * for a condition" group lists them beside the WHEN schedules, with the newest reading and its age. Not fired and
    * not ended: a fired condition has started its task, or will within the minute.
    */
-  private async waitingTasks(ownerId: string, workspaceId?: string): Promise<ScheduleWaitingTask[]> {
+  private async waitingTasks(reader: WorkReader, workspaceId?: string): Promise<ScheduleWaitingTask[]> {
     const tasks = await this.prisma.task.findMany({
       where: {
-        ownerId,
+        ...seenWhere(reader, 'task'),
         status: 'OPEN',
         // Stated on the task row as well as implied by the relation: without it the planner walks the
         // owner's tasks newest first looking for 200 with a live condition, and when there are none it
@@ -162,7 +165,7 @@ export class ScheduleReadsService {
         },
       },
     });
-    const names = await workspaceNames(this.prisma, ownerId, tasks.map((t) => t.startWhenCondition!.workspaceId));
+    const names = await workspaceNames(this.prisma, viewerFrom(reader).ownerId, tasks.map((t) => t.startWhenCondition!.workspaceId));
     return tasks.map((t) => {
       const c = t.startWhenCondition!;
       return {
@@ -274,17 +277,25 @@ export class ScheduleReadsService {
    * The owner's cards: `GET /api/schedule-requests`, PENDING by default. A run's request to widen its envelope is one
    * of them (askedBy RUN): the card the owner is waiting on.
    */
-  async requests(ownerId: string, filter: { state?: string; kind?: string; sessionId?: string } = {}) {
+  async requests(reader: WorkReader, filter: { state?: string; kind?: string; sessionId?: string } = {}) {
     const state = (filter.state ?? 'PENDING').toUpperCase() as ScheduleChangeRequestState;
     if (filter.state !== 'all' && !REQUEST_STATES.includes(state)) badState('state', filter.state!, [...REQUEST_STATES, 'all']);
     const kind = filter.kind?.toUpperCase() as ScheduleChangeRequestKind | undefined;
     if (kind && kind !== 'CREATE' && kind !== 'UPDATE') badState('kind', filter.kind!, ['CREATE', 'UPDATE']);
+    const { ownerId } = viewerFrom(reader);
+    const [ofState, ofKind, askedBy] = [filter.state === 'all' ? null : state, kind ?? null, filter.sessionId ?? null];
+    const seen = await seenAmong(this.prisma, reader, 'schedule_change_request', Prisma.sql`c."owner_id" = ${ownerId}::uuid
+      AND (${ofState}::text IS NULL OR c."state"::text = ${ofState}::text)
+      AND (${ofKind}::text IS NULL OR c."kind"::text = ${ofKind}::text)
+      AND (${askedBy}::uuid IS NULL OR c."asked_by_session_id" = ${askedBy}::uuid)
+      ORDER BY c."created_at" DESC LIMIT 200`);
     const rows = await this.prisma.scheduleChangeRequest.findMany({
       where: {
         ownerId,
         ...(filter.state === 'all' ? {} : { state }),
         ...(kind ? { kind } : {}),
         ...(filter.sessionId ? { askedBySessionId: filter.sessionId } : {}),
+        ...seen,
       },
       orderBy: { createdAt: 'desc' },
       take: 200,
@@ -303,8 +314,8 @@ export class ScheduleReadsService {
    * The Scheduled page's drafts (§8.1): every PENDING create card of the account, each naming the session that put it
    * up, so its inspector can offer Create, Not now and Open conversation.
    */
-  async drafts(ownerId: string) {
-    const { requests } = await this.requests(ownerId, { state: 'PENDING', kind: 'CREATE' });
+  async drafts(reader: WorkReader) {
+    const { requests } = await this.requests(reader, { state: 'PENDING', kind: 'CREATE' });
     return { drafts: requests };
   }
 
@@ -313,16 +324,17 @@ export class ScheduleReadsService {
    * Undo. A client draws them where the session's tool calls are. A scheduled run's session also gets its run (and
    * through it the schedule), however old, so its crumb, strip and report need nothing else to find it.
    */
-  async sessionCards(ownerId: string, sessionId: string) {
+  async sessionCards(reader: WorkReader, sessionId: string) {
+    const { ownerId } = viewerFrom(reader);
     const session = await this.prisma.session.findFirst({
       where: { id: sessionId, ownerId },
       select: { id: true, runSource: true, scheduleRunId: true, changeScheduleId: true, scheduleChangeOpening: true },
     });
     if (!session) throw new NotFoundException('session not found');
     const [{ requests }, revisions, run] = await Promise.all([
-      this.requests(ownerId, { state: 'all', sessionId }),
+      this.requests(reader, { state: 'all', sessionId }),
       this.prisma.scheduleRevision.findMany({
-        where: { sessionId, schedule: { ownerId } },
+        where: { sessionId, schedule: seenWhere(reader, 'schedule') },
         orderBy: { createdAt: 'asc' },
         take: 200,
         include: { schedule: { select: { id: true, title: true } } },

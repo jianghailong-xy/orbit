@@ -337,7 +337,7 @@ export class PoolGatewayService {
         session: {
           select: {
             finishedAt: true, ownerId: true, provider: true, poolKeyId: true, poolCodexAccountId: true,
-            completedAt: true, deletedAt: true, owner: { select: { disabledAt: true } },
+            completedAt: true, deletedAt: true, owner: { select: { user: { select: { disabledAt: true } } } },
           },
         },
       },
@@ -357,7 +357,7 @@ export class PoolGatewayService {
     if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
     // The session's owner is the token's person (above). Asked last, as the runner credential asks it:
     // the token itself is good, and works again once the account is enabled.
-    if (session.owner.disabledAt) return ACCOUNT_DISABLED;
+    if (session.owner.user?.disabledAt) return ACCOUNT_DISABLED;
     return {
       poolId: row.poolId,
       poolLabel: pool.label,

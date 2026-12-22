@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { GithubAppConfigService } from './github-app-config.service';
 import { GithubInstallationGrants } from './github-installation-grants';
 import { PullRequestDoorService } from './pull-request-door.service';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** The route GitHub delivers the App's webhooks to (docs/design/protected-branch-landing.md §4.7, §8). */
 export const GITHUB_WEBHOOK_PATH = '/api/integrations/github/webhook';
@@ -181,6 +182,7 @@ export class GithubWebhookService {
  * credential — and the answer is 202 at once; the re-read happens after it (§8).
  */
 @Controller('integrations/github')
+@ReadsNeither()
 export class GithubWebhookController {
   constructor(private readonly webhooks: GithubWebhookService) {}
 

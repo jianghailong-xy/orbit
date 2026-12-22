@@ -7,6 +7,7 @@ import { type GoogleCallbackOutcome, type GoogleIntent, GoogleLoginService, isGo
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden } from './pat-scope.decorator';
 import { googleRedirectUri } from './sign-in-providers.service';
+import { Reads, ReadsNeither } from './owner-actor-reads.decorator';
 
 /** Which client started a Google sign-in, and so where its answer is sent (§4.2). */
 export type GoogleClient = 'web' | 'native';
@@ -85,6 +86,7 @@ export class GoogleAuthController {
    * the `client_state` only if it is one /start takes. Without a client there is nowhere to send it: 400.
    */
   @Get('start')
+  @ReadsNeither()
   async start(
     @Req() req: Request,
     @Res() res: Response,
@@ -107,6 +109,7 @@ export class GoogleAuthController {
    * the outcome — set before anything can fail, so it is on every answer.
    */
   @Get('callback')
+  @ReadsNeither()
   async callback(
     @Req() req: Request,
     @Res() res: Response,
@@ -121,6 +124,7 @@ export class GoogleAuthController {
 
   /** §4.3: `{ticket, codeVerifier}` for the session POST /auth/login answers with, in the same shape. */
   @Post('exchange')
+  @ReadsNeither()
   exchange(@Req() req: Request, @Body() dto: GoogleExchangeDto) {
     return this.flows.exchange({ ticket: dto.ticket, codeVerifier: dto.codeVerifier, visitor: visitorAddress(req) });
   }
@@ -132,13 +136,14 @@ export class GoogleAuthController {
    */
   @UseGuards(JwtAuthGuard)
   @Post('link')
+  @Reads('actorId')
   async link(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
     @Body() dto: GoogleLinkDto,
   ) {
-    const started = await this.flows.startLink({ userId: user.userId, codeChallenge: dto.codeChallenge, visitor: visitorAddress(req) });
+    const started = await this.flows.startLink({ userId: user.actorId, codeChallenge: dto.codeChallenge, visitor: visitorAddress(req) });
     res.setHeader('Set-Cookie', bindingCookie(started.binding));
     return { authorizationUrl: started.authorizationUrl };
   }
@@ -146,14 +151,16 @@ export class GoogleAuthController {
   /** §5.3: `{ticket, codeVerifier}` the profile page came back with. Answers the account's `signInMethods`. */
   @UseGuards(JwtAuthGuard)
   @Post('link/confirm')
+  @Reads('actorId')
   confirmLink(@CurrentUser() user: AuthUser, @Body() dto: GoogleExchangeDto) {
-    return this.flows.confirmLink({ userId: user.userId, ticket: dto.ticket, codeVerifier: dto.codeVerifier });
+    return this.flows.confirmLink({ userId: user.actorId, ticket: dto.ticket, codeVerifier: dto.codeVerifier });
   }
 
   /** §5.3: the account signed in unlinks its Google account. Answers its `signInMethods`. */
   @UseGuards(JwtAuthGuard)
   @Delete('link')
+  @Reads('actorId')
   unlink(@CurrentUser() user: AuthUser) {
-    return this.flows.unlink(user.userId);
+    return this.flows.unlink(user.actorId);
   }
 }

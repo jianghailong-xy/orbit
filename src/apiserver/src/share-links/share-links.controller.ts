@@ -21,6 +21,8 @@ import { DriveService } from '../drive/drive.service';
 import { documentsDisabledError, documentsEnabled } from '../drive/drive-switch';
 import { PutShareLinkDto, ShareDriveFileDto, TurnOffShareLinksDto } from './dto';
 import { ShareLinksService } from './share-links.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * The owner's side of public links (docs/share-links-design.md §5, §10). Each of a session, a task, a
@@ -39,72 +41,85 @@ export class ShareLinksController {
   ) {}
 
   @Get('sessions/:id/share')
+  @Reads('ownerId')
   sessionLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.current(user.userId, 'SESSION', id);
+    return this.links.current(user.ownerId, 'SESSION', id);
   }
 
   @Put('sessions/:id/share')
+  @Reads('ownerId')
   putSessionLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: PutShareLinkDto) {
-    return this.links.put(user.userId, 'SESSION', id, dto);
+    return this.links.put(user.ownerId, 'SESSION', id, dto);
   }
 
   /** The old door, which shipped iOS builds still use: open the link with the defaults (or leave the
    *  open one as it is) and answer `{shareToken, sharedAt}`. */
   @Post('sessions/:id/share')
+  @Reads('ownerId')
   enableSessionLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.enableLegacy(user.userId, id);
+    return this.links.enableLegacy(user.ownerId, id);
   }
 
   @Delete('sessions/:id/share')
+  @Reads('ownerId')
   turnOffSessionLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.turnOff(user.userId, 'SESSION', id);
+    return this.links.turnOff(user.ownerId, 'SESSION', id);
   }
 
   @Get('tasks/:id/share')
+  @Reads('ownerId')
   taskLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.current(user.userId, 'TASK', id);
+    return this.links.current(user.ownerId, 'TASK', id);
   }
 
   @Put('tasks/:id/share')
+  @Reads('ownerId')
   putTaskLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: PutShareLinkDto) {
-    return this.links.put(user.userId, 'TASK', id, dto);
+    return this.links.put(user.ownerId, 'TASK', id, dto);
   }
 
   @Delete('tasks/:id/share')
+  @Reads('ownerId')
   turnOffTaskLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.turnOff(user.userId, 'TASK', id);
+    return this.links.turnOff(user.ownerId, 'TASK', id);
   }
 
   @Get('projects/:id/share')
+  @Reads('ownerId')
   projectLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.current(user.userId, 'PROJECT', id);
+    return this.links.current(user.ownerId, 'PROJECT', id);
   }
 
   @Put('projects/:id/share')
+  @Reads('ownerId')
   putProjectLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: PutShareLinkDto) {
-    return this.links.put(user.userId, 'PROJECT', id, dto);
+    return this.links.put(user.ownerId, 'PROJECT', id, dto);
   }
 
   @Delete('projects/:id/share')
+  @Reads('ownerId')
   turnOffProjectLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.turnOff(user.userId, 'PROJECT', id);
+    return this.links.turnOff(user.ownerId, 'PROJECT', id);
   }
 
   /** A wiki space's link: its home and every document written for it. Refused WIKI_DISABLED, as every
    *  route of the wiki is, to an account the wiki is not on for. */
   @Get('wiki/spaces/:id/share')
+  @Reads('ownerId')
   wikiLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.current(user.userId, 'WIKI', id);
+    return this.links.current(user.ownerId, 'WIKI', id);
   }
 
   @Put('wiki/spaces/:id/share')
+  @Reads('ownerId')
   putWikiLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: PutShareLinkDto) {
-    return this.links.put(user.userId, 'WIKI', id, dto);
+    return this.links.put(user.ownerId, 'WIKI', id, dto);
   }
 
   @Delete('wiki/spaces/:id/share')
+  @Reads('ownerId')
   turnOffWikiLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.turnOff(user.userId, 'WIKI', id);
+    return this.links.turnOff(user.ownerId, 'WIKI', id);
   }
 
   /**
@@ -114,8 +129,9 @@ export class ShareLinksController {
    * can draw one.
    */
   @Get('share-links')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('kind') kind?: string | string[]) {
-    return this.links.list(user.userId, listParam(kind));
+    return this.links.list(viewerOf(user), listParam(kind));
   }
 
   /**
@@ -125,23 +141,26 @@ export class ShareLinksController {
    * The link is pinned to the version scanned. A second call moves the link to the file's current version.
    */
   @Post('share-links')
+  @Reads('ownerId')
   async shareDriveFile(@CurrentUser() user: AuthUser, @Body() dto: ShareDriveFileDto) {
     if (!documentsEnabled()) throw documentsDisabledError();
-    const version = await this.drive.shareableVersion(user.userId, dto.driveEntryId);
-    const check = await this.driveContent.shareCheck(user.userId, version.id);
-    const link = await this.links.putDriveFile(user.userId, dto.driveEntryId, version.id, dto.expiresAt);
+    const version = await this.drive.shareableVersion(user.ownerId, dto.driveEntryId);
+    const check = await this.driveContent.shareCheck(user.ownerId, version.id);
+    const link = await this.links.putDriveFile(user.ownerId, dto.driveEntryId, version.id, dto.expiresAt);
     return { link, warnings: check.warnings, checkedBytes: check.checkedBytes, partial: check.partial };
   }
 
   /** Turn off the listed links in one request ("Turn off these N"). */
   @Post('share-links/turn-off')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   turnOffMany(@CurrentUser() user: AuthUser, @Body() dto: TurnOffShareLinksDto) {
-    return this.links.turnOffMany(user.userId, dto.shareLinkIds);
+    return this.links.turnOffMany(user.ownerId, dto.shareLinkIds);
   }
 
   @Delete('share-links/:id')
+  @Reads('ownerId')
   turnOff(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.links.turnOffById(user.userId, id);
+    return this.links.turnOffById(user.ownerId, id);
   }
 }

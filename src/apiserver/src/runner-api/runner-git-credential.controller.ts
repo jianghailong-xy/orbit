@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { isRestrictedLandingOpenedBy } from './landing-mcp-allowlist.guard';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 export const LANDING_SESSION_GIT_WRITE_FORBIDDEN = 'LANDING_SESSION_GIT_WRITE_FORBIDDEN';
 
@@ -62,6 +63,7 @@ export class RunnerGitCredentialDto {
 // The runner's own protocol: the workspace id is the UUID the clone request named, and nothing here reaches an agent.
 @MachineProtocol()
 @Controller('runner/git-credential')
+@ReadsNeither()
 export class RunnerGitCredentialController {
   constructor(
     private readonly github: GithubWorkspaceService,

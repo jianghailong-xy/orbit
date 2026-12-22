@@ -69,7 +69,7 @@ function taskServiceFixture(
         // this task write will foreign-key check, then the writes.
         $queryRaw: async (...args: unknown[]) => {
           const sql = renderRawQuery(args).text;
-          calls.push(/creator_session_id/.test(sql) ? 'creator-sessions' : 'lock');
+          calls.push(/creator_session_id/.test(sql) ? 'creator-sessions' : `lock:${/FROM "(\w+)"/.exec(sql)?.[1]}`);
           return [{ id: 'owner' }];
         },
       });
@@ -106,7 +106,7 @@ test('create publishes a task and its initial DAG edges in one owner-locked tran
     dependsOnTaskIds: [TASK_B, TASK_C],
   });
 
-  assert.deepEqual(fixture.calls, ['transaction', 'lock', 'task-create', 'create']);
+  assert.deepEqual(fixture.calls, ['transaction', 'lock:user', 'lock:account', 'task-create', 'create']);
   assert.deepEqual(fixture.createdEdges(), [
     { taskId: TASK_A, dependsOnTaskId: TASK_B },
     { taskId: TASK_A, dependsOnTaskId: TASK_C },
@@ -126,7 +126,8 @@ test('update atomically replaces and deduplicates an existing task dependency se
   // there is no creator Session to pre-lock (common/lock-order.ts, I2).
   assert.deepEqual(fixture.calls, [
     'transaction',
-    'lock',
+    'lock:user',
+    'lock:account',
     'update',
     'delete',
     'create',
@@ -145,7 +146,7 @@ test('an empty dependency replacement clears all prerequisites', async () => {
 
   await fixture.service.update('owner', TASK_A, { dependsOnTaskIds: [] });
 
-  assert.deepEqual(fixture.calls, ['transaction', 'lock', 'update', 'delete']);
+  assert.deepEqual(fixture.calls, ['transaction', 'lock:user', 'lock:account', 'update', 'delete']);
   assert.deepEqual(fixture.createdEdges(), []);
   assert.equal(fixture.dependencyReads(), 0);
   assert.deepEqual(fixture.published, [[
@@ -178,7 +179,7 @@ test('dependency replacement rejects self-dependencies and cycles before writing
     cycle.service.update('owner', TASK_A, { dependsOnTaskIds: [TASK_B] }),
     /would create a cycle/,
   );
-  assert.deepEqual(cycle.calls, ['transaction', 'lock']);
+  assert.deepEqual(cycle.calls, ['transaction', 'lock:user', 'lock:account']);
 });
 
 test('dependency replacement rejects a task outside the owner scope', async () => {
@@ -197,14 +198,14 @@ test('dependency replacement rejects a task outside the owner scope', async () =
 test('single-edge add and remove use the same owner-scoped graph lock', async () => {
   const add = taskServiceFixture();
   await add.service.addDependency('owner', TASK_A, TASK_B);
-  assert.deepEqual(add.calls, ['transaction', 'lock', 'create']);
+  assert.deepEqual(add.calls, ['transaction', 'lock:user', 'lock:account', 'create']);
   assert.deepEqual(add.published, [[
     'owner', 'task_changed', { taskIds: [TASK_A], resync: false },
   ]]);
 
   const remove = taskServiceFixture([{ taskId: TASK_A, dependsOnTaskId: TASK_B }]);
   await remove.service.removeDependency('owner', TASK_A, TASK_B);
-  assert.deepEqual(remove.calls, ['transaction', 'lock', 'delete']);
+  assert.deepEqual(remove.calls, ['transaction', 'lock:user', 'lock:account', 'delete']);
   assert.deepEqual(remove.published, [[
     'owner', 'task_changed', { taskIds: [TASK_A], resync: false },
   ]]);

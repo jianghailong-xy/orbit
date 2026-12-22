@@ -8,6 +8,7 @@ import {
   runningPermissionMode,
   widerSessionRefusal,
 } from '../common/permission-mode';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { heldFilter } from '../common/session-release';
 
 /**
@@ -91,7 +92,7 @@ const REACH_SELECT = {
   actualPermissionMode: true,
   engine: true,
   parentSessionId: true,
-  owner: { select: { preferences: true } },
+  ...WORK_PREFERENCES,
   task: { select: { projectId: true, verifiesTaskId: true, creatorSessionId: true } },
 } as const;
 
@@ -101,7 +102,8 @@ interface ReachRow {
   actualPermissionMode: string | null;
   engine: string | null;
   parentSessionId: string | null;
-  owner: { preferences: unknown };
+  responsible: { preferences: unknown } | null;
+  owner: { user: { preferences: unknown } | null };
   task: { projectId: string | null; verifiesTaskId: string | null; creatorSessionId: string | null } | null;
 }
 
@@ -218,8 +220,8 @@ export async function assertSessionMayReach(
     return refuse(verifierMessageRefusal(target));
   }
 
-  const callerMode = runningPermissionMode(caller, caller.owner);
-  const targetMode = resolvePermissionMode(target.permissionMode, target.owner);
+  const callerMode = runningPermissionMode(caller, preferencesHolderOf(caller));
+  const targetMode = resolvePermissionMode(target.permissionMode, preferencesHolderOf(target));
   if (!isWiderThanStarter({ mode: callerMode, engine: caller.engine }, targetMode, target.engine)) {
     return { narrower: false };
   }
@@ -268,18 +270,18 @@ export async function assertMayMoveRuns(
 ): Promise<void> {
   const caller = await db.session.findFirst({
     where: { id: callerSessionId, ownerId },
-    select: { permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { preferences: true } } },
+    select: { permissionMode: true, actualPermissionMode: true, engine: true, ...WORK_PREFERENCES },
   });
   if (!caller) return;
-  const callerMode = runningPermissionMode(caller, caller.owner);
+  const callerMode = runningPermissionMode(caller, preferencesHolderOf(caller));
   if (!modeLimitsWhatItStarts(callerMode)) return;
   const runs = await db.session.findMany({
     where: { ownerId, taskId, id: { not: callerSessionId } },
-    select: { id: true, permissionMode: true, engine: true, owner: { select: { preferences: true } } },
+    select: { id: true, permissionMode: true, engine: true, ...WORK_PREFERENCES },
     orderBy: { createdAt: 'desc' },
   });
   for (const run of runs) {
-    const runMode = resolvePermissionMode(run.permissionMode, run.owner);
+    const runMode = resolvePermissionMode(run.permissionMode, preferencesHolderOf(run));
     if (isWiderThanStarter({ mode: callerMode, engine: caller.engine }, runMode, run.engine)) {
       throw widerSessionRefusal(
         callerMode,

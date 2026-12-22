@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { WikiArticles } from './wiki-articles';
 import { WikiRolloutGuard } from './wiki-rollout';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The articles, on the user door (contracts/wiki.contract.json `articles.routes`): the owner reads a
@@ -27,33 +28,37 @@ export class WikiArticlesController {
   /** Categories in the contract's order, each with its topics and their articles. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/articles')
+  @Reads('ownerId')
   directory(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.articles.directory(user.userId, id);
+    return this.articles.directory(user.ownerId, id);
   }
 
   /** Every article of the space, A to Z by title. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/article-index')
+  @Reads('ownerId')
   index(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.articles.index(user.userId, id);
+    return this.articles.index(user.ownerId, id);
   }
 
   /** A topic's article, or its overview. `slug` is the topic's, matched as text. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/articles/:slug')
+  @Reads('ownerId')
   article(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Param('slug') slug: string) {
-    return this.articles.article(user.userId, id, slug, 0);
+    return this.articles.article(user.ownerId, id, slug, 0);
   }
 
   /** One subtopic article of a split topic: `part` is its number, 1 or more. */
   @PatScope('wiki:read', { workspaceConfinable: false })
   @Get('spaces/:id/articles/:slug/:part')
+  @Reads('ownerId')
   part(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('slug') slug: string,
     @Param('part', ParseIntPipe) part: number,
   ) {
-    return this.articles.article(user.userId, id, slug, part);
+    return this.articles.article(user.ownerId, id, slug, part);
   }
 }

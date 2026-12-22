@@ -92,7 +92,7 @@ function connect(t: TestContext, controller: SessionsController) {
   const seen: any[] = [];
   const errors: unknown[] = [];
   const sub = (
-    controller.events({ userId: 'u1' } as never, SESSION, undefined, '2048') as any
+    controller.events({ ownerId: 'u1', actorId: 'u1' } as never, SESSION, undefined, '2048') as any
   ).subscribe({
     next: (m: any) => {
       if (m.data.type !== 'ping') seen.push(m.data);

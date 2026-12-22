@@ -20,6 +20,7 @@ import { RunnersService } from '../runners/runners.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * An engine CLI installed on one of the account's runners, or the CLIs there updated, at an in-session
@@ -40,6 +41,7 @@ import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerEngineInstallController {
   private readonly logger = new Logger(RunnerEngineInstallController.name);
 

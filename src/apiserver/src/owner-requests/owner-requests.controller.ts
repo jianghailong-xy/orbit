@@ -10,6 +10,9 @@ import { AnswerGitIdentityDto, ApplyOwnerRequestChangeDto, CompleteOwnerRequestD
 import { GitIdentityRequestsService } from './git-identity-requests.service';
 import { OwnerRequestsService, ownerRequestClient } from './owner-requests.service';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
+import { viewerOf } from '../auth/work-visibility';
 
 /**
  * The account owner's side of owner requests: read them, and end them as done or declined.
@@ -28,28 +31,32 @@ export class OwnerRequestsController {
 
   /** `?state=open` (the default), `done`, `declined`, `expired`, `withdrawn` or `all`; newest first. */
   @Get()
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('state') state?: string) {
-    return this.requests.list(user.userId, state);
+    return this.requests.list(viewerOf(user), state);
   }
 
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.requests.get(user.userId, id);
+    return this.requests.get(user.ownerId, id);
   }
 
   @Post(':id/done')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   complete(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: CompleteOwnerRequestDto,
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.complete(user.userId, id, dto, ownerRequestClient(client));
+    return this.requests.complete(user.ownerId, id, dto, ownerRequestClient(client));
   }
 
   @Post(':id/decline')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   decline(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -58,7 +65,7 @@ export class OwnerRequestsController {
     @Headers('x-orbit-session-id') actingSessionHeader?: string,
   ) {
     return this.requests.decline(
-      user.userId,
+      user.ownerId,
       id,
       dto.reason,
       ownerRequestClient(client),
@@ -75,13 +82,14 @@ export class OwnerRequestsController {
   @Post(':id/create-wiki')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   createWiki(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.createWiki(user.userId, id, actingSession(request.headers), ownerRequestClient(client), user.credential);
+    return this.requests.createWiki(user.ownerId, id, actingSession(request.headers), ownerRequestClient(client), user.credential);
   }
 
   /**
@@ -93,13 +101,15 @@ export class OwnerRequestsController {
   @Post(':id/apply-settings')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
   applySettings(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.applySettings(user.userId, id, actingSession(request.headers), ownerRequestClient(client));
+    return this.requests.applySettings(user.ownerId, id, actingSession(request.headers), ownerRequestClient(client));
   }
 
   /**
@@ -111,13 +121,14 @@ export class OwnerRequestsController {
   @Post(':id/reopen-project')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   reopenProject(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.reopenProject(user.userId, id, actingSession(request.headers), ownerRequestClient(client));
+    return this.requests.reopenProject(user.ownerId, id, actingSession(request.headers), ownerRequestClient(client));
   }
 
   /**
@@ -129,6 +140,7 @@ export class OwnerRequestsController {
   @Post(':id/apply-landing-policy')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   applyLandingPolicy(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -136,7 +148,7 @@ export class OwnerRequestsController {
     @Headers('x-orbit-client') client?: string,
   ) {
     return this.requests.applyLandingPolicyChange(
-      user.userId,
+      user.ownerId,
       id,
       actingSession(request.headers),
       ownerRequestClient(client),
@@ -153,13 +165,15 @@ export class OwnerRequestsController {
   @Post(':id/apply')
   @PatForbidden('RUNNER_CONTROL')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
   applyChange(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ApplyOwnerRequestChangeDto,
     @Headers('x-orbit-client') client?: string,
   ) {
-    return this.requests.applyChange(user.userId, id, dto.maxConcurrent, ownerRequestClient(client));
+    return this.requests.applyChange(user.ownerId, id, dto.maxConcurrent, ownerRequestClient(client));
   }
 
   /**
@@ -171,6 +185,8 @@ export class OwnerRequestsController {
   @Post(':id/git-identity')
   @PatForbidden('RUNNER_CONTROL')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
   answerGitIdentity(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -178,7 +194,7 @@ export class OwnerRequestsController {
     @Headers('x-orbit-client') client?: string,
   ) {
     if (!this.gitIdentity) throw new ServiceUnavailableException('answering a git identity request is not available here');
-    return this.gitIdentity.answer(user.userId, id, dto, ownerRequestClient(client));
+    return this.gitIdentity.answer(user.ownerId, id, dto, ownerRequestClient(client));
   }
 
   /**
@@ -188,6 +204,8 @@ export class OwnerRequestsController {
   @Post(':id/secret')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
   async submitSecret(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -195,35 +213,38 @@ export class OwnerRequestsController {
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    await this.secrets.submit(user.userId, id, dto);
-    return this.requests.get(user.userId, id);
+    await this.secrets.submit(user.ownerId, id, dto);
+    return this.requests.get(user.ownerId, id);
   }
 
   /** The owner takes back a key that has not reached the runner yet. */
   @Post(':id/secret/cancel')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   async cancelSecret(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    await this.secrets.cancel(user.userId, id);
-    return this.requests.get(user.userId, id);
+    await this.secrets.cancel(user.ownerId, id);
+    return this.requests.get(user.ownerId, id);
   }
 
   /** The owner's Revoke: the runner removes the key on its next heartbeat. */
   @Post(':id/secret/revoke')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('ADMIN')
+  @Reads('ownerId')
   async revokeSecret(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     refuseActingSession(request.headers);
-    await this.secrets.revoke(user.userId, id);
-    return this.requests.get(user.userId, id);
+    await this.secrets.revoke(user.ownerId, id);
+    return this.requests.get(user.ownerId, id);
   }
 }

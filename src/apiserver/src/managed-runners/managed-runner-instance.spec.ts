@@ -128,7 +128,7 @@ function database(managed: ManagedRunnerInstanceRecord | null, account: { disabl
     prisma: {
       runner: {
         findFirst: async ({ where }: { where: { tokenHash: string } }) =>
-          where.tokenHash === sha256('runner-secret') ? { id: 'runner-1', ownerId: 'owner-1', owner: { disabledAt: account.disabledAt } } : null,
+          where.tokenHash === sha256('runner-secret') ? { id: 'runner-1', ownerId: 'owner-1', owner: { user: { disabledAt: account.disabledAt } } } : null,
       },
       managedRunner: {
         findUnique: async (query: unknown) => {

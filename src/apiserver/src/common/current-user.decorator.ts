@@ -1,3 +1,4 @@
+import type { AccountRole } from '@prisma/client';
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
 /**
@@ -18,9 +19,27 @@ export type AuthCredential =
   | { kind: 'FEISHU'; appId: string; openId: string; messageId?: string };
 
 export interface AuthUser {
-  userId: string;
+  /**
+   * The account the request acts in, which every owner filter reads (docs/team-design.md §3.1): for LOGIN the one it
+   * names in X-Orbit-Account, a team the person is in, or their own, whose id is theirs; for PAT the one the token was
+   * issued in; for IMPERSONATION the account being viewed.
+   */
+  ownerId: string;
+  /**
+   * The person making the request, which every write and decision records (docs/team-design.md §3.1): the
+   * signed-in user for LOGIN, the one it was issued to for PAT, the viewed user for IMPERSONATION (read-only, so it records nothing; the
+   * administrator is `credential.administratorId`), and the app's account for FEISHU, where every `openId` still
+   * acts as the app's owner (§8.2).
+   */
+  actorId: string;
   email: string;
-  /** Set by JwtAuthGuard. Optional, so code that reads only `userId` is unaffected. */
+  /**
+   * The person's role in that account (docs/team-design.md §4), OWNER in their own. JwtAuthGuard has already refused a
+   * route above it (auth/team-role.ts); a handler reads it only where part of what the route does needs more. Absent on
+   * a user no request made (FEISHU).
+   */
+  role?: AccountRole;
+  /** Set by JwtAuthGuard. Optional, so code that reads only `ownerId` and `actorId` is unaffected. */
   credential?: AuthCredential;
 }
 

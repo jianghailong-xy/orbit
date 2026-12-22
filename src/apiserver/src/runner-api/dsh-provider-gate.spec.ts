@@ -21,7 +21,7 @@ function row(id: string, provider: string, providerBuiltin = true) {
     id, provider, providerBuiltin, ownerId: runner.ownerId, status: 'AWAITING_INPUT',
     model: 'pinned-model', usesRuntimeDefaultModel: true, runtimeSessionId: `runtime-${id}`,
     workspace: null, assignedRunner: null, cancelRequestedAt: null, error: null,
-    inboxLeaseOwner: null, sourceState: 'UNBOUND', allowedTools: [], disallowedTools: [],
+    inboxLeaseOwner: null, sourceState: 'UNBOUND', allowedTools: [], disallowedTools: [], owner: { user: { preferences: {} } },
   };
 }
 

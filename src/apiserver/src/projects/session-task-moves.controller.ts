@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { DecideTaskMoveBatchDto } from './dto';
 import { ProjectHandoffService } from './project-handoff.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The task-move card a session draws, and the one answer it gives for a whole batch.
@@ -23,11 +24,12 @@ export class SessionTaskMovesController {
   /** Every waiting batch, then the latest answered ones, each with every move it holds. */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get(':id/task-moves')
+  @Reads('ownerId')
   list(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
   ) {
-    return this.handoffs.listMovesForSession(user.userId, id);
+    return this.handoffs.listMovesForSession(user.ownerId, id);
   }
 
   /**
@@ -38,13 +40,14 @@ export class SessionTaskMovesController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/task-moves/decision')
+  @Reads('actorId', 'ownerId')
   decide(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: DecideTaskMoveBatchDto,
   ) {
     return this.handoffs.decideBatch(
-      user.userId, user.userId, id, dto.decision, dto.moves, new Date(), user.credential,
+      user.ownerId, user.actorId, id, dto.decision, dto.moves, new Date(), user.credential,
     );
   }
 }

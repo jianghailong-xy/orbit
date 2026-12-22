@@ -24,8 +24,8 @@ test('real registrations: migration preservation, rotation, account transfer, co
     email: `push-${n}-${randomUUID()}@example.invalid`, name: `Push ${n}`, passwordHash: 'test-only',
   } })));
   t.after(async () => { await db.user.deleteMany({ where: { id: { in: users.map((u) => u.id) } } }); });
-  const owner = { userId: users[0].id, email: users[0].email };
-  const nextOwner = { userId: users[1].id, email: users[1].email };
+  const owner = { ownerId: users[0].id, actorId: users[0].id, email: users[0].email };
+  const nextOwner = { ownerId: users[1].id, actorId: users[1].id, email: users[1].email };
   const ctrl = new PushController(db as any);
   const registration = { platform: 'android', token: 'fcm-old', bundleId: 'io.orbitd.android', installationId: randomUUID() };
 
@@ -36,21 +36,21 @@ test('real registrations: migration preservation, rotation, account transfer, co
       await sql.query('ALTER TABLE device_token DROP COLUMN installation_id');
       const legacyId = randomUUID();
       await sql.query(`INSERT INTO device_token (id,user_id,token,bundle_id,updated_at)
-        VALUES ($1,$2,'legacy-before-migration','io.orbitd.app',now())`, [legacyId, owner.userId]);
+        VALUES ($1,$2,'legacy-before-migration','io.orbitd.app',now())`, [legacyId, owner.actorId]);
       await sql.query(readFileSync(path.resolve(__dirname,
         '../../prisma/migrations/0376_android_push_installation/migration.sql'), 'utf8'));
       const row = (await sql.query('SELECT * FROM device_token WHERE id=$1', [legacyId])).rows[0];
       assert.equal(row.token, 'legacy-before-migration');
-      assert.equal(row.user_id, owner.userId);
+      assert.equal(row.user_id, owner.actorId);
       assert.equal(row.platform, 'ios');
       assert.equal(row.environment, 'production');
       assert.equal(row.installation_id, null);
     } finally { await sql.query('ROLLBACK'); }
     await ctrl.register(owner, { token: 'apns-1', bundleId: 'io.orbitd.app' });
     await ctrl.register(owner, { token: 'apns-2', bundleId: 'io.orbitd.app' });
-    assert.equal(await db.deviceToken.count({ where: { platform: 'ios', userId: owner.userId } }), 2);
+    assert.equal(await db.deviceToken.count({ where: { platform: 'ios', userId: owner.actorId } }), 2);
     await assert.rejects(db.deviceToken.create({ data: {
-      userId: owner.userId, token: 'apns-1', platform: 'android', bundleId: 'io.orbitd.android',
+      userId: owner.actorId, token: 'apns-1', platform: 'android', bundleId: 'io.orbitd.android',
     } }), (e: any) => e.code === 'P2002');
   });
 
@@ -64,7 +64,7 @@ test('real registrations: migration preservation, rotation, account transfer, co
     activeKey = switched.registrationKey!;
     const rows = await db.deviceToken.findMany({ where: { installationId: registration.installationId } });
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].userId, nextOwner.userId);
+    assert.equal(rows[0].userId, nextOwner.actorId);
     assert.equal(rows[0].token, 'fcm-current');
     await ctrl.unregister(owner, { platform: 'android', token: 'fcm-current', registrationKey: first.registrationKey });
     assert.equal(await db.deviceToken.count({ where: { id: activeKey } }), 1);
@@ -81,7 +81,8 @@ test('real registrations: migration preservation, rotation, account transfer, co
   });
 
   await t.test('a failure after removing the old token rolls the whole rotation back', async () => {
-    await assert.rejects(ctrl.register({ userId: randomUUID(), email: 'gone@example.invalid' },
+    const gone = randomUUID();
+    await assert.rejects(ctrl.register({ ownerId: gone, actorId: gone, email: 'gone@example.invalid' },
       { ...registration, token: 'fcm-failed-rotation' }), (e: any) => e.code === 'P2003');
     assert.equal(await db.deviceToken.count({ where: { id: activeKey } }), 1);
     assert.equal(await db.deviceToken.count({ where: { token: 'fcm-failed-rotation' } }), 0);
@@ -90,7 +91,7 @@ test('real registrations: migration preservation, rotation, account transfer, co
   await t.test('APNs transfer remains token-based and platform collisions cannot overwrite either channel', async () => {
     await ctrl.register(nextOwner, { token: 'apns-1', bundleId: 'io.orbitd.app' });
     await ctrl.unregister(owner, { token: 'apns-1' });
-    assert.equal((await db.deviceToken.findUnique({ where: { token: 'apns-1' } }))?.userId, nextOwner.userId);
+    assert.equal((await db.deviceToken.findUnique({ where: { token: 'apns-1' } }))?.userId, nextOwner.actorId);
     await assert.rejects(ctrl.register(owner, { ...registration, token: 'apns-1' }), /different push platform/);
     await assert.rejects(ctrl.register(owner, { token: 'fcm-current', bundleId: 'io.orbitd.app' }), /different push platform/);
     assert.equal(await db.deviceToken.count({ where: { id: activeKey } }), 1);
@@ -118,7 +119,7 @@ test('real registrations: migration preservation, rotation, account transfer, co
     const body = JSON.stringify({ aps: { alert: { title: 'Orbit', body: 'Needs your reply' } }, kind: 'approval', sessionID: 's' });
     assert.equal(await (push as any).deliver([old], body, 'alert', '10'), 0);
     const next = await db.deviceToken.findUniqueOrThrow({ where: { token: old.token } });
-    assert.equal(next.userId, nextOwner.userId);
+    assert.equal(next.userId, nextOwner.actorId);
     assert.notEqual(next.id, old.id);
     (push as any).fcm.send = async () => ({ accepted: false, invalidToken: true });
     await (push as any).deliver([next], body, 'alert', '10');
@@ -136,9 +137,9 @@ test('real registrations: migration preservation, rotation, account transfer, co
       return { status: 410 };
     };
     await (push as any).deliver([old], JSON.stringify({ aps: { badge: 0 } }), 'background', '5');
-    assert.equal((await db.deviceToken.findUnique({ where: { token: old.token } }))?.userId, nextOwner.userId);
+    assert.equal((await db.deviceToken.findUnique({ where: { token: old.token } }))?.userId, nextOwner.actorId);
     await ctrl.register(nextOwner, registration);
-    await db.user.delete({ where: { id: nextOwner.userId } });
-    assert.equal(await db.deviceToken.count({ where: { userId: nextOwner.userId } }), 0);
+    await db.user.delete({ where: { id: nextOwner.actorId } });
+    assert.equal(await db.deviceToken.count({ where: { userId: nextOwner.actorId } }), 0);
   });
 });

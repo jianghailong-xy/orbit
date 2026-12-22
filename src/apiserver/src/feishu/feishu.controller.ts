@@ -11,6 +11,8 @@ import { FeishuAgentSetupService } from './feishu-agent-setup.service';
 import { FeishuAppService } from './feishu-app.service';
 import { FeishuChatRouteService } from './feishu-chat-route.service';
 import { FeishuOwnerService } from './feishu-owner.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * Settings → Integrations → Feishu (docs/feishu-bot-design.md §4.1, §10): the account's own Feishu (Lark) app.
@@ -23,6 +25,7 @@ import { FeishuOwnerService } from './feishu-owner.service';
  */
 @UseGuards(JwtAuthGuard)
 @PatForbidden('ACCOUNT')
+@TeamRole('ADMIN')
 @Controller('integrations/feishu')
 export class FeishuController {
   constructor(
@@ -34,10 +37,11 @@ export class FeishuController {
 
   /** The administrators' switch, and the account's app (null while it has none). */
   @Get()
+  @Reads('ownerId')
   async read(@CurrentUser() user: AuthUser) {
     const [integration, ready] = await Promise.all([
-      this.apps.integration(user.userId),
-      this.agentSetup.isReady(user.userId),
+      this.apps.integration(user.ownerId),
+      this.agentSetup.isReady(user.ownerId),
     ]);
     return ready ? { ...integration, agentSetupReady: true } : integration;
   }
@@ -45,6 +49,7 @@ export class FeishuController {
   /** One-click "Set up with Orbit agent" (docs/design/feishu-agent-setup.md D1): owner channel only. */
   @Post('agent-setup')
   @PatForbidden('OWNER_INTERACTIVE')
+  @Reads('ownerId')
   agentSetupStart(@CurrentUser() user: AuthUser, @Req() req: Request) {
     if (actingSession(req.headers as Record<string, string | string[] | undefined>) !== null) {
       throw new ForbiddenException({
@@ -52,51 +57,58 @@ export class FeishuController {
         message: 'Only the signed-in account owner can start an Orbit Feishu setup session.',
       });
     }
-    return this.agentSetup.start(user.userId);
+    return this.agentSetup.start(user.ownerId);
   }
 
   /** Connect an app, or replace the one connected: saved only once Feishu traded the credentials for a token. */
   @Put()
+  @Reads('ownerId')
   connect(@CurrentUser() user: AuthUser, @Body() dto: ConnectFeishuAppDto) {
-    return this.apps.connect(user.userId, dto);
+    return this.apps.connect(user.ownerId, dto);
   }
 
   /** The app's own switch, how much its alert cards carry, and the default workspace of its direct messages. */
   @Patch()
+  @Reads('ownerId')
   change(@CurrentUser() user: AuthUser, @Body() dto: ChangeFeishuAppDto) {
-    return this.apps.change(user.userId, dto);
+    return this.apps.change(user.ownerId, dto);
   }
 
   /** Who can use the bot, and what the sessions other people start run with (§14.1). */
   @Put('access')
   @PatForbidden('OWNER_INTERACTIVE')
+  @Reads('ownerId')
   saveAccess(@CurrentUser() user: AuthUser, @Body() dto: SaveFeishuAccessDto) {
-    return this.apps.saveAccess(user.userId, dto);
+    return this.apps.saveAccess(user.ownerId, dto);
   }
 
   /** Remove the app. */
   @Delete()
+  @Reads('ownerId')
   remove(@CurrentUser() user: AuthUser) {
-    return this.apps.remove(user.userId);
+    return this.apps.remove(user.ownerId);
   }
 
   /** A one-time code that makes whoever sends it to the bot in a direct message the app's owner (§5.1). */
   @Post('connect-codes')
+  @Reads('ownerId')
   connectCode(@CurrentUser() user: AuthUser) {
-    return this.owner.createCode(user.userId);
+    return this.owner.createCode(user.ownerId);
   }
 
   /** Nobody is the owner any more: alerts stop, and the app stays connected (§5.2). */
   @Delete('owner')
+  @Reads('ownerId')
   disconnectOwner(@CurrentUser() user: AuthUser) {
-    return this.owner.disconnect(user.userId);
+    return this.owner.disconnect(user.ownerId);
   }
 
   /** One test message to the owner; 409 while there is none. */
   @Post('test')
   @HttpCode(200)
+  @Reads('ownerId')
   sendTest(@CurrentUser() user: AuthUser) {
-    return this.owner.sendTest(user.userId);
+    return this.owner.sendTest(user.ownerId);
   }
 
   /**
@@ -104,28 +116,32 @@ export class FeishuController {
    * connect, while it works (§8.1).
    */
   @Get('chats')
+  @Reads('ownerId')
   chatRoutes(@CurrentUser() user: AuthUser, @Query('ticket') ticket?: string) {
-    return this.chats.list(user.userId, typeof ticket === 'string' && ticket !== '' ? ticket.slice(0, 128) : undefined);
+    return this.chats.list(user.ownerId, typeof ticket === 'string' && ticket !== '' ? ticket.slice(0, 128) : undefined);
   }
 
   /** Connect the group a ticket names with the owner's choices: once per ticket. */
   @Post('chats/confirm')
   @PatForbidden('OWNER_INTERACTIVE')
+  @Reads('ownerId')
   confirmChat(@CurrentUser() user: AuthUser, @Body() dto: ConfirmFeishuChatDto) {
-    return this.chats.confirm(user.userId, dto);
+    return this.chats.confirm(user.ownerId, dto);
   }
 
   /** Switch a group off or on, or change what a connected one was confirmed with. */
   @Patch('chats/:id')
   @PatForbidden('OWNER_INTERACTIVE')
+  @Reads('ownerId')
   changeChat(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ChangeFeishuChatDto) {
-    return this.chats.change(user.userId, id, dto);
+    return this.chats.change(user.ownerId, id, dto);
   }
 
   /** The group is no longer connected. */
   @Delete('chats/:id')
   @PatForbidden('OWNER_INTERACTIVE')
+  @Reads('ownerId')
   removeChat(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.chats.remove(user.userId, id);
+    return this.chats.remove(user.ownerId, id);
   }
 }

@@ -13,6 +13,7 @@ import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { accountBrowserRunner, claimBrowserClearApproval } from './runner-browser-clear-approval';
 import { LOGIN_RELAY_TIMEOUT_MS } from './runner-api.controller';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** The refusal of a sign-in request from a session that is not on the account's Orbit Cloud runner. */
 export const BROWSER_SIGN_IN_NOT_ORBIT_CLOUD = 'BROWSER_SIGN_IN_NOT_ORBIT_CLOUD';
@@ -75,6 +76,7 @@ export class CloudBrowserSignInResultDto {
  */
 @UseGuards(ManagedRunnerBrowserEnabledGuard, RunnerAuthGuard)
 @Controller('runner/browser')
+@ReadsNeither()
 export class RunnerBrowserController {
   constructor(
     private readonly prisma: PrismaService,

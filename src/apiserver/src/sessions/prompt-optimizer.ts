@@ -41,6 +41,7 @@ import { deepSeekCall } from './naming';
 import { estimateTokens, fitRecapActivity, RECAP_INPUT_TOKEN_BUDGET, type RecapEventRow } from './recap';
 import { protectVerbatim, restoreVerbatim } from './translation';
 import { translationLanguages, type TranslationLanguages } from './turn-translation';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Prompt optimizer (docs/prompt-optimizer-design.md, @orbit/shared prompt-optimizer.ts): DeepSeek
@@ -468,7 +469,8 @@ export class PromptOptimizerController {
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
   @HttpCode(200)
+  @Reads('ownerId')
   optimize(@CurrentUser() user: AuthUser, @Body() dto: PromptOptimizationDto): Promise<PromptOptimization> {
-    return this.optimizer.optimize(user.userId, dto);
+    return this.optimizer.optimize(user.ownerId, dto);
   }
 }

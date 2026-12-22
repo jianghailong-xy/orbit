@@ -192,7 +192,7 @@ suite('key_gateway_token, end to end on real PostgreSQL', { timeout: 600_000 }, 
 
   const root = await person(db, 'Root');
   await db.user.update({ where: { id: root.id }, data: { role: 'ADMIN' } });
-  const administrator: AuthUser = { userId: root.id, email: `root@key-gateway-pg.invalid` };
+  const administrator: AuthUser = { ownerId: root.id, actorId: root.id, email: `root@key-gateway-pg.invalid` };
   const ann = await person(db, 'Ann');
 
   /** One of Ann's OpenAI keys, from the `openai` preset, pointed at the recorder; its id, slug and secret. */

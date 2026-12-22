@@ -4,6 +4,7 @@ import { Runner } from '@prisma/client';
 import { PushService } from '../push/push.service';
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The alert body is cut to a lock-screen line by `agentAlert` anyway; this bound is only so a
@@ -33,6 +34,7 @@ export class NotifyDto {
  */
 @UseGuards(RunnerAuthGuard)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerNotifyController {
   constructor(private readonly push: PushService) {}
 

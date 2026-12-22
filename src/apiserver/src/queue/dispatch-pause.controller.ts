@@ -5,6 +5,7 @@ import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { DispatchPauseService } from './dispatch-pause.service';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /** PUT's body: whether runner dispatch is paused. */
 export class SetDispatchPauseDto {
@@ -31,13 +32,15 @@ export class DispatchPauseController {
 
   /** Whether dispatch is paused, and the turns, integration jobs and merges/commits still running, each with how long. */
   @Get()
+  @ReadsNeither()
   read() {
     return this.pause.read();
   }
 
   /** Switch it; answered with what GET answers. Turning it off delivers what it held, and wakes it once. */
   @Put()
+  @Reads('actorId')
   set(@CurrentUser() admin: AuthUser, @Body() dto: SetDispatchPauseDto) {
-    return this.pause.set(admin.userId, dto.paused);
+    return this.pause.set(admin.actorId, dto.paused);
   }
 }

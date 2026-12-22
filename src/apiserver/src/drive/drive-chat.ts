@@ -25,6 +25,7 @@ import {
   type DriveChatSeed,
   type DriveChatWorkspace,
 } from '@orbit/shared';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { isSessionGenerating } from '../common/session-generating';
 import { isHeld } from '../common/session-release';
@@ -145,6 +146,8 @@ export interface DriveChatCreateOptions {
    * their own does (Rule 5). Never the Drive-chat workspace, which is read as not there.
    */
   onWorkspace?: string;
+  /** The member whose chat it is. */
+  requestedById?: string;
 }
 
 @Injectable()
@@ -240,6 +243,7 @@ export class DriveChat {
     } as CreateSessionDto;
     const session = await this.sessions.create(ownerId, dto, {
       credential,
+      requestedById: options.requestedById,
       openedBy: 'DRIVE_CHAT',
       openingSenderClient: senderClient,
       // DriveSyncFix opens a chat with Orbit's own English diagnostic prompt via `onWorkspace`; never translate it.
@@ -258,16 +262,17 @@ export class DriveChat {
    * `workspace` is null while the Cloud runner cannot take a chat, so a shipped client shows its old picker, sends its
    * pick and reads the refusal in the server's words.
    */
-  async list(ownerId: string, actingSessionId: string | null, page: DriveChatListPage = {}): Promise<DriveChatList> {
+  async list(reader: WorkReader, actingSessionId: string | null, page: DriveChatListPage = {}): Promise<DriveChatList> {
     refuseActingSession(actingSessionId, 'Reading the Drive chats');
+    const { ownerId } = viewerFrom(reader);
     const chats = await this.prisma.session.findMany({
-      where: { ownerId, openedBy: 'DRIVE_CHAT', deletedAt: null },
+      where: { ...seenWhere(reader, 'session'), openedBy: 'DRIVE_CHAT', deletedAt: null },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: CHAT_SELECT,
     });
     const open = chats.filter((chat) => isHeld(chat));
     // What an open chat waits on the owner for, as the session list counts it — the same rows, read by the same reader.
-    const listed = await this.sessions.listRowsByIds(ownerId, open.map((chat) => chat.id));
+    const listed = await this.sessions.listRowsByIds(reader, open.map((chat) => chat.id));
     const approvals = new Map(listed.map((row) => [row.id, row.pendingApprovals ?? 0]));
     const rows = chats.map((chat) => chatRow(chat, isHeld(chat) ? (approvals.get(chat.id) ?? 0) : 0, chatTurnActive(chat)));
     const counted = rows.filter((row) => row.open);

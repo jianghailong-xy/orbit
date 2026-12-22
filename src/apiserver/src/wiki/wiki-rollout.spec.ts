@@ -139,8 +139,8 @@ function admits(request: Record<string, unknown>): true | { status: number; code
 
 test('the guard admits the account the credential proved exactly when the wiki is on for it, on either door', async () => {
   const refused = { status: 404, code: WIKI_DISABLED };
-  const userA = { user: { userId: A, email: 'a@wiki.invalid' } };
-  const userB = { user: { userId: B, email: 'b@wiki.invalid' } };
+  const userA = { user: { ownerId: A, actorId: A, email: 'a@wiki.invalid' } };
+  const userB = { user: { ownerId: B, actorId: B, email: 'b@wiki.invalid' } };
   const runnerA = { runner: { id: randomUUID(), ownerId: A } };
   const runnerB = { runner: { id: randomUUID(), ownerId: B } };
 

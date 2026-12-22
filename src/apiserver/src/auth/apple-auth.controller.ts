@@ -5,6 +5,7 @@ import { AppleLoginService } from './apple-login.service';
 import { appleRedirectUri } from './apple-sign-in';
 import { AppleExchangeDto, AppleSignInDto } from './dto';
 import { PatForbidden } from './pat-scope.decorator';
+import { ReadsNeither } from './owner-actor-reads.decorator';
 
 /** Where a web Sign in with Apple that failed sends the browser: fixed relative path on this site. */
 export function appleFailureRedirect(code: string): string {
@@ -49,6 +50,7 @@ function bindingsOf(header: string | undefined): string[] {
  */
 @PatForbidden('AUTH')
 @Controller('auth/apple')
+@ReadsNeither()
 export class AppleAuthController {
   constructor(private readonly apple: AppleLoginService) {}
 

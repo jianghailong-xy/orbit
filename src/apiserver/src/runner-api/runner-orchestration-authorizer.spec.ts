@@ -35,7 +35,7 @@ function isCredentialError(
 }
 
 function makeAuthorizer(options: {
-  result?: { id: string; owner: { preferences: unknown } } | null;
+  result?: { id: string; owner: { user: { preferences: unknown } } } | null;
   claims?: Record<string, unknown>;
   verifyError?: Error;
 } = {}) {
@@ -49,7 +49,7 @@ function makeAuthorizer(options: {
         events.push('database');
         lookups.push(where);
         return options.result === undefined
-          ? { id: SESSION_ID, owner: { preferences: {} } }
+          ? { id: SESSION_ID, owner: { user: { preferences: {} } } }
           : options.result;
       },
     },
@@ -196,7 +196,7 @@ test('reissue signs only after the runner still owns an eligible live session', 
 });
 
 test("reissue and assert refuse a live session whose owner turned Session orchestration off", async () => {
-  const off = { id: SESSION_ID, owner: { preferences: { enableOrchestration: false } } };
+  const off = { id: SESSION_ID, owner: { user: { preferences: { enableOrchestration: false } } } };
   const refused = (error: unknown) =>
     error instanceof ForbiddenException &&
     error.message === 'orchestration is not enabled for this session';

@@ -248,7 +248,7 @@ async function readyTask(db: PrismaClient, target: Fixture, seed: Partial<Prisma
 async function patchPreferences(services: Services, ownerId: string, body: Record<string, unknown>) {
   const dto = plainToInstance(UpdatePreferencesDto, body);
   assert.deepEqual(await validate(dto, { whitelist: true }), [], 'the body passes the whitelist');
-  const me = await services.users.updatePreferences({ userId: ownerId, email: `${ownerId}@routing.invalid` }, dto);
+  const me = await services.users.updatePreferences({ ownerId: ownerId, actorId: ownerId, email: `${ownerId}@routing.invalid` }, dto);
   return me.preferences as Record<string, unknown>;
 }
 

@@ -5,6 +5,7 @@ import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { CreateModelProviderDto, UpdateModelProviderDto } from './dto';
 import { ProvidersService } from './providers.service';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Admin-only management of the SHARED model providers (ownerId null — in admins' pickers, and
@@ -14,6 +15,7 @@ import { ProvidersService } from './providers.service';
 @UseGuards(JwtAuthGuard, AdminRoleGuard)
 @PatForbidden('ADMIN')
 @Controller('admin/providers')
+@ReadsNeither()
 export class AdminProvidersController {
   constructor(private readonly providers: ProvidersService) {}
 

@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { RunStatus, uuidToBase62 } from '@orbit/shared';
 
+import { personOfProject } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { INTEGRATION_ITEM_KINDS } from './project-open-item';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
@@ -246,9 +247,9 @@ export interface EnsuredLandingSession {
  *   * `assigned_runner_id`, `task_id`, `context_task_id`, `parent_session_id`, `root_session_id`
  *     and `last_turn_at` stay NULL: no runner queue, no CHILD membership, no wiki session_settled.
  *   * `engine = NULL`, because `session_engine_check` (0414, widened by 0426) admits only known
- *     engines and `orbit` is not one. `creator_id` is the project owner: the column is NOT NULL
- *     and `SessionsService.create` writes it explicitly on every path; this one does not go through
- *     create.
+ *     engines and `orbit` is not one. `creator_id` is the project's person (auth/work-people.ts): the
+ *     column is NOT NULL and `SessionsService.create` writes it explicitly on every path; this one does
+ *     not go through create.
  *   * `provider = 'orbit'`, `provider_builtin = true`, reserved by migration 0436 the way 0426
  *     reserved `cursor`.
  *   * `dispatch_origin = USER` and `run_source = MANUAL`, the same defaults `create` writes —
@@ -308,12 +309,14 @@ export async function ensureLandingSession(
         : null;
 
     const settled = landing.settledAt !== null;
+    const person = (await personOfProject(tx, landing.projectId)) ?? landing.ownerId;
 
     const [created] = await tx.session.createManyAndReturn({
       data: [{
         id: landing.sessionId,
         ownerId: landing.ownerId,
-        creatorId: landing.ownerId,
+        creatorId: person,
+        requestedById: person,
         title,
         titleManagedByProject: true,
         prompt: LANDING_PROMPT,

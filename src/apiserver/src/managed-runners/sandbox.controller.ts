@@ -17,8 +17,10 @@ import {
 } from '@nestjs/common';
 import type { Runner } from '@prisma/client';
 
+import { AgentViewer } from '../auth/agent-viewer';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
+import { viewerOf, type WorkReader } from '../auth/work-visibility';
 import { PublicIdPipe } from '../common/public-id';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
@@ -37,6 +39,7 @@ import {
   type SandboxView,
 } from './sandbox-control';
 import { isTimeZone, type SandboxUsage } from './sandbox-usage';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * Answers 404 while sandboxes are off or unavailable in this process (docs/sandbox-design.md §3), as for a path the
@@ -70,6 +73,7 @@ export class SandboxesAvailableGuard implements CanActivate {
  */
 @UseGuards(SandboxesAvailableGuard, RunnerAuthGuard)
 @Controller('runner/sandboxes')
+@ReadsNeither()
 export class RunnerSandboxController {
   constructor(private readonly control: SandboxControl) {}
 
@@ -84,8 +88,12 @@ export class RunnerSandboxController {
   }
 
   @Get()
-  list(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined): Promise<SandboxView[]> {
-    return this.control.list(this.caller(runner, session));
+  list(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
+  ): Promise<SandboxView[]> {
+    return this.control.list(this.caller(runner, session), viewer);
   }
 
   @Get('page')
@@ -97,8 +105,9 @@ export class RunnerSandboxController {
     @Query('query') query?: string,
     @Query('state') state?: string,
     @Query('mine') mine?: string,
+    @AgentViewer() viewer: WorkReader = runner.ownerId,
   ): Promise<RunnerSandboxPage> {
-    return this.control.listPage(this.caller(runner, session), { cursor, limit, query, state, mine });
+    return this.control.listPage(this.caller(runner, session), viewer, { cursor, limit, query, state, mine });
   }
 
   @Post(':id/wake')
@@ -172,27 +181,31 @@ export class OwnerSandboxController {
   constructor(private readonly control: SandboxControl) {}
 
   private caller(user: AuthUser): SandboxCaller {
-    return { accountId: user.userId, runnerId: null };
+    return { accountId: user.ownerId, runnerId: null };
   }
 
   @Post()
   @HttpCode(202)
+  @Reads('ownerId')
   create(@CurrentUser() user: AuthUser, @Body() dto: SandboxCreateDto): Promise<SandboxView> {
     return this.control.create(this.caller(user), dto);
   }
 
   /** `?runsForSessionId=` narrows to the sandboxes that run for that session: the web session panel's read (§9). */
   @Get()
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('runsForSessionId', PublicIdPipe) runsForSessionId?: string): Promise<SandboxView[]> {
-    return this.control.list(this.caller(user), runsForSessionId);
+    return this.control.list(this.caller(user), viewerOf(user), runsForSessionId);
   }
 
   @Get('account')
+  @Reads('actorId', 'ownerId')
   accountList(@CurrentUser() user: AuthUser): Promise<AccountSandboxView[]> {
-    return this.control.accountList(this.caller(user));
+    return this.control.accountList(this.caller(user), viewerOf(user));
   }
 
   @Get('account/page')
+  @Reads('actorId', 'ownerId')
   accountPage(
     @CurrentUser() user: AuthUser,
     @Query('cursor') cursor?: string,
@@ -200,40 +213,47 @@ export class OwnerSandboxController {
     @Query('scope') scope?: string,
     @Query('month') month?: string,
   ): Promise<AccountSandboxPage> {
-    return this.control.accountPage(this.caller(user), { cursor, limit, scope, month });
+    return this.control.accountPage(this.caller(user), viewerOf(user), { cursor, limit, scope, month });
   }
 
+  /** The team's allowance, which its members share, so all of it: core-hours by sandbox id, and no word of what each is for. */
   @Get('usage')
+  @Reads('ownerId')
   usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage> {
     if (tz !== undefined && tz !== '' && !isTimeZone(tz)) throw new BadRequestException('invalid tz');
     return this.control.usage(this.caller(user), new Date(), tz || 'UTC');
   }
 
   @Get(':id/history')
+  @Reads('ownerId')
   history(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxEventView[]> {
     return this.control.history(this.caller(user), id);
   }
 
   @Post(':id/wake')
   @HttpCode(202)
+  @Reads('ownerId')
   wake(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxWakeDto): Promise<SandboxView> {
     return this.control.wake(this.caller(user), id, dto);
   }
 
   @Post(':id/extend')
   @HttpCode(200)
+  @Reads('ownerId')
   extend(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExtendDto): Promise<SandboxView> {
     return this.control.extend(this.caller(user), id, dto);
   }
 
   @Post(':id/stop')
   @HttpCode(202)
+  @Reads('ownerId')
   stop(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
     return this.control.stop(this.caller(user), id);
   }
 
   @Delete(':id')
   @HttpCode(202)
+  @Reads('ownerId')
   delete(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
     return this.control.delete(this.caller(user), id);
   }

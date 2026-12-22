@@ -38,6 +38,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import {
+  type AccountRole,
   Prisma,
   type Schedule,
   type ScheduleChangeRequest,
@@ -48,6 +49,7 @@ import {
 
 import { primaryAutoMachine } from '../workspaces/workspace-machine';
 import { PatRefusal, patForbiddenBody } from '../auth/pat-scope.decorator';
+import { roleCovers, teamRoleRefusal } from '../auth/team-role';
 import { isWiderThanStarter, resolvePermissionMode, runningPermissionMode, widerModeRefusal } from '../common/permission-mode';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -79,6 +81,7 @@ import { isSessionReplyTurn } from '../sessions/session-request';
 import { SCHEDULE_ACCESS_NOT_ENFORCEABLE, scheduleRunMode } from './schedule-access';
 import { scheduleRunsStarted, scheduleStartCheck } from './schedule-start-check';
 import { workspaceNames } from './schedule-views';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import {
   SCHEDULE_NOTIFIER,
@@ -102,9 +105,12 @@ export const SCHEDULE_CLOCK = Symbol('SCHEDULE_CLOCK');
 export const SCHEDULE_LOCK_NAMESPACE = 4000750;
 
 export type ScheduleActor =
-  | { kind: 'OWNER'; ownerId: string }
-  | { kind: 'PAT'; ownerId: string }
-  | { kind: 'SESSION'; ownerId: string; sessionId: string };
+  // `actorId`: the person making the request, whose a schedule they create is (docs/team-design.md §5).
+  // `role`: theirs in the account, which only an ADMIN may give LAND in (§4). A session that asks through its runner has
+  // none.
+  | { kind: 'OWNER'; ownerId: string; actorId?: string; role?: AccountRole }
+  | { kind: 'PAT'; ownerId: string; actorId?: string; role?: AccountRole }
+  | { kind: 'SESSION'; ownerId: string; sessionId: string; role?: AccountRole };
 
 export interface ScheduleBaseline {
   key: string;
@@ -367,6 +373,12 @@ function checkText(name: string, value: unknown): void {
 }
 
 /** What a schedule's settings need of the envelope. */
+/** Refuses a member below ADMIN a schedule that may land: given, changed or put back (docs/team-design.md §4). */
+function assertMayGive(actor: ScheduleActor, level: AccessLevel): void {
+  if (level !== 'LAND' || !actor.role || roleCovers(actor.role, 'ADMIN')) return;
+  throw teamRoleRefusal(actor.role, 'ADMIN', 'A scheduled task that may land needs an admin of this team to allow it');
+}
+
 function needOf(s: { workspaceId: string; accessLevel: AccessLevel; rule: unknown }): Envelope {
   const rule = ruleOf(s.rule);
   return {
@@ -604,7 +616,9 @@ export class SchedulesService {
           });
           return { outcome: 'PENDING' as const, request };
         }
-        const schedule = await this.insertSchedule(tx, actor.ownerId, normalized as NormalizedCreate & { timezone: string }, null, 'USER', null);
+        const schedule = await this.insertSchedule(
+          tx, actor.ownerId, normalized as NormalizedCreate & { timezone: string }, null, 'USER', null, actor.actorId,
+        );
         return { outcome: 'CREATED' as const, schedule };
       },
       loggedRetry(this.logger, 'schedules.create'),
@@ -706,6 +720,7 @@ export class SchedulesService {
           if (request.kind === 'CREATE') {
             await this.assertUnderLimit(tx, actor.ownerId);
             const proposal = this.createFromProposal(request.proposed as unknown as FieldValues);
+            assertMayGive(actor, proposal.accessLevel);
             const pressed = input.timezone ?? null;
             if (proposal.timezone !== null && pressed !== null && pressed !== proposal.timezone) {
               throw refusal(
@@ -744,6 +759,7 @@ export class SchedulesService {
               request.askedBySessionId,
               'USER',
               request.askedBySessionId,
+              actor.actorId,
             );
             const allowed = await tx.scheduleChangeRequest.update({
               where: { id: requestId },
@@ -798,6 +814,7 @@ export class SchedulesService {
             askedText: request.askedText,
           };
           const patch = this.patchFromJson(request.proposed as unknown as FieldValues);
+          assertMayGive(actor, patch.accessLevel ?? schedule.accessLevel);
           const result = await this.applyLocked(tx, schedule, patch, who, { widen: true, undoOf: null });
           const allowed = await tx.scheduleChangeRequest.update({
             where: { id: requestId },
@@ -998,6 +1015,7 @@ export class SchedulesService {
         assertRunSessionScope(who.servesScheduleId, scheduleId, 'CONTROL');
         const { state, endedReason, envelope, ...rest } = fields.before;
         const patch = this.patchFromJson(rest);
+        assertMayGive(actor, patch.accessLevel ?? schedule.accessLevel);
         if (state !== undefined) {
           const next = state as ScheduleState;
           if (schedule.state === 'ENDED' && next !== 'ENDED') await this.assertUnderLimit(tx, actor.ownerId);
@@ -1280,6 +1298,7 @@ export class SchedulesService {
     createdFromSessionId: string | null,
     changedBy: ScheduleChangedBy,
     revisionSessionId: string | null,
+    requestedById?: string,
   ): Promise<Schedule> {
     const now = this.clock();
     const startAt = input.startAt ?? now;
@@ -1291,6 +1310,7 @@ export class SchedulesService {
     let schedule = await tx.schedule.create({
       data: {
         ownerId,
+        requestedById,
         workspaceId: input.workspaceId,
         intent: input.intent,
         title: input.title,
@@ -1466,7 +1486,7 @@ export class SchedulesService {
         scheduleRun: { select: { scheduleId: true } },
         changeScheduleId: true,
         scheduleChatAt: true,
-        owner: { select: { preferences: true } },
+        ...WORK_PREFERENCES,
       },
     });
     if (!session) throw refusal('NOT_FOUND', 'SESSION_NOT_FOUND', 'The calling session does not exist.');
@@ -1483,7 +1503,7 @@ export class SchedulesService {
       servesScheduleId: session.scheduleRun?.scheduleId ?? null,
       session: {
         // R3: the mode the calling session is actually running in.
-        mode: runningPermissionMode(session, session.owner),
+        mode: runningPermissionMode(session, preferencesHolderOf(session)),
         engine: session.engine,
         workspaceId: session.workspaceId,
       },

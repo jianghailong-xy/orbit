@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { json, urlencoded } from 'express';
 import { AppModule } from './app.module';
+import { WorkVisibilityInterceptor } from './auth/work-visibility.interceptor';
 import { drainable, type DrainableServer, DRAIN_MS, endStreams, LINGER_MS, STOP_MS } from './common/graceful-stop';
 import { holdIdleConnections } from './common/idle-connections';
 import { httpRequestMetrics } from './common/http-request-metrics';
@@ -86,10 +87,12 @@ async function bootstrap() {
   // `sessionPublicId`) so clients can move to the short form without a flag day.
   // The slow-request line is FIRST so its clock covers what the two mappers beside it do — the
   // time a request is worth reporting is the time the client waited, not the handler's own.
+  // Innermost, the door of a team's private work, which reads each id of an answer as the uuid it is.
   app.useGlobalInterceptors(
     new SlowRequestInterceptor(),
     new WorkspaceAliasInterceptor(),
     new PublicIdInterceptor(),
+    app.get(WorkVisibilityInterceptor),
   );
   // A response body leaves by one of two doors, and both spell ids the same way. The interceptor
   // above maps what a handler returns; this maps what it throws, which used to leave raw UUIDs in

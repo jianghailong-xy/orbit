@@ -56,6 +56,7 @@ import { SandboxExecModule } from './managed-runners/sandbox-exec';
 import { FeishuModule } from './feishu/feishu.module';
 import { FeishuActionsModule } from './feishu/feishu-actions.module';
 import { GithubModule } from './github/github.module';
+import { AccountsModule } from './accounts/accounts.module';
 import { EmailModule } from './email/email.module';
 import { ScheduleRunsModule } from './schedules/schedule-runs.module';
 import { SchedulesModule } from './schedules/schedules.module';
@@ -79,6 +80,7 @@ import { ConditionsModule } from './conditions/conditions.module';
     QueueModule,
     AuthModule,
     UsersModule,
+    AccountsModule,
     WorkspacesModule,
     SessionsModule,
     PromptOptimizerModule,

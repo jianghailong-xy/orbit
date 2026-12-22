@@ -220,7 +220,7 @@ function settledSession(over: Record<string, unknown> = {}) {
     completedAt: null,
     deletedAt: null,
     error: null,
-    owner: { preferences: {} },
+    owner: { user: { preferences: {} } },
     ...over,
   };
 }
@@ -287,12 +287,12 @@ test('an ending not worth an interruption sends nothing', async () => {
 });
 
 test('the owner can turn settle alerts off', async () => {
-  const off = settleHarness(settledSession({ owner: { preferences: { notifySessionFinished: false } } }));
+  const off = settleHarness(settledSession({ owner: { user: { preferences: { notifySessionFinished: false } } } }));
   await off.service.notifySessionSettled('s-1');
   assert.equal(off.sent.length, 0);
 
   // Absent (and explicit true) means on — the switch only has to be written to opt out.
-  const on = settleHarness(settledSession({ owner: { preferences: { notifySessionFinished: true } } }));
+  const on = settleHarness(settledSession({ owner: { user: { preferences: { notifySessionFinished: true } } } }));
   await on.service.notifySessionSettled('s-1');
   assert.equal(on.sent.length, 1);
 });
@@ -1112,7 +1112,7 @@ test('notify from an Automatic task run reaches the coordinator without alerting
       id: randomUUID(), coordinatorSessionId: coordinator, exceptionEscalationSeconds: 7200,
     } } };
     if (q.select.turnState) return live;
-    return { id: q.where.id, title: 'Run', taskId, workspace: null, permissionMode: 'default', engine: 'codex', owner: { preferences: {} } };
+    return { id: q.where.id, title: 'Run', taskId, workspace: null, permissionMode: 'default', engine: 'codex', owner: { user: { preferences: {} } } };
   };
   const result = await harness.service.notifyAgentMessage({ ...agentInput, sessionId: run, message: 'Ready to review' });
   assert.deepEqual(result, { delivered: true, recipient: 'coordinator', recipientSessionId: uuidToBase62(coordinator), placement: 'queued' });
@@ -1186,7 +1186,7 @@ test('a finished push follows the session: inherit reads the account, on and off
   ];
   for (const [notifyTurnFinished, notificationsMuted, notifySessionFinished, pushes] of cases) {
     const preferences = notifySessionFinished === undefined ? {} : { notifySessionFinished };
-    const { service, sent, lookups } = settleHarness(settledSession({ notifyTurnFinished, notificationsMuted, owner: { preferences } }));
+    const { service, sent, lookups } = settleHarness(settledSession({ notifyTurnFinished, notificationsMuted, owner: { user: { preferences } } }));
     await service.notifySessionSettled('s-1');
     assert.equal(sent.length, pushes, JSON.stringify({ notifyTurnFinished, notificationsMuted, notifySessionFinished }));
     assert.equal(lookups[0].select.notifyTurnFinished, true);

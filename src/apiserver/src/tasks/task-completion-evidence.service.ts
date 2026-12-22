@@ -66,6 +66,7 @@ import { completionEvidenceRevisedFact } from '../projects/completion-input';
 import { refreshProjectDone } from '../projects/project-done-request';
 import { deliveredIdentityAtDone, enqueueForDoneTask } from '../projects/project-integration-job';
 import { SessionsService } from '../sessions/sessions.service';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -597,8 +598,8 @@ export class TaskCompletionEvidenceService {
     actor: CompletionEvidenceActor,
     input: ImportLegacyTaskCommentEvidenceDto,
   ) {
-    if (actor.type !== CreatorType.USER || !UUID_RE.test(actor.id) || actor.id !== ownerId) {
-      throw new BadRequestException('legacy evidence import requires the account owner');
+    if (actor.type !== CreatorType.USER || !UUID_RE.test(actor.id)) {
+      throw new BadRequestException('legacy evidence import requires a person');
     }
     if (!UUID_RE.test(input.sourceCommentId)) throw new BadRequestException('sourceCommentId is invalid');
     if (!UUID_RE.test(input.sourceSessionId)) throw new BadRequestException('sourceSessionId is invalid');
@@ -622,7 +623,7 @@ export class TaskCompletionEvidenceService {
       // taking the FK-equivalent lock now prevents that child INSERT from acquiring owner late.
       await tx.$queryRaw`
         SELECT "id" FROM "user"
-         WHERE "id" = ${ownerId}::uuid
+         WHERE "id" = ${actor.id}::uuid
          FOR KEY SHARE`;
       const [task] = await tx.$queryRaw<LockedCriterionTask[]>(Prisma.sql`
         SELECT "title", "project_id" AS "projectId", "status",
@@ -1105,7 +1106,8 @@ export class TaskCompletionEvidenceService {
    * away and comes back sees whichever of them are still open. `readPendingEvidenceJudgments`
    * holds the derivation and the reasoning behind it.
    */
-  async pending(ownerId: string, decidingSessionId: string) {
+  async pending(reader: WorkReader, decidingSessionId: string) {
+    const { ownerId } = viewerFrom(reader);
     if (!UUID_RE.test(decidingSessionId)) {
       throw new BadRequestException('decidingSessionId is invalid');
     }
@@ -1114,7 +1116,7 @@ export class TaskCompletionEvidenceService {
       select: { id: true, taskId: true },
     });
     if (!session) throw new NotFoundException('deciding session not found');
-    const queue = await readPendingEvidenceJudgments(this.prisma, ownerId, session);
+    const queue = await readPendingEvidenceJudgments(this.prisma, reader, session);
     await this.translateUntranslated(ownerId, [...queue.pending, ...queue.waitingOnYou]).catch((error: Error) =>
       this.logger.warn(`queueing evidence translations failed: ${error.message}`));
     return queue;

@@ -13,6 +13,8 @@ import {
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { seenAmong } from '../auth/work-places';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { FILED_BY_A_SESSION, filedBySession } from './owner-request-origin';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -1220,16 +1222,19 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** The owner's requests in one list (`open` unless named), newest first. */
-  async list(ownerId: string, filter: string | undefined): Promise<{ requests: OwnerRequestView[] }> {
+  /** The owner's requests in one list (`open` unless named), newest first, of the sessions this reader sees. */
+  async list(reader: WorkReader, filter: string | undefined): Promise<{ requests: OwnerRequestView[] }> {
+    const { ownerId } = viewerFrom(reader);
     const key = filter ?? 'open';
     if (!(key in OWNER_REQUEST_LIST_FILTERS)) {
       throw new BadRequestException(`state is one of ${Object.keys(OWNER_REQUEST_LIST_FILTERS).join(', ')}`);
     }
     const state = OWNER_REQUEST_LIST_FILTERS[key];
     await this.settleMadeWikis(ownerId);
+    const seen = await seenAmong(this.prisma, reader, 'owner_request', Prisma.sql`c.owner_id = ${ownerId}::uuid AND c.asked_by_help_ask_id IS NULL
+      ${state ? Prisma.sql`AND c.state = ${state}` : Prisma.empty} ORDER BY c.created_at DESC, c.id DESC LIMIT ${LIST_LIMIT}`);
     const requests = (await this.prisma.ownerRequest.findMany({
-      where: { ownerId, ...FILED_BY_A_SESSION, ...(state ? { state } : {}) },
+      where: { ownerId, ...FILED_BY_A_SESSION, ...(state ? { state } : {}), ...seen },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: LIST_LIMIT,
       select: VIEW,

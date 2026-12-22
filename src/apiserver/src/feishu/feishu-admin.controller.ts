@@ -6,6 +6,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { SetFeishuAdminDto } from './dto';
 import { FeishuAppService } from './feishu-app.service';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The admin area's side of Feishu bots (docs/feishu-bot-design.md §4.1, §10): Admin → Integrations → Feishu's one
@@ -19,19 +20,22 @@ export class FeishuAdminController {
   constructor(private readonly apps: FeishuAppService) {}
 
   @Get('integrations/feishu')
+  @ReadsNeither()
   settings() {
     return this.apps.adminSettings();
   }
 
   /** Switch it; answered with what GET answers. */
   @Put('integrations/feishu')
+  @Reads('actorId')
   setAllowed(@CurrentUser() admin: AuthUser, @Body() dto: SetFeishuAdminDto) {
-    return this.apps.setAllowed(admin.userId, dto.allowed);
+    return this.apps.setAllowed(admin.actorId, dto.allowed);
   }
 
   /** Remove an account's app. */
   @Delete('users/:id/feishu')
+  @Reads('actorId')
   removeApp(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.apps.removeByAdmin(admin.userId, id);
+    return this.apps.removeByAdmin(admin.actorId, id);
   }
 }

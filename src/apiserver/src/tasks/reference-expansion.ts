@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { classifyFailure, FailureCause, toUuid, uuidToBase62 } from '@orbit/shared';
+import { AgentViewers } from '../auth/agent-viewer';
+import { hiddenWork, viewerFrom, visibleSql, visibleWhere, type WorkViewer } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { releaseWasFailureFilter } from '../common/session-release';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
@@ -78,6 +80,8 @@ export interface ExpandOptions {
   byOwner?: boolean;
   /** The session receiving the message: a reference to itself says nothing new and is skipped. */
   sessionId?: string;
+  /** The turn the message is. In a team it says whose references they are: they are read as its sender reads. */
+  turnId?: string;
   /** The runner it runs on, so a referenced session can say whether it is on this machine. */
   runnerId?: string | null;
 }
@@ -107,7 +111,10 @@ export interface ExpandOptions {
  */
 @Injectable()
 export class ReferenceExpansionService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly agents?: AgentViewers,
+  ) {}
 
   /** The project card's lane counts (projects/project-panorama.ts); a field so a spec can answer it. */
   panorama: typeof readProjectPanorama = readProjectPanorama;
@@ -117,9 +124,9 @@ export class ReferenceExpansionService {
    * there are none — which is the overwhelmingly common case, so it costs one regex scan and no
    * queries.
    *
-   * Scoped to `ownerId`: a reference naming something the sender does not own expands to nothing
-   * rather than to an error. The message is still theirs to send, and a stray id in prose should
-   * not fail delivery of the turn that carries it.
+   * Scoped to `ownerId`: a reference naming something the sender does not own, or in a team does not
+   * see, expands to nothing rather than to an error. The message is still theirs to send, and a stray
+   * id in prose should not fail delivery of the turn that carries it.
    */
   async expand(
     ownerId: string,
@@ -131,17 +138,22 @@ export class ReferenceExpansionService {
     if (opts.byOwner) refs = await this.withBareIds(ownerId, content, refs);
     if (opts.sessionId) refs = refs.filter((r) => !(r.kind === 'session' && r.id === opts.sessionId));
     if (refs.length === 0) return content;
+    const viewer = this.agents && opts.sessionId && opts.turnId
+      ? await this.agents.viewerOfTurn(ownerId, opts.sessionId, opts.turnId)
+      : viewerFrom(ownerId);
+    const hidden = await hiddenWork(this.prisma, viewer, refs.map((r) => r.id));
+    refs = refs.filter((r) => !hidden.has(r.id));
     const blocks: string[] = [];
     for (const ref of refs.slice(0, MAX_REFERENCES)) {
       const block =
         ref.kind === 'list'
-          ? await this.describeList(ownerId, ref.id)
+          ? await this.describeList(viewer, ref.id)
           : ref.kind === 'task'
             ? await this.describeTask(ownerId, ref.id)
             : ref.kind === 'session'
               ? await this.describeSession(ownerId, ref.id, opts.runnerId ?? null, ref.at)
               : ref.kind === 'workspace'
-                ? await this.describeWorkspace(ownerId, ref.id, opts.runnerId ?? null)
+                ? await this.describeWorkspace(viewer, ref.id, opts.runnerId ?? null)
                 : ref.kind === 'machine'
                   ? await this.describeMachine(ownerId, ref.id, opts.runnerId ?? null)
                   : await this.describeProject(ownerId, ref.id);
@@ -349,7 +361,8 @@ export class ReferenceExpansionService {
    * which machine it runs on and whether that machine is up, its directory, its defaults, and what its
    * sessions are doing. Never its env, prompts or accounts: settings detail, and env may hold secrets.
    */
-  private async describeWorkspace(ownerId: string, id: string, runnerId: string | null): Promise<string | null> {
+  private async describeWorkspace(viewer: WorkViewer, id: string, runnerId: string | null): Promise<string | null> {
+    const { ownerId } = viewer;
     const pool = multiMachineReads();
     const runner = { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS } } as const;
     const checkout = {
@@ -366,12 +379,13 @@ export class ReferenceExpansionService {
       } })
       : await this.prisma.workspace.findFirst({ where, select: { ...summary, ...checkout } });
     if (!ws) return null;
-    const live = { workspaceId: id, deletedAt: null, finishedAt: null };
+    const inIt = { ...visibleWhere(viewer, 'session'), workspaceId: id, deletedAt: null };
+    const live = { ...inIt, finishedAt: null };
     const [byPhase, waiting, latest] = await Promise.all([
       this.prisma.session.groupBy({ by: ['phase'], where: { ...live, phase: { in: ['RUNNING', 'PENDING'] } }, _count: { _all: true } }),
       this.prisma.session.count({ where: { ...live, approvals: { some: { status: 'PENDING' } } } }),
       this.prisma.session.findFirst({
-        where: { workspaceId: id, deletedAt: null },
+        where: inIt,
         orderBy: [{ lastTurnAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
         select: { id: true, title: true, phase: true, lastTurnAt: true, createdAt: true },
       }),
@@ -461,9 +475,9 @@ export class ReferenceExpansionService {
     ].join('\n');
   }
 
-  private async describeList(ownerId: string, id: string): Promise<string | null> {
+  private async describeList(viewer: WorkViewer, id: string): Promise<string | null> {
     const list = await this.prisma.taskList.findFirst({
-      where: { id, ownerId },
+      where: { id, ownerId: viewer.ownerId },
       select: {
         id: true,
         title: true,
@@ -474,20 +488,21 @@ export class ReferenceExpansionService {
       },
     });
     if (!list) return null;
+    const inIt = { ...visibleWhere(viewer, 'task'), listId: id };
     const [byStatus, live, failures, conditions] = await Promise.all([
       this.prisma.task.groupBy({
         by: ['status'],
-        where: { listId: id },
+        where: inIt,
         _count: { _all: true },
       }),
       // The list's tasks a work session is carrying, as `tasklist_get` counts them.
       countTaskWorkCarriers(
         this.prisma,
         Prisma.sql`carrier."task_id" IN (
-          SELECT list_task."id" FROM "task" list_task WHERE list_task."list_id" = ${id}::uuid)`,
+          SELECT list_task."id" FROM "task" list_task WHERE list_task."list_id" = ${id}::uuid AND ${visibleSql(viewer, 'task', 'list_task')})`,
       ),
       this.prisma.session.findMany({
-        where: { task: { listId: id }, ...releaseWasFailureFilter() },
+        where: { task: inIt, ...releaseWasFailureFilter() },
         select: { error: true },
       }),
       // "为什么卡住了" is the reason people reference a list at all, and the answer is here rather

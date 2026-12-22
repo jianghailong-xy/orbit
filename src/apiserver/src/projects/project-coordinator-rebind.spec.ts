@@ -128,6 +128,7 @@ function store(options: StoreOptions = {}) {
     return {
       id: row.id,
       title: 'Ship the coordinator',
+      owner: { user: { preferences: {} } },
       coordinatorSessionId: row.coordinatorSessionId,
       coordinatorWorkspaceId: row.coordinatorWorkspaceId,
       coordinatorSession: session

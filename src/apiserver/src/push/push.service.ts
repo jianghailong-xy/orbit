@@ -51,6 +51,7 @@ import { waitForCardTranslation } from '../sessions/card-translation-wait';
 import { cardHasText } from '../sessions/reply-translation';
 import { isScheduleItemKind } from '../schedules/schedule-attention';
 import type { NotifyPriority } from './dto';
+import { hiddenWork, viewerFrom, type WorkReader } from '../auth/work-visibility';
 
 const APNS_HOST_PROD = 'api.push.apple.com';
 const APNS_HOST_SANDBOX = 'api.sandbox.push.apple.com';
@@ -693,7 +694,7 @@ export class PushService {
           recapText: true,
           notificationsMuted: true,
           notifyTurnFinished: true,
-          owner: { select: { preferences: true } },
+          owner: { select: { user: { select: { preferences: true } } } },
           runSource: true,
           parentSessionId: true,
           coordinatorForProject: { select: { id: true } },
@@ -712,7 +713,7 @@ export class PushService {
       // whoever started it, and a project's end is told by its own push (notifyProjectDone). The session's
       // own 'on' is the owner asking for this one anyway.
       if (session.notifyTurnFinished !== 'on' && !ownerStarted(session)) return;
-      const prefs = (session.owner?.preferences ?? {}) as { notifySessionFinished?: boolean };
+      const prefs = (session.owner.user?.preferences ?? {}) as { notifySessionFinished?: boolean };
       if (session.notifyTurnFinished !== 'on' && prefs.notifySessionFinished === false) return;
       const { tokens, feishu } = await this.channels(session.ownerId);
       if (tokens.length === 0 && !feishu) return;
@@ -1989,8 +1990,11 @@ export class PushService {
    *
    *  The open owner requests (`request_owner_action`) and the waiting task moves are counted the
    *  same way and for the same reason: a card only the owner can answer, on the conversation that
-   *  asked (and, for a move, the target project's coordinator) — `readOwnerRequestSessionIds`. */
-  async needsYouSessions(ownerId: string): Promise<string[]> {
+   *  asked (and, for a move, the target project's coordinator) — `readOwnerRequestSessionIds`.
+   *
+   *  In a team, of the conversations the reader sees. */
+  async needsYouSessions(reader: WorkReader): Promise<string[]> {
+    const { ownerId } = viewerFrom(reader);
     const [rows, blockedOnOwner, withSubagents, outsideTurn, askedOfOwner, decisionCards] = await Promise.all([
       this.prisma.session.findMany({
         where: {
@@ -2072,14 +2076,16 @@ export class PushService {
       const cards = outsideTurnCards(r).filter((card) => !card.toolUseId || !returned.has(toolCallKey(r.id, card.toolUseId)));
       if (cards.length > 0 && (!r.taskId || (await visibleQuestions(this.prisma, cards)).length > 0)) outsideTurnIds.push(r.id);
     }
-    return [...new Set([
+    const ids = new Set([
       ...rows.filter(r => !r.taskId || r.approvals.some(a => visible.has(a.id))).map(r => r.id),
       ...subagentCards.map(card => card.sessionId),
       ...outsideTurnIds,
       ...blockedOnOwner,
       ...askedOfOwner,
       ...decisionCards.filter((card) => card.open).map((card) => card.sessionId),
-    ])];
+    ]);
+    const hidden = await hiddenWork(this.prisma, reader, ids);
+    return [...ids].filter((id) => !hidden.has(id));
   }
 
   /** Debounced: something that could lower `ownerId`'s "needs you" count happened (an approval

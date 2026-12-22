@@ -11,6 +11,7 @@ import { BootstrapDto, ChangePasswordDto, LoginDto, RefreshDto } from './dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatForbidden } from './pat-scope.decorator';
 import { SignInProvidersService } from './sign-in-providers.service';
+import { Reads, ReadsNeither } from './owner-actor-reads.decorator';
 
 @PatForbidden('AUTH')
 @Controller('auth')
@@ -27,6 +28,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @ReadsNeither()
   login(@Req() req: Request, @Body() dto: LoginDto) {
     return this.auth.login(dto.email, dto.password, visitorAddress(req));
   }
@@ -34,12 +36,14 @@ export class AuthController {
   /** Public: the ways this deployment signs people in, so a login page offers Google only when it
    *  is on (docs/google-sign-in-design.md §6). */
   @Get('methods')
+  @ReadsNeither()
   methods() {
     return this.signIn.methods();
   }
 
   /** Public: whether the system still has zero users, so the web can funnel to /setup. */
   @Get('setup-status')
+  @ReadsNeither()
   setupStatus() {
     return this.auth.getSetupStatus();
   }
@@ -47,6 +51,7 @@ export class AuthController {
   /** Public first-run endpoint: create the first user and return a session token.
    *  Self-closes once any user exists (trust-on-first-use). */
   @Post('bootstrap')
+  @ReadsNeither()
   bootstrap(@Body() dto: BootstrapDto) {
     return this.auth.bootstrap(dto.email, dto.name, dto.password);
   }
@@ -54,12 +59,14 @@ export class AuthController {
   /** Public: swap a valid refresh token for a fresh access+refresh pair. No bearer guard — the
    *  access token may already be expired; the refresh token itself is the credential. */
   @Post('refresh')
+  @ReadsNeither()
   refresh(@Body() dto: RefreshDto) {
     return this.auth.refresh(dto.refreshToken);
   }
 
   /** Public: revoke a refresh token on sign-out. The token is the credential (idempotent). */
   @Post('logout')
+  @ReadsNeither()
   logout(@Body() dto: RefreshDto) {
     return this.auth.logout(dto.refreshToken);
   }
@@ -69,6 +76,7 @@ export class AuthController {
    *  cluster, allocates nothing and writes nothing. */
   @UseGuards(JwtAuthGuard)
   @Get('capabilities')
+  @ReadsNeither()
   capabilities(): ServerCapabilities {
     return {
       managedRunners: { enabled: this.managedRunners.enabled, contractVersion: MANAGED_RUNNER_CONTRACT_VERSION },
@@ -79,7 +87,8 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Post('change-password')
+  @Reads('actorId')
   changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto) {
-    return this.auth.changePassword(user.userId, dto.currentPassword, dto.newPassword, dto.revokeAccessTokens === true);
+    return this.auth.changePassword(user.actorId, dto.currentPassword, dto.newPassword, dto.revokeAccessTokens === true);
   }
 }

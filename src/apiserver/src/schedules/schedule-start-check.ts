@@ -135,7 +135,7 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule, trigger?: s
     if (!runner?.capabilities.includes(CONDITION_RUN_HELD_CAPABILITY)) return { ok: false, reason: 'ACCESS_NOT_ENFORCEABLE' };
   }
 
-  const owner = await db.user.findUnique({ where: { id: schedule.ownerId }, select: { preferences: true } });
+  const owner = await db.user.findUnique({ where: { id: schedule.responsibleId ?? schedule.ownerId }, select: { preferences: true } });
   const accountMode = resolvePermissionMode(null, owner);
   if (isWiderThanStarter({ mode: accountMode, engine: judged }, mode, judged)) {
     return { ok: false, reason: 'MODE_WIDER_THAN_ACCOUNT_DEFAULT' };

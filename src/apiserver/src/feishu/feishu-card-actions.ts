@@ -153,7 +153,7 @@ export class FeishuCardActions implements OnModuleInit {
 
     // Only this account's approval: another account's is answered exactly as one that does not exist.
     const approval = await this.prisma.approval.findFirst({
-      where: { id: approvalId, session: { ownerId: actor.userId } },
+      where: { id: approvalId, session: { ownerId: actor.ownerId } },
       select: { id: true, sessionId: true, toolName: true, input: true },
     });
     // Allow once and Deny answer a tool permission; the form answers the agent's question; nothing answers the rest.
@@ -165,10 +165,10 @@ export class FeishuCardActions implements OnModuleInit {
     const behavior = answering || action === FEISHU_CARD_ACTIONS.allow ? 'allow' : 'deny';
     let decided = false;
     if (approval) {
-      const answerable = await this.sessions.listApprovals(actor.userId, approval.sessionId, 'PENDING');
+      const answerable = await this.sessions.listApprovals(actor.ownerId, approval.sessionId, 'PENDING');
       if (answerable.some((a) => a.id === approval.id)) {
         await this.sessions.decideApproval(
-          actor.userId, approval.sessionId, approval.id, answers ? { behavior, answers } : { behavior }, actor.credential,
+          actor.ownerId, approval.sessionId, approval.id, answers ? { behavior, answers } : { behavior }, actor.credential,
         );
       }
       // Whether the decision on the row is this click's: it landed now, or when this same event was handled before.
@@ -189,7 +189,7 @@ export class FeishuCardActions implements OnModuleInit {
     const toast: FeishuCardAnswer['toast'] = decided
       ? { type: 'success', content: done }
       : { type: 'info', content: FEISHU_CARD_REPLIES.stale };
-    const card = messageId ? await this.drawCard(actor.userId, messageId, approval?.sessionId ?? null) : null;
+    const card = messageId ? await this.drawCard(actor.ownerId, messageId, approval?.sessionId ?? null) : null;
     return card ? { toast, card: { type: 'raw', data: card } } : { toast };
   }
 

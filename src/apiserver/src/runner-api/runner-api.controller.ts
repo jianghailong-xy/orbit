@@ -697,6 +697,8 @@ import {
   pauseForGitIdentity,
   type PausedForGitIdentity,
 } from '../owner-requests/git-identity';
+import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { preferencesHolderOf, WORK_PREFERENCES } from '../auth/work-people';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -1686,6 +1688,7 @@ export type UsageLimitTransaction = TransactionSurface<{ workspace: ['findUnique
 @MachineProtocol()
 @UseInterceptors(RunnerLinkRequiredInterceptor)
 @Controller('runner')
+@ReadsNeither()
 export class RunnerApiController {
   private readonly logger = new Logger(RunnerApiController.name);
 
@@ -4982,7 +4985,7 @@ export class RunnerApiController {
         },
         // The account-level permission default and orchestration switch, which replaced the
         // per-workspace ones.
-        owner: { select: { preferences: true } },
+        ...WORK_PREFERENCES,
       },
     });
     // One row past the page says another page follows; it is not part of this one, so a snapshot whose size is a whole
@@ -5203,7 +5206,7 @@ export class RunnerApiController {
       const provider = exec.provider;
       // The model as the runner is handed it (an OpenCode session on a key names it OpenCode's way).
       const runnerModel = exec.runnerModel ?? exec.model;
-      const permissionMode = resolvePermissionMode(s.permissionMode, s.owner);
+      const permissionMode = resolvePermissionMode(s.permissionMode, preferencesHolderOf(s));
       const runtime = reclaimRuntimeIds({
         provider,
         sessionId: s.id,
@@ -5266,7 +5269,7 @@ export class RunnerApiController {
           fastModeAvailable(provider, runnerModel, s.assignedRunner?.modelCatalog as RunnerModelCatalog | null),
         // cf. the claim path: a reclaimed engine is spawned again, so it is asked again.
         promptSuggestions: claimPromptSuggestions({
-          owner: s.owner,
+          owner: preferencesHolderOf(s),
           provider,
           runSource: s.runSource,
           spawnDepth: s.spawnDepth,
@@ -5296,7 +5299,7 @@ export class RunnerApiController {
         s.cancelRequestedAt === null &&
         isHeld(s) &&
         workspace?.deletedAt === null &&
-        orchestrationEnabled(s.owner);
+        orchestrationEnabled(preferencesHolderOf(s));
       // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
       const status = legacySessionStatus(s);
       out.push({
@@ -6895,7 +6898,7 @@ export class RunnerApiController {
             // instruction text is delivered, and so is part of the context key — read here and in
             // turnComplete alike, so both sides compute the same key.
             coordinatorForProject: {
-              select: { id: true, owner: { select: { preferences: true } } },
+              select: { id: true, ...WORK_PREFERENCES },
             },
             // A wiki chat's messages carry its notes (appendWikiChatNotes, below).
             wikiChatSpaceId: true,
@@ -7009,6 +7012,7 @@ export class RunnerApiController {
               (await this.references.expand(sessionContext.ownerId, content, {
                 byOwner,
                 sessionId,
+                turnId: t.id,
                 runnerId: sessionContext.assignedRunnerId,
               })) ?? content;
           }
@@ -7160,11 +7164,13 @@ export class RunnerApiController {
               sessionContext.prompt,
               sessionContext.titleBeforeProjectManagement,
               sessionContext.coordinatorForProject,
-              modelRoutingEnabled(sessionContext.coordinatorForProject?.owner ?? null),
+              modelRoutingEnabled(
+                sessionContext.coordinatorForProject && preferencesHolderOf(sessionContext.coordinatorForProject),
+              ),
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
-            const { id: projectId, owner } = sessionContext.coordinatorForProject;
-            const modelRouting = modelRoutingEnabled(owner);
+            const { id: projectId } = sessionContext.coordinatorForProject;
+            const modelRouting = modelRoutingEnabled(preferencesHolderOf(sessionContext.coordinatorForProject));
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
@@ -7636,7 +7642,7 @@ export class RunnerApiController {
       const write = toolName === WORKSPACE_UPDATE_APPROVAL_TOOL_NAME && input.machineAction !== undefined
         ? sanitizeMachineWrite(input.machineAction, input, input.machineId)
         : sanitizeWorkspaceWrite(PublicIdPipe.forFields('runnerId').transform(input, { type: 'body' }));
-      const writing = await workspaceWriteCardInput(this.prisma, { ownerId, runnerId: asker.runnerId }, toolName, input.agentId, write);
+      const writing = await workspaceWriteCardInput(this.prisma, { ownerId, ...asker }, toolName, input.agentId, write);
       return writing as unknown as Prisma.InputJsonValue;
     }
     if (toolName !== RunnerApiController.taskCreateApprovalToolName) return input as Prisma.InputJsonValue;
@@ -8174,7 +8180,7 @@ export class RunnerApiController {
           inboxLeaseGeneration: true,
           coordinatorContextEpoch: true,
           coordinatorForProject: {
-            select: { id: true, owner: { select: { preferences: true } } },
+            select: { id: true, ...WORK_PREFERENCES },
           },
           mergeStatus: true,
           mergedSourceSha: true,
@@ -8250,6 +8256,7 @@ export class RunnerApiController {
           leaseGeneration: true,
           coordinatorContextKey: true,
           senderSessionId: true,
+          sentById: true,
         },
       });
       // A dequeue only proposes that context was delivered. The successful top-level turn is its
@@ -8262,7 +8269,7 @@ export class RunnerApiController {
               current.coordinatorForProject.id,
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
-              modelRoutingEnabled(current.coordinatorForProject.owner),
+              modelRoutingEnabled(preferencesHolderOf(current.coordinatorForProject)),
             )
           : null;
       const acknowledgedCoordinatorContextKey =
@@ -8604,7 +8611,7 @@ export class RunnerApiController {
         } else {
           // Recorded, not written yet. This transaction gets one write of the Session row
           // (common/lock-order.ts, I3): a second one re-runs every Session foreign key and takes
-          // FOR KEY SHARE on `user`, `workspace`, `runner` and `task` while holding the Session
+          // FOR KEY SHARE on `user`, `account`, `workspace`, `runner` and `task` while holding the Session
           // FOR UPDATE — the reverse of the order a Task write takes them in. The CAS this used
           // to carry (`mergeStatus = 'merged'` at this exact `mergedSourceSha`, for this runner)
           // is the state just read under that lock and cannot move underneath it, so evaluating
@@ -10425,7 +10432,7 @@ export class RunnerApiController {
       // transaction held the Session FOR UPDATE, which is the exact reverse of the order a Task
       // write takes them in, and it is the third edge of the 2026-08-21 05:47:43 cycle. Written
       // once, this transaction's lock set is the Session row and its own child rows, and nothing
-      // else. `lock-order.pg.spec.ts` reads those four locks out of pg_locks to keep it that way.
+      // else. `lock-order.pg.spec.ts` reads those locks, and `account`'s, out of pg_locks to keep it that way.
       const sessionData: Prisma.SessionUpdateInput = {};
       const coordinatorContextBoundarySeq = durable.reduce((latest, event) => {
         if (event.type !== RunEventType.SYSTEM) return latest;

@@ -117,11 +117,11 @@ export async function authorizeDriveMount(
   prisma: Pick<PrismaService, 'driveMountCredential' | 'managedRunner'>,
   token: string,
   headers: Record<string, string | string[] | undefined>,
-  admit: (runner: Runner & { owner: { disabledAt: Date | null } }) => Runner,
+  admit: (runner: Runner & { owner: { user: { disabledAt: Date | null } | null } }) => Runner,
 ): Promise<{ runner: Runner; instance: ManagedRunnerInstance; mount: DriveMount }> {
   const credential = await prisma.driveMountCredential.findUnique({
     where: { tokenHash: sha256(token) },
-    include: { runner: { include: { owner: { select: { disabledAt: true } } } } },
+    include: { runner: { include: { owner: { select: { user: { select: { disabledAt: true } } } } } } },
   });
   if (!credential || credential.revokedAt) {
     throw new UnauthorizedException({ code: DRIVE_MOUNT_CREDENTIAL_REFUSED, message: 'This drive mount credential is not valid.' });

@@ -243,7 +243,7 @@ test('the three-party plan blocks where the fixture says it does', { skip: !URL,
     ],
     plan: [
       { op: 'run', party: 'owner-lock', label: 'lock-dependency-graph',
-        sql: 'SELECT "id" FROM "user" WHERE "id" = $1::uuid FOR UPDATE', values: [ids.ownerId] },
+        sql: 'SELECT "id" FROM "account" WHERE "id" = $1::uuid FOR UPDATE', values: [ids.ownerId] },
       ...(armed
         ? [{ op: 'run' as const, party: 'telemetry', label: 'telemetry-session-update',
              sql: `UPDATE "session" SET "last_turn_at" = $2, "updated_at" = $2 WHERE "id" = $1::uuid`,
@@ -305,7 +305,7 @@ test('the three-party plan blocks where the fixture says it does', { skip: !URL,
     assert.deepEqual(
       edge.locks.filter((l) => l.pid === outcome.pids.telemetry && l.locktype === 'tuple')
         .map((l) => l.relation),
-      ['"user"'],
+      ['account'],
     );
 
     const control = newFixtureIds('session-control');

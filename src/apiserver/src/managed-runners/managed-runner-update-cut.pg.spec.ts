@@ -136,7 +136,7 @@ test('a turn an Orbit Cloud runner\'s Update Now cut is handed back as the updat
       startedAt: new Date(), runClaimedAt: new Date(Date.now() - 10 * 60_000), runtimeSessionId: randomUUID(),
     } });
     const turn = await db.conversationTurn.create({
-      data: { sessionId, seq: 1, clientTurnId: randomUUID(), kind: 'message', content: 'append a tick every minute to ticks3.txt', status: 'PENDING' },
+      data: { sessionId, seq: 1, clientTurnId: randomUUID(), kind: 'message', content: 'append a tick every minute to ticks3.txt', status: 'PENDING', sentById: f.ownerId },
       select: { id: true },
     });
     const runner = { id: f.runnerId };
@@ -163,10 +163,11 @@ test('a turn an Orbit Cloud runner\'s Update Now cut is handed back as the updat
     const f = await runnerOf({ updateRequestedAt: asked, updateInterruptTurns: true, stopRequestedAt: new Date(asked.getTime() + 60_000) });
     const ended = await endedInterruptedAtTheStop(f);
     const turns = await db.conversationTurn.findMany({
-      where: { sessionId: ended.sessionId }, orderBy: { seq: 'asc' }, select: { id: true, kind: true, status: true, clientTurnId: true },
+      where: { sessionId: ended.sessionId }, orderBy: { seq: 'asc' }, select: { id: true, kind: true, status: true, clientTurnId: true, sentById: true },
     });
     assert.deepEqual(turns.map((turn) => [turn.kind, turn.status]), [['message', 'ANSWERED'], ['message', 'PENDING']], 'the cut turn answered, its continuation queued');
     assert.equal(turns[1].clientTurnId, `update-now-continue:v1:${ended.turnId}`);
+    assert.equal(turns[1].sentById, f.ownerId, 'and it is still the message of the one who sent it');
     assert.equal(wordOf((await db.session.findUniqueOrThrow({ where: { id: ended.sessionId } }))), RunStatus.RUNNING, 'RUNNING for the continuation');
 
     // The completion again (a retry, or the next process's kept copy): nothing queued twice.

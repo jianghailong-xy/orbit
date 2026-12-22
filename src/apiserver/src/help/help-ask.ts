@@ -14,6 +14,7 @@ import {
   type HelpAskStatus,
   type HelpAskStuck,
 } from '@orbit/shared';
+import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { settingsView } from '../owner-requests/settings-change';
 import { PrismaService } from '../prisma/prisma.service';
@@ -53,6 +54,10 @@ import { HelpLibrary } from './help-library';
  * read them and pressed Send (`sendCheck`).
  *
  * Asks made before 1668 are sessions (`session.help_ask`); they are not listed here.
+ *
+ * An Ask is the person's own (`owner_id` is their personal account), whichever account they ask it in: nobody else in a
+ * team reads it, because its answer is made from the work that person sees there. Its checks and its cards are kept under
+ * the same owner; the machines, sessions and settings they are about are those of the account the request acts in.
  */
 
 /** How many questions Your questions lists. */
@@ -164,9 +169,10 @@ export class HelpAsk {
 
   /**
    * POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id.
-   * `cards` is false for a question asked with an access token or on a session's behalf: its answer proposes nothing.
+   * `account` is the account it is asked in, as the person sees it: what the answer is made from. `cards` is false for a
+   * question asked with an access token or on a session's behalf: its answer proposes nothing.
    */
-  async create(ownerId: string, body: unknown, cards = true): Promise<{ id: string }> {
+  async create(ownerId: string, body: unknown, account: WorkReader = ownerId, cards = true): Promise<{ id: string }> {
     const input = body as { surface?: unknown; failure?: unknown; page?: unknown } | null;
     const failure = input?.surface === 'failure-card' ? readGuideFailure(input.failure) : null;
     let retryAt: Date | null = null;
@@ -175,7 +181,7 @@ export class HelpAsk {
       try { id = toUuid(failure.objectId); }
       catch { throw new BadRequestException('Invalid session id.'); }
       const session = await this.prisma.session.findFirst({
-        where: { id, ownerId, deletedAt: null }, select: { failureKind: true, error: true, retryAt: true },
+        where: { ...seenWhere(account, 'session'), id, deletedAt: null }, select: { failureKind: true, error: true, retryAt: true },
       });
       failure.failureKind = session && runFailureKind(session);
       retryAt = session?.retryAt ?? null;
@@ -207,7 +213,7 @@ export class HelpAsk {
         select: { id: true },
       });
     }, loggedRetry(this.logger, 'helpAsk.create'));
-    if (!failure) this.answerLater(row.id, ownerId);
+    if (!failure) this.answerLater(row.id, ownerId, account);
     return { id: row.id };
   }
 
@@ -215,7 +221,7 @@ export class HelpAsk {
    * POST /api/help/ask/:id/messages: a follow-up. Appended in one statement that also sets the Ask working, and only
    * while it is not already waiting on an answer (or the wait went stale) and has room.
    */
-  async followUp(ownerId: string, id: string, body: unknown, cards = true): Promise<HelpAskConversation> {
+  async followUp(ownerId: string, id: string, body: unknown, account: WorkReader = ownerId, cards = true): Promise<HelpAskConversation> {
     const content = readQuestion(body);
     if (!helpAskCanAnswer()) throw noKey();
     const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString(), ...(cards ? {} : { noCards: true }) };
@@ -224,7 +230,7 @@ export class HelpAsk {
       return this.appendQuestion(tx, ownerId, id, message);
     }, loggedRetry(this.logger, 'helpAsk.followUp'));
     if (written === 0) throw await this.notTaken(ownerId, id);
-    this.answerLater(id, ownerId);
+    this.answerLater(id, ownerId, account);
     return this.get(ownerId, id);
   }
 
@@ -234,7 +240,7 @@ export class HelpAsk {
    * written in one transaction, so a collection is never sent without being asked about, nor asked about unsent. From
    * here on the model reads it, in this answer and in every follow-up of this Ask.
    */
-  async sendCheck(ownerId: string, id: string, checkId: string): Promise<HelpAskConversation> {
+  async sendCheck(ownerId: string, id: string, checkId: string, account: WorkReader = ownerId): Promise<HelpAskConversation> {
     await this.own(ownerId, id);
     const probes = this.probes;
     if (!probes) throw new NotFoundException('no such collection');
@@ -246,7 +252,7 @@ export class HelpAsk {
       // Thrown inside the transaction, so the collection stays unsent with the question that was not taken.
       if ((await this.appendQuestion(tx, ownerId, id, message)) === 0) throw await this.notTaken(ownerId, id);
     }, loggedRetry(this.logger, 'helpAsk.sendCheck'));
-    this.answerLater(id, ownerId);
+    this.answerLater(id, ownerId, account);
     return this.get(ownerId, id);
   }
 
@@ -327,8 +333,8 @@ export class HelpAsk {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
   }
 
-  private answerLater(id: string, ownerId: string): void {
-    const run = this.answer(id, ownerId).catch((error: unknown) => {
+  private answerLater(id: string, ownerId: string, account: WorkReader): void {
+    const run = this.answer(id, ownerId, account).catch((error: unknown) => {
       this.logger.error(`Ask ${id}: the answer could not be written: ${(error as Error).message}`);
     });
     this.pending.add(run);
@@ -336,7 +342,7 @@ export class HelpAsk {
   }
 
   /** Answer the Ask's last question, and append the answer or why there is none. */
-  private async answer(id: string, ownerId: string): Promise<void> {
+  private async answer(id: string, ownerId: string, account: WorkReader): Promise<void> {
     const [row, user] = await Promise.all([
       this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true, origin: true } }),
       this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true, preferences: true } }),
@@ -350,16 +356,19 @@ export class HelpAsk {
         .articles.map((meta) => this.library.article(meta.slug, admin))
         .filter((a): a is NonNullable<typeof a> => a !== null);
       const [machines, sessions, tasks, quota, checks] = await Promise.all([
-        readMachines(this.prisma, ownerId),
-        readSessions(this.prisma, ownerId),
-        readTasks(this.prisma, ownerId),
-        readQuota(this.prisma, ownerId),
+        readMachines(this.prisma, viewerFrom(account).ownerId),
+        readSessions(this.prisma, account),
+        readTasks(this.prisma, account),
+        readQuota(this.prisma, viewerFrom(account).ownerId),
         this.probes?.sent(id) ?? [],
       ]);
       // The question being answered says whether its answer may carry a card (Q3: never for an access token).
       const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
       const cards = !asked?.noCards;
-      const settings = settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }));
+      // The settings are the person's own account's: asked in a team, there is none a card could change.
+      const settings = viewerFrom(account).ownerId === ownerId
+        ? settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }))
+        : [];
       const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles),
         context: helpAskContextPrompt({
@@ -373,7 +382,7 @@ export class HelpAsk {
       });
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
       const { text, proposal } = splitProposal(answered);
-      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal) : null;
+      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal, account) : null;
       reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
@@ -392,13 +401,13 @@ export class HelpAsk {
    * The card a proposal becomes, written by the server from the object it names, or null when the object is not the
    * person's or the action does not apply: the answer then stands without a card. A failure here never costs the answer.
    */
-  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal): Promise<GuideCard | null> {
+  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal, account: WorkReader): Promise<GuideCard | null> {
     try {
       if (proposal.kind === 'check-machine') {
-        const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(ownerId, proposal.fields.machineId) : null;
+        const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(viewerFrom(account).ownerId, proposal.fields.machineId) : null;
         return offer ? { kind: 'check-machine', offer } : null;
       }
-      return (await this.actions?.propose(ownerId, askId, proposal)) ?? null;
+      return (await this.actions?.propose(ownerId, askId, proposal, account)) ?? null;
     } catch (error) {
       this.logger.warn(`a ${proposal.kind} proposal made no card: ${(error as Error).message}`);
       return null;
@@ -444,7 +453,11 @@ export class HelpAsk {
     const [row, admin, workspaces] = await Promise.all([
       this.own(ownerId, id),
       this.adminFor(ownerId),
-      this.prisma.workspace.findMany({ where: { ownerId }, select: { name: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDir: true } } } }),
+      // Of every account the person is in: the Ask may have been made in any of them.
+      this.prisma.workspace.findMany({
+        where: { owner: { members: { some: { userId: ownerId, removedAt: null } } } },
+        select: { name: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDir: true } } },
+      }),
     ]);
     return {
       admin: admin ? { name: admin.name } : null,

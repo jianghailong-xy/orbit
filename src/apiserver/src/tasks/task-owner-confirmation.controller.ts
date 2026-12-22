@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { DecideOwnerConfirmationDto } from './dto';
 import { TaskOwnerConfirmationService } from './task-owner-confirmation.service';
+import { Reads } from '../auth/owner-actor-reads.decorator';
 
 /**
  * The app's face of the fourth criterion: what an OWNER_CONFIRMED task is waiting on, and the
@@ -21,12 +22,14 @@ export class TaskOwnerConfirmationController {
 
   @PatScope('tasks:read', { workspaceConfinable: { params: { taskId: 'task' } } })
   @Get()
+  @Reads('ownerId')
   read(@CurrentUser() user: AuthUser, @Param('taskId', PublicIdPipe) taskId: string) {
-    return this.confirmations.read(user.userId, taskId);
+    return this.confirmations.read(user.ownerId, taskId);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post()
+  @Reads('ownerId')
   decide(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
@@ -34,9 +37,9 @@ export class TaskOwnerConfirmationController {
     @Body() dto: DecideOwnerConfirmationDto,
   ) {
     return this.confirmations.decide(
-      user.userId,
+      user.ownerId,
       taskId,
-      { door: 'USER', userId: user.userId, actingSessionId },
+      { door: 'USER', userId: user.ownerId, actingSessionId },
       dto,
     );
   }

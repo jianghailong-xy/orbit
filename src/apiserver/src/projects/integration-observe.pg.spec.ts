@@ -100,7 +100,7 @@ type RunnerObserveDoor = {
   observeIntegration?(runner: Runner, sessionId: string | undefined, id: string, dto: { reason?: unknown }): Promise<IntegrationObserved>;
 };
 type OwnerObserveDoor = {
-  observeIntegration?(user: { userId: string }, id: string, dto: { reason?: unknown }, actingSessionId: string | undefined): Promise<IntegrationObserved>;
+  observeIntegration?(user: { ownerId: string; actorId: string }, id: string, dto: { reason?: unknown }, actingSessionId: string | undefined): Promise<IntegrationObserved>;
 };
 
 let safety: Promise<void> | undefined;
@@ -306,7 +306,7 @@ function observeAsSession(stack: Stack, w: World, sessionId: string | undefined,
 function observeAsOwner(stack: Stack, w: World, body: { reason?: unknown }, actingSessionId?: string, projectId = w.projectId) {
   const door = (stack.ownerDoor as unknown as OwnerObserveDoor).observeIntegration;
   assert.ok(door, 'there is no owner observe door (POST /projects/:id/integration/observe)');
-  return door.call(stack.ownerDoor, { userId: w.ownerId }, projectId, body, actingSessionId);
+  return door.call(stack.ownerDoor, { ownerId: w.ownerId, actorId: w.ownerId }, projectId, body, actingSessionId);
 }
 
 interface Refusal {
@@ -728,7 +728,7 @@ test('(8) §10.7 O-X1: IE:observe is not closed by hand while a task waits to be
       const asCoordinator = (itemId: string, note: string) => stack.runnerDoor.resolveOpenItem(
         runnerOf(w), w.coordinatorSessionId, w.projectId, itemId, { note });
       const asOwner = (itemId: string, note: string) => ownerResolveDoor.resolveOpenItem(
-        { userId: w.ownerId } as never, w.projectId, itemId, { note });
+        { ownerId: w.ownerId, actorId: w.ownerId } as never, w.projectId, itemId, { note });
       const before = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: first } });
 
       for (const [label, press] of [['the coordinator\'s runner door', asCoordinator], ['the owner\'s user door', asOwner]] as const) {

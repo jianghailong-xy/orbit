@@ -499,7 +499,6 @@ test('the loop drives every host; one whose channel cannot be reached does not s
       visited.push(id);
       return 'READY';
     },
-    releaseAbandonedStopReports: async () => 0,
   }) as unknown as ManagedRunnerManager;
   const worker = new ManagedRunnerWorker([managerOf('a', true), managerOf('b')], 60_000, { error: (m: string) => errors.push(m) });
   await worker.drain();

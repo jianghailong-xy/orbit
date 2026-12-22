@@ -1,0 +1,367 @@
+/**
+ * A team from end to end (docs/team-design.md §4, §9 phase 3), against the production apiserver (`build/main.js`) on a
+ * PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty:
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/accounts/team-accounts.pg.spec.ts
+ *
+ * A person makes a team, invites somebody by email, and the invited person accepts from the link in the email that
+ * Resend, a fake HTTP server here, was given. Each then makes a request in each of their accounts. Then each role rule of
+ * §4 is asked for by somebody it lets through and by somebody it does not, the last OWNER's leaving among them.
+ *
+ * Which routes each role reaches is the census's (auth/tenant-isolation-census.spec.ts, auth/tenant-isolation.pg.spec.ts).
+ * Not destructive: every row belongs to a user this run creates.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { JwtService } from '@nestjs/jwt';
+import { toUuid } from '@orbit/shared';
+import type { AccountRole, PrismaClient } from '@prisma/client';
+import { Client } from 'pg';
+
+import { ACCOUNT_NOT_FOUND } from '../auth/jwt-auth.guard';
+import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
+import { TEAM_ROLE_REQUIRED } from '../auth/team-role';
+import { censusFixtures, type CensusAccount } from '../auth/tenant-isolation-fixtures';
+import { INVITE_NO_LONGER_LIVE } from '../email/email-outbox';
+import { RESEND_API_URL_ENV } from '../email/resend.client';
+import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { SchedulesService } from '../schedules/schedules.service';
+import {
+  ACCOUNT_IS_PERSONAL,
+  INVITES_PER_DAY,
+  TEAM_ALREADY_MEMBER,
+  TEAM_INVITE_EXPIRED,
+  TEAM_INVITE_LIMIT,
+  TEAM_INVITE_NOT_FOUND,
+  TEAM_INVITE_OTHER_EMAIL,
+  TEAM_MEMBER_NOT_FOUND,
+} from './accounts.service';
+import { TEAM_LAST_OWNER } from './last-team-owner';
+
+const URL_ = process.env.COORDINATOR_PG_URL;
+const RUN = randomUUID().slice(0, 8);
+const ORIGIN = 'https://orbit.example.test';
+/** A row of GET /accounts. */
+type AccountRow = { id: string; kind: string; name: string; role: AccountRole; memberCount: number; waitingCount: number };
+/** The outbox worker looks every 15 seconds. */
+const EMAILED_WITHIN_MS = 40_000;
+
+test('a team: made, its people invited by email, and each role held to what it may do', {
+  skip: !URL_, concurrency: 1, timeout: 300_000,
+}, async (t) => {
+  const url = URL_!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  const db: PrismaClient = prismaClientFor(url);
+  const emails: Array<{ to: string[]; subject: string; html: string; text: string }> = [];
+  const resend = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => (raw += chunk));
+    req.on('end', () => {
+      emails.push(JSON.parse(raw));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ id: randomUUID() }));
+    });
+  });
+  await new Promise<void>((resolve) => resend.listen(0, '127.0.0.1', resolve));
+  let server: Apiserver | undefined;
+  t.after(async () => {
+    await server?.stop();
+    resend.closeAllConnections();
+    resend.close();
+    await db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+  await verifyCoordinatorPgIdentity(sql);
+  process.env.PROVIDER_SECRET_KEY = `team-accounts-${RUN}`;
+  const jwtSecret = `team-accounts-${randomUUID()}`;
+  server = await startApiserver(url, jwtSecret, {
+    PROVIDER_SECRET_KEY: process.env.PROVIDER_SECRET_KEY,
+    MODEL_CATALOG_URL: 'http://127.0.0.1:9/',
+    PUBLIC_ORIGIN: ORIGIN,
+    [RESEND_API_URL_ENV]: `http://127.0.0.1:${(resend.address() as AddressInfo).port}/emails`,
+  });
+  const { api, ok, idOf, account, workspace, runner, session } = censusFixtures({ run: RUN, db, sql, server, jwt: new JwtService({ secret: jwtSecret }) });
+
+  const inTeam = (who: CensusAccount, accountId: string): CensusAccount => ({ ...who, accountId });
+  const refusedAs = (reply: Reply, status: number, code: string, what?: string) =>
+    assert.deepEqual([reply.status, reply.json?.code], [status, code], `${what ?? ''} ${reply.text.slice(0, 300)}`);
+  const newTeam = async (who: CensusAccount, name: string) => idOf(await api(who, 'POST', '/api/accounts', { name }), 'a team');
+  const accountsOf = async (who: CensusAccount) =>
+    (ok(await api(who, 'GET', '/api/accounts'), 'the accounts').json as AccountRow[]).map((row) => ({ ...row, id: toUuid(row.id) }));
+  const invite = (who: CensusAccount, email: string, role: AccountRole) => api(who, 'POST', '/api/account/invites', { email, role });
+  const tokenOf = (reply: Reply) => (ok(reply, 'an invitation').json.link as string).split('#')[1];
+  /** Accepted in their own account, as somebody who is not in the team yet. */
+  const accept = (who: CensusAccount, token: string) => api({ ...who, accountId: undefined }, 'POST', '/api/accounts/invites/accept', { token });
+  const setRole = (who: CensusAccount, of: CensusAccount, role: AccountRole) => api(who, 'PATCH', `/api/account/members/${of.userId}`, { role });
+  const remove = (who: CensusAccount, of: CensusAccount) => api(who, 'DELETE', `/api/account/members/${of.userId}`);
+  const leave = (who: CensusAccount) => api(who, 'POST', '/api/account/leave');
+  const rolesIn = async (accountId: string) =>
+    Object.fromEntries((await db.accountMember.findMany({ where: { accountId, removedAt: null } })).map((row) => [row.userId, row.role]));
+  const newTask = (title: string) => ({
+    title, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0, autoRunWhenReady: false,
+  });
+  /** Somebody new, in the team by invitation, acting in it. */
+  const joined = async (name: string, role: AccountRole, by: CensusAccount): Promise<CensusAccount> => {
+    const who = await account(name, 'MEMBER');
+    ok(await accept(who, tokenOf(await invite(by, who.email, role))), `${name} accepts`);
+    return inTeam(who, by.accountId!);
+  };
+
+  const alex = await account('alex', 'MEMBER');
+  const blair = await account('blair', 'MEMBER');
+  // User.role ADMIN: the server's operator.
+  const operator = await account('operator', 'ADMIN');
+  ok(await api(operator, 'PUT', '/api/admin/email', {
+    enabled: true, apiKey: `re_${RUN}`, fromAddress: 'Orbit <orbit@example.test>', replyTo: '', welcomeEnabled: false,
+  }), 'the email settings');
+
+  const teamName = `Harbor <${RUN}> & Sons`;
+  let teamId = '';
+  let teamSession = '';
+
+  await t.test('a person makes a team and is its OWNER; another of the same name gets an address of its own', async () => {
+    const reply = ok(await api(alex, 'POST', '/api/accounts', { name: `  ${teamName}  ` }), 'a team');
+    teamId = toUuid(reply.json.id);
+    const { kind, name: called, slug, role, memberCount } = reply.json;
+    assert.deepEqual([kind, called, slug, role, memberCount], ['TEAM', teamName, `harbor-${RUN}-sons`, 'OWNER', 1]);
+    assert.deepEqual(await rolesIn(teamId), { [alex.userId]: 'OWNER' });
+    const again = ok(await api(alex, 'POST', '/api/accounts', { name: teamName }), 'a second team').json;
+    assert.match(again.slug, new RegExp(`^harbor-${RUN}-sons-[0-9a-f]{6}$`));
+    ok(await api(inTeam(alex, toUuid(again.id)), 'PATCH', '/api/account', { name: 'Second' }), 'a new name');
+    assert.equal((await db.account.findUniqueOrThrow({ where: { id: toUuid(again.id) } })).name, 'Second');
+    for (const name of ['', '   ', 'two\nlines', 'x'.repeat(81), 7]) assert.equal((await api(alex, 'POST', '/api/accounts', { name })).status, 400, JSON.stringify(name));
+  });
+
+  await t.test('an invitation is emailed, and the invited person accepts it from the link', async () => {
+    const reply = ok(await invite(inTeam(alex, teamId), blair.email.toUpperCase(), 'MEMBER'), 'an invitation').json;
+    assert.deepEqual([reply.email, reply.role, reply.emailQueued], [blair.email, 'MEMBER', true]);
+    const members = ok(await api(inTeam(alex, teamId), 'GET', '/api/account/members'), 'the members').json;
+    assert.deepEqual(members.members.map((m: { email: string; role: string }) => [m.email, m.role]), [[alex.email, 'OWNER']]);
+    assert.deepEqual(members.invites.map((i: { email: string; role: string }) => [i.email, i.role]), [[blair.email, 'MEMBER']]);
+    assert.ok(!JSON.stringify(members).includes(reply.link.split('#')[1]), 'the list never shows the token');
+    const stored = await db.accountInvite.findUniqueOrThrow({ where: { id: toUuid(reply.id) } });
+    assert.ok(!JSON.stringify(stored).includes(reply.link.split('#')[1]), 'nor does the row');
+
+    const by = Date.now() + EMAILED_WITHIN_MS;
+    while (!emails.some((email) => email.to[0] === blair.email)) {
+      assert.ok(Date.now() < by, 'the email was sent');
+      await sleep(200);
+    }
+    const [email] = emails;
+    assert.equal(emails.length, 1);
+    assert.equal(email.subject, `Tenant alex invited you to ${teamName} on Orbit`);
+    assert.ok(email.html.includes('Harbor &lt;') && !email.html.includes(`<${RUN}>`), 'the name is escaped');
+    const link = /https:\/\/\S+/.exec(email.text)![0];
+    assert.equal(link, reply.link);
+    assert.ok(link.startsWith(`${ORIGIN}/team-invite#`));
+
+    const token = link.split('#')[1];
+    refusedAs(await accept(operator, token), 403, TEAM_INVITE_OTHER_EMAIL, 'a forwarded link');
+    refusedAs(await accept(blair, `${token}x`), 404, TEAM_INVITE_NOT_FOUND, 'a made-up token');
+    const team = ok(await accept(blair, token), 'accepting').json;
+    assert.deepEqual([toUuid(team.id), team.name, team.role, team.memberCount], [teamId, teamName, 'MEMBER', 2]);
+    assert.deepEqual(ok(await accept(blair, token), 'accepting again').json, team, 'a second press answers as the first');
+    assert.deepEqual(await rolesIn(teamId), { [alex.userId]: 'OWNER', [blair.userId]: 'MEMBER' });
+  });
+
+  await t.test('each of them makes a request in each of their accounts, and it is that account\'s', async () => {
+    for (const who of [alex, blair]) {
+      const own = idOf(await api(who, 'POST', '/api/tasks', newTask('mine')), 'a task of their own');
+      const teams = idOf(await api(inTeam(who, teamId), 'POST', '/api/tasks', newTask("the team's")), 'a task of the team');
+      const owners = await db.task.findMany({ where: { id: { in: [own, teams] } }, select: { id: true, ownerId: true } });
+      assert.deepEqual(new Map(owners.map((task) => [task.id, task.ownerId])), new Map([[own, who.userId], [teams, teamId]]));
+      const statuses = async (as: CensusAccount) => Promise.all([own, teams].map(async (id) => (await api(as, 'GET', `/api/tasks/${id}`)).status));
+      assert.deepEqual(await statuses(who), [200, 404], 'in their own account');
+      assert.deepEqual(await statuses(inTeam(who, teamId)), [404, 200], 'in the team');
+    }
+  });
+
+  await t.test('the list of accounts has each one\'s role, size and what waits there that they see', async () => {
+    const runnerId = await runner(teamId, 'waiting-runner');
+    const workspaceId = await workspace(teamId, runnerId, 'waiting-workspace');
+    teamSession = await session(teamId, workspaceId, runnerId, 'waits', alex.userId);
+    await db.session.update({ where: { id: teamSession }, data: { visibility: 'TEAM' } });
+    const privateSession = await session(teamId, workspaceId, runnerId, 'waits in private', alex.userId);
+    await db.session.update({ where: { id: privateSession }, data: { requestedById: alex.userId, responsibleId: alex.userId } });
+    for (const sessionId of [teamSession, privateSession]) {
+      await db.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
+      await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'true' } } });
+    }
+    assert.equal((await accountsOf(alex)).find(({ id }) => id === teamId)?.waitingCount, 2);
+    const list = await accountsOf(blair);
+    assert.deepEqual(list.map(({ id, kind, name, role, memberCount, waitingCount }) => ({ id, kind, name, role, memberCount, waitingCount })), [
+      { id: blair.userId, kind: 'PERSONAL', name: 'Tenant blair', role: 'OWNER', memberCount: 1, waitingCount: 0 },
+      { id: teamId, kind: 'TEAM', name: teamName, role: 'MEMBER', memberCount: 2, waitingCount: 1 },
+    ]);
+  });
+
+  await t.test('User.role ADMIN gives no team membership', async () => {
+    refusedAs(await api(inTeam(operator, teamId), 'GET', '/api/account/members'), 404, ACCOUNT_NOT_FOUND);
+    refusedAs(await invite(inTeam(operator, teamId), operator.email, 'OWNER'), 404, ACCOUNT_NOT_FOUND);
+    assert.deepEqual((await accountsOf(operator)).map(({ kind }) => kind), ['PERSONAL']);
+  });
+
+  const owner = inTeam(alex, teamId);
+  const admin = await joined('admin', 'ADMIN', owner);
+  const member = inTeam(blair, teamId);
+  const viewer = await joined('viewer', 'VIEWER', owner);
+
+  await t.test('an ADMIN manages members up to ADMIN; only an OWNER makes, changes or removes an OWNER', async () => {
+    const casey = await joined('casey', 'MEMBER', admin);
+    assert.equal((await setRole(admin, casey, 'VIEWER')).status, 200);
+    assert.equal((await setRole(admin, casey, 'ADMIN')).status, 200, 'up to ADMIN');
+    assert.equal((await setRole(admin, casey, 'MEMBER')).status, 200, 'and an ADMIN back down');
+    refusedAs(await setRole(admin, casey, 'OWNER'), 403, TEAM_ROLE_REQUIRED, 'an ADMIN making an OWNER');
+    refusedAs(await setRole(admin, admin, 'OWNER'), 403, TEAM_ROLE_REQUIRED, 'an ADMIN making themselves one');
+    refusedAs(await setRole(admin, owner, 'MEMBER'), 403, TEAM_ROLE_REQUIRED, 'an ADMIN changing an OWNER');
+    refusedAs(await remove(admin, owner), 403, TEAM_ROLE_REQUIRED, 'an ADMIN removing an OWNER');
+    refusedAs(await invite(admin, `new-${RUN}@tenant-isolation.invalid`, 'OWNER'), 403, TEAM_ROLE_REQUIRED, 'an ADMIN inviting an OWNER');
+    const ownersInvite = toUuid(ok(await invite(owner, `new-${RUN}@tenant-isolation.invalid`, 'OWNER'), "an OWNER's").json.id);
+    refusedAs(await api(admin, 'DELETE', `/api/account/invites/${ownersInvite}`), 403, TEAM_ROLE_REQUIRED, "an ADMIN withdrawing an OWNER's invitation");
+    assert.equal((await api(owner, 'DELETE', `/api/account/invites/${ownersInvite}`)).status, 200);
+
+    assert.equal((await setRole(owner, casey, 'OWNER')).status, 200, 'an OWNER makes an OWNER');
+    refusedAs(await setRole(admin, casey, 'MEMBER'), 403, TEAM_ROLE_REQUIRED, 'who is out of an ADMIN\'s reach');
+    assert.equal((await remove(owner, casey)).status, 200, 'and an OWNER removes one');
+    refusedAs(await api(casey, 'GET', '/api/account/members'), 404, ACCOUNT_NOT_FOUND, 'somebody removed');
+    refusedAs(await remove(owner, casey), 404, TEAM_MEMBER_NOT_FOUND);
+  });
+
+  await t.test('a MEMBER works and manages nobody; a VIEWER reads and comments, and writes nothing else', async () => {
+    for (const who of [member, viewer]) {
+      const what = who === member ? 'a MEMBER' : 'a VIEWER';
+      assert.equal((await api(who, 'GET', '/api/account/members')).status, 200);
+      refusedAs(await invite(who, `x-${RUN}@tenant-isolation.invalid`, 'VIEWER'), 403, TEAM_ROLE_REQUIRED, `${what} inviting`);
+      refusedAs(await setRole(who, who, 'ADMIN'), 403, TEAM_ROLE_REQUIRED, `${what} raising themselves`);
+      refusedAs(await remove(who, admin), 403, TEAM_ROLE_REQUIRED, `${what} removing`);
+      refusedAs(await api(who, 'PATCH', '/api/account', { name: 'Mine' }), 403, TEAM_ROLE_REQUIRED, `${what} renaming`);
+      refusedAs(await api(who, 'POST', '/api/runners/enrollment-tokens', {}), 403, TEAM_ROLE_REQUIRED, `${what} adding a runner`);
+    }
+    const task = idOf(await api(member, 'POST', '/api/tasks', newTask('a task to talk about')), "a MEMBER's task");
+    await db.task.update({ where: { id: task }, data: { visibility: 'TEAM' } });
+    refusedAs(await api(viewer, 'POST', '/api/tasks', newTask("a VIEWER's")), 403, TEAM_ROLE_REQUIRED);
+    refusedAs(await api(viewer, 'PATCH', `/api/tasks/${task}`, { title: 'renamed' }), 403, TEAM_ROLE_REQUIRED);
+    refusedAs(await api(viewer, 'DELETE', `/api/tasks/${task}`), 403, TEAM_ROLE_REQUIRED);
+    assert.equal((await api(viewer, 'GET', `/api/tasks/${task}`)).status, 200);
+    ok(await api(viewer, 'POST', `/api/tasks/${task}/comments`, { body: 'looks right' }), "a VIEWER's comment");
+    const agent = (await db.workspace.findFirstOrThrow({ where: { ownerId: teamId } })).id;
+    refusedAs(await api(viewer, 'POST', `/api/tasks/${task}/comments`, { body: 'do it', mentions: [agent] }), 403, TEAM_ROLE_REQUIRED, 'a VIEWER mentioning an agent');
+    const comments = await db.taskComment.findMany({ where: { taskId: task } });
+    assert.deepEqual(comments.map(({ authorType, authorId, body }) => [authorType, authorId, body]), [['USER', viewer.userId, 'looks right']]);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task } })).title, 'a task to talk about');
+    assert.equal((await api({ ...viewer, accountId: undefined }, 'POST', '/api/tasks', newTask('in their own account'))).status, 201, 'a VIEWER there is the OWNER at home');
+  });
+
+  await t.test('a scheduled task that may land is allowed by an ADMIN, and not by a MEMBER', async () => {
+    const schedules = new SchedulesService(db as unknown as PrismaService);
+    const found = await db.workspace.findFirstOrThrow({ where: { ownerId: teamId } });
+    const made = await schedules.create({ kind: 'OWNER', ownerId: teamId }, {
+      workspaceId: found.id, intent: 'every morning', title: 'lands', prompt: 'Look.', rule: { kind: 'DAILY', time: '10:00' },
+      timezone: 'UTC', accessLevel: 'CHECK_ONLY',
+    });
+    assert.ok(made.outcome === 'CREATED', JSON.stringify(made));
+    const { schedule } = made;
+    await db.schedule.update({ where: { id: schedule.id }, data: { visibility: 'TEAM' } });
+    // A session asks for more than was allowed, which leaves a card.
+    const asked = await schedules.update({ kind: 'SESSION', ownerId: teamId, sessionId: teamSession }, schedule.id, { accessLevel: 'LAND' });
+    assert.ok(asked.outcome === 'PENDING', JSON.stringify(asked));
+    const { id } = asked.request;
+    refusedAs(await api(member, 'POST', `/api/schedule-requests/${id}/allow`, {}), 403, TEAM_ROLE_REQUIRED, 'a MEMBER');
+    assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).accessLevel, 'CHECK_ONLY');
+    ok(await api(admin, 'POST', `/api/schedule-requests/${id}/allow`, {}), 'an ADMIN');
+    assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: schedule.id } })).accessLevel, 'LAND');
+    ok(await api(member, 'POST', `/api/schedules/${schedule.id}/pause`, {}), 'a MEMBER pausing it');
+  });
+
+  await t.test("an access token made in the team follows its person's role as it is now", async () => {
+    const token = ok(await api(member, 'POST', '/api/access-tokens', { name: 'script', scopes: ['tasks:write', 'tasks:read'] }), 'a token').json.token as string;
+    const write = () => call(server!, 'POST', '/api/tasks', undefined, newTask('by a token'), { authorization: `Bearer ${token}` });
+    const list = async () => (await call(server!, 'GET', '/api/tasks', undefined, undefined, { authorization: `Bearer ${token}` })).status;
+    ok(await write(), "a MEMBER's token");
+    ok(await setRole(owner, member, 'VIEWER'), 'the demotion');
+    refusedAs(await write(), 403, TEAM_ROLE_REQUIRED, "a VIEWER's token");
+    assert.equal(await list(), 200, 'it still reads');
+    // Written by something other than this apiserver: the trigger's announcement drops the role held here.
+    await sql.query(`UPDATE account_member SET role = 'MEMBER' WHERE account_id = $1 AND user_id = $2`, [teamId, member.userId]);
+    for (const by = Date.now() + 5_000; (await write()).status !== 201;) {
+      assert.ok(Date.now() < by, 'the role given back is heard');
+      await sleep(50);
+    }
+  });
+
+  await t.test('a team keeps at least one OWNER: the last cannot leave, be demoted, close or be deleted', async () => {
+    refusedAs(await leave(owner), 409, TEAM_LAST_OWNER, 'leaving');
+    refusedAs(await setRole(owner, owner, 'ADMIN'), 409, TEAM_LAST_OWNER, 'stepping down');
+    refusedAs(await remove(owner, owner), 409, TEAM_LAST_OWNER, 'removing themselves');
+    refusedAs(await api(alex, 'DELETE', '/api/users/me'), 409, TEAM_LAST_OWNER, 'closing their account');
+    refusedAs(await api(operator, 'DELETE', `/api/admin/users/${alex.userId}`), 409, TEAM_LAST_OWNER, "the server's operator deleting them");
+    assert.equal((await rolesIn(teamId))[alex.userId], 'OWNER');
+
+    // Two owners who both go at once: one does, and the team keeps the other.
+    ok(await setRole(owner, admin, 'OWNER'), 'a second OWNER');
+    const both = await Promise.all([leave(owner), leave(admin)]);
+    assert.deepEqual(both.map((reply) => reply.status).sort(), [200, 409], both.map((reply) => reply.text).join('\n'));
+    assert.equal(Object.values(await rolesIn(teamId)).filter((role) => role === 'OWNER').length, 1);
+    const [stays, left] = both[0].status === 409 ? [owner, admin] : [admin, owner];
+    refusedAs(await api(left, 'GET', '/api/account/members'), 404, ACCOUNT_NOT_FOUND, 'who left');
+    ok(await accept(left, tokenOf(await invite(stays, left.email, 'OWNER'))), 'invited back');
+    assert.equal((await rolesIn(teamId))[left.userId], 'OWNER', 'with the new role, on the old row');
+  });
+
+  await t.test('a VIEWER leaves; nobody leaves or manages their own account', async () => {
+    ok(await leave(viewer), 'leaving');
+    refusedAs(await api(viewer, 'GET', '/api/tasks'), 404, ACCOUNT_NOT_FOUND);
+    for (const reply of [await leave(alex), await api(alex, 'PATCH', '/api/account', { name: 'x' }), await invite(alex, blair.email, 'MEMBER'), await remove(alex, alex)]) {
+      refusedAs(reply, 409, ACCOUNT_IS_PERSONAL);
+    }
+  });
+
+  await t.test('an invitation ends: replaced, withdrawn, expired, or with its sender\'s role', async () => {
+    const drew = await account('drew', 'MEMBER');
+    const first = tokenOf(await invite(owner, drew.email, 'MEMBER'));
+    const second = ok(await invite(admin, drew.email, 'VIEWER'), 'invited again').json;
+    refusedAs(await accept(drew, first), 404, TEAM_INVITE_NOT_FOUND, 'the one replaced');
+    ok(await setRole(owner, admin, 'MEMBER'), "the sender's demotion");
+    refusedAs(await accept(drew, second.link.split('#')[1]), 404, TEAM_INVITE_NOT_FOUND, 'sent by somebody who no longer could');
+    ok(await setRole(owner, admin, 'ADMIN'), 'and back');
+    await db.accountInvite.update({ where: { id: toUuid(second.id) }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    refusedAs(await accept(drew, second.link.split('#')[1]), 410, TEAM_INVITE_EXPIRED);
+    const third = ok(await invite(owner, drew.email, 'VIEWER'), 'a third').json;
+    ok(await api(owner, 'DELETE', `/api/account/invites/${toUuid(third.id)}`), 'withdrawing it');
+    refusedAs(await accept(drew, third.link.split('#')[1]), 404, TEAM_INVITE_NOT_FOUND, 'withdrawn');
+    assert.deepEqual((await accountsOf(drew)).map(({ kind }) => kind), ['PERSONAL']);
+    refusedAs(await invite(owner, blair.email, 'VIEWER'), 409, TEAM_ALREADY_MEMBER);
+    for (const [email, role] of [['nobody', 'MEMBER'], [drew.email, 'KING']]) assert.equal((await invite(owner, email, role as AccountRole)).status, 400);
+    const by = Date.now() + EMAILED_WITHIN_MS;
+    const theirs = () => db.emailOutbox.findMany({ where: { toAddress: drew.email }, select: { status: true, lastError: true } });
+    while ((await theirs()).some(({ status }) => status === 'PENDING')) {
+      assert.ok(Date.now() < by, 'their emails were settled');
+      await sleep(200);
+    }
+    // Whichever were still queued when they ended were not sent; the last ended at once.
+    for (const row of (await theirs()).filter(({ status }) => status !== 'SENT')) assert.deepEqual(row, { status: 'SKIPPED', lastError: INVITE_NO_LONGER_LIVE });
+  });
+
+  await t.test('closing an account ends its place in every team, and one person sends so many invitations a day', async () => {
+    const ellis = await joined('ellis', 'MEMBER', owner);
+    ok(await api({ ...ellis, accountId: undefined }, 'DELETE', '/api/users/me'), 'closing');
+    assert.equal((await rolesIn(teamId))[ellis.userId], undefined);
+    assert.equal(await db.accountInvite.count({ where: { email: ellis.email } }), 0, 'their address goes with it');
+
+    const spare = await newTeam(blair, `Busy ${RUN}`);
+    await db.accountInvite.createMany({ data: Array.from({ length: INVITES_PER_DAY }, (_, i) => ({
+      accountId: spare, email: `${i}-${RUN}@tenant-isolation.invalid`, role: 'VIEWER' as const, invitedById: blair.userId,
+      tokenHash: `${RUN}-${i}`, tokenEnc: 'x', expiresAt: new Date(),
+    })) });
+    refusedAs(await invite(inTeam(blair, spare), `more-${RUN}@tenant-isolation.invalid`, 'VIEWER'), 429, TEAM_INVITE_LIMIT);
+  });
+});
