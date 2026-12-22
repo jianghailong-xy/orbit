@@ -357,8 +357,8 @@ with two slots bakes one clean state per slot, each with an identity of its own.
 **The clean state** (`bgj_477cbe27cde9`): the base image with the agent, its LaunchAgent and a new identity booted in 18.2 s. The bake took 51 s, 30 s of it
 letting the desktop settle, and the state is 1.58 GB. The guest's own `shutdown -h now` had not ended the VM after 60 s (`bgj_e7153c3f6fdc`), so the image is synced and then stopped by Tart.
 
-**The console lock.** The refusal is `CONSOLE_LOCKED`, before anything is cloned. Its lab run needs the Mac's owner to lock the screen: this Mac never locks
-by itself, because its display-sleep and screen-saver timers are both 0. The production host needs the same two settings (plan §2).
+**The console lock** (`bgj_dd523e96ae1b`). With the screen locked by the Mac's owner, a create was refused with `CONSOLE_LOCKED` in 21 ms, and nothing was cloned. This Mac
+never locks by itself, because its display-sleep and screen-saver timers are both 0. The production host needs the same two settings (plan §2).
 
 **Also found:**
 
