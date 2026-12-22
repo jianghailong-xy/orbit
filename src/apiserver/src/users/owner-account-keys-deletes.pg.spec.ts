@@ -1,5 +1,5 @@
 /**
- * What deletes a user does what it did before migrations 2344 to 2353 moved the `owner_id` keys from "user" to
+ * What deletes a user does what it did before migrations 2344 to 2353 and 2380 moved the `owner_id` keys from "user" to
  * "account" (docs/team-design.md §8.1), asked of this release's code on this tree's schema. The accounts are stood up
  * through the production apiserver, as the tenant isolation census stands its own up, in one database; in a copy of it
  * every `owner_id` key is put back on "user". On both:
@@ -9,7 +9,7 @@
  *   (2) the account with rows all over the database, closed eight days ago, is purged (users/account-purge.ts): the same
  *       is answered, and the same rows are left, none of them naming it.
  *
- * What the ten migrations themselves leave a plain delete doing, for a row in each of the tables, is
+ * What the eleven migrations themselves leave a plain delete doing, for a row in each of the tables, is
  * owner-account-keys-migration.pg.spec.ts's.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/users/owner-account-keys-deletes.pg.spec.ts
@@ -91,7 +91,7 @@ test('deleting a user and purging an account do what they did with the owner_id 
   const { rows: keys } = await before.sql.query<{ table: string; name: string; def: string }>(
     `SELECT conrelid::regclass::text AS "table", conname AS name, pg_get_constraintdef(oid) AS def FROM pg_constraint
       WHERE contype = 'f' AND pg_get_constraintdef(oid) LIKE 'FOREIGN KEY (owner_id) REFERENCES account(id)%' ORDER BY oid`);
-  assert.ok(keys.length >= 66, `the owner_id keys are on "account": ${keys.length} of them`);
+  assert.ok(keys.length >= 67, `the owner_id keys are on "account": ${keys.length} of them`);
   for (const { table, name, def } of keys) {
     await before.sql.query(
       `ALTER TABLE ${table} DROP CONSTRAINT "${name}", ADD CONSTRAINT "${name}" ${def.replace('REFERENCES account(id)', 'REFERENCES "user"(id)')}`);

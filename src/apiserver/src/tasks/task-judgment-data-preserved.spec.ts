@@ -4123,7 +4123,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2370_feishu_member',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
-      '2375_wiki_plan_job_maintenance_trigger'],
+      '2375_wiki_plan_job_maintenance_trigger',
+      // 2380 does for `help_ask_probe` (2329) what 2344 to 2353 did for the rest: one foreign key references
+      // `account`(id) where it referenced `user`(id). No row is written, and no `task` or ledger table is touched.
+      '2380_owner_account_help_ask_probe'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
