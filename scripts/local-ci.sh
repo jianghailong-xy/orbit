@@ -17,8 +17,11 @@
 #                 then the shared, apiserver and web tests
 #   gateway       go test -race ./... in src/link-gateway     (Go link gateway)
 #   agent-eval    scripts/agent-eval.sh deterministic          (Agent contract eval)
-#   go-runner     go test -timeout $GO_TEST_TIMEOUT ./... in src/runner-go  (Go runner)
-#                   GO_TEST_TIMEOUT (default 30m; digits then s, m or h, else refused) and
+#   go-runner     go test -timeout $GO_TEST_TIMEOUT ./... in src/runner-go  (Go runner), as two processes
+#                   side by side: one runs the tests -run matches, the other -skips that same pattern, so
+#                   between them every test runs once. The package takes over 30 min in one process, mostly
+#                   waiting, and its tests set the process's environment, so they cannot share one in parallel.
+#                   GO_TEST_TIMEOUT (each process's; default 45m; digits then s, m or h, else refused) and
 #                   GO_TEST_SKIP (a go test -skip pattern, default none) are read from the caller's environment;
 #                   run with -json through scripts/ci/go-test-progress.go, which prints a line per
 #                   finished test (a package can take ~30 min here, and a step with no output is
@@ -65,7 +68,7 @@ while [ $# -gt 0 ]; do
     --pg-all) pg_all=1 ;;
     --images) with_images=1 ;;
     --list) printf '%s\n' "${all_jobs[@]}" images; exit 0 ;;
-    -h|--help) sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) jobs+=("$1") ;;
   esac
@@ -175,7 +178,7 @@ for job in "${jobs[@]}"; do
     gateway)       need gateway go && run gateway bash -c 'cd src/link-gateway && go test -race ./...' ;;
     agent-eval)    need agent-eval go && run agent-eval scripts/agent-eval.sh deterministic ;;
     go-runner)
-                   go_timeout=${GO_TEST_TIMEOUT:-30m}
+                   go_timeout=${GO_TEST_TIMEOUT:-45m}
                    [[ $go_timeout =~ ^[0-9]+(s|m|h)$ ]] || {
                      echo "GO_TEST_TIMEOUT=$go_timeout is not a Go duration (digits then s, m or h); refused" >&2
                      exit 2; }
@@ -188,11 +191,16 @@ for job in "${jobs[@]}"; do
                    need go-runner go && run --own-progress go-runner env -i PATH="$PATH" HOME="$HOME" \
                      GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
                      GO_TEST_TIMEOUT="$go_timeout" GO_TEST_SKIP="${GO_TEST_SKIP:-}" \
-                     bash -c 'set -o pipefail; set -- -timeout "$GO_TEST_TIMEOUT"
-                       [ -z "$GO_TEST_SKIP" ] || set -- "$@" -skip "$GO_TEST_SKIP"
-                       (cd src/runner-go && go test -json "$@" ./... 3>&-) 2>&1 |
-                         go run scripts/ci/go-test-progress.go 3>&- |
-                         while IFS= read -r l || [ -n "$l" ]; do printf "%s\n" "$l"; printf "%s\n" "$l" >&3; done' 3>&1 ;;
+                     bash -c 'set -o pipefail
+                       half() {
+                         (cd src/runner-go && go test -json -timeout "$GO_TEST_TIMEOUT" "$@" ./... 3>&-) 2>&1 |
+                           go run scripts/ci/go-test-progress.go 3>&- |
+                           while IFS= read -r l || [ -n "$l" ]; do printf "%s\n" "$l"; printf "%s\n" "$l" >&3; done
+                       }
+                       first="^Test[A-K]" # about half of the time
+                       half -run "$first" ${GO_TEST_SKIP:+-skip "$GO_TEST_SKIP"} & one=$!
+                       half -skip "$first${GO_TEST_SKIP:+|$GO_TEST_SKIP}"; two=$?
+                       wait "$one" && [ "$two" = 0 ]' 3>&1 ;;
     swift)         need swift docker && { mkdir -p "$swift_scratch";
                      run swift docker run --rm --memory=8g -v "$root":/w:ro -v "$swift_scratch":/sb \
                        -w /w/src/macos/OrbitKit swift:6.1 swift test --scratch-path /sb; } ;;
