@@ -244,7 +244,9 @@ final class ConsoleModel {
     private(set) var runnerAntigravity: RunnerAntigravityState?
     private(set) var runnerLastHeartbeatAt: String?
     private(set) var runnerLoginState: RunnerLoginState?
-    private var sawSignedOutScopes: Set<String> = []
+    /// Not observed: the sign-in card's `body` records into it, and an observed write there re-renders every
+    /// card reading it without end. Nothing needs the notice: it only counts once `runnerEngines` changes.
+    @ObservationIgnored private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
     private(set) var sessionNumTurns: Int?
