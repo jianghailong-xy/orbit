@@ -77,6 +77,9 @@ func TestIntegrateCandidatePrepareCleanSingleAndBatch(t *testing.T) {
 		if !strings.Contains(res.DiffExcerpt, "+task 1") || !strings.Contains(res.DiffExcerpt, "diff --git") {
 			t.Fatalf("diffExcerpt = %q, want unified diff containing +task 1", res.DiffExcerpt)
 		}
+		if !sha256HexRe.MatchString(res.CandidatePatchDigest) {
+			t.Fatalf("candidatePatchDigest = %q, want 64-char lowercase hex", res.CandidatePatchDigest)
+		}
 	})
 
 	t.Run("multi-task batch merges project branch and task ref cleanly", func(t *testing.T) {
@@ -964,6 +967,9 @@ func TestLandCandidateFastCarriesOntoADisjointMain(t *testing.T) {
 			got.FromCandidateCommitSha != l.cmd.CandidateCommitSha || got.FromCandidateTreeSha != l.cmd.CandidateTreeSha ||
 			got.CandidateCommitSha != landed || got.CandidateTreeSha != tree {
 			t.Fatalf("the carry was recorded as %+v", got)
+		}
+		if !sha256HexRe.MatchString(got.CandidatePatchDigest) {
+			t.Fatalf("candidatePatchDigest = %q, want 64-char lowercase hex", got.CandidatePatchDigest)
 		}
 		proof := got.Proof
 		if proof.ScopesBlobSha != l.rev(l.baseSha+":"+landingScopesFile) ||

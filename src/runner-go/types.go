@@ -918,6 +918,7 @@ type IntegrationFastCarryAttestRequest struct {
 	FromCandidateTreeSha   string                    `json:"fromCandidateTreeSha"`
 	CandidateCommitSha     string                    `json:"candidateCommitSha"`
 	CandidateTreeSha       string                    `json:"candidateTreeSha"`
+	CandidatePatchDigest   string                    `json:"candidatePatchDigest,omitempty"`
 	Proof                  IntegrationFastCarryProof `json:"proof"`
 }
 
@@ -1189,9 +1190,10 @@ type IntegrationJobResultRequest struct {
 	FilesChanged       *int                     `json:"filesChanged,omitempty"`
 	// With PREPARE_CANDIDATE READY: repo-relative changed file paths, git diff --stat, and bounded
 	// redacted git diff --unified=3 --no-color excerpt between baseSha and candidateCommitSha.
-	ChangedPaths       []string                 `json:"changedPaths,omitempty"`
-	DiffStat           string                   `json:"diffStat,omitempty"`
-	DiffExcerpt        string                   `json:"diffExcerpt,omitempty"`
+	ChangedPaths         []string `json:"changedPaths,omitempty"`
+	DiffStat             string   `json:"diffStat,omitempty"`
+	DiffExcerpt          string   `json:"diffExcerpt,omitempty"`
+	CandidatePatchDigest string   `json:"candidatePatchDigest,omitempty"`
 	// With PREPARE_CANDIDATE, whatever its state: the command's RetiredCandidateRefs that are gone from the
 	// remote after this job, deleted now or already absent. The control plane never names them again.
 	RetiredCandidateRefsDeleted []string `json:"retiredCandidateRefsDeleted,omitempty"`

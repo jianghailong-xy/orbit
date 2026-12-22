@@ -227,8 +227,15 @@ func prepareCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 		return result
 	}
 	treeSha = strings.ToLower(strings.TrimSpace(treeSha))
+	patchDigest, err := computeCandidatePatchDigest(stop, scratch, baseSha, current)
+	if err != nil {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "MERGE", "PREPARE_ERROR"
+		result.ErrorDetail = map[string]any{"detail": "could not compute candidate patch digest: " + errText(err)}
+		return result
+	}
 	result.TestedSha = current
 	result.TestedTreeSha = treeSha
+	result.CandidatePatchDigest = patchDigest
 	if ahead, err := git(scratch, "rev-list", "--count", baseSha+".."+current); err == nil {
 		if n, convErr := strconv.Atoi(strings.TrimSpace(ahead)); convErr == nil {
 			result.AheadOfUpstream = &n

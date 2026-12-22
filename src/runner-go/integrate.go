@@ -181,9 +181,10 @@ type integrationResult struct {
 	// tell them apart — see J-S4 below.
 	SourceFullyApplied *bool
 	FilesChanged       *int
-	ChangedPaths       []string
-	DiffStat           string
-	DiffExcerpt        string
+	ChangedPaths         []string
+	DiffStat             string
+	DiffExcerpt          string
+	CandidatePatchDigest string
 	// RetiredCandidateRefsDeleted is a PREPARE_CANDIDATE's answer about its RetiredCandidateRefs.
 	RetiredCandidateRefsDeleted []string
 	Checks             []IntegrationCheckResult
@@ -3156,6 +3157,7 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		ChangedPaths:         result.ChangedPaths,
 		DiffStat:             result.DiffStat,
 		DiffExcerpt:          result.DiffExcerpt,
+		CandidatePatchDigest: result.CandidatePatchDigest,
 		RetiredCandidateRefsDeleted: result.RetiredCandidateRefsDeleted,
 		Checks:               result.Checks,
 		BaselineRed:          result.BaselineRed,

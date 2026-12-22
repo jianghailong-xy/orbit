@@ -137,6 +137,10 @@ func fastCarryCandidate(stop context.Context, started time.Time, cmd Integration
 	if err != nil {
 		return refuse(fastCarryGitFailed, err)
 	}
+	checkedPatchDigest, err := computeCandidatePatchDigest(ctx, scratch, baseSha, candidateSha)
+	if err != nil {
+		return refuse(fastCarryGitFailed, err)
+	}
 	moved, err := readLandingDelta(ctx, scratch, baseSha, upstreamSha)
 	if err != nil {
 		return refuse(fastCarryGitFailed, err)
@@ -180,6 +184,15 @@ func fastCarryCandidate(stop context.Context, started time.Time, cmd Integration
 		return refuse(fastCarryPatchDrift, fmt.Errorf("the candidate changes %d paths on %s and %d on %s, or not to the same content",
 			len(checked.paths), shortSha(baseSha), len(carried.paths), shortSha(upstreamSha)))
 	}
+	carriedPatchDigest, err := computeCandidatePatchDigest(ctx, scratch, upstreamSha, carriedSha)
+	if err != nil {
+		return refuse(fastCarryGitFailed, err)
+	}
+	if carriedPatchDigest != checkedPatchDigest {
+		return refuse(fastCarryPatchDrift, fmt.Errorf("the candidate patch digest changed from %s on %s to %s on %s",
+			checkedPatchDigest[:min(12, len(checkedPatchDigest))], shortSha(baseSha),
+			carriedPatchDigest[:min(12, len(carriedPatchDigest))], shortSha(upstreamSha)))
+	}
 
 	// On its holding ref before it is recorded: the runner that takes this job over, should this one die after the
 	// record, fetches it from there. Forced, because a claim that died before the record may have left its own there.
@@ -195,6 +208,7 @@ func fastCarryCandidate(stop context.Context, started time.Time, cmd Integration
 		FromBaseSha: baseSha, ToBaseSha: upstreamSha,
 		FromCandidateCommitSha: candidateSha, FromCandidateTreeSha: strings.ToLower(strings.TrimSpace(cmd.CandidateTreeSha)),
 		CandidateCommitSha: carriedSha, CandidateTreeSha: carriedTree,
+		CandidatePatchDigest: carriedPatchDigest,
 		Proof: IntegrationFastCarryProof{
 			ScopesBlobSha:         rulesBlob,
 			CandidateScopes:       candidateScopes,
