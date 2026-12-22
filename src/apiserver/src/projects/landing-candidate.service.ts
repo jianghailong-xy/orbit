@@ -92,6 +92,8 @@ import { branchName } from './project-criterion-landing';
 import { isTaskHoldingRef, shortBranchName } from './project-integration-job';
 import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
+import { CompletionInputRouter } from './completion-input-router.service';
+import { REQUEST_REOPEN_NEXT_STEP } from './project-acceptance';
 
 /**
  * Injectable holding-ref teardown callback for `refs/heads/orbit/candidate/<candidateId>`
@@ -304,6 +306,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly mergedProducer?: ProjectMergedProducer,
     @Optional() private readonly fuse?: ProjectFuseService,
     @Optional() private readonly landingCoordinator?: LandingCandidateCoordinatorProducer,
+    @Optional() private readonly completionInputs?: CompletionInputRouter,
   ) {
     // The owner's answer to a coordinator question bound to a NEEDS_OWNER candidate approves through
     // `approveCandidate`, the owner's own door (`landing-owner-review.ts`). Registered rather than
@@ -366,6 +369,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       where: { id: input.projectId, ownerId: input.ownerId },
       select: {
         id: true,
+        status: true,
         coordinatorSessionId: true,
       },
     });
@@ -386,6 +390,29 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         project.coordinatorSessionId,
         input.caller.actingSessionId,
       );
+    }
+
+    if (project.status !== 'OPEN') {
+      throw new ForbiddenException({
+        code: 'PROJECT_REOPEN_REQUIRED',
+        rule: 'R8_SETTLED_PROJECT',
+        requiredAction: 'REOPEN_PROJECT_FIRST',
+        projectId: input.projectId,
+        message:
+          `Cannot submit landing candidate: project is ${project.status} and takes no new work until the account owner reopens it. `
+          + REQUEST_REOPEN_NEXT_STEP,
+      });
+    }
+
+    const policy = await this.prisma.projectLandingPolicy.findUnique({
+      where: { projectId: input.projectId },
+      select: { confirmedAt: true },
+    });
+    if (!policy || policy.confirmedAt === null) {
+      throw new ConflictException({
+        code: 'LANDING_POLICY_UNCONFIRMED',
+        message: 'Cannot submit landing candidate: project landing policy has not been confirmed by the owner.',
+      });
     }
 
     // F1 spend fuse gate: a Coordinator paused by the spend fuse cannot submit new candidates until
@@ -777,6 +804,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
     const serialKey = `${codebase.canonicalRepoUrl}#${codebase.upstreamRef}`;
     let created: Awaited<ReturnType<LandingCandidateService['createCandidate']>> | undefined;
+    let supersededPrior = false;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const existingActive = await this.prisma.projectLandingCandidate.findMany({
         where: {
@@ -804,14 +832,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       }
 
       for (const prior of existingActive) {
-        await this.cancelOrSupersedeCandidate({
+        const cancelled = await this.cancelOrSupersedeCandidate({
           ownerId: input.ownerId,
           projectId: input.projectId,
           candidateId: prior.id,
           targetState: 'SUPERSEDED',
           reason: 'Superseded by newer candidate submission',
           refuseIfLanding: true,
+          replacedByPendingSubmission: true,
         });
+        if (!cancelled.alreadyTerminal) supersededPrior = true;
       }
 
       try {
@@ -826,6 +856,15 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         break;
       } catch (error) {
         if (!isActiveCandidateSerialKeyConflict(error) || attempt === 1) {
+          if (supersededPrior) {
+            await this.completionInputs?.routeLandingWorkReady([input.projectId]).catch((wakeError: unknown) => {
+              this.logger.warn(
+                `LANDING_WORK_READY delivery after failed replacement in project ${input.projectId} failed: ${
+                  (wakeError as Error)?.message ?? wakeError
+                }`,
+              );
+            });
+          }
           if (isActiveCandidateSerialKeyConflict(error)) {
             throw new ConflictException({
               code: 'CANDIDATE_LANDING_IN_PROGRESS',
@@ -846,6 +885,18 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     // F1 spend fuse metering (§9.4): evaluate spend immediately on Coordinator submissions.
     if (actingCoordinatorSessionId) {
       await this.fuse?.afterCandidateSubmitted(input.projectId, created.candidateId);
+    }
+
+    // If a superseded candidate carried staged tasks the replacement did not cover, wake the
+    // coordinator for the remaining uncovered set; a no-op when the replacement covers everything.
+    if (supersededPrior) {
+      await this.completionInputs?.routeLandingWorkReady([input.projectId]).catch((wakeError: unknown) => {
+        this.logger.warn(
+          `LANDING_WORK_READY delivery after partial replacement in project ${input.projectId} failed: ${
+            (wakeError as Error)?.message ?? wakeError
+          }`,
+        );
+      });
     }
 
     return {
@@ -2191,6 +2242,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     targetState: 'CANCELLED' | 'SUPERSEDED';
     reason: string;
     refuseIfLanding?: boolean;
+    /**
+     * Set by `submitCandidate` while it supersedes an older candidate immediately before creating
+     * its replacement so we do not falsely wake the coordinator mid-replacement.
+     */
+    replacedByPendingSubmission?: boolean;
   }): Promise<CancelCandidateOutcome> {
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
@@ -2365,6 +2421,19 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       committed.candidate,
       `${committed.state}:${input.reason}`,
     );
+
+    // Post-commit edge (never inside the rank-60 transaction): when a candidate ends CANCELLED or
+    // SUPERSEDED with no live replacement covering its staged tasks, wake the coordinator again
+    // under the new episode so uncovered staged work does not stall.
+    if (!input.replacedByPendingSubmission) {
+      await this.completionInputs?.routeLandingWorkReady([committed.candidate.projectId]).catch((error: unknown) => {
+        this.logger.warn(
+          `LANDING_WORK_READY delivery after ${committed.state} candidate ${committed.candidate.id} failed: ${
+            (error as Error)?.message ?? error
+          }`,
+        );
+      });
+    }
 
     return {
       candidateId: committed.candidate.id,

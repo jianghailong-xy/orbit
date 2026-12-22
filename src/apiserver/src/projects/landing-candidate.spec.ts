@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { attachRefusalRecovery } from '../common/refusal-recovery';
 import {
   STEP_QUIET_THRESHOLD_SECONDS,
   assertLandTreePreconditions,
@@ -12,6 +13,7 @@ import {
   isPolicySessionEnded,
   shellStepResultSummary,
 } from './landing-candidate';
+import { LandingCandidateService } from './landing-candidate.service';
 
 test('computeStepQuiet uses fallbackAt when RUNNING step has outputMovedAt === null', () => {
   const now = new Date('2026-12-11T12:00:00.000Z');
@@ -295,4 +297,66 @@ test('shellStepResultSummary: the output tail, else the runner\'s reason a sandb
   assert.equal(shellStepResultSummary(undefined, [{ detail: 'x' }]), null);
   assert.equal(shellStepResultSummary(undefined, null), null);
   assert.equal(shellStepResultSummary('x'.repeat(600), null)!.length, 500);
+});
+
+test('submitCandidate refuses DONE and CANCELLED projects with PROJECT_REOPEN_REQUIRED naming project_request_reopen', async () => {
+  for (const status of ['DONE', 'CANCELLED'] as const) {
+    const mockPrisma = {
+      project: {
+        findFirst: async () => ({ id: 'proj-1', status, coordinatorSessionId: null }),
+      },
+    };
+    const svc = new LandingCandidateService(mockPrisma as never, {} as never, {} as never);
+    let caught: any;
+    await assert.rejects(
+      () => svc.submitCandidate({
+        ownerId: 'owner-1',
+        projectId: 'proj-1',
+        caller: { kind: 'OWNER' },
+        taskIds: ['task-1'],
+      }),
+      (err: any) => {
+        caught = err;
+        return true;
+      },
+    );
+    assert.equal(caught.getStatus(), 403, `${status} must return 403`);
+    const body = caught.getResponse() as Record<string, unknown>;
+    assert.equal(body.code, 'PROJECT_REOPEN_REQUIRED');
+    assert.equal(body.rule, 'R8_SETTLED_PROJECT');
+    assert.equal(body.requiredAction, 'REOPEN_PROJECT_FIRST');
+    assert.match(String(body.message), /project_request_reopen/);
+    attachRefusalRecovery(body);
+    assert.equal(body.nextTool, 'project_request_reopen');
+  }
+});
+
+test('submitCandidate refuses projects with no sealed ProjectLandingPolicy with LANDING_POLICY_UNCONFIRMED', async () => {
+  for (const policy of [null, { confirmedAt: null }]) {
+    const mockPrisma = {
+      project: {
+        findFirst: async () => ({ id: 'proj-1', status: 'OPEN', coordinatorSessionId: null }),
+      },
+      projectLandingPolicy: {
+        findUnique: async () => policy,
+      },
+    };
+    const svc = new LandingCandidateService(mockPrisma as never, {} as never, {} as never);
+    let caught: any;
+    await assert.rejects(
+      () => svc.submitCandidate({
+        ownerId: 'owner-1',
+        projectId: 'proj-1',
+        caller: { kind: 'OWNER' },
+        taskIds: ['task-1'],
+      }),
+      (err: any) => {
+        caught = err;
+        return true;
+      },
+    );
+    assert.equal(caught.getStatus(), 409);
+    const body = caught.getResponse() as Record<string, unknown>;
+    assert.equal(body.code, 'LANDING_POLICY_UNCONFIRMED');
+  }
 });

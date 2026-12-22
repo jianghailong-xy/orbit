@@ -10805,14 +10805,21 @@ export class SessionsService {
     // — the API server has no repository, and a gate that guessed there would be refusing on a
     // value it invented. Those two are decided by the runner against `requiredSourceSha`, and by
     // the receipt writer when a caller claims a landing and names the commit it landed.
+    const effectiveTargetBranch =
+      target ?? (options.recoveryAction ? readMergeRecovery(session.mergeRecovery)?.targetBranch ?? '' : '');
     const gate = await mergeDispatchGate(tx, {
       ownerId,
       sessionId: id,
       taskId: session.taskId,
       targetBranch: target ?? session.mergeTarget ?? '',
+      effectiveTargetBranch,
+      requestedBy: options.requestedBy,
     });
     if (gate.decision === 'ALREADY_LANDED' && !options.recoveryAction) {
       return { outcome: { alreadyLanded: gate }, operationId: null, queuedOn: null };
+    }
+    if (gate.decision === 'MERGE_REFUSED_LANDING_POLICY') {
+      throw new ConflictException({ code: gate.decision, message: gate.detail });
     }
     if (gate.decision !== 'ALLOWED' && gate.decision !== 'ALREADY_LANDED' && options.recoveryAction !== 'sync-local') {
       throw new ConflictException(`${gate.decision}: ${gate.detail}`);

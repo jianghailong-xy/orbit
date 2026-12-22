@@ -7113,21 +7113,33 @@ export class RunnerApiController {
           if (!sparseCoordinatorContext) {
             // Rolling-upgrade and runtimes without a reliable compaction signal retain the old
             // behaviour. Repetition is expensive, but losing a coordinator's boundary is worse.
+            const policySealed = sessionContext.coordinatorForProject
+              ? (await tx.projectLandingPolicy?.findUnique({
+                  where: { projectId: sessionContext.coordinatorForProject.id },
+                  select: { confirmedAt: true },
+                }))?.confirmedAt != null
+              : false;
             content = appendCoordinatorDeliveryContext(
               content,
               sessionContext.prompt,
               sessionContext.titleBeforeProjectManagement,
               sessionContext.coordinatorForProject,
               modelRoutingEnabled(sessionContext.coordinatorForProject?.owner ?? null),
+              policySealed,
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
             const { id: projectId, owner } = sessionContext.coordinatorForProject;
             const modelRouting = modelRoutingEnabled(owner);
+            const policySealed = (await tx.projectLandingPolicy?.findUnique({
+              where: { projectId },
+              select: { confirmedAt: true },
+            }))?.confirmedAt != null;
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
               sessionContext.coordinatorContextEpoch,
               modelRouting,
+              policySealed,
             );
             if (sessionContext.coordinatorContextAckKey !== contextKey) {
               // A dedicated project-page coordinator's initial turn already IS the canonical
@@ -7139,9 +7151,9 @@ export class RunnerApiController {
                 !runtimeStarted
                 && t.clientTurnId === `initial-${sessionId}`
                 && sessionContext.titleBeforeProjectManagement == null
-                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting);
+                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting, policySealed);
               if (!openingAlreadyPresent) {
-                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting);
+                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting, policySealed);
               }
               if (t.coordinatorContextKey !== contextKey) {
                 await tx.conversationTurn.updateMany({
@@ -8214,6 +8226,13 @@ export class RunnerApiController {
       // acknowledgement. Recompute from current state under the Session lock: a late completion
       // from an old process, a pre-compaction turn, a re-bound project or an older instruction
       // body cannot acknowledge the context needed now.
+      const policySealed =
+        current.coordinatorForProject && current.inboxLeaseGeneration
+          ? (await tx.projectLandingPolicy?.findUnique({
+              where: { projectId: current.coordinatorForProject.id },
+              select: { confirmedAt: true },
+            }))?.confirmedAt != null
+          : false;
       const expectedCoordinatorContextKey =
         current.coordinatorForProject && current.inboxLeaseGeneration
           ? buildCoordinatorDeliveryContextKey(
@@ -8221,6 +8240,7 @@ export class RunnerApiController {
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
               modelRoutingEnabled(current.coordinatorForProject.owner),
+              policySealed,
             )
           : null;
       const acknowledgedCoordinatorContextKey =

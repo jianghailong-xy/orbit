@@ -33491,6 +33491,7 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-no-merge { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
 .project-done-land-action {
   margin-top: 8px;
   width: 100%;

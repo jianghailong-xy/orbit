@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `c1d829c115ad6757540b2b85e14129d8eba3da80116837bc4a0b2dee2eca2432`.
+> Content hash: `a8694e46e2dfdf62d096ebb9a4f5c735a840e0dba2aa21a2467e0daae7c766a0`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -67,7 +67,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `guide` | catalog | low | no | none | no | read | runs | always | always — `orbit guide` | Find which operation answers a request, and the shortest way to call it here. |
 | `integration_abandon` | project | high | yes | none | yes | none | refused | always | absent | Abandon a running landing job. |
 | `integration_observe` | project | medium | yes | none | no | none | refused | always | absent | Ask for the project's integration line to be observed again. |
-| `integration_request_promotion` | project | high | yes | owner | no | none | refused | always | session — `orbit project request-promotion` | Ask the account owner to promote an integration branch. |
+| `integration_request_promotion` | project | medium | yes | none | no | none | refused | always | session — `orbit project request-promotion` | Request promotion of an unsealed project's integration branch without creating an owner approval card. |
 | `integration_retry` | project | medium | yes | none | no | none | refused | always | absent | Retry a failed landing as the project's coordinator. |
 | `integration_skip_merge_check` | project | high | yes | card (`orbit_integration_skip_merge_check`) | no | none | refused | always | always — `orbit project skip-merge-check` | Skip a merge check for one landing. |
 | `landing_policy_propose_change` | project | high | yes | owner | no | none | refused | always | session — `orbit project landing-propose` | Propose a change to a project's sealed landing policy for owner confirmation. |

@@ -190,7 +190,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                      "MoveCriterionSheet(subject: moving, move: move, openProjects: followUps.openProjects)",
                      "ConfirmCriterionSheet(subject: confirming, confirm: confirm, upload: followUps.upload)",
                      "MovedOutLines(movedOut: subject.criteriaMovedOut)",
-                     "ProjectDoneGapList(subject: subject, gaps: gaps)",
+                     "ProjectDoneGapList(subject: subject, gaps: gaps, showNoMergeNotice: true)",
                      "ProjectDone.orbitCheckedLine(counts: counts, confirmedAt: confirmedAt,",
                      "Text(ProjectDone.recordingExplanation)", "Text(ProjectDone.recordLabel(counts, asked: request != nil, check: doneCheck))",
                      "Text(ProjectDone.notYet)", "ProjectDone.missingBeforeDone",

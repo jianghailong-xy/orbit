@@ -1289,7 +1289,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		if err != nil {
 			return toolResult("integration request promotion failed: "+err.Error(), true)
 		}
-		return toolResult("Promotion request recorded. It remains pending until a candidate is created; normal checks and merge authorization still apply.\n"+prettyJSON(raw), false)
+		return toolResult("Promotion request recorded (no owner approval card is created). Check the response for whether a promotion candidate was created; normal checks and merge authorization still apply.\n"+prettyJSON(raw), false)
 
 	case "integration_observe":
 		id := getString(args, "projectId")
