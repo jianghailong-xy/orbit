@@ -252,6 +252,28 @@ describe('the panel (board 04 ④)', () => {
     expect(panel()).toBeNull();
   });
 
+  it('is dragged wider by its left edge, and the Help center over it opens at the same width', async () => {
+    await mount();
+    expect(panel()!.style.width).toBe('380px');
+    const handle = container.querySelector<HTMLElement>('[aria-label="Resize Guide"]')!;
+    const pointer = (type: string, x: number) => act(async () => {
+      handle.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: x }));
+    });
+    await pointer('pointerdown', 600);
+    await pointer('pointermove', 500);
+    await pointer('pointerup', 500);
+    expect(panel()!.style.width).toBe('480px');
+
+    await click([...panel()!.querySelectorAll('button')].find((b) => b.textContent === 'Help center ›')!);
+    expect(drawer()!.style.width).toBe('480px');
+    const help = container.querySelector<HTMLElement>('[aria-label="Resize Help center"]')!;
+    await act(async () => {
+      help.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    });
+    await click(button('Back to Guide')!);
+    expect(panel()!.style.width).toBe('440px');
+  });
+
   it('says what it does, asks with "Ask the guide", reads only and asks before changing, and links to the Help center', async () => {
     await mount();
     expect(panel()!.querySelector('.help-ask-hero h3')!.textContent).toBe('Hi Mia. What can I help with?');
