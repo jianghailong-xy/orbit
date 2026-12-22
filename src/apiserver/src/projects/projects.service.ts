@@ -275,6 +275,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import {
   askerInSession, askerOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
 } from '../auth/work-people';
+import { seenWhere, viewerFrom, viewerKey, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import { toolCallsInSession } from '../common/run-event-tool-calls';
 import {
   MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS,
@@ -2899,17 +2900,19 @@ export class ProjectsService {
    * blockers are folded separately into `attention`: their owner is the durable answer to who
    * must act, and joining them into the task aggregate would multiply both counts.
    */
-  list(ownerId: string, status?: ProjectStatus) {
+  list(reader: WorkReader, status?: ProjectStatus) {
     // A projects page refresh can arrive from several open clients at once. The aggregate is the
     // expensive part, so identical concurrent reads share it; settlement removes the promise and
     // the next request always reads fresh state.
-    return this.listSingleFlight.run(`${ownerId}:${status ?? '*'}`, () =>
-      this.loadList(ownerId, status));
+    const viewer = viewerFrom(reader);
+    return this.listSingleFlight.run(`${viewerKey(viewer)}:${status ?? '*'}`, () =>
+      this.loadList(viewer, status));
   }
 
-  private async loadList(ownerId: string, status?: ProjectStatus) {
+  private async loadList(viewer: WorkViewer, status?: ProjectStatus) {
+    const { ownerId } = viewer;
     const projects = await this.prisma.project.findMany({
-      where: { ownerId, ...(status ? { status } : {}) },
+      where: { ...seenWhere(viewer, 'project'), ...(status ? { status } : {}) },
       orderBy: { createdAt: 'desc' },
       select: PROJECT_LIST_SELECT,
     });
@@ -3192,20 +3195,22 @@ export class ProjectsService {
    * reader, which reaches it with the same `projectTaskWorkStateSql` the index uses. A rail that
    * disagreed with the page it opens would be worse than a slow one.
    */
-  listSidebar(ownerId: string) {
+  listSidebar(reader: WorkReader) {
     // Several open tabs poll in lockstep, and a project write invalidates all of them at once.
     // Same argument as `list`: identical concurrent reads share one pass.
-    return this.listSingleFlight.run(`${ownerId}:sidebar`, () => this.loadSidebar(ownerId));
+    const viewer = viewerFrom(reader);
+    return this.listSingleFlight.run(`${viewerKey(viewer)}:sidebar`, () => this.loadSidebar(viewer));
   }
 
-  private async loadSidebar(ownerId: string) {
+  private async loadSidebar(viewer: WorkViewer) {
+    const { ownerId } = viewer;
     // A project recorded done while its work is still landing stays on the rail until it lands, with
     // its real status: without its row the session list could only say DONE over a landing that runs.
     const landing = await readClosedProjectsLanding(this.prisma, ownerId);
     const projects = await this.prisma.project.findMany({
       where: landing.length === 0
-        ? { ownerId, status: ProjectStatus.OPEN }
-        : { ownerId, OR: [{ status: ProjectStatus.OPEN }, { id: { in: landing } }] },
+        ? { ...seenWhere(viewer, 'project'), status: ProjectStatus.OPEN }
+        : { ...seenWhere(viewer, 'project'), OR: [{ status: ProjectStatus.OPEN }, { id: { in: landing } }] },
       orderBy: { createdAt: 'desc' },
       select: SIDEBAR_PROJECT_SELECT,
     });

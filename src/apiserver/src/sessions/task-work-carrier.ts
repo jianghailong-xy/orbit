@@ -14,6 +14,7 @@ import {
 import { readCreatedTaskTallies, taskOutsideCreatorsProjectSql } from './created-task-tallies';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import type { PrismaService } from '../prisma/prisma.service';
+import { seenSql, viewerFrom, visibleSql, type WorkReader } from '../auth/work-visibility';
 import { runnerUnavailableSql, sessionIsHeld } from './session-phase';
 import { heldSessionWord, sessionTurnStateSql } from './session-turn-state';
 
@@ -191,10 +192,11 @@ export async function readOneSessionBackgroundFields(
  */
 export async function readCreatedTasksActive(
   prisma: Pick<PrismaService, '$queryRaw'>,
-  ownerId: string,
+  reader: WorkReader,
   creators: readonly string[] | null,
 ): Promise<Map<string, SessionCreatedTasksActive>> {
   if (creators !== null && creators.length === 0) return new Map();
+  const { ownerId } = viewerFrom(reader);
   const rows = await prisma.$queryRaw<Array<{ creatorId: string; queued: boolean }>>(Prisma.sql`
     SELECT t."creator_session_id" AS "creatorId",
            bool_and(${Prisma.raw(turnSql('carrier'))} IS NOT DISTINCT FROM 'QUEUED') AS "queued"
@@ -204,6 +206,7 @@ export async function readCreatedTasksActive(
        AND carrier."task_id" IS NOT NULL
        AND ${Prisma.raw(sessionCarriesTaskSql('carrier'))}
        AND t."creator_session_id" IS NOT NULL
+       AND ${visibleSql(reader, 'task', 't')}
        AND ${taskOutsideCreatorsProjectSql('t')}
        ${creators === null ? Prisma.empty : Prisma.sql`AND t."creator_session_id" = ANY(${[...creators]}::uuid[])`}
      GROUP BY t."creator_session_id", t."id"`);
@@ -220,13 +223,13 @@ export async function readCreatedTasksActive(
     const open = await prisma.$queryRaw<Array<{ creatorId: string }>>(Prisma.sql`
       SELECT DISTINCT t."creator_session_id" AS "creatorId"
         FROM "task" t
-       WHERE t."owner_id" = ${ownerId}::uuid
+       WHERE ${seenSql(reader, 'task', 't')}
          AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
          AND t."status" IN ('OPEN'::task_status, 'IN_PROGRESS'::task_status)
          AND ${taskOutsideCreatorsProjectSql('t')}`);
     for (const { creatorId } of open) if (!out.has(creatorId)) out.set(creatorId, { running: 0, queued: 0 });
   }
-  const tallies = await readCreatedTaskTallies(prisma, ownerId, [...out.keys()]);
+  const tallies = await readCreatedTaskTallies(prisma, reader, [...out.keys()]);
   for (const [creatorId, counts] of out) {
     const tally = tallies.get(creatorId);
     Object.assign(counts, tally);

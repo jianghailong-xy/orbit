@@ -55,8 +55,12 @@ export function idsIn(value: unknown, { lists = false, whole = false } = {}): st
   return [...found];
 }
 
-/** Whether a row is a piece of hidden work, by its own id, or a link to one: no id of its own, and a title beside the work's. */
+/**
+ * Whether a row is a piece of hidden work, by its own id, or a link to one: no id of its own, and a title beside the
+ * work's. What moves between two projects is under both, whatever id it has.
+ */
 export function isHiddenRow(row: Row, hidden: ReadonlySet<string>): boolean {
+  if ([row.fromProjectId, row.toProjectId].some((project) => hidden.has(idOf(project) ?? ''))) return true;
   const own = idOf(row.id);
   if (own) return hidden.has(own);
   if (!('title' in row || 'name' in row)) return false;

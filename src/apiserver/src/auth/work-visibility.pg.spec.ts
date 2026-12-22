@@ -19,8 +19,8 @@ import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { workOver } from './work-places';
-import { hiddenWork, NOBODY, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
+import { visibleUnderSql, workOver } from './work-places';
+import { hiddenFromAll, hiddenWork, NOBODY, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -220,6 +220,31 @@ test('both forms of the rule show each reader the same work, whatever it follows
     assert.deepEqual(await over(commentId), [task.what], "a comment is its task's, not the session's that wrote it");
     assert.deepEqual(await over(watchId), named([session.id, task.id]), 'a watch is under who asked for it and what it watches');
     assert.deepEqual(await over(randomUUID(), session.id, workspaceId), []);
+  });
+
+  await t.test('a list of rows under work leaves out those a reader does not see, and of a watch any that is under one', async () => {
+    const [mySession, theirTask, sharedTask] = [alone(mine, rows.filter(({ kind }) => kind === 'session')), alone(theirs, tasks), alone(shared, tasks)];
+    const watchOn = async (task: Row) => (await db.watch.create({ data: {
+      ownerId, observerType: 'SESSION', observerSessionId: mySession.id, predicate: {}, action: 'RESUME_SESSION', expiresAt: new Date(),
+      targets: { create: [{ targetKind: 'TASK', targetResourceId: task.id }] },
+    } })).id;
+    const [onTheirs, onShared] = [await watchOn(theirTask), await watchOn(sharedTask)];
+    const commentOn = async (task: Row) => (await db.taskComment.create({ data: { taskId: task.id, authorType: 'USER', authorId: m, body: 'x' } })).id;
+    const [atTheirs, atShared] = [await commentOn(theirTask), await commentOn(sharedTask)];
+    const seenBy = async (viewer: WorkViewer | string, table: string, ids: string[]) => (await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT w.id FROM ${Prisma.raw(table)} w WHERE w.id = ANY(${ids}::uuid[]) AND ${visibleUnderSql(viewer, table, 'w')}`)).map(({ id }) => id).sort();
+    const as = (...people: string[]): WorkViewer => ({ ownerId, people });
+    assert.deepEqual(await seenBy(as(m), 'watch', [onTheirs, onShared]), [onShared]);
+    assert.deepEqual(await seenBy(as(n), 'watch', [onTheirs, onShared]), [], 'neither is asked for by a session of theirs');
+    assert.deepEqual(await seenBy(as(n), 'task_comment', [atTheirs, atShared]), [atTheirs, atShared].sort());
+    assert.deepEqual(await seenBy(as(NOBODY), 'task_comment', [atTheirs, atShared]), [atShared]);
+    assert.deepEqual(await seenBy(ownerId, 'watch', [onTheirs, onShared]), [onTheirs, onShared].sort());
+
+    const ids = [theirTask.id, sharedTask.id, alone(mine, tasks).id, workspaceId];
+    assert.deepEqual([...await hiddenFromAll(db, ownerId, [m, m], ids)], [theirTask.id]);
+    assert.deepEqual([...await hiddenFromAll(db, ownerId, [m, n], ids)], [], 'one of them sees each');
+    assert.deepEqual([...await hiddenFromAll(db, ownerId, [null, null], ids)].sort(), [theirTask.id, alone(mine, tasks).id].sort());
+    assert.deepEqual([...await hiddenFromAll(db, ownerId, [ownerId], ids)], [], 'a person in their own account');
   });
 
   await t.test('the account itself, as a person in their own is, sees every row and has nothing added to a query', async () => {

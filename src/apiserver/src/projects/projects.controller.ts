@@ -48,6 +48,7 @@ import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectsService } from './projects.service';
 import { HANDOFF_STORED_STATES, type HandoffStoredState } from './project-handoff';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { viewerOf } from '../auth/work-visibility';
 
 const PROJECT_STATUSES = Object.values(ProjectStatus);
 
@@ -101,9 +102,9 @@ export class ProjectsController {
   /** The owner's projects, newest first. `?status=OPEN|DONE|CANCELLED` narrows; absent means all. */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   list(@CurrentUser() user: AuthUser, @Query('status') status?: string) {
-    return this.projects.list(user.ownerId, this.parseStatus(status));
+    return this.projects.list(viewerOf(user), this.parseStatus(status));
   }
 
   /**
@@ -120,9 +121,9 @@ export class ProjectsController {
    */
   @PatScope('projects:read', { workspaceConfinable: false })
   @Get('sidebar')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   sidebar(@CurrentUser() user: AuthUser) {
-    return this.projects.listSidebar(user.ownerId);
+    return this.projects.listSidebar(viewerOf(user));
   }
 
   @PatScope('projects:read', { workspaceConfinable: false })

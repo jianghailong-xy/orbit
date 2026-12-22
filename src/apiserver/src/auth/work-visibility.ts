@@ -223,7 +223,7 @@ export function seenWhere<Kind extends WorkKind>(reader: WorkReader, kind: Kind)
 
 type RawDb = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
-const KINDS: readonly WorkKind[] = ['session', 'task', 'project', 'schedule'];
+export const WORK_KINDS: readonly WorkKind[] = ['session', 'task', 'project', 'schedule'];
 
 /** One piece of the account's work, and whether a viewer sees it. */
 export interface WorkSeen {
@@ -236,7 +236,7 @@ export async function workAmong(db: RawDb, viewer: WorkViewer, ids: readonly str
   if (ids.length === 0) return new Map();
   const asked = Prisma.sql`${[...ids]}::uuid[]`;
   const rows = await db.$queryRaw<Array<WorkSeen & { id: string }>>(Prisma.join(
-    KINDS.map((kind) => Prisma.sql`SELECT wv.id, ${kind} AS kind, ${visibleSql(viewer, kind, 'wv')} AS visible
+    WORK_KINDS.map((kind) => Prisma.sql`SELECT wv.id, ${kind} AS kind, ${visibleSql(viewer, kind, 'wv')} AS visible
       FROM ${Prisma.raw(kind)} wv WHERE wv.id = ANY(${asked}) AND wv.owner_id = ${viewer.ownerId}::uuid`),
     ' UNION ALL ',
   ));
@@ -249,6 +249,13 @@ export async function hiddenWork(db: RawDb, reader: WorkReader, ids: Iterable<st
   if (seesAll(viewer)) return new Set();
   const found = await workAmong(db, viewer, [...new Set(ids)]);
   return new Set([...found].filter(([, { visible }]) => !visible).map(([id]) => id));
+}
+
+/** Of `ids`, the account's work that none of `people` sees: what the session that is theirs is no longer told about. */
+export async function hiddenFromAll(db: RawDb, ownerId: string, people: ReadonlyArray<string | null>, ids: readonly string[]): Promise<Set<string>> {
+  const each: Array<Set<string>> = [];
+  for (const person of new Set(people)) each.push(await hiddenWork(db, { ownerId, people: [person ?? NOBODY] }, ids));
+  return new Set(ids.filter((id) => each.length > 0 && each.every((hidden) => hidden.has(id))));
 }
 
 /**

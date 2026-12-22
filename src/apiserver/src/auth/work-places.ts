@@ -1,4 +1,9 @@
 import { Prisma } from '@prisma/client';
+import { seesAll, viewerFrom, visibleSql, WORK_KINDS, type WorkReader } from './work-visibility';
+
+/** A watch says what became of its targets, to the session that asked for it, and so does whatever is its. */
+const ofWatch = (watch: string): string => `SELECT w.observer_session_id FROM watch w WHERE w.id = ${watch}
+    UNION ALL SELECT t.target_resource_id FROM watch_target t WHERE t.watch_id = ${watch}`;
 
 /**
  * What is under a piece of work, table by table (docs/team-design.md §7.1: "Everything under a piece of work follows
@@ -122,11 +127,12 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   attachment: 'COALESCE(c.task_id, c.session_id)',
   // Whichever of the three it shows. A link to a wiki or a Drive file shows no work.
   share_link: 'COALESCE(c.session_id, c.task_id, c.project_id)',
-  // A watch says what became of its targets, to the session that asked for it.
-  watch: 'SELECT c.observer_session_id UNION ALL SELECT t.target_resource_id FROM watch_target t WHERE t.watch_id = c.id',
-  watch_delivery: '(SELECT w.observer_session_id FROM watch w WHERE w.id = c.watch_id)',
-  watch_match: '(SELECT w.observer_session_id FROM watch w WHERE w.id = c.watch_id)',
-  watch_target: 'SELECT c.target_resource_id UNION ALL SELECT w.observer_session_id FROM watch w WHERE w.id = c.watch_id',
+  watch: ofWatch('c.id'),
+  watch_match: ofWatch('c.watch_id'),
+  watch_target: ofWatch('c.watch_id'),
+  // A Match's delivery names the Match, any other of a watch the watch, and an owner request's ending the request.
+  watch_delivery: `${ofWatch('COALESCE(c.watch_id, (SELECT m.watch_id FROM watch_match m WHERE m.id = c.match_id))')}
+    UNION ALL SELECT r.asked_by_session_id FROM owner_request r WHERE r.id = c.owner_request_id`,
 };
 
 /** The tables that name a session or a task and are under neither, and why. */
@@ -167,4 +173,35 @@ export async function workOver(db: Pick<Prisma.TransactionClient, '$queryRaw'>, 
     WITH asked AS MATERIALIZED (SELECT unnest(${[...ids]}::uuid[]) AS id)
     SELECT over.id FROM (${PLACES}) over(id) WHERE over.id IS NOT NULL`);
   return rows.map((row) => row.id);
+}
+
+/**
+ * Whether the reader sees all the work the row `alias` of `table` is under, for a WHERE that already names the account:
+ * `visibleSql` for a row of a table above. `alias` is the caller's own SQL, never request input.
+ */
+export function visibleUnderSql(reader: WorkReader, table: string, alias: string): Prisma.Sql {
+  const viewer = viewerFrom(reader);
+  if (seesAll(viewer)) return Prisma.sql`TRUE`;
+  const under = UNDER_WORK[table];
+  const hidden = WORK_KINDS.map((kind) => Prisma.sql`EXISTS (SELECT 1 FROM ${Prisma.raw(kind)} wv_work
+    WHERE wv_work.id = wv_over.id AND NOT ${visibleSql(viewer, kind, 'wv_work')})`);
+  // The row is given the name `c` the table above calls it by, whatever its name is out there: one of the caller's could
+  // be one the SQL above uses for a row of its own.
+  return Prisma.sql`NOT EXISTS (SELECT 1 FROM (SELECT ${Prisma.raw(alias)}.*) c
+    CROSS JOIN LATERAL (${Prisma.raw(under.startsWith('SELECT') ? under : `SELECT ${under}`)}) wv_over(id)
+    WHERE ${Prisma.join(hidden, ' OR ')})`;
+}
+
+/**
+ * What to add to the `where` of a list of a table above so that it holds only what the reader sees: the ids, read first,
+ * because some of what a row is under has no relation a `where` could follow. `among` is the rest of that read's WHERE
+ * over the row `c`, in the list's order and to its limit. Empty, and nothing is read, for one who sees all of it.
+ */
+export async function seenAmong(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>, reader: WorkReader, table: string, among: Prisma.Sql,
+): Promise<{ id?: { in: string[] } }> {
+  if (seesAll(viewerFrom(reader))) return {};
+  const rows = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT c.id FROM ${Prisma.raw(`"${table}"`)} c WHERE ${visibleUnderSql(reader, table, 'c')} AND ${among}`);
+  return { id: { in: rows.map(({ id }) => id) } };
 }

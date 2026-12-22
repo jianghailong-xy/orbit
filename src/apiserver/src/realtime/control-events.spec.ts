@@ -153,6 +153,7 @@ test('a member of a team is sent what is about work they see, and nothing of wha
   assert.equal(sent(ControlEventType.PROJECT_CHANGED, '', { id: theirs }), null);
   const updated = sent(ControlEventType.SESSION_UPDATED, mySession, {
     id: mySession, title: 'mine', taskId: mine, awaitingReplyFrom: [{ sessionId: theirSession, title: 'theirs' }], lastUserFromId: theirSession, lastUserFromTitle: 'theirs',
+    createdTasksActive: { running: 2, queued: 0 },
   });
   assert.deepEqual(updated?.data, { id: mySession, title: 'mine', taskId: mine, awaitingReplyFrom: [], lastUserFromId: theirSession, lastUserFromTitle: null });
 

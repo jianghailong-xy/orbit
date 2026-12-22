@@ -29,6 +29,9 @@ test('a row is hidden work by its own id, or as a titled link to nothing but hid
   assert.ok(!isHiddenRow({ id: seen, sessionId: hiddenSession, title: 'mine' }, hidden));
   assert.ok(!isHiddenRow({ sessionId: hiddenSession, taskId: seen, title: 'mine' }, hidden));
   assert.ok(!isHiddenRow({ sessionId: hiddenSession, kind: 'AGENT' }, hidden), 'a file it wrote stays');
+  assert.ok(isHiddenRow({ id: randomUUID(), fromProjectId: hiddenTask, toProjectId: seen, title: 'Move theirs here' }, hidden), 'a move is under both ends');
+  assert.ok(isHiddenRow({ id: randomUUID(), fromProjectId: seen, toProjectId: hiddenTask, title: 'Move mine there' }, hidden));
+  assert.ok(!isHiddenRow({ id: randomUUID(), fromProjectId: seen, toProjectId: null, title: 'Move mine out' }, hidden));
 });
 
 test('hidden work leaves every list, field and title of an answer, and what is seen is left as it was', () => {
