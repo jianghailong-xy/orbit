@@ -52,11 +52,11 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   condition_probe_changed: {
     class: 'event',
-    purpose: 'When a condition is created, ends, or is deleted while not ended, sends `pg_notify(\'orbit_runner_wake\')` naming the runner of the condition\'s workspace, with its condition flag set, so that runner wakes.',
+    purpose: 'When a condition is created, ends, or is deleted while not ended, wakes the runner of the condition\'s workspace by sending `pg_notify(\'orbit_runner_wake\')` from inside the writing transaction, with the `c` flag that tells every apiserver, the one that made the write included, to act on it when it is delivered at COMMIT.',
   },
   executable_runtime_dead_man_expectation_guard: {
     class: 'guard',
-    purpose: 'Refuses a watchdog event on `executable_dead_man_event` that does not match its runtime expectation or heartbeat (`EXECUTABLE_DEAD_MAN_EXPECTATION_SCOPE_INVALID`, `EXECUTABLE_DEAD_MAN_STARTUP_GRACE_ACTIVE`, `EXECUTABLE_DEAD_MAN_MISSING_HAS_HEARTBEAT`, `EXECUTABLE_DEAD_MAN_HEARTBEAT_NOT_BOUND`, `EXECUTABLE_DEAD_MAN_HEARTBEAT_NOT_STALE`, `EXECUTABLE_DEAD_MAN_HEARTBEAT_NOT_HEALTHY`), under a per-expectation advisory lock, and otherwise stamps the event\'s deadline, check time, digest and id; no application code writes this table any more.',
+    purpose: 'Refuses every insert on `executable_dead_man_event` with SQLSTATE `undefined_table`: it was written to check a watchdog event against its runtime expectation and heartbeat and to stamp the event\'s deadline, check time, digest and id, but it cannot compile since the heartbeat table it declares a variable of (`executable_runtime_heartbeat`) was dropped; no application code writes this table any more.',
   },
   executable_runtime_expectation_event_insert_guard: {
     class: 'guard',
@@ -64,7 +64,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   executable_runtime_expectation_insert_guard: {
     class: 'guard',
-    purpose: 'Refuses an `executable_runtime_expectation` whose metadata or digests do not match their recomputed values (`EXECUTABLE_RUNTIME_EXPECTATION_IDENTITY_INVALID`) and stamps its activation time, startup deadline and `recorded_at`; no application code writes this table any more.',
+    purpose: 'Refuses an `executable_runtime_expectation` whose metadata is not an object or is oversized (`EXECUTABLE_RUNTIME_METADATA_INVALID`, or `EXECUTABLE_RUNTIME_METADATA_TOO_LARGE` after redaction) or whose metadata or digests do not match their recomputed values (`EXECUTABLE_RUNTIME_EXPECTATION_IDENTITY_INVALID`) and stamps its activation time, startup deadline and `recorded_at`; no application code writes this table any more.',
   },
   guard_antigravity_runner_claim: {
     class: 'rollout guard',
@@ -74,17 +74,17 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   guard_cursor_runner_acquisition: {
     class: 'rollout guard',
     purpose: 'Drops without an error (`RETURN NULL`) the claim or inbox-lease write of a Cursor session unless the transaction declared `orbit.runner_supports_cursor` = 1 and the assigned runner\'s persisted capabilities include `provider:cursor` (a runner row locked by someone else also drops it), so neither an older server nor a runner without Cursor support takes it.',
-    removalCondition: 'No apiserver that claims sessions or writes inbox leases without declaring `orbit.runner_supports_cursor` still writes to this database, and every runner that can be assigned a Cursor session reports `provider:cursor` in its persisted capabilities, which the claim and lease paths check themselves.',
+    removalCondition: 'Every apiserver that claims sessions or writes inbox leases on this database declares `orbit.runner_supports_cursor` and itself checks that the assigned runner\'s persisted capabilities include `provider:cursor`, as QueueService.trySessionClaim and the runner lease routes do.',
   },
   guard_dsh_runner_acquisition: {
     class: 'rollout guard',
-    purpose: 'Drops without an error (`RETURN NULL`) the claim or inbox-lease write of a DeepSeek Harness session (engine dsh, or with no engine the built-in dsh provider or a provider whose runtime is dsh) unless the transaction declared `orbit.runner_supports_dsh` = 1, the provider is still enabled, and the assigned runner\'s persisted capabilities include `provider:dsh` (a runner row locked by someone else also drops it).',
-    removalCondition: 'No apiserver that claims sessions or writes inbox leases without declaring `orbit.runner_supports_dsh` still writes to this database, and every runner that can be assigned a dsh session reports `provider:dsh` in its persisted capabilities, which the claim and lease paths check themselves.',
+    purpose: 'Drops without an error (`RETURN NULL`) the claim or inbox-lease write of a DeepSeek Harness session (engine dsh, or with no engine the built-in dsh provider or a provider whose runtime is dsh) unless the transaction declared `orbit.runner_supports_dsh` = 1, the provider is still enabled, and the assigned runner\'s persisted capabilities include `provider:dsh` (a runner row locked by someone else also drops it), so neither an older server nor a runner without DeepSeek Harness support takes it.',
+    removalCondition: 'Every apiserver that claims sessions or writes inbox leases on this database declares `orbit.runner_supports_dsh` and itself checks that the assigned runner\'s persisted capabilities include `provider:dsh`, as QueueService.trySessionClaim and the runner lease routes do, and the lease routes also refuse a session whose provider is disabled, as the claim query does.',
   },
   guard_grok_runner_acquisition: {
     class: 'rollout guard',
     purpose: 'Drops without an error (`RETURN NULL`) the claim or inbox-lease write of a Grok session unless the transaction declared `orbit.runner_supports_grok` = 1 and the assigned runner\'s persisted capabilities include `provider:grok` (a runner row locked by someone else also drops it), so neither an older server nor a runner without Grok support takes it.',
-    removalCondition: 'No apiserver that claims sessions or writes inbox leases without declaring `orbit.runner_supports_grok` still writes to this database, and every runner that can be assigned a Grok session reports `provider:grok` in its persisted capabilities, which the claim and lease paths check themselves.',
+    removalCondition: 'Every apiserver that claims sessions or writes inbox leases on this database declares `orbit.runner_supports_grok` and itself checks that the assigned runner\'s persisted capabilities include `provider:grok`, as QueueService.trySessionClaim and the runner lease routes do.',
   },
   guard_opencode_runner_claim: {
     class: 'rollout guard',
@@ -94,7 +94,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   guard_pi_runner_acquisition: {
     class: 'rollout guard',
     purpose: 'Drops without an error (`RETURN NULL`) the claim or inbox-lease write of a Pi session unless the transaction declared `orbit.runner_supports_pi` = 1 and the assigned runner\'s persisted capabilities include `provider:pi` (a runner row locked by someone else also drops it), so neither an older server nor a runner without Pi support takes it.',
-    removalCondition: 'No apiserver that claims sessions or writes inbox leases without declaring `orbit.runner_supports_pi` still writes to this database, and every runner that can be assigned a Pi session reports `provider:pi` in its persisted capabilities, which the claim and lease paths check themselves.',
+    removalCondition: 'Every apiserver that claims sessions or writes inbox leases on this database declares `orbit.runner_supports_pi` and itself checks that the assigned runner\'s persisted capabilities include `provider:pi`, as QueueService.trySessionClaim and the runner lease routes do.',
   },
   guard_session_engine_acquisition: {
     class: 'rollout guard',
@@ -107,7 +107,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   open_list_bump_owner: {
     class: 'event',
-    purpose: 'Once per statement, bumps the list-freshness epoch (`open_list_epoch`, through `open_list_bump`, which takes a free shard with SKIP LOCKED or opens a new one) of every account whose rows changed in the table it is attached to, so their open lists reload; for `workspace` it keys the bump by workspace, for `session_request` by the peers\' workspace, and on `project_integration_job` it ignores heartbeat-only updates of a RUNNING job.',
+    purpose: 'Once per statement, bumps the list-freshness epoch (`open_list_epoch`, through `open_list_bump`, which takes a free shard with SKIP LOCKED or opens a new one) of every account whose rows changed in the table it is attached to, so their open lists reload; for `workspace` it keys the bump by workspace, for `session_request` by the peers\' workspace and listed-ness, and on `project_integration_job` it ignores an update of a job that stays RUNNING when only its heartbeat, `updated_at`, phase, round, step, step start, output time or current check moved.',
   },
   open_list_bump_session: {
     class: 'event',
@@ -131,11 +131,11 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   open_list_bump_workspace_update: {
     class: 'event',
-    purpose: 'Once per statement, bumps the workspace\'s list-freshness epoch (`open_list_epoch`) when a workspace update changes a column other than its work-directory probe, clone and repository bookkeeping, or moves it to another owner.',
+    purpose: 'Once per statement, bumps the workspace\'s list-freshness epoch (`open_list_epoch`) when a workspace update moves it to another owner or changes any column other than its work directory path and that path\'s create and git-init settings, its work-directory probe, and its clone and repository bookkeeping.',
   },
   open_list_evidence_review_turn: {
-    class: 'effect',
-    purpose: 'When a conversation turn whose client turn id is `evidence-review:v1:<evidence id>` is inserted, stamps that completion evidence\'s `review_turn_at` with the turn\'s creation time, which starts its review deadline.',
+    class: 'derived',
+    purpose: 'When a conversation turn whose client turn id is `evidence-review:v1:<evidence id>` is inserted, copies the turn\'s creation time to that completion evidence\'s `review_turn_at`, so the open-list version can tell when the review window closes without joining turns; the review hold itself reads the turn, not this column.',
   },
   outcome_append_only_guard: {
     class: 'guard',
@@ -143,7 +143,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   project_acceptance_definition_normalize: {
     class: 'derived',
-    purpose: 'Trims a project acceptance criterion\'s text, verification method and override reason, starts its revisions at 1 on insert, raises `revision` and `semantic_revision` when the text, method or satisfied-by mode changes, and recomputes `content_hash` and `semantic_hash`.',
+    purpose: 'Trims a project acceptance criterion\'s text, verification method and override reason, starts its revisions at 1 on insert, raises `revision` when the text, method or satisfied-by mode changes and `semantic_revision` only when the text or satisfied-by mode does, recomputes `content_hash` and `semantic_hash`, and stamps `updated_at` on an update.',
   },
   project_action_commit_immutable: {
     class: 'guard',
@@ -175,7 +175,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   project_completion_contract_definition_trigger: {
     class: 'derived',
-    purpose: 'At COMMIT (deferred constraint trigger), refreshes the project\'s `project_completion_contract` snapshot and revisions after one of its acceptance criterion definitions is inserted, updated or deleted, unless the project is gone.',
+    purpose: 'At COMMIT (deferred constraint trigger), refreshes the project\'s `project_completion_contract` snapshot and revisions after one of its acceptance criterion definitions is inserted, updated or deleted, unless the project is gone, locking the project row (FOR NO KEY UPDATE) and then the contract row to do it.',
   },
   project_completion_contract_member_trigger: {
     class: 'derived',
@@ -186,8 +186,9 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
     purpose: 'Refreshes the project\'s `project_completion_contract` snapshot and revisions when a project is inserted or its goal, instructions, budgets, limits, convergence thresholds or config revision change.',
   },
   project_coordinator_identity_window_repair: {
-    class: 'effect',
-    purpose: 'Before a project\'s coordinator workspace changes, records the outgoing workspace as `project_runtime.coordinator_identity_landing_id` when the identity is DERIVED, none is recorded yet, and that workspace holds the project\'s COORDINATOR membership.',
+    class: 'rollout guard',
+    purpose: 'Before a project\'s coordinator workspace changes, records the outgoing workspace as `project_runtime.coordinator_identity_landing_id` when the identity is DERIVED, none is recorded yet, and that workspace holds the project\'s COORDINATOR membership, so that the reconcile at COMMIT does not take a coordinator an older server derived from the workspace for one a person chose.',
+    removalCondition: 'No apiserver that seats a project\'s coordinator without recording `project_runtime.coordinator_identity_landing_id` still writes to this database, and no DERIVED `project_runtime` row without that value is left whose COORDINATOR member is the project\'s coordinator workspace.',
   },
   project_coordinator_pointer_guard: {
     class: 'guard',
@@ -235,43 +236,49 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   project_rollup_candidate_note_edges: {
     class: 'derived',
-    purpose: 'Once per statement, when task dependency edges are updated or deleted, queues each OPEN project task that depended through them in `project_rollup_candidate`, so its project rollup is recomputed.',
+    purpose: 'Once per statement, when task dependency edges are updated or deleted, appends each OPEN project task that depended through them to `project_rollup_candidate`, the superset of tasks whose lane the project list has to work out for itself instead of counting by status.',
   },
   project_rollup_candidate_note_insert: {
     class: 'derived',
-    purpose: 'Once per statement, queues each inserted project task that is OPEN, or is a non-verifier VERIFICATION_PASSED task not CANCELLED or FAILED, in `project_rollup_candidate`, so its project rollup is recomputed.',
+    purpose: 'Once per statement, appends each inserted project task that is OPEN, or is a non-verifier VERIFICATION_PASSED task not CANCELLED or FAILED, to `project_rollup_candidate`, the superset of tasks whose lane the project list has to work out for itself instead of counting by status.',
   },
   project_rollup_candidate_note_update: {
     class: 'derived',
-    purpose: 'Once per statement, queues in `project_rollup_candidate` each project task whose status, owner, project, policy or verification subject changed while it still counts, and each OPEN dependent of a task that just became DONE, terminal or superseded, so their project rollups are recomputed.',
+    purpose: 'Once per statement, appends to `project_rollup_candidate`, the superset of tasks whose lane the project list has to work out for itself instead of counting by status, each project task that is OPEN or a live non-verifier VERIFICATION_PASSED task and whose status, owner, project, policy or verification subject changed, and each OPEN dependent of a task that just became DONE, terminal or superseded.',
   },
   project_task_status_count_sync: {
     class: 'derived',
     purpose: 'Once per statement, keeps `project_task_status_count` (tasks per project and status) in step with task inserts, deletes and status or project moves.',
   },
   protect_builtin_antigravity_provider_guard: {
-    class: 'guard',
-    purpose: 'Refuses deleting or renaming the `antigravity` model provider with SQLSTATE 23514 (`check_violation`, no message code), since that slug is reserved for the built-in runtime.',
+    class: 'rollout guard',
+    purpose: 'Refuses deleting or renaming the `antigravity` model provider row with SQLSTATE `check_violation` (no message code), because the row is a fence for an older server that does not know Antigravity is built in: looked up there as a custom provider, its deliberately invalid key fails before Antigravity work can run as Claude, and its unique slug keeps an account from taking the name.',
+    removalCondition: 'No apiserver that does not know `antigravity` as a built-in engine, and so would look it up in `model_provider` or let a provider be created under it, still uses this database.',
   },
   protect_builtin_cursor_provider_guard: {
-    class: 'guard',
-    purpose: 'Refuses deleting or renaming the `cursor` model provider with SQLSTATE 23514 (`check_violation`, no message code), since that slug is reserved for the built-in engine.',
+    class: 'rollout guard',
+    purpose: 'Refuses deleting or renaming the `cursor` model provider row with SQLSTATE `check_violation` (no message code), because the row is a fence for an older server that does not know Cursor is built in: looked up there as a custom provider, its deliberately invalid key fails before Cursor work can run as Claude, and its unique slug keeps an account from taking the name.',
+    removalCondition: 'No apiserver that does not know `cursor` as a built-in engine, and so would look it up in `model_provider` or let a provider be created under it, still uses this database.',
   },
   protect_builtin_grok_provider_guard: {
-    class: 'guard',
-    purpose: 'Refuses deleting or renaming the `grok` model provider with SQLSTATE 23514 (`check_violation`, no message code), since that slug is reserved for the built-in engine.',
+    class: 'rollout guard',
+    purpose: 'Refuses deleting or renaming the `grok` model provider row with SQLSTATE `check_violation` (no message code), because the row is a fence for an older server that does not know Grok is built in: looked up there as a custom provider, its deliberately invalid key fails before Grok work can run as Claude, and its unique slug keeps an account from taking the name.',
+    removalCondition: 'No apiserver that does not know `grok` as a built-in engine, and so would look it up in `model_provider` or let a provider be created under it, still uses this database.',
   },
   protect_builtin_opencode_provider_guard: {
-    class: 'guard',
-    purpose: 'Refuses deleting or renaming the `opencode` model provider with SQLSTATE 23514 (`check_violation`, no message code), since that slug is reserved for the built-in runtime.',
+    class: 'rollout guard',
+    purpose: 'Refuses deleting or renaming the `opencode` model provider row with SQLSTATE `check_violation` (no message code), because the row is a fence for an older server that does not know OpenCode is built in: looked up there as a custom provider, its deliberately invalid key fails before OpenCode work can run as Claude, and its unique slug keeps an account from taking the name.',
+    removalCondition: 'No apiserver that does not know `opencode` as a built-in engine, and so would look it up in `model_provider` or let a provider be created under it, still uses this database.',
   },
   protect_builtin_orbit_provider_guard: {
-    class: 'guard',
-    purpose: 'Refuses deleting or renaming the `orbit` model provider with SQLSTATE 23514 (`check_violation`, no message code), since that slug is reserved for the platform.',
+    class: 'rollout guard',
+    purpose: 'Refuses deleting or renaming the `orbit` model provider row with SQLSTATE `check_violation` (no message code), because the row is a fence for an older server that does not know `orbit` is the platform\'s own provider for landing sessions: looked up there as a custom provider, its deliberately invalid key fails before a landing session can run as Claude, and its unique slug keeps an account from taking the name.',
+    removalCondition: 'No apiserver that does not know `orbit` as the platform\'s landing-session provider, and so would look it up in `model_provider` or let a provider be created under it, still uses this database.',
   },
   protect_builtin_pi_provider_guard: {
-    class: 'guard',
-    purpose: 'Refuses deleting or renaming the `pi` model provider with SQLSTATE 23514 (`check_violation`, no message code), since that slug is reserved for the built-in engine.',
+    class: 'rollout guard',
+    purpose: 'Refuses deleting or renaming the `pi` model provider row with SQLSTATE `check_violation` (no message code), because the row is a fence for an older server that does not know Pi is built in: looked up there as a custom provider, its deliberately invalid key fails before Pi work can run as Claude, and its unique slug keeps an account from taking the name.',
+    removalCondition: 'No apiserver that does not know `pi` as a built-in engine, and so would look it up in `model_provider` or let a provider be created under it, still uses this database.',
   },
   provider_dispatch_slug_guard: {
     class: 'guard',
@@ -294,8 +301,9 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
     purpose: 'At COMMIT (deferred constraint trigger), refuses a newly inserted task-work session whose task still has a prerequisite whose supersession tail is not satisfied, with `DISPATCH_DEPENDENCY_CHANGED`.',
   },
   session_engine_from_task_pin: {
-    class: 'derived',
-    purpose: 'On insert of a task-work session with no engine, copies the engine its task pins when the task\'s provider is the session\'s provider.',
+    class: 'rollout guard',
+    purpose: 'On insert of a task-work session with no engine, copies the engine its task pins when the task\'s provider is the session\'s provider, so a session created by an older server that knows no engine column does not start on an engine other than the pinned one.',
+    removalCondition: 'No apiserver that inserts a task-work session without recording `session.engine` still writes to this database.',
   },
   session_engine_immutable: {
     class: 'guard',
@@ -303,7 +311,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   session_help_ask_guard: {
     class: 'guard',
-    purpose: 'Refuses changing whether a session is a help Ask after it was created with `HELP_ASK_IMMUTABLE`.',
+    purpose: 'Refuses any change of a session\'s `help_ask`, which makes it a help Ask, after it was created, with `HELP_ASK_IMMUTABLE`.',
   },
   session_listed_at_on_settle: {
     class: 'derived',
@@ -319,7 +327,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   session_merge_receipt_immutable: {
     class: 'guard',
-    purpose: 'Refuses any update of a merge receipt with `MERGE_RECEIPT_IMMUTABLE`, except clearing its `task_id` with every other column unchanged.',
+    purpose: 'Refuses any update of a merge receipt with `MERGE_RECEIPT_IMMUTABLE`, except clearing its `task_id` with every other column unchanged but `checkpoint_id`, which the exception does not compare; clearing `checkpoint_id` alone is refused even when its own foreign key does it, so deleting a task whose checkpoint a receipt names is refused too.',
   },
   session_phase_from_facts: {
     class: 'derived',
@@ -343,7 +351,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   session_schedule_chat_guard: {
     class: 'guard',
-    purpose: 'Refuses changing whether a session is the Scheduled page chat after it was created with `SCHEDULE_CHAT_IMMUTABLE`.',
+    purpose: 'Refuses any change of a session\'s `schedule_chat_at`, which makes it the Scheduled page chat, after it was created, with `SCHEDULE_CHAT_IMMUTABLE`.',
   },
   session_source_freeze_guard: {
     class: 'guard',
@@ -355,11 +363,12 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   session_wiki_chat_space_guard: {
     class: 'guard',
-    purpose: 'Refuses changing whether a session is a wiki chat after it was created with `WIKI_CHAT_SPACE_IMMUTABLE`.',
+    purpose: 'Refuses any change of a session\'s `wiki_chat_space_id`, which makes it a chat about that wiki space, after it was created, with `WIKI_CHAT_SPACE_IMMUTABLE`.',
   },
   sync_session_completed_at: {
-    class: 'derived',
-    purpose: 'Keeps `session.archived_at` and `session.completed_at` equal, copying whichever one a write changed into the other; installed as a rolling-upgrade bridge for servers that only knew `archived_at`, but current code still writes `completed_at` alone and filters on `archived_at`, so it cannot go until nothing reads or writes `archived_at`.',
+    class: 'rollout guard',
+    purpose: 'Keeps `session.archived_at` and `session.completed_at` equal, copying whichever one an update changed into the other and letting `completed_at` win on insert and when both change, so that servers from before `completed_at` and servers that write it see the same sessions as completed.',
+    removalCondition: 'No apiserver that completes or restores a session through `archived_at` alone, or that reads `archived_at` without `completed_at`, still uses this database.',
   },
   task_aggregate_parent_child_delete_touch: {
     class: 'serializer',
@@ -367,7 +376,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_aggregate_parent_shape_guard: {
     class: 'guard',
-    purpose: 'Refuses with `TASK_AGGREGATE_PARENT_ACTIVATION` a task write that would hand the completion of a task with a live work session to its subtasks, after locking the projects and the old and new parent in a fixed order (NOWAIT on update: `TASK_AGGREGATE_PROJECT_BUSY`, `TASK_AGGREGATE_PARENT_BUSY`, `TASK_AGGREGATE_SCOPE_MOVED`), and touches `updated_at` on the parents it moves between.',
+    purpose: 'Refuses with `TASK_AGGREGATE_PARENT_ACTIVATION` a task write that would hand the completion of a task with a live work session to its subtasks, after locking the projects and the old and new parent in a fixed order (waiting on insert; NOWAIT on update, refusing with `TASK_AGGREGATE_PROJECT_BUSY` or `TASK_AGGREGATE_PARENT_BUSY`), refuses either write with `TASK_AGGREGATE_SCOPE_MOVED` when one of those tasks changed project meanwhile (all three SQLSTATE `lock_not_available`, retryable), and touches `updated_at` on the parents it moves between.',
   },
   task_attempt_checkpoint_guard: {
     class: 'guard',
@@ -379,7 +388,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_attempt_result_guard: {
     class: 'guard',
-    purpose: 'Refuses rewriting a closed attempt\'s result (`ATTEMPT_OUTCOME_IMMUTABLE`), moving its status backwards (`ATTEMPT_STATUS_MONOTONIC`), changing its budget (`ATTEMPT_BUDGET_FROZEN`), lowering its steer count (`ATTEMPT_STEERS_MONOTONIC`) or withdrawing a wind-down request (`ATTEMPT_WIND_DOWN_IRREVOCABLE`), and stamps `updated_at`.',
+    purpose: 'Refuses rewriting a closed attempt\'s result (`ATTEMPT_OUTCOME_IMMUTABLE`) and, on any attempt, moving its status backwards (`ATTEMPT_STATUS_MONOTONIC`), changing its budget (`ATTEMPT_BUDGET_FROZEN`), lowering its steer count (`ATTEMPT_STEERS_MONOTONIC`) or withdrawing a wind-down request (`ATTEMPT_WIND_DOWN_IRREVOCABLE`), and stamps `updated_at`.',
   },
   task_checkpoint_immutable: {
     class: 'guard',
@@ -395,7 +404,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_convergence_counters_monotonic: {
     class: 'guard',
-    purpose: 'Refuses lowering a task\'s scope revision (`SCOPE_REVISION_MONOTONIC`) or attempt generation (`ATTEMPT_GENERATION_MONOTONIC`), or lowering a convergence counter on the same revision (`CONVERGENCE_COUNTER_REGRESSED`) unless progress was just recorded and a resettable counter goes to zero.',
+    purpose: 'Refuses lowering a task\'s scope revision (`SCOPE_REVISION_MONOTONIC`) and, while the scope revision stays the same, lowering its attempt generation (`ATTEMPT_GENERATION_MONOTONIC`) or a convergence counter (`CONVERGENCE_COUNTER_REGRESSED`), except that a write recording new progress may set a resettable counter to zero.',
   },
   task_convergence_decision_fence: {
     class: 'guard',
@@ -431,7 +440,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_dispatch_epoch_bump_edges_update: {
     class: 'derived',
-    purpose: 'Once per statement, advances `task_dispatch_epoch` for each task on either side of a changed dependency edge, so a run request made before the change no longer matches.',
+    purpose: 'Once per statement, advances `task_dispatch_epoch` for the waiting task (`task_id`) of each updated dependency edge, both the one it named before the update and the one it names after, so a run request made before the change no longer matches; the prerequisite\'s epoch is not touched.',
   },
   task_dispatch_epoch_bump_update: {
     class: 'derived',
@@ -443,7 +452,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_done_canonical_writer_fence: {
     class: 'guard',
-    purpose: 'Refuses lowering a task\'s `completion_fence_revision` (`TASK_COMPLETION_FENCE_REVISION_DOWNGRADE`) and, for a fenced task, moving it to DONE without the completion fact it declares (a verdict, an executable acceptance, a confirmed current evidence revision, an owner confirmation, all children done, or a passing verifier) with `TASK_DONE_CANONICAL_FACT_REQUIRED`.',
+    purpose: 'Refuses lowering a task\'s `completion_fence_revision` (`TASK_COMPLETION_FENCE_REVISION_DOWNGRADE`) and, for a fenced task, moving it to DONE without the completion fact its completion criterion or completion policy asks for (a verdict, a confirmed current evidence revision, an owner confirmation, all children done, or a passing verifier) with `TASK_DONE_CANONICAL_FACT_REQUIRED`; for an EXECUTABLE task it checks only that an acceptance command and expected exit code are declared, not that the command ran.',
   },
   task_fork_guard: {
     class: 'guard',
@@ -471,7 +480,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_scope_freeze_guard: {
     class: 'guard',
-    purpose: 'Refuses changing a running convergence-managed task\'s title, description or acceptance criteria without moving to a recorded scope revision that holds exactly that text, and moving to an unrecorded revision, with `SCOPE_FROZEN`, `SCOPE_REVISION_NOT_RECORDED` or `SCOPE_REVISION_CONTENT_MISMATCH`.',
+    purpose: 'Refuses changing the title, description or acceptance criteria of a task that has a recorded scope revision and is IN_PROGRESS or ever had an attempt, unless the write moves it to a recorded revision that holds exactly that text (`SCOPE_FROZEN`, `SCOPE_REVISION_NOT_RECORDED`, `SCOPE_REVISION_CONTENT_MISMATCH`), and refuses raising any task\'s `scope_revision` to an unrecorded one while its text stays the same (`SCOPE_REVISION_NOT_RECORDED`).',
   },
   task_scope_revision_authority_guard: {
     class: 'guard',
@@ -499,7 +508,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_verdict_revision_advance: {
     class: 'derived',
-    purpose: 'Sets `verdict_revision` to 1 when a task is inserted with a verdict, and raises it by one when the verdict changes and the writer did not.',
+    purpose: 'Sets `verdict_revision` to 1 when a task is inserted with a verdict and a revision of 0, and raises it by one when an update sets a different verdict and the writer did not move the revision itself; clearing a verdict does not raise it.',
   },
   task_verdict_revision_monotonic: {
     class: 'guard',
@@ -511,7 +520,7 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
   },
   task_verification_carrier_status_derive: {
     class: 'derived',
-    purpose: 'For a verifier task, forces completion criterion VERIFICATION and policy MANUAL with no acceptance command, and derives its status from its verdict (DONE with one, OPEN again without), refusing to attach a task that already has completion evidence (`VERIFIER_ATTACH_COMPLETION_EVIDENCE_EXISTS`), a verdict on a retired verifier (`RETIRED_VERIFIER_VERDICT_REFUSED`) and a status other than DONE beside a verdict (`VERIFIER_STATUS_DERIVED_FROM_VERDICT`).',
+    purpose: 'For a verifier task, forces completion criterion VERIFICATION and policy MANUAL with no acceptance command, and derives its status from its verdict (DONE with one, OPEN again without), refusing to attach a task that already has completion evidence (`VERIFIER_ATTACH_COMPLETION_EVIDENCE_EXISTS`), a new verdict on a cancelled, retired or superseded verifier (`RETIRED_VERIFIER_VERDICT_REFUSED`) and a status other than DONE beside a verdict (`VERIFIER_STATUS_DERIVED_FROM_VERDICT`).',
   },
   task_verification_finding_fence: {
     class: 'guard',
