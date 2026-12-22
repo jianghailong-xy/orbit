@@ -18,6 +18,8 @@
  *        `policyRevision` is unchanged.
  *      - Returns to `AWAITING_OWNER` when `riskLevel` increases (`LOW -> MEDIUM`), when
  *        `requiresOwnerReview` is set, OR when `policyRevision` changes.
+ *   3. A project with no coordinator, or one whose coordinator has no checkout: every job of a candidate and of its
+ *      catch-up child is queued under the session the first PREPARE_CANDIDATE ran under, or no runner could claim it.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-smart-catchup.pg.spec.ts
  */
@@ -1094,5 +1096,72 @@ test('Agent-First Landing P2c: 3-cycle Smart Catch-Up (D3), transitive deltas, a
     });
     assert.deepEqual(qFollow.candidates.map((c) => c.id), [q1Judging.id]);
     assert.equal(qFollow.latestInLineage?.state, 'AWAITING_OWNER');
+  });
+
+  await t.test('3. a project whose coordinator is gone, or has no checkout, queues every candidate job under the session that prepared it', async () => {
+    for (const coordinator of ['NONE', 'NO_CHECKOUT'] as const) {
+      const w = await seedProject(prisma, { label: `host-${coordinator.toLowerCase().replace('_', '-')}`, authority: 'AUTOMATIC' });
+      const workSessionId = randomUUID();
+      await prisma.session.create({
+        data: {
+          id: workSessionId, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runnerId,
+          taskId: w.taskId, startsTaskWork: true, title: 'did the work', prompt: 'work', dispatchOrigin: SessionDispatchOrigin.USER,
+        },
+      });
+      if (coordinator === 'NONE') {
+        await prisma.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: null } });
+      } else {
+        await prisma.session.update({ where: { id: w.coordinatorSessionId }, data: { workspaceId: null } });
+      }
+      const hosts = async (landingId: string) => (await prisma.projectIntegrationJob.findMany({
+        where: { landingId }, orderBy: { createdAt: 'asc' }, select: { kind: true, sessionId: true },
+      })).map((job) => [job.kind, job.sessionId]);
+      /** One candidate from its prepared tree to its verdict, with one shell step. */
+      const judge = async (candidateId: string, baseSha: string, treeSha: string) => {
+        const prep = await svcs.candidates.onPrepareCompleted({
+          ownerId: w.ownerId, candidateId, outcome: 'READY', baseSha, candidateCommitSha: sha('c'), candidateTreeSha: treeSha,
+        });
+        const plan = await svcs.policyGate.submitPlan({
+          ownerId: w.ownerId, projectId: w.projectId, candidateId, actingSessionId: prep.policySessionId!,
+          rawPlan: {
+            riskLevel: 'LOW', rationale: 'one check', staticDiffFindings: [], wikiSourcesUsed: [], explicitlySkipped: [],
+            stages: [{ stageIndex: 0, steps: [{ kind: 'SHELL', id: 'unit', name: 'Unit tests', command: 'npm test', why: 'the check' }] }],
+          },
+        });
+        await svcs.candidates.onShellStepCompleted({
+          ownerId: w.ownerId, integrationJobId: plan.shellJobsQueued[0]!, jobState: 'READY', exitCode: 0, summary: 'ok',
+        });
+        const judging = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: candidateId } });
+        return svcs.policyGate.recordVerdict({
+          ownerId: w.ownerId, projectId: w.projectId, candidateId, actingSessionId: judging.policySessionId!,
+          rawVerdict: { verdict: 'PASS', summary: 'green' },
+        });
+      };
+      const everyJob = [['PREPARE_CANDIDATE', workSessionId], ['LANDING_STEP_SHELL', workSessionId], ['LAND_CANDIDATE', workSessionId]];
+
+      const parent = await svcs.candidates.createCandidate({
+        ownerId: w.ownerId, projectId: w.projectId, codebaseId: w.codebaseId, sourceTaskIds: [w.taskId],
+        sourceCommits: [{ taskId: w.taskId, sha: sha('a'), ref: `refs/heads/orbit/task/${w.taskId}` }],
+        hostSessionId: workSessionId,
+      });
+      assert.equal((await judge(parent.candidateId, sha('1'), sha('d'))).candidateState, 'LANDING');
+      const parentRow = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: parent.candidateId } });
+      assert.deepEqual(await hosts(parentRow.landingId), everyJob, coordinator);
+
+      // The catch-up child has prepared nothing yet, so its first job goes where its parent's went; the owner's approval
+      // queues its landing there too.
+      const moved = await svcs.candidates.handleUpstreamMoved({
+        ownerId: w.ownerId, candidateId: parent.candidateId, oldBaseSha: sha('1'), newBaseSha: sha('2'),
+      });
+      assert.equal(moved.action, 'SPAWNED_CHILD');
+      await prisma.projectLandingPolicy.updateMany({ where: { projectId: w.projectId }, data: { authority: 'ASK_OWNER' } });
+      assert.equal((await judge(moved.childCandidateId!, sha('2'), sha('e'))).candidateState, 'AWAITING_OWNER');
+      const approved = await svcs.candidates.approveCandidate({
+        ownerId: w.ownerId, projectId: w.projectId, candidateId: moved.childCandidateId!, actingSessionId: undefined,
+        candidateTreeSha: sha('e'), policyRevision: 1,
+      });
+      assert.equal(approved.state, 'LANDING');
+      assert.deepEqual(await hosts(moved.childLandingId!), everyJob, `${coordinator}, the catch-up child`);
+    }
   });
 });

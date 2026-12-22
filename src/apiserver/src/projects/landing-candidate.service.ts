@@ -77,6 +77,7 @@ import {
   type LandingApprovalBinding,
   type LandingApprovalOutcome,
 } from './landing-owner-review';
+import { candidateHostSession } from './landing-candidate-host-session';
 import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
 import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
@@ -1627,6 +1628,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       where: { id: candidate.projectId, ownerId: candidate.ownerId },
       select: { coordinatorSessionId: true },
     });
+    const host = await candidateHostSession(tx, {
+      coordinatorSessionId: project?.coordinatorSessionId, landingId: candidate.landingId,
+    });
     const existingJobs = await tx.projectIntegrationJob.count({
       where: { landingId: candidate.landingId, kind: 'LAND_CANDIDATE' },
     });
@@ -1640,7 +1644,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         codebaseId: candidate.codebaseId,
         kind: 'LAND_CANDIDATE',
         generation,
-        sessionId: project?.coordinatorSessionId ?? null,
+        sessionId: host.sessionId,
         landingId: candidate.landingId,
         serialKey: candidate.serialKey,
         targetRef: candidate.upstreamRef,
@@ -1681,7 +1685,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
     return {
       landJobId,
-      wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+      wakeRunnerId: host.wakeRunnerId,
     };
   }
 
@@ -2559,6 +2563,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         }),
       ]);
 
+      const host = await candidateHostSession(tx, {
+        coordinatorSessionId: project?.coordinatorSessionId, landingId: parent.landingId,
+      });
+
       const openedChildLanding = await openCandidateLanding(tx, {
         ownerId: parent.ownerId,
         projectId: parent.projectId,
@@ -2600,7 +2608,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           codebaseId: parent.codebaseId,
           kind: 'PREPARE_CANDIDATE',
           generation: 1,
-          sessionId: project?.coordinatorSessionId ?? null,
+          sessionId: host.sessionId,
           landingId: openedChildLanding.id,
           serialKey: candidatePrepareSerialKey(childCandidateId),
           targetRef: childCandidateRef,
@@ -2623,7 +2631,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         childPrepareJobId,
         catchUpAttempt: nextAttempt,
         openItemId: null,
-        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+        wakeRunnerId: host.wakeRunnerId,
       };
     }, loggedRetry(this.logger, 'landingCandidate.handleUpstreamMoved'));
 
