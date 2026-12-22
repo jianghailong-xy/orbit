@@ -1011,9 +1011,9 @@ const WIKI_DOC_WRITE_TEMPLATE = `# Task: write the document «%s», section %d
 - An abbreviation or a number from a contract or a design document (such as RFC-7, §12 or G0–G6) is explained in half a sentence where it first appears, before it is used; if you cannot explain it, do not use the abbreviation, and say directly the thing it stands for.
 - Transition and summary sentences may go without ids, but must not bring in a new fact the materials do not have (a new name, number, path or conclusion).
 - Write no fact the materials do not have. Where materials conflict, write the current state, with a sentence on the change where one is needed.
-- Code names, paths and commands go in backticks, written as in the original. About %d characters long.
+- Code names, paths and commands go in backticks, written as in the original. About %d characters long.%s
 
-%s## Quotes
+## Quotes
 After the body, on a line of its own, write "Quotes:", then a line of verbatim quote for each id the body uses: a short passage copied exactly from that material's original that supports your sentence (10–80 characters, not a character changed, not translated, not two places joined together, no ellipsis). Every id that appears in the body must have a line of quote.
 [D1] "……"
 [S3] "……"
@@ -1043,9 +1043,9 @@ const WIKI_DOC_OVERVIEW_TEMPLATE = `# Task: write the document «%s», section %
 ## How to write
 - In a paragraph or two, tell the reader what this document is about, how it works and what they will know once they have read it; point out the few most important things.
 - Sum up only what the sections below already say, and bring in no new fact. Every sentence that states a fact ends with the [F<n>] the section below uses for that fact, using only the ids listed above.
-- Write no empty phrases such as "this document will introduce".
+- Write no empty phrases such as "this document will introduce".%s
 
-%s## Output format
+## Output format
 Output only what follows, with no preamble:
 ### %s
 <body>
@@ -1064,31 +1064,21 @@ One line an id, and only these:
 
 
 /**
- * What a section of a kind a diagram is offered to is told about it (contract `docs.diagram`), after how to write and
- * before the quotes: what the diagram may be, the flowchart the server reads, and the check it is kept by.
+ * What a section of a kind a diagram is offered to is told about it (contract `docs.diagram`), as a final
+ * omit-by-default bullet inside `## How to write`: when a diagram earns its place, the flowchart syntax the server
+ * reads, and the grounding check it is kept by.
  */
-export function wikiDocDiagramOffer(what: string): string {
+export function wikiDocDiagramOffer(): string {
   const words = WIKI_DOC_DIAGRAM_RULES.structureWords;
-  return `## Diagram
-${what} Leave it out when your sentences do not give enough for one. Put it in the body, after the paragraph it pictures, as a Mermaid flowchart in a fenced block:
-\`\`\`mermaid
-flowchart LR
-  A["label"] --> B("label")
-  B -->|"label"| C{"label"}
-  subgraph G["label"]
-    C
-  end
-\`\`\`
-- Only \`flowchart LR\` or \`flowchart TB\`: nodes as \`id["label"]\`, \`id("label")\`, \`id[("label")]\` for a store or \`id{"label"}\` for a decision; links as \`-->\`, \`-.->\` or \`-->|"label"|\`; \`subgraph id["label"]\` … \`end\` to group parts. No styles, no classes, no other kind of diagram.
-- Write the labels in the language your sentences are written in (Chinese sentences, Chinese labels), and take every word of a label from your sentences that carry ids (another ending of the same word, such as "claim" for "claims", is the same word, and so is a word inside a code name, such as "session" in \`sessionId\`); beyond those, a label may use only ${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}. A label with any other word of three letters or more drops the whole diagram. No ids inside the diagram.
-- A dozen nodes or so, never more than ${WIKI_DOC_DIAGRAM_RULES.nodesMax}; each label a few words.
-
-`;
+  return '\n- Optional diagram (omit by default): most sections need no diagram. '
+    + 'Include at most one diagram only when a flow crosses multiple components or has non-trivial states, loops or converging branches that prose alone makes hard to follow; '
+    + 'never draw one for a straight sequence of steps, a single condition or threshold check, or anything a paragraph or short list already makes clear. '
+    + 'When one truly earns its place, put a fenced `mermaid` block after the paragraph it pictures, starting with `flowchart LR` or `flowchart TB`: '
+    + 'nodes `id["label"]`, `id("label")`, `id[("label")]` or `id{"label"}`; links `-->`, `-.->` or `-->|"label"|`; `subgraph id["label"]` … `end` '
+    + `(no styles, classes, material ids, or other diagram types; at most ${WIKI_DOC_DIAGRAM_RULES.nodesMax} nodes, each label a few words). `
+    + 'Write labels in the same language as your sentences, taking every word, number and code name from your cited sentences (another ending such as "claim" for "claims" counts, and so does a word inside a code name such as "session" in `sessionId`), '
+    + `plus only ${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}; any other word of three letters or more drops the whole diagram.`;
 }
-
-/** The offer as a section's write prompt makes it, and as an overview's does. */
-const SECTION_DIAGRAM = 'This section may carry one diagram where a picture makes it clearer: the steps of a flow and where it branches, or the parts and what connects them.';
-const OVERVIEW_DIAGRAM = 'This overview may carry one diagram of the whole document: its main parts and what connects them, or its main flow.';
 
 /**
  * A piece's first line as the model reads it (`wikiDocHeader`): what it is, where it is, and — a record — who said
@@ -1204,7 +1194,7 @@ export function wikiDocWritePrompt(doc: WikiDocsPlanDoc, index: number, state: r
     WIKI_DOC_WRITE_TEMPLATE,
     doc.title, index + 1, doc.question, audience(doc), outline(doc, index), section.title, kindWord(section.kind),
     section.length, section.covers, stateText, materials, section.length,
-    wikiDocOffersDiagram(section.kind) ? wikiDocDiagramOffer(SECTION_DIAGRAM) : '', section.title,
+    wikiDocOffersDiagram(section.kind) ? wikiDocDiagramOffer() : '', section.title,
   );
 }
 
@@ -1221,7 +1211,7 @@ export function wikiDocOverviewPrompt(doc: WikiDocsPlanDoc, index: number, secti
   return goSprintf(
     WIKI_DOC_OVERVIEW_TEMPLATE,
     doc.title, index + 1, section.title, section.length, doc.question, audience(doc), section.covers,
-    sections.join('\n\n'), quotes.join('\n'), wikiDocOffersDiagram(section.kind) ? wikiDocDiagramOffer(OVERVIEW_DIAGRAM) : '', section.title,
+    sections.join('\n\n'), quotes.join('\n'), wikiDocOffersDiagram(section.kind) ? wikiDocDiagramOffer() : '', section.title,
   );
 }
 

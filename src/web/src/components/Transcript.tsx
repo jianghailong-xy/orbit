@@ -1,3 +1,4 @@
+import { HelpForError, WhyFailure } from './help/HelpLearnMore';
 import {
   ApartmentOutlined,
   ApiOutlined,
@@ -551,13 +552,16 @@ export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
 export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: AuthErrorHelp; seq?: number }) {
   const machine = help.runnerName || 'this runner';
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
+  const helpError = repair === 'invalidKey' ? 'provider.key-invalid'
+    : repair === 'updateRunner' ? 'runner.outdated' : repair === 'notInstalled' ? 'engine.not-installed' : undefined;
   const needsRetryText = keyProblem && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
   const onNeedRetryText = help.onNeedRetryText;
   useEffect(() => {
     if (needsRetryText) onNeedRetryText?.();
   }, [needsRetryText, onNeedRetryText]);
   return (
-    <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair}>
+    <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
@@ -664,13 +668,16 @@ export function AntigravityRepairCard({ repair, help, seq, ts }: {
   ts?: string;
 }) {
   const machine = help.runnerName || 'this runner';
+  const helpError = repair === 'updateRunner' ? 'runner.outdated'
+    : repair === 'notInstalled' ? 'engine.not-installed' : 'engine.signed-out';
   const needsRetryText = repair === 'needsKey' && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
   const onNeedRetryText = help.onNeedRetryText;
   useEffect(() => {
     if (needsRetryText) onNeedRetryText?.();
   }, [needsRetryText, onNeedRetryText]);
   return (
-    <div className="chat-authfix" data-seq={seq}>
+    <div className="chat-authfix" data-seq={seq} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
@@ -3412,6 +3419,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
               {!log || log.level === 'ERROR' ? '✖' : log.level === 'WARN' ? '⚠' : '·'}
             </span>
             <span className="chat-error-text">{log ? linkifyLogText(log.text) : node.message}</span>
+            {!log && <WhyFailure error={null} />}
             {(node.repeats ?? 1) > 1 && <span className="chat-error-repeat">×{node.repeats}</span>}
           </div>
         </Tooltip>
@@ -3633,8 +3641,11 @@ function AuthErrorCard({
   const signedInAccount = help?.accountLabel ?? help?.readyAccountLabel;
   const signedInTitle = `Signed in to ${engineLabel}${signedInAccount ? ` (${signedInAccount})` : ''}${help?.runnerName ? ` on “${help.runnerName}”` : ''}`;
   const continues = !help?.retryText && !!help?.nothingToResend;
+  // Signed back in, the card reports no failure, so it offers no help for one either.
+  const helpError = signedIn ? undefined : local ? 'engine.signed-out' : provider ? 'provider.key-invalid' : undefined;
   return (
-    <div className="chat-authfix" data-seq={seq} data-signed-in={signedIn ? 'true' : undefined}>
+    <div className="chat-authfix" data-seq={seq} data-signed-in={signedIn ? 'true' : undefined} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         {signedIn ? (
           <CheckCircleFilled className="chat-authfix-settled-ok" />
@@ -4027,7 +4038,8 @@ export function AutoRetryCard({
   }
 
   return (
-    <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
+    <div className="chat-quota" data-seq={seq} data-needs-you={needsYou} data-help-error={quota ? 'account.quota-exhausted' : undefined}>
+      {quota && <HelpForError error="account.quota-exhausted" />}
       <div className="chat-quota-head">
         {needsYou ? (
           <WarningFilled className="chat-quota-icon" />

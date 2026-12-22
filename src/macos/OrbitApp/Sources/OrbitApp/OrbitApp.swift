@@ -36,6 +36,8 @@ struct OrbitApp: App {
                 .environment(model)
                 .environment(launchAtLogin)
                 .environmentObject(updater)
+                // Sparkle's update state, for the window bar's status pill.
+                .environment(updater.status)
                 // Honor the saved Theme preference (System/Light/Dark) app-wide. Without this the
                 // dynamic color tokens follow the system appearance only, so the picker did nothing.
                 .preferredColorScheme(model.preferredColorScheme)

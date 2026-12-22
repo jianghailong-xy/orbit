@@ -2529,6 +2529,7 @@ final class ConsoleModel {
         }
         clearAwaitingReplyIfSatisfied()
         reconcileReplyContext()
+        placeAwaitingLandingCard()
         followPendingWaitingCard()
     }
 
@@ -6748,6 +6749,10 @@ final class ConsoleModel {
                 // waiting on somebody else — none of the three is something to point a reader at.
                 return waiting(PromotionCards.stage(promotionStanding(promotionID)) == .askingYou,
                                question: true)
+            case .landingCandidate(_, let candidateID):
+                // Merge or Decline on the card itself, by pressing.
+                guard isAwaitingLanding(candidateID) else { return nil }
+                return (card, BelowRow(rowID: card.id, isQuestion: false, glyph: .merge))
             case .escalatedItem(let itemID), .fusePause(let itemID):
                 // The owner answers one of these by pressing a door, not by replying — so it counts,
                 // and the bar is told it is not a question (see `openBelowRows`' doc).
@@ -6871,6 +6876,14 @@ final class ConsoleModel {
 
     /// What one landing card read of its candidate (`InlineLandingCandidateCardView`).
     func noteLandingCard(_ rowID: String, waitsOnOwner: Bool) {
+        // The card drawn apart from any call is counted with the delivered cards (`openBelowRows`).
+        if let card = decisionCards.first(where: { $0.id == rowID }) {
+            if !waitsOnOwner, case .landingCandidate(_, let candidateID) = card.kind, isAwaitingLanding(candidateID) {
+                awaitingLandingCandidate = nil
+                Task { await refreshRulerQuestions(force: true) }
+            }
+            return
+        }
         if waitingLandingIDs.contains(rowID) != waitsOnOwner {
             if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
         }
@@ -6881,6 +6894,26 @@ final class ConsoleModel {
             awaitingLandingCandidate = nil
             Task { await refreshRulerQuestions(force: true) }
         }
+    }
+
+    private func isAwaitingLanding(_ candidateID: String) -> Bool {
+        awaitingLandingCandidate.map { PublicID.storageKey($0.id) == PublicID.storageKey(candidateID) } ?? false
+    }
+
+    /// Draw the candidate waiting on the owner as a card of its own when no call in the loaded window
+    /// draws it, and let go of that card once one does: never both. A card whose candidate has been
+    /// answered stays where it was drawn, as the record its own read settles into.
+    private func placeAwaitingLandingCard() {
+        if let awaiting = awaitingLandingCandidate, let projectID, !state.items.isEmpty,
+           mountedAwaitingLandingItemID == nil {
+            deliver(.landingCandidate(projectID: projectID, candidateID: awaiting.id))
+        }
+        let mounted = decisionCards.filter { card in
+            guard case .landingCandidate(_, let candidateID) = card.kind else { return false }
+            return LandingCandidateCall.mountedItemID(candidateID: candidateID, in: state.items) != nil
+                || (isAwaitingLanding(candidateID) && mountedAwaitingLandingItemID != nil)
+        }.map(\.id)
+        if !mounted.isEmpty { decisionCards.removeAll { mounted.contains($0.id) } }
     }
 
     /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
@@ -7077,6 +7110,7 @@ final class ConsoleModel {
         if let rows = try? await api.projectCrossings(projectID: projectID) {
             adoptCrossings(rows)
         }
+        placeAwaitingLandingCard()
         // A press that arrived before this read now has its row to land on.
         scrollToPendingOwnerItem()
         followPendingWaitingCard()
@@ -8380,7 +8414,7 @@ final class ConsoleModel {
         let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: decisionCards,
                                         conversationCreatedAt: conversationCreatedAt)
-        guard let rowID = SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)
+        guard let rowID = SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows + waitingLandingRows)
         else { return }
         pendingWaitingCardAt = nil
         scrollTick += 1
@@ -8433,6 +8467,10 @@ final class ConsoleModel {
             }
             return LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)
                 ?? mountedAwaitingLandingItemID
+                ?? decisionCards.last {
+                    if case .landingCandidate = $0.kind { return true }
+                    return false
+                }?.id
         // The exception that became the owner's, and the pause they lift: both by their own item's
         // id, which is the address the card was delivered under (`ExceptionCards.cards`). A pause
         // is drawn as the pause card because that is the card it is; every other item the owner's

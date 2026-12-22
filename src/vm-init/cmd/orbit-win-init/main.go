@@ -48,7 +48,7 @@ func terminate(path string, err error) []byte {
 func main() {
 	p := paths{base: baseDir, scratch: scratch}
 	if len(os.Args) >= 2 && os.Args[1] == "ctl" {
-		os.Exit(ctl.Main(os.Args[2:], p.control(), os.Stdin, os.Stdout, os.Stderr))
+		os.Exit(ctl.Windows(p.control()).Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "bake" {
 		os.Exit(bakeMain(os.Args[2:]))

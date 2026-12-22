@@ -1,52 +1,37 @@
 import { rightSlot, useRightSlot } from './rightSlot';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-/** The help drawer's two tabs (board docs/mocks/help-center/01-web.png ①). */
-export type HelpTab = 'articles' | 'ask';
-
 /** Where the full help center lives; the drawer's ↗ and the account menu's Help center row open it. */
 export const HELP_PATH = '/help';
 
 /**
  * Any page can open the drawer without importing it: a `window` CustomEvent of this name whose detail is a
- * `HelpDrawerAt` (`src/web/src/lib/help/openHelpDrawer.ts` sends it, e.g. /help's Ask button).
+ * `HelpDrawerAt`.
  */
 export const HELP_DRAWER_EVENT = 'orbit:help-drawer';
 
-/** Where to open the drawer: an article (shown on Articles), a tab, and for Ask a question to start from. */
+/** Where to open the drawer: an article by its slug, or null for the article list. Asking is the guide's (lib/guide). */
 export interface HelpDrawerAt {
-  tab?: HelpTab;
   slug?: string | null;
-  query?: string | null;
-  /** On Ask: the Ask session to continue (/help → Your questions), or null for a new question. */
-  askSession?: string | null;
 }
 
 export interface HelpDrawerState {
   open: boolean;
-  tab: HelpTab;
-  /** The article the Articles tab shows, or null for its list ("For this page"). */
+  /** The article the drawer shows, or null for its list ("For this page"). */
   slug: string | null;
-  /** The question the Ask tab starts from, when the drawer was opened with one. */
-  query: string | null;
-  /** The Ask conversation the Ask tab shows, or null for a new question. Kept while the drawer is closed. */
-  askSession: string | null;
 }
 
 export interface HelpDrawerApi extends HelpDrawerState {
   /**
-   * Open the drawer — on an article (`slug`, which shows the Articles tab) or on a tab. A Learn more link calls
-   * `openHelp({ slug })`; with nothing named the drawer opens where it was left.
+   * Open the drawer — on an article (`slug`) or, with nothing named, where it was left. A Learn more link calls
+   * `openHelp({ slug })`.
    */
   openHelp: (at?: HelpDrawerAt) => void;
   toggleHelp: () => void;
   closeHelp: () => void;
-  setTab: (tab: HelpTab) => void;
-  /** Show this Ask conversation on the Ask tab, or null to start a new question. */
-  setAskSession: (sessionId: string | null) => void;
 }
 
-const CLOSED: HelpDrawerState = { open: false, tab: 'articles', slug: null, query: null, askSession: null };
+const CLOSED: HelpDrawerState = { open: false, slug: null };
 const noop = () => {};
 
 /** Outside a provider (a share page, a component test) the drawer is closed and asks do nothing. */
@@ -55,8 +40,6 @@ const HelpDrawerCtx = createContext<HelpDrawerApi>({
   openHelp: noop,
   toggleHelp: noop,
   closeHelp: noop,
-  setTab: noop,
-  setAskSession: noop,
 });
 
 export const useHelpDrawer = (): HelpDrawerApi => useContext(HelpDrawerCtx);
@@ -75,6 +58,7 @@ const OVERLAY = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [ro
  * The help drawer's state for every signed-in page — the app's and Settings' — so it stays open across them, and its
  * keys: ? (Shift+/) opens and closes it except while typing, Esc closes it. The keys are read in the capture phase so
  * an Esc that closes the drawer is not also Settings' Esc, which leaves Settings.
+ * The Help center is docs only (board docs/mocks/guide-in-ask 04): the Ask tab moved out into the guide's own panel.
  */
 export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
   const [state, setState] = useState<HelpDrawerState>(CLOSED);
@@ -85,15 +69,10 @@ export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boo
 
   const openHelp = useCallback((at?: HelpDrawerAt) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'help', backLabel: 'Help', onEvict: noop }, 'push');
+    rightSlot.open({ id: 'help', backLabel: 'Help center', onEvict: noop }, 'push');
     setState((prev) => {
-      if (at?.slug) return { ...prev, tab: 'articles', slug: at.slug };
-      if (at?.tab === 'ask') {
-        // A question or an article handed over starts a new Ask; a session named continues that one.
-        const askSession = at.askSession !== undefined ? at.askSession : at.query ? null : prev.askSession;
-        return { ...prev, tab: 'ask', query: at.query ?? null, askSession };
-      }
-      if (at?.tab === 'articles') return { ...prev, tab: 'articles', slug: null };
+      if (at?.slug) return { ...prev, slug: at.slug };
+      if (at && 'slug' in at) return { ...prev, slug: null };
       return prev;
     });
   }, [enabled]);
@@ -110,8 +89,6 @@ export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boo
     else openHelp();
   }, [closeHelp, openHelp]);
   useEffect(() => () => rightSlot.release('help'), [enabled]);
-  const setTab = useCallback((tab: HelpTab) => setState((prev) => ({ ...prev, tab })), []);
-  const setAskSession = useCallback((askSession: string | null) => setState((prev) => ({ ...prev, askSession })), []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -139,8 +116,8 @@ export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boo
   }, [enabled]);
 
   const api = useMemo<HelpDrawerApi>(
-    () => ({ ...state, open, openHelp, toggleHelp, closeHelp, setTab, setAskSession }),
-    [state, open, openHelp, toggleHelp, closeHelp, setTab, setAskSession],
+    () => ({ ...state, open, openHelp, toggleHelp, closeHelp }),
+    [state, open, openHelp, toggleHelp, closeHelp],
   );
   return <HelpDrawerCtx.Provider value={api}>{children}</HelpDrawerCtx.Provider>;
 }
