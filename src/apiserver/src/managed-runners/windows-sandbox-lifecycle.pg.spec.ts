@@ -14,8 +14,8 @@
  *       failed reset ending LOST;
  *   (4) reset against stop: a stop during the reset's exec wins, and the late reset never returns the row to RUNNING;
  *   (5) TTL 120/480 and the idle stop at 15 minutes, both PURGED with no purge date, billed from readiness;
- *   (6) the account cap: two compute-holding rows of any kind, queued and stopping included, refuse a third
- *       before any row is written;
+ *   (6) no account limit: beside three Linux sandboxes a Windows and an Android create are admitted, and with no room
+ *       the next ones are queued;
  *   (7) the watchdog: before readiness FAILED with its reason; after it LOST, OUT_OF_MEMORY or NETWORK_UNCONFINED.
  */
 import assert from 'node:assert/strict';
@@ -55,7 +55,7 @@ async function refused(promise: Promise<unknown>, status: number, code: string):
   });
 }
 
-test('the Windows sandbox lifecycle: start, queue, reset, stop races, TTL, idle, the cap and the watchdog', { skip: !URL, concurrency: 1, timeout: 600_000 }, async (t) => {
+test('the Windows sandbox lifecycle: start, queue, reset, stop races, TTL, idle, no account limit and the watchdog', { skip: !URL, concurrency: 1, timeout: 600_000 }, async (t) => {
   const url = URL!;
   assertCoordinatorPgUrlIsIsolated(url);
   const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
@@ -349,32 +349,24 @@ test('the Windows sandbox lifecycle: start, queue, reset, stop races, TTL, idle,
     assert.equal((await db.managedSandboxExec.findFirstOrThrow({ where: { sandboxId: ttl.id } })).state, 'KILLED');
   });
 
-  await t.test('(6) the account cap counts every compute-holding row, queued and stopping included', async () => {
+  await t.test('(6) no account limit: a Windows and an Android create are admitted whatever the account holds', async () => {
     const w = await environment();
     const accountId = await w.account();
-    const linux = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null });
-    w.cluster.resourceQuota = { name: 'sandbox', hard: { pods: 0 } };
+    const own = { accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null };
+    for (let i = 0; i < 3; i += 1) await w.lifecycle.create(own);
+    assert.equal(await db.managedSandbox.count({ where: { accountId, reservedPods: { gt: 0 } } }), 3, 'three Linux sandboxes hold compute');
     const windows = await w.create(accountId);
-    await w.drive(windows.id, 'QUEUED');
-    const count = () => db.managedSandbox.count({ where: { accountId } });
-    const before = await count();
-    await refused(w.create(accountId), 409, 'SANDBOX_RUNNING_LIMIT');
-    await refused(w.lifecycle.create({ accountId, kind: 'ANDROID', createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null }), 409, 'SANDBOX_RUNNING_LIMIT');
-    assert.equal(await count(), before, 'refused before a row is written');
-    // A stopping machine still holds its compute until its Pod is gone.
-    w.cluster.resourceQuota = undefined;
-    await w.lifecycle.delete(accountId, linux.id, 'AGENT');
-    w.later(30_000);
-    await w.lifecycle.queuePass();
-    await w.drive(windows.id, 'RUNNING');
-    const android = await w.lifecycle.create({ accountId, kind: 'ANDROID', createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null });
+    const android = await w.lifecycle.create({ ...own, kind: 'ANDROID' });
+    assert.deepEqual([windows.state, android.state], ['STARTING', 'STARTING']);
+    for (const made of [windows, android]) await w.drive(made.id, 'RUNNING');
+    // With no room, the next ones are queued, not refused; a stopping machine still holds its compute, and that is no limit.
     await w.lifecycle.stop(accountId, windows.id, 'AGENT');
     assert.equal((await w.row(windows.id)).state, 'STOPPING');
-    await refused(w.create(accountId), 409, 'SANDBOX_RUNNING_LIMIT');
-    await w.drive(windows.id, 'PURGED');
+    w.cluster.resourceQuota = { name: 'sandbox', hard: { pods: 0 } };
     const next = await w.create(accountId);
-    assert.equal(next.state, 'STARTING', 'room again once the stop has released compute');
-    assert.equal(android.kind, 'ANDROID');
+    assert.equal((await w.drive(next.id, 'QUEUED')).queueCause, 'QUOTA');
+    const device = await w.lifecycle.create({ ...own, kind: 'ANDROID' });
+    assert.deepEqual([device.state, device.queueCause], ['QUEUED', 'BEHIND']);
   });
 
   await t.test('(7) the watchdog: FAILED before readiness, then LOST, OUT_OF_MEMORY or NETWORK_UNCONFINED', async () => {
