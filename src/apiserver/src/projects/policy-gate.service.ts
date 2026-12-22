@@ -665,6 +665,7 @@ export class PolicyGateService {
           wikiSourcesUsed: resolvedWikiSources as unknown as Prisma.InputJsonValue,
           explicitlySkipped: plan.explicitlySkipped as unknown as Prisma.InputJsonValue,
           requiresOwnerNote,
+          scopeWidenedToAll: plan.scopeWidenedToAll === true,
         },
         select: { id: true },
       });

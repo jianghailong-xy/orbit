@@ -6209,6 +6209,11 @@ export interface InspectionPlan {
   requiresOwnerReview?: {
     reason: string;
   };
+  /**
+   * Every move of the target can change what this plan proves, so this candidate is never fast-carried. It can only
+   * widen what `.orbit/landing-scopes.json` says (docs/design/parallel-landing-queue.md §3.9).
+   */
+  scopeWidenedToAll?: boolean;
 }
 
 /** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */
