@@ -47,4 +47,6 @@ Open **Wiki settings** for the space (`/wiki/:space/settings`) and pick a **Revi
 
 Tiered sends 1 in 10 of the changes it applies to Review as spot checks. In Automatic, maintenance handles 1-in-200 spot checks on its own in the background without sending Spot check cards to Review.
 
+In Automatic, maintenance also takes changes sessions propose to the wiki's plan, new documents and categories included. On its next run it applies each one to the plan in force, confirms the new version and writes the documents. In the plan's version menu that version reads "Change maintenance accepted" and "confirmed by maintenance". A change that fails the plan's checks, or one proposed while a draft waits for you to confirm, stays for you.
+
 Full guide: [Self-hosting: Wiki System model](../../self-hosting.md#wiki-system-model).

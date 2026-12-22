@@ -1562,7 +1562,7 @@
       "superseded": "a version a newer draft or a confirmation replaced; kept, unchanged, as history"
     },
     "origins": {
-      "maintenance": "a whole draft the server's plan job drafted (plan.jobs.server)",
+      "maintenance": "a whole draft the server's plan job drafted (plan.jobs.server), or — naming the proposal — the version an Automatic space's maintenance made from a proposal and confirmed itself (proposals.automatic)",
       "owner": "the owner's edit of one document or section, or a proposal the owner accepted, through the user door"
     },
     "sectionKinds": {
@@ -1641,16 +1641,17 @@
       "report": "A version the gate let through keeps its report: { checkedAt, checks (each passed, or skipped for protected on an owner's edit), docs, target, needsNewFields: [{ at, name, why, values }] }."
     },
     "proposals": {
-      "means": "Knowledge a maintenance run found that fits no section of the confirmed plan is a proposed change to it: why (reason), the document as it should read — one of the plan's by its slug, or a new one, with the category it opens when it needs one the plan does not have (change: { doc, category }) — and the facts that led to it (facts: [{ kind, id }]). It is gated against the confirmed version, protection included, and stored pending. It changes no version until the owner accepts it.",
+      "means": "Knowledge a maintenance run found that fits no section of the confirmed plan is a proposed change to it: why (reason), the document as it should read — one of the plan's by its slug, or a new one, with the category it opens when it needs one the plan does not have (change: { doc, category }) — and the facts that led to it (facts: [{ kind, id }]). It is gated against the confirmed version, protection included, and stored pending. It changes no version until it is accepted: by the owner, or in an Automatic space by maintenance itself (automatic).",
       "statuses": {
         "pending": "waiting for the owner",
-        "accepted": "the owner accepted it: its document was applied to the plan's newest version and made a new draft (resultVersion) for the owner to confirm",
+        "accepted": "the owner accepted it: its document was applied to the plan's newest version and made a new draft (resultVersion) for the owner to confirm; or, in an Automatic space, maintenance accepted it and confirmed the version it made (automatic)",
         "rejected": "the owner rejected it; the plan is as it was"
       },
       "actions": ["accept", "reject"],
       "factKinds": ["entry", "session", "commit"],
       "factKindsNote": "A fact is an entry of the space, a session of the owner, or — for a design document that landed on origin/main and that no section cites — the commit that added it, named by its full sha (40 hex characters). The server has no checkout: it holds a commit to its shape, and the maintenance run found it on origin/main.",
       "accept": "Applies the document to the plan's newest version — in place of the document of its slug while it keeps that document's category, or else (a new document, or one filed under another category) after the last document of its category — and gates the result again, protection included, since the plan may have moved since it was proposed: a result the gate refuses is WIKI_PLAN_GATE and the proposal stays pending. Otherwise the new draft and the proposal's settling are one transaction.",
+      "automatic": "Owner, 2026-12-21: in an Automatic space maintenance takes the plan's proposals itself, new documents and new categories included. After its documents step, each maintenance run takes every pending proposal of its space, oldest first (WikiPlans.acceptPendingInAutomatic): applied to the confirmed version and gated again as accept says, protection included; stored as a version of origin maintenance with the proposal named and the run's wiki job as its author (author_user_id NULL); the proposal settled accepted with decided_by_user_id NULL and the note `Accepted and confirmed by maintenance: the wiki is in Automatic mode.`; and that version confirmed with confirmed_by_user_id NULL, the one in force superseded, all in one transaction; then its documents' build is asked for as a confirmation asks. One the gate now refuses stays pending for the owner. None is taken while a draft the owner has not confirmed waits: confirming on top of it would confirm what they have not seen. A document the owner protects is never changed (gate.protected). The clients name such a version `Change maintenance accepted` and `confirmed by maintenance`. In any other mode a proposal waits for the owner as before.",
       "reject": "Settles the proposal, with the owner's note if there is one; no version changes.",
       "author": "Who filed it (migration 0407): the server's maintenance run (author_job_id) — or, for a proposal filed before server execution, a maintenance session (author_session_id) — exactly one, held by wiki_plan_proposal_author_chk. An owner's decision on the proposal is neither: decided_by_user_id is on the row beside them."
     },

@@ -336,14 +336,14 @@ class OwnerCardTranslationViewsTest {
 
     @Test fun aCrossingIsDrawnTranslatedAndFlipsWhole() {
         var answered: Boolean? = null
-        showPage { CrossingReview(crossing("""{"lang":"zh-Hans","title":"轮换密钥","reason":"密钥归另一个项目。"}"""), CrossingCardStore.State(), close = {}) { answered = it } }
+        show { CrossingCardView(crossing("""{"lang":"zh-Hans","title":"轮换密钥","reason":"密钥归另一个项目。"}"""), CrossingCardStore.State()) { answered = it } }
         flips(listOf("轮换密钥", "密钥归另一个项目。"), listOf("Rotate the key", "The other project owns the key."))
-        compose.onNodeWithTag("crossing-batch-h1:review:approve").performClick()
+        compose.onNodeWithTag("crossing-batch-h1:approve").performScrollTo().performClick()
         assertEquals(true, answered)
     }
 
     @Test fun aCrossingWithAFailedTranslationIsDrawnAsWritten() {
-        showPage { CrossingReview(crossing("""{"lang":"zh-Hans","failed":true}"""), CrossingCardStore.State(), close = {}) {} }
+        show { CrossingCardView(crossing("""{"lang":"zh-Hans","failed":true}"""), CrossingCardStore.State()) {} }
         assertTrue(has("Rotate the key")); noFoot()
     }
 

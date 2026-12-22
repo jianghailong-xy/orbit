@@ -457,6 +457,8 @@ describe('the /help home', () => {
     expect([...container.querySelectorAll('.help-list-row')].map((r) => [r.textContent, r.getAttribute('href')])).toEqual([
       ['A machine shows Offline', '/help/machines-and-engines/machine-offline'],
     ]);
+    expect(container.querySelectorAll('.help-brand .orbit-mark').length).toBe(1);
+    expect(container.querySelectorAll('.login-icon').length).toBe(0);
     expect(
       [...container.querySelectorAll('.help-top-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
