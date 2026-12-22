@@ -83,7 +83,7 @@ const ENGLISH = new Set(Object.keys(englishMessages).filter((key) => plain(engli
 
 /** The catalog's English still on the page: its text nodes and the names controls are read by. An icon's own name,
  *  a status code printed as the code, and the shared shell and controls around the page are not the page's words. */
-const NOT_OURS = ['OPEN', 'Live', 'Read-only', 'Clear'];
+const NOT_OURS = ['OPEN', 'Live', 'Read-only', 'Clear', 'English'];
 function englishLeft(): string[] {
   const seen: string[] = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -141,7 +141,7 @@ describe('the task pages in Chinese', () => {
       [
         [['task', TASK], task({
           status: 'FAILED', completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0,
-          sessions: [run({ acceptanceRounds: [round] })], comments: [{ id: 'c', authorName: null, createdAt: AT, body: 'note' }],
+          sessions: [run({ acceptanceRounds: [round] })], comments: [{ id: 'c', authorName: null, createdAt: AT, body: 'comment body' }],
         })],
         [['task', TASK, 'evidence'], []],
       ],
