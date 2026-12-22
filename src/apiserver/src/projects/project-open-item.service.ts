@@ -1452,7 +1452,7 @@ export class ProjectOpenItemService {
       where: { id: projectId, ownerId },
       select: {
         coordinatorSessionId: true,
-        owner: { select: { preferences: true } },
+        owner: { select: { user: { select: { preferences: true } } } },
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -1515,7 +1515,7 @@ export class ProjectOpenItemService {
           assignedAt: now,
           // Nowhere to escalate to — it is already the owner's. The account liveness window becomes their one reminder.
           escalateAt: null,
-          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(project.owner?.preferences) * 1_000),
+          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(project.owner.user?.preferences) * 1_000),
         }],
         skipDuplicates: true,
         select: { id: true },

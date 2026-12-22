@@ -153,7 +153,7 @@ export class ServiceTokenAuthorizer {
     }
     const row = await this.prisma.serviceToken.findFirst({
       where: { id: claims.jti, revokedAt: null, expiresAt: { gt: new Date() } },
-      include: { runner: true, owner: { select: { disabledAt: true } } },
+      include: { runner: true, owner: { select: { user: { select: { disabledAt: true } } } } },
     });
     // Revoked, expired server-side, or deleted along with its runner/workspace: the signature is
     // valid but the grant is gone, and the row is the authority on that.
@@ -168,7 +168,7 @@ export class ServiceTokenAuthorizer {
     }
     // A disabled account's token (docs/google-sign-in-design.md §5.5) is refused 403, and its use is
     // not recorded: the grant is not gone, and it works again once the account is enabled.
-    if (row.owner.disabledAt) throw accountDisabled();
+    if (row.owner.user?.disabledAt) throw accountDisabled();
     if (row.workspaceId) await this.assertWorkspaceOnRunner(row.runner, row.workspaceId);
     // Not awaited: recording use must never make a valid request fail or wait on a write.
     void this.prisma.serviceToken

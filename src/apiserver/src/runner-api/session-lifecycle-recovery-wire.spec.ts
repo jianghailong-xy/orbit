@@ -75,12 +75,12 @@ function reset(): void {
 const prefs = () => (world.orchestrationOn ? {} : { enableOrchestration: false });
 
 const prisma: Record<string, unknown> = {
-  runner: { findFirst: async () => ({ ...RUNNER, owner: { disabledAt: null } }) },
+  runner: { findFirst: async () => ({ ...RUNNER, owner: { user: { disabledAt: null } } }) },
   managedRunner: { findUnique: async () => null },
   session: {
     findFirst: async ({ where, select, include }: { where: Record<string, unknown>; select?: Record<string, unknown>; include?: unknown }) => {
       // The authorizer's live-caller read.
-      if (where.assignedRunnerId) return world.callerLive ? { id: where.id, owner: { preferences: prefs() } } : null;
+      if (where.assignedRunnerId) return world.callerLive ? { id: where.id, owner: { user: { preferences: prefs() } } } : null;
       // The engine-row guard in front of a merge.
       if (select?.sessionKind) return { sessionKind: null };
       // resume()'s read of the session it revives: an ended run whose machine is the managed runner,
@@ -100,7 +100,7 @@ const prisma: Record<string, unknown> = {
       // The parent of a spawn.
       return {
         id: where.id, rootSessionId: ROOT, spawnDepth: world.parentDepth, workspaceId: randomUUID(),
-        permissionMode: null, engine: null, owner: { preferences: prefs() },
+        permissionMode: null, engine: null, owner: { user: { preferences: prefs() } },
       };
     },
     count: async ({ where }: { where: { createdAt?: unknown } }) =>

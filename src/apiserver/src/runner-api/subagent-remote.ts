@@ -462,7 +462,7 @@ export async function remoteSubagentExec(
   const parent = await tx.session.findUnique({
     where: { id: args.parentSessionId },
     select: {
-      engine: true, provider: true, permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } },
+      engine: true, provider: true, permissionMode: true, actualPermissionMode: true, owner: { select: { user: { select: { preferences: true } } } },
       scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
     },
   });
@@ -520,7 +520,7 @@ export async function remoteSubagentExec(
   const runnerModel = resolved.runnerModel ?? resolved.model;
   const catalog = workspace.runner.modelCatalog;
   // R3: the mode the parent is actually running in.
-  const parentMode = runningPermissionMode(parent, parent.owner);
+  const parentMode = runningPermissionMode(parent, parent.owner.user);
   const parentEngine = parent.engine ?? parent.provider ?? provider;
   // Never wider than the parent's mode (§5.3), judged on the engine the child runs on.
   const asked = !args.facts.readonly && args.facts.permissionMode

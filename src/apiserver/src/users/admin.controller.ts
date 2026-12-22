@@ -112,7 +112,9 @@ export class AdminController {
         avatar: { select: { updatedAt: true } },
         ...SIGN_IN_METHODS_SELECT,
         clientVersions: { select: { kind: true, lastSeenAt: true } },
-        personalAccessTokens: { where: { lastUsedAt: { not: null } }, orderBy: { lastUsedAt: 'desc' }, take: 1, select: { lastUsedAt: true } },
+        personalAccount: {
+          select: { personalAccessTokens: { where: { lastUsedAt: { not: null } }, orderBy: { lastUsedAt: 'desc' }, take: 1, select: { lastUsedAt: true } } },
+        },
         emailOutbox: { where: { kind: WELCOME }, select: { status: true, lastError: true, lastAttemptAt: true, updatedAt: true } },
       },
       orderBy: { createdAt: 'asc' },
@@ -125,7 +127,7 @@ export class AdminController {
           select: { id: true, driveQuotaBytes: true, driveQuotaUnlimited: true },
         })).map((account) => [account.id, account] as const)
       : []);
-    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, ...user }) => ({
+    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccount, emailOutbox, ...user }) => ({
       ...user,
       // What the account's Drive keeps (versions and Trash too) and its quota (docs/mocks/drive-account-quota); absent
       // where no DriveQuotaService is provided.
@@ -134,7 +136,7 @@ export class AdminController {
         : {}),
       avatarUpdatedAt: avatar?.updatedAt ?? null,
       signInMethods: signInMethodsOf({ passwordHash, identities }),
-      lastActive: lastActiveOf(clientVersions, personalAccessTokens),
+      lastActive: lastActiveOf(clientVersions, personalAccount?.personalAccessTokens ?? []),
       // The account's welcome email (docs/welcome-email-design.md §3.5); null for one created before the outbox.
       welcomeEmail: emailOutbox[0] ?? null,
     }));

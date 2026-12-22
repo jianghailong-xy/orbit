@@ -97,7 +97,7 @@ export async function flagDriveUsage(prisma: PrismaService, ownerIds: readonly s
   try {
     await prisma.$executeRaw`
       INSERT INTO "drive_usage" ("owner_id", "stale")
-      SELECT u."id", true FROM "user" u WHERE u."id" = ANY(${[...new Set(ownerIds)]}::uuid[])
+      SELECT a."id", true FROM "account" a WHERE a."id" = ANY(${[...new Set(ownerIds)]}::uuid[])
       ON CONFLICT ("owner_id") DO UPDATE SET "stale" = true WHERE NOT "drive_usage"."stale"`;
   } catch (error) {
     flagLog.warn(`drive usage flag failed for ${ownerIds.join(', ')}: ${(error as Error)?.message ?? String(error)}`);

@@ -67,6 +67,7 @@ function harness(
       findUniqueOrThrow: async () => ({
         id,
         ownerId,
+        owner: { user: { preferences: {} } },
         status: RunStatus.AWAITING_INPUT,
         providerBuiltin: true,
         permissionMode: 'default',
@@ -363,6 +364,7 @@ function resumeHarness(session: Record<string, unknown>, providers: ProviderRow[
   const row = {
     id,
     ownerId,
+    owner: { user: { preferences: {} } },
     status: RunStatus.SUCCEEDED,
     startedAt: now,
     numTurns: 2,

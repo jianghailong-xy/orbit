@@ -52,6 +52,9 @@ export class AccountClosure {
       const held = await tx.$queryRaw<Array<{ role: string; closed: boolean }>>`
         SELECT "role", "closed_at" IS NOT NULL AS "closed" FROM "user" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       if (held.length === 0) throw new NotFoundException('user not found');
+      // And its account, which the credentials below name as their owner: one being minted now commits before this and
+      // goes with the others, or waits.
+      await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       // Already closed, by a request that got here first: the same answer.
       if (held[0].closed) return [];
       if (held[0].role === 'ADMIN' && (await tx.user.count({ where: ENABLED_ADMINS })) <= 1) {

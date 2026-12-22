@@ -146,13 +146,13 @@ async function readSender(
     where: { id: senderSessionId, ownerId },
     select: {
       id: true, title: true, taskId: true, workspace: { select: { name: true } },
-      permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { preferences: true } },
+      permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { user: { select: { preferences: true } } } },
     },
   });
   if (!row) return null;
   const { permissionMode, actualPermissionMode, owner, ...sender } = row;
   // R3: the sender is judged by the mode it is actually running in.
-  return { ...sender, mode: runningPermissionMode({ permissionMode, actualPermissionMode }, owner) };
+  return { ...sender, mode: runningPermissionMode({ permissionMode, actualPermissionMode }, owner.user) };
 }
 
 /** The session a message was sent to, for the comparison. Null when nothing is known of it. */
@@ -164,9 +164,9 @@ async function readRecipientMode(
   if (!recipientSessionId) return null;
   const row = await db.session.findFirst({
     where: { id: recipientSessionId, ownerId },
-    select: { permissionMode: true, engine: true, owner: { select: { preferences: true } } },
+    select: { permissionMode: true, engine: true, owner: { select: { user: { select: { preferences: true } } } } },
   });
-  return row ? { mode: resolvePermissionMode(row.permissionMode, row.owner), engine: row.engine } : null;
+  return row ? { mode: resolvePermissionMode(row.permissionMode, row.owner.user), engine: row.engine } : null;
 }
 
 /** Whether the sender runs narrower than the session it wrote to: the comparison the ceiling on starting sessions uses. */

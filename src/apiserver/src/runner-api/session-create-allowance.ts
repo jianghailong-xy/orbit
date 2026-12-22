@@ -53,11 +53,11 @@ export async function sessionCreateAllowedBy(
     if (adding === 0) return null;
     const row = await prisma.session.findFirst({
       where: { id: session.id, ownerId: session.ownerId },
-      select: { permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { preferences: true } } },
+      select: { permissionMode: true, actualPermissionMode: true, engine: true, owner: { select: { user: { select: { preferences: true } } } } },
     });
     if (!row) return null;
     // R3: the mode the session is actually running in.
-    const starter = { mode: runningPermissionMode(row, row.owner), engine: row.engine ?? null };
+    const starter = { mode: runningPermissionMode(row, row.owner.user), engine: row.engine ?? null };
     if (isWiderThanStarter(starter, PermissionMode.AUTO, null)) return null;
     const coordinated = await prisma.project.findMany({
       where: { coordinatorSessionId: session.id, ownerId: session.ownerId },
@@ -73,7 +73,7 @@ export async function sessionCreateAllowedBy(
         ...(filedBeforeStart.length > 0 ? { OR: [{ projectId: null }, { NOT: { OR: filedBeforeStart } }] } : {}),
       },
     });
-    return created + adding <= cardFreeTaskCreates(row.owner?.preferences) ? SESSION_CREATE_ALLOWANCE_MESSAGE : null;
+    return created + adding <= cardFreeTaskCreates(row.owner.user?.preferences) ? SESSION_CREATE_ALLOWANCE_MESSAGE : null;
   } catch {
     return null;
   }

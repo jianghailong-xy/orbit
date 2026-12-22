@@ -1062,7 +1062,7 @@ export class QueueService {
         },
         // The account-level permission default and orchestration switch, which replaced the
         // per-workspace ones.
-        owner: { select: { preferences: true } },
+        owner: { select: { user: { select: { preferences: true } } } },
       },
     });
     // Resume only when the runtime actually established its conversation — i.e. the
@@ -1290,7 +1290,7 @@ export class QueueService {
         resolvedModel: runnerModel,
       }),
     );
-    const permissionMode = resolvePermissionMode(session.permissionMode, session.owner);
+    const permissionMode = resolvePermissionMode(session.permissionMode, session.owner.user);
     // Claude spawns with a pre-generated --session-id, so a Claude row without one has no
     // conversation the runtime could resume — it was created before the column existed, or
     // its id was minted by a different runtime. Generate a fresh UUID, persist it, reset
@@ -1422,7 +1422,7 @@ export class QueueService {
       taskId: session.taskId ?? session.contextTaskId ?? undefined,
       // Mirror the owner's Session orchestration switch so the runner injects
       // ORBIT_ALLOW_ORCHESTRATION and `orbit mcp` exposes the session_* tools only while it is on.
-      allowOrchestration: workspace != null && orchestrationEnabled(session.owner),
+      allowOrchestration: workspace != null && orchestrationEnabled(session.owner.user),
       // Absent while Watch is on for the owner, the payload runners have always had; `watchesDisabled` otherwise, so
       // the runner spawns the session without the watch tools (docs/watch-rollout.md).
       ...watchClaimFields(currentWatchRollout(), session.ownerId),
@@ -1489,7 +1489,7 @@ export class QueueService {
         // The engine's guess at the person's next message after each turn — decided here, on the
         // endpoint this claim actually resolved (common/prompt-suggestions-switch.ts).
         promptSuggestions: claimPromptSuggestions({
-          owner: session.owner,
+          owner: session.owner.user,
           provider,
           runSource: session.runSource,
           spawnDepth: session.spawnDepth,

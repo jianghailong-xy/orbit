@@ -60,7 +60,7 @@ function harness(sessionModel: string | null, catalog: unknown, workspaceEnv: Re
     workspaceId: '33333333-3333-4333-8333-333333333333',
     taskId: null,
     assignedRunner: { runtimeDefaultModels: {}, modelCatalog: catalog },
-    owner: { preferences: {} },
+    owner: { user: { preferences: {} } },
     workspace: {
       provider: 'antigravity',
       model: null,

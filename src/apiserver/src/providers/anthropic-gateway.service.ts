@@ -152,7 +152,7 @@ export class AnthropicGatewayService {
           select: {
             finishedAt: true, ownerId: true, provider: true, engine: true, model: true, completedAt: true, deletedAt: true,
             cancelRequestedAt: true, endReason: true,
-            owner: { select: { disabledAt: true } },
+            owner: { select: { user: { select: { disabledAt: true } } } },
           },
         },
       },
@@ -179,7 +179,7 @@ export class AnthropicGatewayService {
     // A session no longer open serves on only while its handover left a SubAgent running on its tokens.
     if (!open && !(await servesKeptSubagent(this.prisma, row.sessionId))) return null;
     // Asked last, as the pool gateway asks it: the token itself is good, and works again once enabled.
-    if (session.owner.disabledAt || this.disabled.has(row.userId)) return ACCOUNT_DISABLED;
+    if (session.owner.user?.disabledAt || this.disabled.has(row.userId)) return ACCOUNT_DISABLED;
     return {
       sessionId: row.sessionId,
       userId: row.userId,

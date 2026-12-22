@@ -1455,7 +1455,8 @@ test('phase 2A · closeAnsweredChallenge (amend/retire/supersede, answered_by=re
     }
     assert.equal((await entryRow(h, successorId)).status, 'retired', 'active successor retired on unsupersede');
 
-    // Because ownerRevisions > 0, an agent's amend against the restored convention is now owner-gated (pending, not verifying).
+    // The restoration is the owner's revision (ownerRevisions > 0). In Automatic an agent's amend of the owner's entry goes
+    // to its verification; only a web-derived one waits for the owner.
     const followup = await call(h, { runner: machine, headers: { 'x-orbit-session-id': proposer } }, 'POST', '/runner/wiki/changesets', {
       rationale: 'agent tries to modify restored entry',
       ops: [{
@@ -1468,7 +1469,7 @@ test('phase 2A · closeAnsweredChallenge (amend/retire/supersede, answered_by=re
     });
     expectStatus(followup, 200, 'agent amend on restored entry');
     assert.equal((followup.body.ops[0] as Outcome).status, 'pending');
-    assert.equal((followup.body.ops[0] as Outcome).waitsFor, undefined, 'held for owner review, not auto-verified');
+    assert.equal((followup.body.ops[0] as Outcome).waitsFor, 'verification', 'sent to its verification, not held for the owner');
 
     // Timeline shows the owner restoration amends without any new WikiOp enum.
     const timeline = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/spaces/${uuidToBase62(space)}/timeline?limit=50`);
@@ -1548,7 +1549,7 @@ test('phase 3 · Automatic retire/supersede routing, 15/session cap, wikiNegativ
       ...(wsId ? {} : {}),
     });
 
-  await t.test('1 · Automatic routes Machine-Tier retire/supersede to verifying (capped at 15/session); Tiered & Vouched stay pending', async () => {
+  await t.test('1 · Automatic routes Machine-Tier & Vouched-Tier retire/supersede to verifying (capped at 15/session); Tiered stays pending', async () => {
     const autoSess = await session(h, owner.id, wsAuto, machine);
     const tieredSess = await session(h, owner.id, wsTiered, machine);
 
@@ -1565,7 +1566,7 @@ test('phase 3 · Automatic retire/supersede routing, 15/session cap, wikiNegativ
       assert.equal(op.waitsFor, undefined, 'Tiered never routes retire/supersede to verifying or instant-applies');
     }
 
-    // Automatic: Vouched-Tier (confirmed / ownerRevisions > 0) stays pending, never verifying.
+    // Automatic: Vouched-Tier (confirmed / ownerRevisions > 0) goes to verifying as Machine-Tier does.
     const confirmedTarget = await machineEntry(h, owner.id, autoSpace, 'pitfall', 'Confirmed target', { trust: 'auto', sourceSession: records });
     await h.sql.query(`UPDATE "wiki_entry" SET "trust" = 'confirmed' WHERE "id" = $1`, [confirmedTarget]);
     const vouchedRes = await proposeIn(autoSess, [
@@ -1575,7 +1576,7 @@ test('phase 3 · Automatic retire/supersede routing, 15/session cap, wikiNegativ
     expectStatus(vouchedRes, 200, 'vouched negative ops in automatic');
     for (const op of vouchedRes.body.ops as Outcome[]) {
       assert.equal(op.status, 'pending');
-      assert.equal(op.waitsFor, undefined, 'Vouched-Tier stays pending in Automatic');
+      assert.equal(op.waitsFor, 'verification', 'Vouched-Tier routed to verifying in Automatic');
     }
 
     // Automatic: Machine-Tier retire/supersede route to verifying, capped at opsPerSession (15) per session.

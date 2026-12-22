@@ -85,7 +85,9 @@ function makeController(
         taskId: session.taskId,
         inboxLeaseGeneration: LEASE_GENERATION,
         coordinatorContextEpoch,
-        coordinatorForProject: coordinatorContextKey ? { id: PROJECT_ID } : null,
+        coordinatorForProject: coordinatorContextKey
+          ? { id: PROJECT_ID, owner: { user: { preferences: { modelRouting: false } } } }
+          : null,
       }),
       findUnique: async () => ({ status: session.status, turnState: turnStateOfWord(session.status), finishedAt: null }),
       updateMany: async ({ data }: { data: Record<string, unknown> }) => {

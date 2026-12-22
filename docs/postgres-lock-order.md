@@ -26,7 +26,8 @@ scripts/deadlock-barrier.sh all          # harness 自检 + 两条基线 + 本�
   替它取走那条 Session 行的 `FOR KEY SHARE`；
 * 一条事务里**第二次**写同一行 `session`，会让 PostgreSQL 重跑该行的**全部**外键
   （`ri_triggers.c` 的 `RI_FKey_fk_upd_check_required`：旧行 `xmin` 等于当前事务时，即使外键列一个字节都
-  没变也照查），于是 `user` / `workspace` / `runner` / `task` 四张表各被取走一把 `FOR KEY SHARE`。
+  没变也照查），于是 `user`（`creator_id`）/ `account`（`owner_id`，2346 之前也是 `user`）/ `workspace` /
+  `runner` / `task` 五张表各被取走一把 `FOR KEY SHARE`。
 
 所以任何只看"应用代码写了哪些 `FOR UPDATE`"的锁序都是假的。下面每一条都由实测得来，
 `lock-order.pg.spec.ts` 把关键的两条钉成了断言：
@@ -34,7 +35,7 @@ scripts/deadlock-barrier.sh all          # harness 自检 + 两条基线 + 本�
 ```
 BEGIN; SELECT … FROM "session" … FOR UPDATE;
 UPDATE "session" SET last_turn_at = …                 → 持有 session                     （仅此一张表）
-UPDATE "session" SET last_assistant_text = …          → 持有 session "user" runner task workspace
+UPDATE "session" SET last_assistant_text = …          → 持有 session "user" account runner task workspace
 ```
 
 第一条同时否掉了一个很容易想当然的假设：**`SELECT … FOR UPDATE` 不会武装外键重查**——它不改 `xmin`，
@@ -47,8 +48,8 @@ UPDATE "session" SET last_assistant_text = …          → 持有 session "user
 
 | 秩 | 关系 | 这些路径取的模式 | 为什么在这个位置 |
 |---|---|---|---|
-| 10 | `user` | `FOR UPDATE`（owner graph mutex）· `FOR KEY SHARE`（task/session 的 owner 外键） | 每个多行 Task 写入的第一把锁。见 I1。 |
-| 12 | `account` / `account_member` | `FOR UPDATE`（账户清除）· `FOR NO KEY UPDATE`（Drive 配额；用户改名带到其 PERSONAL account）· 随用户插入/删除 | 紧跟 `user`：2342 在 `user` 上的触发器，是在刚写完 user 行的那条语句里写这一行的。在账户拥有的一切之前，所以清除在这里先取它，而不是等删除 user 时才碰到。 |
+| 10 | `user` | `FOR NO KEY UPDATE`（owner graph mutex 的前一半；设置写入）· `FOR UPDATE`（账户注销、账户清除）· `FOR KEY SHARE`（指向人的外键，如 `session.creator_id`） | 每个多行 Task 写入的第一把锁。见 I1。mutex 在这里不取 `FOR UPDATE`：一个已经插入了归属行（12）、接着插入 Session（重查 creator，10）的事务，否则会和正在等那行 `account` 的 mutex 成环；`FOR NO KEY UPDATE` 与 `FOR KEY SHARE` 不冲突。 |
+| 12 | `account` / `account_member` | `FOR UPDATE`（owner graph mutex 的后一半、账户注销、账户清除）· `FOR KEY SHARE`（每个 `owner_id` 外键：task、session 等，2344–2353 起；此前是 `user`）· `FOR NO KEY UPDATE`（Drive 配额；用户改名带到其 PERSONAL account）· 随用户插入/删除 | 插入一行归属数据就在这里等 mutex。紧跟 `user`：2342 在 `user` 上的触发器，是在刚写完 user 行的那条语句里写这一行的。在账户拥有的一切之前，所以清除在这里先取它，而不是等删除 user 时才碰到。 |
 | 20 | `task_list` | `FOR UPDATE`（列表策略写）· `FOR KEY SHARE`（`task.list_id` 外键） | 暂停一个列表要先写列表行、再写列表里的每个 Task，所以列表在 Task 之前。 |
 | 30 | `session` | `FOR UPDATE`（runner lease fence / inbox / lifecycle）· `FOR KEY SHARE`（`task.creator_session_id` 外键） | 见 I2、I3。也是 runner events 事务的**全部**锁集合。 |
 | 40 | `project` | `FOR NO KEY UPDATE`（容量 fence、verdict 门、acceptance reopen、reconcile）· `FOR KEY SHARE`（外键、outbox） | 在 `session` 之下：`session_project_capacity_serialize` 是 Session 写入的 BEFORE 触发器，那时 Session 行已经在手。在 `task` 之上：这是全系统那一个顺序（project → task）——`session_admission_lock_order`（0130）在**同一条 Session 写入**里先取 project、再取它的 task `FOR SHARE`，而现役取锁方也都取这个方向（`SessionsService.resume` 先取 project `FOR NO KEY UPDATE`、再用 `FOR SHARE OF t NOWAIT` 确认 scope；`ProjectHandoffService.declare` 先两个 project、再它声明的那些 task）。 |
@@ -59,7 +60,8 @@ UPDATE "session" SET last_assistant_text = …          → 持有 session "user
 ### 三条让它可执行的不变量
 
 **I1 — owner graph mutex 先行。** 写超过一行 `task`、或者写 `task_dependency` 的事务，第一件事是
-`lockOwnerTaskGraph(tx, ownerId)`。这一条比其余全部加起来都有用：**两个都持有它的事务，无论后面碰到
+`lockOwnerTaskGraph(tx, ownerId)`：先 `user` 行（10），再 `account` 行（12）；TEAM account 没有 `user` 行，
+由后一把独自串行。这一条比其余全部加起来都有用：**两个都持有它的事务，无论后面碰到
 哪些行都不可能互相死锁**，于是整张锁图只剩下"Task 写入方 vs Session 写入方"和"Task 写入方 vs Project
 协调方"两类需要推理。
 
@@ -70,14 +72,14 @@ UPDATE "session" SET last_assistant_text = …          → 持有 session "user
 
 **边写曾经也算在内**（`task_dependency_dispatch_touch` 让一次边写去重写它的 dependent Task），
 **0132 之后不再是**：边写改为推进 `task_dependency_revision`（秩 70），一个 `task` 行都不写，因此纯边
-路径只剩秩 10。
+路径只剩 mutex（秩 10 和 12）。
 
 `FOR KEY SHARE` 恰好就是外键本来会取的模式，所以这条预锁**没有加强也没有削弱**任何东西，它只改变
 **什么时候**取：它挡不住读者、挡不住另一个 Task 事务（同模式相容），只与一样东西冲突——runner 持有该
 Session 时的那把 `FOR UPDATE`。
 
-**I4 — dispatch 必须先拿到秩 10 的 owner 行，才能去要秩 70。**（0132 加）边写入方从第一条语句就持有
-`lockOwnerTaskGraph`（10，`FOR UPDATE`），到最后一条语句才推进 `task_dependency_revision`（70）；
+**I4 — dispatch 必须先拿到 owner 行（当时是秩 10 的 `user`），才能去要秩 70。**（0132 加）边写入方从第一条语句就持有
+`lockOwnerTaskGraph`（10 和 12），到最后一条语句才推进 `task_dependency_revision`（70）；
 dispatch 天生是反的——它在决策期间就要 revision，而 owner 行要等到几条语句之后 Session INSERT 的
 `session_owner_id_fkey` 才**隐式**取到。0132 给这条不变量的解，是让 dispatch 的第一条语句就把 owner 行
 取到手：~~`ProjectTaskDispatcherService.dispatchInTransaction`~~ 在**第一条**语句里就
@@ -92,11 +94,11 @@ dispatch 天生是反的——它在决策期间就要 revision，而 owner 行�
 但它跑的是**历史锁回归**——重放的是 0132 装上的那套边界，不是今天谁会发出的语句；
 `dependency-revision.pg.spec.ts` 直接把夹具与 migration 的文本钉住，正是为了让这段历史不漂。今天启动一条
 run 的路径（`TasksService.execute` → `sessions.create` / `sessions.resume`）一条 revision 都不碰：它的
-Session INSERT 只按外键取 `user`(10)、`workspace`/`runner`/`task` 的 `FOR KEY SHARE`。
+Session INSERT 只按外键取 `user`(10)、`account`(12)、`workspace`/`runner`/`task` 的 `FOR KEY SHARE`。
 
 **I3 — 一个事务对同一行 `session` 只写一次。** 理由见 §0。修复前 `POST /runner/sessions/:id/events`
 一个批次最多写八次同一行（telemetry 一次、runtime id 一次、预览反规范化一次、每个后台 shell / 子 Agent
-id 各一次），于是第二次之后的每一次都在**持有该 Session `FOR UPDATE` 的同时**去取 `user` 的
+id 各一次），于是第二次之后的每一次都在**持有该 Session `FOR UPDATE` 的同时**去取 owner 行的
 `FOR KEY SHARE`——正是 Task 事务取这两把锁的相反方向，也就是三方 05:47:43 环的第三条边。
 
 ## 2. 每个 Task 写入来源
@@ -128,7 +130,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 
 | 事务 | 锁序列 | 说明 |
 |---|---|---|
-| `POST /runner/sessions/:id/events` | `session`(30, `FOR UPDATE`) → run_event(60) → **一次** `session` 写 | I3。修复后这个事务的锁集合就是 `{session 行, 自己的子行}`，`user`/`workspace`/`runner`/`task` 一把都没有。0484 起它的 `session` 写还会 bump `open_list_epoch` 计数行；0487 起这一步只取别的事务没持有的行（见 §4），不等任何人；1420 起这条写若只改了 Open 列表不读的列（如 `updated_at`、上下文计量），就不再 bump。 |
+| `POST /runner/sessions/:id/events` | `session`(30, `FOR UPDATE`) → run_event(60) → **一次** `session` 写 | I3。修复后这个事务的锁集合就是 `{session 行, 自己的子行}`，`user`/`account`/`workspace`/`runner`/`task` 一把都没有。0484 起它的 `session` 写还会 bump `open_list_epoch` 计数行；0487 起这一步只取别的事务没持有的行（见 §4），不等任何人；1420 起这条写若只改了 Open 列表不读的列（如 `updated_at`、上下文计量），就不再 bump。 |
 | `POST /runner/sessions/:id/turn-complete` | `session`(30) → typed executable 时 `project`(40) → `task`(50) → conversation/attempt/continuation 等子行(60) → **一次** `session` 写 | merge 状态清理已折进 park 那一次写；只有 park 一行都没匹配上（UPDATE 匹配 0 行不改任何元组，也就不动 `xmin`）或提前 ack 返回时，才单独发一条 —— 两条路径上都仍然只有一次真正的写。0226 删除失败路由后，这个事务不再追加 receipt/obligation/outbox，提交后也不再有 `kick()`。 |
 | `POST /runner/sessions/:id/inbox`（dequeue） | `session`(30) → conversation_turn(60) | 不写 `session` 行 |
 | `QueueService.trySessionClaim` | advisory → `session`(30) → `project`(40，容量 fence) | 顺序合规 |
@@ -140,7 +142,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 | 机制 | 取什么锁 | 裁决 | 理由 |
 |---|---|---|---|
 | `task_creator_session_id_fkey`（内部约束触发器） | 目标 `session` 行 `FOR KEY SHARE` | **保留**（本来也删不掉） | 它是 I2 的全部动机：把这把锁提前、排序、一次取到。 |
-| `session_owner_id_fkey` 等 Session 外键 | `user`/`workspace`/`runner`/`task` 行 `FOR KEY SHARE` | **保留，靠 I3 让它不再重复触发** | 首次写一行不重查；只有第二次写才重查。答案是"写一次"，不是"去掉外键"。 |
+| `session_owner_id_fkey` 等 Session 外键 | `user`/`account`/`workspace`/`runner`/`task` 行 `FOR KEY SHARE` | **保留，靠 I3 让它不再重复触发** | 首次写一行不重查；只有第二次写才重查。答案是"写一次"，不是"去掉外键"。 |
 | ~~`task_dependency_dispatch_touch`~~ | — | **已删除（0132）** | 它一直是 dispatch 快照的版本边界，但起作用的是它那条 `UPDATE` 取的**行锁**而不是 `updated_at` 的值——仓库里没有一处读过那个值。0132 把这把锁挪到 `task_dependency_revision`（秩 70）上：同样的互斥、同样能锁住空边集，但不写 `task` 行，于是既不重查 `task_creator_session_id_fkey`、也不重跑 `task` 上的每个行级触发器。见 `docs/task-dependency-revision.md`。 |
 | `task_dependency_revision_insert/update/delete`（语句级 + transition table） | 相关 dependent 的 `task_dependency_revision` 行 `FOR NO KEY UPDATE`，**按 Task UUID 排序、每个 Task 一次** | **新增（0132）** | 秩 70，在边（60）之下。排序由显式 `ORDER BY … FOR NO KEY UPDATE` 保证（`LockRows` 在 `Sort` 之上），所以两个重叠批量不可能反序取同一对行。 |
 | `session_dispatch_dependency_check`（0132，DEFERRABLE INITIALLY DEFERRED，AFTER INSERT ON session） | 不取行锁，只在 COMMIT 重读 | **新增（0132）** | 提交边界那一半，也是滚动升级期间**旧副本**绕不过去的网：旧副本不知道要取 revision，它的错误 dispatch 会在 COMMIT 拿到 `DISPATCH_DEPENDENCY_CHANGED` 并整笔回滚。只对 `dispatch_origin = 'PROJECT_COORDINATOR'` 生效。 |
@@ -185,7 +187,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 3. **`task_list_task_count_sync`（0280；0287 在同一函数里加维护 `task_done_count`）：`task_list`(20) 在 `task` 写(50)之后。**
    这三个语句级触发器把列表的任务计数与 DONE 计数按写维护，取的是被计数列表行的 `FOR NO KEY UPDATE`。
    形状与论证和暂停投影器的 watermark 写完全相同：多行 `task` 写一律先持 owner mutex（I1），而唯一
-   对 `task_list` 取 `FOR UPDATE` 的路径 `TaskListsService.writePolicy` 先取 `user` 的 `FOR UPDATE`，
+   对 `task_list` 取 `FOR UPDATE` 的路径 `TaskListsService.writePolicy` 先取同一把 owner mutex，
    所以一次 `task` 写不可能插进它中间。单行 DELETE 不取 owner 锁，但要成环，对手必须**同时**以冲突模式
    持有 `task_list` 且回过头去等一个 `task` 行——两个持有者都不是：0276 之后 `writePolicy` 一个 `task`
    行都不写，投影器的 watermark 是它那笔事务的最后一把锁。
@@ -251,7 +253,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 ```
 # §0：FK 重查只在"本事务已写过这一行"时发生
 BEGIN; SELECT … FOR UPDATE; UPDATE session …              → session
-       ; UPDATE session …（第二次）                        → session "user" runner task workspace
+       ; UPDATE session …（第二次）                        → session "user" account runner task workspace
 
 # §4：0132 之前，dispatch touch 一次只写一行
 INSERT task_dependency(dependent, prerequisite)           → dependent.updated_at 变，prerequisite 不变
@@ -272,6 +274,11 @@ task status/insert/delete 不再通过该路径取得 project lock
 > 它删除四个 task/acceptance 触发器并把数据库 DONE 硬门升级到 digest v4。混版期间 v3/v4 不匹配会
 > fail closed，要求重新验收；回滚不能只换旧应用，必须同时恢复与旧 digest 版本相容的数据库函数和触发器。
 
+> **2344–2353 之后**：每个 `owner_id` 外键从 `user(id)` 改指 `account(id)`，owner graph mutex 随之变成两行：
+> `user` `FOR NO KEY UPDATE`（10），再 `account` `FOR UPDATE`（12）。新旧副本同时在线时两种 mutex 仍然互斥：旧副本
+> 对同一行 `user` 取 `FOR UPDATE`，与 `FOR NO KEY UPDATE` 冲突。交接期间少掉的只有一样：旧副本的 mutex 不碰
+> `account`，所以不取 mutex 的单行 INSERT 不再等它，直到旧副本退出。迁移怎么取锁、怎么回滚，写在 2344 的文件头。
+
 **没有 migration。** 本次改动全在应用层：预锁语句、写语句的合并、以及两处事务边界。数据库 schema、
 触发器、外键一个都没动。
 
@@ -279,7 +286,7 @@ task status/insert/delete 不再通过该路径取得 project lock
   按旧顺序取锁，最坏情况是它自己那一对事务仍可能撞上修复前的环，和升级前完全一样；它不会让新副本变坏，
   因为新副本取的锁是旧副本本来也会取的那些（`FOR KEY SHARE` 预锁 = 外键本来就要取的模式），只是更早。
 * **回滚**：直接部署上一版应用即可，没有需要撤销的数据变更，也没有需要跑的数据检查。
-* **需要观察的量**：`session`/`user` 行上的锁等待时长。预期方向是——40P01 消失、`user` 行上的短等待略增
+* **需要观察的量**：`session` 行与 owner 行上的锁等待时长。预期方向是——40P01 消失、owner 行上的短等待略增
   （create/批量创建现在无条件持有 owner mutex），events 摄入的写放大显著下降（一批最多 8 次 Session 行写
   变成 1 次）。若要现场确认：
 

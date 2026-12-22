@@ -656,7 +656,7 @@ export class ProjectHandoffService {
    * T, filed by A's session S". Its derived scope is C, and C is not A.
    *
    * The lock order is the canonical one (`common/lock-order.ts`), non-decreasing and sorted where
-   * there is more than one row: owner (10, the mode the insert's own foreign key would take
+   * there is more than one row: owner (12, the mode the insert's own foreign key would take
    * anyway), the declaring session (30, KEY SHARE — enough that it cannot be deleted underneath the
    * derivation, weak enough that it never blocks a reader), both projects (40, NO KEY UPDATE — the
    * mode a status or policy write takes, which is the point), the tasks the declaration names (50),
@@ -675,7 +675,7 @@ export class ProjectHandoffService {
   ): Promise<HandoffAnswer> {
     const authority = this.authorityOf(ownerId, declaration);
     const answer = await withTransactionRetry(this.prisma, async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid FOR KEY SHARE`;
+      await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${ownerId}::uuid FOR KEY SHARE`;
       // FOR SHARE, not FOR KEY SHARE. What is derived from this row is `task_id` — which project
       // a worker session is acting for — and that is not a key column, so an ordinary
       // `UPDATE session SET task_id = …` takes FOR NO KEY UPDATE, which KEY SHARE does not

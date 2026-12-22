@@ -432,7 +432,7 @@ export function coordinatorHealthReasonSql(itemAlias: string): Prisma.Sql {
       ELSE NULL
     END
       FROM "project" dms_proj
-      JOIN "user" dms_owner ON dms_owner."id" = ${item}."owner_id"
+      LEFT JOIN "user" dms_owner ON dms_owner."id" = ${item}."owner_id"
       LEFT JOIN "session" dms_coord ON dms_coord."id" = dms_proj."coordinator_session_id"
       LEFT JOIN "workspace_machine" dms_machine ON dms_machine."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`dms_coord`)}
       LEFT JOIN "runner" dms_runner ON dms_runner."id" = COALESCE(dms_machine."runner_id", dms_coord."assigned_runner_id")
@@ -500,7 +500,7 @@ export function coordinatorHealthEscalatesAtSql(itemAlias: string): Prisma.Sql {
            + (${accountLivenessWindowSecondsSql('dms_owner')} * interval '1 second')
     END
       FROM "project" dms_proj
-      JOIN "user" dms_owner ON dms_owner."id" = ${item}."owner_id"
+      LEFT JOIN "user" dms_owner ON dms_owner."id" = ${item}."owner_id"
       LEFT JOIN "session" dms_coord ON dms_coord."id" = dms_proj."coordinator_session_id"
       LEFT JOIN "workspace_machine" dms_machine ON dms_machine."id" = ${sessionWorkspaceMachineIdSql(Prisma.sql`dms_coord`)}
       LEFT JOIN "runner" dms_runner ON dms_runner."id" = COALESCE(dms_machine."runner_id", dms_coord."assigned_runner_id")

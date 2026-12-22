@@ -693,7 +693,7 @@ export class PushService {
           recapText: true,
           notificationsMuted: true,
           notifyTurnFinished: true,
-          owner: { select: { preferences: true } },
+          owner: { select: { user: { select: { preferences: true } } } },
           runSource: true,
           parentSessionId: true,
           coordinatorForProject: { select: { id: true } },
@@ -712,7 +712,7 @@ export class PushService {
       // whoever started it, and a project's end is told by its own push (notifyProjectDone). The session's
       // own 'on' is the owner asking for this one anyway.
       if (session.notifyTurnFinished !== 'on' && !ownerStarted(session)) return;
-      const prefs = (session.owner?.preferences ?? {}) as { notifySessionFinished?: boolean };
+      const prefs = (session.owner.user?.preferences ?? {}) as { notifySessionFinished?: boolean };
       if (session.notifyTurnFinished !== 'on' && prefs.notifySessionFinished === false) return;
       const { tokens, feishu } = await this.channels(session.ownerId);
       if (tokens.length === 0 && !feishu) return;

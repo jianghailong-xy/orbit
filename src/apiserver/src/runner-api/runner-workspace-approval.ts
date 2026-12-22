@@ -121,7 +121,7 @@ export async function workspaceWriteCardInput(
     throw new BadRequestException('this write needs no confirmation card: send it without one');
   }
   // In the authorizer's words, which refuses the write itself for the same reason.
-  const owner = await prisma.user.findUniqueOrThrow({ where: { id: caller.ownerId }, select: { preferences: true } });
+  const owner = await prisma.user.findUnique({ where: { id: caller.ownerId }, select: { preferences: true } });
   if (!orchestrationEnabled(owner)) throw new ForbiddenException('orchestration is not enabled for this session');
   const runner = (id: string) => prisma.runner.findFirst({
     where: { id, ownerId: caller.ownerId },

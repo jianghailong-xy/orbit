@@ -401,7 +401,7 @@ export class SessionGuestsService {
         data: { openedAt: new Date() },
       });
     }
-    const owner = await this.prisma.user.findUniqueOrThrow({ where: { id: invitation.ownerId }, select: { name: true } });
+    const owner = await this.prisma.account.findUniqueOrThrow({ where: { id: invitation.ownerId }, select: { name: true } });
     // The queue before the transcript: a message taken in between is then in both, and the page drops the queued copy
     // by its turn id; read the other way round it could be in neither.
     const queued = await this.sessions.guestQueuedMessages(sessionId);

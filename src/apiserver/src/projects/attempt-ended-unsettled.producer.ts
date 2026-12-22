@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { RunStatus, uuidToBase62 } from '@orbit/shared';
 import { CreatorType, Prisma, TaskStatus } from '@prisma/client';
 
+import { lockOwnerTaskGraph } from '../common/lock-order';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
@@ -317,7 +318,7 @@ export class AttemptEndedUnsettledProducer {
    */
   private async raiseHumanSignal(input: HumanSignalInput): Promise<AttemptHumanSignal> {
     return withTransactionRetry(this.prisma, async (tx) => {
-      // The owner graph mutex is the rank-10 fence every Task/verification write takes. The first
+      // The owner graph mutex is the fence every Task/verification write takes first. The first
       // read only discovers which mutex to take; the locked Task read below is authoritative.
       const owner = await tx.task.findUnique({
         where: { id: input.taskId },
@@ -330,9 +331,7 @@ export class AttemptEndedUnsettledProducer {
           commentId: null,
         };
       }
-      await tx.$queryRaw(Prisma.sql`
-        SELECT "id" FROM "user" WHERE "id" = ${owner.ownerId}::uuid FOR UPDATE
-      `);
+      await lockOwnerTaskGraph(tx, owner.ownerId);
       if (input.projectId) {
         await tx.$queryRaw(Prisma.sql`
           SELECT "id" FROM "project"

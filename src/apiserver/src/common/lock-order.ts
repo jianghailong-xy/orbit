@@ -26,10 +26,10 @@ import type { Prisma } from '@prisma/client';
  *  05:53:11 two-party cycle. An EDGE write used to need this too, because
  *  `task_dependency_dispatch_touch` made it re-write its dependent Task; since 0132 it advances
  *  `task_dependency_revision` (rank 70) instead and takes no Session lock at all, so the pure
- *  edge paths take rank 10 and nothing else.
+ *  edge paths take the mutex (ranks 10 and 12) and nothing else.
  *
- *  **I4 — a dispatch took the owner row at rank 10 before it reached rank 70.** An edge writer
- *  holds `lockOwnerTaskGraph` (10, `FOR UPDATE`) from its first statement and advances
+ *  **I4 — a dispatch took the owner row (then `user`, rank 10) before it reached rank 70.** An edge
+ *  writer holds `lockOwnerTaskGraph` (10 and 12) from its first statement and advances
  *  `task_dependency_revision` (70) from its last. A dispatch did the reverse by nature: it wanted
  *  the revision during its decision, and it took the owner row only IMPLICITLY, several
  *  statements later, when `session_owner_id_fkey` fired on its Session insert. So its first
@@ -51,9 +51,9 @@ import type { Prisma } from '@prisma/client';
  *  when no key column changed, *except* when the row being updated was written by the current
  *  transaction (`ri_triggers.c`, `RI_FKey_fk_upd_check_required`). So the SECOND write of one
  *  `session` row re-runs every Session foreign key and silently takes `FOR KEY SHARE` on `user`,
- *  `workspace`, `runner` and `task` — the reverse of I1/I2's direction, and the third edge of
+ *  `account`, `workspace`, `runner` and `task` — the reverse of I1/I2's direction, and the third edge of
  *  the 2026-08-21 05:47:43 cycle. A transaction that writes the row once takes none of them.
- *  Measured, not assumed: `lock-order.pg.spec.ts` reads the four locks appearing on the second
+ *  Measured, not assumed: `lock-order.pg.spec.ts` reads the five locks appearing on the second
  *  write and being absent on the first.
  *
  * Rank order, lowest first. A transaction acquires locks in non-decreasing rank, and where it
@@ -65,19 +65,24 @@ export const LOCK_ORDER = [
   {
     rank: 10,
     relation: 'user',
-    modes: 'FOR UPDATE (owner graph mutex) · FOR KEY SHARE (task/session owner FK)',
-    why: 'The graph mutex every multi-row Task write takes first (I1).',
+    modes: 'FOR NO KEY UPDATE (the first half of the owner graph mutex; a settings write) · FOR UPDATE (account closure, account purge) · FOR KEY SHARE (a person key: session.creator_id FK)',
+    why:
+      'A person\'s own row, before the account they own things as (12): closing and purging an account start from it, '
+      + 'and so does the graph mutex every multi-row Task write takes first (I1). The mutex takes it FOR NO KEY UPDATE, '
+      + 'which FOR KEY SHARE does not conflict with: a transaction that inserted an owned row (12) and then a session, '
+      + 'whose creator is checked here, would otherwise close a cycle with a mutex waiting for that account.',
   },
   {
     rank: 12,
     relation: 'account, account_member',
-    modes: 'FOR UPDATE (account purge) · FOR NO KEY UPDATE (a Drive quota; a user\'s name carried to their PERSONAL account) · INSERT/DELETE (with the user)',
+    modes: 'FOR UPDATE (owner graph mutex, account closure, account purge) · FOR KEY SHARE (every owner FK: task, session) · FOR NO KEY UPDATE (a Drive quota; a user\'s name carried to their PERSONAL account) · INSERT/DELETE (with the user)',
     why:
-      'Right after `user`, because the triggers 2342 put on `user` write a person\'s PERSONAL account from the '
-      + 'statement that has just written the user row (10): made with the user, renamed with it, deleted with it. The '
-      + 'one other writer, an administrator\'s Drive quota (AdminController.setDriveQuota), locks one account row and '
-      + 'then only appends an `activity` row, which waits on nothing. Before everything an account owns, so the purge '
-      + 'takes the row here and not when its user delete reaches it.',
+      'The row every `owner_id` key checks (2344 to 2353; the user row before), so this is where an insert of an owned '
+      + 'row waits for the graph mutex. Right after `user`, because the triggers 2342 put on `user` write a person\'s '
+      + 'PERSONAL account from the statement that has just written the user row (10): made with the user, renamed with it, '
+      + 'deleted with it. The one other writer, an administrator\'s Drive quota (AdminController.setDriveQuota), locks one '
+      + 'account row and then only appends an `activity` row, which waits on nothing. Before everything an account owns, so '
+      + 'the purge takes the row here and not when its user delete reaches it.',
   },
   {
     rank: 15,
@@ -88,7 +93,7 @@ export const LOCK_ORDER = [
       + 'those are ordinary UPDATEs of a non-key column — which FOR KEY SHARE does not conflict '
       + 'with, so the FK lock a task INSERT takes anyway cannot keep the answer true. L4 takes both '
       + 'at FOR SHARE before the first write and re-reads them there. Rank 15 rather than a place '
-      + 'of their own further down because the INSERT reaches them at 10 through user and would '
+      + 'of their own further down because the INSERT reaches them at 12 through account and would '
       + 'otherwise be locking upward after having locked at 40; neither relation waits on anything '
       + 'these paths hold (see LOCK_ORDER_COMPATIBLE), so this adds an ordering and no edge. A '
       + 'session moved to another workspace holds that workspace the same way, for the same reason, '
@@ -369,7 +374,7 @@ export const LOCK_ORDER_EXCEPTIONS = [
       'Same shape and same ' +
       'argument as the pause projector\'s watermark: every multi-row task write holds the owner ' +
       'graph mutex (I1) first, and the one path that takes task_list FOR UPDATE — ' +
-      'TaskListsService.writePolicy — takes user FOR UPDATE before it, so a task write can never ' +
+      'TaskListsService.writePolicy — takes that mutex before it, so a task write can never ' +
       'be interleaved with it. A single-row delete takes no owner lock, but its counterpart would ' +
       'have to hold task_list in a conflicting mode AND wait on a task row, and neither holder ' +
       'does: writePolicy writes no task row at all since 0276, and the projector takes the ' +
@@ -447,16 +452,24 @@ export function orderedIds(ids: ReadonlyArray<string | null | undefined>): strin
 }
 
 /**
- * The owner graph mutex (I1). Locking the owner's own row serializes every dependency-graph
- * mutation for one user: it is what makes concurrent A->B and B->A edge writes see each other's
+ * The owner graph mutex (I1). Locking the owner's own rows serializes every dependency-graph
+ * mutation for one account: it is what makes concurrent A->B and B->A edge writes see each other's
  * result instead of both passing cycle detection against the same stale graph, and it is what
  * keeps two multi-row Task writes from taking the same Tasks in opposite orders.
+ *
+ * The `account` row FOR UPDATE is the mutex: every owner key checks that row, so an insert of
+ * anything the account owns waits for the holder. The `user` row comes first (10 before 12) because
+ * a holder can still reach it, through `session.creator_id`, and closing or purging the account
+ * takes the two in that order. FOR NO KEY UPDATE, not FOR UPDATE: see rank 10. It is also the row an
+ * apiserver of the release before 2344 takes as the whole mutex, so the two exclude each other while
+ * both serve. A team's account has no user row, and the account alone is the mutex.
  */
 export async function lockOwnerTaskGraph(
   tx: Prisma.TransactionClient,
   ownerId: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid FOR NO KEY UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${ownerId}::uuid FOR UPDATE`;
 }
 
 /**

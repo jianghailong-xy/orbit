@@ -544,7 +544,7 @@ export class ConditionsService {
               AND m."management_state" IN ('REQUESTED', 'WAITING_CAPACITY', 'PROVISIONING', 'STARTING', 'DRAINING', 'SLEEPING')
               AND u."disabled_at" IS NULL) AS "asleep"
         FROM "managed_runner" m
-        JOIN "user" u ON u."id" = m."owner_id"
+        LEFT JOIN "user" u ON u."id" = m."owner_id"
        WHERE m."runner_id" = ${machine.runnerId}::uuid
     `;
     return rows[0]?.asleep === true;

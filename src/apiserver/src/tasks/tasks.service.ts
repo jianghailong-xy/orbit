@@ -7949,13 +7949,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const ids = orderedIds(workspaceIds);
     const slugs = [...new Set(providerSlugs)].sort();
     if (!ids.length && !slugs.length) return;
-    // Rank 10 FIRST, unconditionally, in the mode the INSERT's own foreign key takes anyway.
-    // Without it this is an inversion: a plain create with an assignee takes no rank-10 lock of its
+    // Rank 12 FIRST, unconditionally, in the mode the INSERT's own foreign key takes anyway.
+    // Without it this is an inversion: a plain create with an assignee takes no owner lock of its
     // own (`lockDependencyGraph` is conditional on the write restructuring the graph), so it would
-    // take `workspace` at 15 and then reach back to `user` at 10 when the row is written — exactly
+    // take `workspace` at 15 and then reach back to `account` at 12 when the row is written — exactly
     // the shape the canonical order exists to make impossible. Re-locking a row this transaction
     // already holds at FOR UPDATE costs nothing.
-    await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${ownerId}::uuid FOR KEY SHARE`;
+    await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${ownerId}::uuid FOR KEY SHARE`;
     if (ids.length) {
       await tx.$queryRaw`
         SELECT "id" FROM "workspace"

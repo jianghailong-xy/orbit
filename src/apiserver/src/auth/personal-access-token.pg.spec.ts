@@ -214,10 +214,10 @@ test('personal access tokens: issued once, stored as a hash, resolved by JwtAuth
       ],
     );
     const cascade = await sql.query(
-      `SELECT confrelid = '"user"'::regclass AS to_user, confdeltype FROM pg_constraint
+      `SELECT confrelid = 'account'::regclass AS to_account, confdeltype FROM pg_constraint
         WHERE conname = 'personal_access_token_owner_id_fkey'`,
     );
-    assert.deepEqual(cascade.rows, [{ to_user: true, confdeltype: 'c' }], 'owner_id → user ON DELETE CASCADE');
+    assert.deepEqual(cascade.rows, [{ to_account: true, confdeltype: 'c' }], 'owner_id → account ON DELETE CASCADE');
     const indexes = await sql.query(
       `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'personal_access_token' ORDER BY indexname`,
     );

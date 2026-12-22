@@ -108,7 +108,8 @@ async function assertProductionLockSourcesStillExist(client: Client): Promise<st
   assert.match(touch[0].def, /AFTER INSERT OR DELETE OR UPDATE ON public\.task_dependency/);
   return [
     await fk('task', 'creator_session_id', /REFERENCES session\(id\)/),
-    await fk('session', 'owner_id', /REFERENCES "user"\(id\)/),
+    // The owner's key was the one here until 2346 pointed it at `account`; the creator's re-checks the same user row.
+    await fk('session', 'creator_id', /REFERENCES "user"\(id\)/),
     `${touch[0].tgname} (user trigger)`,
   ];
 }

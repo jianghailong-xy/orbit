@@ -479,7 +479,7 @@ export async function admitLinkCallConnections(
            m."id"::text AS "mappingId", m."generation" AS "generation", m."pod_uid" AS "podUid",
            m."management_state"::text AS "managementState"
       FROM "runner" r
-      JOIN "user" u ON u."id" = r."owner_id"
+      LEFT JOIN "user" u ON u."id" = r."owner_id"
       LEFT JOIN "managed_runner" m ON m."runner_id" = r."id"
      WHERE r."id" = ANY(${runnerIds}::uuid[])
   `;

@@ -69,11 +69,11 @@ export class RunnerModelTiersController {
     const session = id
       ? await this.prisma.session.findFirst({
           where: { id, ownerId: runner.ownerId, assignedRunnerId: runner.id, deletedAt: null },
-          select: { id: true, owner: { select: { role: true } }, scheduleRun: { select: { scheduleId: true } } },
+          select: { id: true, owner: { select: { user: { select: { role: true } } } }, scheduleRun: { select: { scheduleId: true } } },
         })
       : null;
     if (!session) throw new ForbiddenException('X-Orbit-Session-Id names no session this runner hosts');
-    if (session.owner.role !== 'ADMIN') throw new ForbiddenException(refusal);
+    if (session.owner.user?.role !== 'ADMIN') throw new ForbiddenException(refusal);
     return session;
   }
 }
