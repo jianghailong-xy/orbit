@@ -621,6 +621,10 @@ func probeOpenCodeAuth(ctx context.Context, binPath string, env []string) (auth 
 	}
 	cmd := engineCommandContext(ctx, binPath, args...)
 	cmd.Env = replaceEnv(env, map[string]string{"OPENCODE_DISABLE_PROJECT_CONFIG": "1"})
+	// --standalone answers from a private `opencode serve --stdio` in a session of its own, and the CLI
+	// waits for it without a limit. At the deadline the whole tree has to go: killing the CLI alone left
+	// a server that had hung starting up behind, one per probe (26 on one host, 2026-12-21).
+	configureSessionProcessTree(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		// A provider may be local/no-auth, and older OpenCode builds may not
