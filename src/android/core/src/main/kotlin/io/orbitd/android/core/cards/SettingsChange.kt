@@ -63,6 +63,8 @@ object SettingsFromConversation {
         row("acceptBetaUpdates", "Beta updates", GENERAL_PAGE, "General", "Updates"),
         row("modelRouting", "Route by tier", MODEL_ROUTING_PAGE, "Model routing", null),
         row("optimizeFor", "Optimize For", MODEL_ROUTING_PAGE, "Model routing", null),
+        row("relaxBlockedPins", "Run pinned tasks elsewhere", MODEL_ROUTING_PAGE, "Model routing", null),
+        row("subagentBlockedProviders", "SubAgent providers", MODEL_ROUTING_PAGE, "Model routing", null),
         row("defaultPermissionMode", "Default permission mode", GENERAL_PAGE, "General", "New sessions"),
         row("enableOrchestration", "Let sessions orchestrate", GENERAL_PAGE, "General", "Orchestration"),
         row("cardFreeTaskCreates", "Tasks a session files without asking", GENERAL_PAGE, "General", "Orchestration"),
@@ -71,9 +73,9 @@ object SettingsFromConversation {
 
     /** The keys with no row of their own in Settings, by title. */
     private val rowless = mapOf(
+        "coordinatorLivenessWindowSeconds" to "Coordinator liveness window",
         "defaultModel" to "Default model", "defaultModels" to "Default model per provider",
-        "defaultEffort" to "Default effort", "subagentBlockedProviders" to "SubAgent providers",
-        "relaxBlockedPins" to "Run pinned tasks elsewhere when their account can't run",
+        "defaultEffort" to "Default effort",
     )
 
     /** Settings' route ids for the pages that hold rows (`SettingsScreen`). */
@@ -136,6 +138,14 @@ object SettingsFromConversation {
             "defaultModels" -> return (value as? JsonObject)?.takeIf { it.isNotEmpty() }
                 ?.let { models -> models.keys.sorted().joinToString(", ") { "$it: ${models[it]?.str().orEmpty()}" } } ?: "None"
             "subagentBlockedProviders" -> return (value as? JsonArray)?.mapNotNull { it.str() }?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "None"
+            "coordinatorLivenessWindowSeconds" -> (value as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.let { seconds ->
+                return when {
+                    seconds >= 86_400 && seconds % 86_400 == 0L -> "${seconds / 86_400} ${if (seconds == 86_400L) "day" else "days"}"
+                    seconds >= 3_600 && seconds % 3_600 == 0L -> "${seconds / 3_600} ${if (seconds == 3_600L) "hour" else "hours"}"
+                    seconds >= 60 && seconds % 60 == 0L -> "${seconds / 60} ${if (seconds == 60L) "minute" else "minutes"}"
+                    else -> "$seconds ${if (seconds == 1L) "second" else "seconds"}"
+                }
+            }
         }
         if (value is JsonNull) return "Default"
         return (value as? JsonPrimitive)?.content ?: "Default"

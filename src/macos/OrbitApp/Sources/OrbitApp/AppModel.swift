@@ -2907,16 +2907,13 @@ final class AppModel {
     }
 
     /// Model routing, where the web has it, under Providers: on iOS the Settings sheet's Providers page with Model
-    /// routing pushed over it, so back lands on Providers; on the Mac the Machines & models section with the page in
-    /// its detail pane, as a selected machine's record would be.
+    /// routing pushed over it, so back lands on Providers; on the Mac Settings' Model routing page.
     func openModelRouting() {
         #if os(iOS)
         nav.openSettings(at: .providers)
         nav.push(.settingsPage(.modelRouting))
         #else
-        selectedSection = .runners
-        nav.popRunnerPages()
-        nav.replaceTop(with: .settingsPage(.modelRouting))
+        openSettings(page: .routing)
         #endif
     }
 
