@@ -76,6 +76,7 @@ import {
   pathOf,
   runnerTokenOf,
   switchedOn,
+  takeSingletonSweeps,
   upload,
   type CensusAccount,
 } from './tenant-isolation-fixtures';
@@ -645,6 +646,7 @@ test('tenant isolation: past the runner gate and through the share links, anothe
       last = now;
     }
   };
+  await takeSingletonSweeps(sql, db);
   // Quiet before anything is asked: what making the fixtures set going has finished writing.
   await quietened();
 
