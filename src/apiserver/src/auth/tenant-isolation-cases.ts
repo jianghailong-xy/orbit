@@ -1134,13 +1134,13 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'login-runner-browser.pg.spec.ts sends it as another account.',
   // ── The help center's Ask (board 02): the id is an Ask, which the census's fixture account has none of ──
   'GET /help/ask/:id':
-    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:158, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the person asking) before anything else, so another person\'s Ask answers 404 (help/help-ask.ts:165, :267); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
   'POST /help/ask/:id/messages':
-    'the follow-up is written by one UPDATE keyed by (id, the caller), and when it matches nothing the Ask is read by (id, the caller), so another account\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:142, :146, :260); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
+    'the follow-up is written by one UPDATE keyed by (id, the person asking), and when it matches nothing the Ask is read by the same two, so another person\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:149, :153, :267); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
   'GET /help/ask/:id/stuck':
-    'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:282, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+    'the Ask is read by (id, the person asking) before anything else, so another person\'s Ask answers 404 (help/help-ask.ts:289, :267); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
   'POST /help/ask/:id/admin':
-    'the Ask is read by (id, the caller) before the admin is looked up or the task made, so another account\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:300, :260); help-ask.pg.spec.ts "another account" sends it and counts both',
+    'the Ask is read by (id, the person asking) before the admin is looked up or the task made, so another person\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:311, :267); help-ask.pg.spec.ts "another account" sends it and counts both',
   'GET /integrations/github/repos/:id/branches':
     '`:id` is GitHub\'s repository id, not an Orbit object: the repository is looked up only in the caller\'s own listing, '
     + 'read from GitHub with the caller\'s own user-to-server token (github/github-connection.service.ts:241), and '

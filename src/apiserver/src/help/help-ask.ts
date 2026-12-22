@@ -11,6 +11,7 @@ import {
   type HelpAskStatus,
   type HelpAskStuck,
 } from '@orbit/shared';
+import { viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTaskDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
@@ -38,6 +39,9 @@ import { HelpLibrary } from './help-library';
  * HELP_ASK_STALE_MS has passed, and the person can ask again.
  *
  * Asks made before 1668 are sessions (`session.help_ask`); they are not listed here.
+ *
+ * An Ask is the person's own (`owner_id` is their personal account), whichever account they ask it in: nobody else in a
+ * team reads it, because its answer is made from the work that person sees there.
  */
 
 /** How many questions Your questions lists. */
@@ -105,8 +109,11 @@ export class HelpAsk {
     private readonly library: HelpLibrary,
   ) {}
 
-  /** POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id. */
-  async create(ownerId: string, body: unknown): Promise<{ id: string }> {
+  /**
+   * POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id. `account` is
+   * the account it is asked in, as the person sees it: what the answer is made from.
+   */
+  async create(ownerId: string, body: unknown, account: WorkReader = ownerId): Promise<{ id: string }> {
     const content = readQuestion(body);
     const page = readHelpAskPage((body as { page?: unknown }).page);
     if (!helpAskCanAnswer()) throw noKey();
@@ -121,7 +128,7 @@ export class HelpAsk {
       },
       select: { id: true },
     });
-    this.answerLater(row.id, ownerId);
+    this.answerLater(row.id, ownerId, account);
     return { id: row.id };
   }
 
@@ -129,7 +136,7 @@ export class HelpAsk {
    * POST /api/help/ask/:id/messages: a follow-up. Appended in one statement that also sets the Ask working, and only
    * while it is not already waiting on an answer (or the wait went stale) and has room.
    */
-  async followUp(ownerId: string, id: string, body: unknown): Promise<HelpAskConversation> {
+  async followUp(ownerId: string, id: string, body: unknown, account: WorkReader = ownerId): Promise<HelpAskConversation> {
     const content = readQuestion(body);
     if (!helpAskCanAnswer()) throw noKey();
     const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString() };
@@ -149,7 +156,7 @@ export class HelpAsk {
       }
       throw new ConflictException({ code: 'HELP_ASK_WORKING', message: 'The last question is still being answered.' });
     }
-    this.answerLater(id, ownerId);
+    this.answerLater(id, ownerId, account);
     return this.get(ownerId, id);
   }
 
@@ -202,8 +209,8 @@ export class HelpAsk {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
   }
 
-  private answerLater(id: string, ownerId: string): void {
-    const run = this.answer(id, ownerId).catch((error: unknown) => {
+  private answerLater(id: string, ownerId: string, account: WorkReader): void {
+    const run = this.answer(id, ownerId, account).catch((error: unknown) => {
       this.logger.error(`Ask ${id}: the answer could not be written: ${(error as Error).message}`);
     });
     this.pending.add(run);
@@ -211,7 +218,7 @@ export class HelpAsk {
   }
 
   /** Answer the Ask's last question, and append the answer or why there is none. */
-  private async answer(id: string, ownerId: string): Promise<void> {
+  private async answer(id: string, ownerId: string, account: WorkReader): Promise<void> {
     const [row, user] = await Promise.all([
       this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true } }),
       this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true } }),
@@ -225,10 +232,10 @@ export class HelpAsk {
         .articles.map((meta) => this.library.article(meta.slug, admin))
         .filter((a): a is NonNullable<typeof a> => a !== null);
       const [machines, sessions, tasks, quota] = await Promise.all([
-        readMachines(this.prisma, ownerId),
-        readSessions(this.prisma, ownerId),
-        readTasks(this.prisma, ownerId),
-        readQuota(this.prisma, ownerId),
+        readMachines(this.prisma, viewerFrom(account).ownerId),
+        readSessions(this.prisma, account),
+        readTasks(this.prisma, account),
+        readQuota(this.prisma, viewerFrom(account).ownerId),
       ]);
       const text = await askDeepSeek({
         library: helpAskLibraryPrompt(articles),
@@ -281,7 +288,11 @@ export class HelpAsk {
     const [row, admin, workspaces] = await Promise.all([
       this.own(ownerId, id),
       this.adminFor(ownerId),
-      this.prisma.workspace.findMany({ where: { ownerId }, select: { name: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDir: true } } } }),
+      // Of every account the person is in: the Ask may have been made in any of them.
+      this.prisma.workspace.findMany({
+        where: { owner: { members: { some: { userId: ownerId, removedAt: null } } } },
+        select: { name: true, repoUrl: true, machines: { where: { deletedAt: null }, select: { workDir: true } } },
+      }),
     ]);
     return {
       admin: admin ? { name: admin.name } : null,
