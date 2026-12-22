@@ -34,9 +34,9 @@ What is reused, and from where:
 
 | Piece | Windows (project branch) | macOS |
 | --- | --- | --- |
-| Agent wire and multiplexing (`stream:u32 \| kind:u8 \| len:u32`, credit flow control, W§7) | `src/win-init/internal/{wire,mux}` | Same code. |
-| Guest agent: run/attach/kill/status/tar, command store, offsets | `src/win-init/internal/agent` (already `//go:build !windows` for Unix) | Same package, built for darwin/arm64; transport is a vsock listener instead of a serial port. |
-| `ctl` verbs and their framing: `status/run/attach/kill/tar-in/tar-out` | `src/win-init/cmd/orbit-win-init` (`ctl.go`, `agentlink.go`) | The client half runs **inside the guest** as `orbit-mac-agent ctl`, talking to the guest's `serve` over a unix socket. QEMU, QMP, passt, swtpm and PID 1's watchdog are not needed: the channel and Tart take those roles. |
+| Agent wire and multiplexing (`stream:u32 \| kind:u8 \| len:u32`, credit flow control, W§7) | `src/vm-init/internal/{wire,mux}` | Same code. |
+| Guest agent: run/attach/kill/status/tar, command store, offsets | `src/vm-init/internal/agent` (already `//go:build !windows` for Unix) | Same package, built for darwin/arm64; transport is a vsock listener instead of a serial port. |
+| `ctl` verbs and their framing: `status/run/attach/kill/tar-in/tar-out` | `src/vm-init/internal/{ctl,agentlink}` | The client half runs **inside the guest** as `orbit-mac-agent ctl`, talking to the guest's `serve` over a unix socket. QEMU, QMP, passt, swtpm and PID 1's watchdog are not needed: the channel and Tart take those roles. |
 | VM lifecycle, watchdog reasons, screenshot, reset | `orbit-win-init` `supervisor.go`, `vm.go` | The channel, through `VmDriver` (Tart). Reasons as W§6 where they apply (`BOOT_TIMEOUT`, `RESTORE_FAILED`, `AGENT_OFFLINE`, `DISK_FULL`, `NETWORK_UNCONFINED`), plus `CONSOLE_LOCKED`. |
 | Exec relay, kind/op matrix, refusals, record format | `sandbox-exec.ts`, `sandbox-exec-protocol.ts` | Same, with `MACOS` added to the matrix and the transport switched by kind (§4). |
 | Profile, admission, capacity, queue, readiness canary | `windows-sandbox-profile.ts`, `managed-sandbox-capacity.ts`, `sandbox-readiness.ts` | Mirrored for `sandbox.macos`; capacity comes from the channels' slots, not a quota (§5). |

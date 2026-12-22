@@ -439,7 +439,7 @@ export interface GuideActionCard {
   /** The model's reason, shown apart and labelled as the guide's. */
   reason: string;
   /** `change-setting`: the setting, its value when proposed and the proposed one. */
-  setting?: { key: string; title: string; path: string | null; link: string; from: unknown; to: unknown };
+  setting?: { key: string; title: string; path: string | null; link: string | null; from: unknown; to: unknown };
   /** `resend-message`: the session and the message a re-send sends again. */
   resend?: { sessionId: string; sessionTitle: string; text: string };
   decidedAt: string | null;

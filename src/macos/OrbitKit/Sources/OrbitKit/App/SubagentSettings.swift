@@ -248,7 +248,9 @@ public enum SubagentSettings {
     /// Workflows' line while SubAgents is off (board docs/mocks/workspace-settings-redesign).
     public static let workflowsNeedsSubagents = "Needs SubAgents."
     public static let providers = "Providers"
-    public static let providersDetail = "All enabled providers. Block one to keep SubAgents off it."
+    public static let providersDetail = "All enabled providers. Block one to keep SubAgents off it. Applies account-wide."
+    public static let accountProvidersTitle = "SubAgent providers"
+    public static let accountProvidersDescription = "Block specific providers from running SubAgents and model routing on this account."
     public static let edit = "Edit"
     public static let providersLoadFailed = "Couldn't load providers"
     public static let saveBlockedFailed = "Couldn't save blocked providers"
@@ -295,10 +297,16 @@ public enum SubagentSettings {
     }
 
     /// The Providers row's line (board docs/mocks/workspace-settings-redesign): "5 of 6 enabled providers. Block one to
-    /// keep SubAgents off it.", or the general line until the providers are read. Its button says Edit.
+    /// keep SubAgents off it. Applies account-wide.", or the general line until the providers are read. Its button says Edit.
     public static func providersLine(_ providers: [ProviderTierRow]?, blocked: [String]) -> String {
         guard let providers else { return providersDetail }
-        return "\(allowedCount(providers, blocked: blocked)) of \(providers.count) enabled providers. Block one to keep SubAgents off it."
+        return "\(allowedCount(providers, blocked: blocked)) of \(providers.count) enabled providers. Block one to keep SubAgents off it. Applies account-wide."
+    }
+
+    /// The Account Settings Model routing row's line (`SubAgent providers`).
+    public static func accountProvidersLine(_ providers: [ProviderTierRow]?, blocked: [String]) -> String {
+        guard let providers else { return accountProvidersDescription }
+        return "\(allowedCount(providers, blocked: blocked)) of \(providers.count) enabled providers. \(accountProvidersDescription)"
     }
 
     /// The blocked list after one provider's switch moves: on removes it, off adds it (once).

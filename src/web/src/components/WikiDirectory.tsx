@@ -89,13 +89,17 @@ export function WikiDirectory({
   spaceSlug,
   at,
   activity = null,
+  draftSlot = false,
 }: {
   spaceId: string;
   spaceSlug: string;
   at: WikiDirectoryAt;
   /** The desktop column's Activity row (board docs/mocks/wiki-rail ③), after the Plan; the Contents drawer has none. */
   activity?: ReactNode;
+  /** The desktop column holds the place a plan preview draws its draft directory in; the Contents drawer has none. */
+  draftSlot?: boolean;
 }) {
+  const setDraftSlot = useContext(DraftSlotContext)?.set;
   const directory = useQuery(wikiArticlesQuery(spaceId));
   const docs = useQuery(wikiDocsQuery(spaceId));
   const plan = useQuery(wikiPlanQuery(spaceId));
@@ -139,6 +143,8 @@ export function WikiDirectory({
       </Link>
       {activity}
       <div className="wk-toc-sep" />
+      {/* While it lists the draft's documents, the plan's own rows below give way to it (index.css). */}
+      {draftSlot && <div className="wk-toc-draft" ref={setDraftSlot} />}
       {docGroups.map((group) => (
         <WikiDocGroupRows key={group.key} group={group} spaceSlug={spaceSlug} openDoc={openDoc} section={section} />
       ))}
@@ -232,6 +238,13 @@ function WikiDocGroupRows({
 
 const ContentsContext = createContext<(() => void) | null>(null);
 
+const DraftSlotContext = createContext<{ slot: HTMLElement | null; set: (slot: HTMLElement | null) => void } | null>(null);
+
+/** Where in the directory column a plan preview draws its draft directory; null where there is no column. */
+export function useWikiDraftSlot(): HTMLElement | null {
+  return useContext(DraftSlotContext)?.slot ?? null;
+}
+
 /**
  * The drawer and the one way to open it, for every page under a Wiki frame. The page head's list
  * button and a reading page's crumb row both open this same drawer; it closes itself when the reader
@@ -249,6 +262,8 @@ export function WikiContentsProvider({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const draft = useMemo(() => ({ slot, set: setSlot }), [slot]);
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname]);
   useEffect(() => {
@@ -262,7 +277,7 @@ export function WikiContentsProvider({
 
   return (
     <ContentsContext.Provider value={() => setOpen(true)}>
-      {children}
+      <DraftSlotContext.Provider value={draft}>{children}</DraftSlotContext.Provider>
       {open && (
         <>
           <div className="wk-contents-backdrop" onClick={() => setOpen(false)} />
