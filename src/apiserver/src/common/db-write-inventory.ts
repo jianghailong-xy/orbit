@@ -6084,6 +6084,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
     why: 'A PostgreSQL-spec fixture helper. It seeds tasks a session already created, so the specs about the card a person answers start past the session\'s card-free creates (session-create-allowance.ts). Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
+    path: 'test-support/private-work-team.ts',
+    why: 'A PostgreSQL-spec fixture helper. It seeds a team of two members and one member\'s private sessions, tasks, projects and schedules, so the specs about private work ask the services themselves what the other member is told. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
     path: 'managed-runners/docker-backend.it.ts',
     why: 'The Docker backend\'s real-Docker integration test, run only by scripts/managed-runner/docker-backend-it.py against the disposable PostgreSQL that script creates and migrates; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owners, sessions and tasks a wake needs, as a PostgreSQL spec\'s do. tsconfig.json keeps it out of the application build, and nothing imports it.',
   },

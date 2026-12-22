@@ -5,8 +5,8 @@
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/auth/private-work-written.pg.spec.ts
  *
- * In a team of O and M, all of O's work has one word in its titles and is private; M's is shared. Each sentence is
- * written twice, with O's work private and with it shared: it says the word the second time only.
+ * Each sentence is written twice (test-support/private-work-team.ts), with O's work private and with it shared: it says
+ * the word of O's titles the second time only.
  *
  * Not destructive: every row belongs to an account this run creates.
  */
@@ -14,10 +14,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { type HttpException } from '@nestjs/common';
 import { uuidToBase62 } from '@orbit/shared';
-import type { DriveEntry, PrismaClient } from '@prisma/client';
-import { Client } from 'pg';
+import type { DriveEntry } from '@prisma/client';
 
 import { DriveChatChanges } from '../drive/drive-chat-changes';
 import { DriveSyncFix } from '../drive/drive-sync-fix';
@@ -27,9 +25,6 @@ import { FeishuRouter } from '../feishu/feishu-router';
 import { FILE_UPLOAD_RETENTION } from '../files/file-retention';
 import { FilesService } from '../files/files.service';
 import { takeMount } from '../managed-runners/sandbox-mount-records';
-import { prismaClientFor } from '../prisma/prisma-client';
-import type { PrismaService } from '../prisma/prisma.service';
-import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { readInFlightJobs } from '../projects/project-integration-line';
 import { readTaskIntegrationViews } from '../projects/project-task-integration';
 import { encryptSecret } from '../providers/provider-crypto';
@@ -38,66 +33,16 @@ import { SessionsService } from '../sessions/sessions.service';
 import { readPublicTask } from '../share-links/public-task';
 import { recordDispatchRefusal } from '../tasks/task-dispatch-refusal';
 import { TasksService } from '../tasks/tasks.service';
-import { reconcileMachineFromWorkspace } from '../workspaces/workspace-machine';
+import { privateWorkTeam, refusalOf } from '../test-support/private-work-team';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
-/** In the title of everything O makes. */
-const WORD = 'quagga';
 const sha = (letter: string) => letter.repeat(40);
 
 test("what Orbit writes at a member's work, and what it picks for them, leaves out another member's private work", { skip: !URL, timeout: 180_000 }, async (t) => {
-  assertCoordinatorPgUrlIsIsolated(URL);
-  const sql = new Client({ connectionString: URL, connectionTimeoutMillis: 5_000 });
-  await sql.connect();
-  const db: PrismaClient = prismaClientFor(URL);
-  t.after(async () => {
-    await db.$disconnect().catch(() => undefined);
-    await sql.end().catch(() => undefined);
-  });
-  await verifyCoordinatorPgIdentity(sql);
-  const prisma = db as unknown as PrismaService;
+  const { db, prisma, sql, o, m, ownerId, asM, runnerId, workspaceId, session, task, project, share, saidTwice } = await privateWorkTeam(t, URL);
   const silent = new Proxy({}, { get: () => () => undefined }) as never;
   const tasks = new TasksService(prisma, new SessionsService(prisma, silent, silent), silent);
-
-  const [o, m] = [randomUUID(), randomUUID()];
-  for (const id of [o, m]) await db.user.create({ data: { id, email: `${id}@private-work-written.invalid`, name: id.slice(0, 4), passwordHash: 'x' } });
-  const ownerId = randomUUID();
-  await db.account.create({ data: {
-    id: ownerId, kind: 'TEAM', name: 'Team', slug: `written-${RUN}`, plan: 'TEAM', members: { create: [o, m].map((userId) => ({ userId, role: 'MEMBER' as const })) },
-  } });
-  const asM = { ownerId, people: [m] };
-  const now = new Date();
-  const { id: runnerId } = await db.runner.create({ data: {
-    id: randomUUID(), ownerId, name: 'x', tokenHash: randomUUID(), status: 'ONLINE', lastHeartbeatAt: now, heartbeatLeaseOwner: randomUUID(),
-    capabilities: ['integration-job/v1'], capabilitiesReportedAt: now,
-  } });
-  const { id: workspaceId } = await db.workspace.create({ data: { id: randomUUID(), ownerId, runnerId, name: 'Workspace', enabled: true, workDir: '/x' } });
-  await reconcileMachineFromWorkspace(db, workspaceId);
-
-  /** O's is private, and has the word; M's is the team's. */
-  const by = (person: string, what: string) =>
-    ({ id: randomUUID(), ownerId, title: person === o ? `${WORD} ${what}` : what, requestedById: person, visibility: person === o ? 'PRIVATE' as const : 'TEAM' as const });
-  const session = async (person: string, what: string, data: object = {}) =>
-    (await db.session.create({ data: { ...by(person, what), prompt: 'x', creatorId: person, workspaceId, assignedRunnerId: runnerId, ...data } })).id;
-  const task = async (person: string, what: string, data: object = {}) =>
-    (await db.task.create({ data: { ...by(person, what), creatorType: 'USER', creatorId: person, completionCriterion: 'EVIDENCE_JUDGMENT', ...data } })).id;
-  const share = async (visibility: 'TEAM' | 'PRIVATE') => {
-    for (const table of ['session', 'task', 'project']) await sql.query(`UPDATE "${table}" SET visibility = $1 WHERE owner_id = $2 AND requested_by_id = $3`, [visibility, ownerId, o]);
-  };
-  /** Said while O's work is private, and again once it is shared: the word is in the second alone. */
-  const saidTwice = async (what: string, say: () => Promise<unknown>) => {
-    const hidden = JSON.stringify(await say());
-    await share('TEAM');
-    const shared = JSON.stringify(await say());
-    await share('PRIVATE');
-    assert.deepEqual([hidden.includes(WORD), shared.includes(WORD)], [false, true], `${what}: ${hidden}\n${shared}`);
-    return hidden;
-  };
-  const refusalOf = async (doing: Promise<unknown>) => {
-    const error = await doing.then(() => assert.fail('it was not refused'), (reason: unknown) => reason as HttpException);
-    return typeof error.getResponse === 'function' ? error.getResponse() : error.message;
-  };
 
   const theirSession = await session(o, 'session');
   const theirTask = await task(o, 'task');
@@ -175,7 +120,7 @@ test("what Orbit writes at a member's work, and what it picks for them, leaves o
 
   await t.test("a landing that waits behind another project's names neither its task nor its project", async () => {
     const landing = async (person: string, state: 'RUNNING' | 'QUEUED') => {
-      const { id: projectId } = await db.project.create({ data: by(person, 'project') });
+      const projectId = await project(person, 'project');
       const taskId = await task(person, 'landing', { projectId, status: 'DONE' });
       const { id: codebaseId } = await db.projectCodebase.create({ data: {
         ownerId, projectId, canonicalRepoUrl: `https://written.invalid/${RUN}`, upstreamRef: 'refs/heads/main', integrationRef: `refs/heads/project/${projectId}`,
@@ -184,7 +129,7 @@ test("what Orbit writes at a member's work, and what it picks for them, leaves o
       await db.projectIntegrationJob.create({ data: {
         projectId, ownerId, codebaseId, kind: 'LAND_TASK', taskId, sessionId: await session(person, 'work', { taskId, startsTaskWork: false }), serialKey: `written:${RUN}`,
         targetRef: 'refs/heads/main', upstreamRef: 'refs/heads/main', sourceRef: 'refs/heads/orbit/x', idempotencyKey: `written:${projectId}`, state, runnerId,
-        ...(state === 'RUNNING' && { claimedAt: now, startedAt: now, heartbeatAt: now }),
+        ...(state === 'RUNNING' && { claimedAt: new Date(), startedAt: new Date(), heartbeatAt: new Date() }),
       } });
       return { projectId, taskId };
     };
