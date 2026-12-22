@@ -2205,6 +2205,34 @@ enum MacScrollPositionLogic {
         }
         return maxScrollable + 1 >= requested
     }
+
+    /// Finds the visible `NSScrollView` under `root` whose window-space frame covers `target`
+    /// (allowing the scroll view to extend beyond `target` into top/bottom safe-area insets such
+    /// as the sidebar's footer or a list's header inset). Matching by geometry prevents a
+    /// `.background(MacScrollPositionHook)` probe in one column (e.g. `AgentContentColumn`'s
+    /// session `List`) from hijacking a sibling column's scroll view (e.g. `SectionSidebar`).
+    static func matchingScrollView(in root: NSView, forWindowRect target: NSRect) -> NSScrollView? {
+        guard target.width > 1, target.height > 1 else { return nil }
+        var best: (scrollView: NSScrollView, excess: CGFloat)?
+        var queue = [root]
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            if let scrollView = next as? NSScrollView, !scrollView.isHiddenOrHasHiddenAncestor {
+                let rect = scrollView.convert(scrollView.bounds, to: nil)
+                let inter = rect.intersection(target)
+                if !inter.isNull,
+                   inter.width >= target.width - 4,
+                   inter.height >= target.height - 4 {
+                    let excess = max(0, rect.width - target.width) + max(0, rect.height - target.height)
+                    if best == nil || excess < best!.excess {
+                        best = (scrollView, excess)
+                    }
+                }
+            }
+            queue.append(contentsOf: next.subviews)
+        }
+        return best?.scrollView
+    }
 }
 
 /// In-memory scroll offset cache for macOS lists and scroll views that unmount across section
@@ -2340,6 +2368,11 @@ private struct MacScrollPositionHook: NSViewRepresentable {
 
         private func attachIfNeeded() {
             guard window != nil else { return }
+            if let existing = scrollView, existing.window !== window {
+                removeObservers()
+                scrollView = nil
+                observedDocumentView = nil
+            }
             if scrollView == nil {
                 guard let found = locateScrollView() else { return }
                 scrollView = found
@@ -2457,20 +2490,14 @@ private struct MacScrollPositionHook: NSViewRepresentable {
 
         private func locateScrollView() -> NSScrollView? {
             if let enclosing = enclosingScrollView { return enclosing }
+            guard bounds.width > 1, bounds.height > 1 else { return nil }
+            let targetRect = convert(bounds, to: nil)
             var ancestor = superview
             while let view = ancestor {
-                if let found = Self.firstScrollView(in: view) { return found }
+                if let found = MacScrollPositionLogic.matchingScrollView(in: view, forWindowRect: targetRect) {
+                    return found
+                }
                 ancestor = view.superview
-            }
-            return nil
-        }
-
-        private static func firstScrollView(in view: NSView) -> NSScrollView? {
-            var queue = [view]
-            while !queue.isEmpty {
-                let next = queue.removeFirst()
-                if let scrollView = next as? NSScrollView { return scrollView }
-                queue.append(contentsOf: next.subviews)
             }
             return nil
         }
