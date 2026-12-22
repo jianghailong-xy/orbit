@@ -800,6 +800,14 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
           .replace(/ALTER TABLE "project_integration_job_event"[\s\S]*?;\n/m, ''));
         await sql.query(readFileSync(path.join(MIGRATIONS, '2255_retire_v1_landing_checks', 'migration.sql'), 'utf8'));
         await sql.query(readFileSync(path.join(MIGRATIONS, '2272_integration_job_not_before', 'migration.sql'), 'utf8'));
+        // 2345 points the task's owner key at `account`, which 2342 adds with a row for each user. It commits between its
+        // steps, so the key it leaves is written out here.
+        await sql.query(`CREATE TABLE "account" AS SELECT "id" FROM "user";
+          ALTER TABLE "account" ADD PRIMARY KEY ("id");
+          ALTER TABLE "task"
+          DROP CONSTRAINT "task_owner_id_fkey",
+          ADD CONSTRAINT "task_owner_id_fkey" FOREIGN KEY ("owner_id") REFERENCES "account" ("id")
+            ON DELETE RESTRICT ON UPDATE CASCADE`);
         // 1060 adds `task.start_when_condition_id` with its unique index, its foreign key to `condition` and
         // `task_run_at_or_start_when_chk`. The key needs 1030's `condition` table, which needs `schedule` and more,
         // so 1060 cannot be replayed here alone: its four objects, by name, are left out of the empty side instead.
