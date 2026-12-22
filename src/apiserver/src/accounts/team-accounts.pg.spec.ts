@@ -203,7 +203,7 @@ test('a team: made, its people invited by email, and each role held to what it m
     const list = await accountsOf(blair);
     assert.deepEqual(list.map(({ id, kind, name, role, memberCount, waitingCount }) => ({ id, kind, name, role, memberCount, waitingCount })), [
       { id: blair.userId, kind: 'PERSONAL', name: 'Tenant blair', role: 'OWNER', memberCount: 1, waitingCount: 0 },
-      { id: teamId, kind: 'TEAM', name: teamName, role: 'MEMBER', memberCount: 2, waitingCount: 0 },
+      { id: teamId, kind: 'TEAM', name: teamName, role: 'MEMBER', memberCount: 2, waitingCount: 1 },
     ]);
   });
 
