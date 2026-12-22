@@ -4089,7 +4089,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2376 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
       // and the plan step status FAST_CARRIED. Catalog only: no row is written, and no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.
-      '2376_landing_candidate_fast_carry'],
+      '2376_landing_candidate_fast_carry',
+      // 2377 adds nullable `candidate_patch_digest` and durable owner approval columns on `project_landing_candidate`
+      // with two-step CHECK constraints (FK-free `approved_by_user_id`). Catalog only: no row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2377_landing_candidate_durable_approval'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

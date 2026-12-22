@@ -5216,6 +5216,16 @@ model ProjectLandingCandidate {
   fastCarryFromBaseSha String? @map("fast_carry_from_base_sha") @db.Char(40)
   /// What decided it (`FastCarryProof`): the tree the checks ran on, the scopes file, both changes' digests.
   fastCarryProof     Json?     @map("fast_carry_proof")
+  /// Canonical SHA-256 over sorted per-file `(path, oldMode, newMode, status, normalizedUnifiedPatch)` of base..candidate (2377).
+  candidatePatchDigest     String?   @map("candidate_patch_digest") @db.Char(64)
+  /// Durable owner `/approve` binding persisted on interactive approval (2377); never set for PROMPT_INJECTION.
+  approvedPatchDigest      String?   @map("approved_patch_digest") @db.Char(64)
+  approvedPolicyRevision   Int?      @map("approved_policy_revision")
+  approvedRiskLevel        String?   @map("approved_risk_level")
+  approvedAt               DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedByUserId         String?   @map("approved_by_user_id") @db.Uuid
+  approvedGateVerdict      String?   @map("approved_gate_verdict")
+  approvedNeedsOwnerReason String?   @map("approved_needs_owner_reason")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
