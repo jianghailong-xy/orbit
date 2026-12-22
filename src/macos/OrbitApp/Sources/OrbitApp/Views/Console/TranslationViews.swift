@@ -153,7 +153,7 @@ struct InterleavedReplyView: View {
         }()
         let tailInLastPair: Bool = {
             guard tail != nil, case .pair(let pair, _)? = groups.last else { return false }
-            return pair.original != nil
+            return showsOriginal(for: pair)
         }()
         VStack(alignment: .leading, spacing: Self.pairSpacing) {
             ForEach(Array(groups.enumerated()), id: \.offset) { i, group in
@@ -194,8 +194,8 @@ struct InterleavedReplyView: View {
                         .padding(.bottom, pair.kind == .heading && i < runs.count - 1 ? Self.headingBottomTighten : 0)
                 }
             }
-            // The reply ends in a task list, or in a pair with no original (code, a table).
-            if let tail, !Self.endsInOriginal(runs) {
+            // The reply ends in a task list, or in a pair with no original (code, a table, a standalone settings card).
+            if let tail, !endsInOriginal(runs) {
                 tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
@@ -352,8 +352,20 @@ struct InterleavedReplyView: View {
     }
     #endif
 
-    private static func endsInOriginal(_ runs: [OrbitTaskRun<BilingualPairs.Pair>]) -> Bool {
-        if case .item(let pair)? = runs.last { return pair.original != nil }
+    /// Whether a pair draws its English original sub-line beneath the translated block.
+    /// Standalone `orbit-settings:` links render as `SettingsLinkCardView` (which already shows the
+    /// canonical English title and Settings path), so repeating the raw link beneath the card would
+    /// draw a redundant/dead link sub-line.
+    private func showsOriginal(for pair: BilingualPairs.Pair) -> Bool {
+        guard pair.original != nil else { return false }
+        if app?.linkCards != nil, OrbitLinkPlacement.loneSettingsPlace(pair.text) != nil {
+            return false
+        }
+        return true
+    }
+
+    private func endsInOriginal(_ runs: [OrbitTaskRun<BilingualPairs.Pair>]) -> Bool {
+        if case .item(let pair)? = runs.last { return showsOriginal(for: pair) }
         return false
     }
 
@@ -404,7 +416,7 @@ struct InterleavedReplyView: View {
     private func words(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
         VStack(alignment: .leading, spacing: Self.withinPairSpacing) {
             MarkdownView(source: pair.text)
-            if let original = pair.original {
+            if showsOriginal(for: pair), let original = pair.original {
                 #if os(macOS)
                 SelectableText(
                     segments: [ProseSegment(text: original, role: .bilingual, ink: .bilingual,
