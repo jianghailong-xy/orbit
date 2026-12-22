@@ -316,9 +316,10 @@ func TestMountRateFromSendClockEndToEnd(t *testing.T) {
 		}
 		bps, timed := measured(t)
 		t.Logf("measured %.0f B/s", bps)
-		// Counting the disk's time would put the rate under 1 MiB in 300 ms, 3.5 MB/s; the link
-		// through ctl is far faster, even under -race on a loaded host.
-		if !timed || bps < 12e6 {
+		// Counting the disk's time would put the rate under 1 MiB in 300 ms, 3.5 MB/s. The floor is
+		// twice that, which still tells the two apart: what a pipe through ctl reaches under -race
+		// depends on the host's load, and a higher floor fails on a busy one.
+		if !timed || bps < 7e6 {
 			t.Fatalf("measured %.0f B/s (timed %v): the runner's time counted as the link's", bps, timed)
 		}
 	})
