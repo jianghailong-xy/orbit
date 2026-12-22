@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
@@ -208,5 +210,30 @@ describe('3 · only stored images draw a tile', () => {
     expect(tiles).toHaveLength(1);
     expect(tiles[0]!.querySelector('img')?.getAttribute('src')).toBe('blob:evidence-1');
     expect(tiles[0]!.querySelector('.candidate-evidence-name')?.textContent).toBe('ipad-home.png');
+  });
+});
+
+describe('4 · long step summaries do not stretch evidence tiles', () => {
+  it('sets the full caption as title and clamps .candidate-evidence-caption to two lines in CSS', async () => {
+    const longReport = 'Ran candidate f67bc65 on this Linux host (not a sandbox): '.repeat(12).trim();
+    const passed = withEvidence({ ...wikovaAgentStep('PASSED', longReport), name: 'Browser visual check' }, ['img1', 'img2']);
+    await mount(wikovaCandidate({ state: 'VERIFYING', reviewHolder: null, gateVerdict: null, gateSummary: null }, [passed]));
+
+    const caption = host.querySelector<HTMLElement>('.candidate-evidence-caption');
+    expect(caption?.textContent).toBe(longReport);
+    expect(caption?.getAttribute('title')).toBe(longReport);
+
+    const css = readFileSync(resolve(import.meta.dirname, 'LandingPolicy.css'), 'utf8');
+    const captionRule = /\.candidate-evidence-caption\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(captionRule).toMatch(/-webkit-line-clamp:\s*2/);
+    expect(captionRule).toMatch(/overflow:\s*hidden/);
+
+    const tileRule = /\.candidate-evidence-tile\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(tileRule).toMatch(/min-width:\s*0/);
+
+    const previewCss = readFileSync(resolve(import.meta.dirname, 'ui/ImagePreview.css'), 'utf8');
+    const previewCaptionRule = /\.orbit-image-preview-captioned\s+\.orbit-image-preview-caption\s*\{([^}]*)\}/.exec(previewCss)?.[1] ?? '';
+    expect(previewCaptionRule).toMatch(/max-height:/);
+    expect(previewCaptionRule).toMatch(/overflow-y:\s*auto/);
   });
 });

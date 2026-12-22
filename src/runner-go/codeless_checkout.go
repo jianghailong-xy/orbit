@@ -62,9 +62,12 @@ func setupCodelessCheckout(job *ClaimedSession, baseDir string) string {
 		return baseDir
 	}
 	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), base)
-	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, base, "--detach", wtPath, base)
+	cloned, err := addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, base, "--detach", wtPath, base)
 	if err != nil {
 		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		if job.checkoutContext().Err() != nil {
+			return ""
+		}
 		job.IsolationStatus = isoSharedNoGit
 		logln(fmt.Sprintf("session %s — `git worktree add --detach` failed (%v); running shared", job.SessionID, err))
 		return baseDir

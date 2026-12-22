@@ -59,10 +59,11 @@ struct OrbitLinkTaskListView: View {
 /// One row of the list: the task, opened by a tap on the row, and its Run press beside its state when the
 /// server would start it. The row opens on a tap of its own rather than being a button, so the Run inside
 /// it gets its own press (a button inside another button's label does not reliably).
-private struct OrbitLinkTaskListRow: View {
+struct OrbitLinkTaskListRow: View {
     let ref: OrbitLinkRef
     let content: OrbitLinkCardContent
     let sharedProject: Bool
+    var showChevron: Bool = false
     let open: () -> Void
 
     /// Why the last Run press did not start the task, until the next press.
@@ -99,6 +100,11 @@ private struct OrbitLinkTaskListRow: View {
                     }
                 }
                 .lineLimit(1).fixedSize()
+                if showChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
             } else {
                 Image(systemName: "checkmark.square").font(.orbitLabel).foregroundStyle(.tertiary).frame(width: 18)
                 if content.state == .loading {

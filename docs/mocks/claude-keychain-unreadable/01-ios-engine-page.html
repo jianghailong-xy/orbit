@@ -1,0 +1,93 @@
+<!doctype html>
+<!-- Design mock: Claude Code's engine page (RunnerEnginePage.swift) when the runner on a Mac could not
+     open the login Keychain. ① is today, drawn from the owner's screenshot of long's Mac mini
+     (2026-12-18); ② is the proposal. Not shipped code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Claude Code · Keychain couldn't be read (iOS)</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../project-progress/mock.css">
+<link rel="stylesheet" href="../antigravity-accounts/kit.css">
+<style>
+  .m-sheet { width: 1500px; }
+  .row3 { display: grid; grid-template-columns: 431px 431px minmax(0, 1fr); gap: 40px; align-items: start; }
+  .m-cap { font-size: 12.5px; line-height: 1.7; color: var(--text-2); margin: 6px 4px 0; }
+  .m-cap b { color: var(--text-1); }
+  .mute { color: #8a8a8e; }
+</style>
+</head>
+<body class="m">
+<section class="board m-sheet">
+  <h1 class="m-h1">Claude Code on a Mac whose Keychain the runner can’t open: say so, not “Signed out”</h1>
+  <p class="m-sub">On a Mac, Claude Code keeps its sign-in in the login Keychain. When the Keychain is locked (or waiting on a dialog nobody is there to answer), the runner can’t read it, and neither can <code>claude auth status</code>, which then answers “not logged in”. Today that shows as <b>Signed out</b> with a Sign In button, for a login that is still there. After the change, the runner reports the check as unknown with the reason, and the page says what happened and how to fix it.</p>
+
+  <div class="m-stage">
+    <div class="row3">
+      <div class="ph-wrap">
+        <div class="ph-l"><span class="m-k">Today</span>long’s Mac mini, 2026-12-18</div>
+        <div id="p1"></div>
+        <p class="m-cap"><b>A</b> “Signed out” in orange, for a login made in July and never removed. <b>B</b> Sign In would start a new login, which lands in the same locked Keychain, so it doesn’t fix anything.</p>
+      </div>
+      <div class="ph-wrap">
+        <div class="ph-l"><span class="m-k new">After</span>Keychain couldn’t be read</div>
+        <div id="p2"></div>
+      </div>
+      <div class="ph-wrap">
+        <div class="ph-l"><span class="m-k new">After</span>Notes</div>
+        <ul class="m-notes" style="margin-top:10px">
+          <li><span class="m-n">1</span><span><b>Couldn’t check</b>, in grey: the same word the page already uses when a sign-in check gets no answer (<code>docs/mocks/engine-unknown</code>). It isn’t a sign-out, so it isn’t orange.</span></li>
+          <li><span class="m-n">2</span><span><b>No quota reading</b>: the quota read uses the same Keychain item, so it fails too. No old percentage is left showing.</span></li>
+          <li><span class="m-n">3</span><span><b>The reason and the fix</b>, replacing “Sessions on this runner can’t use Claude Code until you sign in again.”: <i>“The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.”</i></span></li>
+          <li><span class="m-n">4</span><span><b>No Sign In button</b>: a new sign-in would go into the same Keychain, so the button wouldn’t help. It comes back as soon as the runner can read the Keychain and the account really is signed out.</span></li>
+          <li><span class="m-n">5</span><span>The runner says why in its report (<code>keychainUnreadable</code> on the account). Web and Android show the same badge and sentence on the account row. The generic “Couldn’t check” note stays for every other unanswered check.</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script src="../antigravity-accounts/glyphs.js"></script>
+<script src="../antigravity-accounts/kit.js"></script>
+<script>
+  const head = `<div class="hd">${mark('claude', 30)}<div><div class="n">Claude Code</div><div class="s">2.1.352 · not auto-updated</div></div></div>`;
+  const update = section({ rows: [btnRow('Update Engines Now')],
+    footer: '<p>Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends that subscription, nothing to paste.</p>' });
+
+  const today = head + section({ header: 'Accounts', rows: [
+    accountRow({ id: 't-def', name: 'Default', sub: '~/.claude', status: { text: '<span id="t-st">Signed out</span>', tone: 'warn' },
+      windows: [{ label: 'Weekly · all models', pct: 86, resets: 'Resets 12:00 PM' }],
+      body: '<div class="a-note">Sessions on this runner can’t use Claude Code until you sign in again.</div>',
+      buttons: ['<span class="bb" id="t-b">Sign In</span>'] }),
+    btnRow('Add Account'),
+  ] }) + update;
+
+  const proposal = head + section({ header: 'Accounts', rows: [
+    accountRow({ id: 'p-def', name: 'Default', sub: '~/.claude', status: { text: '<span id="p-st">Couldn’t check</span>', tone: 'mute' },
+      none: '<span id="p-q">No quota reading</span>',
+      body: '<div class="a-note" id="p-n">The runner couldn’t open this Mac’s login Keychain, where Claude Code keeps this sign-in. Log in at the Mac’s screen to unlock it. The runner checks again every 5 minutes.</div>' }),
+    btnRow('Add Account'),
+  ] }) + update;
+
+  document.getElementById('p1').outerHTML = phone({ title: 'Claude Code', body: today, height: 852 });
+  document.getElementById('p2').outerHTML = phone({ title: 'Claude Code', body: proposal, height: 852 });
+
+  window.drawMarks = () => {
+    const [p1, p2] = document.querySelectorAll('.ph');
+    const grey = (html) => html.replace(/class="mk-n" style="([^"]*)"/g, 'class="mk-n" style="$1;background:#5b6270"');
+    const box = (ph, sel, n, pad = 4, isGrey = false) => {
+      const r = at(ph, sel);
+      const h = marks([{ x: r.x - pad, y: r.y - pad, w: r.w + 2 * pad, h: r.h + 2 * pad }, { n, x: r.x + r.w + pad - 12, y: r.y - pad - 12 }]);
+      ph.insertAdjacentHTML('beforeend', isGrey ? grey(h) : h);
+    };
+    box(p1, '#t-st', 'A', 4, true);
+    box(p1, '#t-b', 'B', 4, true);
+    box(p2, '#p-st', '1');
+    box(p2, '#p-q', '2');
+    box(p2, '#p-n', '3', 3);
+    const d = at(p2, '#p-def');
+    p2.insertAdjacentHTML('beforeend', marks([{ n: '4', x: d.x + d.w - 30, y: d.y + d.h - 26 }]));
+  };
+</script>
+</body>
+</html>

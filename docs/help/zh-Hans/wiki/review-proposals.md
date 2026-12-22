@@ -36,9 +36,11 @@ summary: 接受、编辑或拒绝会话对 Wiki 的提议，并选择多少内�
 打开该空间的 **Wiki settings**（`/wiki/:space/settings`），选择一个 **Review mode**：
 
 - **Manual**：来自会话、维护和导入的每一处改动都会在 Review 里等你。
-- **Tiered**（默认）：你自己的话和机器检查过的条目立即应用；其余显示为 Unreviewed，且不会发给 Agent。
-- **Automatic**：System 模型先对照来源检查每处改动。有依据的改动会应用，部分有依据的显示为 Unreviewed，其余会被拒绝并给出原因。
+- **Tiered**：你自己的话和机器检查过的条目立即应用；其余显示为 Unreviewed，且不会发给 Agent。
+- **Automatic**（默认）：System 模型先对照来源检查每处改动。有依据的改动会应用，部分有依据的显示为 Unreviewed，其余会被拒绝并给出原因。对你写的或你确认过的条目的改动也是这样：只有基于网页内容的改动仍会等你。
 
-Tiered 会把它应用的改动中每 10 条里的 1 条作为抽查送到 Review。使用 Automatic 时，**Spot-check Automatic** 会把它已应用的改动中每 200 条里的 1 条送到 Review，让你看到它放行了什么。
+Tiered 会把它应用的改动中每 10 条里的 1 条作为抽查送到 Review。在 Automatic 下，维护会在后台自行完成每 200 条 1 条的抽查，不再把 Spot check 卡片送到 Review。
+
+在 Automatic 下，会话对 wiki 规划提出的改动也由维护接手，包括新文档和新分类。维护下次运行时，会把每条改动应用到当前生效的规划上，确认新版本并写出文档。在规划的版本菜单里，这个版本显示为 “Change maintenance accepted” 和 “confirmed by maintenance”。没通过规划检查的改动，或者在有草稿等你确认时提出的改动，仍然留给你。
 
 完整指南：[Self-hosting: Wiki System model](../../../self-hosting.md#wiki-system-model)。

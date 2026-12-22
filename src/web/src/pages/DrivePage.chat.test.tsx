@@ -205,7 +205,7 @@ async function reread(): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.files-head-actions button.files-agents');
+const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.files-head-actions [data-drive-chat]');
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-panel');
 const frame = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-frame');
 const title = (): string | null => document.querySelector('.wk-chat-title .t')?.textContent ?? null;
@@ -285,15 +285,17 @@ describe('open by default (board ②, owner Q1 A)', () => {
     expect(fab()).toBeNull();
   });
 
-  it('ends the header with Agents, the only primary button, which opens and closes the panel', async () => {
+  it('ends the header with Chat (neutral/tinted toggle) beside primary Upload, which opens and closes the panel', async () => {
     await open('/drive');
     // The hidden file input is not a control: the last control is the last button.
     const buttons = document.querySelectorAll<HTMLElement>('.files-head-actions button');
     const last = buttons[buttons.length - 1]!;
     expect(last).toBe(fab());
-    expect(last.textContent).toBe('Agents');
+    expect(last.textContent).toBe('Agent');
+    expect(last.querySelector('.anticon-robot')).toBeTruthy();
     expect(document.querySelectorAll('.files-head .orbit-button-primary')).toHaveLength(1);
-    expect(last.classList.contains('orbit-button-primary')).toBe(true);
+    expect(document.querySelector('.files-head .orbit-button-primary')?.textContent).toBe('Upload');
+    expect(last.classList.contains('orbit-button-primary')).toBe(false);
     expect(panel()).toBeTruthy();
     await press(fab());
     expect(panel()).toBeNull();
@@ -304,16 +306,20 @@ describe('open by default (board ②, owner Q1 A)', () => {
   });
 });
 
-describe('closing (board ② note 1, drive-chat 03 ② ①)', () => {
-  it('docked, the head has no ✕ and no ↗: Agents closes it, remembered per account on this device until Agents opens it', async () => {
+describe('closing (docs/mocks/page-chat-trigger/01-desktop-board.html)', () => {
+  it('docked, the head exposes Activity, +, ↗ and ✕: both Chat and ✕ close it, remembered per account until opened again', async () => {
     await open('/drive');
-    expect(byLabel('Hide chat')).toBeNull();
-    expect(byLabel('Open as a full session')).toBeNull();
+    expect(byLabel('Activity')).toBeTruthy();
+    expect(byLabel('Hide chat')).toBeTruthy();
+    expect(byLabel('Open as a full session')).toBeTruthy();
     expect([...document.querySelectorAll('.wk-chat-head button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
       'New chat',
+      'Activity',
       'New chat',
+      'Open as a full session',
+      'Hide chat',
     ]);
-    await press(fab());
+    await press(byLabel('Hide chat'));
     expect(panel()).toBeNull();
     expect(fab()?.getAttribute('aria-pressed')).toBe('false');
     expect(JSON.parse(storage.local.get('orbit.driveChat.closed')!)).toEqual({ u1: true });
@@ -351,15 +357,15 @@ describe('closing (board ② note 1, drive-chat 03 ② ①)', () => {
   });
 });
 
-describe('the Agents button (board drive-web 01 ①④)', () => {
+describe('the Chat button (docs/mocks/page-chat-trigger/01-desktop-board.html)', () => {
   beforeEach(() => storage.local.set('orbit.driveChat.closed', JSON.stringify({ u1: true })));
 
   const look = () => ({
-    ring: !!fab()?.querySelector('.files-agents-ring'),
-    count: fab()?.querySelector('.files-agents-count')?.textContent ?? null,
+    ring: !!fab()?.querySelector('.page-chat-btn-ring'),
+    count: fab()?.querySelector('.page-chat-btn-count')?.textContent ?? null,
   });
 
-  it('is quiet at rest, rings while a chat works, and counts what needs the owner in amber', async () => {
+  it('is quiet at rest, rings while a chat works, and counts what needs the owner in amber (orthogonally)', async () => {
     chats.chats = [row({ sessionId: 'S1' })];
     await open('/drive');
     expect(look()).toEqual({ ring: false, count: null });
@@ -369,11 +375,11 @@ describe('the Agents button (board drive-web 01 ①④)', () => {
     await reread();
     expect(look()).toEqual({ ring: true, count: null });
 
-    chats.chats = [row({ sessionId: 'S1', needsYou: 2 })];
-    chats.fab = { needsYou: 2, working: false };
+    chats.chats = [row({ sessionId: 'S1', needsYou: 2, working: true })];
+    chats.fab = { needsYou: 2, working: true };
     await reread();
-    expect(look()).toEqual({ ring: false, count: '2' });
-    expect(fab()?.querySelector('.files-agents-count')?.getAttribute('aria-label')).toBe('2 need you');
+    expect(look()).toEqual({ ring: true, count: '2' });
+    expect(fab()?.querySelector('.page-chat-btn-count')?.getAttribute('aria-label')).toBe('2 need you');
 
     // Pressing it opens the chat that needs the owner.
     await press(fab());
@@ -602,7 +608,7 @@ describe('the scope line (board drive-chat 03 ② ④, owner Q3 A)', () => {
     expect(first.body).toMatchObject({ content: 'What is in here?', driveContext: { folderId: 'scans', entryIds: [] } });
 
     await press([...document.querySelectorAll('.files-title a')].find((a) => a.textContent === 'Drive'));
-    expect(scope()).toBe('In all of Drive');
+    expect(scope()).toBeNull();
     await type('Anything big?');
     await press(byLabel('Send'));
     const second = writes.filter((w) => w.path === '/api/sessions/S1/turns/current-work-routing')[1]!;
@@ -613,7 +619,7 @@ describe('the scope line (board drive-chat 03 ② ④, owner Q3 A)', () => {
   it('on a new chat at the top level the first message goes as folderId null', async () => {
     await open('/drive');
     expect(chips()).toEqual([]);
-    expect(scope()).toBe('In all of Drive');
+    expect(scope()).toBeNull();
     await type('Anything big?');
     await press(byLabel('Send'));
     const created = writes.find((w) => w.path === '/api/drive/chats')!;

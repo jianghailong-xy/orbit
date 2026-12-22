@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -171,6 +171,8 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Servers already running on this host are not this probe's.
+	before, _ := exec.Command("pgrep", "-f", bin+" serve").Output()
 	models, err := fetchOpenCodeModelCatalog(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -187,8 +189,10 @@ func TestInstalledOpenCodeModelCatalog(t *testing.T) {
 			t.Fatal("the probe did not record OpenCode's default model")
 		}
 		out, _ := exec.Command("pgrep", "-f", bin+" serve").Output()
-		if len(bytes.TrimSpace(out)) > 0 {
-			t.Fatalf("opencode serve left running: %s", out)
+		for _, pid := range strings.Fields(string(out)) {
+			if !slices.Contains(strings.Fields(string(before)), pid) {
+				t.Fatalf("opencode serve left running: %s", pid)
+			}
 		}
 	}
 }

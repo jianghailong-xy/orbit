@@ -231,7 +231,7 @@ async function maintainedSpace(h: Harness, name: string, workDir = '~/orbit-anch
   expectStatus(made, 201, 'the owner creates a space');
   const spaceId = toUuid(made.body.id as string);
   expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spaceId}/workspaces`, { workspaceId }), 200, 'the owner binds the workspace');
-  const on = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${spaceId}`, { maintenance: { enabled: true, workspaceId } });
+  const on = await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${spaceId}`, { reviewMode: 'tiered', maintenance: { enabled: true, workspaceId } });
   expectStatus(on, 200, 'the owner turns maintenance on');
   const job = randomUUID();
   await h.sql.query(`INSERT INTO "wiki_job"("id","owner_id","space_id","kind","state") VALUES ($1,$2,$3,'maintain','queued')`, [job, owner.id, spaceId]);
@@ -679,7 +679,7 @@ test('a pitfall Tiered applied as Unreviewed becomes Auto once its anchors verif
   const h = await boot();
   const m = await maintainedSpace(h, 'tiered');
   const space = await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: m.spaceId } });
-  assert.equal((space.settings as { reviewMode?: string }).reviewMode, 'tiered', 'a space made today is Tiered');
+  assert.equal((space.settings as { reviewMode?: string }).reviewMode, 'tiered');
   const proposer = await session(h, m.owner.id, m.workspaceId, m.machine.id);
   const first = await toolCall(h, await session(h, m.owner.id, m.workspaceId, m.machine.id), 'exited 0 with every case skipped');
   const second = await toolCall(h, await session(h, m.owner.id, m.workspaceId, m.machine.id), 'the same spec skipped every case again');

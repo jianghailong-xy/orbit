@@ -1,0 +1,487 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Plan change: the card, the bar and the directory diff, revised after review</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.45 -apple-system, "SF Pro Text", "Inter", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif; color: #1f2329; }
+  .board { width: 1600px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 22px; max-width: 1480px; }
+  h2 { font-size: 16px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  h2.top { margin-top: 38px; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; }
+  .rec { background: #e7f0ff; color: #2563eb; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .tag { background: #eceef2; color: #555; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .note { color: #666; font-size: 12.5px; margin: 0 2px 6px; }
+  .note b { color: #1f2329; }
+  .note.after { margin: 8px 2px 0; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .ann { display: inline-flex; width: 18px; height: 18px; border-radius: 9px; background: #e8711a; color: #fff; font-size: 11px; font-weight: 700; align-items: center; justify-content: center; margin-right: 4px; vertical-align: 1px; flex: none; }
+  .callouts { font-size: 12.5px; color: #444; display: flex; flex-direction: column; gap: 9px; }
+  .callouts > div { display: flex; gap: 6px; }
+  .panel { background: #fafbfc; border-radius: 12px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .dim { color: #8f959e; }
+
+  /* ── the chat card ── */
+  .cards { display: grid; grid-template-columns: 400px 400px 1fr; gap: 32px; align-items: start; }
+  .cards + .cards { margin-top: 26px; }
+  .card { position: relative; background: #fff; border: 1px solid #dee0e3; border-radius: 10px; padding: 10px 12px 11px; font-size: 13px; }
+  .card.pvw { border-color: #ffd591; box-shadow: 0 0 0 3px #fff4e6; }
+  .card.pvw .acts { gap: 6px; } .card.pvw .btn { padding: 3px 8px; }
+  .kind { font-size: 11px; font-weight: 700; letter-spacing: .06em; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+  .kind .d { color: #e8711a; } .kind .p { color: #3370ff; }
+  .pv { background: #fff4e6; color: #c2710c; font-size: 11px; padding: 1px 6px; border-radius: 6px; font-weight: 600; letter-spacing: 0; }
+  .hd { display: flex; align-items: baseline; gap: 6px; font-weight: 650; font-size: 14px; margin: 2px 0 6px; }
+  .hd .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hd .chev { color: #8f959e; font-weight: 400; font-size: 16px; line-height: 1; }
+  .hd .wasT { display: block; font-size: 11.5px; font-weight: 400; color: #8f959e; text-decoration: line-through; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .chip { font-size: 11.5px; line-height: 18px; padding: 0 7px; border-radius: 9px; font-weight: 600; white-space: nowrap; }
+  .chip.add { background: #e8f6ec; color: #1a7f37; } .chip.rem { background: #fdeceb; color: #cf3b35; }
+  .chip.chg { background: #fff4e6; color: #c2710c; } .chip.mv { background: #eceef2; color: #4e5560; }
+  .chip.fld { background: #fff; color: #4e5560; box-shadow: inset 0 0 0 1px #d0d3d9; }
+  .chip.fld i { font-style: normal; font-weight: 400; color: #8f959e; margin-right: 4px; }
+  /* ticks: shape as well as colour. kept = low grey, added = tall solid, changed = mid, removed = thin tall, moved = hollow */
+  .map { display: flex; gap: 2px; height: 12px; align-items: flex-end; margin: 0 0 3px; }
+  .map i { flex: 1; height: 4px; border-radius: 2px; background: #dfe1e6; }
+  .map i.a { height: 12px; background: #2ea121; }
+  .map i.c { height: 7px; background: #fa8c16; border-radius: 2px 2px 0 0; }
+  .map i.r { height: 12px; flex: 0 0 4px; background: #d4380d; border-radius: 0; }
+  .map i.m { height: 12px; background: #fff; border: 1.5px solid #6b7280; }
+  .maplab { display: flex; justify-content: space-between; font-size: 10.5px; color: #8f959e; margin: 0 0 7px; }
+  .drow { display: grid; grid-template-columns: 26px minmax(0, 1fr) 118px; gap: 6px; align-items: center; padding: 2px 0; font-size: 12.5px; }
+  .drow .n { color: #646a73; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .drow .t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drow .new { color: #1a7f37; font-weight: 600; font-size: 11px; margin-left: 4px; }
+  .drow .map { margin: 0; }
+  .drow .txt { font-size: 11px; color: #646a73; text-align: right; white-space: nowrap; }
+  .more { font-size: 11.5px; color: #646a73; padding: 2px 0 0 32px; margin-bottom: 7px; }
+  .why { color: #646a73; font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .why b { color: #8f959e; font-weight: 400; margin-right: 6px; }
+  .acts { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .sp { flex: 1; }
+  .btn { font-size: 12.5px; padding: 3px 10px; border-radius: 6px; border: 1px solid #dee0e3; background: #fff; white-space: nowrap; display: inline-block; color: #1f2329; }
+  .btn.pri { background: #3370ff; border-color: #3370ff; color: #fff; }
+  .btn.pri.hov { background: #245bdb; border-color: #245bdb; }
+  .btn.danger { background: #cf3b35; border-color: #cf3b35; color: #fff; }
+  .lk { color: #3370ff; font-size: 12.5px; white-space: nowrap; }
+  .cursor { position: absolute; left: 64px; bottom: -5px; width: 14px; height: 20px; }
+  .legend { display: grid; grid-template-columns: 56px 1fr; gap: 7px 10px; align-items: center; font-size: 12.5px; color: #444; background: #fff; border-radius: 10px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .callouts > .legend { display: grid; margin-left: 28px; }
+  .legend .map { margin: 0; width: 56px; }
+  .legend .map i { flex: 0 0 16px; } .legend .map i.r { flex: 0 0 4px; }
+
+  /* ── the preview page and its bar ── */
+  .frame { position: relative; background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 14px 22px 0; overflow: hidden; }
+  .bar { background: #fff4e6; border: 1px solid #ffd591; border-radius: 10px; padding: 8px 12px; display: flex; gap: 10px; align-items: center; font-size: 13px; white-space: nowrap; box-shadow: 0 6px 24px rgba(0,0,0,.14); }
+  .bar.float { position: absolute; left: 22px; right: 22px; bottom: 14px; }
+  .bar .ttl { color: #c2710c; font-weight: 700; }
+  .bar .sub { color: #646a73; }
+  .bar .vbar { width: 1px; height: 22px; background: #ffd591; }
+  .bar .x { font-size: 17px; line-height: 1; color: #646a73; padding: 2px 4px; }
+  .bar .quiet { color: #646a73; font-size: 12.5px; }
+  .step { border: 1px solid #dee0e3; border-radius: 6px; display: inline-flex; font-size: 12.5px; background: #fff; }
+  .step span { padding: 3px 9px; } .step span + span { border-left: 1px solid #dee0e3; }
+  .step .ar { color: #3370ff; font-weight: 600; }
+  .pdoc { border: 1px solid #dee0e3; border-radius: 10px; padding: 10px 14px 8px; margin-bottom: 12px; background: #fff; }
+  .pdoc h3 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+  .pdoc h3 .ct { font-size: 12px; font-weight: 400; color: #8f959e; margin-left: auto; }
+  .srow { display: grid; grid-template-columns: 16px 46px minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; padding: 6px 8px; border-top: 1px solid #eff0f2; font-size: 13px; }
+  .srow .m { font-weight: 700; text-align: center; }
+  .srow .n { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #8f959e; white-space: nowrap; }
+  .srow .w { font-size: 11.5px; color: #8f959e; white-space: nowrap; }
+  .srow.add { background: #e8f6ec; } .srow.add .m, .srow.add .n { color: #1a7f37; }
+  .srow.chg { background: #fff8ee; } .srow.chg .m, .srow.chg .n { color: #c2710c; }
+  .srow.rem { background: #fdeceb; } .srow.rem .m, .srow.rem .n { color: #cf3b35; } .srow.rem .t { text-decoration: line-through; color: #cf3b35; }
+  .srow.mov { background: #f3f4f6; } .srow.mov .m { color: #4e5560; }
+  .srow.cur { box-shadow: inset 3px 0 0 #3370ff, 0 0 0 2px #b8cdff; position: relative; border-radius: 4px; }
+  .srow.drop { background: #f3f4f6; } .srow.drop .m { color: #8f959e; } .srow.drop .w.off { text-decoration: line-through; }
+  .srow.fade60 { opacity: .6; } .srow.fade45 { opacity: .45; background: #f1f1f4; }
+  .srow.fold .t { color: #8f959e; font-style: italic; }
+  .st { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px; white-space: nowrap; }
+  .st.kept { color: #1a7f37; background: #fff; box-shadow: inset 0 0 0 1px #a6d8b3; }
+  .st.dropd { color: #fff; background: #646a73; }
+  .st.todo { color: #8f959e; }
+  .undo { color: #3370ff; font-size: 11.5px; margin-left: 6px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
+  .barrow { display: grid; grid-template-columns: 1060px 1fr; gap: 32px; align-items: start; }
+  .confirm { position: absolute; right: 44px; bottom: 62px; width: 290px; background: #2b2b2e; border: 1px solid #4a4a50; border-radius: 10px; padding: 11px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: 12.5px; color: #e6e6e9; }
+  .confirm b { display: block; font-size: 13px; margin-bottom: 3px; }
+  .confirm .r { display: flex; gap: 8px; justify-content: flex-end; margin-top: 9px; }
+
+  /* dark mode */
+  .dark { background: #202023; color: #e6e6e9; }
+  .dark .pdoc { background: #2b2b2e; border-color: #3c3c41; }
+  .dark .pdoc h3 .ct, .dark .srow .n, .dark .srow .w { color: #9a9fa8; }
+  .dark .srow { border-top-color: #35353a; }
+  .dark .srow.add { background: rgba(46,161,33,.18); } .dark .srow.add .m, .dark .srow.add .n { color: #4ac26b; }
+  .dark .srow.chg { background: rgba(250,140,22,.15); } .dark .srow.chg .m, .dark .srow.chg .n { color: #e0a23b; }
+  .dark .srow.mov, .dark .srow.drop { background: #38383c; } .dark .srow.mov .m { color: #c9ccd2; }
+  .dark .st.kept { background: transparent; color: #4ac26b; box-shadow: inset 0 0 0 1px #2f6b40; }
+  .dark .st.dropd { background: #9a9fa8; color: #202023; }
+  .dark .bar { background: #4a3a2a; border-color: #7a5025; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+  .dark .bar .ttl { color: #e0a23b; } .dark .bar .sub, .dark .bar .x, .dark .bar .quiet { color: #c9ccd2; }
+  .dark .bar .vbar { background: #7a5025; }
+  .dark .btn { background: #2b2b2e; border-color: #4a4a50; color: #e6e6e9; }
+  .dark .btn.pri { background: #4f7dff; border-color: #4f7dff; color: #fff; }
+  .dark .btn.danger { background: #d9534c; border-color: #d9534c; color: #fff; }
+  .dark .step { background: #2b2b2e; border-color: #4a4a50; } .dark .step span + span { border-left-color: #4a4a50; }
+  .dark .step .ar { color: #7fa2ff; }
+
+  /* phone */
+  .phone { width: 375px; height: 470px; position: relative; background: #fff; border-radius: 22px; border: 1px solid #d0d3d9; box-shadow: 0 1px 3px rgba(0,0,0,.08); overflow: hidden; padding: 12px 12px 0; }
+  .phone .pdoc { padding: 8px 8px 6px; }
+  .phone .srow { grid-template-columns: 14px 42px minmax(0, 1fr) auto; }
+  .phone .srow .w { display: none; }
+  .phone .bar { position: absolute; left: 10px; right: 10px; bottom: 12px; flex-wrap: wrap; gap: 8px; padding: 8px; }
+  .phone .bar .line { display: flex; gap: 8px; align-items: center; width: 100%; }
+  .phone .bar .btn.pri { flex: 1; text-align: center; padding: 5px 10px; }
+  .dchips { display: flex; gap: 5px; overflow: hidden; white-space: nowrap; font-size: 11.5px; margin-bottom: 10px; padding: 6px 8px; border: 1px solid #dee0e3; border-radius: 8px; background: #fafbfc; }
+  .dchips b { color: #c2710c; } .dchips .g { color: #1a7f37; font-weight: 600; } .dchips .on { background: #fff4e6; border-radius: 4px; padding: 0 4px; margin: 0 -2px; font-weight: 600; }
+
+  /* ── the Documents block ── */
+  .docs { border: 1px solid #dee0e3; border-radius: 10px; background: #fff; padding: 10px 12px 8px; margin-bottom: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+  .docs .h { font-weight: 650; display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
+  .docs .h .dim { font-weight: 400; font-size: 12.5px; }
+  .docs .h .lk { margin-left: auto; font-weight: 400; }
+  .cat { font-size: 12px; color: #8f959e; font-weight: 600; margin: 8px 4px 3px; display: flex; gap: 6px; align-items: center; }
+  .cat.new { color: #1a7f37; }
+  .cat .tag { background: #e8f6ec; color: #1a7f37; }
+  .dr { display: grid; grid-template-columns: 14px 30px minmax(0, 1fr) auto 96px 104px; gap: 6px; align-items: baseline; padding: 4px 8px; border-radius: 6px; font-size: 13.5px; }
+  .dr .mk { font-weight: 700; text-align: center; }
+  .dr .n { font-size: 12.5px; color: #646a73; font-variant-numeric: tabular-nums; }
+  .dr .t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dr .was { color: #8f959e; font-size: 11px; display: block; text-decoration: line-through; }
+  .dr .w { font-size: 11.5px; color: #646a73; white-space: nowrap; }
+  .dr .pg { font-size: 11.5px; color: #646a73; white-space: nowrap; text-align: right; }
+  .dr .pg .ok { color: #1a7f37; font-weight: 600; }
+  .dr .ac { text-align: right; font-size: 11.5px; white-space: nowrap; }
+  .dr .ac .btn { font-size: 11.5px; padding: 1px 7px; }
+  .dr.chg { background: #fff8ee; } .dr.chg .mk, .dr.chg .n { color: #c2710c; }
+  .dr.add { background: #e8f6ec; } .dr.add .mk, .dr.add .n, .dr.add .t { color: #1a7f37; }
+  .dr.mov { background: #f3f4f6; } .dr.mov .mk { color: #4e5560; }
+  .dr.ghost .t, .dr.ghost .n { text-decoration: line-through; color: #8f959e; }
+  .dr.shift, .dr.shift .n { color: #646a73; }
+  .dr.fold { font-size: 12px; color: #8f959e; font-style: italic; }
+  .dr.cur { box-shadow: inset 3px 0 0 #e8711a; background: #ffe9cc; }
+  .dr.off { background: #f3f4f6; } .dr.off .t { color: #646a73; text-decoration: line-through; } .dr.off .mk, .dr.off .n { color: #8f959e; }
+  .grid4 { display: grid; grid-template-columns: 1060px 1fr; gap: 32px; align-items: start; }
+
+  /* ── the sidebar ── */
+  .side { background: #fafbfc; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 16px 12px; font-size: 13.5px; width: 320px; }
+  .side .ws { font-size: 20px; font-weight: 650; margin: 0 6px 10px; }
+  .side .nav { padding: 5px 8px; border-radius: 6px; }
+  .side .nav.on { background: #e7f0ff; color: #3370ff; font-weight: 600; }
+  .side .nav.sub { padding-left: 22px; font-size: 13px; }
+  .dstrip { margin: 10px 2px 6px; background: #fff4e6; border: 1px solid #ffd591; border-radius: 8px; padding: 6px 9px; font-size: 12px; color: #8a4b08; display: flex; gap: 6px; white-space: nowrap; }
+  .dstrip b { color: #c2710c; } .dstrip .lk { margin-left: auto; font-size: 12px; }
+  .side .dr { grid-template-columns: 14px 26px minmax(0, 1fr) auto; font-size: 13px; padding: 4px 6px; gap: 4px; }
+  .side .dr .w { font-size: 11px; }
+  .side .cat { margin: 10px 6px 3px; }
+  .side .fold { font-size: 11.5px; color: #8f959e; font-style: italic; padding: 2px 6px 2px 50px; }
+  .sgrid { display: grid; grid-template-columns: 320px 320px 1fr; gap: 32px; align-items: start; }
+
+  .needs { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 32px; font-size: 13px; }
+  .needs > span { display: flex; gap: 6px; }
+</style></head>
+<body><div class="board">
+  <h1>Plan change, revised after review: the card, the bar and the directory diff</h1>
+  <p class="lede">One board for what the review of 02 and 03 asked for. The example is one change of <b>seven steps over five documents</b>: 3.1 gives three sections to a new document 3.5, 3.3 is renamed, 4.2 moves to another category, and a new category opens with 7.1. In the preview the owner has kept two steps, dropped two and is on the third. Every panel below shows that same moment, so the card, the bar and the document list can be checked against each other.</p>
+
+  <!-- ───────── 1 ───────── -->
+  <h2><span class="num">1</span> The chat card, at a 400px chat panel <span class="rec">Recommended</span></h2>
+  <div class="cards">
+    <div>
+      <p class="note"><b>ⓐ One document.</b> Each count says its noun, and each tick has a shape of its own.</p>
+      <div class="panel"><div class="card">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span></div>
+        <div class="hd"><span class="t">3.1 Session 运行与恢复</span><span class="chev">›</span></div>
+        <div class="chips"><span class="chip add">+8 sections</span><span class="chip rem">−1 section</span><span class="chip chg">~3 changed</span><span class="chip fld"><i>Document</i>scope · length</span></div>
+        <div class="map"><i class="c"></i><i class="r"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i><i></i><i></i><i></i><i class="c"></i><i></i><i class="c"></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="maplab"><span>§1</span><span>20 sections, was 13</span><span>§20</span></div>
+        <div class="why"><b>Why</b>The session-state redesign is in main: three phases (PENDING/RUNNING/IDLE), turn_state, released, and session.status retired through deploys D1–D4. The wiki doesn't cover it…</div>
+        <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="sp"></span><span class="lk">Preview in wiki ›</span></div>
+      </div></div>
+    </div>
+    <div>
+      <p class="note"><b>ⓑ Five documents.</b> One row each, three at most, then the rest by number.</p>
+      <div class="panel"><div class="card">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span></div>
+        <div class="hd"><span class="t">5 documents</span><span class="chev">›</span></div>
+        <div class="chips"><span class="chip add">+2 documents</span><span class="chip add">+1 category</span><span class="chip add">+9 sections</span><span class="chip mv">3 moved</span><span class="chip fld"><i>Document</i>title · category</span></div>
+        <div class="drow"><span class="n">3.1</span><span class="t">Session 运行与恢复</span><span class="map"><i></i><i class="m"></i><i class="m"></i><i class="m"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div class="drow"><span class="n">3.3</span><span class="t">Session 搜索、路由与重放</span><span class="txt">renamed</span></div>
+        <div class="drow"><span class="n">3.5</span><span class="t">Session 状态模型<span class="new">new</span></span><span class="map"><i class="m"></i><i class="m"></i><i class="m"></i><i class="a"></i><i class="a"></i><i class="a"></i><i class="a"></i></span></div>
+        <div class="more">+2 more: 3.6 moves in from 4.2 · 7.1 new</div>
+        <div class="why"><b>Why</b>3.1 has grown past its length and mixes the state model with resume. Split the state model into its own document, and file Runner-side resume with the other session documents…</div>
+        <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="sp"></span><span class="lk">Preview in wiki ›</span></div>
+      </div></div>
+    </div>
+    <div class="callouts" style="padding-top:26px">
+      <div><span class="ann">a</span><span><b>Moved is its own count and its own tick.</b> A section that goes to another document of the same change is neither removed nor added: the chip says "3 moved", and the tick is hollow grey at both ends (3.1 loses three, 3.5 gains the same three). Red now only ever means content that goes.</span></div>
+      <div><span class="ann">b</span><span><b>Shape as well as colour</b>, so green and amber do not have to be told apart:</span></div>
+      <div class="legend">
+        <span class="map"><i class="a"></i></span><span>Added: tall, solid green</span>
+        <span class="map"><i class="c"></i></span><span>Changed: mid height, amber</span>
+        <span class="map"><i class="r"></i></span><span>Removed: a thin red line where it stood</span>
+        <span class="map"><i class="m"></i></span><span>Moved out or in: hollow</span>
+        <span class="map"><i></i></span><span>Kept: low grey</span>
+      </div>
+      <div><span class="ann">c</span><span><b>Document fields are named</b>, in a neutral chip: "Document scope · length", up to three and then "+2". "5 fields" said nothing, and amber made it look like a changed section.</span></div>
+      <div><span class="ann">d</span><span><b>A new category is counted</b>: "+1 category".</span></div>
+      <div><span class="ann">e</span><span><b>Two or more documents</b>: the heading is the count, and each document gets a row: number, title, "new", and its strip, or a word when no section changes ("renamed"). The card stays near 280px for any number of documents.</span></div>
+      <div><span class="ann">f</span><span>In a strip of more than 40 sections a shared tick shows <b>removed first</b>, then added, then changed.</span></div>
+    </div>
+  </div>
+  <div class="cards">
+    <div>
+      <p class="note"><b>ⓒ Fields only.</b> No strip: nothing in the sections changes, and the card says so.</p>
+      <div class="panel"><div class="card">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span></div>
+        <div class="hd"><span class="t">3.3 Session 搜索、路由与重放<span class="wasT">Session 搜索与消息路由</span></span><span class="chev">›</span></div>
+        <div class="chips"><span class="chip fld"><i>Document</i>title · scope</span></div>
+        <div class="maplab" style="justify-content:flex-start">9 sections, none change</div>
+        <div class="why"><b>Why</b>Replay shipped in the search page last week, and the document already covers it in §7. The title and the scope should say so, so that questions about replay land here.</div>
+        <div class="acts"><span class="btn pri">Apply &amp; rebuild</span><span class="btn">Discard</span><span class="sp"></span><span class="lk">Preview in wiki ›</span></div>
+      </div></div>
+    </div>
+    <div>
+      <p class="note"><b>ⓓ While its preview is open</b>, pointer on Apply: only the button reacts.</p>
+      <div class="panel"><div class="card pvw">
+        <div class="kind"><span class="d">DRAFT</span> · <span class="p">PLAN CHANGE</span><span class="pv">Previewing · 3 of 7 · 2 dropped</span></div>
+        <div class="hd"><span class="t">5 documents</span><span class="chev">›</span></div>
+        <div class="chips"><span class="chip add">+2 documents</span><span class="chip add">+1 category</span><span class="chip add">+9 sections</span><span class="chip mv">3 moved</span><span class="chip fld"><i>Document</i>title · category</span></div>
+        <div class="acts"><span class="btn pri hov">Apply 5 of 7 &amp; rebuild</span><span class="btn">Discard</span><span class="sp"></span><span class="lk">Back to preview ›</span></div>
+        <svg class="cursor" viewBox="0 0 14 20"><path d="M1 1v15l4-3.6 2.6 6 2.2-1-2.6-5.8H13z" fill="#1f2329" stroke="#fff" stroke-width="1.2"/></svg>
+      </div></div>
+    </div>
+    <div class="callouts" style="padding-top:26px">
+      <div><span class="ann">g</span><span><b>The card and the preview share the decisions.</b> The card reads the same Keep / Drop state the preview writes, so its button says and does the same thing as the bar's: "Apply 5 of 7 &amp; rebuild". Today the card's Apply sends no drops and applies all seven.</span></div>
+      <div><span class="ann">h</span><span><b>The amber ring</b> says this card is the one being previewed. The rows and the Why are left out here; the preview is open beside it.</span></div>
+      <div><span class="ann">i</span><span><b>Hover is honest.</b> The blue outline and the underlined "Preview in wiki ›" appear only while the pointer is on the part that opens the preview. Over Apply or Discard the card stays still.</span></div>
+      <div><span class="ann">j</span><span><b>A click that ends a text selection does not open the preview</b>, nor does a click in the error a refused Apply leaves on the card.</span></div>
+      <div><span class="ann">k</span><span><b>For a screen reader</b> the card's button is named "Preview in wiki: 5 documents", and the chips and the strip's words ("§2–9 added, §13 and §15 changed, 1 removed") are its description.</span></div>
+    </div>
+  </div>
+
+  <!-- ───────── 2 ───────── -->
+  <h2 class="top"><span class="num">2</span> The floating bar <span class="rec">Recommended</span></h2>
+  <div class="barrow">
+    <div>
+      <p class="note"><b>ⓐ Just opened.</b> Nothing decided, and Apply says what it will do.</p>
+      <div class="bar" style="margin-bottom:16px"><span class="ttl">Previewing a chat draft</span><span class="sub">7 not reviewed</span><span class="sp"></span>
+        <span class="step"><span class="ar" style="color:#a8acb3">‹</span><span>Change <b>1</b> of 7</span><span class="ar">›</span></span>
+        <span class="btn">Drop</span><span class="btn">Keep</span><span class="vbar"></span>
+        <span class="btn pri">Apply all 7 &amp; rebuild</span><span class="quiet">Discard draft</span><span class="x">×</span></div>
+      <p class="note"><b>ⓑ Two kept, two dropped, on the third.</b> The bar floats over the page as it scrolls.</p>
+      <div class="frame" style="height:232px">
+        <div class="pdoc">
+          <h3>3.5 Session 状态模型 <span class="chip add">new</span><span class="ct">6 sections</span></h3>
+          <div class="srow mov"><span class="m">→</span><span class="n">§1</span><span class="t">状态模型总览</span><span class="w">from 3.1 §2</span><span class="st kept">✓ Kept</span></div>
+          <div class="srow add"><span class="m">+</span><span class="n">§3</span><span class="t">phase 旁边的事实：released、turn_state</span><span class="w">new</span><span class="st todo">Not reviewed</span></div>
+          <div class="srow add"><span class="m">+</span><span class="n">§4</span><span class="t">lifecycleState 与客户端 capability</span><span class="w">new</span><span class="st todo">Not reviewed</span></div>
+          <div class="srow add"><span class="m">+</span><span class="n">§5</span><span class="t">Legacy 状态词投影与 wire 兼容</span><span class="w">new</span><span class="st todo">Not reviewed</span></div>
+        </div>
+        <div class="bar float"><span class="ttl">Previewing a chat draft</span><span class="sub">2 dropped · 3 not reviewed</span><span class="sp"></span>
+          <span class="step"><span class="ar">‹</span><span>Change <b>3</b> of 7</span><span class="ar">›</span></span>
+          <span class="btn">Drop</span><span class="btn">Keep</span><span class="vbar"></span>
+          <span class="btn pri">Apply 5 of 7 &amp; rebuild</span><span class="quiet">Discard draft</span><span class="x">×</span></div>
+      </div>
+      <p class="note" style="margin-top:16px"><b>ⓒ Dark mode</b>, after Discard draft: the bar is opaque, and the draft is confirmed away once decisions exist.</p>
+      <div class="frame dark" style="height:262px">
+        <div class="pdoc">
+          <h3>3.5 Session 状态模型 <span class="chip add" style="background:rgba(46,161,33,.18);color:#4ac26b">new</span><span class="ct">6 sections</span></h3>
+          <div class="srow mov"><span class="m">→</span><span class="n">§1</span><span class="t">状态模型总览</span><span class="w">from 3.1 §2</span><span class="st kept">✓ Kept</span></div>
+          <div class="srow add"><span class="m">+</span><span class="n">§3</span><span class="t">phase 旁边的事实：released、turn_state</span><span class="w">new</span><span class="st todo">Not reviewed</span></div>
+          <div class="srow add"><span class="m">+</span><span class="n">§4</span><span class="t">lifecycleState 与客户端 capability</span><span class="w">new</span><span class="st todo">Not reviewed</span></div>
+          <div class="srow add"><span class="m">+</span><span class="n">§5</span><span class="t">Legacy 状态词投影与 wire 兼容</span><span class="w">new</span><span class="st todo">Not reviewed</span></div>
+          <div class="srow add"><span class="m">+</span><span class="n">§6</span><span class="t">状态模型的设计决策与被否决的方案</span><span class="w">new</span><span class="st todo">Not reviewed</span></div>
+        </div>
+        <div class="confirm"><b>Discard this draft?</b>All seven changes go, with the 2 you kept and the 2 you dropped. The plan stays at v46.
+          <div class="r"><span class="btn">Cancel</span><span class="btn danger">Discard draft</span></div></div>
+        <div class="bar float"><span class="ttl">Previewing a chat draft</span><span class="sub">2 dropped · 3 not reviewed</span><span class="sp"></span>
+          <span class="step"><span class="ar">‹</span><span>Change <b>3</b> of 7</span><span class="ar">›</span></span>
+          <span class="btn">Drop</span><span class="btn">Keep</span><span class="vbar"></span>
+          <span class="btn pri">Apply 5 of 7 &amp; rebuild</span><span class="quiet" style="text-decoration:underline">Discard draft</span><span class="x">×</span></div>
+      </div>
+    </div>
+    <div>
+      <p class="note"><b>ⓓ A phone, 375px.</b> Two rows, no title.</p>
+      <div class="phone">
+        <div class="dchips"><b>Draft</b><span class="on">3.1</span><span>· 3.3 ✓ ·</span><span class="g">3.5 new</span><span>· 3.6 ·</span><span class="dim" style="text-decoration:line-through">7.1</span></div>
+        <div class="pdoc">
+          <h3 style="font-size:14px">3.1 Session 运行与恢复</h3>
+          <div class="srow fold"><span class="m"></span><span class="n">§1</span><span class="t">1 unchanged</span><span></span></div>
+          <div class="srow mov"><span class="m">→</span><span class="n">§2</span><span class="t">状态模型总览</span><span class="st kept">✓ Kept</span></div>
+          <div class="srow drop"><span class="m">→</span><span class="n">§2</span><span class="t">三态 phase 与“正在工作”</span><span class="st dropd">Dropped</span></div>
+          <div class="srow mov cur"><span class="m">→</span><span class="n">§4</span><span class="t">phase 旁边的事实</span><span class="st todo">to 3.5 §2</span></div>
+          <div class="srow fold"><span class="m"></span><span class="n">§3–11</span><span class="t">9 unchanged, were §5–13</span><span></span></div>
+        </div>
+        <div class="bar">
+          <div class="line"><span class="step"><span class="ar">‹</span><span><b>3</b> / 7</span><span class="ar">›</span></span><span class="sub" style="font-size:12px">2 dropped</span><span class="sp"></span><span class="btn">Drop</span><span class="btn">Keep</span></div>
+          <div class="line"><span class="btn pri">Apply 5 of 7 &amp; rebuild</span><span class="btn">⋯</span><span class="x">×</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="callouts" style="margin-top:18px; display:grid; grid-template-columns:1fr 1fr; gap:9px 32px">
+        <div><span class="ann">a</span><span><b>Apply says its outcome.</b> A change not reviewed is kept, so the label counts it: "Apply all 7", then "Apply 5 of 7" after two drops. The card's button reads the same.</span></div>
+        <div><span class="ann">b</span><span><b>The tally is what is still open</b>: "2 dropped · 3 not reviewed". "Kept" leaves the tally, since kept and not reviewed apply alike.</span></div>
+        <div><span class="ann">c</span><span><b>Keep is a plain button.</b> Apply is the only filled one.</span></div>
+        <div><span class="ann">d</span><span><b>"Discard draft"</b> names what it discards, sits past Apply, away from Drop, and asks once any change is kept or dropped. With nothing decided it discards at once, as the card's Discard does.</span></div>
+        <div><span class="ann">e</span><span><b>× closes</b> the preview and keeps the decisions: the card still says "Previewing · 3 of 7".</span></div>
+        <div><span class="ann">f</span><span><b>One row on a desktop</b>: the stepper's arrows lose their words (N and P still work, and the arrows are labelled for a screen reader), and "over plan v46" moves to the Documents block.</span></div>
+        <div><span class="ann">g</span><span><b>On a phone</b> Discard draft is under ⋯, and the Documents block is one line of numbers.</span></div>
+  </div>
+
+  <!-- ───────── 3 ───────── -->
+  <h2 class="top"><span class="num">3</span> Kept and dropped rows <span class="rec">Recommended</span></h2>
+  <div class="two">
+    <div>
+      <p class="note"><b>Today</b> <span class="tag">as built</span> Kept is 60% opacity and dropped 45%: two shades of faded, and grey text below contrast.</p>
+      <div class="frame" style="padding-bottom:6px"><div class="pdoc" style="margin-bottom:8px">
+        <h3>3.1 Session 运行与恢复 <span class="chip chg">changed</span><span class="ct">10 sections (was 13)</span></h3>
+        <div class="srow rem fade60"><span class="m">−</span><span class="n">§2</span><span class="t">状态模型总览</span><span class="w">to 3.5 §1</span><span></span></div>
+        <div class="srow rem fade45"><span class="m">−</span><span class="n">§3</span><span class="t">三态 phase 与“正在工作”</span><span class="w">to 3.5 §2</span><span></span></div>
+        <div class="srow rem cur"><span class="m">−</span><span class="n">§4</span><span class="t">phase 旁边的事实：released、turn_state</span><span class="w">to 3.5 §3</span><span></span></div>
+        <div class="srow fold"><span class="m"></span><span class="n">§2–10</span><span class="t">9 unchanged, were §5–13</span><span></span><span></span></div>
+      </div></div>
+    </div>
+    <div>
+      <p class="note"><b>Revised.</b> A tag says the decision at full contrast, and a dropped row shows the section as it will stay.</p>
+      <div class="frame" style="padding-bottom:6px"><div class="pdoc" style="margin-bottom:8px">
+        <h3>3.1 Session 运行与恢复 <span class="chip chg">changed</span><span class="ct">11 sections (was 13)</span></h3>
+        <div class="srow mov"><span class="m">→</span><span class="n">§2</span><span class="t">状态模型总览</span><span class="w">to 3.5 §1</span><span class="st kept">✓ Kept</span></div>
+        <div class="srow drop"><span class="m">→</span><span class="n">§2</span><span class="t">三态 phase 与“正在工作”</span><span class="w"><span class="off w">to 3.5 §2</span> · stays §2</span><span><span class="st dropd">Dropped</span><span class="undo">Undo</span></span></div>
+        <div class="srow mov cur"><span class="m">→</span><span class="n">§4</span><span class="t">phase 旁边的事实：released、turn_state</span><span class="w">to 3.5 §2</span><span class="st todo">Not reviewed</span></div>
+        <div class="srow fold"><span class="m"></span><span class="n">§3–11</span><span class="t">9 unchanged, were §5–13</span><span></span><span></span></div>
+      </div></div>
+      <p class="note after"><b>A moved section is grey with an arrow</b>, not a red struck line: it is not lost. <b>Dropped</b>: the change's note is struck, not the title, and what follows it renumbers at once (the count is 11, and the next move lands at 3.5 §2). <b>Undo</b> puts the change back to not reviewed.</p>
+    </div>
+  </div>
+
+  <!-- ───────── 4 ───────── -->
+  <h2 class="top"><span class="num">4</span> The directory diff: a Documents block pinned at the top of the preview <span class="rec">Recommended</span></h2>
+  <div class="grid4">
+    <div class="frame" style="padding-bottom:70px">
+      <div class="docs">
+        <div class="h">Documents <span class="dim">· 3 change, 2 new, 1 new category · over plan v46 · 4 of 7 reviewed</span><span class="lk">Collapse</span></div>
+        <div class="cat">会话与交互</div>
+        <div class="dr chg cur"><span class="mk">~</span><span class="n">3.1</span><span class="t">Session 运行与恢复</span><span class="w">2 → 3.5 · 1 move dropped</span><span class="pg">2 of 3 reviewed</span><span class="ac"></span></div>
+        <div class="dr chg"><span class="mk">~</span><span class="n">3.3</span><span class="t">Session 搜索、路由与重放<span class="was">Session 搜索与消息路由</span></span><span class="w">renamed</span><span class="pg"><span class="ok">✓ 1 of 1</span></span><span class="ac"></span></div>
+        <div class="dr add"><span class="mk">+</span><span class="n">3.5</span><span class="t">Session 状态模型</span><span class="w">new · 6 sections · after 3.4 多端同步</span><span class="pg">0 of 1 reviewed</span><span class="ac"><span class="btn">Drop document</span></span></div>
+        <div class="dr mov"><span class="mk">→</span><span class="n">3.6</span><span class="t">Runner 上的会话恢复</span><span class="w">from 4.2 · Runner 与运行时</span><span class="pg">0 of 1 reviewed</span><span class="ac"></span></div>
+        <div class="cat">Runner 与运行时</div>
+        <div class="dr ghost"><span class="mk"></span><span class="n">4.2</span><span class="t">Runner 上的会话恢复</span><span class="w">→ 3.6</span><span class="pg"></span><span class="ac"></span></div>
+        <div class="dr shift"><span class="mk"></span><span class="n">4.2</span><span class="t">沙箱与工作区</span><span class="w">was 4.3</span><span class="pg"></span><span class="ac"></span></div>
+        <div class="dr fold"><span class="mk"></span><span class="n"></span><span class="t">4.3–4.5 · 3 more move up one, were 4.4–4.6</span><span class="w"></span><span class="pg"></span><span class="ac"></span></div>
+        <div class="cat new">+ 交付与发布 <span class="tag">new category</span><span class="dim" style="font-weight:400">goes with its only document</span></div>
+        <div class="dr off"><span class="mk">+</span><span class="n">7.1</span><span class="t">两阶段发布</span><span class="w">new · 5 sections</span><span class="pg"><span class="st dropd">Dropped</span></span><span class="ac"><span class="lk" style="font-size:11.5px">Undo</span></span></div>
+      </div>
+      <div class="pdoc">
+        <h3>3.1 Session 运行与恢复 <span class="chip chg">changed</span><span class="ct">11 sections (was 13)</span></h3>
+        <div class="srow mov"><span class="m">→</span><span class="n">§2</span><span class="t">状态模型总览</span><span class="w">to 3.5 §1</span><span class="st kept">✓ Kept</span></div>
+        <div class="srow drop"><span class="m">→</span><span class="n">§2</span><span class="t">三态 phase 与“正在工作”</span><span class="w"><span class="off w">to 3.5 §2</span> · stays §2</span><span><span class="st dropd">Dropped</span><span class="undo">Undo</span></span></div>
+        <div class="srow mov cur"><span class="m">→</span><span class="n">§4</span><span class="t">phase 旁边的事实：released、turn_state</span><span class="w">to 3.5 §2</span><span class="st todo">Not reviewed</span></div>
+      </div>
+      <div class="bar float"><span class="ttl">Previewing a chat draft</span><span class="sub">2 dropped · 3 not reviewed</span><span class="sp"></span>
+        <span class="step"><span class="ar">‹</span><span>Change <b>3</b> of 7</span><span class="ar">›</span></span>
+        <span class="btn">Drop</span><span class="btn">Keep</span><span class="vbar"></span>
+        <span class="btn pri">Apply 5 of 7 &amp; rebuild</span><span class="quiet">Discard draft</span><span class="x">×</span></div>
+    </div>
+    <div class="callouts">
+      <div><span class="ann">a</span><span><b>Pinned.</b> The block stays at the top of the preview while the documents scroll under it, so it is the map 03 ① wanted from the sidebar, without taking the sidebar's links away. Collapse folds it to one line: <span style="white-space:nowrap">"3.1 · 3.3 ✓ · 3.5 new · 3.6 · <s>7.1</s>"</span>, which is also what a phone shows (② ⓓ).</span></div>
+      <div><span class="ann">b</span><span><b>The current document is amber</b>, the preview's colour. Blue stays the sidebar's "you are on this page". It moves with Next / Previous; a click on a row goes to that document's first change.</span></div>
+      <div><span class="ann">c</span><span><b>Moves read "2 → 3.5"</b>, in grey. No red count for sections that are only going elsewhere.</span></div>
+      <div><span class="ann">d</span><span><b>Renamed</b>: the new title with the old one struck beneath, and the word "renamed".</span></div>
+      <div><span class="ann">e</span><span><b>A new document names its neighbour</b>: "after 3.4 多端同步". That is what the sidebar version showed by position.</span></div>
+      <div><span class="ann">f</span><span><b>A document that moves category</b> has two rows: where it lands ("→ 3.6 … from 4.2") and a struck ghost where it stood ("→ 3.6"). The documents its leaving renumbers are plain grey with "was 4.3", and a run of them folds. A shifted number is a consequence, so it never wears "~".</span></div>
+      <div><span class="ann">g</span><span><b>Progress per document</b>: "2 of 3 reviewed", a green ✓ when all are.</span></div>
+      <div><span class="ann">h</span><span><b>Drop document</b> on a new document drops every change that makes it, in one press, after the same server check a Drop makes. Here it would also send 3.1's two sections back. A dropped document stays in the list, struck, with Undo; its category goes with it.</span></div>
+      <div><span class="ann">i</span><span><b>With one document</b> the block is one row and starts collapsed.</span></div>
+    </div>
+  </div>
+
+  <!-- ───────── 5 ───────── -->
+  <h2 class="top"><span class="num">5</span> Later, on wide screens: the same rows in the sidebar <span class="tag">after ④</span></h2>
+  <div class="sgrid">
+    <div>
+      <p class="note"><b>ⓐ Draft directory on.</b></p>
+      <div class="side">
+        <div class="ws">orbit ⌄</div>
+        <div class="nav">⌂ Home</div>
+        <div class="nav on">▤ Plan</div>
+        <div class="dstrip"><b>Draft directory</b><span>3 change, 2 new</span><span class="lk">Hide</span></div>
+        <div class="cat">产品概览与架构</div>
+        <div class="fold">1.1–1.3 · 3 unchanged</div>
+        <div class="cat">任务与项目</div>
+        <div class="fold">2.1–2.4 · 4 unchanged</div>
+        <div class="cat">会话与交互</div>
+        <div class="dr chg cur"><span class="mk">~</span><span class="n">3.1</span><span class="t">Session 运行与恢复</span><span class="w">2 of 3</span></div>
+        <div class="dr shift"><span class="mk"></span><span class="n">3.2</span><span class="t">实时流与推送</span><span class="w"></span></div>
+        <div class="dr chg"><span class="mk">~</span><span class="n">3.3</span><span class="t">Session 搜索、路由与重放<span class="was">Session 搜索与消息路由</span></span><span class="w" style="color:#1a7f37">✓</span></div>
+        <div class="dr shift"><span class="mk"></span><span class="n">3.4</span><span class="t">多端同步</span><span class="w"></span></div>
+        <div class="dr add"><span class="mk">+</span><span class="n">3.5</span><span class="t">Session 状态模型</span><span class="w">new</span></div>
+        <div class="dr mov"><span class="mk">→</span><span class="n">3.6</span><span class="t">Runner 上的会话恢复</span><span class="w">from 4.2</span></div>
+        <div class="cat">Runner 与运行时</div>
+        <div class="dr shift"><span class="mk"></span><span class="n">4.1</span><span class="t">Runner 注册与心跳</span><span class="w"></span></div>
+        <div class="dr ghost"><span class="mk"></span><span class="n">4.2</span><span class="t">Runner 上的会话恢复</span><span class="w">→ 3.6</span></div>
+        <div class="dr shift"><span class="mk"></span><span class="n">4.2</span><span class="t">沙箱与工作区</span><span class="w">was 4.3</span></div>
+        <div class="fold">4.3–4.5 · 3 unchanged, were 4.4–4.6</div>
+        <div class="cat">Watch 与后台作业</div>
+        <div class="fold">5.1–5.3 · 3 unchanged</div>
+        <div class="cat">数据库与可靠性</div>
+        <div class="fold">6.1–6.3 · 3 unchanged</div>
+        <div class="cat new">+ 交付与发布 <span class="tag">new category</span></div>
+        <div class="dr off"><span class="mk">+</span><span class="n">7.1</span><span class="t">两阶段发布</span><span class="w">dropped</span></div>
+      </div>
+    </div>
+    <div>
+      <p class="note"><b>ⓑ Hidden.</b> One line stays, to bring it back.</p>
+      <div class="side">
+        <div class="ws">orbit ⌄</div>
+        <div class="nav">⌂ Home</div>
+        <div class="nav on">▤ Plan</div>
+        <div class="dstrip"><b>Draft directory</b><span>hidden</span><span class="lk">Show</span></div>
+        <div class="cat">产品概览与架构</div>
+        <div class="nav sub">1.1 Orbit 是什么</div>
+        <div class="nav sub">1.2 系统架构总览</div>
+        <div class="nav sub">1.3 术语表</div>
+        <div class="cat">任务与项目</div>
+        <div class="nav sub">2.1 任务的生命周期</div>
+        <div class="nav sub">2.2 任务清单与派发</div>
+        <div class="nav sub dim">…</div>
+        <div class="cat">会话与交互</div>
+        <div class="nav sub">3.1 Session 运行与恢复</div>
+        <div class="nav sub">3.2 实时流与推送</div>
+        <div class="nav sub">3.3 Session 搜索与消息路由</div>
+        <div class="nav sub">3.4 多端同步</div>
+        <div class="nav sub dim">…</div>
+      </div>
+      <p class="note after">The wiki's own directory as it is today: today's numbers and titles, and every row a link.</p>
+    </div>
+    <div class="callouts" style="padding-top:26px">
+      <div><span class="ann">a</span><span><b>Only when the window is wide enough for both</b> (sidebar and the pinned block, about 1280px and up). The block in ④ stays the place for progress, Drop document and Undo; the sidebar is the same rows, shorter, for seeing where things land among all 25 documents.</span></div>
+      <div><span class="ann">b</span><span><b>The current document is amber</b> here too, and the header reads "Draft directory", so nobody takes these numbers for the live wiki's.</span></div>
+      <div><span class="ann">c</span><span><b>Hide is a toggle that stays</b>: one line, "Draft directory · hidden · Show". Hidden, the sidebar is the normal one; a link there asks before leaving a preview with decisions, and the decisions are kept either way (they belong to the draft, ① g).</span></div>
+      <div><span class="ann">d</span><span><b>Unchanged runs fold inside a touched category too</b>: one neighbour stays on each side of a change, the rest fold ("4.3–4.5 · 3 unchanged, were 4.4–4.6"). A 35-document plan fits without scrolling.</span></div>
+      <div><span class="ann">e</span><span><b>Unchanged documents are the secondary grey</b> (about 5:1 on the sidebar), not the lightest; only fold lines are lighter. They are not links while the draft directory is on, and do not look like them: no hover, default cursor.</span></div>
+      <div><span class="ann">f</span><span><b>Rows are terse</b>: "2 of 3", "new", "from 4.2", "was 4.3". Section counts and the neighbour line live in the block.</span></div>
+    </div>
+  </div>
+
+  <!-- ───────── 6 ───────── -->
+  <h2 class="top"><span class="num">6</span> What changes in code</h2>
+  <div class="needs">
+    <span><span class="ann">1</span><span><b>Decisions belong to the draft, not the page.</b> Keep / Drop move out of <code>WikiPlanPreviewPage</code>'s <code>useState</code> into state keyed by draft id that the card also reads (and that survives ×, Esc and a reload). The card's Apply sends the same <code>dropped</code> ids the bar sends.</span></span>
+    <span><span class="ann">2</span><span><b>A moved count and kind.</b> <code>wikiPlanPreview</code> counts moves; a moved row's kind is <code>moved</code> at both ends, so <code>wikiPlanMapTicks</code> and the row draw it grey, and <code>wikiPlanPreviewChips</code> emits "3 moved" (<code>.wk-pv-chip.mv</code> exists).</span></span>
+    <span><span class="ann">3</span><span><b>Chips.</b> Document fields by name in a neutral chip; "+1 category"; a bucketed tick ranks removed first.</span></span>
+    <span><span class="ann">4</span><span><b>Card summary.</b> A row per document for two or more, capped at three with "+N more"; no strip for a document whose sections do not change; tick shapes in <code>.wk-pv-map</code>; the Previewing pill and "Back to preview".</span></span>
+    <span><span class="ann">5</span><span><b>Labels.</b> "Apply all N / Apply K of N &amp; rebuild" on the bar and the card, the tally "D dropped · R not reviewed", "Discard draft" with a confirm once a decision exists, × for Close, Keep without the green fill.</span></span>
+    <span><span class="ann">6</span><span><b>Bar CSS.</b> An opaque background in dark mode (the tint laid over <code>--bg-raised</code>); pinned to the bottom of a short page too; the two-row layout under 640px with Discard draft under ⋯; <code>role="group"</code>, and the step announced.</span></span>
+    <span><span class="ann">7</span><span><b>Rows.</b> ✓ Kept and Dropped tags in place of opacity; a dropped change redrawn as what stays, with Undo (the decision cleared).</span></span>
+    <span><span class="ann">8</span><span><b>Card behaviour.</b> No card hover while the pointer is on its buttons; no open on a click that ends a selection or lands in the error; the button's name and description.</span></span>
+    <span><span class="ann">9</span><span><b>Documents block.</b> New, in the browser only: number the base version and the draft, compare by slug (new, renamed, moved category, shifted), fold shifted runs, progress from the stops of each document, Drop document as one Drop of all its stops.</span></span>
+    <span><span class="ann">!</span><span><b>To settle before ④ is built: where a moved document lands.</b> <code>applyChange</code> leaves a document that changes category at its old place in the list, so one that moves to a <i>later</i> category becomes that category's first document and renumbers all of it (2.3 → 3.1, and 3.1 Session 运行与恢复 → 3.2). The example here moves 4.2 to an earlier category, where it lands last. Either the server puts a moved document after the last of its new category, or the block must show that whole category shifting.</span></span>
+  </div>
+</div></body></html>

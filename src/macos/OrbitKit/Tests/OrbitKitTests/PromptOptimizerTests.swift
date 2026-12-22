@@ -438,6 +438,38 @@ final class PromptOptimizerWiringTests: XCTestCase {
         XCTAssertTrue(console.contains("promptOptimizer.dismiss(current: composerText)"), "Esc spends the draft for Tab")
     }
 
+    func testTabWhileOptimizingKeepsFocusAndToolbarReplacesBlueFocusRingOnMac() throws {
+        let composer = try source(app + "Views/ComposerView.swift")
+        let card = try XCTUnwrap(composer.range(of: "if console.promptOptimizer.suggestion != nil, !showSlash {"))
+        let busy = try XCTUnwrap(composer.range(of: "if console.promptOptimizer.isOptimizing, !showSlash {\n                    return .handled\n                }"),
+                                 "a second Tab while optimizing stays in the box")
+        let draft = try XCTUnwrap(composer.range(of: "console.promptOptimizer.tabOptimizes(on: PromptOptimizer.isOn(app.user), text: console.composerText) {"))
+        XCTAssertLessThan(card.lowerBound, busy.lowerBound)
+        XCTAssertLessThan(busy.lowerBound, draft.lowerBound)
+
+        let toolbarRange = try XCTUnwrap(composer.range(of: "private var toolbar: some View {"))
+        let fullControlsRange = try XCTUnwrap(composer.range(of: "private var fullControls: some View {"))
+        let toolbarBody = String(composer[toolbarRange.lowerBound..<fullControlsRange.lowerBound])
+        XCTAssertTrue(toolbarBody.contains(".focusEffectDisabled()"),
+                      "composer toolbar disables the macOS blue focus ring")
+        XCTAssertTrue(composer.contains("focused: toolbarFocus == .add"),
+                      "+ button uses hover tint instead of the system focus ring")
+        XCTAssertTrue(composer.contains(".focused($toolbarFocus, equals: .add)"))
+
+        let menu = try source(app + "Views/OrbitMenu.swift")
+        XCTAssertTrue(menu.contains("var focused: Bool = false"))
+        XCTAssertTrue(menu.contains("((hovering || focused) ? OrbitTokens.Palette.bgHover : Color.clear)"))
+
+        let guest = try source(app + "Views/GuestSessionView.swift")
+        XCTAssertTrue(guest.contains("if conversation.promptOptimizer.isOptimizing {\n                    return .handled\n                }"),
+                      "guest composer also keeps focus in the box on Tab while optimizing")
+        let guestToolbarRange = try XCTUnwrap(guest.range(of: "private var composerToolbar: some View {"))
+        let guestShowsRange = try XCTUnwrap(guest.range(of: "private var showsOptimize: Bool {"))
+        let guestToolbarBody = String(guest[guestToolbarRange.lowerBound..<guestShowsRange.lowerBound])
+        XCTAssertTrue(guestToolbarBody.contains(".focusEffectDisabled()"),
+                      "guest composer toolbar disables the macOS blue focus ring")
+    }
+
     func testSettingsDrawTheSwitchOnBothPlatforms() throws {
         let sheet = try source(app + "Views/SettingsSheet.swift")
         XCTAssertTrue(sheet.contains("case .promptOptimizer:\n            promptOptimizerSection"))

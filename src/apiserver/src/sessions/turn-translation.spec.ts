@@ -51,10 +51,12 @@ function matches(row: Row, where: Row): boolean {
       return row.sessionId === pair.sessionId && row.clientTurnId === pair.clientTurnId;
     }
     if (want && typeof want === 'object' && !Array.isArray(want)) {
-      const op = want as { in?: unknown[]; not?: unknown; lt?: number };
+      const op = want as { in?: unknown[]; not?: unknown; lt?: number; gt?: number; startsWith?: string };
       if ('in' in op) return op.in!.includes(row[key]);
       if ('not' in op) return row[key] !== op.not;
       if ('lt' in op) return (row[key] as number) < op.lt!;
+      if ('gt' in op) return (row[key] as number) > op.gt!;
+      if ('startsWith' in op) return typeof row[key] === 'string' && (row[key] as string).startsWith(op.startsWith!);
       return true;
     }
     return row[key] === want;
@@ -87,6 +89,7 @@ function harness(opts: { status?: RunStatus; preferences?: Row; session?: Row; r
       if (orderBy) found.sort((a, b) => (b.seq as number) - (a.seq as number));
       return found[0] ?? null;
     },
+    findMany: async ({ where }: { where: Row }) => turns.filter((t) => matches(t, where)),
     create: async ({ data }: { data: Row }) => {
       const row = {
         id: `00000000-0000-4000-8000-00000000000${turns.length + 1}`,
@@ -132,6 +135,8 @@ function harness(opts: { status?: RunStatus; preferences?: Row; session?: Row; r
     },
     conversationTurn,
     attachment: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
+    sessionRequest: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
+    projectOpenItem: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     user: { findUnique: async () => ({ preferences }) },
   };
   const prisma = {
@@ -1199,4 +1204,68 @@ test('dropAddedBold keeps bold that the source had, and code spans untouched', a
   assert.equal(dropAddedBold('Use x', '使用 **x**'), '使用 x');
   stubDeepSeek(['运行 \u27e60\u27e7']);
   assert.equal(await translate('Run `a**b`', 'en', 'zh-Hans'), '运行 `a**b`');
+});
+
+test('a Wiki or Drive chat held opening turn cannot be withdrawn, and Retry releases it as the opening message', async () => {
+  for (const chat of [
+    { label: 'Drive chat', fields: { openedBy: 'DRIVE_CHAT', wikiChatSpaceId: null } },
+    { label: 'Wiki chat', fields: { openedBy: 'WIKI_CHAT', wikiChatSpaceId: '33333333-3333-4333-8333-333333333333' } },
+  ]) {
+    const h = harness({
+      status: RunStatus.PENDING,
+      session: { ...chat.fields, startedAt: null, taskId: null, prompt: ORIGINAL, numTurns: 0 },
+    });
+    const openingTurn = {
+      id: '00000000-0000-4000-8000-000000000091',
+      sessionId: SESSION_ID,
+      seq: 1,
+      kind: 'message',
+      status: 'HELD',
+      content: ORIGINAL,
+      clientTurnId: 'chat-opening-uuid',
+      sendIntent: 'NEXT_TURN',
+      targetTurnId: null,
+      displayPrompt: ORIGINAL,
+      translationState: 'FAILED',
+      translationLang: 'zh-Hans',
+      translationFailureReason: 'NETWORK',
+      translationHttpStatus: null,
+      createdAt: new Date(),
+      attachments: [],
+    };
+    const followUpTurn = {
+      ...openingTurn,
+      id: '00000000-0000-4000-8000-000000000092',
+      seq: 2,
+      clientTurnId: 'chat-followup-uuid',
+    };
+    h.turns.push(openingTurn, followUpTurn);
+
+    // The held opening turn is the chat's prompt and cannot be cancelled, while a later held turn can.
+    await assert.rejects(
+      () => h.service.cancelQueuedTurn(OWNER_ID, SESSION_ID, openingTurn.id),
+      /already started|cannot be withdrawn|not found/i,
+      `${chat.label}: held opening turn must not be withdrawable`,
+    );
+    assert.ok(h.turns.some((t) => t.id === openingTurn.id), `${chat.label}: held opening turn stays`);
+
+    await h.service.cancelQueuedTurn(OWNER_ID, SESSION_ID, followUpTurn.id);
+    assert.ok(!h.turns.some((t) => t.id === followUpTurn.id), `${chat.label}: later held turn is withdrawn`);
+
+    // Retry translates and releases the held opening turn cleanly.
+    stubDeepSeek([ENGLISH]);
+    await h.service.retryTurnTranslation(OWNER_ID, SESSION_ID, openingTurn.id);
+    await h.service.translationsSettled();
+    assert.equal(openingTurn.status, 'PENDING', `${chat.label}: opening released`);
+    assert.equal(openingTurn.translationState, 'DONE', `${chat.label}: opening marked DONE`);
+    assert.equal(openingTurn.content, ENGLISH_RESTORED, `${chat.label}: translated content delivered`);
+    assert.equal(openingTurn.kind, 'message', `${chat.label}: opening never coerced to steer`);
+
+    // A released chat opening turn (PENDING, seq 1) cannot be steered into a running turn either.
+    await assert.rejects(
+      () => h.service.steerQueuedTurn(OWNER_ID, SESSION_ID, openingTurn.id),
+      /already started or not found/i,
+      `${chat.label}: opening turn must not be steerable`,
+    );
+  }
 });

@@ -26,6 +26,9 @@ export interface ListingSession {
   completedAt: Date | null;
   /** The project its membership names (any role), or null. */
   projectId: string | null;
+  /** Its title and last update, which a folder's preview line reads. */
+  title?: string | null;
+  updatedAt?: Date | null;
   /** What its list row says, which places it in the Open view's attention sections (`listingRowNeedsOwner`,
    *  `listingRowIsWorking`); absent, it is in neither. */
   row?: ListingRowFacts | null;
@@ -118,6 +121,44 @@ export interface ListingFolderTally {
   waiting: boolean;
   /** A session in it has a queued turn (any reason, plain Queued included): the folder's queued clock. */
   queued: boolean;
+  /** How many sessions in it a full runner holds, 0 while one in it runs or has a job in flight: the Mac's waiting
+   *  clock count (OrbitKit `SessionFolderGrouping.waiting`). */
+  waitingCount: number;
+  /** The session a folder row's second line names (OrbitKit `SessionFolderGrouping.preview`); null when it is empty. */
+  preview: ListingFolderPreview | null;
+}
+
+export interface ListingFolderPreview {
+  /** Its title, trimmed, or 'Untitled session'. */
+  title: string;
+  /** listedAt ?? lastTurnAt ?? updatedAt ?? createdAt, ISO; null when it needs you. */
+  timestamp: string | null;
+  needsYou: boolean;
+}
+
+const previewAt = (session: ListingSession): Date | null =>
+  session.listedAt ?? session.lastTurnAt ?? session.updatedAt ?? session.createdAt ?? null;
+
+/** The most recent session by `previewAt`, the first of equals (Swift's `max(by:)`). */
+const mostRecent = (sessions: readonly ListingSession[]): ListingSession | null =>
+  sessions.reduce<ListingSession | null>((best, s) => (!best || time(previewAt(s)) > time(previewAt(best)) ? s : best), null);
+
+/**
+ * A folder's preview, as OrbitKit `SessionFolderGrouping.preview` picks it: the most recent session waiting on you,
+ * else the most recent running (or with a job in flight), else the most recent of all.
+ */
+export function folderPreview(filed: readonly ListingSession[], activity: ListingActivity | null): ListingFolderPreview | null {
+  const of = (session: ListingSession, needsYou: boolean): ListingFolderPreview => ({
+    title: session.title?.trim() || 'Untitled session',
+    timestamp: needsYou ? null : (previewAt(session)?.toISOString() ?? null),
+    needsYou,
+  });
+  const waiting = activity ? mostRecent(filed.filter((s) => activity.needsYou.has(s.id))) : null;
+  if (waiting) return of(waiting, true);
+  const running = activity ? mostRecent(filed.filter((s) => activity.running.has(s.id) || activity.jobs.has(s.id))) : null;
+  if (running) return of(running, false);
+  const any = mostRecent(filed);
+  return any ? of(any, false) : null;
 }
 
 /**
@@ -318,6 +359,10 @@ export function buildSessionListing(input: {
         jobs: activity ? filed.some((session) => activity.jobs.has(session.id)) : false,
         waiting: activity ? filed.some((session) => !!activity.capacityHeld?.has(session.id)) : false,
         queued: filed.some((session) => !!session.row && listingRowIsQueued(session.row)),
+        waitingCount: !activity || filed.some((session) => activity.running.has(session.id) || activity.jobs.has(session.id))
+          ? 0
+          : filed.filter((session) => !!activity.capacityHeld?.has(session.id)).length,
+        preview: folderPreview(filed, activity),
       });
     }
   }

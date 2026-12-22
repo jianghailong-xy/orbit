@@ -481,6 +481,26 @@ describe('the card as it is drawn', () => {
     expect(html).toContain('Send it again');
   });
 
+  it('leaves a run its Cloud Runner’s memory holds to the queued notice, whatever an earlier run said', () => {
+    expect(
+      runNeverStarted({
+        session: { status: 'PENDING', queuedReason: 'runner_memory_low', error: 'runner offline' },
+        runtime: 'claude',
+      }),
+    ).toBeNull();
+  });
+
+  it('reads a blocked or dropped connection as that, not as a signed-out engine', () => {
+    for (const error of [
+      'Failed to authenticate. API Error: 403 <title>Attention Required! | Cloudflare</title>',
+      'Failed to authenticate: read ECONNRESET',
+    ]) {
+      expect(
+        runNeverStarted({ session: { status: 'FAILED', numTurns: 0, engineStartedAt: null, error }, runtime: 'claude' }),
+      ).toBeNull();
+    }
+  });
+
   it('flips a signed-out run to ready and promotes Send it again once signed back in', () => {
     const refused =
       'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';

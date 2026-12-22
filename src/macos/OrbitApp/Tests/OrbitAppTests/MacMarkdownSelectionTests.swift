@@ -285,24 +285,67 @@ final class MacMarkdownSelectionTests: XCTestCase {
         XCTAssertTrue(articleText.contains("Beta bold line."))
     }
 
-    func testInlineFileChipDoesNotSwallowSurroundingProseOrBoldRuns() throws {
+    func testInlineFileReferenceIsPillFreeWithNonBreakingPaperclipAndPreservesCodeChips() throws {
         let seg = ProseSegment(
             text: "**在 [release.yml](.github/workflows/release.yml) 中并行化 / 缓存 `android-build`：**目前它只恢复依赖。",
             role: .body,
             markdown: true,
             codeBackground: true
         )
-        let built = SelectableText.buildAttributedString(segments: [seg], defaultInk: .transcript)
-        var fileChipTexts: [String] = []
+        let built = SelectableText.buildAttributedString(
+            segments: [seg],
+            defaultInk: .transcript,
+            sessionID: "01a0c992-61c0-727a-bbbb-d985dd45d0e0"
+        )
         var codeChipTexts: [String] = []
         built.enumerateAttribute(.orbitProseChip, in: NSRange(location: 0, length: built.length), options: []) { value, range, _ in
             guard let chip = value as? MacProseChipAttr else { return }
             let clean = MacSelectableTextView.plainText(for: built.attributedSubstring(from: range))
-            if chip.kind == .file { fileChipTexts.append(clean) }
             if chip.kind == .code { codeChipTexts.append(clean) }
         }
-        XCTAssertEqual(fileChipTexts, ["release.yml"], "file chip must wrap only the link label, never surrounding prose")
-        XCTAssertEqual(codeChipTexts, ["android-build"])
+        XCTAssertEqual(codeChipTexts, ["android-build"], "inline file links must not draw a prose chip pill")
+        XCTAssertTrue(built.string.contains("\u{FFFC}\u{202F}release.yml"),
+                      "paperclip attachment must be joined to the filename with U+202F so it never breaks across lines")
+        let labelRange = (built.string as NSString).range(of: "release.yml")
+        XCTAssertNotEqual(labelRange.location, NSNotFound)
+        let fg = built.attribute(.foregroundColor, at: labelRange.location, effectiveRange: nil) as? NSColor
+        XCTAssertEqual(fg, NSColor.orbitBrand, "clickable inline file link must use brand link colour")
+        let clean = MacSelectableTextView.plainText(for: built)
+        XCTAssertTrue(clean.contains("在 release.yml 中并行化 / 缓存 android-build"))
+        XCTAssertFalse(clean.contains("\u{FFFC}"), "paperclip attachment must not leak into copied text")
+        XCTAssertFalse(clean.contains("\u{202F}"), "narrow no-break space after paperclip must not leak into copied text")
+    }
+
+    func testInlineOrbitReferencesRenderKindIconInBrandColorWithNoPillAndCopyCleanly() throws {
+        let taskID = PublicID.toPublic("0195a3c0-1234-7000-8000-000000000001")
+        let sessionID = PublicID.toPublic("0195a3c0-1234-7000-8000-000000000002")
+        let seg = ProseSegment(
+            text: "Check [Fix login](orbit-task:\(taskID)) and [Deploy](orbit-session:\(sessionID)).",
+            role: .body,
+            markdown: true,
+            codeBackground: true
+        )
+        let built = SelectableText.buildAttributedString(segments: [seg], defaultInk: .transcript)
+
+        // No pill chip underlay on Orbit references.
+        var chipCount = 0
+        built.enumerateAttribute(.orbitProseChip, in: NSRange(location: 0, length: built.length), options: []) { value, _, _ in
+            if value != nil { chipCount += 1 }
+        }
+        XCTAssertEqual(chipCount, 0, "Orbit references must render without a pill underlay")
+
+        // Leading icon attachment before each reference, dropped on Copy.
+        var iconAttachmentCount = 0
+        built.enumerateAttribute(.attachment, in: NSRange(location: 0, length: built.length), options: []) { value, range, _ in
+            guard value is NSTextAttachment else { return }
+            iconAttachmentCount += 1
+            XCTAssertEqual(built.attribute(.orbitDropOnCopy, at: range.location, effectiveRange: nil) as? Bool, true)
+            XCTAssertNotNil(built.attribute(.link, at: range.location, effectiveRange: nil))
+        }
+        XCTAssertEqual(iconAttachmentCount, 2, "each inline Orbit reference should carry its kind's leading icon")
+
+        // Copy strips the icon attachments and thin spaces cleanly.
+        XCTAssertEqual(MacSelectableTextView.plainText(for: built), "Check Fix login and Deploy.")
     }
 
     func testConsecutiveHeadingsUseCompactGapSemiboldWeightAndTableBold() throws {
@@ -620,5 +663,56 @@ final class MacMarkdownSelectionTests: XCTestCase {
         let copied = second.selectedPlainText()
         XCTAssertTrue(copied.contains("Alpha first message"))
         XCTAssertTrue(copied.contains("Beta second message"))
+    }
+
+    func testOrbitSettingsInlineLinksStayClickableAndUnmappedStripToProse() throws {
+        let md = """
+        Inline [Theme](orbit-settings:theme), bold **[Model routing](orbit-settings:modelRouting)**, and ⚙️ [Agents](orbit-settings:agentLanguage).
+
+        - List [Notifications](orbit-settings:notifyAgentMessage)
+        - Unmapped [Ghost](orbit-settings:nonsense) and **[Rowless](orbit-settings:defaultModel)**
+        """
+        let (_, host) = hostView(MarkdownView(source: md))
+        let tv = try XCTUnwrap(findSelectableViews(in: host).first)
+        let storage = try XCTUnwrap(tv.textStorage)
+        let ns = storage.string as NSString
+
+        func linkAt(_ phrase: String) -> URL? {
+            let range = ns.range(of: phrase)
+            guard range.location != NSNotFound else { return nil }
+            return storage.attribute(.link, at: range.location, effectiveRange: nil) as? URL
+        }
+
+        XCTAssertEqual(linkAt("Theme")?.absoluteString, "orbit-settings:theme")
+        XCTAssertEqual(linkAt("Model routing")?.absoluteString, "orbit-settings:modelRouting")
+        XCTAssertEqual(linkAt("Agents")?.absoluteString, "orbit-settings:agentLanguage")
+        XCTAssertEqual(linkAt("Notifications")?.absoluteString, "orbit-settings:notifyAgentMessage")
+        XCTAssertNil(linkAt("Ghost"), "unmapped orbit-settings: link must render as plain prose")
+        XCTAssertNil(linkAt("Rowless"), "rowless orbit-settings: link must render as plain prose")
+
+        let app = AppModel()
+        let coordinator = SelectableText.Coordinator()
+        coordinator.app = app
+
+        XCTAssertTrue(coordinator.handleLinkClick(URL(string: "orbit-settings:modelRouting")!))
+        XCTAssertEqual(app.selectedSection, .settings)
+        XCTAssertEqual(app.settingsPageAsked, .routing)
+        XCTAssertEqual(app.settingsAnchor, "modelRouting")
+
+        XCTAssertTrue(coordinator.handleLinkClick(URL(string: "orbit-settings:agentLanguage")!))
+        XCTAssertEqual(app.selectedSection, .settings)
+        XCTAssertEqual(app.settingsPageAsked, .general)
+        XCTAssertEqual(app.settingsAnchor, "translationAgentLanguage")
+
+        XCTAssertTrue(coordinator.handleLinkClick(URL(string: "orbit-settings:theme")!))
+        XCTAssertEqual(app.selectedSection, .settings)
+        XCTAssertEqual(app.settingsPageAsked, .appearance)
+        XCTAssertEqual(app.settingsAnchor, "theme")
+
+        XCTAssertTrue(app.openOrbitLink(URL(string: "orbit-settings:notifySessionFinished")!))
+        XCTAssertEqual(app.selectedSection, .settings)
+        XCTAssertEqual(app.settingsPageAsked, .notifications)
+        XCTAssertEqual(app.settingsAnchor, "notifySessionFinished")
+        XCTAssertFalse(app.openOrbitLink(URL(string: "orbit-settings:nonsense")!))
     }
 }

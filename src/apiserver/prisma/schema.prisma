@@ -3897,6 +3897,11 @@ model Attachment {
   task      Task?             @relation(fields: [taskId], references: [id], onDelete: Cascade)
   mimeType  String            @map("mime_type")
   sizeBytes Int               @map("size_bytes")
+  /// An image's size in pixels as it is drawn upright, read from its header at upload (2335,
+  /// files/image-size.ts uprightImageSizeOf), so a client reserves its space before the bytes
+  /// arrive. NULL on rows from before 2335, on files that are no image, and on an unreadable header.
+  width     Int?
+  height    Int?
   // Original upload filename. The runner writes a non-image/-PDF upload to the worktree
   // under this name and references it to claude. Null for legacy rows and pasted images.
   fileName  String?           @map("file_name")
@@ -12096,7 +12101,7 @@ enum ManagedSandboxQueueOutcome {
 enum ManagedSandboxQueueCause {
   /// The namespace's ResourceQuota refused its volume or a Pod.
   QUOTA
-  /// The scheduler reported its Pod Unschedulable for 30 seconds (S33).
+  /// The node has no room: the scheduler reported its Pod Unschedulable for 30 seconds (S33), or no KVM slot is free.
   SCHEDULER
   /// Queued at the call, or by the gate, behind an earlier request, without a refusal of its own.
   BEHIND

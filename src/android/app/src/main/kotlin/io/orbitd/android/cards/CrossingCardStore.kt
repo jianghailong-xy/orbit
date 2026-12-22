@@ -38,8 +38,6 @@ class CrossingCardStore internal constructor(private val auth: AuthSession, val 
         val sending: Set<String> = emptySet(),
         /** What the door said to a row's answer it did not record, by the row's door id. */
         val refusals: Map<String, ProjectCrossings.Refusal> = emptyMap(),
-        /** The card whose review is open. */
-        val review: String? = null,
         /** Each session's move batches as its task-moves read last answered, by session id. */
         val sessionMoves: Map<String, List<CrossingBatch>> = emptyMap(),
         /** What the batch door said to a move batch's one answer it did not record, by card id: it names every move whose key no longer
@@ -91,9 +89,6 @@ class CrossingCardStore internal constructor(private val auth: AuthSession, val 
             }
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { /* The cards keep the last read. */ }
     }
-
-    fun open(batchId: String) = mutable.update { it.copy(review = batchId) }
-    fun close() = mutable.update { it.copy(review = null) }
 
     /** Approve or Refuse every row of [batch] still waiting. A move batch is ONE answer through the session's batch door, every move
      * with the crossing key the card read ([CrossingCards.moveRequest]); if the server refuses it nothing was written, and its words

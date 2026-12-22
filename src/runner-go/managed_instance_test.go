@@ -275,7 +275,7 @@ func TestManagedInstanceStopsOnItsDisabledAccount(t *testing.T) {
 // claim path stops on its non-retryable refusal as it always has. `orbit run` exits non-zero then,
 // so the Pod ends Failed — and refuses to start on an unreadable identity.
 func TestRunLoopStopsARevokedManagedInstance(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestRunLoopStopsARevokedManagedInstance(t *testing.T) {
 		t.Errorf("the claim failure path does not stop a revoked instance:\n%s", claim)
 	}
 
-	main, err := os.ReadFile("main.go")
+	main, err := readGoSource("main.go")
 	if err != nil {
 		t.Fatal(err)
 	}

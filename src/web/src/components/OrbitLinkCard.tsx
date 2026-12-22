@@ -14,11 +14,13 @@ import {
   CheckSquareOutlined,
   ClockCircleOutlined,
   CloseSquareOutlined,
+  DownOutlined,
   FolderOutlined,
   LoadingOutlined,
   MinusSquareOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
+  RightOutlined,
   MessageOutlined,
   ProjectOutlined,
   UnorderedListOutlined,
@@ -274,12 +276,63 @@ function taskState(task: LinkPreviewTask): { word: string; tone: 'live' | 'done'
   return { word, tone: 'idle', glyph: <BorderOutlined /> };
 }
 
-/** `orbit · 2 runs · last Finished, 93 turns`: who has the task and how its runs went. */
+/** `run 1` — the active run's ordinal while a task is running, avoiding "1 run · last Running". */
+function orbitLinkActiveRun(count: number): string {
+  return count > 0 ? `run ${orbitLinkNumber(count)}` : '1 run';
+}
+
+/** `orbit-ws01 · run 1 · 4 turns` / `orbit · 2 runs · 93 turns` / `orbit · 1 run · merge check red`:
+ *  who has the task and how its runs went, without repeating the card's own live state word. */
+function taskFactsParts(
+  task: LinkPreviewTask,
+  stateWord: (row: SessionStateSource) => string,
+): { lead: string; rest: string[]; failureReason?: string } {
+  const lead = task.assignee?.name ?? ORBIT_LINK_UNASSIGNED;
+  if (task.running) {
+    const rest = [orbitLinkActiveRun(task.runs)];
+    if (task.lastRun && task.lastRun.numTurns > 0) {
+      rest.push(orbitLinkTurns(task.lastRun.numTurns));
+    }
+    return { lead, rest };
+  }
+  const rest = [orbitLinkRuns(task.runs)];
+  if (task.lastRun) {
+    // The newest run's own word, from the same vocabulary the conversation header uses.
+    const word = stateWord(task.lastRun);
+    const trimmed = word.trim();
+    if (task.status === 'DONE' && /^(finished|succeeded|done|idle)$/i.test(trimmed)) {
+      if (task.lastRun.numTurns > 0) rest.push(orbitLinkTurns(task.lastRun.numTurns));
+    } else if (task.status === 'FAILED') {
+      const genericFailed = trimmed === '' || trimmed.toLowerCase() === ORBIT_LINK_FAILED_LABEL.toLowerCase();
+      if (task.lastRun.numTurns > 0) rest.push(orbitLinkTurns(task.lastRun.numTurns));
+      if (!genericFailed) return { lead, rest, failureReason: trimmed };
+    } else {
+      rest.push(orbitLinkLastRun(word, task.lastRun.numTurns));
+    }
+  }
+  return { lead, rest };
+}
+
+/** `orbit · 2 runs · 93 turns`: who has the task and how its runs went. */
 function taskFacts(task: LinkPreviewTask, stateWord: (row: SessionStateSource) => string): string {
-  const parts = [task.assignee?.name ?? ORBIT_LINK_UNASSIGNED, orbitLinkRuns(task.runs)];
-  // The newest run's own word, from the same vocabulary the conversation header uses.
-  if (task.lastRun) parts.push(orbitLinkLastRun(stateWord(task.lastRun), task.lastRun.numTurns));
-  return parts.join(ORBIT_LINK_SEPARATOR);
+  const { lead, rest, failureReason } = taskFactsParts(task, stateWord);
+  return [lead, ...rest, failureReason].filter(Boolean).join(ORBIT_LINK_SEPARATOR);
+}
+
+/** State glyph for a session display icon (from `lib/sessionDisplay`). */
+function displayIconGlyph(icon: 'clock' | 'spinner' | 'message'): ReactNode {
+  if (icon === 'spinner') return <LoadingOutlined />;
+  if (icon === 'clock') return <ClockCircleOutlined />;
+  return <MessageOutlined />;
+}
+
+/** State glyph for a legacy session tone in a compact create-project header. */
+function sessionStateGlyph(state: SessionRunState): ReactNode {
+  if (state === 'RUNNING') return <LoadingOutlined />;
+  if (state === 'AWAITING_INPUT') return <WarningOutlined />;
+  if (state === 'SUCCEEDED') return <CheckSquareOutlined />;
+  if (state === 'FAILED') return <CloseSquareOutlined />;
+  return <ProjectOutlined />;
 }
 
 /** When anything last happened to a task, relative. */
@@ -782,31 +835,347 @@ export function OrbitLinkCardNode(props: {
 }
 
 /**
- * What an Orbit create wrote, under its "Create task" row (docs/mocks/task-create-card, A): one card,
- * or one list for several tasks, a project in the same two lines, read through the conversation's cards like a link in a reply.
+ * Unified create-tool card (docs/mocks/task-create-card-polish, Option A): replaces the stacked
+ * tool row + 58px-indented card with one purple-railed card so the title appears once at full width,
+ * the live task/project state replaces the conflicting green check, and clicking the top bar still
+ * expands the prompt/goal/graph inline while clicking the title row opens the created object.
  */
-export function OrbitLinkCreated({ links }: { links: OrbitLinkRef[] }) {
+export function OrbitCreatedToolCard({
+  seq,
+  label,
+  icon,
+  fallbackTitle,
+  batchSummary,
+  links,
+  hasDetail,
+  open,
+  onToggle,
+  detail,
+}: {
+  seq: number;
+  label: string;
+  icon: ReactNode;
+  fallbackTitle?: string;
+  batchSummary?: string;
+  links: OrbitLinkRef[];
+  hasDetail: boolean;
+  open: boolean;
+  onToggle?: () => void;
+  detail?: ReactNode;
+}) {
   const cards = useContext(OrbitLinkCardsCtx);
   useEffect(() => {
     for (const link of links) cards?.register(link);
   }, [cards, links]);
   if (!cards || links.length === 0) return null;
+
+  const headToggleProps = hasDetail && onToggle
+    ? { onClick: onToggle }
+    : undefined;
+  const headCaret = (
+    <span className="chat-tool-caret">
+      {hasDetail ? (open ? <DownOutlined /> : <RightOutlined />) : null}
+    </span>
+  );
+
+  // Batch of two or more created tasks: unified header + integrated task rows (no nested box).
   if (links.length > 1 && links.every((link) => link.target.kind === 'task')) {
-    return <OrbitLinkGroup links={links} previewFor={cards.previewFor} stateWord={cards.stateWord} />;
+    const rows = links.map((link) => {
+      const preview = cards.previewFor(link);
+      const task = preview?.state === 'ok' && preview.kind === 'task' ? preview.task : undefined;
+      return { link, task, loading: preview === undefined };
+    });
+    const projects = new Set(rows.map(({ task }) => task?.project?.title ?? ''));
+    const shared = projects.size === 1 && rows.every(({ task }) => task) ? [...projects][0] : '';
+    const loaded = rows.map((r) => r.task).filter((t): t is LinkPreviewTask => !!t);
+    const runningCount = loaded.filter((t) => t.running).length;
+    const queuedCount = loaded.filter((t) => !t.running && t.queued).length;
+    const doneCount = loaded.filter((t) => !t.running && t.status === 'DONE').length;
+    const failedCount = loaded.filter((t) => !t.running && t.status === 'FAILED').length;
+
+    const metaParts: string[] = [orbitLinkTaskCount(links.length)];
+    if (doneCount > 0 && doneCount < links.length) {
+      metaParts.push(`${orbitLinkNumber(doneCount)} done`);
+    } else if (batchSummary && runningCount === 0 && doneCount === 0 && failedCount === 0) {
+      metaParts.push(batchSummary);
+    }
+
+    let aggregate: { tone: 'live' | 'done' | 'failed' | 'idle'; glyph: ReactNode; text: string } | null = null;
+    if (runningCount > 0) {
+      aggregate = { tone: 'live', glyph: <LoadingOutlined />, text: `${orbitLinkNumber(runningCount)} running` };
+    } else if (failedCount > 0) {
+      aggregate = { tone: 'failed', glyph: <CloseSquareOutlined />, text: `${orbitLinkNumber(failedCount)} failed` };
+    } else if (loaded.length === links.length && doneCount === links.length) {
+      aggregate = { tone: 'done', glyph: <CheckSquareOutlined />, text: 'All done' };
+    } else if (queuedCount > 0) {
+      aggregate = { tone: 'idle', glyph: <ClockCircleOutlined />, text: `${orbitLinkNumber(queuedCount)} queued` };
+    }
+
+    return (
+      <div
+        data-seq={seq}
+        className={`chat-tool-card chat-tone-agent chat-tool-create is-batch${hasDetail && open ? ' is-open' : ''}`}
+      >
+        <div
+          className={`chat-tool-create-head${hasDetail ? '' : ' no-detail'}`}
+          {...headToggleProps}
+        >
+          {headCaret}
+          <span className="chat-tool-create-icon">{icon}</span>
+          <span className="chat-tool-name">{label}</span>
+          <span className="chat-tool-create-sep" aria-hidden="true">·</span>
+          <span className="chat-tool-create-meta">
+            {shared !== '' && (
+              <>
+                <b>{shared}</b>
+                {ORBIT_LINK_SEPARATOR}
+              </>
+            )}
+            {metaParts.join(ORBIT_LINK_SEPARATOR)}
+          </span>
+          {aggregate && (
+            <span className="chat-tool-create-right">
+              <span className={`chat-tool-create-status is-${aggregate.tone}`}>
+                <span className="chat-tool-create-glyph" aria-hidden="true">{aggregate.glyph}</span>
+                <span>{aggregate.text}</span>
+              </span>
+            </span>
+          )}
+        </div>
+        <div className="chat-tool-create-batch">
+          {rows.map(({ link, task, loading }) => {
+            const href = targetHref(link.target, undefined);
+            if (!task) {
+              return (
+                <div key={linkKey(link.target)} className={`chat-tool-create-batch-row is-${loading ? 'loading' : 'unavailable'}`}>
+                  <span className="olc-glyph is-idle" aria-hidden="true">
+                    <CheckSquareOutlined />
+                  </span>
+                  <div className="olc-group-body">
+                    {loading ? (
+                      <div className="olc-skeleton" aria-hidden="true">
+                        <span />
+                      </div>
+                    ) : (
+                      <>
+                        <RowTitle title={ORBIT_LINK_NOT_AVAILABLE} href={href} />
+                        <div className="olc-meta">{ORBIT_LINK_UNAVAILABLE_REASON}</div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+            const shown = taskState(task);
+            const time = taskTime(task);
+            const project = shared === '' ? task.project?.title || null : null;
+            const facts = [project, taskFacts(task, cards.stateWord), time].filter(Boolean).join(ORBIT_LINK_SEPARATOR);
+            return (
+              <div key={linkKey(link.target)} className="chat-tool-create-batch-row is-ready">
+                <span className={`olc-glyph is-${shown.tone}`} aria-hidden="true">
+                  {shown.glyph}
+                </span>
+                <div className="olc-group-body">
+                  <RowTitle title={cardTitle(task.title, link)} href={href} />
+                  <div className="olc-meta">{facts}</div>
+                </div>
+                <div className="chat-tool-create-batch-side">
+                  {taskStartable(task) && <TaskRunButton link={link} task={task} />}
+                  <span className={`olc-word is-${shown.tone}`}>{shown.word}</span>
+                  {href !== null && <RightOutlined className="chat-tool-create-chev" aria-hidden="true" />}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {detail}
+      </div>
+    );
   }
+
+  // Single created task or project: unified two-line card.
+  const link = links[0];
+  const preview = cards.previewFor(link);
+  const loading = preview === undefined;
+  const href = targetHref(link.target, undefined);
+
+  if (link.target.kind === 'project') {
+    const project = preview?.state === 'ok' && preview.kind === 'project' ? preview.project : undefined;
+    const buckets = project?.buckets;
+    const done = buckets?.done ?? 0;
+    const running = buckets?.running ?? 0;
+    const ready = buckets?.ready ?? 0;
+    const failed = buckets?.failed ?? 0;
+    const openCount = running + ready + (buckets?.blocked ?? 0) + (buckets?.awaitingVerification ?? 0);
+    const stalled = !!project && ready > 0 && running === 0;
+    const coordinator = project?.coordinator ?? null;
+    const displayShown = coordinator ? sessionDisplayState(coordinator) : null;
+    const displayMarks = coordinator && displayShown ? sessionMarks(coordinator) : null;
+    const legacyState = coordinator && !displayShown ? sessionRunStateOf(coordinator) : null;
+    const tone = displayShown
+      ? (displayShown.phase === 'RUNNING' ? 'live' : 'idle')
+      : legacyState ? stateTone(legacyState) : 'idle';
+    const word = displayShown ? displayShown.word : coordinator ? cards.stateWord(coordinator) : null;
+    const statusGlyph = displayShown
+      ? displayIconGlyph(displayShown.icon)
+      : legacyState ? sessionStateGlyph(legacyState) : null;
+    const at = coordinator ? lastActivity([coordinator.lastTurnAt, coordinator.updatedAt]) : null;
+    const projectMeta = project
+      ? [
+          project.total > 0
+            ? orbitLinkProgressLine({ done, total: project.total, open: openCount, running, failed })
+            : ORBIT_LINK_NO_TASKS,
+          at ? relTime(at) : null,
+        ]
+          .filter(Boolean)
+          .join(ORBIT_LINK_SEPARATOR)
+      : null;
+    const shownTitle = project
+      ? cardTitle(project.title, link)
+      : fallbackTitle || ORBIT_LINK_NOT_AVAILABLE;
+    const clickable = href !== null && (!!project || loading);
+
+    return (
+      <div
+        data-seq={seq}
+        data-kind="project"
+        className={`chat-tool-card chat-tone-agent chat-tool-create${hasDetail && open ? ' is-open' : ''}`}
+      >
+        <div
+          className={`chat-tool-create-head${hasDetail ? '' : ' no-detail'}`}
+          {...headToggleProps}
+        >
+          {headCaret}
+          <span className="chat-tool-create-icon">{icon}</span>
+          <span className="chat-tool-name">{label}</span>
+          <span className="chat-tool-create-sep" aria-hidden="true">·</span>
+          <span className="chat-tool-create-meta">
+            {loading ? (
+              <span className="chat-tool-create-skeleton" aria-hidden="true" />
+            ) : projectMeta !== null ? (
+              projectMeta
+            ) : (
+              ORBIT_LINK_UNAVAILABLE_REASON
+            )}
+          </span>
+          <span className="chat-tool-create-right">
+            {project && coordinator && word && statusGlyph && (
+              <>
+                <Tooltip content={word} truncatedOnly>
+                  <span className={`chat-tool-create-status is-${tone} is-project-status`}>
+                    <span className="chat-tool-create-glyph" aria-hidden="true">{statusGlyph}</span>
+                    <span className="chat-tool-create-status-word">{word}</span>
+                  </span>
+                </Tooltip>
+                {displayMarks && <SessionMarkChips marks={displayMarks} />}
+              </>
+            )}
+            {!loading && !project && (
+              <span className="chat-tool-create-status is-idle">{ORBIT_LINK_NOT_AVAILABLE}</span>
+            )}
+          </span>
+        </div>
+        {clickable ? (
+          <Link to={href!} className="chat-tool-create-row is-link" data-row-focus>
+            <Tooltip content={shownTitle} truncatedOnly>
+              <span className="chat-tool-create-title">{shownTitle}</span>
+            </Tooltip>
+            <RightOutlined className="chat-tool-create-chev" aria-hidden="true" />
+          </Link>
+        ) : (
+          <div className="chat-tool-create-row is-muted">
+            <span className="chat-tool-create-title is-muted">{shownTitle}</span>
+          </div>
+        )}
+        {stalled && (
+          <div className="chat-tool-create-warning">
+            <WarningOutlined aria-hidden="true" />
+            <span>{orbitLinkStalled(ready)}</span>
+          </div>
+        )}
+        {detail}
+      </div>
+    );
+  }
+
+  // Single task (default)
+  const task = preview?.state === 'ok' && preview.kind === 'task' ? preview.task : undefined;
+  const shown = task ? taskState(task) : null;
+  const time = task ? taskTime(task) : null;
+  const parts = task ? taskFactsParts(task, cards.stateWord) : null;
+  const shownTitle = task
+    ? cardTitle(task.title, link)
+    : fallbackTitle || ORBIT_LINK_NOT_AVAILABLE;
+  const clickable = href !== null && (!!task || loading);
+
   return (
-    <>
-      {links.map((link) => (
-        <OrbitLinkCard
-          key={linkKey(link.target)}
-          link={link}
-          preview={cards.previewFor(link)}
-          host={cards.host}
-          stateWord={cards.stateWord}
-          compact
-        />
-      ))}
-    </>
+    <div
+      data-seq={seq}
+      data-kind="task"
+      className={`chat-tool-card chat-tone-agent chat-tool-create${hasDetail && open ? ' is-open' : ''}`}
+    >
+      <div
+        className={`chat-tool-create-head${hasDetail ? '' : ' no-detail'}`}
+        {...headToggleProps}
+      >
+        {headCaret}
+        <span className="chat-tool-create-icon">{icon}</span>
+        <span className="chat-tool-name">{label}</span>
+        <span className="chat-tool-create-sep" aria-hidden="true">·</span>
+        <span className="chat-tool-create-meta">
+          {loading ? (
+            <span className="chat-tool-create-skeleton" aria-hidden="true" />
+          ) : task && parts ? (
+            <>
+              {task.project?.title ? (
+                <>
+                  <b>{task.project.title}</b>
+                  {ORBIT_LINK_SEPARATOR}
+                  {parts.lead}
+                </>
+              ) : (
+                <b>{parts.lead}</b>
+              )}
+              {parts.rest.length > 0 && `${ORBIT_LINK_SEPARATOR}${parts.rest.join(ORBIT_LINK_SEPARATOR)}`}
+              {parts.failureReason && (
+                <>
+                  {ORBIT_LINK_SEPARATOR}
+                  <span className="is-err">{parts.failureReason}</span>
+                </>
+              )}
+              {time && `${ORBIT_LINK_SEPARATOR}${time}`}
+            </>
+          ) : (
+            ORBIT_LINK_UNAVAILABLE_REASON
+          )}
+        </span>
+        <span className="chat-tool-create-right">
+          {task && taskStartable(task) && <TaskRunButton link={link} task={task} />}
+          {shown && (
+            <span className={`chat-tool-create-status is-${shown.tone}`}>
+              <span className="chat-tool-create-glyph" aria-hidden="true">{shown.glyph}</span>
+              <span>{shown.word}</span>
+            </span>
+          )}
+          {!loading && !task && (
+            <span className="chat-tool-create-status is-idle">{ORBIT_LINK_NOT_AVAILABLE}</span>
+          )}
+        </span>
+      </div>
+      {clickable ? (
+        <Link to={href!} className="chat-tool-create-row is-link" data-row-focus>
+          <Tooltip content={shownTitle} truncatedOnly>
+            <span className="chat-tool-create-title">{shownTitle}</span>
+          </Tooltip>
+          <RightOutlined className="chat-tool-create-chev" aria-hidden="true" />
+        </Link>
+      ) : (
+        <div className="chat-tool-create-row is-muted">
+          <span className="chat-tool-create-title is-muted">{shownTitle}</span>
+        </div>
+      )}
+      {detail}
+    </div>
   );
 }
 

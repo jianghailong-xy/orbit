@@ -36,6 +36,7 @@ public enum WikiModeCopy {
 
     // MARK: Trash (docs/mocks/wiki-trash): the foot of the page, the question Move to Trash asks, and Trash itself
 
+    public static let dangerZone = SettingsCopy.dangerZone                        // WIKI_DANGER_ZONE
     public static let trashTitle = "Move to Trash"                                // WIKI_TRASH_TITLE
     public static let trashOpen = "Move to Trash…"                                // WIKI_TRASH_OPEN
     public static let trashConfirm = "Move to Trash"                              // WIKI_TRASH_CONFIRM
@@ -141,10 +142,8 @@ public enum WikiModeCopy {
         }
     }
 
-    public static let spotCheck = "Spot-check Automatic"                          // WIKI_SPOT_CHECK
-    public static let spotCheckNote = "Send 1 in 200 of the changes it applies to Review, to see what it lets through. Off by default; spot checks do not count toward the 30 waiting in Review."
     public static let floorsLead = "Always asks you, in any mode:"                // WIKI_FLOORS_LEAD
-    public static let floorsNote = "principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
+    public static let floorsNote = "principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
 
     public static let maintenance = "Maintenance"                                 // WIKI_MAINTENANCE
     public static let maintenanceName = WikiCopy.historyMaintenance               // WIKI_MAINTENANCE_NAME
@@ -280,7 +279,7 @@ public enum WikiModeLogic {
             case .reviewMode:  return WikiModeCopy.reviewMode
             case .workspaces:  return WikiModeCopy.workspaces
             case .maintenance: return WikiModeCopy.maintenance
-            case .trash:       return WikiModeCopy.trashTitle
+            case .trash:       return WikiModeCopy.dangerZone
             }
         }
     }
@@ -288,7 +287,7 @@ public enum WikiModeLogic {
     /// The three modes, in the order both clients list them (`WIKI_MODE_ORDER`).
     public static let modes: [WikiReviewMode] = [.manual, .tiered, .automatic]
     /// The mode a space is made with, which the list tags `default` (`WIKI_DEFAULT_REVIEW_MODE`).
-    public static let defaultMode: WikiReviewMode = .tiered
+    public static let defaultMode: WikiReviewMode = .automatic
 
     /// The mode a space runs in: the one its settings name, and `manual` for one that names none — a
     /// space made before review modes existed (contract `space.settings.reviewMode.unset`).

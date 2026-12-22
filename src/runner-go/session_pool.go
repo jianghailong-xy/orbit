@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -232,6 +233,12 @@ type subagentSlot struct {
 // cold session therefore evicts the least-recently-active warm engine first. The
 // victim remains counted as resident until its process Wait completes, so a new
 // process can never transiently push resident engines past its claim's limit.
+type startingSession struct {
+	active bool
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
 type sessionPool struct {
 	mu          sync.Mutex
 	max         int
@@ -255,6 +262,13 @@ type sessionPool struct {
 	// checkout until the start ends; what this map adds is that a RUNNING one already holds its slot
 	// (admissionIdleCapacity) and that its checkout is live (ids).
 	reclaiming map[string]bool
+	// starting is sessionID → an asynchronous claimed-session start whose checkout is being set up
+	// off the claim loop (runloop.go). Like reclaiming, an active entry holds its slot in
+	// admissionOccupancyLocked, keeps its checkout live in ids and reclaimStates, and defers
+	// heartbeat worktree ops in heartbeatSnapshot; unlike reclaiming, it carries a cancel hook so
+	// CancelSessionIDs, lease loss, or takeover aborts a slow clone immediately instead of waiting
+	// for tens of thousands of files to finish.
+	starting map[string]*startingSession
 	// checkoutHolds is sessionID → closed when the sweep, or the start, that has the session's checkout is done with it
 	// (checkout_hold.go). sweepStopped: the run loop is stopping and the sweep takes no further checkout.
 	checkoutHolds map[string]chan struct{}
@@ -276,6 +290,15 @@ type sessionPool struct {
 	// capacityFreed makes the claim gate due (linkGates.markClaim). Called under p.mu: it must not block. Nil where
 	// no link stands behind the pool.
 	capacityFreed func()
+	// holdForPerson: the control plane's last heartbeat answer said a person is waiting on a session queued for this
+	// runner (HeartbeatResponse.PersonWaiting), and no claim has been answered since. While it holds, one free slot is
+	// kept from the SubAgent queue (canAdmitSubagentLocked) and a claim is asked for instead, which the control plane
+	// answers person first. It ends with the next claim's answer, whatever it is (claimAnswered): an empty one, or one
+	// whose session has taken its slot. So a word that is stale — the session already claimed, or one no claim can take
+	// — costs the SubAgents one claim, never more. personHoldGeneration tells a later word from the one a claim was
+	// asked under, so a claim answered after a new word does not end it.
+	holdForPerson        bool
+	personHoldGeneration uint64
 	// returnFullSlot gives back to the control plane the claim of a session this runner has no slot for
 	// (POST /runner/sessions/:id/return-slot, reason runner_full), answering the session's status after it and whether
 	// the slot was given back. Set by runLoop; nil in a pool no control plane stands behind.
@@ -323,6 +346,7 @@ func newSessionPoolWithClock(max int, clock poolClock) *sessionPool {
 		worktreeOps: map[string]*worktreeOperationState{},
 		bgJobs:      map[string]map[string]bgHold{},
 		reclaiming:  map[string]bool{},
+		starting:    map[string]*startingSession{},
 		subagents:   map[string]*subagentSlot{},
 		changed:     make(chan struct{}),
 	}
@@ -488,6 +512,12 @@ func (p *sessionPool) admissionOccupancyLocked() (int, []string) {
 			occupied[id] = true
 		}
 	}
+	// An active claimed session whose checkout is being prepared off the claim loop holds its slot too.
+	for id, st := range p.starting {
+		if st.active {
+			occupied[id] = true
+		}
+	}
 	var backgroundOnly []string
 	for sessionID := range p.backgroundJobCountsLocked() {
 		if !occupied[sessionID] {
@@ -572,6 +602,9 @@ func (p *sessionPool) idleForTmpSweep() bool {
 		if active {
 			return false
 		}
+	}
+	if len(p.starting) > 0 {
+		return false
 	}
 	for _, jobs := range p.bgJobs {
 		if len(jobs) > 0 {
@@ -938,6 +971,7 @@ func appendWorktreeReceipt(message, note string) string {
 func (p *sessionPool) signalLocked(s *liveSession) {
 	p.drainSubagentQueueLocked()
 	p.noteCapacityLocked()
+	p.offerHeldSlotLocked()
 	if s != nil {
 		p.noteColdLocked(s)
 		close(s.wake)
@@ -1064,7 +1098,8 @@ func (p *sessionPool) parentHasExemptForegroundSubagentLocked(sessionID string) 
 
 // canAdmitSubagentLocked reports whether queued SubAgent sa can start now: immediately if it is a
 // foreground call whose active parent has not lent its turn slot to another foreground SubAgent yet,
-// otherwise whenever total occupied slots are below max.
+// otherwise whenever total occupied slots are below max — less the one slot kept for a claim while a person
+// waits (holdForPerson).
 func (p *sessionPool) canAdmitSubagentLocked(sa *subagentSlot) bool {
 	if sa.foreground && sa.sessionID != "" {
 		if s := p.sessions[sa.sessionID]; s != nil && s.active && !p.parentHasExemptForegroundSubagentLocked(sa.sessionID) {
@@ -1072,7 +1107,58 @@ func (p *sessionPool) canAdmitSubagentLocked(sa *subagentSlot) bool {
 		}
 	}
 	occupied, _ := p.admissionOccupancyLocked()
+	if p.holdForPerson {
+		return occupied+1 < p.max
+	}
 	return occupied < p.max
+}
+
+// setPersonWaiting records the heartbeat answer's personWaiting (holdForPerson). A new word starts a new hold, which
+// only a claim asked after it can end; a slot already free is offered to a claim at once. Its end lets the SubAgent
+// queue take what is free.
+func (p *sessionPool) setPersonWaiting(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !on {
+		if p.holdForPerson {
+			p.holdForPerson = false
+			p.signalLocked(nil)
+		}
+		return
+	}
+	p.personHoldGeneration++
+	p.holdForPerson = true
+	p.offerHeldSlotLocked()
+}
+
+// personHold is the hold a claim about to be asked is asked under (claimAnswered).
+func (p *sessionPool) personHold() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.personHoldGeneration
+}
+
+// claimAnswered ends the hold a claim was asked under (personHold), once its answer is settled: an empty claim, or a
+// claimed session registered with its slot. A later word (a new generation) stands.
+func (p *sessionPool) claimAnswered(generation uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.holdForPerson || generation != p.personHoldGeneration {
+		return
+	}
+	p.holdForPerson = false
+	p.signalLocked(nil)
+}
+
+// offerHeldSlotLocked asks for a claim while the slot kept for a person is free, so the claim, not the next SubAgent,
+// decides who takes it.
+func (p *sessionPool) offerHeldSlotLocked() {
+	if !p.holdForPerson || p.capacityFreed == nil {
+		return
+	}
+	if occupied, _ := p.admissionOccupancyLocked(); occupied < p.max {
+		p.capacityFreed()
+	}
 }
 
 // drainSubagentQueueLocked grants slots in FIFO order to every queued SubAgent that can now start.
@@ -2418,10 +2504,80 @@ func (p *sessionPool) residentCount() int {
 	return p.residentCountLocked()
 }
 
+// beginStarting records an asynchronous claimed-session start whose checkout is being set up off
+// the claim loop. The returned finish func removes it and closes its done channel.
+func (p *sessionPool) beginStarting(id string, active bool, cancel context.CancelFunc) func() {
+	st := &startingSession{active: active, cancel: cancel, done: make(chan struct{})}
+	p.mu.Lock()
+	if p.starting == nil {
+		p.starting = map[string]*startingSession{}
+	}
+	p.starting[id] = st
+	p.signalLocked(nil)
+	p.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			p.mu.Lock()
+			if p.starting[id] == st {
+				delete(p.starting, id)
+			}
+			p.signalLocked(nil)
+			p.mu.Unlock()
+			close(st.done)
+		})
+	}
+}
+
+// cancelStarting cancels an asynchronous start in progress for id, if any, and returns its done channel.
+func (p *sessionPool) cancelStarting(id string) (<-chan struct{}, bool) {
+	p.mu.Lock()
+	st := p.starting[id]
+	p.mu.Unlock()
+	if st == nil {
+		return nil, false
+	}
+	if st.cancel != nil {
+		st.cancel()
+	}
+	return st.done, true
+}
+
+// startingDone returns the done channel of an asynchronous start in progress for id, if any.
+func (p *sessionPool) startingDone(id string) (<-chan struct{}, bool) {
+	p.mu.Lock()
+	st := p.starting[id]
+	p.mu.Unlock()
+	if st == nil {
+		return nil, false
+	}
+	return st.done, true
+}
+
+// canStartSynchronously reports whether a claim for id can activate an existing supervisor whose
+// checkout is already on disk, without needing to create or restore a checkout on the claim loop.
+func (p *sessionPool) canStartSynchronously(id string) bool {
+	p.mu.Lock()
+	s := p.sessions[id]
+	var wt *Worktree
+	ok := s != nil && !s.detaching
+	if ok && s.job != nil {
+		wt = s.job.WT
+	}
+	p.mu.Unlock()
+	if !ok {
+		return false
+	}
+	if wt != nil && checkoutAbsent(filepath.Join(wt.Path, ".git")) {
+		return false
+	}
+	return true
+}
+
 func (p *sessionPool) count() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.sessions)
+	return len(p.sessions) + len(p.starting)
 }
 
 // heartbeatSnapshot retains every supervisor in the control/lease snapshot, but
@@ -2455,6 +2611,11 @@ func (p *sessionPool) heartbeatSnapshot() (map[string]heartbeatSupervisorSnapsho
 		snap.reclaiming = true
 		supervisors[id] = snap
 	}
+	for id := range p.starting {
+		snap := supervisors[id]
+		snap.reclaiming = true
+		supervisors[id] = snap
+	}
 	return supervisors, targets
 }
 
@@ -2475,6 +2636,9 @@ func (p *sessionPool) ids() map[string]bool {
 	for id := range p.reclaiming {
 		ids[id] = true
 	}
+	for id := range p.starting {
+		ids[id] = true
+	}
 	return ids
 }
 
@@ -2484,9 +2648,14 @@ func (p *sessionPool) ids() map[string]bool {
 func (p *sessionPool) reclaimStates() map[string]bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	states := make(map[string]bool, len(p.sessions))
+	states := make(map[string]bool, len(p.sessions)+len(p.starting))
 	for id, session := range p.sessions {
 		states[id] = session.active || session.permitPending
+	}
+	for id, st := range p.starting {
+		if st.active || !states[id] {
+			states[id] = st.active
+		}
 	}
 	return states
 }

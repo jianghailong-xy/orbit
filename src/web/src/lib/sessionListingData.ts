@@ -16,6 +16,10 @@ export interface SessionListingFolder {
   waiting?: boolean;
   /** A session in it has a queued turn (any reason). Absent from a server before the field. */
   queued?: boolean;
+  /** How many sessions in it a full runner holds, 0 while one in it runs. Absent from a server before the field. */
+  waitingCount?: number;
+  /** The session its second line names; null for an empty folder. Absent from a server before the field. */
+  preview?: { title: string; timestamp: string | null; needsYou: boolean } | null;
 }
 
 export interface SessionListingProject {

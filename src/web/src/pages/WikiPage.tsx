@@ -2,7 +2,7 @@ import { PanelResizer } from '../components/ui/PanelResizer';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CheckOutlined, DownOutlined, HistoryOutlined, PlusOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, ArrowLeftOutlined, CheckOutlined, DownOutlined, HistoryOutlined, PlusOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
 import { Menu, type MenuItem } from '../components/ui/Menu';
 import { OrbitLinkCardsProvider } from '../components/OrbitLinkCard';
 import { statusLabel } from '../components/WorkspaceView';
@@ -11,7 +11,7 @@ import { WikiArticleRoute } from '../components/WikiArticlePage';
 import { WikiBrowsePage } from '../components/WikiBrowsePage';
 import { WikiDocRoute } from '../components/WikiDocPage';
 import { WikiCard, WikiEmpty } from '../components/WikiCards';
-import { WikiChatHost } from '../components/WikiChat';
+import { WikiChatHost, WikiChatTrigger, useWikiChat } from '../components/WikiChat';
 import { WikiContentsButton, WikiContentsProvider, WikiDirectory, type WikiDirectoryAt } from '../components/WikiDirectory';
 import { WikiEntryDrawer } from '../components/WikiEntryDrawer';
 import { WikiHome, WikiHomeState } from '../components/WikiHome';
@@ -24,6 +24,7 @@ import { WikiSettingsButton } from '../components/WikiSettingsButton';
 import { WikiShareButton } from '../components/WikiShareButton';
 import { WikiCreateDialog } from '../components/WikiSetUpDialog';
 import { WikiFirstStartCard } from '../components/WikiStartCard';
+import { WikiSpacesPage } from '../components/WikiSpacesPage';
 import { openWikiSearch } from '../components/SessionSearch';
 import { wikiLinkHost } from '../components/WikiSources';
 import { wikiEntriesQuery, wikiEntryQuery, wikiHealthQuery, wikiSpacesQuery } from '../lib/queries';
@@ -43,6 +44,7 @@ import {
   WIKI_SPACE_PICKER_HINT,
   WIKI_ENTRY_NOUN,
   WIKI_MANAGE_SPACES,
+  WIKI_PATH,
   WIKI_TITLE,
   WIKI_TO_REVIEW,
   wikiActivityPath,
@@ -57,12 +59,10 @@ import { wikiStatusParts, wikiStatusText } from '../lib/wikiHealth';
 import { WIKI_NO_DOCUMENTS, wikiDocPath, wikiDocumentCount } from '../lib/wikiDocs';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import {
-  readWikiFromWorkspace,
-  readWikiLastSpace,
-  wikiDefaultSpace,
+  WIKI_ALL_WIKIS,
+  WIKI_VIEW_ALL,
   wikiSpaceNames,
   wikiSpaceOption,
-  wikiWaiting,
   wikiWaitingIn,
   writeWikiLastSpace,
 } from '../lib/wikiSpace';
@@ -77,10 +77,10 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../components/ui/Tooltip';
  * (mock 03): `/wiki/:space/e/:entry` leaves the entry's topic page in place and slides the drawer
  * over it, so the page a reader came from is still there when they close it.
  *
- * A SPACE IS A CODEBASE, addressed by slug. `/wiki` is one space rather than a space list: a wiki
- * belongs to the account, one of its spaces is what a reader means when they open the Wiki — the one
- * bound to the workspace they came from, else the one they last looked at, else the one with the most
- * written (`wikiDefaultSpace`, design §12.3.4) — and the picker in the header is how they mean another.
+ * A SPACE IS A CODEBASE, addressed by slug. `/wiki` renders the all-wikis directory (`WikiSpacesPage`,
+ * board docs/mocks/wiki-index, Option A) rather than auto-entering one space, so every wiki's waiting
+ * count reconciles with the sidebar badge; 0 wikis keeps `WikiFirstStartCard`. Inside `/wiki/:space`,
+ * the rail shows `← All wikis` above the quick-switcher dropdown (`WikiHeadSpace`, Variant 1).
  */
 
 export type WikiRoute = 'home' | 'activity' | 'topic' | 'entry' | 'review' | 'run' | 'browse' | 'index' | 'doc' | 'plan' | 'planDoc' | 'planSection';
@@ -91,13 +91,8 @@ export function WikiPage({ route }: { route: WikiRoute }) {
   const spaces = useQuery(wikiSpacesQuery());
   const params = useParams();
   const asked = params.space ?? null;
-  // Where the reader came from and what they last looked at are read once per answer of the list, so
-  // the space this page opens does not move under them when it records itself as the last one.
   const resolved = useMemo(
-    () =>
-      asked
-        ? (spaces.data?.find((row) => row.slug === asked) ?? null)
-        : wikiDefaultSpace(spaces.data ?? [], { workspaceId: readWikiFromWorkspace(), lastSlug: readWikiLastSpace() }),
+    () => (asked ? (spaces.data?.find((row) => row.slug === asked) ?? null) : null),
     [spaces.data, asked],
   );
   const looked = resolved?.slug ?? null;
@@ -105,7 +100,7 @@ export function WikiPage({ route }: { route: WikiRoute }) {
     if (looked) writeWikiLastSpace(looked);
   }, [looked]);
 
-  // Pages outside WikiChatHost (disabled, missing/loading space) own their own
+  // Pages outside WikiChatHost (disabled, directory, missing/loading space) own their own
   // single document panel inside BareView.
   const docPanel = (content: React.ReactNode) => <div className="app-view--doc panel">{content}</div>;
 
@@ -118,16 +113,26 @@ export function WikiPage({ route }: { route: WikiRoute }) {
       </WikiFrame>,
     );
   }
+  if (!asked) {
+    if (spaces.isSuccess) {
+      return docPanel(
+        spaces.data.length > 0 ? (
+          <WikiSpacesPage spaces={spaces.data} />
+        ) : (
+          <WikiFrame space={null}>
+            <WikiFirstStartCard />
+          </WikiFrame>
+        ),
+      );
+    }
+    return docPanel(<WikiFrame space={null}>{spaces.isPending ? null : <WikiEmpty>{WIKI_NO_SPACES}</WikiEmpty>}</WikiFrame>);
+  }
   if (spaces.isSuccess && !resolved) {
     return docPanel(
       <WikiFrame space={null}>
-        {asked ? (
-          <WikiCard title={WIKI_TITLE}>
-            <WikiEmpty>{WIKI_NO_SUCH_SPACE}</WikiEmpty>
-          </WikiCard>
-        ) : (
-          <WikiFirstStartCard />
-        )}
+        <WikiCard title={WIKI_TITLE}>
+          <WikiEmpty>{WIKI_NO_SUCH_SPACE}</WikiEmpty>
+        </WikiCard>
       </WikiFrame>,
     );
   }
@@ -335,7 +340,14 @@ function WikiFrame({
   const rows = spaces.data ?? (space ? [space] : []);
   const activity = at?.view === 'activity';
   const home = at?.view === 'home';
+  const reading = Boolean(at && !home && !activity);
+  const railed = Boolean(space && at);
   const column = useWikiDirectoryWidth();
+  const wikiChat = useWikiChat();
+  const isMobile = (wikiChat?.windowWidth ?? 1440) <= 960;
+  // Mount exactly one `<PageChatButton />`: inside `.wk-actions` whenever `.wk-title-row` is shown, or in the sticky
+  // top-right `.wk-chat-corner` slot when `.wk-title-row` is hidden (railed desktop, or phone reading/activity/review).
+  const titleRowHidden = isMobile ? reading || activity || (!at && Boolean(space)) : railed && !(wikiChat?.folds ?? false);
   // A desktop draws the space's name and the directory as one column (boards docs/mocks/wiki-rail ③, wiki-rail-name); the
   // head row and the search line above stay for a phone and for a docked chat that folds the column away.
   const search = (
@@ -354,25 +366,33 @@ function WikiFrame({
       style={{ '--wk-dir-w': `${column.width}px` } as CSSProperties}
     >
       <div className="wk-title-row">
-        {/* With a space, its name is the title (board docs/mocks/wiki-rail-name B); without one, the Wiki's. */}
+        {/* With a space, ← All wikis sits over its name (board docs/mocks/wiki-index Variant 1); without one, the Wiki's. */}
         {space ? (
-          <h1 className="page-title wk-name-title">
-            <WikiHeadSpace space={space} spaces={rows} />
-          </h1>
+          <div className="wk-title-stack">
+            <Link className="wk-all-wikis-back" to={WIKI_PATH}>
+              <ArrowLeftOutlined className="ic" />
+              <span>{WIKI_ALL_WIKIS}</span>
+            </Link>
+            <h1 className="page-title wk-name-title">
+              <WikiHeadSpace space={space} spaces={rows} />
+            </h1>
+          </div>
         ) : (
           <h1 className="page-title">{WIKI_TITLE}</h1>
         )}
         <div className="wk-actions">
           {space && at && <WikiContentsButton />}
-          {space && <WikiActivityButton spaceSlug={space.slug} waiting={wikiWaiting(rows)} on={activity} />}
+          {space && <WikiActivityButton spaceSlug={space.slug} waiting={wikiWaitingIn(space)} on={activity} />}
           {space && <WikiSettingsButton spaceSlug={space.slug} />}
           {space && <WikiShareButton spaceId={space.id} spaceSlug={space.slug} />}
+          {space && !titleRowHidden && <WikiChatTrigger />}
         </div>
       </div>
 
-      {/* The home has no status row, so Run now stands at the end of its content line; Activity's is in its status row. */}
+      {/* The home has no status row, so Run now stands at the end of its content line, or beside Agent in the corner
+          when Agent is there; Activity's is in its status row. */}
       {space && (home || activity) && (
-        <WikiHomeState spaceId={space.id} action={home ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />
+        <WikiHomeState spaceId={space.id} action={home && !titleRowHidden ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />
       )}
 
       {space && search}
@@ -383,6 +403,10 @@ function WikiFrame({
             {/* The space's name alone, in the heading's type (board docs/mocks/wiki-rail-name B): the app's sidebar
                 already lights Wiki, and ⌘K opens the search from any page. */}
             <div className="wk-rail-top">
+              <Link className="wk-all-wikis-back" to={WIKI_PATH}>
+                <ArrowLeftOutlined className="ic" />
+                <span>{WIKI_ALL_WIKIS}</span>
+              </Link>
               <h1 className="page-title wk-name-title wk-rail-head">
                 <WikiHeadSpace space={space} spaces={rows} />
               </h1>
@@ -391,7 +415,8 @@ function WikiFrame({
               spaceId={space.id}
               spaceSlug={space.slug}
               at={at}
-              activity={<WikiActivityRow space={space} waiting={wikiWaiting(rows)} on={activity} />}
+              draftSlot
+              activity={<WikiActivityRow space={space} waiting={wikiWaitingIn(space)} on={activity} />}
             />
             <div className="wk-rail-foot">
               <WikiSettingsButton spaceSlug={space.slug} />
@@ -403,6 +428,13 @@ function WikiFrame({
         </div>
       ) : (
         <div className="wk-body">{children}</div>
+      )}
+
+      {space && titleRowHidden && (
+        <div className="wk-chat-corner">
+          {home && <WikiHomeRunNow spaceId={space.id} />}
+          <WikiChatTrigger />
+        </div>
       )}
     </div>
   );
@@ -494,6 +526,7 @@ function WikiHeadSpace({ space, spaces }: { space: SpaceRow; spaces: readonly Sp
     }),
     { type: 'separator', key: 'rule' },
     { key: 'new', label: WIKI_NEW, icon: <PlusOutlined />, onSelect: () => setCreating(true) },
+    { key: 'all', label: WIKI_VIEW_ALL, icon: <AppstoreOutlined />, onSelect: () => navigate(WIKI_PATH) },
     { key: 'manage', label: WIKI_MANAGE_SPACES, icon: <SettingOutlined />, onSelect: () => navigate(wikiSettingsPath(space.slug)) },
   ];
   return (
@@ -529,7 +562,7 @@ function WikiStatusRunNow({ spaceId, health }: { spaceId: string; health: WikiSp
     }
   };
   const button = (
-    <Button size="small" className="wk-status-run" disabled={!offer.canRun} loading={run.isPending} onClick={() => void start()}>
+    <Button variant="primary" size="small" className="wk-status-run" disabled={!offer.canRun} loading={run.isPending} onClick={() => void start()}>
       {WIKI_RUN_NOW}
     </Button>
   );

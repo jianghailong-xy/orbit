@@ -166,27 +166,18 @@ describe('/download public route and entry points', () => {
 
     expect(window.location.pathname).toBe('/download');
     expect(requests).not.toContain('/api/auth/setup-status');
-    // No top bar or duplicate logo (only the single hero icon).
+    // Monochrome Orbit mark matching HomePage (no duplicate logo or legacy blue tile icon).
     expect(container.querySelector('.download-topbar')).toBeNull();
-    expect(container.querySelectorAll('.login-icon').length).toBe(1);
+    expect(container.querySelectorAll('.orbit-mark').length).toBe(1);
+    expect(container.querySelectorAll('.login-icon').length).toBe(0);
     expect(container.textContent).not.toContain('Back to Orbit');
     expect(container.textContent).not.toContain('GitHub');
     expect(container.textContent).not.toMatch(/open[- ]source/i);
     expect(container.textContent).not.toMatch(/\bMIT\b/);
-    expect(container.querySelector('.download-footer > span')?.textContent).toBe('Orbit');
+    expect(container.querySelector('footer')).toBeNull();
 
     expect(
       Array.from(container.querySelectorAll('.download-nav-links a')).map((a) => ({
-        text: a.textContent?.trim(),
-        href: a.getAttribute('href'),
-        current: a.getAttribute('aria-current'),
-      })),
-    ).toEqual([
-      { text: 'Download', href: '/download', current: 'page' },
-      { text: 'Docs', href: '/help', current: null },
-    ]);
-    expect(
-      Array.from(container.querySelectorAll('.download-footer nav a')).map((a) => ({
         text: a.textContent?.trim(),
         href: a.getAttribute('href'),
         current: a.getAttribute('aria-current'),
@@ -227,7 +218,7 @@ describe('/download public route and entry points', () => {
     expect(container.textContent).toContain('Coming soon');
   });
 
-  it('shows Pricing and Privacy links on orbitd.io and omits the self-hosted note', async () => {
+  it('shows Pricing link on orbitd.io without a footer and omits the self-hosted note', async () => {
     currentHostname = 'orbitd.io';
     mountAt('/download');
     await act(async () => {
@@ -246,36 +237,30 @@ describe('/download public route and entry points', () => {
       { text: 'Docs', href: '/help', current: null },
       { text: 'Pricing', href: '/#pricing', current: null },
     ]);
-    expect(
-      Array.from(container.querySelectorAll('.download-footer nav a')).map((a) => ({
-        text: a.textContent?.trim(),
-        href: a.getAttribute('href'),
-        current: a.getAttribute('aria-current'),
-      })),
-    ).toEqual([
-      { text: 'Download', href: '/download', current: 'page' },
-      { text: 'Docs', href: '/help', current: null },
-      { text: 'Pricing', href: '/#pricing', current: null },
-      { text: 'Privacy', href: '/privacy', current: null },
-    ]);
+    expect(container.querySelector('footer')).toBeNull();
     expect(container.textContent).not.toContain('Signing in to this server?');
   });
 
-  it('links to /download from the login page footer (with Privacy only on orbitd.io)', async () => {
+  it('links to /download from the login page top nav and renders without a footer', async () => {
     mountAt('/login');
     await act(async () => {
       await Promise.resolve();
     });
 
+    expect(container.querySelectorAll('.login-nav-brand .orbit-mark').length).toBe(1);
+    expect(container.querySelectorAll('.login-icon').length).toBe(0);
     expect(
-      Array.from(container.querySelectorAll('.login-footer a')).map((a) => ({
+      Array.from(container.querySelectorAll('.login-nav-links a')).map((a) => ({
         text: a.textContent?.trim(),
         href: a.getAttribute('href'),
       })),
-    ).toEqual([{ text: 'Download apps', href: '/download' }]);
+    ).toEqual([
+      { text: 'Download', href: '/download' },
+      { text: 'Docs', href: '/help' },
+    ]);
     expect(container.textContent).not.toMatch(/open[- ]source/i);
     expect(container.textContent).not.toMatch(/\bMIT\b/);
-    expect(container.querySelector('.login-footer > span')?.textContent).toBe('Orbit');
+    expect(container.querySelector('footer')).toBeNull();
 
     act(() => root!.unmount());
     root = null;
@@ -286,13 +271,15 @@ describe('/download public route and entry points', () => {
     });
 
     expect(
-      Array.from(container.querySelectorAll('.login-footer a')).map((a) => ({
+      Array.from(container.querySelectorAll('.login-nav-links a')).map((a) => ({
         text: a.textContent?.trim(),
         href: a.getAttribute('href'),
       })),
     ).toEqual([
-      { text: 'Download apps', href: '/download' },
-      { text: 'Privacy', href: '/privacy' },
+      { text: 'Download', href: '/download' },
+      { text: 'Docs', href: '/help' },
+      { text: 'Pricing', href: '/#pricing' },
     ]);
+    expect(container.querySelector('footer')).toBeNull();
   });
 });

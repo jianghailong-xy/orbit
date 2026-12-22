@@ -163,6 +163,14 @@ internal object ProjectShell {
     @Volatile var crossings: String? = null
     /** Launch's task rows (`projects/:id/tasks/page`), as a JSON array; null answers as before, with none. */
     @Volatile var tasks: String? = null
+    /** Optional overrides for Agent-First project detail tests; defaults preserve every existing fixture. */
+    @Volatile var projectTitle = "Launch"
+    @Volatile var projectGoal = "Ship it."
+    @Volatile var projectTaskCount = 8
+    @Volatile var projectInstructions: String? = null
+    @Volatile var panorama: String? = null
+    @Volatile var readyQueue: String? = null
+    @Volatile var openItemsStatus = 200
     /** The coordinator's transcript (`sessions/COORD/events/page`), as a JSON array of events; null answers with none, as before. */
     @Volatile var coordEvents: String? = null
     /** Whether Quota retry (WAITING) waits on the owner, which Launch's row line then says; false leaves it parked with nothing asked. */
@@ -200,6 +208,8 @@ internal object ProjectShell {
         trashed = emptySet(); holdDelete = null; holdMembers = null; attention = null
         quietAttention = null; coordinatorWorking = false
         configRevision = null; maxConcurrentTasks = 2; crossings = null; tasks = null; coordEvents = null; onDecision = null; onMoveBatch = null
+        projectTitle = "Launch"; projectGoal = "Ship it."; projectTaskCount = 8; projectInstructions = null
+        panorama = null; readyQueue = null; openItemsStatus = 200
         lineIdle = false; memberWaiting = true; coordinatorWaiting = false; waitingEvents = null; waitingAround = null; waitingApprovals = null; waitingReadsProject = false; plainWaiting = false
         while (accountEvents.tryReceive().isSuccess) Unit
     }
@@ -275,8 +285,9 @@ internal object ProjectShell {
         "ON_PROJECT_BRANCH":0,"NOTHING_TO_LAND":0,"NO_RECEIPT":0,"CODELESS":1}},""" else ""}"status":"DONE","done":true,"withheld":[],
         "confirmation":"CONFIRMED","criteria":[${(1..5).joinToString(",") { """{"definitionId":"c$it","satisfied":true,"landing":"LANDED","landingReason":null}""" }},
         {"definitionId":"c6","satisfied":true,"landing":"LANDED","landingReason":"CODELESS"}]}"""
-    private val project get() = """{"id":"$LAUNCH","title":"Launch","status":"${if (done) "DONE" else "OPEN"}","goal":"Ship it.","createdAt":"2026-10-01T00:00:00Z","_count":{"tasks":8},
+    private val project get() = """{"id":"$LAUNCH","title":${JsonPrimitive(projectTitle)},"status":"${if (done) "DONE" else "OPEN"}","goal":${JsonPrimitive(projectGoal)},"createdAt":"2026-10-01T00:00:00Z","_count":{"tasks":$projectTaskCount},
         "startedAt":${if (started) "\"2026-10-02T00:00:00Z\"" else "null"}${
+        projectInstructions?.let { ""","instructions":${JsonPrimitive(it)}""" }.orEmpty()}${
         if (done) ""","doneBy":"$doneBy","derivedDone":$projection""" else ""}${criteria?.let { ""","acceptanceCriteriaItems":$it""" }.orEmpty()}${
         attention?.let { ""","attention":$it""" }.orEmpty()}${configRevision?.let {
         ""","configRevision":"$it","maxConcurrentTasks":$maxConcurrentTasks""" }.orEmpty()}}"""
@@ -409,8 +420,11 @@ internal object ProjectShell {
                     ok("[]")
                 }
             path == "projects/$LAUNCH/integration" -> ok(integration)
+            path == "projects/$LAUNCH/panorama" && panorama != null -> ok(panorama!!)
+            path == "projects/$LAUNCH/tasks/ready-to-run" && readyQueue != null -> ok(readyQueue!!)
             path == "projects/$LAUNCH/coordinator/status" -> ok(coordinatorStatus)
-            path == "projects/$LAUNCH/open-items" -> ok(openItems)
+            path == "projects/$LAUNCH/open-items" -> if (openItemsStatus == 200) ok(openItems)
+                else ApiResponse(openItemsStatus, """{"message":"Open items unavailable"}""".encodeToByteArray())
             path == "projects/$LAUNCH/promotions/current" -> promotion?.let(::ok) ?: ApiResponse(200, ByteArray(0))
             path == "projects/$LAUNCH/promotions/merged" -> ok(merged)
             path == "projects/$LAUNCH/dependency-graph" && plan != null -> ok(plan!!)

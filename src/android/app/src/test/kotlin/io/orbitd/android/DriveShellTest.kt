@@ -325,7 +325,7 @@ class DriveShellTest {
         compose.onNodeWithTag("drive-menu").performClick()
         compose.onNodeWithTag("drive-select").performClick()
         await { exists("drive-selection-bar") }
-        compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-button").assertCountEquals(0)
         compose.onAllNodesWithTag("drive-upload").assertCountEquals(0)
         compose.onNodeWithTag("drive-entry:reading-list.md").performClick()
         compose.onNodeWithTag("drive-entry:Drive service").performClick()

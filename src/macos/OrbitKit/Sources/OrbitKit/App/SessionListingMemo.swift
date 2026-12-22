@@ -12,6 +12,11 @@ public struct SessionListInputs: Equatable, Sendable {
     public var workspaceID: String
     /// The workspace's sessions for `view`, before the tag filter (`AgentsModel.agentSessions`).
     public var sessions: [Session]
+    /// The list's loaded pages when it is read from `GET /sessions/listing` (`AgentsModel.pages`), which
+    /// are then what it draws instead of `sessions`; nil for a list read flat.
+    public var pages: [SessionListingPage]?
+    /// Where the pages' projects are coordinated from, and what waits in them (`AgentsModel.placements`).
+    public var placements: [ProjectPlacement]
     /// The tag filter chip's selection, nil for "All".
     public var tagFilter: String?
     /// The folder a folder page shows, nil for the workspace's own list.
@@ -37,13 +42,16 @@ public struct SessionListInputs: Equatable, Sendable {
     /// buckets move with time alone, so a list left on screen regroups at most once a minute.
     public var minute: Int
 
-    public init(workspaceID: String, sessions: [Session], tagFilter: String? = nil, folderID: String? = nil,
+    public init(workspaceID: String, sessions: [Session], pages: [SessionListingPage]? = nil,
+                placements: [ProjectPlacement] = [], tagFilter: String? = nil, folderID: String? = nil,
                 accountSessions: [Session], allSessions: [Session], folders: [SessionFolder],
                 projects: [ProjectSummary], watches: [String: WatchSessionSummary], view: SessionView,
                 groupByTag: Bool = false, searching: Bool, runnerOffline: Bool,
                 recaps: Bool = true, now: Date = Date()) {
         self.workspaceID = workspaceID
         self.sessions = sessions
+        self.pages = pages
+        self.placements = placements
         self.tagFilter = tagFilter
         self.folderID = folderID
         self.accountSessions = accountSessions

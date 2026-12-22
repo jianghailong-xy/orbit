@@ -202,6 +202,17 @@ export function canonicalRepoUrl(raw: string): string | null {
   return url === '' ? null : url;
 }
 
+// GitHub repository names are case-insensitive, and its standard SSH and HTTPS remotes identify
+// the same repository. Keep the canonical URL for fetching and storing bindings, and use this
+// identity only when deciding whether a workspace belongs to a project's repository.
+const GITHUB_REPOSITORY = /^(?:https:\/\/github\.com(?::443)?|ssh:\/\/github\.com(?::22)?)\/([a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+)$/;
+
+function landingRepositoryIdentity(raw: string | null | undefined): string | null {
+  const canonical = raw ? canonicalRepoUrl(raw) : null;
+  const github = canonical?.match(GITHUB_REPOSITORY);
+  return github ? `https://github.com/${github[1]!.toLowerCase()}` : canonical;
+}
+
 /**
  * §1.1 `isCodeTask`'s repository condition (revision 29, §10.5 O-L7): no repository is KNOWN to
  * differ from the one the project's line is bound to — the workspace a work session ran in names,
@@ -218,8 +229,8 @@ export function workOnProjectRepository(
   repoUrl: string | null | undefined,
   binding: { canonicalRepoUrl?: string | null } | null | undefined,
 ): boolean {
-  const bound = binding?.canonicalRepoUrl ? canonicalRepoUrl(binding.canonicalRepoUrl) : null;
-  const repository = repoUrl ? canonicalRepoUrl(repoUrl) : null;
+  const bound = landingRepositoryIdentity(binding?.canonicalRepoUrl);
+  const repository = landingRepositoryIdentity(repoUrl);
   return bound === null || repository === null || repository === bound;
 }
 
@@ -579,11 +590,17 @@ export function canonicalRepoUrlSql(raw: string): string {
  * SR36 too, as `workOnProjectRepository` reads it.
  */
 export function workOnProjectRepositorySql(projectId: string, repoUrl: string): string {
+  // Keep the repository comparison in step with landingRepositoryIdentity. Other hosts may serve
+  // different repositories at the same path over different transports.
+  const identity = (raw: string) => `(SELECT COALESCE(
+        'https://github.com/' || lower(substring(repo_identity."url" FROM '${GITHUB_REPOSITORY.source}')),
+        repo_identity."url")
+      FROM (SELECT ${canonicalRepoUrlSql(raw)} AS "url") repo_identity)`;
   return `NOT EXISTS (
         SELECT 1 FROM "project_codebase" work_line
          WHERE work_line."project_id" = ${projectId}
            AND work_line."slot" = 'primary'
-           AND ${canonicalRepoUrlSql('work_line."canonical_repo_url"')} <> ${canonicalRepoUrlSql(repoUrl)}
+           AND ${identity('work_line."canonical_repo_url"')} <> ${identity(repoUrl)}
       )`;
 }
 
@@ -1092,10 +1109,9 @@ export function lineSawNothingToLand(task: LandingServingTask): boolean {
 }
 
 /**
- * Whether this work has nothing to land at all — and there are four ways for that to be true, each a
+ * Whether this work has nothing to land at all — and there are three ways for that to be true, each a
  * fact Orbit measured rather than a label somebody wrote: no work session of the task ever ran a
- * branch (`ranNoBranch`), its work was done in another repository than the one its line is bound to
- * (`workInAnotherRepository`), the line's own record says it never had a commit of its own, or its
+ * branch (`ranNoBranch`), the line's own record says it never had a commit of its own, or its
  * DONE measured that (§12.15 P-M1, `deliveredNothingOfItsOwn`) and so queued nothing for the line to
  * answer.
  *
@@ -1129,12 +1145,13 @@ export function lineSawNothingToLand(task: LandingServingTask): boolean {
  * green this lane exists to break up — which is why `ranNoBranch` asks about EVERY work session, and
  * about the receipts and the line's answers beside them, not about the newest one.
  *
- * `workInAnotherRepository` reads the newest work session for its REPOSITORY alone (O-L7), because
- * §1.1 does, and no receipt overrides it: a task that landed on the project branch from one attempt
- * and ran its newest attempt in another repository leaves the conjunction, MERGED receipt and all.
+ * O-L7 still decides whether the platform can route a task to this project's integration line.
+ * A repository mismatch alone cannot establish that work has nothing to land. A task can have
+ * commits stranded on its branch when a reassigned workspace names a different repository URL.
+ * Keep that work in the conjunction until a receipt or a measured no-work result settles it.
  */
 export function taskHasNothingToLand(task: LandingServingTask): boolean {
-  return ranNoBranch(task) || workInAnotherRepository(task) || lineSawNothingToLand(task)
+  return ranNoBranch(task) || lineSawNothingToLand(task)
     // §12.15 P-M1: the DONE measured no commit of its own and queued nothing, so there is no job for
     // the line's answer to come from; the fact the DONE decided on is read instead.
     || deliveredNothingOfItsOwn(task);
@@ -1163,9 +1180,8 @@ export function ranNoBranch(task: LandingServingTask): boolean {
 /**
  * Whether the task's work was done in another repository than the one its project's line is bound to
  * (§1.1 `isCodeTask`'s repository condition, revision 29 §10.5 O-L7), read off the NEWEST work
- * session as §1.1 reads it. No commit of such work can ever be on this line, and the task cannot be
- * left out by any label either — it has commits — so without this a criterion it serves would wait for
- * a landing that never comes. It leaves the conjunction exactly as work with no branch does (§1.4). A task with no work session, one whose newest work session names no
+ * session as §1.1 reads it. This can explain already-measured work with nothing to land. It cannot
+ * establish the absence of commits or receipts on its own. A task with no work session, one whose newest work session names no
  * repository (no workspace, or no `repo_url`), or one in a project with no binding has none KNOWN to
  * differ, and stays in.
  */
@@ -1183,8 +1199,7 @@ export function workInAnotherRepository(task: LandingServingTask): boolean {
  * Work with nothing to land (`taskHasNothingToLand`) is not delivery and does not take part in
  * either: it neither withholds LANDED nor supplies it. So a criterion served by three tasks, two of
  * them on `main` and the third an acceptance task that declares it needs no code — or, since this
- * unit, one the line looked at and found no commit of its own on, or (O-L7) one whose work was done
- * in another repository — is LANDED, and before this rule it
+ * unit, one the line looked at and found no commit of its own on — is LANDED, and before this rule it
  * could not be, at any time, by any receipt, which left every project holding
  * such a task unable to reach DONE (2026-09-22: 48 finished tasks, one of them a criteria-12
  * acceptance task, and still 48 of them after the declaration alone was honoured, because that task

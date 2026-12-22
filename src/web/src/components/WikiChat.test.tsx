@@ -326,7 +326,7 @@ async function open(path: string): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.wk-chat-fab');
+const fab = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('[data-wiki-chat]');
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-panel');
 const host = (): HTMLElement => document.querySelector<HTMLElement>('.wk-chat-host')!;
 const chips = (): string[] =>
@@ -371,8 +371,8 @@ async function select(first: string, from: number, last: string, to: number): Pr
   await settle();
 }
 
-describe('the round button (design §3, board 42 ⓪)', () => {
-  it('is on every page of a space', async () => {
+describe('the top-right Chat toggle (docs/mocks/page-chat-trigger/01-desktop-board.html)', () => {
+  it('is on every page of a space, exactly one button per view', async () => {
     const pages = [
       '/wiki/orbit',
       '/wiki/orbit/activity',
@@ -387,30 +387,31 @@ describe('the round button (design §3, board 42 ⓪)', () => {
     ];
     for (const path of pages) {
       await open(path);
-      expect(fab(), path).toBeTruthy();
-      expect(fab()!.getAttribute('aria-label')).toBe('Chat');
+      expect(document.querySelectorAll('[data-wiki-chat]'), path).toHaveLength(1);
+      expect(fab()!.textContent).toBe('Agent');
+      expect(fab()!.querySelector('.anticon-robot'), path).toBeTruthy();
+      expect(document.querySelector('.wk-chat-fab'), `${path}: no bottom-right FAB`).toBeNull();
     }
   });
 
-  it('draws its four looks from the counts the chats read serves', async () => {
-    const looks: Array<[WikiChatList['fab'], string, string, string]> = [
-      [NO_COUNTS, 'idle', 'Chat', ''],
-      [{ needsYou: 0, working: true, updated: 0 }, 'working', 'Working…', ''],
-      [{ needsYou: 2, working: true, updated: 1 }, 'needs_you', '2 need you', '2'],
-      [{ needsYou: 0, working: false, updated: 1 }, 'updated', 'Wiki updated', ''],
+  it('draws its orthogonal working + needs-you + updated looks from the counts the chats read serves', async () => {
+    const looks: Array<[WikiChatList['fab'], string, boolean, string, boolean]> = [
+      [NO_COUNTS, 'idle', false, '', false],
+      [{ needsYou: 0, working: true, updated: 0 }, 'working', true, '', false],
+      [{ needsYou: 2, working: true, updated: 1 }, 'needs_you', true, '2', false],
+      [{ needsYou: 0, working: false, updated: 1 }, 'updated', false, '', true],
     ];
-    for (const [counts, state, label, badge] of looks) {
+    for (const [counts, state, ring, badge, updated] of looks) {
       chats = { ...chats, fab: counts };
       await open('/wiki/orbit');
       expect(fab()!.dataset.state).toBe(state);
-      expect(fab()!.getAttribute('aria-label')).toBe(label);
-      expect(fab()!.querySelector('.wk-chat-fab-ring') !== null).toBe(state === 'working');
-      expect(fab()!.querySelector('.wk-chat-fab-badge.amb')?.textContent ?? '').toBe(badge);
-      expect(fab()!.querySelector('.wk-chat-fab-badge.ok') !== null).toBe(state === 'updated');
+      expect(fab()!.querySelector('.page-chat-btn-ring') !== null).toBe(ring);
+      expect(fab()!.querySelector('.page-chat-btn-count')?.textContent ?? '').toBe(badge);
+      expect(fab()!.querySelector('.page-chat-btn-updated') !== null).toBe(updated);
     }
   });
 
-  it('opens the chat that needs the owner, and hides while the panel is open; ✕ brings it back', async () => {
+  it('opens the chat that needs the owner, stays mounted as an active toggle while open, and toggles or closes via ✕', async () => {
     chats = {
       ...chats,
       fab: { needsYou: 1, working: false, updated: 0 },
@@ -420,32 +421,42 @@ describe('the round button (design §3, board 42 ⓪)', () => {
       ],
     };
     await open('/wiki/orbit');
+    expect(fab()!.getAttribute('aria-pressed')).toBe('false');
     await press(fab());
     expect(where()).toBe('/wiki/orbit?chat=S1chat');
     expect(panel()).toBeTruthy();
-    expect(fab()).toBeNull();
+    expect(fab()).toBeTruthy();
+    expect(fab()!.getAttribute('aria-pressed')).toBe('true');
+    // Re-pressing the header toggle closes the panel too.
+    await press(fab());
+    expect(where()).toBe('/wiki/orbit');
+    expect(panel()).toBeNull();
+    expect(fab()!.getAttribute('aria-pressed')).toBe('false');
+    // Re-open and close via panel ✕.
+    await press(fab());
+    expect(panel()).toBeTruthy();
     await press(byLabel('Hide chat'));
     expect(where()).toBe('/wiki/orbit');
     expect(panel()).toBeNull();
-    expect(fab()).toBeTruthy();
+    expect(fab()!.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('keeps 88 clear at the page’s foot and floats over the entry drawer: 52 and 24 on a desktop, 56 and 16 with the safe area on a phone', () => {
+  it('uses the shared sticky top-right PageChatButton with no 88px FAB dead-zone and hides the label on compact phones', () => {
     const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8');
     const rule = (selector: string, within = css): string => {
       const at = within.indexOf(`${selector} {`);
       expect(at, selector).toBeGreaterThanOrEqual(0);
       return within.slice(at, within.indexOf('}', at));
     };
-    expect(css).toMatch(/\.wk-chat-host\.has-fab \.wk-page,\s*\.wk-chat-host\.has-fab \.wk-drawer \{ padding-bottom: 88px; \}/);
-    const button = rule('.wk-chat-fab');
-    for (const part of ['position: fixed', 'right: 24px', 'bottom: 24px', 'width: 52px', 'height: 52px', 'border-radius: 50%', 'background: var(--brand)']) {
-      expect(button).toContain(part);
-    }
-    const drawerZ = Number(/z-index: (\d+)/.exec(rule('.wk-drawer'))![1]);
-    expect(Number(/z-index: (\d+)/.exec(button)![1])).toBeGreaterThan(drawerZ);
-    const phone = css.slice(css.indexOf('@media (max-width: 639px) {\n  .wk-chat-fab'));
-    expect(rule('.wk-chat-fab', phone)).toContain('right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px');
+    expect(css).not.toContain('.wk-chat-fab');
+    expect(css).not.toContain('.wk-chat-host.has-fab');
+    const button = rule('.page-chat-btn');
+    expect(button).toContain('border-radius: 8px');
+    expect(button).toContain('background: var(--bg-raised)');
+    expect(rule(".page-chat-btn[aria-pressed='true']")).toContain('background: var(--brand-tint)');
+    expect(rule('.wk-chat-corner')).toContain('position: sticky');
+    const phone = css.slice(css.indexOf('@media (max-width: 639px) {\n  .page-chat-btn'));
+    expect(rule('.page-chat-btn-label', phone)).toContain('display: none');
   });
 });
 
@@ -856,7 +867,7 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
       'Remove 3.1 §1', `Remove ${DOC.sections[0]!.blocks[0]!.sentences[0]!.text}`, 'Remove file',
     ]);
     // The rest is the session page's: its field, and its toolbar of +, mode, model and effort, the context gauge and Send.
-    expect(field().getAttribute('placeholder')).toBe('Ask about this page, or say what should change');
+    expect(field().getAttribute('placeholder')).toBe('Ask or suggest a change');
     const toolbar = box.querySelector('.composer-toolbar')!;
     expect(toolbar.querySelector('[aria-label="Add attachment"]')).toBeTruthy();
     expect(toolbar.querySelectorAll('.orbit-select')).toHaveLength(1);
@@ -997,7 +1008,7 @@ describe('open by default where it docks (board 45 ①②, owner 11-11)', () => 
   it('opens a wiki page with the panel shown, on the chat the button would open, and writes no address', async () => {
     await open('/wiki/orbit');
     expect(panel()?.querySelector('.wk-chat-title')?.textContent).toBe('New chat');
-    expect(fab()).toBeNull();
+    expect(fab()?.getAttribute('aria-pressed')).toBe('true');
     expect(host().classList.contains('is-docked')).toBe(true);
     expect(where()).toBe('/wiki/orbit');
 

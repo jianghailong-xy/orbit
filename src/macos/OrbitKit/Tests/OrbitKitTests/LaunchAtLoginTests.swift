@@ -81,9 +81,11 @@ final class LaunchAtLoginTests: XCTestCase {
 
         let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
         XCTAssertTrue(shell.contains("case .thisMac: SettingsMacThisMacPage()"))
-        let thisMacSearch = try XCTUnwrap(shell.range(of: "let thisMacMatches").map { shell[$0.lowerBound...].prefix(400) })
-        XCTAssertTrue(thisMacSearch.contains("matches(LaunchAtLoginCopy.sectionTitle)"))
-        XCTAssertTrue(thisMacSearch.contains("matches(LaunchAtLoginCopy.toggleTitle)"))
+        XCTAssertTrue(shell.contains("LocalMacSidebarState.matches("))
+        let kit = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/RunnerControl.swift")
+        let keywords = try XCTUnwrap(kit.range(of: "public static let localKeywords").map { kit[$0.lowerBound...].prefix(400) })
+        XCTAssertTrue(keywords.contains("LaunchAtLoginCopy.sectionTitle"))
+        XCTAssertTrue(keywords.contains("LaunchAtLoginCopy.toggleTitle"))
         XCTAssertFalse(shell.contains("$0 == .updates && (matches(LaunchAtLoginCopy"))
 
         let iosSpec = try repoSource("src/ios/project.yml")

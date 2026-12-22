@@ -400,6 +400,7 @@
     },
     "runPane": {
       "schedule": "Schedule ›",
+      "phoneSchedule": "Schedule",
       "openSession": "Open ↗",
       "took": "ran {minutes} min",
       "placeholder": "Ask about this run…",

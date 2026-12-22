@@ -1,0 +1,969 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Create task card: remove duplication and unify the chrome</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #eceef1;
+    font: 14.5px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    color: #1f2329;
+    -webkit-font-smoothing: antialiased;
+  }
+  .board {
+    padding: 32px 36px 40px;
+    width: 1920px;
+  }
+  .b-h1 {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    margin: 0 0 6px;
+  }
+  .b-lede {
+    color: #555c66;
+    font-size: 14.5px;
+    margin: 0 0 26px;
+    max-width: 1480px;
+    line-height: 1.55;
+  }
+  .b-lede code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    background: rgba(0, 0, 0, 0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #1f2329;
+  }
+  .b-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 28px;
+  }
+  .b-col {
+    min-width: 0;
+  }
+  .b-grid + .b-grid {
+    margin-top: 30px;
+  }
+  .b-col h2 {
+    font-size: 16.5px;
+    font-weight: 700;
+    margin: 0 0 4px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .b-tag {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #d6f0dd;
+    color: #1a7f37;
+  }
+  .b-tag-warn {
+    background: #fdeceb;
+    color: #cf3b35;
+  }
+  .b-sub {
+    color: #646a73;
+    font-size: 13px;
+    margin: 0 0 10px;
+    line-height: 1.45;
+    min-height: 38px;
+  }
+  .b-notes {
+    font-size: 13px;
+    color: #3a3f47;
+    margin: 10px 0 0;
+    padding-left: 18px;
+    line-height: 1.5;
+  }
+  .b-notes li { margin: 0 0 3px; }
+  .pro { color: #1a7f37; }
+  .con { color: #cf3b35; }
+  .neu { color: #555c66; }
+
+  /* ── Orbit theme tokens (exact match to src/web/src/index.css) ── */
+  .chat {
+    --bg: #ffffff;
+    --raised: #ffffff;
+    --subtle: #fafbfc;
+    --sunken: #f7f8fa;
+    --hover: #f5f6f7;
+    --fill-muted: #f1f1f4;
+    --border: #dee0e3;
+    --border-subtle: #eceef1;
+    --t1: #1f2329;
+    --t2: #646a73;
+    --t3: #8f959e;
+    --t4: #a8acb3;
+    --brand: #3370ff;
+    --brand-tint: #eaf1ff;
+    --brand-border: #bcd3ff;
+    --agent: #7c3aed;
+    --agent-tint: #f1ebfd;
+    --ok: #1a7f37;
+    --ok-solid: #2ea121;
+    --ok-bg: #e8f6ec;
+    --err: #cf3b35;
+    --err-bg: #fdeceb;
+    --warn: #c2710c;
+    --warn-bg: #fff4e6;
+    background: var(--bg);
+    color: var(--t1);
+    border-radius: 14px;
+    padding: 20px 24px;
+    border: 1px solid rgba(0, 0, 0, 0.06);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .chat.dark {
+    --bg: #202023;
+    --raised: #2b2b2e;
+    --subtle: #252528;
+    --sunken: #17171a;
+    --hover: #343437;
+    --fill-muted: #38383c;
+    --border: #424246;
+    --border-subtle: #343437;
+    --t1: #c9ced5;
+    --t2: #a7adb6;
+    --t3: #9a9fa8;
+    --t4: #858a93;
+    --brand: #5b8cff;
+    --brand-tint: rgba(91, 140, 255, 0.16);
+    --brand-border: rgba(91, 140, 255, 0.32);
+    --agent: #a78bfa;
+    --agent-tint: rgba(124, 58, 237, 0.22);
+    --ok: #4ac26b;
+    --ok-solid: #3fb45b;
+    --ok-bg: rgba(46, 161, 33, 0.18);
+    --err: #f0837b;
+    --err-bg: rgba(245, 74, 69, 0.16);
+    --warn: #e0a23b;
+    --warn-bg: rgba(250, 140, 22, 0.15);
+    border-color: rgba(255, 255, 255, 0.06);
+  }
+
+  svg { display: block; flex: none; }
+  .prose {
+    font-size: 14px;
+    color: var(--t2);
+    margin: 0;
+    line-height: 1.55;
+  }
+  .prose + .block, .block + .prose { margin-top: 10px; }
+  .prose code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    background: var(--fill-muted);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--t1);
+  }
+  .prose a {
+    color: var(--brand);
+    text-decoration: none;
+  }
+
+  /* ── Shared tone helpers ── */
+  .t-live { color: var(--brand); }
+  .t-done { color: var(--ok); }
+  .t-fail { color: var(--err); }
+  .t-warn { color: var(--warn); }
+  .t-idle { color: var(--t3); }
+
+  /* ── TODAY (faithful to current production CSS + screenshot) ── */
+  .today-tool {
+    border-left: 3px solid var(--agent);
+    background: transparent;
+  }
+  .today-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    background: var(--sunken);
+  }
+  .today-caret { width: 10px; color: var(--t4); font-size: 10px; display: inline-flex; justify-content: center; flex: none; }
+  .today-icon {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: var(--agent-tint); color: var(--agent);
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+  }
+  .today-name {
+    flex: none;
+    font: 600 12.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--t1);
+  }
+  .today-summary {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--t2);
+    font-size: 12.5px;
+  }
+  .today-created {
+    padding: 0 10px 6px 58px;
+    margin-top: 4px;
+  }
+  .today-card {
+    padding: 8px 12px 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--raised);
+  }
+  .today-card-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .today-card-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14.5px;
+    font-weight: 500;
+    color: var(--t1);
+  }
+  .today-card-word {
+    flex: none;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .today-card-meta {
+    margin-top: 1px;
+    padding-left: 26px;
+    font-size: 12.5px;
+    color: var(--t3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Subtle visual callout tags on Today */
+  .callout-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .callout-pill {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #b42318;
+    background: #fdeceb;
+    border: 1px solid #f7c7c3;
+    border-radius: 6px;
+    padding: 2px 8px;
+  }
+
+  /* ── OPTION A: Unified two-line card (Tool header + integrated task row) ── */
+  .opt-a {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--agent);
+    border-radius: 8px;
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .opt-a-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 12px 6px 10px;
+    background: var(--subtle);
+    border-bottom: 1px solid var(--border-subtle);
+    min-height: 32px;
+  }
+  .opt-a-caret {
+    flex: none;
+    width: 12px;
+    color: var(--t4);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .opt-a-icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: var(--agent-tint);
+    color: var(--agent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .opt-a-label {
+    flex: none;
+    font: 600 12.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--t1);
+  }
+  .opt-a-sep {
+    flex: none;
+    color: var(--t4);
+    font-size: 12px;
+  }
+  .opt-a-meta {
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    color: var(--t3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt-a-meta b {
+    font-weight: 500;
+    color: var(--t2);
+  }
+  .opt-a-meta.is-err {
+    color: var(--err);
+  }
+  .opt-a-right {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 6px;
+  }
+  .opt-a-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .opt-a-run {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--brand-border);
+    background: var(--brand-tint);
+    color: var(--brand);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .opt-a-task {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px 9px 14px;
+    background: var(--raised);
+  }
+  .opt-a-task-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--t1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt-a-task-title.is-muted {
+    color: var(--t3);
+    font-weight: 400;
+  }
+  .opt-a-chev {
+    flex: none;
+    color: var(--t4);
+    display: inline-flex;
+    align-items: center;
+  }
+  .opt-a-detail {
+    border-top: 1px solid var(--border-subtle);
+    padding: 10px 14px 11px;
+    background: var(--subtle);
+    font-size: 13px;
+    color: var(--t2);
+    line-height: 1.55;
+  }
+  .opt-a-detail p { margin: 0 0 6px; }
+  .opt-a-detail p:last-child { margin: 0; }
+  .opt-a-detail code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: var(--fill-muted);
+    padding: 1px 4px;
+    border-radius: 4px;
+    color: var(--t1);
+  }
+  /* Batch rows inside Option A */
+  .opt-a-batch-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 12px 8px 12px;
+    background: var(--raised);
+  }
+  .opt-a-batch-row + .opt-a-batch-row {
+    border-top: 1px solid var(--border-subtle);
+  }
+  .opt-a-batch-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .opt-a-batch-title {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--t1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt-a-batch-meta {
+    font-size: 12px;
+    color: var(--t3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+  .opt-a-batch-side {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Plain pre-creation tool row (Pending / Declined) */
+  .plain-tool {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px 6px 10px;
+    border-left: 3px solid var(--agent);
+    background: transparent;
+    font-size: 12.5px;
+  }
+  .plain-tool .opt-a-meta {
+    color: var(--t2);
+    font-size: 13px;
+  }
+  .plain-tool .opt-a-meta.is-err {
+    color: var(--err);
+  }
+
+  /* ── OPTION B: Task-first card (Task hero on top, origin + Prompt toggle below) ── */
+  .opt-b {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--agent);
+    border-radius: 8px;
+    background: var(--raised);
+    padding: 9px 12px 8px 12px;
+  }
+  .opt-b-row1 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .opt-b-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--t1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt-b-row2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    padding-left: 24px;
+    font-size: 12px;
+    color: var(--t3);
+  }
+  .opt-b-origin {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px 1px 5px;
+    border-radius: 4px;
+    background: var(--agent-tint);
+    color: var(--agent);
+    font-weight: 600;
+    font-size: 11.5px;
+    flex: none;
+  }
+  .opt-b-prompt-btn {
+    margin-left: auto;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 12px;
+    color: var(--t3);
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--fill-muted);
+  }
+
+  /* ── OPTION C: Single-line live row (zero extra height) ── */
+  .opt-c {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-left: 3px solid var(--agent);
+    background: var(--subtle);
+    border-radius: 0 6px 6px 0;
+    min-height: 36px;
+  }
+  .opt-c-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--t1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt-c-ws {
+    flex: none;
+    font-size: 12px;
+    color: var(--t3);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .opt-c-pill {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--brand-tint);
+    color: var(--brand);
+    border: 1px solid var(--brand-border);
+  }
+  .opt-c-open {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    color: var(--t3);
+  }
+
+  /* ── States matrix layout ── */
+  .states {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .st-h {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--t3);
+    text-transform: uppercase;
+    letter-spacing: 0.045em;
+    margin: 0 0 5px;
+  }
+  .copy-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    margin-top: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .copy-table th, .copy-table td {
+    text-align: left;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .copy-table tr:last-child td { border-bottom: none; }
+  .copy-table th {
+    background: var(--subtle);
+    color: var(--t3);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .copy-table td.old {
+    color: var(--t3);
+    text-decoration: line-through;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+  }
+  .copy-table td.new {
+    color: var(--t1);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+  }
+</style>
+</head>
+<body>
+<section class="board">
+  <h1 class="b-h1">Create task card: remove duplication and unify the chrome</h1>
+  <p class="b-lede">
+    In the current implementation, a filed <code>task_create</code> call renders two stacked representations of the same task: the folded tool row repeats the full title with a floating green <code>✓</code>, and a <code>58px</code>-indented bordered card right underneath repeats the title again along with redundant running text (<code>1 run · last Running</code> next to a spinner and <code>Running</code>). Below are three ways to streamline it—plus the metadata copy cleanup that applies to standalone task link cards too.
+  </p>
+
+  <!-- ═══ ROW 1: TODAY vs OPTION A ═══ -->
+  <div class="b-grid">
+    <div class="b-col">
+      <h2>Today <span class="b-tag b-tag-warn">Current screenshot</span></h2>
+      <p class="b-sub">Folded tool row + 58px-indented bordered card (~102 px). Title is shown twice and status is stated four times.</p>
+      <div class="chat" id="today"></div>
+      <ul class="b-notes">
+        <li class="con"><b>Exact title repeated twice</b> 10 px apart; long titles read as a double-rendered bug.</li>
+        <li class="con"><b>Redundant &amp; conflicting status:</b> floating green <code>✓</code> above blue <code>Running</code> (or red <code>Failed</code>), plus spinner + <code>last Running</code> + right-aligned <code>Running</code>.</li>
+        <li class="con"><b>Heavy nested chrome:</b> shaded full-width row, purple left rail, 58 px empty gutter, and a separate rounded card box—yet no <code>›</code> cue that the task row is clickable.</li>
+      </ul>
+    </div>
+
+    <div class="b-col">
+      <h2>A · Unified two-line card <span class="b-tag">Recommended</span></h2>
+      <p class="b-sub">One purple-railed card (~68 px). Top bar carries the tool verb, clean facts, and one live status; bottom row gives the task title full width with a clear open chevron.</p>
+      <div class="chat" id="opt-a"></div>
+      <ul class="b-notes">
+        <li class="pro"><b>Zero duplication:</b> title appears once at full width; live task status replaces the redundant green <code>✓</code>; <code>run 1</code> replaces <code>1 run · last Running</code>.</li>
+        <li class="pro"><b>Two unmistakable click targets:</b> clicking the top bar (<code>›</code>) expands the task prompt/description inline; clicking the task row (<code>›</code>) opens the task.</li>
+        <li class="pro"><b>Consistent across the family:</b> keeps the left-column tool scan line (<code>Create task</code>) and uses the exact same container for <code>Create project</code> and <code>Create tasks</code> batches.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ═══ ROW 2: OPTION B vs OPTION C ═══ -->
+  <div class="b-grid">
+    <div class="b-col">
+      <h2>B · Task-first card</h2>
+      <p class="b-sub">Task title and status move to line 1 (~58 px); <code>Created task</code> becomes a quiet origin chip on line 2 beside the facts and a <code>Prompt ▾</code> toggle.</p>
+      <div class="chat" id="opt-b"></div>
+      <ul class="b-notes">
+        <li class="pro">Most compact two-line layout (~58 px) and puts the created artifact ahead of tool metadata.</li>
+        <li class="con">Breaks the left-column tool-row rhythm (<code>Read</code> / <code>Bash</code> / <code>Create task</code>) when scanning a transcript.</li>
+        <li class="neu"><code>Create tasks</code> (batch) still needs a header row above its rows, so single and batch layouts diverge.</li>
+      </ul>
+    </div>
+
+    <div class="b-col">
+      <h2>C · Single-line live row</h2>
+      <p class="b-sub">No card below the row (~36 px). Live status pill and open button sit directly on the tool row; full facts and prompt wait behind the caret.</p>
+      <div class="chat" id="opt-c"></div>
+      <ul class="b-notes">
+        <li class="pro">Zero extra height—matches <code>Read</code> and <code>Bash</code> rows in dense transcripts.</li>
+        <li class="con">Long titles truncate aggressively once workspace, status pill, and <code>Run</code> button share one row.</li>
+        <li class="con">Hides project, run count, turn count, and timestamp until expanded, and gets cramped on mobile widths.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ═══ ROW 3: OPTION A ALL STATES (LIGHT) vs DARK + BATCH + PROJECT + COPY CLEANUP ═══ -->
+  <div class="b-grid">
+    <div class="b-col">
+      <h2>Option A · Every state (light)</h2>
+      <p class="b-sub">One unified card for every live task state; stays a plain single-line tool row before a task exists (pending / declined).</p>
+      <div class="chat states" id="states-light"></div>
+    </div>
+
+    <div class="b-col">
+      <h2>Option A · Dark mode, Create project, Create tasks &amp; copy cleanup</h2>
+      <p class="b-sub">Batches use the exact same card header + row list (no 58 px gutter or nested border). Fixing <code>taskFacts</code> also cleans up standalone link cards.</p>
+      <div class="chat dark states" id="states-dark"></div>
+    </div>
+  </div>
+</section>
+
+<script>
+const I = {
+  caretRight: '<svg width="10" height="10" viewBox="0 0 12 12"><path d="M4.2 2.4L8 6l-3.8 3.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  caretDown: '<svg width="10" height="10" viewBox="0 0 12 12"><path d="M2.4 4.2L6 8l3.6-3.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chev: '<svg width="14" height="14" viewBox="0 0 16 16"><path d="M6 3.8L10.4 8 6 12.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  ext: '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1h-7.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  toolTask: '<svg width="13" height="13" viewBox="0 0 16 16"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.2l2.1 2.1 4-4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  toolBatch: '<svg width="13" height="13" viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="4.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4 5.3v4.2a2.5 2.5 0 0 0 2.5 2.5h3.7M5.8 4.2h4.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  toolProj: '<svg width="13" height="13" viewBox="0 0 16 16"><path d="M1.8 4.2a1.4 1.4 0 0 1 1.4-1.4h3.2l1.4 1.5h5a1.4 1.4 0 0 1 1.4 1.4v6.1a1.4 1.4 0 0 1-1.4 1.4H3.2a1.4 1.4 0 0 1-1.4-1.4V4.2z" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/></svg>',
+  spin: '<svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="2"/><path d="M8 2.2a5.8 5.8 0 0 1 5.8 5.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  spinThin: '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M4.2 11.4a5.5 5.5 0 0 0 7.6 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  done: '<svg width="14" height="14" viewBox="0 0 16 16"><rect x="1.6" y="1.6" width="12.8" height="12.8" rx="3.2" fill="currentColor" opacity=".14"/><rect x="1.6" y="1.6" width="12.8" height="12.8" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M4.8 8.2l2.1 2.1 4.3-4.5" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  fail: '<svg width="14" height="14" viewBox="0 0 16 16"><rect x="1.6" y="1.6" width="12.8" height="12.8" rx="3.2" fill="currentColor" opacity=".14"/><rect x="1.6" y="1.6" width="12.8" height="12.8" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>',
+  open: '<svg width="14" height="14" viewBox="0 0 16 16"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.35"/></svg>',
+  queued: '<svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.7V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  play: '<svg width="11" height="11" viewBox="0 0 16 16"><path d="M4.5 3.2l8.2 4.8-8.2 4.8V3.2z" fill="currentColor"/></svg>',
+  retry: '<svg width="11" height="11" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.4-3.5M13 2.8v2.6h-2.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  okCircle: '<svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#2ea121"/><path d="M4.8 8.2l2.1 2.1 4.2-4.4" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  errCircle: '<svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#cf3b35"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  pendingCircle: '<svg width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="none" stroke="#c2710c" stroke-opacity=".28" stroke-width="2"/><path d="M8 2.2a5.8 5.8 0 0 1 5.8 5.8" fill="none" stroke="#c2710c" stroke-width="2" stroke-linecap="round"/></svg>',
+};
+
+const TITLE = 'Run the three in-memory agy ACP tests on Windows: move them out of the Unix-only test file and drop their skip-list entries';
+const ABOVE = '<p class="prose">Still as before: the three tests are in the Linux/macOS-only <code>antigravity_acp_test.go</code> and listed in the Windows skip list at lines 1276–1278. Filing the task.</p>';
+const BELOW = '<p class="prose">Filed <a href="#">Run the three in-memory agy ACP tests on Windows</a> on <code>orbit-ws01</code> and started it now.</p>';
+
+const ST = {
+  run:    { cls: 't-live', icon: I.spin,   word: 'Running' },
+  open:   { cls: 't-idle', icon: I.open,   word: 'Open' },
+  queued: { cls: 't-idle', icon: I.queued, word: 'Queued' },
+  done:   { cls: 't-done', icon: I.done,   word: 'Done' },
+  fail:   { cls: 't-fail', icon: I.fail,   word: 'Failed' },
+};
+
+function renderOptA({ label = 'Create task', icon = I.toolTask, meta, state, action, title = TITLE, open = false, detail = '', muted = false, hideChev = false }) {
+  const s = state ? ST[state] : null;
+  const actionBtn = action === 'run'
+    ? `<span class="opt-a-run">${I.play} Run</span>`
+    : action === 'retry'
+      ? `<span class="opt-a-run">${I.retry} Retry</span>`
+      : '';
+  const statusEl = s
+    ? `<span class="opt-a-status ${s.cls}">${s.icon}<span>${s.word}</span></span>`
+    : muted
+      ? `<span class="opt-a-status t-idle">Not available</span>`
+      : '';
+  return `
+    <div class="opt-a block">
+      <div class="opt-a-head">
+        <span class="opt-a-caret">${open ? I.caretDown : I.caretRight}</span>
+        <span class="opt-a-icon">${icon}</span>
+        <span class="opt-a-label">${label}</span>
+        <span class="opt-a-sep">·</span>
+        <span class="opt-a-meta">${meta}</span>
+        <span class="opt-a-right">${actionBtn}${statusEl}</span>
+      </div>
+      <div class="opt-a-task">
+        <span class="opt-a-task-title${muted ? ' is-muted' : ''}">${title}</span>
+        ${hideChev ? '' : `<span class="opt-a-chev">${I.chev}</span>`}
+      </div>
+      ${detail ? `<div class="opt-a-detail">${detail}</div>` : ''}
+    </div>`;
+}
+
+// 1. TODAY
+document.getElementById('today').innerHTML = `
+  ${ABOVE}
+  <div class="today-tool block">
+    <div class="today-row">
+      <span class="today-caret">${I.caretRight}</span>
+      <span class="today-icon">${I.toolTask}</span>
+      <span class="today-name">Create task</span>
+      <span class="today-summary">${TITLE}</span>
+      ${I.okCircle}
+    </div>
+    <div class="today-created">
+      <div class="today-card">
+        <div class="today-card-row">
+          <span class="t-live" style="width:18px;display:inline-flex;justify-content:center">${I.spinThin}</span>
+          <span class="today-card-title">${TITLE}</span>
+          <span class="today-card-word t-live">Running</span>
+        </div>
+        <div class="today-card-meta">orbit-ws01 · 1 run · last Running · 2m ago</div>
+      </div>
+    </div>
+  </div>
+  ${BELOW}
+  <div class="callout-bar">
+    <span class="callout-pill">Title duplicated verbatim</span>
+    <span class="callout-pill">Floating green ✓ vs blue Running</span>
+    <span class="callout-pill">“1 run · last Running” + Running</span>
+    <span class="callout-pill">58px gutter + nested border</span>
+  </div>
+`;
+
+// 2. OPTION A
+document.getElementById('opt-a').innerHTML = `
+  ${ABOVE}
+  ${renderOptA({ meta: '<b>orbit-ws01</b> · run 1 · 2m ago', state: 'run' })}
+  ${BELOW}
+`;
+
+// 3. OPTION B
+document.getElementById('opt-b').innerHTML = `
+  ${ABOVE}
+  <div class="opt-b block">
+    <div class="opt-b-row1">
+      <span class="t-live">${I.spin}</span>
+      <span class="opt-b-title">${TITLE}</span>
+      <span class="opt-a-status t-live">Running</span>
+      <span class="opt-a-chev">${I.chev}</span>
+    </div>
+    <div class="opt-b-row2">
+      <span class="opt-b-origin">${I.toolTask} Created task</span>
+      <span>·</span>
+      <span><b style="font-weight:500;color:var(--t2)">orbit-ws01</b> · run 1 · 2m ago</span>
+      <span class="opt-b-prompt-btn">Prompt ${I.caretDown}</span>
+    </div>
+  </div>
+  ${BELOW}
+`;
+
+// 4. OPTION C
+document.getElementById('opt-c').innerHTML = `
+  ${ABOVE}
+  <div class="opt-c block">
+    <span class="opt-a-caret">${I.caretRight}</span>
+    <span class="opt-a-icon">${I.toolTask}</span>
+    <span class="opt-a-label">Create task</span>
+    <span class="opt-c-title">${TITLE}</span>
+    <span class="opt-c-ws">orbit-ws01</span>
+    <span class="opt-c-pill">${I.spin} Running</span>
+    <span class="opt-c-open">${I.ext}</span>
+  </div>
+  ${BELOW}
+`;
+
+// 5. OPTION A — ALL STATES (LIGHT)
+const st = (h, body) => `<div><div class="st-h">${h}</div>${body}</div>`;
+document.getElementById('states-light').innerHTML = [
+  st('Running (startNow)', renderOptA({
+    meta: '<b>orbit-ws01</b> · run 1 · 4 turns · 2m ago',
+    state: 'run',
+  })),
+  st('Open & runnable — project shown in header meta, Run action on right', renderOptA({
+    meta: '<b>Windows ACP</b> · orbit-ws01 · never run · just now',
+    state: 'open',
+    action: 'run',
+  })),
+  st('Queued (runAt or waiting on dependencies)', renderOptA({
+    meta: '<b>orbit-ws01</b> · starts at 09:00 · never run',
+    state: 'queued',
+  })),
+  st('Done', renderOptA({
+    meta: '<b>orbit-ws01</b> · 1 run · 38 turns · 2h ago',
+    state: 'done',
+  })),
+  st('Failed — concise reason in meta, Retry offered on right', renderOptA({
+    meta: '<b>orbit-ws01</b> · 1 run · <span style="color:var(--err)">merge check red</span> · 14m ago',
+    state: 'fail',
+    action: 'retry',
+  })),
+  st('Expanded (clicked header row to inspect prompt)', renderOptA({
+    meta: '<b>orbit-ws01</b> · run 1 · 2m ago',
+    state: 'run',
+    open: true,
+    detail: '<p>Move <code>TestACPInitialize</code>, <code>TestACPStream</code>, and <code>TestACPCancel</code> out of the Unix-only <code>antigravity_acp_test.go</code> into a cross-platform test file and remove lines 1276–1278 from the Windows skip list.</p>',
+  })),
+  st('Before a task exists — stays a plain single-line tool row', `
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <div class="plain-tool">
+        <span class="opt-a-caret">${I.caretRight}</span>
+        <span class="opt-a-icon">${I.toolTask}</span>
+        <span class="opt-a-label">Create task</span>
+        <span class="opt-a-meta">${TITLE}</span>
+        ${I.pendingCircle}
+      </div>
+      <div class="plain-tool">
+        <span class="opt-a-caret">${I.caretRight}</span>
+        <span class="opt-a-icon">${I.toolTask}</span>
+        <span class="opt-a-label">Create task</span>
+        <span class="opt-a-meta is-err">Declined: ${TITLE}</span>
+        ${I.errCircle}
+      </div>
+    </div>
+  `),
+  st('Deleted later — keeps call title muted rather than losing context', renderOptA({
+    meta: 'Deleted, or not in this account',
+    muted: true,
+    hideChev: true,
+  })),
+].join('');
+
+// 6. OPTION A — DARK MODE, PROJECT, BATCH & COPY CLEANUP
+const batchRows = [
+  { s: 'done',   title: 'Move the three in-memory agy ACP tests to a cross-platform file', meta: 'orbit-ws01 · 1 run · 12 turns · 18m ago' },
+  { s: 'run',    title: 'Drop lines 1276–1278 from the Windows CI skip list', meta: 'orbit-ws01 · run 1 · 3 turns · 2m ago' },
+  { s: 'open',   title: 'Audit remaining Windows skip-list entries for stale guards', meta: 'orbit-ws01 · never run · just now', action: 'run' },
+];
+
+document.getElementById('states-dark').innerHTML = [
+  st('Running (dark)', renderOptA({
+    meta: '<b>orbit-ws01</b> · run 1 · 2m ago',
+    state: 'run',
+  })),
+  st('Failed with Retry (dark)', renderOptA({
+    meta: '<b>orbit-ws01</b> · 1 run · <span style="color:var(--err)">merge check red</span> · 14m ago',
+    state: 'fail',
+    action: 'retry',
+  })),
+  st('Create project — same unified two-line card', renderOptA({
+    label: 'Create project',
+    icon: I.toolProj,
+    meta: 'Done 2 / 5 · Open 3 · Running 1 · 5m ago',
+    state: 'run',
+    title: 'Windows ACP test parity',
+  })),
+  st('Create tasks (batch) — integrated rows, no nested box or 58px gutter', `
+    <div class="opt-a block">
+      <div class="opt-a-head">
+        <span class="opt-a-caret">${I.caretRight}</span>
+        <span class="opt-a-icon">${I.toolBatch}</span>
+        <span class="opt-a-label">Create tasks</span>
+        <span class="opt-a-sep">·</span>
+        <span class="opt-a-meta"><b>Windows ACP</b> · 3 tasks · 1 done</span>
+        <span class="opt-a-right"><span class="opt-a-status t-live">${I.spin}<span>1 running</span></span></span>
+      </div>
+      ${batchRows.map((r) => {
+        const stObj = ST[r.s];
+        return `
+          <div class="opt-a-batch-row">
+            <span class="${stObj.cls}">${stObj.icon}</span>
+            <div class="opt-a-batch-body">
+              <div class="opt-a-batch-title">${r.title}</div>
+              <div class="opt-a-batch-meta">${r.meta}</div>
+            </div>
+            <div class="opt-a-batch-side">
+              ${r.action ? `<span class="opt-a-run">${I.play} Run</span>` : ''}
+              <span class="opt-a-status ${stObj.cls}">${stObj.word}</span>
+              <span class="opt-a-chev">${I.chev}</span>
+            </div>
+          </div>`;
+      }).join('')}
+    </div>
+  `),
+  st('Metadata copy cleanup (applies to standalone task link cards too)', `
+    <table class="copy-table">
+      <thead>
+        <tr><th style="width:19%">State</th><th style="width:45%">Today (redundant)</th><th style="width:36%">Proposed</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Running (0 turns)</td>
+          <td class="old">orbit-ws01 · 1 run · last Running · 2m ago</td>
+          <td class="new">orbit-ws01 · run 1 · 2m ago</td>
+        </tr>
+        <tr>
+          <td>Running (4 turns)</td>
+          <td class="old">orbit-ws01 · 1 run · last Running, 4 turns · now</td>
+          <td class="new">orbit-ws01 · run 1 · 4 turns · now</td>
+        </tr>
+        <tr>
+          <td>Done</td>
+          <td class="old">orbit-ws01 · 1 run · last Finished, 38 turns · 2h ago</td>
+          <td class="new">orbit-ws01 · 1 run · 38 turns · 2h ago</td>
+        </tr>
+        <tr>
+          <td>Failed (with reason)</td>
+          <td class="old">orbit-ws01 · 1 run · last Failed: merge check red</td>
+          <td class="new">orbit-ws01 · 1 run · merge check red · 14m ago</td>
+        </tr>
+      </tbody>
+    </table>
+  `),
+].join('');
+</script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { addEventImageSizes } from '../attachments/event-image-sizes';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -239,6 +240,7 @@ import {
   turnStateOfWord,
   type TurnStateFacts,
 } from '../sessions/session-turn-state';
+import { runnerQueuedReasons } from '../sessions/queued-reason-sql';
 import {
   reportsSuccessWithNoEnd,
   RELEASED_SESSION_STATUSES,
@@ -544,7 +546,7 @@ import {
   regionFlipConfirmed,
   regionMachineName,
 } from '../runners/runner-region';
-import { readRunnerLinkHints, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
+import { readRunnerLinkHints, readRunnerPersonWaiting, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
 import {
   heartbeatAnswerHandsOut,
   LinkReportUnwritable,
@@ -665,7 +667,7 @@ import {
   storedWorkloadFor,
   type ManagedHeartbeatAnswer,
 } from '../managed-runners/managed-runner-sleep';
-import { readManagedRunnerStorage, type ManagedRunnerStorage } from '../managed-runners/managed-runner-storage';
+import { probesOnBudget, readManagedRunnerStorage, type ManagedRunnerStorage } from '../managed-runners/managed-runner-storage';
 import { markUpdateNowCuts, queueUpdateNowContinuation } from '../managed-runners/managed-runner-update-cut';
 import {
   RUNNER_PRESENCE,
@@ -2193,6 +2195,28 @@ export class RunnerApiController {
     return answer;
   }
 
+  private async queuedGateSnapshot(runnerId: string): Promise<Map<string, string | null> | undefined> {
+    try {
+      return await runnerQueuedReasons(this.prisma, runnerId);
+    } catch (error) {
+      this.logger.warn(`runner ${runnerId}: queued gates not read around this heartbeat (${(error as Error)?.message ?? error})`);
+      return undefined;
+    }
+  }
+
+  private async publishQueuedGateChanges(
+    runnerId: string,
+    before: ReadonlyMap<string, string | null>,
+  ): Promise<void> {
+    const after = await this.queuedGateSnapshot(runnerId);
+    if (!after) return;
+    for (const sessionId of new Set([...before.keys(), ...after.keys()])) {
+      if ((before.get(sessionId) ?? null) !== (after.get(sessionId) ?? null)) {
+        this.realtime.publishSessionUpdated(sessionId);
+      }
+    }
+  }
+
   // A beat the link gateway forwarded is admitted in the statement that answers it (linkHeartbeat).
   @UseGuards(RunnerAuthGuard)
   @AdmitsLinkCallItself()
@@ -2212,10 +2236,18 @@ export class RunnerApiController {
     /** The headers a process declares, as the link gateway forwards them from its Hello. */
     @Headers() headers?: Record<string, string | string[] | undefined>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
-    if (link?.admission) {
-      return this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
+    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
+    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
+      ? await this.queuedGateSnapshot(runner.id)
+      : undefined;
+    try {
+      if (link?.admission) {
+        return await this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
+      }
+      return await this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
+    } finally {
+      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
     }
-    return this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
   }
 
   /**
@@ -2965,7 +2997,9 @@ export class RunnerApiController {
         // With this runner's machine row of each workspace, in the same statement
         // (docs/workspace-machines-design.md §3.3), as a link beat writes them (writeDirectoryProbes); a probed
         // workspace an N-1 replica wrote around its machine row is folded together after it.
-        const drift = await writeDirectoryProbes(this.prisma, runner.id, dto.agentDirProbes);
+        // A Docker managed instance's statfs sees the host, so its figures are restated against its volume.
+        const probes = probesOnBudget(dto.agentDirProbes, managedStorage?.storageBudget);
+        const drift = await writeDirectoryProbes(this.prisma, runner.id, probes);
         await reconcileMachineDrift(this.prisma, drift);
       } catch {
         // Advisory telemetry — never fail the heartbeat (that would read as offline).
@@ -3197,6 +3231,8 @@ export class RunnerApiController {
       ? memoryCeiling?.ceiling
       : Math.min(managedBeat.concurrencyCap, memoryCeiling?.ceiling ?? Infinity);
     const maxConcurrent = Math.min(clampManagedConcurrency(updated.maxConcurrent, memoryCeiling), managedCeiling ?? Infinity);
+    // Read off the link beat's own statement when it has one; an HTTPS beat asks here.
+    const personWaiting = linkBeat?.row.personWaiting ?? await readRunnerPersonWaiting(this.prisma, runner.id);
     // Run now is not capped past maxConcurrent, except by a managed runner's memory or recovery ceiling.
     const answer: RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } = {
       cancelSessionIds,
@@ -3230,6 +3266,8 @@ export class RunnerApiController {
       // return-slot reason runner_full). A word about this server, said on every answer: a runner that has not heard
       // it yet waits with a claim it cannot start instead of giving it back.
       capacityClaims: true,
+      // A person waits on a session queued for this runner: its next free slot goes to a claim, not a queued SubAgent.
+      ...(personWaiting ? { personWaiting: true } : {}),
       // While the operator's switch says every replica serves it (run-release.ts sessionReleaseOffered): a runner may
       // report a failed turn and its release as two reports. Absent, a runner declares nothing.
       ...(sessionReleaseOffered() ? { sessionReleaseV1: true } : {}),
@@ -9322,6 +9360,7 @@ export class RunnerApiController {
         ? await closeUnansweredRequests(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
             lastAssistantText: current.lastAssistantText,
           })
@@ -9333,6 +9372,7 @@ export class RunnerApiController {
         ? await abandonUnansweredReviews(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
           })
         : [];
@@ -9442,7 +9482,11 @@ export class RunnerApiController {
         : nextStatus === RunStatus.AWAITING_INPUT
           ? await settleChecksOfEndedRun(tx, { sessionId, taskId: current.taskId },
             `its run stopped without calling ${CRITERION_CHECK_REPORT_TOOL}`,
-            { runningBgJobs: current.runningBgJobs, retryAt: retryArmAt ?? current.retryAt })
+            {
+              runningBgJobs: current.runningBgJobs,
+              runningSubagents: current.runningSubagents,
+              retryAt: retryArmAt ?? current.retryAt,
+            })
           : [];
       // A release owed tells the task at the release (releaseTaskAfterFailedTurn): a task with a session still held is
       // not reclaimed (reclaimStalledTask), and the hold is one.
@@ -10469,6 +10513,9 @@ export class RunnerApiController {
           e.payload.authoredByOrbit = true;
         }
       }
+      // The stored pixel size of each image a message or reply shows (2335), so a client reserves its space before the
+      // bytes arrive (attachments/event-image-sizes.ts). One read, only for a batch naming an attachment.
+      await addEventImageSizes(tx, session.ownerId, durable);
       // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
       markFreeModelFailures(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first
@@ -12037,13 +12084,46 @@ export class RunnerApiController {
             runtimeSessionId: true,
             assignedRunnerId: true,
             branch: true,
+            openedBy: true,
           },
         })
       : [];
-    const keep = new Set(keepRows.map((r) => r.id));
+    // Detached read-only landing sessions (LANDING_VERIFIER and POLICY_GATE) leave completedAt null
+    // and branch null after submitting their report or verdict. A finished/idle verifier is never
+    // resumed (retries allocate a new session id); an idle policy gate is only resumed while a
+    // candidate in PREPARING/PLANNING/VERIFYING/JUDGING still names it as policySessionId.
+    const isIdleLandingSession = (r: (typeof keepRows)[number]) => {
+      const turn = turnStateOf(r);
+      return turn !== 'QUEUED' && turn !== 'IN_FLIGHT' && (r.startedAt != null || r.finishedAt != null);
+    };
+    const idlePolicyGateIds = keepRows
+      .filter((r) => r.openedBy === 'POLICY_GATE' && isIdleLandingSession(r))
+      .map((r) => r.id);
+    const livePolicyGateIds = new Set(
+      idlePolicyGateIds.length
+        ? (
+            await this.prisma.projectLandingCandidate.findMany({
+              where: {
+                ...(runner.ownerId !== undefined ? { ownerId: runner.ownerId } : {}),
+                policySessionId: { in: idlePolicyGateIds },
+                state: { in: ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING'] },
+              },
+              select: { policySessionId: true },
+            })
+          )
+            .map((c) => c.policySessionId)
+            .filter((id): id is string => id !== null)
+        : [],
+    );
+    const keptRows = keepRows.filter((r) => {
+      if (r.openedBy === 'LANDING_VERIFIER' && isIdleLandingSession(r)) return false;
+      if (r.openedBy === 'POLICY_GATE' && isIdleLandingSession(r) && !livePolicyGateIds.has(r.id)) return false;
+      return true;
+    });
+    const keep = new Set(keptRows.map((r) => r.id));
     return {
       removable: ids.filter((id) => !keep.has(id)),
-      resumable: keepRows.flatMap((r) =>
+      resumable: keptRows.flatMap((r) =>
         r.branch != null && restsResumableOn(runner.id, r) ? [{ id: r.id, branch: r.branch }] : [],
       ),
     };

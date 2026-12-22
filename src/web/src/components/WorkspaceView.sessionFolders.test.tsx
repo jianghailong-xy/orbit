@@ -30,6 +30,7 @@ vi.mock('../api', async (importOriginal) => {
     renameSessionFolder: vi.fn(),
     deleteSessionFolder: vi.fn(),
     moveSession: vi.fn(),
+    completeSession: vi.fn(),
     getSessionMoveTargets: vi.fn(),
     endSession: vi.fn(),
     createInteractiveSession: vi.fn(),
@@ -331,6 +332,11 @@ beforeEach(() => {
     rows = rows.map((r) => (r.id === id ? { ...r, folderId: body.folderId } : r));
     return { id, workspaceId: body.workspaceId ?? WORKSPACE_ID, folderId: body.folderId };
   });
+  vi.mocked(apiModule.completeSession).mockReset();
+  vi.mocked(apiModule.completeSession).mockImplementation(async (id) => {
+    rows = rows.filter((r) => r.id !== id);
+    return { id, lifecycleState: 'COMPLETED' };
+  });
   vi.mocked(apiModule.getSessionMoveTargets).mockReset();
   vi.mocked(apiModule.getSessionMoveTargets).mockResolvedValue(TARGETS);
   vi.mocked(apiModule.endSession).mockReset();
@@ -358,6 +364,7 @@ beforeEach(() => {
       listingCalls.push(path);
       return reply(answerListing(listingRules, rows, folders, path));
     }
+    if (path.startsWith('/sessions/project-placement?')) return reply({ projects: [] });
     if (path.startsWith('/sessions/')) {
       if (path.includes('/events/page')) return reply({ events: [], hasMore: false });
       if (path.includes('/diff')) return reply({ files: [] });
@@ -561,6 +568,20 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
   });
 
+  it('reloads a session in a folder open in place on the list, not on the folder’s page', async () => {
+    // The Wiki folder was left open on this device.
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key.startsWith('orbit.sessionFolders.open.') ? JSON.stringify([WIKI.id]) : null),
+      setItem: () => {}, removeItem: () => {},
+    });
+    await mount(`/sessions/${CURSOR.id}`, () => expect(childTitles()).toEqual(['Wiki cursor']));
+    await settle();
+    expect(mounted().querySelector('.session-folder-title')).toBeNull();
+    expect(folderNames()).toEqual(['Release', 'Wiki']);
+    expect(mounted().querySelector('.session-folder-preview .session-row.active .session-title')?.textContent).toBe('Wiki cursor');
+    expect(location).toBe(`/sessions/${CURSOR.id}`);
+  });
+
   it('steps ↑ / ↓ line by line through folder rows and an open folder’s rows, and ← / → close and open', async () => {
     await mountOnLoose();
     await click(toggle('Release'), 'the Release triangle');
@@ -605,6 +626,145 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     // The list stays as it was, the folder open with the session marked in it, not on the folder's page.
     expect(mounted().querySelector('.session-folder-title')).toBeNull();
     expect(mounted().querySelector('.session-folder-preview .session-row.active .session-title')?.textContent).toBe('Wiki cursor');
+  });
+
+  const pressCmdD = async () => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, bubbles: true, cancelable: true }));
+    });
+  };
+
+  it('stays inside an open folder after ⌘D, stepping down then up on the last row, and leaves only when empty', async () => {
+    const THIRD = row(927, 'Ship release', { folderId: RELEASE.id, lastTurnAt: '2026-10-03T05:00:00Z' });
+    rows = [LOOSE, NOTES, BUILD, THIRD, CURSOR];
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build', 'Ship release']));
+
+    // Open the first row in Release and press ⌘D: moves down to the next row inside Release.
+    await click(mounted().querySelectorAll('.session-folder-preview .session-row')[0], 'Release notes');
+    await until(() => expect(location).toBe(`/sessions/${NOTES.id}`));
+    await pressCmdD();
+    await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(NOTES.id));
+    await until(() => expect(location).toBe(`/sessions/${BUILD.id}`));
+    expect(mounted().querySelector('.session-folder-title')).toBeNull();
+
+    // Open the last row in Release and press ⌘D: stays inside Release (moves up to Tag the build), not Loose one.
+    await click(mounted().querySelectorAll('.session-folder-preview .session-row')[1], 'Ship release');
+    await until(() => expect(location).toBe(`/sessions/${THIRD.id}`));
+    await pressCmdD();
+    await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(THIRD.id));
+    await until(() => expect(location).toBe(`/sessions/${BUILD.id}`));
+    expect(mounted().querySelector('.session-folder-title')).toBeNull();
+
+    // Complete the last remaining row in Release: folder is now empty, so selection moves to Loose one.
+    await pressCmdD();
+    await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(BUILD.id));
+    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+  });
+
+  it('stays inside an open folder past the 8-row preview cap when completing the 8th row with ⌘D', async () => {
+    const folderRowsList = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) =>
+      row(930 + n, `Wiki item ${n}`, {
+        folderId: WIKI.id,
+        lastTurnAt: `2026-10-03T0${10 - n}:00:00Z`,
+      }),
+    );
+    rows = [LOOSE, ...folderRowsList];
+    await mountOnLoose();
+    await click(toggle('Wiki'), 'the Wiki triangle');
+    await until(() => expect(childTitles()).toEqual([
+      'Wiki item 1', 'Wiki item 2', 'Wiki item 3', 'Wiki item 4', 'Wiki item 5', 'Wiki item 6', 'Wiki item 7',
+      'Wiki item 8',
+    ]));
+
+    // Select the 8th row and press ⌘D: advances to the 9th row sliding into slot 8 inside Wiki.
+    await click(mounted().querySelectorAll('.session-folder-preview .session-row')[7], 'Wiki item 8');
+    await until(() => expect(location).toBe(`/sessions/${folderRowsList[7].id}`));
+    await pressCmdD();
+    await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(folderRowsList[7].id));
+    await until(() => expect(location).toBe(`/sessions/${folderRowsList[8].id}`));
+    expect(mounted().querySelector('.session-folder-title')).toBeNull();
+  });
+
+  it('keeps a row’s More actions menu open inside an expanded folder and completes it with ⌘D', async () => {
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build']));
+
+    const firstRow = mounted().querySelectorAll<HTMLElement>('.session-folder-preview .session-row')[0];
+    await click(firstRow.querySelector('button[aria-label="More actions"]'), 'Release notes More actions');
+    await until(() => expect(menuItem('Complete')).toBeTruthy());
+
+    await pressCmdD();
+    await until(() => expect(apiModule.completeSession).toHaveBeenCalledWith(NOTES.id));
+    // Loose one was open on the right, so completing a non-open folder row leaves Loose one open.
+    expect(location).toBe(`/sessions/${LOOSE.id}`);
+  });
+
+  it('keeps project row order and needs-you indicator stable while switching to another session in an expanded folder', async () => {
+    const DEPLOY_PROJECT_ID = pid(960);
+    const VM_PROJECT_ID = pid(961);
+    const deployCoord = row(962, 'Orbit Cloud deploys', {
+      folderId: RELEASE.id,
+      listedAt: '2026-10-03T06:00:00Z',
+      lastTurnAt: '2026-10-03T06:00:00Z',
+      pendingApprovals: 1,
+      waitingKind: 'START_REQUEST',
+      projectId: DEPLOY_PROJECT_ID,
+      projectTitle: 'Orbit Cloud deploys',
+      projectMembership: {
+        projectId: DEPLOY_PROJECT_ID,
+        projectTitle: 'Orbit Cloud deploys',
+        projectStatus: 'OPEN',
+        role: 'COORDINATOR',
+      },
+    });
+    const vmCoord = row(963, 'Cloud runner microVMs', {
+      folderId: RELEASE.id,
+      listedAt: '2026-10-03T07:00:00Z',
+      lastTurnAt: '2026-10-03T07:00:00Z',
+      pendingApprovals: 0,
+      projectId: VM_PROJECT_ID,
+      projectTitle: 'Cloud runner microVMs',
+      projectMembership: {
+        projectId: VM_PROJECT_ID,
+        projectTitle: 'Cloud runner microVMs',
+        projectStatus: 'OPEN',
+        role: 'COORDINATOR',
+      },
+    });
+    const plainChild = row(964, 'FUSE notes', {
+      folderId: RELEASE.id,
+      listedAt: '2026-10-02T06:00:00Z',
+      lastTurnAt: '2026-10-02T06:00:00Z',
+    });
+    rows = [LOOSE, deployCoord, vmCoord, plainChild, CURSOR];
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['Orbit Cloud deploys', 'Cloud runner microVMs', 'FUSE notes']));
+
+    // Hold GET /sessions/:id pending for the clicked folder row so the intermediate render while
+    // detailForSelected is null stays observable (selectedFromList misses sessions inside folders).
+    let releaseDetail!: (value: unknown) => void;
+    const pendingDetail = new Promise((resolve) => {
+      releaseDetail = resolve;
+    });
+    const baseGetSession = vi.mocked(apiModule.getSession).getMockImplementation()!;
+    vi.mocked(apiModule.getSession).mockImplementation((id: string) =>
+      id === plainChild.id ? (pendingDetail as Promise<never>) : baseGetSession(id),
+    );
+
+    await click(mounted().querySelectorAll('.session-folder-preview .session-row')[2], 'FUSE notes');
+    await until(() => expect(location).toBe(`/sessions/${plainChild.id}`));
+    expect(childTitles()).toEqual(['Orbit Cloud deploys', 'Cloud runner microVMs', 'FUSE notes']);
+    expect(
+      mounted().querySelector('.session-folder-preview .session-row .session-project-status.needs-you'),
+    ).toBeTruthy();
+
+    releaseDetail(plainChild);
+    await settle();
+    expect(childTitles()).toEqual(['Orbit Cloud deploys', 'Cloud runner microVMs', 'FUSE notes']);
   });
 });
 

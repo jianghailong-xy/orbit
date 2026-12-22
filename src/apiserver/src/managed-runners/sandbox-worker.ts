@@ -4,6 +4,7 @@ import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Opt
 import { HttpAdapterHost, type ModuleRef } from '@nestjs/core';
 import type { PrismaClient } from '@prisma/client';
 
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import type { SandboxKubeClient } from './kube-client';
 import { sandboxKubeClientFromProfile } from './kube-http-client';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
@@ -77,26 +78,34 @@ export class SandboxWorker {
    * finishes its queue pass and clears the lease before its worker stops (§16.3).
    */
   async drain(): Promise<void> {
+    await timeLoopTick('sandbox_worker', (tick) => this.runPass(tick));
+  }
+
+  private async runPass(tick: LoopTick): Promise<void> {
     if (this.sweep && Date.now() - this.lastSweepAt >= this.sweepEveryMs) {
       this.lastSweepAt = Date.now();
       try {
         await this.sweep.sweep();
       } catch (error) {
+        tick.failed();
         this.log.error(`sandbox sweep failed, tried again in a minute: ${(error as Error).message}`);
       }
     }
     try {
       await this.lifecycle.purgeExpired();
     } catch (error) {
+      tick.failed();
       this.log.error(`sandbox purge pass failed: ${(error as Error).message}`);
     }
     try {
       // The no-room queue (§16.3): a pass over the queued sandboxes when one is due and no other apiserver is making one.
       await this.lifecycle.queuePass();
     } catch (error) {
+      tick.failed();
       this.log.error(`sandbox queue pass failed, tried again on the next pass: ${(error as Error).message}`);
     }
     const ids = await this.lifecycle.due(SANDBOX_PASS_BATCH);
+    tick.handled(ids.length);
     let next = 0;
     const lane = async () => {
       while (next < ids.length) {
