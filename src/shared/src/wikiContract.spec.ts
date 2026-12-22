@@ -1868,10 +1868,13 @@ describe('wiki contract', () => {
     const sql = readFileSync(path.join(ROOT, jobs.migration), 'utf8');
     const quoted = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
     expect(sql).toContain(`"kind" IN (${quoted(WIKI_PLAN_JOB_KINDS)})`);
-    // 0338 wrote the first two facts; 0429 restated the CHECK with the third, an administrator's (rebuild).
-    expect(sql).toContain(`"trigger" IN (${quoted(WIKI_PLAN_JOB_TRIGGERS.filter((trigger) => trigger !== 'support'))})`);
+    // 0338 wrote the first two facts; 0429 restated the CHECK with the third, an administrator's (rebuild); 2375 with
+    // the fourth, an Automatic space's maintenance.
+    expect(sql).toContain(`"trigger" IN (${quoted(WIKI_PLAN_JOB_TRIGGERS.slice(0, 2))})`);
     const triggers = readFileSync(path.join(ROOT, jobs.rebuild.migration), 'utf8');
-    expect(triggers).toContain(`CHECK ("trigger" IN (${quoted(WIKI_PLAN_JOB_TRIGGERS)}))`);
+    expect(triggers).toContain(`CHECK ("trigger" IN (${quoted(WIKI_PLAN_JOB_TRIGGERS.slice(0, 3))}))`);
+    const latest = readFileSync(path.join(ROOT, 'src/apiserver/prisma/migrations/2375_wiki_plan_job_maintenance_trigger/migration.sql'), 'utf8');
+    expect(latest).toContain(`CHECK ("trigger" IN (${quoted(WIKI_PLAN_JOB_TRIGGERS)}))`);
     expect(sql).toContain(`"state" IN (${quoted(WIKI_PLAN_JOB_STORED_STATES)})`);
     expect(sql).toContain(`"held_reason" IN (${quoted(WIKI_PLAN_JOB_HELD_REASONS)})`);
     expect(sql).toContain(`"outcome" IN (${quoted(WIKI_PLAN_JOB_OUTCOMES)})`);

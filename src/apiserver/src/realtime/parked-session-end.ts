@@ -71,15 +71,16 @@ export async function claimParkedSessionEnd(
 
 /**
  * Whether the reaper should leave a parked DONE-task work session open while its runner is online:
- *   1. work is actively executing on the runner (`engineTurnActive`, `runningBgJobs`, `runningSubagents`)
- *      or a SubAgent / workflow run is still `RUNNING` or owes an unfiled wake — ending the session now
- *      would kill live execution (such as a background SubAgent delegated in a follow-up turn);
+ *   1. work is actively executing on the runner (`engineTurnActive`, `runningSubagents`) or a SubAgent /
+ *      workflow run is still `RUNNING` or owes an unfiled wake — ending the session now would kill live
+ *      execution (such as a background SubAgent delegated in a follow-up turn);
  *   2. R2 (§12.5 W6, W7): it is holding an OPEN landing-fix item and something will still wake it
  *      (`hasPendingWakeSource`: a background job, a SubAgent, a wakeup, a watch, an armed retry) —
  *      ending it now would freeze its branch before its fix is on it.
  *
- * The DONE's own request (`endIdleWorkOfDoneTask`) leaves every session with a wake source alone already;
- * the reaper asks this.
+ * An ordinary DONE task's idle session holding only a running background job is still ended by the
+ * reaper backstop. The DONE's own request (`endIdleWorkOfDoneTask`) leaves every session with a wake
+ * source alone already; the reaper asks this.
  */
 export async function parkedDoneSessionShouldStayOpen(
   tx: Prisma.TransactionClient,
@@ -99,7 +100,6 @@ export async function parkedDoneSessionShouldStayOpen(
   if (!session) return false;
   if (
     session.engineTurnActive
-    || session.runningBgJobs.length > 0
     || session.runningSubagents.length > 0
     || (await hasPendingSubagentOrWorkflowWake(tx, session.id))
   ) {
