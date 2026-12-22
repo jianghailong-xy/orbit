@@ -92,6 +92,9 @@ func lastLine(b []byte) string {
 }
 
 // Clone is `cp -c` of the bundle's files, by clonefile(2) itself: where cp cannot clone it copies all 50 GB instead.
+//
+// A saved state restores only under the MAC address and machine identifier it was saved with, so its clones keep them:
+// two VMs of one clean state are one machine to macOS. A clone with no state, as Bake makes, gets its own.
 func (t *Tart) Clone(ctx context.Context, from, name string) (err error) {
 	src, err := t.dir(from)
 	if err != nil {
@@ -109,11 +112,14 @@ func (t *Tart) Clone(ctx context.Context, from, name string) (err error) {
 			os.RemoveAll(dst)
 		}
 	}()
-	for _, f := range []string{"config.json", "nvram.bin", "disk.img", stateFile} {
-		err := cloneFile(filepath.Join(src, f), filepath.Join(dst, f))
-		if err != nil && !(f == stateFile && errors.Is(err, os.ErrNotExist)) {
+	for _, f := range []string{"config.json", "nvram.bin", "disk.img"} {
+		if err := cloneFile(filepath.Join(src, f), filepath.Join(dst, f)); err != nil {
 			return fmt.Errorf("cloning %s: %w", f, err)
 		}
+	}
+	err = cloneFile(filepath.Join(src, stateFile), filepath.Join(dst, stateFile))
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	_, err = t.tart(ctx, "set", name, "--random-mac", "--random-serial")
 	return err
@@ -130,16 +136,15 @@ func (p *tartProcess) Done() <-chan struct{} { return p.done }
 
 func (p *tartProcess) Failure() *Failure {
 	ps := p.cmd.ProcessState
-	last := ""
-	if l := lastLine(p.log.b); l != "" {
-		last = " " + clip(l)
-	}
 	if ws := ps.Sys().(syscall.WaitStatus); ws.Signaled() || ps.ExitCode() == helperExit {
-		return failed(HelperExit, fmt.Sprintf("The VM's network filter ended (%s).%s", ps, last))
+		return failed(HelperExit, strings.TrimSpace(fmt.Sprintf("The VM's network filter ended (%s). %s", ps, clip(lastLine(p.log.b)))))
 	}
-	// Tart also exits 0 when a state would not restore.
-	return failed(VMExit, fmt.Sprintf("The VM ended (%s).%s", ps, last))
+	// What Tart said is what matters, not the filter's lines after it. Tart also exits 0 when a state would not restore.
+	said := filterLine.ReplaceAll(p.log.b, nil)
+	return failed(VMExit, strings.TrimSpace(fmt.Sprintf("The VM ended (%s). %s", ps, clip(lastLine(said)))))
 }
+
+var filterLine = regexp.MustCompile(`(?m)^orbit-mac-netfilter: .*\n?`)
 
 // Run starts the VM as the child of its own network filter, in a process group of theirs.
 func (t *Tart) Run(name string) (Process, error) {
