@@ -419,17 +419,18 @@ func TestContractCreateAndStartReceiptCarriesTheStartedSession(t *testing.T) {
 	}
 }
 
-// What a create's note says follows from what became of its start: the owner's "Create and start" is said to be
-// the owner's, started or deferred, and a start the server answered without making is never called started.
+// What a create's note says follows from what became of its start: a start the server answered
+// without making is never called started.
 func TestContractCreateAndStartNoteSaysWhoStartedItAndOnlyWhenItStarted(t *testing.T) {
 	for _, tc := range []struct {
 		name, decision, execute string
-		startNow, started       bool
-		note                    string
+		autoRun, startNow       bool
+		started                 bool
+		wantBy, note            string
 	}{
-		{"the owner's start", `{"status":"ALLOWED","startAfterCreate":true}`, `{"id":"s9","status":"PENDING"}`, false, true, startedByOwnerNote},
-		{"the owner's start, skipped", `{"status":"ALLOWED","startAfterCreate":true}`, `{"ok":false,"skipped":"superseded"}`, false, false, startDeferredByOwnerNote},
-		{"a startNow the server skipped", `{"status":"ALLOWED"}`, `{"ok":false,"skipped":"superseded"}`, true, false, ""},
+		{"standalone autoRun started", `{"status":"ALLOWED"}`, `{"id":"s9","status":"PENDING"}`, true, false, true, "autoRun", startedAtOnceNote},
+		{"standalone autoRun skipped", `{"status":"ALLOWED"}`, `{"ok":false,"skipped":"superseded"}`, true, false, false, "autoRun", ""},
+		{"a startNow the server skipped", `{"status":"ALLOWED"}`, `{"ok":false,"skipped":"superseded"}`, false, true, false, "startNow", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, srv := newContractServer(t, tc.decision, func(r *http.Request, _ map[string]interface{}) (int, string) {
@@ -439,11 +440,14 @@ func TestContractCreateAndStartNoteSaysWhoStartedItAndOnlyWhenItStarted(t *testi
 				return 200, `{"id":"t1","status":"OPEN"}`
 			})
 			args := map[string]interface{}{"title": "Now", "completionCriterion": "EVIDENCE_JUDGMENT"}
+			if tc.autoRun {
+				args["autoRunWhenReady"] = true
+			}
 			if tc.startNow {
 				args["startNow"] = true
 			}
 			_, receipt := rpcCall(t, contractMCP(srv.URL), "task_create", args)
-			if !receipt.OK || receipt.Start == nil || receipt.Start.Started != tc.started {
+			if !receipt.OK || receipt.Start == nil || receipt.Start.Started != tc.started || receipt.Start.By != tc.wantBy {
 				t.Fatalf("receipt = %+v, start = %+v", receipt, receipt.Start)
 			}
 			var want []string

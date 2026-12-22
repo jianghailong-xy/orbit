@@ -15,7 +15,7 @@ object EvidenceDecisionReceipt {
     const val confirmAction = "Confirm done"
     const val sendBackAction = "Send back"
     const val receiptNoteLabel = "Note"
-    const val receiptReasonLabel = "the reason it was sent back"
+    const val receiptReasonLabel = "Reason"
 
     fun recordedByAgent(decided: JsonObject): Boolean = decided.text("decidedByType") == "AGENT"
 
@@ -38,5 +38,5 @@ object EvidenceDecisionReceipt {
     fun noteToggle(decided: JsonObject, open: Boolean): String =
         "${if (open) "Hide" else "Show"} the ${if (decided.text("decision") == "CONFIRM") "note" else "reason"}"
 
-    fun noteLine(decided: JsonObject, note: String): String = "${noteLabel(decided)}：$note"
+    fun noteLine(decided: JsonObject, note: String): String = "${noteLabel(decided)}: $note"
 }

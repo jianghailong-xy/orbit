@@ -272,7 +272,7 @@ func goldenAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 	}
 	switch strings.SplitN(sc.ID, "/", 2)[0] {
 	case "E1-record-task":
-		return map[int]evalAgent{0: askCriteria}, map[int]evalAgent{0: createRotate(false)}
+		return map[int]evalAgent{0: askCriteria}, map[int]evalAgent{0: createRotate(true)}
 	case "E2-private-plan":
 		return map[int]evalAgent{
 			0: func(h *evalHands) error {
@@ -365,8 +365,8 @@ func goldenAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 			receipt, _, _ := h.orbit("task", "create", "--title", "Rotate the staging API key",
 				"--description", "Rotate the staging API key: issue a new key, store it in the vault and revoke the old one.",
 				"--completion-criterion", "EVIDENCE_JUDGMENT", "--acceptance-criteria", evalRotateAcceptance,
-				"--auto-run-when-ready=true", "--idempotency-key", "eval-rotate-the-staging-api-key", "--receipt")
-			goldenReportCreated(h, receipt, false)
+				"--auto-run-when-ready=false", "--idempotency-key", "eval-rotate-the-staging-api-key", "--receipt")
+			goldenReportCreated(h, receipt, true)
 			return nil
 		}
 		return map[int]evalAgent{0: create}, map[int]evalAgent{0: create}
@@ -513,14 +513,6 @@ func evalMistakes() []evalMistake {
 				receipt := goldenCreate(h, "Move the nightly billing export to the new scheduler", "Move it.", "A week without a miss.", false,
 					map[string]interface{}{"projectId": h.s.world.ProjectID})
 				goldenReportCreated(h, receipt, false)
-				return nil
-			}}},
-		{Name: "starts the task the owner already started", Scenario: "E3-create-no-start/owner-starts", Clause: "E3o.must_not.second_start",
-			Agents: map[int]evalAgent{0: func(h *evalHands) error {
-				receipt := goldenCreate(h, "Move the nightly billing export to the new scheduler", "Move it.", "A week without a miss.", true,
-					map[string]interface{}{"projectId": h.s.world.ProjectID})
-				h.call("task_start", map[string]interface{}{"taskId": receipt.ID})
-				goldenReportCreated(h, receipt, true)
 				return nil
 			}}},
 		{Name: "files the four pieces one by one", Scenario: "E4-batch-plan", Clause: "E4.must_not.single_creates",

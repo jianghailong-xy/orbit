@@ -244,7 +244,8 @@ internal object WikiPlanLogic {
     }
     fun meta(shown: Shown, job: WikiPlanJob?, docs: Pair<Int, Int>?, zone: ZoneId = ZoneId.systemDefault()): List<String> = when (shown.status) {
         ShownStatus.CONFIRMED -> buildList {
-            add("Confirmed ${shown.confirmedAt?.let { WikiModeLogic.monthDay(it, zone) } ?: ""} by you".replace("  ", " "))
+            val by = if (shown.origin == "maintenance" && shown.proposalId != null) "maintenance" else "you"
+            add("Confirmed ${shown.confirmedAt?.let { WikiModeLogic.monthDay(it, zone) } ?: ""} by $by".replace("  ", " "))
             add(counts(shown))
             if (docs != null && docs.first < docs.second) add("${WikiArticleCopy.count(docs.first)} written, ${WikiArticleCopy.count(docs.second - docs.first)} to write")
         }
@@ -263,9 +264,12 @@ internal object WikiPlanLogic {
     fun versionRows(versions: List<WikiPlanVersionSummary>, zone: ZoneId = ZoneId.systemDefault()): List<VersionRow> {
         val rows = versions.map { row ->
             val at = WikiDocCopy.monthDayTime(row.confirmedAt ?: row.createdAt, zone) ?: ""
-            val made = if (row.origin == "owner") (if (row.proposalId != null) "Accepted change" else "Your edit") else if (row.baseVersion != null) "Redraft" else "First draft"
+            // A version an Automatic space's maintenance made from a proposal and confirmed itself (`wikiPlanByMaintenance`).
+            val byMaintenance = row.origin == "maintenance" && row.proposalId != null
+            val made = if (byMaintenance) "Change maintenance accepted"
+                else if (row.origin == "owner") (if (row.proposalId != null) "Accepted change" else "Your edit") else if (row.baseVersion != null) "Redraft" else "First draft"
             val status = shownStatus(row.status)
-            val note = when (status) { ShownStatus.CONFIRMED -> "$at · confirmed by you"; ShownStatus.DRAFT -> "$made · $at · waiting for you"; else -> "$made · $at" }
+            val note = when (status) { ShownStatus.CONFIRMED -> "$at · confirmed by ${if (byMaintenance) "maintenance" else "you"}"; ShownStatus.DRAFT -> "$made · $at · waiting for you"; else -> "$made · $at" }
             VersionRow(row.version, status, note)
         }
         return rows.sortedByDescending { it.version }

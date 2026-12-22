@@ -611,7 +611,7 @@ test('a failure that produced nothing enters the auto-retry ladder', {
     // Queue turn 2 and simulate the runner claiming the session, then failing in
     // guardAntigravityProjectConfig before inbox.next is ever called.
     const followUp = 'Also verify whether the top and bottom borders are needed';
-    await h.db.conversationTurn.create({
+    const followUpTurn = await h.db.conversationTurn.create({
       data: {
         sessionId: f.sessionId,
         seq: 2,
@@ -647,6 +647,8 @@ test('a failure that produced nothing enters the auto-retry ladder', {
     // Both the retry card's preview and the auto-retry sweep must recover turn 2, not turn 1 or Continue.
     const offeredCard = await h.autoRetry.retryMessage(f.ownerId, f.sessionId);
     assert.equal(offeredCard.text, followUp);
+    assert.equal(offeredCard.displayPrompt, followUp);
+    assert.equal(offeredCard.turnId, followUpTurn.id);
 
     const at = new Date(armed.retryAt!.getTime() + 1_000);
     await h.heartbeatAt(f.runnerId, at);

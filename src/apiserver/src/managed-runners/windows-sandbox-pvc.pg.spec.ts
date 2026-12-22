@@ -80,10 +80,11 @@ test('Windows rows on the PVC paths', { skip: !URL, concurrency: 1, timeout: 600
     );
     assert.equal((await db.managedSandbox.findUniqueOrThrow({ where: { id: kept.id } })).state, 'STOPPED', 'the kept one is still kept');
     assert.equal(pvcCalls(), calls, 'no PVC was asked for');
-    // The account cap counts every compute-holding row; a Linux create still recycles only Linux sandboxes.
+    // No account limit on how many run; a Linux create still recycles only Linux sandboxes.
     const second = await windows(accountId);
-    await assert.rejects(windows(accountId), /SANDBOX_RUNNING_LIMIT|two compute reservations/);
-    for (const id of [created.id, second.created.id]) await w.lifecycle.delete(accountId, id, 'AGENT');
+    const third = await windows(accountId);
+    assert.equal(third.created.state, 'STARTING', 'a third is admitted');
+    for (const id of [created.id, second.created.id, third.created.id]) await w.lifecycle.delete(accountId, id, 'AGENT');
   });
 
   await t.test('a stop discards the machine: PURGED, no purge date, no wake, no PVC', async () => {

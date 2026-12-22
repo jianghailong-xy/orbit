@@ -204,6 +204,8 @@ describe('the privacy policy at /privacy', () => {
     ]);
 
     // Top navigation bar mirrors HomePage / DownloadPage on orbitd.io; no footer is rendered.
+    expect(container.querySelectorAll('.privacy-nav-brand .orbit-mark').length).toBe(1);
+    expect(container.querySelectorAll('.login-icon').length).toBe(0);
     expect(
       [...container.querySelectorAll('.privacy-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
