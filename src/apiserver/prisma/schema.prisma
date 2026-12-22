@@ -4620,6 +4620,8 @@ model Project {
   /// writes, merge receipts and confirmations — only the criteria changing, or a task serving one
   /// being reopened, reopens it. Present exactly with `doneAt`.
   doneBy             String?   @map("done_by")
+  /// The person who recorded it done (2390). Null when Orbit derived it, and on one recorded before.
+  doneById           String?   @map("done_by_id") @db.Uuid
   doneAt             DateTime? @map("done_at") @db.Timestamptz(3)
   /// The seal of the criteria the DONE was recorded against.
   doneCriteriaDigest String?   @map("done_criteria_digest") @db.Char(64)
@@ -5368,6 +5370,8 @@ model ProjectLandingCandidate {
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
   /// Whose approval ownerApprovalQueuedAt queued (2354): OWNER | AUTOMATIC | INHERITED_OWNER_APPROVAL; null is unknown, never the owner's.
   approvalQueuedBy   String?   @map("approval_queued_by")
+  /// The person who approved, declined or called it back (2390). Null when nobody was asked. History, with no foreign key.
+  decidedById        String?   @map("decided_by_id") @db.Uuid
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -5549,6 +5553,8 @@ model ProjectPromotion {
   /// without putting a number on it.
   upstreamMovedBy   Int?      @map("upstream_moved_by")
   decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
+  /// The person who declined it or called it back (2390). History, with no foreign key.
+  decidedById       String?   @map("decided_by_id") @db.Uuid
 
   mergedSha  String?   @map("merged_sha") @db.Char(40)
   mergedAt   DateTime? @map("merged_at") @db.Timestamptz(3)
@@ -5958,6 +5964,8 @@ model ProjectCriterionConfirmation {
   /// The criterion revision this row is about.
   revision     Int
   confirmerKind CriterionConfirmerKind               @map("confirmer_kind")
+  /// The person who confirmed it (2390). Null for the coordinator and an Agent check. History, with no foreign key.
+  decidedById  String?                               @map("decided_by_id") @db.Uuid
   outcome      CriterionConfirmationOutcome
   /// The coordinator conversation that confirmed, or the Agent check's run. Null for the owner.
   sessionId    String?                               @map("session_id") @db.Uuid
@@ -5976,6 +5984,8 @@ model ProjectCriterionConfirmation {
   settledAt    DateTime?                             @map("settled_at")
   withdrawnAt  DateTime?                             @map("withdrawn_at")
   withdrawnByKind CriterionConfirmerKind?            @map("withdrawn_by_kind")
+  /// The person who took it back (2390). Null when the coordinator did.
+  withdrawnById String?                              @map("withdrawn_by_id") @db.Uuid
 
   @@index([definitionId, createdAt], map: "project_criterion_confirmation_definition_idx")
   @@index([checkTaskId], map: "project_criterion_confirmation_check_task_idx")

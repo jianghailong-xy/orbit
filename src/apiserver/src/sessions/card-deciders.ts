@@ -66,7 +66,7 @@ type Db = Parameters<typeof answerersOf>[0] & Pick<Prisma.TransactionClient, 'co
 type WorkCard = Pick<AskedCard, 'toolName' | 'input' | 'sessionId'>;
 
 /** Everybody the work this card lands in answers to, and the one the asking conversation does. */
-async function peopleOf(db: Db, ownerId: string, { toolName, input, sessionId }: WorkCard): Promise<{ people: Array<string | undefined>; own: string | undefined }> {
+async function peopleOf(db: Db, ownerId: string, { toolName, input, sessionId }: WorkCard): Promise<{ people: Array<string | null | undefined>; own: string | null | undefined }> {
   const lands = LANDS_IN[toolName](isFields(input) ? input : {});
   const [own, ...people] = await answerersOf(db, ownerId, [
     { sessionId }, ...lands.map(({ projectId, taskId }) => ({ projectId: idIn(projectId), taskId: idIn(taskId) })),

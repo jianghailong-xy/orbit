@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AccountRole, Prisma } from '@prisma/client';
 import type { Decider } from '@orbit/shared';
 import { answerersOf, type WorkRef } from '../push/work-recipient';
@@ -14,15 +14,15 @@ import { roleCovers, teamRoleRefusal } from './team-role';
  * answers to, so nothing is read there.
  */
 
-/** Who answers something: the team's admins, or one member (undefined once nobody is in charge of the work). */
-export type DecidedBy = 'ADMINS' | { personId: string | undefined };
+/** Who answers something: the team's admins, or one member (nobody, once nobody is in charge of the work). */
+export type DecidedBy = 'ADMINS' | { personId: string | null | undefined };
 
 /** 403: the reader sees the work, and it answers to somebody else (`responsibleId`, null when to nobody). */
 export const NOT_IN_CHARGE = 'NOT_IN_CHARGE';
 
 const ONE_PERSON = 'Only the person in charge decides. An admin can put someone else in charge of work shared with the team.';
 
-export function notInCharge(personId: string | undefined, message = ONE_PERSON): ForbiddenException {
+export function notInCharge(personId: string | null | undefined, message = ONE_PERSON): ForbiddenException {
   return new ForbiddenException({ code: NOT_IN_CHARGE, responsibleId: personId ?? null, message });
 }
 
@@ -42,12 +42,15 @@ export async function adminsOf(db: Members, ownerId: string): Promise<string[]> 
   return admins.map(({ userId }) => userId);
 }
 
-/** Refuses everybody but the one this work answers to. */
+/** Refuses everybody but the one this work answers to; 404 for work the team does not have. */
 export async function assertInCharge(
   db: Parameters<typeof answerersOf>[0], ownerId: string, actorId: string, work: WorkRef,
 ): Promise<void> {
   if (actorId === ownerId) return;
   const [personId] = await answerersOf(db, ownerId, [work]);
+  if (personId === undefined) {
+    throw new NotFoundException(`${work.projectId ? 'project' : work.taskId ? 'task' : work.scheduleId ? 'scheduled task' : 'session'} not found`);
+  }
   if (personId !== actorId) throw notInCharge(personId);
 }
 

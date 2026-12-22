@@ -29,7 +29,7 @@ export class TaskOwnerConfirmationController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post()
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   decide(
     @CurrentUser() user: AuthUser,
     @Param('taskId', PublicIdPipe) taskId: string,
@@ -39,7 +39,7 @@ export class TaskOwnerConfirmationController {
     return this.confirmations.decide(
       user.ownerId,
       taskId,
-      { door: 'USER', userId: user.ownerId, actingSessionId },
+      { door: 'USER', userId: user.ownerId, actorId: user.actorId, actingSessionId },
       dto,
     );
   }
