@@ -297,15 +297,18 @@ export const LOCK_ORDER = [
   {
     rank: 70,
     relation: 'task_dispatch_epoch',
-    modes: 'FOR NO KEY UPDATE (0137 advances the epoch after an edge or Task write; the auto-run sweep re-arms one Task\'s epoch after its run ended)',
+    modes: 'FOR NO KEY UPDATE (0137 advances the epoch after an edge or Task write; the auto-run sweep re-arms one Task\'s epoch after its run ended; a startWhen firing advances one Task\'s)',
     why:
       'The automatic doors\' request identity for one Task, and the last lock anybody takes. ' +
       'BELOW the edges (60) and the Task (50) because the statement triggers that advance it fire ' +
       'after the edge or Task write that moved it, so a writer always holds those first. One row ' +
       'per Task, advanced `ORDER BY task_id FOR NO KEY UPDATE` by a statement trigger and never ' +
-      'held while anything below is reached for. The one writer outside the triggers, the ' +
-      'auto-run sweep\'s re-arm (`TasksService.rearmAutoRunMoment`), is an autocommit ' +
-      'compare-and-set on a single row that holds nothing else while it waits. It advances from ' +
+      'held while anything below is reached for. Two writers are outside the triggers. The ' +
+      'auto-run sweep\'s re-arm (`TasksService.rearmAutoRunMoment`) is an autocommit ' +
+      'compare-and-set on a single row that holds nothing else while it waits. A startWhen ' +
+      'firing (`TasksService.onStartWhenFired`) calls `task_dispatch_epoch_advance` for one Task ' +
+      'inside the transaction that fires the condition, which holds that condition row FOR ' +
+      'UPDATE. The rank advances from ' +
       '`task` as well as from `task_dependency`, so a single statement can move both a Task\'s own ' +
       'row and its dependents\' — and 0154 is why that is still one sorted acquisition rather than ' +
       'two: 0137 took the two halves in sequence, which is not a total order and deadlocked two ' +
