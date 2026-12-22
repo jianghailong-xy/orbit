@@ -254,6 +254,7 @@ func wait(t *testing.T, m *Machine) State {
 }
 
 func TestCreateProvesTheRestoredGuest(t *testing.T) {
+	t.Parallel()
 	h := newTestHost(t)
 	h.d.skew = -26 * time.Minute // the checkpoint's clock
 	h.d.network = []wire.Check{{Detail: "public DNS timed out"}, {OK: true}}
@@ -393,6 +394,7 @@ func TestCtlTakesClientVerbsOnly(t *testing.T) {
 const resetA, resetB = "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
 
 func TestReset(t *testing.T) {
+	t.Parallel()
 	h := newTestHost(t)
 	m := h.create(t)
 	call := make(chan error)
@@ -437,6 +439,7 @@ func TestReset(t *testing.T) {
 }
 
 func TestResetRefusedWhileLocked(t *testing.T) {
+	t.Parallel()
 	h := newTestHost(t)
 	m := h.create(t)
 	h.set(func() { h.locked = true })
@@ -453,6 +456,7 @@ func TestResetRefusedWhileLocked(t *testing.T) {
 }
 
 func TestResetThatFails(t *testing.T) {
+	t.Parallel()
 	for want, tune := range map[string]func(d *fakeDriver){
 		ResetFailed:       func(d *fakeDriver) { d.instance = "another" },
 		NetworkUnconfined: func(d *fakeDriver) { d.network = []wire.Check{{Breach: true}} },
@@ -472,6 +476,7 @@ func TestResetThatFails(t *testing.T) {
 }
 
 func TestStopDuringReset(t *testing.T) {
+	t.Parallel()
 	h := newTestHost(t)
 	m := h.create(t)
 	h.d.set(func() { h.d.silent = true }) // the reset waits for the agent
@@ -493,6 +498,7 @@ func TestStopDuringReset(t *testing.T) {
 }
 
 func TestBake(t *testing.T) {
+	t.Parallel()
 	h := newTestHost(t)
 	h.d.set(func() { h.d.instance = "fresh" })
 	c, err := h.Bake(context.Background(), "image", "clean2", time.Second, time.Millisecond)
