@@ -24,6 +24,11 @@ public enum QueuedClone {
         s.effectiveRunState == .queued && s.queuedReason == cloning
     }
 
+    /// Whether a failed clone holds this session: queued, and the server named `WORKSPACE_CLONE_FAILED`.
+    public static func holdsFailed(_ s: Session) -> Bool {
+        s.effectiveRunState == .queued && s.queuedReason == failed
+    }
+
     /// Web `cloneWaitTitle`: `Waiting to clone owner/name` or `Cloning owner/name`.
     public static func title(state: CloneState, repository: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         l10n.t(state == .cloning ? OrbitL10n.Projects.runnerCloneCloningRepository : OrbitL10n.Projects.runnerCloneWaitingRepository,

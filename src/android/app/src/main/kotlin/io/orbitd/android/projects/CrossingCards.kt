@@ -165,6 +165,8 @@ open class CrossingCardsWords(val l10n: OrbitL10n) {
     fun refuseLabel(batch: CrossingBatch) = if (!batch.out) refuse else t(Projects.crossingKeepHere, "count" to count(batch))
 
     fun link(batch: CrossingBatch) = t(if (batch.live) Sessions.approvalViewAndAct else Sessions.approvalCoordinatorViewDetails)
+    val viewDetails get() = t(Sessions.approvalCoordinatorViewDetails)
+    val hideDetails get() = t(Sessions.approvalCoordinatorHideDetails)
 
     /** "move · 8 waiting", under the review's title while it asks. */
     fun waitingLine(batch: CrossingBatch) = "${badge(batch)} · ${crossings.waiting(batch.pending.size)}"

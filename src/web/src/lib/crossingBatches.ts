@@ -106,6 +106,8 @@ export const MOVE_OUT_APPROVE_CONSEQUENCE = englishT('projects.crossingOutApprov
 export const MOVE_OUT_MANY_APPROVE_CONSEQUENCE = englishT('projects.crossingOutManyApprove');
 export const MOVE_TASKS_APPROVE_CONSEQUENCE = englishT('projects.crossingMovesApprove');
 export const FILE_APPROVE_CONSEQUENCE = englishT('projects.crossingFileApprove');
+export const CROSSING_LINK_ANSWERED = englishT('projects.startViewDetails');
+export const CROSSING_HIDE_DETAILS = englishT('sessions.approvalCoordinatorHideDetails');
 export const CROSSING_SHOWN_ROWS = 3;
 
 /** Whether a row names this project as its target, by either spelling of the id. */

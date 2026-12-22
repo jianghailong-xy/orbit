@@ -108,35 +108,35 @@ class ConversationCrossingShotsTest {
     @Test fun pendingThenReviewedThenApprovedInTheConversation() {
         signIn(); open("orbit-session:$coord")
         await { shows("Move these tasks here?") && shows("I asked to move the 8 tasks") }
-        // The card is the agent's answer's neighbour in the transcript, not a card in the rail at its foot.
+        // The card is the agent's answer's neighbour in the transcript, drawn inline with its details and Approve/Refuse actions.
         val agent = compose.onNodeWithText("I asked to move the 8 tasks", substring = true, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
-        val card = node("$batch:preview").fetchSemanticsNode().positionInRoot.y
+        val card = node(batch).fetchSemanticsNode().positionInRoot.y
         assertTrue("card below the agent's message", card > agent)
-        assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
-        shot("conversation-pending-card")
-
-        node("$batch:preview").performClick()
-        await { shows("move · 8 waiting") }
+        assertEquals("move · 8 waiting", text("$batch:badge"))
         compose.onNodeWithText("False offline alert after a link reconnect", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Show 5 more", useUnmergedTree = true).assertExists()
-        sheetShot("conversation-review-sheet")
+        shot("conversation-pending-card")
 
-        node("$batch:review:approve").performClick()
+        node("$batch:approve").performScrollTo().performClick()
         await { shows("Approved by you") && batches.size == 1 }
         assertEquals("""{"decision":"APPROVE","moves":[""" + (1..8).joinToString(",") { """{"handoffId":"34vMoveRow%02d","crossingKey":"key-${it + 3}"}""".format(it) } + "]}",
             batches.single())
         assertTrue("no per-crossing answer", decisions.isEmpty())
-        // The review leaves on its own after the record, and the card in the conversation keeps the receipt.
-        await { compose.onAllNodesWithTag("$batch:review", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         await { shows("Decision recorded") }
+        assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
         assertTrue(text("$batch:receipt").matches(Regex("Decision recorded · ✓ Approved by you at \\d{1,2}:\\d{2}.*")))
         assertEquals("moved", text("$batch:badge"))
         shot("conversation-answered-card")
+
+        node("$batch:preview").performClick()
+        compose.onNodeWithTag("$batch:unfolded", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Hide details", useUnmergedTree = true).assertExists()
+        shot("conversation-answered-unfolded")
     }
 
     @Test fun seenWaitingThenRefusedAtAnotherEnd() {
         signIn(); open("orbit-session:$coord")
-        await { shows("View details & act") }
+        await { shows("move · 8 waiting") }
         rows.toList().forEach { answer(it["publicId"]!!.jsonPrimitive.content, "DENIED") }
         ProjectShell.event("session.updated", coord)
         await { shows("Refused at another end") }

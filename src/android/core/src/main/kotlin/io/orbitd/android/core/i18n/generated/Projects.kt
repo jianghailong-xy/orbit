@@ -4825,6 +4825,10 @@ object Projects {
     const val runStartRemoteBody = "projects.runStartRemoteBody"
     const val runStartConfigWhy = "projects.runStartConfigWhy"
     const val runStartConfigBody = "projects.runStartConfigBody"
+    const val runStartUpgradeRunnerBody = "projects.runStartUpgradeRunnerBody"
+    const val runStartNewRunBody = "projects.runStartNewRunBody"
+    const val runStartForkRunnerBody = "projects.runStartForkRunnerBody"
+    const val runStartForkOutsideBody = "projects.runStartForkOutsideBody"
     const val runStartDefaultWhy = "projects.runStartDefaultWhy"
     const val runStartDefaultBody = "projects.runStartDefaultBody"
     const val runStartTaskFoot = "projects.runStartTaskFoot"
@@ -9854,6 +9858,10 @@ private fun putProjectsEn48(m: MutableMap<String, List<Node>>) {
     m["projects.runStartRemoteBody"] = listOf(Node.Text("The project reads from a git remote that is not configured in this machine's checkout."))
     m["projects.runStartConfigWhy"] = listOf(Node.Text("This project's repository binding isn't usable"))
     m["projects.runStartConfigBody"] = listOf(Node.Text("A ref name or a commit in it is written in a form the server won't resolve."))
+    m["projects.runStartUpgradeRunnerBody"] = listOf(Node.Text("Update this runner before starting the run again."))
+    m["projects.runStartNewRunBody"] = listOf(Node.Text("Start a new run to resolve the baseline again."))
+    m["projects.runStartForkRunnerBody"] = listOf(Node.Text("Assign this task to a workspace on the machine that holds the snapshot."))
+    m["projects.runStartForkOutsideBody"] = listOf(Node.Text("Move the forked task outside this project, or land the forking session's work first."))
     m["projects.runStartDefaultWhy"] = listOf(Node.Text("This run's baseline couldn't be resolved"))
     m["projects.runStartDefaultBody"] = listOf(Node.Text("The start stopped before an engine was given anything to do, and starting it again alone would meet the same refusal."))
     m["projects.runStartTaskFoot"] = listOf(Node.Text("No engine ran — the task is still open."))
@@ -9917,7 +9925,7 @@ private fun putProjectsEn48(m: MutableMap<String, List<Node>>) {
     m["projects.cardConfirmWikiRevertBody"] = listOf(Node.Text("Take back the changes shown in this run's revert plan."))
 }
 
-internal val projectsEn: Map<String, List<Node>> = buildMap(4882) {
+internal val projectsEn: Map<String, List<Node>> = buildMap(4886) {
     putProjectsEn0(this)
     putProjectsEn1(this)
     putProjectsEn2(this)
@@ -14935,6 +14943,10 @@ private fun putProjectsZhHans48(m: MutableMap<String, List<Node>>) {
     m["projects.runStartRemoteBody"] = listOf(Node.Text("此项目读取的 git 远程仓库未在这台机器的检出目录中配置。"))
     m["projects.runStartConfigWhy"] = listOf(Node.Text("此项目的代码仓库绑定不可用"))
     m["projects.runStartConfigBody"] = listOf(Node.Text("其中的某个引用名或提交的写法无法被服务器解析。"))
+    m["projects.runStartUpgradeRunnerBody"] = listOf(Node.Text("请先更新此运行器，然后再重新启动运行。"))
+    m["projects.runStartNewRunBody"] = listOf(Node.Text("请启动一次新的运行以重新解析基线。"))
+    m["projects.runStartForkRunnerBody"] = listOf(Node.Text("请将此任务分配给持有该快照的机器上的工作区。"))
+    m["projects.runStartForkOutsideBody"] = listOf(Node.Text("请将此派生任务移出此项目，或先合入原会话的工作。"))
     m["projects.runStartDefaultWhy"] = listOf(Node.Text("无法解析此次运行的基线"))
     m["projects.runStartDefaultBody"] = listOf(Node.Text("启动在引擎开始工作之前就停止了，仅重新开始会遇到同样的拒绝。"))
     m["projects.runStartTaskFoot"] = listOf(Node.Text("没有引擎运行，任务仍未关闭。"))
@@ -14998,7 +15010,7 @@ private fun putProjectsZhHans48(m: MutableMap<String, List<Node>>) {
     m["projects.cardConfirmWikiRevertBody"] = listOf(Node.Text("撤回此次运行的还原计划中所示的更改。"))
 }
 
-internal val projectsZhHans: Map<String, List<Node>> = buildMap(4882) {
+internal val projectsZhHans: Map<String, List<Node>> = buildMap(4886) {
     putProjectsZhHans0(this)
     putProjectsZhHans1(this)
     putProjectsZhHans2(this)

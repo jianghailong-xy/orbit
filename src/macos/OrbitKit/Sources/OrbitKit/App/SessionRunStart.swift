@@ -10,15 +10,15 @@ import Foundation
 ///
 /// TWO TIERS, ONE CARD.
 ///
-/// 1. **A refused SOURCE** (`sourceState == "REFUSED"`, §6.1 T4/T8). The run never reached a
-///    checkout, the refusal is terminal and a refused session never re-resolves (SR34), so the
-///    way on is a NEW run — hence "Start it again". The card carries the code, the ref it could
-///    not resolve and the runner's own words, all of which the server already wrote down; the
-///    next step is §10.1's `fixAction`, which travels WITH the code precisely so this client does
-///    not re-derive it (SR49).
-/// 2. **A machine-side reason** (`session.error`). Nothing about the work is wrong; the runner
-///    could not start an engine on it. The conversation itself is resumable, so the way on is a
-///    re-send — hence "Send it again".
+/// 1. **A refused SOURCE** (`sourceState == "REFUSED"`, §6.1 T4/T8, or a checkout-time refusal on
+///    `SELECTED`/`PINNED` written as `<CODE>: <reason>` in `session.error`). The refusal is
+///    terminal for that start, so a task run offers "Start it again" while an ordinary session
+///    offers "Send it again". The card carries the code, the ref it could not resolve and the
+///    runner's own words, all of which the server already wrote down; the next step is §10.1's
+///    `fixAction`, which travels WITH the code (or mirrors `SOURCE_FIX_ACTIONS` for checkout
+///    refusals) so this client does not invent a second mapping (SR49).
+/// 2. **A machine-side reason** (`session.error`, `queuedReason`, or a `FAILED` run with 0 turns).
+///    Nothing about the work is wrong; the runner could not start an engine on it.
 ///
 /// WHY THE SENTENCES ARE WHERE THEY ARE. Every sentence this card shows already exists somewhere,
 /// and this file reads it from there rather than saying it a second time:
@@ -31,12 +31,12 @@ import Foundation
 ///   rather than carrying a number of its own that would go stale;
 /// - `Disconnected — runner went offline` is `SessionStatusGlyph`'s (web's `WorkspaceView.tsx`);
 /// - the one sentence that is new to Swift is a refusal's NEXT STEP, and it is not written here
-///   either: it is the server's own `dispatchRefusalNextStep` (`tasks/task-dispatch-refusal.ts`),
-///   the sentence the task's comment and the coordinator's message already give, ported so a phone
-///   gives the same advice. `SessionRunStartCopyParityTests` reads that file back and compares.
+///   either: it is the server's own `dispatchRefusalNextStep` (`src/shared/src/source-refusal.ts`),
+///   ported so a phone gives the same advice. `SessionRunStartCopyParityTests` reads that file
+///   back and compares.
 ///
-/// NOT CLAIMED HERE, deliberately: an Antigravity or DeepSeek Harness engine that is missing or
-/// refusing to start. Both already have a card of their own on this page —
+/// NOT CLAIMED HERE, deliberately: an Antigravity or DeepSeek Harness engine that is missing,
+/// needs an API key, or needs a newer runner. Both already have a card of their own on this page —
 /// `AntigravityRepairCardView` and `DshRepairCardView`, drawn above the composer — which carry
 /// machinery this one does not (the sign-in relay, the install poll). One fact, one card: those
 /// return nil here, and the reasons this card DOES claim are the ones nothing else draws.
@@ -44,9 +44,35 @@ public enum SessionRunStart {
     /// The card's title, both tiers, exactly as the design spells it.
     public static func title(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Projects.runnerNeverTitle) }
 
+    /// What the card is about, matching web's `NeverStartedCause`.
+    public enum Cause: String, Equatable, Sendable {
+        case sourceRefused = "SOURCE_REFUSED"
+        case runnerUpgrade = "RUNNER_UPGRADE"
+        case engineNotInstalled = "ENGINE_NOT_INSTALLED"
+        case engineUnsupported = "ENGINE_UNSUPPORTED"
+        case engineSignedOut = "ENGINE_SIGNED_OUT"
+        case runnerOffline = "RUNNER_OFFLINE"
+        case workDir = "WORK_DIR"
+        case engineDied = "ENGINE_DIED"
+        case regionUnsupported = "REGION_UNSUPPORTED"
+        case workspaceCloneFailed = "WORKSPACE_CLONE_FAILED"
+    }
+
+    /// Repository identity and failure text for `WORKSPACE_CLONE_FAILED`.
+    public struct CloneInfo: Equatable, Sendable {
+        public let repository: String?
+        public let error: String?
+
+        public init(repository: String? = nil, error: String? = nil) {
+            self.repository = repository
+            self.error = error
+        }
+    }
+
     /// What the session page draws. `why` and `body` are the two lines of prose; `lines` are the
     /// machine facts under them, drawn monospaced.
     public struct Card: Equatable, Sendable {
+        public let cause: Cause?
         public let why: String
         public let body: String
         public let lines: [String]
@@ -58,7 +84,8 @@ public enum SessionRunStart {
         public let link: Link?
 
         public init(why: String, body: String, lines: [String] = [], actions: [Action] = [],
-                    footer: String? = nil, link: Link? = nil) {
+                    footer: String? = nil, link: Link? = nil, cause: Cause? = nil) {
+            self.cause = cause
             self.why = why
             self.body = body
             self.lines = lines
@@ -86,6 +113,8 @@ public enum SessionRunStart {
             case startItAgain
             /// Re-send the last message: the conversation is resumable — the ordinary tier.
             case sendItAgain
+            /// Open Machines & models for the session's runner/engine.
+            case openProviders
             /// Open the runner this session is assigned to.
             case openRunner
             /// Hand the composer a reply about this run.
@@ -95,6 +124,8 @@ public enum SessionRunStart {
             case otherProvider
             case moveSession
             case checkAgain
+            /// Retry the workspace's failed clone (`POST /workspaces/:id/clone/retry`).
+            case retryClone
         }
 
         public let kind: Kind
@@ -106,15 +137,47 @@ public enum SessionRunStart {
         }
 
         /// The press that answers the card, rather than the one that only looks around.
-        public var primary: Bool { kind == .startItAgain || kind == .sendItAgain || kind == .otherProvider }
+        public var primary: Bool {
+            kind == .startItAgain || kind == .sendItAgain || kind == .otherProvider || kind == .retryClone
+        }
     }
 
     /// §6.1's terminal state, as the DB spells it (`session_source_state_chk`).
     public static let refusedState = "REFUSED"
 
+    /// §6.1's three resolved states eligible for a SOURCE refusal (SR45's Legacy split).
+    public static let resolvedSourceStates: Set<String> = ["SELECTED", "PINNED", "REFUSED"]
+
+    /// §10.1's code → fixAction table, mirroring `SOURCE_FIX_ACTIONS` in `src/shared/src/source.ts`.
+    public static let sourceFixActions: [String: String] = [
+        "PROJECT_CODEBASE_UNBOUND": "BIND_CODEBASE",
+        "BASE_REPO_MISMATCH": "FIX_WORKSPACE_REPO",
+        "SOURCE_AUTHORITY_UNREACHABLE": "RETRY_OR_FIX_CREDENTIALS",
+        "SOURCE_REMOTE_MISSING": "FIX_WORKSPACE_REMOTE",
+        "SOURCE_WORK_DIR_NOT_GIT": "CLONE_WORKSPACE_REPO",
+        "BASE_REF_NOT_FOUND": "FIX_REF",
+        "BASE_SHA_UNAVAILABLE": "RESTORE_COMMIT",
+        "DEPENDENCY_BASE_NOT_LANDED": "SYNC_INTEGRATION_LINE",
+        "WORKTREE_REQUIRED": "ENABLE_ISOLATION",
+        "SOURCE_PROTOCOL_UNSUPPORTED": "UPGRADE_RUNNER",
+        "SOURCE_PIN_IMMUTABLE": "START_NEW_RUN",
+        "CODEBASE_AUTHORITY_INVALID": "FIX_CODEBASE_CONFIG",
+        "FORK_SOURCE_NOT_REACHABLE": "ASSIGN_ON_FORK_RUNNER",
+        "FORK_IN_BOUND_PROJECT": "FORK_OUTSIDE_PROJECT",
+    ]
+
     /// §10.3 SR50's one project blocker kind, which every SOURCE refusal routes to — this one
     /// spells the session state, that one routes the project's page.
     public static let unresolvedBlockerKind = "SOURCE_UNRESOLVED"
+
+    /// Extract the terminal failure reason from a live SSE `STATUS` event when `status == FAILED`.
+    public static func statusFailureReason(from ev: RunEvent) -> String? {
+        guard ev.type == .status,
+              ev.payload["status"]?.stringValue == RunStatus.failed.rawValue,
+              let raw = ev.payload["reason"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        return raw
+    }
 
     /// The card for a session whose engine never ran, or nil for a session this card has nothing
     /// to say about — one that never claimed a run, or one whose reason another card owns.
@@ -124,12 +187,29 @@ public enum SessionRunStart {
                             runnerVersion: String? = nil, region: RunnerRegionView? = nil,
                             now: Date = Date(), timeZone: TimeZone = .current,
                             l10n: OrbitL10n = OrbitL10n(.en)) -> Card? {
-        card(error: session.error, sourceState: session.sourceState,
-             sourceRefusalCode: session.sourceRefusalCode,
-             sourceRefusalDetail: session.sourceRefusalDetail,
-             status: session.effectiveRunStatus,
-             runnerName: runnerName, runnerVersion: runnerVersion, region: region,
-             now: now, timeZone: timeZone, l10n: l10n)
+        let clone = session.agent?.cloneState != nil
+            ? CloneInfo(repository: WorkspaceClone.repositoryOf(session.agent?.repoUrl),
+                        error: session.agent?.cloneError)
+            : nil
+        return card(error: session.error,
+                    sourceState: session.sourceState,
+                    sourceRefusalCode: session.sourceRefusalCode,
+                    sourceRefusalDetail: session.sourceRefusalDetail,
+                    status: session.effectiveRunStatus,
+                    runnerName: runnerName,
+                    runnerVersion: runnerVersion,
+                    region: region,
+                    now: now,
+                    timeZone: timeZone,
+                    sourceRef: session.sourceRef,
+                    numTurns: session.numTurns,
+                    engine: session.engine,
+                    taskId: session.taskId,
+                    queuedReason: session.queuedReason,
+                    engineStartedAt: session.engineStartedAt,
+                    retryPending: session.retryPending(now: now),
+                    clone: clone,
+                    l10n: l10n)
     }
 
     /// The same card from the facts themselves, for a caller that holds them one by one rather
@@ -139,17 +219,53 @@ public enum SessionRunStart {
                             runnerName: String? = nil, runnerVersion: String? = nil,
                             region: RunnerRegionView? = nil,
                             now: Date = Date(), timeZone: TimeZone = .current,
+                            sourceRef: String? = nil,
+                            numTurns: Int? = nil,
+                            engine: String? = nil,
+                            taskId: String? = nil,
+                            queuedReason: String? = nil,
+                            engineStartedAt: String? = nil,
+                            retryPending: Bool = false,
+                            signedIn: Bool = false,
+                            clone: CloneInfo? = nil,
                             l10n: OrbitL10n = OrbitL10n(.en)) -> Card? {
-        // A refusal is terminal (§6.1 T8) and says so from its own column, whatever the run's
-        // status is — which is the whole point: the bug this card exists for is a refused session
-        // sitting on its claim forever, reading `Starting`.
-        if let refused = refusalCard(sourceState: sourceState, code: sourceRefusalCode,
-                                     detail: sourceRefusalDetail, runnerName: runnerName, l10n: l10n) {
+        // A refusal is terminal (§6.1 T8) and says so from its own column — or from a checkout-time
+        // `<CODE>: <reason>` error on a `SELECTED`/`PINNED` session — whatever the run's status is.
+        if let refused = refusalCard(error: error,
+                                     sourceState: sourceState,
+                                     sourceRef: sourceRef,
+                                     code: sourceRefusalCode,
+                                     detail: sourceRefusalDetail,
+                                     status: status,
+                                     taskId: taskId,
+                                     runnerName: runnerName,
+                                     l10n: l10n) {
             return refused
         }
         guard machineReasonStands(status: status) else { return nil }
-        return machineCard(error: error, runnerName: runnerName, runnerVersion: runnerVersion,
-                           status: status, region: region, now: now, timeZone: timeZone, l10n: l10n)
+        if status != .pending && engineStartedAt != nil { return nil }
+        if retryPending { return nil }
+        if queuedReason == QueuedClone.cloning
+            || queuedReason == QueuedDiskLow.reason
+            || queuedReason == QueuedMemoryLow.reason
+            || queuedReason == SessionHoldReason.accountPaused.rawValue {
+            return nil
+        }
+        if queuedReason == QueuedClone.failed {
+            return cloneFailedCard(machine: machineName(runnerName, l10n: l10n), clone: clone, l10n: l10n)
+        }
+        return machineCard(error: error,
+                           runnerName: runnerName,
+                           runnerVersion: runnerVersion,
+                           status: status,
+                           region: region,
+                           now: now,
+                           timeZone: timeZone,
+                           numTurns: numTurns,
+                           engine: engine,
+                           taskId: taskId,
+                           signedIn: signedIn,
+                           l10n: l10n)
     }
 
     /// Whether a machine-side reason is still this session's news.
@@ -164,35 +280,88 @@ public enum SessionRunStart {
 
     // MARK: - the refused SOURCE
 
-    /// The refusal's card, from the row the server wrote: the code, the ref and the runner's own
-    /// words. Nothing here is inferred from `error` — a refusal is a column, not a sentence.
-    static func refusalCard(sourceState: String?, code: String?,
-                            detail: SourceRefusalDetail?, runnerName: String? = nil,
+    private static let checkoutRefusalRegex = try? NSRegularExpression(pattern: "^([A-Z][A-Z_]+): ([\\s\\S]+)$")
+    private static let workDirRegex = try? NSRegularExpression(
+        pattern: "\\bworking directory .+ (?:does not exist|is not a directory|is not usable: .+)$"
+    )
+    private static let upgradeRegex = try? NSRegularExpression(
+        pattern: "requires (?:a newer |an? )?Orbit runner|update this runner first",
+        options: [.caseInsensitive]
+    )
+    private static let signedOutRegex = try? NSRegularExpression(
+        pattern: "needs authentication|failed to authenticate|signed out|not signed in",
+        options: [.caseInsensitive]
+    )
+    private static let notInstalledRegex = try? NSRegularExpression(
+        pattern: "isn’t installed|isn't installed|not installed",
+        options: [.caseInsensitive]
+    )
+
+    private static func checkoutRefusal(sourceState: String?, error: String?) -> (code: String, reason: String)? {
+        guard let sourceState, resolvedSourceStates.contains(sourceState),
+              let trimmed = error?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              let regex = checkoutRefusalRegex,
+              let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
+              let codeRange = Range(match.range(at: 1), in: trimmed),
+              let reasonRange = Range(match.range(at: 2), in: trimmed) else {
+            return nil
+        }
+        let code = String(trimmed[codeRange])
+        guard sourceFixActions[code] != nil else { return nil }
+        return (code: code, reason: trimmed[reasonRange].trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The refusal's card, from the row the server wrote (or the checkout-time `<CODE>: <reason>`
+    /// error on a `SELECTED`/`PINNED` session): the code, the ref and the runner's own words.
+    static func refusalCard(error: String? = nil,
+                            sourceState: String?,
+                            sourceRef: String? = nil,
+                            code: String?,
+                            detail: SourceRefusalDetail?,
+                            status: RunStatus = .failed,
+                            taskId: String? = nil,
+                            runnerName: String? = nil,
                             l10n: OrbitL10n = OrbitL10n(.en)) -> Card? {
         typealias P = OrbitL10n.Projects
-        guard sourceState == refusedState else { return nil }
-        let fixAction = detail?.fixAction
-        let ref = detail?.ref
+        let byCode = checkoutRefusal(sourceState: sourceState, error: error)
+        guard sourceState == refusedState || byCode != nil else { return nil }
+        let effectiveCode = code ?? byCode?.code
+        let ref = sourceRef ?? detail?.ref
+        let fixAction = detail?.fixAction ?? effectiveCode.flatMap { sourceFixActions[$0] }
 
         // The design's words for the one code the incident that prompted this card actually had
         // (`BASE_REF_NOT_FOUND`, whose fixAction is FIX_REF): a project's integration line is
         // created by its first landing, so before that landing the ref does not exist.
         let prose = refusalProse(fixAction, l10n: l10n)
         var lines: [String] = []
-        if let code { lines.append(code) }
-        if let ref { lines.append(ref) }
-        if let said = detail?.said { lines.append(said) }
+        if let effectiveCode, !effectiveCode.isEmpty { lines.append(effectiveCode) }
+        if let ref, !ref.isEmpty { lines.append(ref) }
+        if let said = detail?.said ?? byCode?.reason, !said.isEmpty { lines.append(said) }
 
+        let isTask = taskId != nil
+        let actions = isTask
+            ? [Action(kind: .startItAgain, label: l10n.t(P.runnerNeverStartAgain)),
+               Action(kind: .chatAboutThis, label: chatAction(l10n))]
+            : [Action(kind: .sendItAgain, label: l10n.t(P.runnerNeverSendAgain)),
+               Action(kind: .chatAboutThis, label: chatAction(l10n))]
+        let footer = isTask
+            ? l10n.t(P.runStartTaskFoot)
+            : l10n.t(status == .failed ? endedFoot : waitingFoot)
         if fixAction == "CLONE_WORKSPACE_REPO" {
             return Card(why: l10n.t(P.runnerNeverNotCheckout, ["machine": .text(machineName(runnerName, l10n: l10n))]),
-                        body: nextStep(fixAction: fixAction, ref: ref, l10n: l10n), lines: lines,
+                        body: nextStep(fixAction: fixAction, ref: ref, l10n: l10n),
+                        lines: lines,
                         actions: [Action(kind: .chatAboutThis, label: chatAction(l10n))],
-                        footer: l10n.t(P.runStartTaskFoot))
+                        footer: footer,
+                        cause: .sourceRefused)
         }
-        return Card(why: prose.why, body: prose.body, lines: lines,
-                    actions: [Action(kind: .startItAgain, label: l10n.t(P.runnerNeverStartAgain)),
-                              Action(kind: .chatAboutThis, label: chatAction(l10n))],
-                    footer: l10n.t(P.runStartTaskFoot))
+        return Card(why: prose.why,
+                    body: prose.body,
+                    lines: lines,
+                    actions: actions,
+                    footer: footer,
+                    cause: .sourceRefused)
     }
 
     /// The two lines of prose, by §10.1's `fixAction` — the same key the next step is on, so the
@@ -221,6 +390,14 @@ public enum SessionRunStart {
             return say(P.runStartRemoteWhy, P.runStartRemoteBody)
         case "FIX_CODEBASE_CONFIG":
             return say(P.runStartConfigWhy, P.runStartConfigBody)
+        case "UPGRADE_RUNNER":
+            return say(P.projectRefusedOldRunner, P.runStartUpgradeRunnerBody)
+        case "START_NEW_RUN":
+            return say(P.projectRefusedClosedBaseline, P.runStartNewRunBody)
+        case "ASSIGN_ON_FORK_RUNNER":
+            return say(P.projectRefusedForkRunner, P.runStartForkRunnerBody)
+        case "FORK_OUTSIDE_PROJECT":
+            return say(P.projectRefusedForkOutside, P.runStartForkOutsideBody)
         default:
             return say(P.runStartDefaultWhy, P.runStartDefaultBody)
         }
@@ -263,6 +440,28 @@ public enum SessionRunStart {
         ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
     }
 
+    // MARK: - the failed workspace clone
+
+    static func cloneFailedCard(machine: String, clone: CloneInfo?, l10n: OrbitL10n = OrbitL10n(.en)) -> Card {
+        typealias P = OrbitL10n.Projects
+        let repository = clone?.repository?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let why: String
+        if let repository, !repository.isEmpty {
+            why = l10n.t(P.runnerNeverCloneFailed, ["machine": .text(machine), "repository": .text(repository)])
+        } else {
+            why = l10n.t(P.runnerNeverCloneFailedUnnamed, ["machine": .text(machine)])
+        }
+        let detail = clone?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lines = detail.flatMap { $0.isEmpty ? nil : [$0] } ?? []
+        return Card(why: why,
+                    body: l10n.t(P.runnerNeverCloneBody),
+                    lines: lines,
+                    actions: [Action(kind: .retryClone, label: l10n.t(P.runnerNeverRetryClone)),
+                              Action(kind: .openRunner, label: l10n.t(P.runnerNeverOpenRunner))],
+                    footer: l10n.t(waitingFoot),
+                    cause: .workspaceCloneFailed)
+    }
+
     // MARK: - the machine side
 
     /// Every reason here is the runner's own sentence arriving as `session.error`, recognized
@@ -273,60 +472,150 @@ public enum SessionRunStart {
                             runnerVersion: String?, status: RunStatus = .failed,
                             region: RunnerRegionView? = nil,
                             now: Date = Date(), timeZone: TimeZone = .current,
+                            numTurns: Int? = nil, engine: String? = nil,
+                            taskId: String? = nil, signedIn: Bool = false,
                             l10n: OrbitL10n = OrbitL10n(.en)) -> Card? {
         typealias P = OrbitL10n.Projects
-        guard let error = rawError?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !error.isEmpty else { return nil }
+        let error = rawError?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if error.isEmpty && status != .failed { return nil }
 
         let machine = machineName(runnerName, l10n: l10n)
         let named: [String: OrbitL10n.Argument] = ["machine": .text(machine)]
+        let task = taskId != nil
+        let retryAction = task
+            ? Action(kind: .startItAgain, label: l10n.t(P.runnerNeverStartAgain))
+            : Action(kind: .sendItAgain, label: l10n.t(P.runnerNeverSendAgain))
+        let openRunner = Action(kind: .openRunner, label: l10n.t(P.runnerNeverOpenRunner))
 
         // Before anything read by pattern: the region refusal is the only reason here with a code of
         // its own, and the machine's name in its sentence could hold any of the words the tests below
         // look for (web's `machineCause`).
-        if ClaudeRegion.isRegionError(error) {
+        if !error.isEmpty && ClaudeRegion.isRegionError(error) {
             return regionCard(error: error, machine: machine, status: status, region: region, now: now,
                               timeZone: timeZone, l10n: l10n)
         }
 
+        // First: the sentence quotes a path, and the words the tests below look for can be in a folder's name.
+        if !error.isEmpty, let workDir = matchText(workDirRegex, in: error) {
+            return Card(why: l10n.t(P.runnerNeverWorkDir, named),
+                        body: "",
+                        lines: [workDir],
+                        actions: [retryAction, openRunner],
+                        footer: l10n.t(endedFoot),
+                        cause: .workDir)
+        }
+
+        // Platform / Node incompatibility for DeepSeek Harness (web `ENGINE_UNSUPPORTED`).
+        if !error.isEmpty && DshRuntime.repair(error) == .unsupportedPlatform {
+            return Card(why: l10n.t(P.runnerNeverDshCantRun, named),
+                        body: l10n.t(OrbitL10n.Sessions.transcriptDshUnsupportedDesc),
+                        actions: [openRunner],
+                        footer: l10n.t(waitingFoot),
+                        cause: .engineUnsupported)
+        }
+
         // An Antigravity or DeepSeek Harness engine repair already has a card of its own on this
         // page. One fact, one card (see the type's note).
-        if EngineAuth.antigravityRepair(error) != nil || DshRuntime.repair(error) != nil { return nil }
+        if !error.isEmpty && (EngineAuth.antigravityRepair(error) != nil || DshRuntime.repair(error) != nil) {
+            return nil
+        }
 
-        if isRunnerOffline(error) {
+        if !error.isEmpty && isRunnerOffline(error) {
             return Card(why: l10n.t(P.runnerNeverOffline),
                         body: l10n.t(P.runnerNeverOfflineBody, named),
                         lines: [l10n.t(OrbitL10n.Sessions.consoleDisconnectedTip)],
-                        actions: [Action(kind: .sendItAgain, label: l10n.t(P.runnerNeverSendAgain)),
+                        actions: [retryAction,
                                   Action(kind: .chatAboutThis, label: chatAction(l10n))],
-                        footer: l10n.t(P.runStartMessageFoot))
+                        footer: l10n.t(P.runStartMessageFoot),
+                        cause: .runnerOffline)
         }
 
-        if isRuntimeNotInitialized(error) {
+        if !error.isEmpty && isRuntimeNotInitialized(error) {
             return Card(why: l10n.t(P.runnerNeverDied),
                         body: l10n.t(P.runStartDiedBody, named),
                         lines: [error],
-                        actions: [Action(kind: .sendItAgain, label: l10n.t(P.runnerNeverSendAgain)),
-                                  Action(kind: .openRunner, label: l10n.t(P.runnerNeverOpenRunner))],
-                        footer: l10n.t(P.runnerNeverEndedFoot))
+                        actions: [retryAction, openRunner],
+                        footer: l10n.t(endedFoot),
+                        cause: .engineDied)
         }
 
-        if let upgrade = runnerUpgrade(error, l10n: l10n) {
-            return Card(why: EngineAuth.antigravityTitle(.updateRunner, runnerName: runnerName, l10n: l10n),
-                        body: l10n.t(P.runStartUpgradeBody, [
-                            "machine": .text(machine),
-                            "version": .text(runnerVersion?.isEmpty == false ? runnerVersion!
-                                             : l10n.t(OrbitL10n.Sessions.transcriptUnknownVersion)),
-                            "engine": .text(upgrade.engine), "needs": .text(upgrade.needs)]),
-                        actions: [Action(kind: .openRunner, label: l10n.t(P.runnerNeverOpenRunner))],
-                        footer: l10n.t(P.runStartMessageFoot))
+        if !error.isEmpty {
+            if let upgrade = runnerUpgrade(error, l10n: l10n) {
+                return Card(why: EngineAuth.antigravityTitle(.updateRunner, runnerName: runnerName, l10n: l10n),
+                            body: l10n.t(P.runStartUpgradeBody, [
+                                "machine": .text(machine),
+                                "version": .text(runnerVersion?.isEmpty == false ? runnerVersion!
+                                                 : l10n.t(OrbitL10n.Sessions.transcriptUnknownVersion)),
+                                "engine": .text(upgrade.engine), "needs": .text(upgrade.needs)]),
+                            actions: [openRunner],
+                            footer: l10n.t(P.runStartMessageFoot),
+                            cause: .runnerUpgrade)
+            }
+            if matches(upgradeRegex, in: error) {
+                return Card(why: EngineAuth.antigravityTitle(.updateRunner, runnerName: runnerName, l10n: l10n),
+                            body: "\(error) \(l10n.t(P.runnerNeverUpgradeClause))",
+                            actions: [openRunner],
+                            footer: l10n.t(waitingFoot),
+                            cause: .runnerUpgrade)
+            }
         }
 
-        if let engine = notInstalled(error) {
-            return Card(why: l10n.t(P.runStartNotInstalled, ["engine": .text(engine), "machine": .text(machine)]),
-                        body: l10n.t(OrbitL10n.Sessions.transcriptInstallFromMachines),
-                        actions: [Action(kind: .openRunner, label: l10n.t(P.runnerNeverOpenRunner))],
-                        footer: l10n.t(P.runStartMessageFoot))
+        if !error.isEmpty && !EngineErrors.isConnectionFailureText(error) && matches(signedOutRegex, in: error) {
+            let ready = signedIn && status != .pending
+            let cli = engine.flatMap { $0.isEmpty ? nil : ProviderEngines.cliName($0) } ?? l10n.t(P.runnerNeverThisEngine)
+            let openProviders = Action(kind: .openProviders, label: l10n.t(OrbitL10n.Sessions.consoleManagedOpenMachines))
+            let why: String
+            if ready {
+                if let runnerName, !runnerName.isEmpty {
+                    why = l10n.t(P.runnerNeverSignedInOn, ["engine": .text(cli), "machine": .text(runnerName)])
+                } else {
+                    why = l10n.t(P.runnerNeverSignedIn, ["engine": .text(cli)])
+                }
+            } else {
+                why = l10n.t(P.runnerNeverNeedsAuth, ["engine": .text(cli)])
+            }
+            return Card(why: why,
+                        body: ready
+                            ? l10n.t(task ? P.runnerNeverReadyStart : P.runnerNeverReadySend)
+                            : error,
+                        actions: ready ? [retryAction, openProviders] : [openProviders, retryAction],
+                        footer: l10n.t(waitingFoot),
+                        cause: .engineSignedOut)
+        }
+
+        if !error.isEmpty {
+            if let installed = notInstalled(error) {
+                return Card(why: l10n.t(P.runStartNotInstalled, ["engine": .text(installed), "machine": .text(machine)]),
+                            body: l10n.t(status == .pending ? P.runnerNeverInstallWaiting : OrbitL10n.Sessions.transcriptInstallFromMachines),
+                            actions: [openRunner],
+                            footer: l10n.t(P.runStartMessageFoot),
+                            cause: .engineNotInstalled)
+            }
+            if matches(notInstalledRegex, in: error) {
+                let cli = engine.flatMap { $0.isEmpty ? nil : ProviderEngines.cliName($0) } ?? l10n.t(P.runnerNeverThisEngine)
+                return Card(why: l10n.t(P.runStartNotInstalled, ["engine": .text(cli), "machine": .text(machine)]),
+                            body: l10n.t(status == .pending ? P.runnerNeverInstallWaiting : OrbitL10n.Sessions.transcriptInstallFromMachines),
+                            actions: [openRunner],
+                            footer: l10n.t(P.runStartMessageFoot),
+                            cause: .engineNotInstalled)
+            }
+        }
+
+        // A failure that Transcript already renders as an AutoRetryCard owns its own card even on a
+        // 0-turn run whose auto-retry is off or spent.
+        if !error.isEmpty
+            && (EngineErrors.isUsageLimitErrorText(error) || EngineErrors.isRetryableApiErrorText(error)) {
+            return nil
+        }
+
+        // Nothing named a cause and the run is over with 0 completed turns: the engine never spoke.
+        if status == .failed && (numTurns ?? 0) == 0 {
+            return Card(why: l10n.t(P.runnerNeverDied),
+                        body: error.isEmpty ? l10n.t(P.runnerNeverDiedBody) : "",
+                        lines: error.isEmpty ? [] : [error],
+                        actions: [retryAction, openRunner],
+                        footer: l10n.t(endedFoot),
+                        cause: .engineDied)
         }
 
         return nil
@@ -344,13 +633,6 @@ public enum SessionRunStart {
     /// Anthropic is in a region Anthropic doesn't offer Claude in (docs/claude-region-check-contract.md
     /// §9–§11): the control plane holds the session in the queue, with the refusal in its error. The
     /// web's `regionUnsupported`, board 03's card.
-    ///
-    /// The code says which reason this is; the place comes from `region`, never from the sentence. Its
-    /// ways out are the board's three: another provider for the same Claude Code, another machine, or a
-    /// check now. A runner whose region no longer reads blocked — a check passed, the hold is about to
-    /// release — keeps the server's own words, without the code, rather than a place it no longer
-    /// reports. A turn stopped by a confirmed flip ran: on a control plane that predates the hold it is
-    /// a failed run whose engine spoke, and its sentence stands in the transcript instead (web parity).
     static func regionCard(error: String, machine: String, status: RunStatus, region: RunnerRegionView?,
                            now: Date, timeZone: TimeZone, l10n: OrbitL10n) -> Card? {
         if status == .failed && ClaudeRegion.isStoppedSentence(error) { return nil }
@@ -378,7 +660,19 @@ public enum SessionRunStart {
                     // Held, the message is still queued; a control plane that predates the hold failed the run.
                     footer: l10n.t(status == .failed ? endedFoot : waitingFoot),
                     link: Link(label: ClaudeRegionCopy.supportedRegions(l10n),
-                               url: ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS_URL))
+                               url: ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS_URL),
+                    cause: .regionUnsupported)
+    }
+
+    private static func matches(_ regex: NSRegularExpression?, in text: String) -> Bool {
+        matchText(regex, in: text) != nil
+    }
+
+    private static func matchText(_ regex: NSRegularExpression?, in text: String) -> String? {
+        guard let regex,
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range, in: text) else { return nil }
+        return String(text[range])
     }
 
     /// The word web and this client both use for a run the reaper ended because the machine

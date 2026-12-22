@@ -56,7 +56,7 @@ describe('approval cards in Chinese', () => {
       preview: { needsManualStart: 1, lists: [{ id: 'l', title: 'Release' }] },
     })} />);
     for (const words of [
-      zh('sessions.approvalCreateTaskConfirm'), zh('sessions.approvalCreateIt'), zh('sessions.approvalCreateAndStart'),
+      zh('sessions.approvalCreateTaskConfirm'), zh('sessions.approvalCreateIt'),
       zh('sessions.approvalCreateDoneWhen'), zh('sessions.approvalImpactManual', { count: 1 }),
       zh('sessions.approvalBatchInto', { lists: 'Release' }), zh('sessions.approvalCreateFoldDescription', { chars: '1' }),
     ]) expect(text).toContain(words);

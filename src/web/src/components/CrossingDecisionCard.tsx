@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ReviewCard } from './ReviewCard';
+import { RightOutlined, UpOutlined } from '@ant-design/icons';
 import { useOwnerCardFlip } from './TranslationParts';
 import { CardActionButton, CardActions } from './CardAction';
 import { decideCrossing } from './ProjectCrossingsCard';
@@ -20,7 +20,6 @@ import {
   batchDecidedAt,
   batchReasons,
   batchVerdict,
-  crossingBadge,
   crossingBatches,
   crossingListHead,
   crossingSummary,
@@ -43,10 +42,11 @@ import {
 import './CrossingDecisionCard.css';
 
 /**
- * A batch of cross-project requests into the project this conversation coordinates, as ONE decision
- * card in the criteria card's shape (board docs/mocks/handoff-in-chat): a compact preview — the swap
- * mark, the question, its kind, how many from which project for which criteria — that opens the
- * review, where the owner answers every crossing of the batch with one press.
+ * A batch of cross-project requests into the project this conversation coordinates, as ONE inline
+ * decision card in the conversation: while live, the full card with its route, tasks, reason and
+ * Approve/Refuse actions stands inline (like every other live decision card on web); once answered,
+ * it folds into a compact record card that expands and collapses in place (like
+ * `AnsweredQuestionCard`, never a modal pop-up).
  *
  * Task moves come from the session's own read (`GET /sessions/:id/task-moves`), so the card is drawn
  * both in the session that asked for them and in the target project's coordinator, and one press
@@ -95,7 +95,7 @@ function ReceiptLine({ batch, receipt }: { batch: CrossingBatch; receipt: Crossi
   const { t, resolved } = useLocale();
   const verdict = batchVerdict(batch);
   return (
-    <p className="crossing-decision-receipt">
+    <span className="crossing-decision-receipt">
       {receipt.kind === 'BY_YOU' ? (
         <>
           {`${t('sessions.approvalDecisionRecorded')} · `}
@@ -104,7 +104,7 @@ function ReceiptLine({ batch, receipt }: { batch: CrossingBatch; receipt: Crossi
       ) : (
         `${t('sessions.approvalDecisionRecorded')} · ${anotherEndLine(verdict, t)}`
       )}
-    </p>
+    </span>
   );
 }
 
@@ -151,7 +151,7 @@ export function CrossingDecisionCard({
   const title = live
     ? crossingTitle(batch.kind, batch.rows.length, batch.targetTitle, batch.out, t)
     : answeredTitle(batch.kind, batch.rows.length, verdict, batch.targetTitle, batch.out, t);
-  const badge = live ? crossingBadge(batch.kind, t) : answeredBadge(batch.kind, verdict, batch.out, t);
+  const badge = live ? waitingLine(batch, t) : answeredBadge(batch.kind, verdict, batch.out, t);
   // Once every row went the same way the receipt says it; a row's own state only tells a mixed or
   // still-open batch apart.
   const rowStates = live || verdict === 'MIXED';
@@ -161,78 +161,100 @@ export function CrossingDecisionCard({
   const shown = all ? batch.rows : batch.rows.slice(0, CROSSING_SHOWN_ROWS);
   const hidden = batch.rows.length - shown.length;
   const reasons = batchReasons(batch);
-  const preview = (
-    <>
-      <span className="crossing-decision-head">
-        <span className="crossing-decision-icon" aria-hidden="true">⇄</span>
-        <span className="crossing-decision-title">{title}</span>
-        <span className="crossing-decision-badge">{badge}</span>
-      </span>
-      <span className="crossing-decision-summary">{summary}</span>
-      {refused > 0 ? <span className="crossing-decision-refused-note">{notRecordedNote(refused, t)}</span> : null}
-      {batchRefusal ? <span className="crossing-decision-refused-note">{t('projects.crossingNotRecorded')}</span> : null}
-      <span className="crossing-decision-link">
-        <span>{live ? t('projects.startViewDetailsAndAct') : t('projects.startViewDetails')}</span>
-        <span aria-hidden="true">›</span>
-      </span>
-    </>
+  const detailsBody = (
+    <div className="approval-body crossing-decision-body">
+      <p className="crossing-decision-provenance">{t('projects.crossingProvenance')}</p>
+      <p className="crossing-decision-route"><span>{t('sessions.messageFrom')}</span> {batch.sourceTitle}</p>
+      <p className="crossing-decision-route"><span>{t('projects.criteriaMoveTo')}</span> {batch.out ? t('projects.crossingNoProjectEnd') : batch.targetTitle ?? t('projects.crossingThisProject')}</p>
+      <p className="crossing-decision-label">{crossingListHead(batch.kind, batch.out, t)}</p>
+      <ul className="crossing-decision-list">
+        {shown.map((row) => (
+          <CrossingItem key={row.id} row={row} refusal={refusals[row.id]} showState={rowStates} />
+        ))}
+        {hidden > 0 ? (
+          <li className="crossing-decision-item">
+            <button type="button" className="crossing-decision-more" onClick={() => setAll(true)}>
+              {showMore(hidden, t)}
+            </button>
+          </li>
+        ) : null}
+      </ul>
+      {reasons.length > 0 ? <p className="crossing-decision-label">{reasonsHead(reasons.length, t)}</p> : null}
+      {reasons.map((reason) => (
+        <p key={reason} className="crossing-decision-quote">{`“${reason}”`}</p>
+      ))}
+      {flip.foot}
+      {live ? <p className="crossing-decision-note">{approveConsequence(batch, t)}</p> : null}
+      {live && refused > 0 ? <p className="crossing-decision-refused-note">{notRecordedNote(refused, t)}</p> : null}
+      {live && batchRefusal ? (
+        <p className="crossing-decision-item-refused" role="alert">
+          <strong>{t('projects.crossingNotRecorded')}</strong> {refusalText(batchRefusal)}
+        </p>
+      ) : null}
+    </div>
   );
-  return (
-    <div className={`crossing-decision-wrap${live ? '' : ' is-answered'}`} data-crossing-batch={batch.id}>
-      <ReviewCard
-        id={batch.id}
-        title={title}
-        summary={summary}
-        open={open}
-        onOpenChange={setOpen}
-        preview={{ className: `crossing-decision-preview${live ? '' : ' is-answered'}`, content: preview }}
-      >
-        <div className="approval-card crossing-decision">
-          <div className="approval-head">{title}</div>
-          <div className="approval-body crossing-decision-body">
-            {live ? <p className="crossing-decision-waiting">{waitingLine(batch, t)}</p> : null}
-            <p className="crossing-decision-provenance">{t('projects.crossingProvenance')}</p>
-            <p className="crossing-decision-route"><span>{t('sessions.messageFrom')}</span> {batch.sourceTitle}</p>
-            <p className="crossing-decision-route"><span>{t('projects.criteriaMoveTo')}</span> {batch.out ? t('projects.crossingNoProjectEnd') : batch.targetTitle ?? t('projects.crossingThisProject')}</p>
-            <p className="crossing-decision-label">{crossingListHead(batch.kind, batch.out, t)}</p>
-            <ul className="crossing-decision-list">
-              {shown.map((row) => (
-                <CrossingItem key={row.id} row={row} refusal={refusals[row.id]} showState={rowStates} />
-              ))}
-              {hidden > 0 ? (
-                <li className="crossing-decision-item">
-                  <button type="button" className="crossing-decision-more" onClick={() => setAll(true)}>
-                    {showMore(hidden, t)}
-                  </button>
-                </li>
-              ) : null}
-            </ul>
-            {reasons.length > 0 ? <p className="crossing-decision-label">{reasonsHead(reasons.length, t)}</p> : null}
-            {reasons.map((reason) => (
-              <p key={reason} className="crossing-decision-quote">{`“${reason}”`}</p>
-            ))}
-            {flip.foot}
-            {live ? <p className="crossing-decision-note">{approveConsequence(batch, t)}</p> : null}
-            {batchRefusal ? (
-              <p className="crossing-decision-item-refused" role="alert">
-                <strong>{t('projects.crossingNotRecorded')}</strong> {refusalText(batchRefusal)}
-              </p>
-            ) : null}
-            {receipt ? <ReceiptLine batch={batch} receipt={receipt} /> : null}
+
+  if (live) {
+    return (
+      <div className="crossing-decision-wrap" data-crossing-batch={batch.id}>
+        <div className="approval-card crossing-decision" id={batch.id}>
+          <div className="approval-head crossing-decision-head">
+            <span className="crossing-decision-icon" aria-hidden="true">⇄</span>
+            <span className="crossing-decision-title">{title}</span>
+            <span className="crossing-decision-badge">{badge}</span>
           </div>
-          {live ? (
-            <CardActions className="approval-actions crossing-decision-actions">
-              <CardActionButton tone="primary" disabled={busy} onClick={() => onDecide('APPROVE')}>
-                {labels.approve}
-              </CardActionButton>
-              <CardActionButton tone="secondary" disabled={busy} onClick={() => onDecide('DENY')}>
-                {labels.refuse}
-              </CardActionButton>
-            </CardActions>
-          ) : null}
+          {detailsBody}
+          <CardActions className="approval-actions crossing-decision-actions">
+            <CardActionButton tone="primary" disabled={busy} onClick={() => onDecide('APPROVE')}>
+              {labels.approve}
+            </CardActionButton>
+            <CardActionButton tone="secondary" disabled={busy} onClick={() => onDecide('DENY')}>
+              {labels.refuse}
+            </CardActionButton>
+          </CardActions>
         </div>
-      </ReviewCard>
-      {receipt ? <ReceiptLine batch={batch} receipt={receipt} /> : null}
+      </div>
+    );
+  }
+
+  // Answered: folded compact record card that expands and collapses in place (never a modal sheet),
+  // matching AnsweredQuestionCard (board card-ui-polish ③).
+  return (
+    <div className="crossing-decision-wrap is-answered" data-crossing-batch={batch.id}>
+      <div className={`review-card crossing-decision-inline${open ? ' is-open' : ''}`} id={batch.id}>
+        <button
+          type="button"
+          className="review-card-preview crossing-decision-preview is-answered"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="crossing-decision-head">
+            <span className="crossing-decision-icon" aria-hidden="true">⇄</span>
+            <span className="crossing-decision-title">{title}</span>
+            <span className="crossing-decision-badge">{badge}</span>
+          </span>
+          <span className="crossing-decision-summary">{summary}</span>
+          {receipt ? <ReceiptLine batch={batch} receipt={receipt} /> : null}
+          {open ? null : (
+            <span className="crossing-decision-link">
+              <span>{t('projects.startViewDetails')}</span>
+              <RightOutlined aria-hidden="true" />
+            </span>
+          )}
+        </button>
+        <div className="approval-card crossing-decision is-answered" hidden={!open}>
+          {detailsBody}
+          <button
+            type="button"
+            className="crossing-decision-hide"
+            aria-expanded
+            onClick={() => setOpen(false)}
+          >
+            {t('sessions.approvalCoordinatorHideDetails')}
+            <UpOutlined aria-hidden="true" />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -616,13 +616,15 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         }
     }
     /**
-     * Put back in the composer (web `restoreUndelivered`, and `takeBackUndelivered` for a receipt): the words of a steer that was not
-     * delivered, back in the box under any draft as Withdraw returns them — an explicit press, so a draft keeps its place above them.
-     * Nothing is sent. A steer known only from the server's receipt names its turn ([discard]), which is then discarded (DELETE
-     * …/turns/:turnId) and its row gone from the tail; one the server keeps is said, and the words stay in the box.
+     * Put back in the composer (web `restoreUndelivered`, and `takeBackUndelivered` for a receipt): the words of a steer or failed
+     * pre-echo message that was not delivered, back in the box under any draft as Withdraw returns them — an explicit press, so a
+     * draft keeps its place above them. Nothing is sent. A steer known only from the server's receipt names its turn ([discard]),
+     * which is then discarded (DELETE …/turns/:turnId) and its row gone from the tail; one the server keeps is said, and the words
+     * stay in the box. Remote [files] from a failed pre-echo message are re-staged into the draft best-effort (and cached locally
+     * for thumbnails/previews) without re-uploading.
      */
-    fun putBack(words: String, discard: String? = null) {
-        if (!state.value.loaded || (words.isBlank() && discard == null)) return
+    fun putBack(words: String, discard: String? = null, files: List<StagedAttachment> = emptyList()) {
+        if (!state.value.loaded || (words.isBlank() && discard == null && files.isEmpty())) return
         val id = discard?.let { ObjectId.canonical(it) ?: it }
         if (id != null && (id in state.value.withdrawing || id in state.value.withdrawn)) return
         mutable.update { it.copy(draft = if (words.isBlank()) it.draft else it.draft.under(words.trim()),
@@ -630,6 +632,32 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         launch {
             try {
                 if (words.isNotBlank()) persist()
+                if (files.isNotEmpty()) {
+                    var stagedAny = false
+                    for (file in files) {
+                        val remoteId = file.remoteId ?: file.id
+                        if (state.value.draft.attachments.any { it.remoteId == remoteId }) continue
+                        val localId = UUID.randomUUID().toString()
+                        val bytes = runCatching { api.attachment(remoteId) }.getOrNull()?.takeIf { it.isNotEmpty() }
+                        if (bytes != null) {
+                            runCatching { auth.writeData(handle, DataKind.DRAFT, "$key:attachment:$localId", bytes) }
+                            if (file.mime.startsWith("image/")) seedImage(remoteId) { bytes }
+                        }
+                        val staged = StagedAttachment(
+                            id = localId,
+                            name = file.name,
+                            mime = file.mime,
+                            size = bytes?.size ?: file.size,
+                            remoteId = remoteId,
+                        )
+                        mutable.update { now ->
+                            if (now.draft.attachments.any { it.remoteId == remoteId }) now
+                            else now.copy(draft = now.draft.copy(attachments = now.draft.attachments + staged))
+                        }
+                        stagedAny = true
+                    }
+                    if (stagedAny) persist()
+                }
                 if (discard == null) return@launch
                 try { api.mutation("turns/$discard", method = HttpMethod.DELETE) }
                 catch (cancel: CancellationException) { throw cancel }

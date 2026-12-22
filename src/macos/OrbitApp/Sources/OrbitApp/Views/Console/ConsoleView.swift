@@ -483,6 +483,12 @@ struct ConsoleView: View {
                 DiskLowCardView(sessionID: session.id)
                     .padding(.bottom, .composerBandGap)
             }
+            // Its Cloud Runner is low on memory: the wait card, under the conversation (web `runner_memory_low`).
+            if appModel.session(id: console.sessionID).map(QueuedMemoryLow.holds)
+                ?? QueuedMemoryLow.holds(status: console.sessionStatus, queuedReason: console.sessionQueuedReason) {
+                MemoryLowCardView()
+                    .padding(.bottom, .composerBandGap)
+            }
             // Its paused account holds it: what happened and the ways out (web `AccountPausedCard`), under the conversation.
             if let session = appModel.session(id: console.sessionID), QueuedAccountPaused.holds(session) {
                 AccountPausedCardView(console: console)
@@ -1356,6 +1362,8 @@ private final class TranscriptRowsMemo {
         let chatCards: [TranscriptChatCard]
         let watches: [String: WatchSessionSummary]
         let settledFoldsOpen: Set<String>
+        let undeliveredRetry: UserBubble?
+        let replacedAcceptedID: String?
     }
 
     typealias Value = (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run])
@@ -1576,7 +1584,8 @@ struct TranscriptView: View {
             hasHandoff: app.session(id: console.sessionID)?.coordinatorHandoffReceived != nil,
             hasCreatedWorkspace: console.createdWorkspaceLine != nil,
             working: console.showWorkingIndicator,
-            conversationCreatedAt: conversationCreatedAt)
+            conversationCreatedAt: conversationCreatedAt,
+            hasUndeliveredRetry: console.undeliveredRetryBubble != nil)
     }
 
     /// Whether the load-earlier row is offered at all. Gated to the same floor as `ScrollTracker`:
@@ -2138,7 +2147,9 @@ struct TranscriptView: View {
             createdWorkspace: console.createdWorkspaceLine,
             chatCards: chatCards?.cards ?? [],
             watches: app.watches?.summaries ?? [:],
-            settledFoldsOpen: settledFoldsOpen)
+            settledFoldsOpen: settledFoldsOpen,
+            undeliveredRetry: console.undeliveredRetryBubble,
+            replacedAcceptedID: console.undeliveredPlaceholderID)
         return rowsMemo.value(for: key) {
             let built = builtRows
             #if os(iOS)
@@ -2165,6 +2176,8 @@ struct TranscriptView: View {
                              watchName: watchWakeName,
                              handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
                              createdWorkspace: console.createdWorkspaceLine,
+                             undeliveredRetry: console.undeliveredRetryBubble,
+                             replacedAcceptedID: console.undeliveredPlaceholderID,
                              chatCards: chatCards?.cards ?? [])
     }
 
@@ -2445,7 +2458,7 @@ struct TranscriptView: View {
         case .promotionApproval(let promotionID):
             openPromotionReview(promotionID)
         case .criteriaDecision, .acceptanceConfirmation, .startProject, .criteriaChange,
-             .ownerConfirmation, .coordinatorQuestion, .crossingBatch, .projectDone:
+             .ownerConfirmation, .coordinatorQuestion, .projectDone:
             openApprovalReview(.delivered(card))
         default:
             break
@@ -2948,6 +2961,7 @@ private struct TranscriptInsertsKey: Equatable {
     let hasCreatedWorkspace: Bool
     let working: Bool
     let conversationCreatedAt: String?
+    let hasUndeliveredRetry: Bool
 }
 
 /// A transcript scroll waiting for the next update to make it (`TranscriptView.heldScroll`).
