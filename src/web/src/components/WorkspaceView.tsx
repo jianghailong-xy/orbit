@@ -3,7 +3,7 @@ import { usePanelWidth } from '../lib/usePanelWidth';
 import { useLoadsInFlight } from '../lib/loadsInFlight';
 import { useFirstReadsInFlight } from '../lib/firstReadsInFlight';
 import { useRevealHeld } from '../lib/useRevealHeld';
-import { useStripsHeld } from '../lib/useStripsHeld';
+import { useStripsHeld, useWaitsForStrips } from '../lib/useStripsHeld';
 import { PanelResizer } from './ui/PanelResizer';
 import { modelAfterCurrent, modelAfterLimit } from '../lib/quotaWindow';
 import { renderSegments, useLocale, type Translator } from '../lib/locale';
@@ -7991,8 +7991,8 @@ export function WorkspaceView({
   const firstReadsInFlight = useFirstReadsInFlight();
   const loadsInFlight = useLoadsInFlight();
   const transcriptLanded = !!selectedId && eventsSessionId === selectedId && !seeding;
-  // The strips docked above the composer appear together, and with the conversation when it is held:
-  // one adjustment of its height at most, not one for each strip.
+  // The strips docked above the composer appear together, and in the same frame as the conversation
+  // however it was opened: drawn after it, they took their height from a conversation already read.
   const stripsSessionId = selectedId && !selectedTrashed ? selectedId : null;
   const stripsHeld = useStripsHeld({
     sessionId: stripsSessionId,
@@ -8003,17 +8003,29 @@ export function WorkspaceView({
           sessionBackgroundQuery(stripsSessionId).queryKey,
           sessionCreatedTasksQuery(stripsSessionId).queryKey,
           sessionSandboxesKey(stripsSessionId),
+          // The decisions bar, and a coordinator's strip of what its project is waiting on.
+          pendingDecisionsQuery(stripsSessionId).queryKey,
+          ...(coordinatedProjectId
+            ? [projectOpenItemsQuery(coordinatedProjectId).queryKey, pendingCriteriaDecisionsQuery(coordinatedProjectId).queryKey]
+            : []),
         ]
       : [],
     ready: !!stripsSessionId && subagentRunsKnown(stripsSessionId),
   });
-  const revealHeld = useRevealHeld({
+  const coldHeld = useRevealHeld({
     sessionId: selectedId ?? null,
     seeding: !!selectedId && eventsSessionId === selectedId && seeding,
     landed: transcriptLanded,
     eligible: transcriptEvents.length > 0 && !recordAt && !chatReveal && !waitingReveal,
     pending: settling || stripsHeld || firstReadsInFlight || loadsInFlight,
   });
+  const waitsForStrips = useWaitsForStrips({
+    sessionId: selectedId ?? null,
+    landed: transcriptLanded,
+    hasRows: transcriptEvents.length > 0,
+    stripsHeld,
+  });
+  const revealHeld = coldHeld || waitsForStrips;
   const stripsHidden = stripsHeld || revealHeld || (!!stripsSessionId && seeding);
   // They take their height from the conversation: put it back where it stood in the same commit.
   useLayoutEffect(() => {
@@ -14679,7 +14691,9 @@ export function WorkspaceView({
             nobody sent. One line until it is asked to be more. */}
         {/* What waits on the reader goes in the top capsule now (the line); the one fold it has
             left, the submissions this session is the one to fix, stays a bar of its own here. */}
-        {selectedId && !selectedTrashed && !isMobile && decisionStrip('fold')}
+        {selectedId && !selectedTrashed && !isMobile && (
+          <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>{decisionStrip('fold')}</div>
+        )}
 
 
         <div className="workspace-scroll-wrap">
@@ -15265,6 +15279,7 @@ export function WorkspaceView({
           rows={pendingTrayRows}
           note={selectedEngine === AgentProvider.CURSOR ? cursorQueueNote(t) : null}
         />
+        <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>
         {selectedId && coordinatorWaitingMode && (
           <CoordinatorWaitingStrip
             key={`coord-wait:${selectedId}:${coordinatorWaitingMode}`}
@@ -15320,7 +15335,6 @@ export function WorkspaceView({
           machine={runnerShownName}
           signInEngines={installedLogins(runner.engines)}
         />
-        <div className={`composer-strips${stripsHidden ? ' strips-held' : ''}`}>
         {/* What this session is waiting on: live watches it observes. A watch waits on the server,
             not in a process, so it gets its own strip rather than a row in the tray below
             (docs/watch-contract.md §9.2). Hidden when there are none. */}
