@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import type { AccountKind } from '@prisma/client';
 import type { CloneReport, CloneRequest, RunnerGitCredentialAnswer, WorkspaceCloneState } from '@orbit/shared';
 import { redactSecrets } from '../common/secret-redaction';
 import { PrismaService } from '../prisma/prisma.service';
@@ -46,7 +47,20 @@ const workspaceNotFound = () => new NotFoundException({ code: 'WORKSPACE_NOT_FOU
 const credentialRefused = (message: string) => new ForbiddenException({ code: 'GIT_CREDENTIAL_REFUSED', message });
 const repoForbidden = () =>
   new ForbiddenException({ code: 'GITHUB_REPO_FORBIDDEN', message: 'Your GitHub account cannot reach that repository through Orbit\'s GitHub App.' });
+const installationForbidden = () =>
+  new ForbiddenException({ code: 'GITHUB_REPO_FORBIDDEN', message: 'Orbit\'s GitHub App can no longer reach this workspace\'s repository. Add it to the App on GitHub.' });
+const notConfigured = () =>
+  new ConflictException({ code: 'GITHUB_NOT_CONFIGURED', message: 'GitHub is not set up on this Orbit. Ask an administrator.' });
 const unavailable = () => new BadGatewayException({ code: 'GITHUB_UNAVAILABLE', message: "GitHub didn't answer. Try again in a moment." });
+
+/** What says whether a workspace's account still reaches its repository: selected with the workspace. */
+export const GITHUB_REPOSITORY_OF = { ownerId: true, githubRepoId: true, githubInstallationId: true, owner: { select: { kind: true } } } as const;
+export interface GithubRepositoryOf {
+  ownerId: string;
+  githubRepoId: bigint | null;
+  githubInstallationId: bigint | null;
+  owner: { kind: AccountKind };
+}
 
 interface CachedToken {
   token: string;
@@ -74,7 +88,7 @@ export class GithubWorkspaceService {
   /** `<installationId>:<repoId>` → the token minted for that repository alone. */
   private readonly tokens = new Map<string, CachedToken>();
   private readonly minting = new Map<string, Promise<CachedToken>>();
-  /** `<ownerId>:<repoId>` → the last time GitHub said the owner can see it, and what it is called now. */
+  /** `<ownerId>:<repoId>` → the last time GitHub said the owner, or the team's installation, can see it, and its name now. */
   private readonly access = new Map<string, AccessCheck>();
 
   constructor(
@@ -92,14 +106,15 @@ export class GithubWorkspaceService {
    *     (409 WORKSPACE_NOT_FROM_GITHUB otherwise);
    *   - `host` is github.com;
    *   - GitHub is set up, the owner's connection is one GitHub takes, and within the last ten minutes GitHub said the
-   *     owner can see the repository (read again otherwise, with the owner's own user token);
+   *     owner can see the repository (read again otherwise, with the owner's own user token); in a team, that the App's
+   *     installation the workspace was made from still reaches it (docs/team-design.md §8.2), whoever picked it;
    *   - `path` is that repository as GitHub calls it now, found by its id, so a rename keeps working.
    * Then an installation token for that repository alone.
    */
   async gitCredential(runner: { id: string; ownerId: string }, input: { workspaceId: string; host: string; path: string }): Promise<RunnerGitCredentialAnswer> {
     const attachment = await this.prisma.workspaceMachine.findFirst({
       where: { workspaceId: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: { deletedAt: null } },
-      select: { workspace: { select: { ownerId: true, source: true, githubRepoId: true } } },
+      select: { workspace: { select: { ...GITHUB_REPOSITORY_OF, source: true } } },
     });
     const workspace = attachment?.workspace;
     if (!workspace) throw workspaceNotFound();
@@ -109,10 +124,8 @@ export class GithubWorkspaceService {
     if (input.host.trim().toLowerCase() !== GITHUB_GIT_HOST) throw credentialRefused(`Orbit answers git credentials for ${GITHUB_GIT_HOST} only.`);
     const repoId = workspace.githubRepoId.toString();
     const app = await this.config.credentials();
-    if (!app) {
-      throw new ConflictException({ code: 'GITHUB_NOT_CONFIGURED', message: 'GitHub is not set up on this Orbit. Ask an administrator.' });
-    }
-    const seen = await this.ownerSees(workspace.ownerId, repoId);
+    if (!app) throw notConfigured();
+    const seen = await this.accountSees(workspace);
     if (githubRepoPath(input.path) !== seen.fullName.toLowerCase()) {
       throw credentialRefused('That path is not this workspace\'s repository.');
     }
@@ -120,10 +133,40 @@ export class GithubWorkspaceService {
     return { username: 'x-access-token', password: token.token, expiresAt: token.expiresAt.toISOString() };
   }
 
-  /** The repository `repoId` as GitHub calls it now, when the owner can see it (§5.4's access check, shared by Push as
-   *  me's credential door). */
-  async repositoryFullName(ownerId: string, repoId: string): Promise<string> {
-    return (await this.ownerSees(ownerId, repoId)).fullName;
+  /** The workspace's repository as GitHub calls it now, when its account can see it (§5.4's access check, shared by Push
+   *  as me's credential door). */
+  async repositoryFullName(workspace: GithubRepositoryOf): Promise<string> {
+    return (await this.accountSees(workspace)).fullName;
+  }
+
+  /** `ownerSees` for a personal account, whose one person's connection it is; the installation's own view in a team. */
+  private accountSees(workspace: GithubRepositoryOf): Promise<AccessCheck> {
+    return workspace.owner.kind === 'TEAM' ? this.installationSees(workspace) : this.ownerSees(workspace.ownerId, String(workspace.githubRepoId));
+  }
+
+  /**
+   * The team's workspace still reaches its repository through the installation it was made from, as GitHub said within
+   * the last ten minutes. An ADMIN proved they could see the repository when they made the workspace; from then on it
+   * is the installation's to give and to take away, and no member's connection is read.
+   */
+  private async installationSees(workspace: GithubRepositoryOf): Promise<AccessCheck> {
+    const repoId = String(workspace.githubRepoId);
+    if (workspace.githubInstallationId === null) throw installationForbidden();
+    const installationId = String(workspace.githubInstallationId);
+    const key = `${workspace.ownerId}:${installationId}:${repoId}`;
+    const held = this.access.get(key);
+    if (held && Date.now() - held.at < GITHUB_ACCESS_RECHECK_MS) return held;
+    this.access.delete(key);
+    const app = await this.config.credentials();
+    if (!app) throw notConfigured();
+    const { token } = await this.installationToken(app, installationId, repoId, 'this repository');
+    const repo = await this.github.repositoryById(token, repoId).catch((error: unknown) => {
+      if (error instanceof GithubCallError && [401, 403, 404].includes(error.status)) throw installationForbidden();
+      throw unavailable();
+    });
+    const check = { at: Date.now(), fullName: repo.fullName, installationId };
+    this.access.set(key, check);
+    return check;
   }
 
   /** The owner can see the repository on GitHub, as GitHub said within the last ten minutes. */

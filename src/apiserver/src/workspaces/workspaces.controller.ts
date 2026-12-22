@@ -36,9 +36,9 @@ export class WorkspacesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateWorkspaceDto) {
-    return this.workspaces.create(user.ownerId, dto);
+    return this.workspaces.create(user.ownerId, dto, user.actorId);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: 'LIST' })

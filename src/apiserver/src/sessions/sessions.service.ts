@@ -2177,11 +2177,13 @@ export class SessionsService {
     ownerId: string,
     runner: { id: string } & NewWorkspaceRunner,
     ask: NewWorkspaceGithubAsk,
+    /** Who is asking: a repository is picked from what their own GitHub connection sees (docs/team-design.md §8.2). */
+    personId = ownerId,
   ): Promise<NewWorkspaceTarget> {
     if (!this.githubConnections) {
       throw new ConflictException({ code: 'GITHUB_NOT_CONNECTED', message: 'Connect GitHub in Settings → Integrations first.' });
     }
-    const repo = await this.githubConnections.reachableRepository(ownerId, ask.repoId, { fresh: true });
+    const repo = await this.githubConnections.reachableRepository(personId, ask.repoId, { fresh: true });
     if (!repo) {
       throw new ForbiddenException({
         code: 'GITHUB_REPO_FORBIDDEN',

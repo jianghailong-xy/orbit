@@ -127,7 +127,7 @@ export class WorkspacesService {
 
   /** Where `github` puts the workspace and what it clones (docs/mocks/github-workspace board 04): read, and refused, as
    *  POST /sessions `newWorkspace.github` is (SessionsService.githubWorkspaceFor). */
-  private async githubTargets(ownerId: string, dto: CreateWorkspaceDto, ids: string[]): Promise<NewWorkspaceTarget[]> {
+  private async githubTargets(ownerId: string, dto: CreateWorkspaceDto, ids: string[], personId: string): Promise<NewWorkspaceTarget[]> {
     if (dto.workDir !== undefined || dto.newFolder !== undefined) {
       throw new BadRequestException('Send one of workDir, newFolder and github');
     }
@@ -136,15 +136,16 @@ export class WorkspacesService {
       where: { id, ownerId },
       select: { id: true, reposRoot: true, capabilities: true, capabilitiesReportedAt: true, managedRunner: { select: { id: true } }, status: true, ...RUNNER_BEATS },
     })));
-    // Resolve the repository once under the owner's GitHub grant. Every checkout uses that same repo and ref.
-    const first = await this.sessions.githubWorkspaceFor(ownerId, runners[0], ask);
+    // Resolve the repository once under the GitHub grant of the person asking. Every checkout uses that same repo and ref.
+    const first = await this.sessions.githubWorkspaceFor(ownerId, runners[0], ask, personId);
     return [first, ...runners.slice(1).map(runner => {
       const root = cloneRootOn(runner);
       return { ...first, runnerId: runner.id, workDir: newFolderPath(root, first.name) };
     })];
   }
 
-  async create(ownerId: string, dto: CreateWorkspaceDto) {
+  /** `personId`: who is asking, whose GitHub connection a repository is picked with. */
+  async create(ownerId: string, dto: CreateWorkspaceDto, personId = ownerId) {
     await this.assertOwnedRunner(ownerId, dto.targetRunnerId);
     if (dto.source && (dto.source === 'GITHUB') !== (dto.github !== undefined)) throw new BadRequestException('source and github disagree');
     if (dto.source === 'MACHINE' && !dto.runnerId) throw new BadRequestException('Machine workspaces need a runnerId');
@@ -163,7 +164,7 @@ export class WorkspacesService {
       ids = [selected.id];
     }
     for (const id of ids) await this.assertOwnedRunner(ownerId, id);
-    const clones = dto.github ? await this.githubTargets(ownerId, dto, ids) : [];
+    const clones = dto.github ? await this.githubTargets(ownerId, dto, ids, personId) : [];
     const cloned = clones[0];
     const name = dto.name ?? cloned?.clone?.repoUrl.split('/').pop()?.replace(/\.git$/, '');
     if (!name) throw new BadRequestException('Workspace name is required');

@@ -5,7 +5,7 @@ import { storedRefusal } from '../projects/pull-request-landing';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { GithubConnectionService, type OwnerTokenRetirement } from './github-connection.service';
-import { GITHUB_GIT_HOST, GithubWorkspaceService, githubRepoPath } from './github-workspace.service';
+import { GITHUB_GIT_HOST, GITHUB_REPOSITORY_OF, GithubWorkspaceService, githubRepoPath } from './github-workspace.service';
 
 /** What a PUSH_AS_ME request names (docs/design/protected-branch-landing.md §5.2): one landing's push. */
 export interface PushAsMeRequest {
@@ -77,7 +77,7 @@ export class PushAsMeService {
     if (!UUID.test(leaseOwner)) throw refused('A Push as me request names the lease it holds.');
     const attachment = await this.prisma.workspaceMachine.findFirst({
       where: { workspaceId: input.workspaceId, runnerId: runner.id, ownerId: runner.ownerId, deletedAt: null, workspace: { deletedAt: null } },
-      select: { workspace: { select: { id: true, ownerId: true, source: true, githubRepoId: true, landingMode: true } } },
+      select: { workspace: { select: { ...GITHUB_REPOSITORY_OF, id: true, source: true, landingMode: true } } },
     });
     const workspace = attachment?.workspace;
     if (!workspace) throw new NotFoundException({ code: 'WORKSPACE_NOT_FOUND', message: 'No workspace of this runner by that id.' });
@@ -90,7 +90,7 @@ export class PushAsMeService {
     const target = forJob
       ? await this.jobAttempt(runner, workspace.id, leaseOwner, input)
       : await this.mergeAttempt(runner, workspace, leaseOwner, input);
-    const fullName = await this.workspaces.repositoryFullName(workspace.ownerId, workspace.githubRepoId.toString());
+    const fullName = await this.workspaces.repositoryFullName(workspace);
     if (githubRepoPath(input.path) !== fullName.toLowerCase()) throw refused('That path is not this workspace\'s repository.');
     // Once per attempt: the compare-and-set comes before the token is read, so two racing requests cannot both get it.
     const won = forJob ? await this.takeJob(target.id, leaseOwner, target.generation as bigint) : await this.takeMerge(target.id, leaseOwner, target.operation as string);
