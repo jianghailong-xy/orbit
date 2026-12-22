@@ -76,6 +76,6 @@ listbox and option roles, and the result count, the empty state and the error ar
 Semantic search, filters, a full results page, recently opened documents, a link to the wiki chat from no results, search from a
 reading page in the native apps, highlighting the matched sentence after opening it, and the older topic articles.
 
-## 6. Open decisions for the owner
-1. Default scope: the current wiki (proposed; the reviewer agrees) or all wikis.
-2. Order: documents first (proposed; the reviewer agrees) or entries first.
+## 6. Decided by the owner (2026-12-23)
+1. Default scope: the current wiki.
+2. Order: documents first, then entries.
