@@ -4891,7 +4891,6 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // Revision 4's reopening (0314): one op at a time, each inside `reopenVerifications`' own
   // per-op transaction and in the order it states.
   { at: 'wiki/wiki.service.ts#reopenRejectedOp', under: 'wiki.reopenVerifications — an add\'s lineage proposed again through applyOp, then the op\'s verdict moved into its history by one UPDATE predicated on the rejection still standing, then its changeset opened again' },
-  { at: 'wiki/wiki.service.ts#verifyTaintedOp', under: 'wiki.reopenVerifications — the op by one UPDATE predicated on it still waiting for the owner, after the unlocked reads of the space and an amend\'s entry that decide whether Automatic takes it' },
   { at: 'wiki/wiki.service.ts#verifyWaitingOp', under: 'wiki.reopenVerifications and wiki.verifyWaitingOpsForMaintenance — the op by one UPDATE predicated on it still waiting for the owner, after the unlocked reads of the space and an amend\'s entry that decide whether Automatic takes it' },
   // The follow job's facts (migration 0477): joined under the space's lock, and a press's sections marked stale.
   { at: 'wiki/wiki-docs-follow.ts#joinFact', under: 'wiki.followDocs, and a chat\'s press (C6, contract `docs.follow.triggers.press`) after the documents it marked — the wiki_space row (rank 60) FOR NO KEY UPDATE, then the space\'s newest queued docs_follow wiki_job (60) FOR UPDATE and one UPDATE of it, or one INSERT of a new one; it takes no lock above rank 60 and none its caller did not state' },
