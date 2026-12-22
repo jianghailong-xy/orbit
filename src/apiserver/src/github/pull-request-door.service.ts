@@ -646,11 +646,12 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       const [session] = await tx.$queryRaw<Array<{
         id: string; ownerId: string; taskId: string | null; branch: string | null; mergeStatus: string | null;
         mergePullRequestId: string | null; mergeOperationId: string | null; mergeRequestedBy: string | null;
-        mergeCheckpointId: string | null;
+        mergeRequestedById: string | null; mergeCheckpointId: string | null;
       }>>(Prisma.sql`
         SELECT "id", "owner_id" AS "ownerId", "task_id" AS "taskId", "branch", "merge_status" AS "mergeStatus",
                "merge_pull_request_id" AS "mergePullRequestId", "merge_operation_id" AS "mergeOperationId",
-               "merge_requested_by" AS "mergeRequestedBy", "merge_checkpoint_id" AS "mergeCheckpointId"
+               "merge_requested_by" AS "mergeRequestedBy", "merge_requested_by_id" AS "mergeRequestedById",
+               "merge_checkpoint_id" AS "mergeCheckpointId"
           FROM "session"
          WHERE "id" = ${row.sessionId}::uuid AND "owner_id" = ${row.ownerId}::uuid
          FOR UPDATE`);
@@ -695,6 +696,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         message: null,
         operationId: session.mergeOperationId,
         requestedBy: session.mergeRequestedBy === 'USER' || session.mergeRequestedBy === 'AGENT' ? session.mergeRequestedBy : null,
+        requestedById: session.mergeRequestedById,
         checkpointId: session.mergeCheckpointId
           ?? (await checkpointIdForCommit(tx, { ownerId: session.ownerId, taskId: session.taskId, commitSha: sourceSha })),
         pullRequest: { number: row.number as number, url: row.url as string, mergeMethod, mergedBy },

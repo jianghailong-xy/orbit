@@ -2913,6 +2913,8 @@ model Session {
   /// or one queued before the column existed. The merge result copies it into its receipt's
   /// `detail.requestedBy`.
   mergeRequestedBy     String?   @map("merge_requested_by")
+  /// The person who pressed, where that is USER (2390). No foreign key: it is history.
+  mergeRequestedById   String?   @map("merge_requested_by_id") @db.Uuid
   // Fresh for every queued attempt. Runner results must echo this UUID, so a
   // delayed result from an attempt cleared by Resume cannot complete a later one.
   mergeOperationId     String?   @map("merge_operation_id") @db.Uuid

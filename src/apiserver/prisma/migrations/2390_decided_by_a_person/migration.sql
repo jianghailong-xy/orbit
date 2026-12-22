@@ -17,8 +17,9 @@
 --   project_promotion.decided_by_id    who declined the merge or called it back (confirmed_by_user_id: who confirmed it)
 --   project_landing_candidate
 --     .decided_by_id                   who approved, declined or called back the landing. NULL when nobody was asked
--- The four are history, with no foreign key, as approval.decided_by_id has none. They are NULL on every row there is: a
--- decision made before this file was the account's own person's.
+--   session.merge_requested_by_id      who pressed Merge, where merge_requested_by is USER
+-- The columns are history, with no foreign key, as approval.decided_by_id has none. They are NULL on every row there is:
+-- a decision made before this file was the account's own person's.
 --
 -- ROLLBACK
 -- --------
@@ -27,7 +28,7 @@
 --
 -- LOCKS
 -- -----
--- ACCESS EXCLUSIVE on the five tables, for catalog changes only: the columns are nullable, and the CHECK is added NOT
+-- ACCESS EXCLUSIVE on the six tables, for catalog changes only: the columns are nullable, and the CHECK is added NOT
 -- VALID and then validated, which reads task_owner_decision without blocking its writers. Asked for 100 ms at a time,
 -- all given back when one is not free, 1 s apart, up to 100 tries (as 2360), so no request queues behind it. No row is
 -- written.
@@ -44,6 +45,7 @@ BEGIN
   PERFORM set_config('lock_timeout', '100ms', true);
   LOOP
     BEGIN
+      ALTER TABLE "session" ADD COLUMN IF NOT EXISTS "merge_requested_by_id" UUID;
       ALTER TABLE "project" ADD COLUMN IF NOT EXISTS "done_by_id" UUID;
       ALTER TABLE "project_criterion_confirmation"
         ADD COLUMN IF NOT EXISTS "decided_by_id" UUID,

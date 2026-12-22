@@ -393,7 +393,7 @@ import {
   readByRunningSubagent,
   runningSubagentCards,
 } from './abandoned-approvals';
-import { assertAdmin, decidersFor } from '../auth/work-decisions';
+import { assertAdmin, assertInCharge, decidersFor } from '../auth/work-decisions';
 import { ASKED_CARD, assertAnswersCard, cardDeciders } from './card-deciders';
 import { holdsWorkspaceWriteValues, withoutEnvValues } from './workspace-write-card-values';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -10687,12 +10687,15 @@ export class SessionsService {
       previewId?: string;
       /** Who pressed (§10.6 O-R3): the owner's credential, or a session. Recorded with the operation. */
       requestedBy?: MergeRequester;
+      /** The person who pressed: the landing is theirs to decide, so in a team the one the session answers to. */
+      requestedById?: string;
       /** The session asked to merge ITSELF, which it can only do from inside one of its own turns: a
        *  turn that is running is waited out (`mergeAfterTurnAt`) rather than refused, see queueMerge. */
       selfRequest?: boolean;
     } = {},
   ) {
     await this.assertEngineSession(ownerId, id);
+    if (options.requestedById) await assertInCharge(this.prisma, ownerId, options.requestedById, { sessionId: id });
     if (options.recoveryAction && !['preview', 'apply', 'sync-local', 'confirm-landed'].includes(options.recoveryAction)) {
       throw new BadRequestException('invalid merge recovery action');
     }
@@ -10803,7 +10806,8 @@ export class SessionsService {
     id: string,
     target: string | null,
     options: {
-      recoveryAction?: MergeRecoveryAction; previewId?: string; requestedBy?: MergeRequester; selfRequest?: boolean;
+      recoveryAction?: MergeRecoveryAction; previewId?: string; requestedBy?: MergeRequester; requestedById?: string | null;
+      selfRequest?: boolean;
     },
     also: Pick<Prisma.SessionUncheckedUpdateInput, 'mergeRepairTurnEndedAt'> = {},
   ) {
@@ -10911,7 +10915,10 @@ export class SessionsService {
       throw new ConflictException(`${gate.decision}: ${gate.detail}`);
     }
     if (options.recoveryAction === 'confirm-landed') {
-      return { outcome: { alreadyLanded: await this.confirmLanded(tx, session, recovery!) }, operationId: null, queuedOn: null };
+      return {
+        outcome: { alreadyLanded: await this.confirmLanded(tx, session, recovery!, options.requestedById) },
+        operationId: null, queuedOn: null,
+      };
     }
 
     const operationId = randomUUID();
@@ -10927,6 +10934,7 @@ export class SessionsService {
         // §10.6 O-R3: who pressed, for the receipt the result writes. Null for an operation the server
         // queued itself (a check after a repair turn), which lands nothing.
         mergeRequestedBy: options.requestedBy ?? null,
+        mergeRequestedById: options.requestedById ?? null,
         mergeOperationId: operationId,
         // `[K6]` §7: which checkpoint THIS operation was authorised for, persisted with the
         // operation id it is part of. When the result comes back the server checks the reported
@@ -10962,6 +10970,7 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     session: { id: string; ownerId: string; taskId: string | null; branch: string | null },
     recovery: MergeRecovery,
+    confirmedById?: string | null,
   ) {
     const sourceSha = recovery.sourceSha!;
     const tip = /^[0-9a-f]{40}$/.test(recovery.remoteSha ?? '') ? recovery.remoteSha! : null;
@@ -11005,6 +11014,7 @@ export class SessionsService {
         recordedBy: 'USER',
         detail: {
           source: 'confirm-landed',
+          ...(confirmedById ? { requestedById: confirmedById } : {}),
           previewId: recovery.previewId,
           ...(recovery.checkedAt ? { checkedAt: recovery.checkedAt } : {}),
           // The origin commit that carries each of the session's: what keeps this row checkable later.
@@ -11128,7 +11138,7 @@ export class SessionsService {
         where: { id },
         select: {
           ownerId: true, ...TURN_STATE_SELECT, cancelRequestedAt: true, mergeStatus: true,
-          mergePullRequestId: true, mergeRequestedBy: true,
+          mergePullRequestId: true, mergeRequestedBy: true, mergeRequestedById: true,
         },
       });
       if (session.mergeStatus !== 'pull_request' || session.mergePullRequestId !== pullRequestId) return 'MOVED_ON' as const;
@@ -11140,7 +11150,7 @@ export class SessionsService {
         ? session.mergeRequestedBy as MergeRequester
         : undefined;
       try {
-        const queued = await this.queueMerge(tx, session.ownerId, id, target, { requestedBy });
+        const queued = await this.queueMerge(tx, session.ownerId, id, target, { requestedBy, requestedById: session.mergeRequestedById });
         queuedOn = queued.queuedOn;
         return queued.operationId ? 'QUEUED' as const : 'MOVED_ON' as const;
       } catch (error) {

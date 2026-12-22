@@ -324,6 +324,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
         if (session.mergeStatus === 'merged') return { settled: 'the session was merged meanwhile' };
         await this.sessions.mergeToMain(ownerId, write.sessionId!, write.mergeTarget ?? undefined, undefined, {
           ...(write.requestedBy ? { requestedBy: write.requestedBy } : {}),
+          ...(write.requestedById ? { requestedById: write.requestedById } : {}),
         });
         return {};
       }

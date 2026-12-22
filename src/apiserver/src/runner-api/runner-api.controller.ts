@@ -12248,6 +12248,7 @@ export class RunnerApiController {
           mergeRecoveryAction: string | null;
           mergeRecovery: unknown;
           mergeRequestedBy: string | null;
+          mergeRequestedById: string | null;
           mergeOwnerTokenFor: string | null;
         }>
       >`
@@ -12261,6 +12262,7 @@ export class RunnerApiController {
                "merge_recovery_action" AS "mergeRecoveryAction",
                "merge_recovery" AS "mergeRecovery",
                "merge_requested_by" AS "mergeRequestedBy",
+               "merge_requested_by_id" AS "mergeRequestedById",
                "merge_owner_token_for" AS "mergeOwnerTokenFor"
         FROM "session"
         WHERE id = ${sessionId}::uuid AND "assigned_runner_id" = ${runner.id}::uuid
@@ -12372,6 +12374,7 @@ export class RunnerApiController {
             kind: 'MERGE', sessionId, taskId: current.taskId, projectId,
             mergeTarget: current.mergeTarget,
             requestedBy: current.mergeRequestedBy === 'USER' || current.mergeRequestedBy === 'AGENT' ? current.mergeRequestedBy : null,
+            ...(current.mergeRequestedById ? { requestedById: current.mergeRequestedById } : {}),
           },
         });
       }
@@ -12468,6 +12471,7 @@ export class RunnerApiController {
           requestedBy: current.mergeRequestedBy === 'USER' || current.mergeRequestedBy === 'AGENT'
             ? current.mergeRequestedBy
             : null,
+          requestedById: current.mergeRequestedById,
           // CP4: which verified point this landing is about, when there is one. Null for every
           // merge not under convergence management, which is almost all of them.
           // The checkpoint the SERVER authorised, for a landing it has just proved is that

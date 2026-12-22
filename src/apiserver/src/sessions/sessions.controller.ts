@@ -841,7 +841,7 @@ export class SessionsController {
    *  the queued acknowledgement the Merge button has always read. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Post(':id/merge')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   mergeToMain(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -853,7 +853,7 @@ export class SessionsController {
     // session is the owner; a request made from a session is not, whatever credential it carries.
     return this.sessions.mergeToMain(user.ownerId, id, dto?.targetBranch, dto?.waitSeconds, {
       rememberTarget: true, recoveryAction: dto?.recoveryAction, previewId: dto?.previewId,
-      requestedBy: actingSessionId?.trim() ? 'AGENT' : 'USER',
+      ...(actingSessionId?.trim() ? { requestedBy: 'AGENT' } : { requestedBy: 'USER', requestedById: user.actorId }),
     });
   }
 
