@@ -89,6 +89,21 @@ class SessionCardPlacementTest {
         assertEquals(listOf(old), SessionCardPlacement.place(created, paged, listOf(old), hasOlder = true).after[0])
     }
 
+    @Test fun settledExceptionsBeforeConversationCreatedAtAreFilteredOutWhileLiveOnesCrossBoundary() {
+        val beforeSettled = exceptionCard("before-settled", escalatedAt = "2026-12-07T14:00:00Z", settled = true)
+        val beforeLive = exceptionCard("before-live", escalatedAt = "2026-12-07T14:00:00Z", settled = false)
+        val afterSettled = exceptionCard("after-settled", escalatedAt = "2026-12-07T16:15:00Z", settled = true)
+
+        val placed = SessionCardPlacement.place(created, rowTimes, listOf(beforeSettled, beforeLive, afterSettled))
+        assertEquals(listOf(beforeLive, afterSettled), placed.head)
+        assertTrue(placed.after.isEmpty())
+        assertTrue(placed.tail.isEmpty())
+
+        assertFalse(CoordinatorCleanStart.drawsCard(created, beforeSettled))
+        assertTrue(CoordinatorCleanStart.drawsCard(created, beforeLive))
+        assertTrue(CoordinatorCleanStart.drawsCard(created, afterSettled))
+    }
+
     @Test fun startReceiptIsPlacedAtItsConfirmedMomentNeverAtTail() {
         val fiveFourteen = startReceipt("2026-12-07T17:14:00Z")
         val approval = approvalCard("a1")

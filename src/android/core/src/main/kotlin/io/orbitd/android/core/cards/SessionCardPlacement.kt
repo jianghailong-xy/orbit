@@ -77,11 +77,12 @@ object SessionCardPlacement {
                 if (moment.fallbackToTail) tail += card
                 return@forEach
             }
-            val historical = moment.isRecord || CoordinatorQueue.isSent(card) ||
-                (card.family == CardFamily.EXCEPTION && card.source["outcome"]?.let { it !is kotlinx.serialization.json.JsonNull } == true) ||
+            val settledException = card.family == CardFamily.EXCEPTION &&
+                card.source["outcome"]?.let { it !is kotlinx.serialization.json.JsonNull } == true
+            val historical = moment.isRecord || CoordinatorQueue.isSent(card) || settledException ||
                 (card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") == "returned")
             if (historical && beyondWindow(windowTimes, instant, detached)) return@forEach
-            when (val placed = CoordinatorCleanStart.place(if (moment.isRecord) createdAt else null, rowTimes, stamp)) {
+            when (val placed = CoordinatorCleanStart.place(if (moment.isRecord || settledException) createdAt else null, rowTimes, stamp)) {
                 CoordinatorCleanStart.Placement.Hidden -> Unit
                 CoordinatorCleanStart.Placement.Head -> if (!hasOlder || !historical) head += instant to card
                 is CoordinatorCleanStart.Placement.After -> after.getOrPut(placed.index) { mutableListOf() } += instant to card
