@@ -4063,6 +4063,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2335_attachment_image_size',
+      // 2340 widens two CHECKs on `wiki_plan` and `wiki_plan_proposal` (maintenance confirms an Automatic space's
+      // accepted proposals). Catalog only: no row is written, and no `task`, ledger table or preserved trigger/function
+      // is named.
+      '2340_wiki_plan_accepted_by_maintenance',
       // 2342 creates `account` and `account_member` with three enums, one PERSONAL account per user, and four triggers on
       // `user` that make, rename and delete it. Only the two new tables are written: no `task`, `session`, ledger table or
       // preserved trigger/function is named, so it is not another writer of the DONE fence.
