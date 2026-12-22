@@ -1,10 +1,15 @@
 import { Prisma } from '@prisma/client';
 import { idsIn } from './work-redaction';
-import { hiddenWork, seesAll, viewerFrom, visibleSql, WORK_KINDS, type WorkReader } from './work-visibility';
+import { seesAll, viewerFrom, visibleSql, WORK_KINDS, workAmong, type WorkReader } from './work-visibility';
 
 /** A watch says what became of its targets, to the session that asked for it, and so does whatever is its. */
 const ofWatch = (watch: string): string => `SELECT w.observer_session_id FROM watch w WHERE w.id = ${watch}
-    UNION ALL SELECT t.target_resource_id FROM watch_target t WHERE t.watch_id = ${watch}`;
+    UNION ALL SELECT t.target_resource_id FROM watch_target t WHERE t.watch_id = ${watch} AND t.state <> 'GONE'`;
+
+/** A sandbox is the session's it works for, or the project's whose landing step it runs, which only its purpose names. */
+const ofSandbox = (sandbox: string): string => `COALESCE(${sandbox}.runs_for_session_id, ${sandbox}.created_by_session_id,
+    (SELECT k.project_id FROM project_landing_plan_step p JOIN project_landing_candidate k ON k.id = p.candidate_id WHERE p.id =
+      substring(${sandbox}.purpose FROM '\\[landingStep:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\]')::uuid))`;
 
 /**
  * What is under a piece of work, table by table (docs/team-design.md §7.1: "Everything under a piece of work follows
@@ -13,7 +18,8 @@ const ofWatch = (watch: string): string => `SELECT w.observer_session_id FROM wa
  *
  * Each value is SQL over the row `c`: the id of the work it is under, or a SELECT of several, all of which a reader has
  * to see. A row with a wider parent is under that one: a project's open item about a task is the project's. An id that
- * only says where something came from puts nothing under it: a comment is its task's, whichever session wrote it.
+ * only says where something came from puts nothing under it: a comment is its task's, whichever session wrote it. Some
+ * rows outlive the work they were under. Once it is deleted for good nothing says whose it was, so nobody sees them.
  *
  * work-places.spec.ts reads the schema and fails on a table that names work and is neither here nor below.
  */
@@ -125,10 +131,10 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
     WHERE o.result_entry_id = c.id AND c.trust = 'proposed'`,
   wiki_note: 'c.session_id',
   // The sandbox a session works in, and what it ran there.
-  managed_sandbox: 'COALESCE(c.runs_for_session_id, c.created_by_session_id)',
-  managed_sandbox_event: '(SELECT COALESCE(b.runs_for_session_id, b.created_by_session_id) FROM managed_sandbox b WHERE b.id = c.sandbox_id)',
-  managed_sandbox_exec: '(SELECT COALESCE(b.runs_for_session_id, b.created_by_session_id) FROM managed_sandbox b WHERE b.id = c.sandbox_id)',
-  managed_sandbox_run: '(SELECT COALESCE(b.runs_for_session_id, b.created_by_session_id) FROM managed_sandbox b WHERE b.id = c.sandbox_id)',
+  managed_sandbox: ofSandbox('c'),
+  managed_sandbox_event: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
+  managed_sandbox_exec: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
+  managed_sandbox_run: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
 
   // A file is the task's it was put on, or the session's it was sent in. One in neither yet is nobody's to find: its id
   // is only in the hands of who uploaded it.
@@ -172,20 +178,27 @@ export const NOT_UNDER_WORK: Readonly<Record<string, string>> = {
 const PLACES = Prisma.raw(Object.entries(UNDER_WORK).map(([table, under]) => `SELECT w.id FROM asked
   JOIN "${table}" c ON c.id = asked.id CROSS JOIN LATERAL (${under.startsWith('SELECT') ? under : `SELECT ${under}`}) w(id)`).join(' UNION '));
 
-/** The work that the rows `ids` name are under, whatever table each is a row of. An id of none of them adds nothing. */
-export async function workOver(db: Pick<Prisma.TransactionClient, '$queryRaw'>, ids: readonly string[]): Promise<string[]> {
+/**
+ * The work that the rows `ids` name are under, whatever table each is a row of: the account's, and what is deleted for
+ * good, which `workAmong` then does not find. An id of none of them, or of another account's row, adds nothing.
+ */
+export async function workOver(db: Pick<Prisma.TransactionClient, '$queryRaw'>, ownerId: string, ids: readonly string[]): Promise<string[]> {
   if (ids.length === 0) return [];
+  const elsewhere = WORK_KINDS.map((kind) => Prisma.sql`EXISTS (SELECT 1 FROM ${Prisma.raw(kind)} w WHERE w.id = over.id AND w.owner_id <> ${ownerId}::uuid)`);
   const rows = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     WITH asked AS MATERIALIZED (SELECT unnest(${[...ids]}::uuid[]) AS id)
-    SELECT over.id FROM (${PLACES}) over(id) WHERE over.id IS NOT NULL`);
+    SELECT over.id FROM (${PLACES}) over(id) WHERE over.id IS NOT NULL AND NOT (${Prisma.join(elsewhere, ' OR ')})`);
   return rows.map((row) => row.id);
 }
 
 /** Whether a row that `ids` name is hidden work, or under it: what the door asks, for work Orbit does by itself. */
 export async function reachesHidden(db: Pick<Prisma.TransactionClient, '$queryRaw'>, reader: WorkReader, ids: ReadonlyArray<string | null>): Promise<boolean> {
-  if (seesAll(viewerFrom(reader))) return false;
+  const viewer = viewerFrom(reader);
+  if (seesAll(viewer)) return false;
   const named = idsIn(ids);
-  return (await hiddenWork(db, reader, [...named, ...await workOver(db, named)])).size > 0;
+  const over = await workOver(db, viewer.ownerId, named);
+  const work = await workAmong(db, viewer, [...named, ...over]);
+  return over.some((id) => !work.has(id)) || [...work.values()].some(({ visible }) => !visible);
 }
 
 /**
@@ -196,13 +209,13 @@ export function visibleUnderSql(reader: WorkReader, table: string, alias: string
   const viewer = viewerFrom(reader);
   if (seesAll(viewer)) return Prisma.sql`TRUE`;
   const under = UNDER_WORK[table];
-  const hidden = WORK_KINDS.map((kind) => Prisma.sql`EXISTS (SELECT 1 FROM ${Prisma.raw(kind)} wv_work
-    WHERE wv_work.id = wv_over.id AND NOT ${visibleSql(viewer, kind, 'wv_work')})`);
+  const seen = WORK_KINDS.map((kind) => Prisma.sql`EXISTS (SELECT 1 FROM ${Prisma.raw(kind)} wv_work
+    WHERE wv_work.id = wv_over.id AND ${visibleSql(viewer, kind, 'wv_work')})`);
   // The row is given the name `c` the table above calls it by, whatever its name is out there: one of the caller's could
   // be one the SQL above uses for a row of its own.
   return Prisma.sql`NOT EXISTS (SELECT 1 FROM (SELECT ${Prisma.raw(alias)}.*) c
     CROSS JOIN LATERAL (${Prisma.raw(under.startsWith('SELECT') ? under : `SELECT ${under}`)}) wv_over(id)
-    WHERE ${Prisma.join(hidden, ' OR ')})`;
+    WHERE wv_over.id IS NOT NULL AND NOT (${Prisma.join(seen, ' OR ')}))`;
 }
 
 /**

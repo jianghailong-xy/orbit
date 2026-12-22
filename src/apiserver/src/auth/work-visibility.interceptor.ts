@@ -112,11 +112,12 @@ export class WorkVisibilityInterceptor implements NestInterceptor {
       ...idsIn(req.params), ...idsIn(req.query, { lists: true }), ...idsIn(req.body, { whole: true }), ...idsIn(req.headers['x-orbit-session-id']),
     ]);
     const work = await workAmong(this.prisma, viewer, [...ids]);
-    const over = await workOver(this.prisma, [...ids].filter((id) => !work.has(id)));
-    const hiddenAbove = await hiddenWork(this.prisma, viewer, over);
+    const over = await workOver(this.prisma, viewer.ownerId, [...ids].filter((id) => !work.has(id)));
+    const above = await workAmong(this.prisma, viewer, over);
+    const underHidden = over.some((id) => !above.get(id)?.visible);
     const hidden = new Set([...work].filter(([, { visible }]) => !visible).map(([id]) => id));
-    if (hidden.size === 0 && hiddenAbove.size === 0) return [...work.keys(), ...over];
-    if (!leaveOut || hiddenAbove.size > 0) {
+    if (hidden.size === 0 && !underHidden) return [...work.keys(), ...over];
+    if (!leaveOut || underHidden) {
       const kind = [...work.values()].find(({ visible }) => !visible)?.kind;
       throw new NotFoundException(kind ? `${kind} not found` : 'not found');
     }

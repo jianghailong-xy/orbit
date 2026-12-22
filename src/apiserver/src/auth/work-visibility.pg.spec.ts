@@ -19,7 +19,7 @@ import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { visibleUnderSql, workOver } from './work-places';
+import { reachesHidden, visibleUnderSql, workOver } from './work-places';
 import { hiddenFromAll, hiddenWork, NOBODY, visibleSql, visibleWhere, type WorkKind, type WorkViewer } from './work-visibility';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -215,11 +215,60 @@ test('both forms of the rule show each reader the same work, whatever it follows
       ownerId, observerType: 'SESSION', observerSessionId: session.id, predicate: {}, action: 'RESUME_SESSION', expiresAt: new Date(),
       targets: { create: [{ targetKind: 'TASK', targetResourceId: task.id }] },
     } });
-    const over = async (...ids: string[]) => named(await workOver(db, ids));
+    const over = async (...ids: string[]) => named(await workOver(db, ownerId, ids));
     assert.deepEqual(await over(approvalId, turnId), [session.what]);
     assert.deepEqual(await over(commentId), [task.what], "a comment is its task's, not the session's that wrote it");
     assert.deepEqual(await over(watchId), named([session.id, task.id]), 'a watch is under who asked for it and what it watches');
     assert.deepEqual(await over(randomUUID(), session.id, workspaceId), []);
+  });
+
+  const seenBy = async (viewer: WorkViewer | string, table: string, ids: string[]) => (await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT w.id FROM ${Prisma.raw(table)} w WHERE w.id = ANY(${ids}::uuid[]) AND ${visibleUnderSql(viewer, table, 'w')}`)).map(({ id }) => id).sort();
+  const as = (...people: string[]): WorkViewer => ({ ownerId, people });
+
+  await t.test('a row that outlives the session it was under is nobody\'s once that is deleted for good', async () => {
+    const session = await db.session.create({ data: { title: 'x', prompt: 'x', ownerId, creatorId: m, visibility: 'TEAM', requestedById: m } });
+    const { id } = await db.ownerCardPush.create({ data: { ownerId, cardKey: `gone-${RUN}`, kind: 'EVIDENCE', sessionId: session.id } });
+    assert.deepEqual(await seenBy(as(n), 'owner_card_push', [id]), [id]);
+    assert.equal(await reachesHidden(db, as(n), [id]), false);
+    await db.session.delete({ where: { id: session.id } });
+    for (const person of [m, n, NOBODY]) {
+      assert.deepEqual(await seenBy(as(person), 'owner_card_push', [id]), [], 'nothing says any more whose it was');
+      assert.equal(await reachesHidden(db, as(person), [id]), true);
+    }
+    assert.deepEqual(await seenBy(ownerId, 'owner_card_push', [id]), [id], 'a person in their own account keeps it');
+    const other = await db.project.create({ data: { title: 'x', ownerId: m } });
+    const { id: elsewhere } = await db.ownerCardPush.create({ data: { ownerId: m, cardKey: `elsewhere-${RUN}`, kind: 'EVIDENCE', sessionId: other.id } });
+    assert.deepEqual(await workOver(db, ownerId, [elsewhere]), [], "another account's row is its own account's to answer for");
+  });
+
+  await t.test('a sandbox goes with the session it works for, and one that runs a landing step with that project', async () => {
+    // Written past the foreign key: managed_sandbox.account_id still names a person.
+    const sandbox = async (columns: Record<string, string>) => {
+      const id = randomUUID();
+      const names = Object.keys(columns);
+      await sql.query('SET session_replication_role = replica');
+      await sql.query(`INSERT INTO managed_sandbox (id, account_id, deployment_id, image_ref, pvc_name, cpu, memory_mib, disk_gib${names.map((name) => `, ${name}`).join('')})
+        VALUES ($1::uuid, $2, 'spec', 'x', $1::text, 1000, 1024, 10${names.map((_, index) => `, $${index + 3}`).join('')})`, [id, ownerId, ...Object.values(columns)]);
+      await sql.query('RESET session_replication_role');
+      return id;
+    };
+    const step = async (project: Row) => (await db.$queryRaw<Array<{ id: string }>>`
+      SELECT s.id FROM project_landing_plan_step s JOIN project_landing_candidate k ON k.id = s.candidate_id WHERE k.project_id = ${project.id}::uuid`)[0].id;
+    const sessions = rows.filter(({ kind }) => kind === 'session');
+    const [ofMine, ofTheirs, ofShared] = [
+      await sandbox({ runs_for_session_id: alone(mine, sessions).id }),
+      await sandbox({ runs_for_session_id: alone(shared, sessions).id, created_by_session_id: alone(mine, sessions).id }),
+      await sandbox({ created_by_session_id: alone(shared, sessions).id }),
+    ];
+    const [atMine, atShared, terminal] = [
+      await sandbox({ purpose: `[landingStep:${await step(alone(mine, projects))}] landing shell attempt 1: checks` }),
+      await sandbox({ purpose: `[landingStep:${await step(alone(shared, projects))}] landing shell attempt 1: checks` }),
+      await sandbox({ purpose: '[landingStep:not a step] made in a terminal' }),
+    ];
+    const all = [ofMine, ofTheirs, ofShared, atMine, atShared, terminal];
+    assert.deepEqual(await seenBy(as(m), 'managed_sandbox', all), [...all].sort());
+    assert.deepEqual(await seenBy(as(n), 'managed_sandbox', all), [ofTheirs, ofShared, atShared, terminal].sort());
   });
 
   await t.test('a list of rows under work leaves out those a reader does not see, and of a watch any that is under one', async () => {
@@ -231,9 +280,6 @@ test('both forms of the rule show each reader the same work, whatever it follows
     const [onTheirs, onShared] = [await watchOn(theirTask), await watchOn(sharedTask)];
     const commentOn = async (task: Row) => (await db.taskComment.create({ data: { taskId: task.id, authorType: 'USER', authorId: m, body: 'x' } })).id;
     const [atTheirs, atShared] = [await commentOn(theirTask), await commentOn(sharedTask)];
-    const seenBy = async (viewer: WorkViewer | string, table: string, ids: string[]) => (await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT w.id FROM ${Prisma.raw(table)} w WHERE w.id = ANY(${ids}::uuid[]) AND ${visibleUnderSql(viewer, table, 'w')}`)).map(({ id }) => id).sort();
-    const as = (...people: string[]): WorkViewer => ({ ownerId, people });
     assert.deepEqual(await seenBy(as(m), 'watch', [onTheirs, onShared]), [onShared]);
     assert.deepEqual(await seenBy(as(n), 'watch', [onTheirs, onShared]), [], 'neither is asked for by a session of theirs');
     assert.deepEqual(await seenBy(as(n), 'task_comment', [atTheirs, atShared]), [atTheirs, atShared].sort());
