@@ -329,7 +329,12 @@ require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.
     const on = await startApiserver(url, jwtSecret, { ...serverEnv, NODE_OPTIONS: `--require ${preload}` });
     try {
       assert.equal(switchedOff.length, 7, switchedOff.join('\n'));
-      // What a server does as it starts, moving stored bytes to files among it.
+      // A server that starts moves what attachments still hold in the database to files (files/attachment-copy-at-boot.ts).
+      const waiting = async () => (await sql.query(`SELECT 1 FROM "attachment" WHERE "sha256" IS NULL LIMIT 1`)).rowCount;
+      for (const until = Date.now() + 120_000; await waiting();) {
+        assert.ok(Date.now() < until, 'the copy of old attachments did not finish');
+        await sleep(500);
+      }
       await quietened();
       const since = await mark();
       for (const route of switchedOff) {
