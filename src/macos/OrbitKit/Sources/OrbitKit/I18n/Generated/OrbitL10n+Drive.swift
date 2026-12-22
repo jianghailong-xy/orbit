@@ -2,25 +2,46 @@
 extension OrbitL10n {
     public enum Drive {
         public static let title = "drive.title"
+        public static let sharedDownload = "drive.sharedDownload"
+        public static let sharedNoPreview = "drive.sharedNoPreview"
+        public static let sharedTooLargeToPreview = "drive.sharedTooLargeToPreview"
+        public static let sharedPreviewLoadError = "drive.sharedPreviewLoadError"
+        public static let sharedLoadingPreview = "drive.sharedLoadingPreview"
+        public static let sharedVideoUnplayable = "drive.sharedVideoUnplayable"
+        public static let sharedVideoLoadError = "drive.sharedVideoLoadError"
     }
 
     static let driveEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 1)
+        var m = [String: [Node]](minimumCapacity: 8)
         fillDriveEn0(&m)
         return m
     }()
 
     private static func fillDriveEn0(_ m: inout [String: [Node]]) {
         m["drive.title"] = [.text("Drive")]
+        m["drive.sharedDownload"] = [.text("Download")]
+        m["drive.sharedNoPreview"] = [.text("No preview for this kind of file. Download it to open.")]
+        m["drive.sharedTooLargeToPreview"] = [.text("Too large to preview ("), .arg("size"), .text("). Download it to open.")]
+        m["drive.sharedPreviewLoadError"] = [.text("Couldn't load the preview. Download it to open.")]
+        m["drive.sharedLoadingPreview"] = [.text("Loading preview…")]
+        m["drive.sharedVideoUnplayable"] = [.text("This browser can't play this video. Download it to watch it.")]
+        m["drive.sharedVideoLoadError"] = [.text("Couldn't load the video. Download it to watch it.")]
     }
 
     static let driveZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 1)
+        var m = [String: [Node]](minimumCapacity: 8)
         fillDriveZhHans0(&m)
         return m
     }()
 
     private static func fillDriveZhHans0(_ m: inout [String: [Node]]) {
-        m["drive.title"] = [.text("云盘")]
+        m["drive.title"] = [.text("网盘")]
+        m["drive.sharedDownload"] = [.text("下载")]
+        m["drive.sharedNoPreview"] = [.text("此文件类型不支持预览，请下载后打开。")]
+        m["drive.sharedTooLargeToPreview"] = [.text("文件过大无法预览（"), .arg("size"), .text("），请下载后打开。")]
+        m["drive.sharedPreviewLoadError"] = [.text("无法加载预览，请下载后打开。")]
+        m["drive.sharedLoadingPreview"] = [.text("正在加载预览…")]
+        m["drive.sharedVideoUnplayable"] = [.text("当前浏览器无法播放此视频，请下载后观看。")]
+        m["drive.sharedVideoLoadError"] = [.text("无法加载视频，请下载后观看。")]
     }
 }

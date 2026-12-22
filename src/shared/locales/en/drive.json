@@ -1,3 +1,10 @@
 {
-  "title": "Drive"
+  "title": "Drive",
+  "sharedDownload": "Download",
+  "sharedNoPreview": "No preview for this kind of file. Download it to open.",
+  "sharedTooLargeToPreview": "Too large to preview ({size}). Download it to open.",
+  "sharedPreviewLoadError": "Couldn't load the preview. Download it to open.",
+  "sharedLoadingPreview": "Loading preview…",
+  "sharedVideoUnplayable": "This browser can't play this video. Download it to watch it.",
+  "sharedVideoLoadError": "Couldn't load the video. Download it to watch it."
 }

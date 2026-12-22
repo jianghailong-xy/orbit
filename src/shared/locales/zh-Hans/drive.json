@@ -1,3 +1,10 @@
 {
-  "title": "云盘"
+  "title": "网盘",
+  "sharedDownload": "下载",
+  "sharedNoPreview": "此文件类型不支持预览，请下载后打开。",
+  "sharedTooLargeToPreview": "文件过大无法预览（{size}），请下载后打开。",
+  "sharedPreviewLoadError": "无法加载预览，请下载后打开。",
+  "sharedLoadingPreview": "正在加载预览…",
+  "sharedVideoUnplayable": "当前浏览器无法播放此视频，请下载后观看。",
+  "sharedVideoLoadError": "无法加载视频，请下载后观看。"
 }

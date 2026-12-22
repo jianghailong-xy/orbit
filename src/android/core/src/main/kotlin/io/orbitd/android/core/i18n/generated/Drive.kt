@@ -5,20 +5,41 @@ import io.orbitd.android.core.i18n.Node
 
 object Drive {
     const val title = "drive.title"
+    const val sharedDownload = "drive.sharedDownload"
+    const val sharedNoPreview = "drive.sharedNoPreview"
+    const val sharedTooLargeToPreview = "drive.sharedTooLargeToPreview"
+    const val sharedPreviewLoadError = "drive.sharedPreviewLoadError"
+    const val sharedLoadingPreview = "drive.sharedLoadingPreview"
+    const val sharedVideoUnplayable = "drive.sharedVideoUnplayable"
+    const val sharedVideoLoadError = "drive.sharedVideoLoadError"
 }
 
 private fun putDriveEn0(m: MutableMap<String, List<Node>>) {
     m["drive.title"] = listOf(Node.Text("Drive"))
+    m["drive.sharedDownload"] = listOf(Node.Text("Download"))
+    m["drive.sharedNoPreview"] = listOf(Node.Text("No preview for this kind of file. Download it to open."))
+    m["drive.sharedTooLargeToPreview"] = listOf(Node.Text("Too large to preview ("), Node.Arg("size"), Node.Text("). Download it to open."))
+    m["drive.sharedPreviewLoadError"] = listOf(Node.Text("Couldn't load the preview. Download it to open."))
+    m["drive.sharedLoadingPreview"] = listOf(Node.Text("Loading preview…"))
+    m["drive.sharedVideoUnplayable"] = listOf(Node.Text("This browser can't play this video. Download it to watch it."))
+    m["drive.sharedVideoLoadError"] = listOf(Node.Text("Couldn't load the video. Download it to watch it."))
 }
 
-internal val driveEn: Map<String, List<Node>> = buildMap(1) {
+internal val driveEn: Map<String, List<Node>> = buildMap(8) {
     putDriveEn0(this)
 }
 
 private fun putDriveZhHans0(m: MutableMap<String, List<Node>>) {
-    m["drive.title"] = listOf(Node.Text("云盘"))
+    m["drive.title"] = listOf(Node.Text("网盘"))
+    m["drive.sharedDownload"] = listOf(Node.Text("下载"))
+    m["drive.sharedNoPreview"] = listOf(Node.Text("此文件类型不支持预览，请下载后打开。"))
+    m["drive.sharedTooLargeToPreview"] = listOf(Node.Text("文件过大无法预览（"), Node.Arg("size"), Node.Text("），请下载后打开。"))
+    m["drive.sharedPreviewLoadError"] = listOf(Node.Text("无法加载预览，请下载后打开。"))
+    m["drive.sharedLoadingPreview"] = listOf(Node.Text("正在加载预览…"))
+    m["drive.sharedVideoUnplayable"] = listOf(Node.Text("当前浏览器无法播放此视频，请下载后观看。"))
+    m["drive.sharedVideoLoadError"] = listOf(Node.Text("无法加载视频，请下载后观看。"))
 }
 
-internal val driveZhHans: Map<String, List<Node>> = buildMap(1) {
+internal val driveZhHans: Map<String, List<Node>> = buildMap(8) {
     putDriveZhHans0(this)
 }

@@ -4,24 +4,26 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCircleFilled, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { HELP_CATEGORIES, type HelpMatch, type HelpSearchHit } from '@orbit/shared';
 import { getStartedSteps, type GetStartedAccount } from '../../lib/help/getStarted';
+import { helpCategoryBlurb, helpCategoryTitle } from '../../lib/help/helpContent';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery, helpSearchQuery } from '../../lib/help/helpQueries';
 import { openHelpDrawer } from '../../lib/help/openHelpDrawer';
 import { useHelpAccount } from '../../lib/help/useHelpAccount';
 import { buildHelpFaqJsonLd, HELP_FAQ, serializeJsonLd } from '../../lib/homeSeo';
+import { englishTranslator, useLocale } from '../../lib/locale';
 import { useDocumentTitle } from './useDocumentTitle';
 
 /** What each category covers, under its name on the topic cards. */
 export const CATEGORY_BLURB: Record<(typeof HELP_CATEGORIES)[number]['slug'], string> = {
-  'get-started': 'What Orbit is, and the first hour with it.',
-  'workspaces-and-sessions': 'Run agents on a repository; approvals, permission modes, background jobs.',
-  'projects-and-tasks': 'Plans, task lists, evidence, confirmations, merging.',
-  wiki: 'What your agents learned, and how to change it.',
-  'machines-and-engines': 'Add machines, install engines, fix offline ones.',
-  'models-keys-and-accounts': 'API keys, subscriptions, account pools, quotas.',
-  'phone-and-desktop-apps': 'Orbit on iPhone, Android and the Mac; notifications.',
-  'integrations-and-api': 'Access tokens, the HTTP API, Feishu.',
-  'admin-and-self-hosting': 'Users and sign-in, email, upgrades, runner troubleshooting.',
+  'get-started': englishTranslator.t('common.helpBlurbGetStarted'),
+  'workspaces-and-sessions': englishTranslator.t('common.helpBlurbWorkspaces'),
+  'projects-and-tasks': englishTranslator.t('common.helpBlurbProjects'),
+  wiki: englishTranslator.t('common.helpBlurbWiki'),
+  'machines-and-engines': englishTranslator.t('common.helpBlurbMachines'),
+  'models-keys-and-accounts': englishTranslator.t('common.helpBlurbModels'),
+  'phone-and-desktop-apps': englishTranslator.t('common.helpBlurbApps'),
+  'integrations-and-api': englishTranslator.t('common.helpBlurbIntegrations'),
+  'admin-and-self-hosting': englishTranslator.t('common.helpBlurbAdmin'),
 };
 
 /** Where the reader hid the Get started card, in this browser. */
@@ -33,7 +35,8 @@ export const GET_STARTED_HIDDEN_KEY = 'orbit.help.getStartedHidden';
  * the articles marked common. Signed out it is the search, the topics and the common problems.
  */
 export function HelpHomePage() {
-  useDocumentTitle('Help center');
+  const { t } = useLocale();
+  useDocumentTitle(t('common.navHelpCenter'));
   const { language } = useHelpLanguage();
   const index = useQuery(helpIndexQuery(language));
   const { signedIn, checklist } = useHelpAccount({ checklist: true });
@@ -44,13 +47,13 @@ export function HelpHomePage() {
   return (
     <div className="help-column">
       <section className="help-hero">
-        <h1>How can we help?</h1>
-        <p className="help-sub">Search the guides{signedIn ? ', or ask an agent that has read them' : ''}.</p>
+        <h1>{t('common.helpHeroTitle')}</h1>
+        <p className="help-sub">{signedIn ? t('common.helpHeroSubSignedIn') : t('common.helpHeroSubSignedOut')}</p>
         <div className="help-search-row">
           <SearchBox query={query} onQuery={setQuery} />
           {signedIn && (
             <button type="button" className="help-ask" onClick={() => openHelpDrawer({ tab: 'ask', query: query.trim() || null })}>
-              ✦ Ask
+              {t('common.helpAskButton')}
             </button>
           )}
         </div>
@@ -61,16 +64,16 @@ export function HelpHomePage() {
         <>
           {signedIn && <GetStarted account={checklist} />}
           <section className="help-section" aria-labelledby="help-topics">
-            <h2 id="help-topics">Browse by topic</h2>
+            <h2 id="help-topics">{t('common.helpBrowseByTopic')}</h2>
             <div className="help-topics">
               {(index.data?.categories ?? []).map((category) => {
                 const count = articles.filter((article) => article.category === category.slug).length;
                 return (
                   <Link key={category.slug} to={`/help/${category.slug}`} className="help-topic">
-                    <span className="help-topic-title">{category.title}</span>
-                    <span className="help-topic-blurb">{CATEGORY_BLURB[category.slug]}</span>
+                    <span className="help-topic-title">{helpCategoryTitle(category.slug, t)}</span>
+                    <span className="help-topic-blurb">{helpCategoryBlurb(category.slug, t)}</span>
                     <span className="help-topic-count">
-                      {count} {count === 1 ? 'article' : 'articles'}
+                      {t('common.helpArticleCount', { count })}
                     </span>
                   </Link>
                 );
@@ -79,7 +82,7 @@ export function HelpHomePage() {
           </section>
           {common.length > 0 && (
             <section className="help-section" aria-labelledby="help-common">
-              <h2 id="help-common">Common problems</h2>
+              <h2 id="help-common">{t('common.helpCommonProblems')}</h2>
               <div className="help-list">
                 {common.map((article) => (
                   <Link key={article.slug} to={helpArticlePath(article)} className="help-list-row" data-row-focus="">
@@ -116,6 +119,7 @@ export function HelpHomePage() {
 }
 
 function SearchBox({ query, onQuery }: { query: string; onQuery: (q: string) => void }) {
+  const { t } = useLocale();
   const input = useRef<HTMLInputElement>(null);
   // "/" anywhere on the page but a field puts the cursor in the search.
   useEffect(() => {
@@ -135,8 +139,8 @@ function SearchBox({ query, onQuery }: { query: string; onQuery: (q: string) => 
       <input
         ref={input}
         type="search"
-        placeholder="Search help"
-        aria-label="Search help"
+        placeholder={t('common.helpSearchPlaceholder')}
+        aria-label={t('common.helpSearchPlaceholder')}
         value={query}
         onChange={(event) => onQuery(event.target.value)}
         onKeyDown={(event) => {
@@ -153,20 +157,20 @@ function SearchBox({ query, onQuery }: { query: string; onQuery: (q: string) => 
 
 /** The results as the reader types, a moment after they stop. */
 function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }) {
+  const { t } = useLocale();
   const { language } = useHelpLanguage();
   const [asked, setAsked] = useState(query);
   useEffect(() => {
-    const t = setTimeout(() => setAsked(query), 200);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setAsked(query), 200);
+    return () => clearTimeout(timer);
   }, [query]);
   const search = useQuery({ ...helpSearchQuery(asked, language), enabled: asked !== '' });
   const hits = search.data?.hits ?? [];
-  const titleOf = (slug: string) => HELP_CATEGORIES.find((c) => c.slug === slug)?.title ?? slug;
   return (
-    <section className="help-section" aria-label="Search results">
+    <section className="help-section" aria-label={t('common.helpSearchResultsAria')}>
       {search.isSuccess && (
         <div className="help-count">
-          {hits.length} {hits.length === 1 ? 'article' : 'articles'}
+          {t('common.helpArticleCount', { count: hits.length })}
         </div>
       )}
       <div className="help-results">
@@ -175,7 +179,7 @@ function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }
             <span className="help-result-title">
               <Highlighted text={hit.title} matches={hit.titleMatches} />
             </span>
-            <span className="help-result-category">{titleOf(hit.category)}</span>
+            <span className="help-result-category">{helpCategoryTitle(hit.category, t)}</span>
             <span className="help-result-snippet">
               <Highlighted text={hit.snippet.text} matches={hit.snippet.matches} />
             </span>
@@ -183,8 +187,8 @@ function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }
         ))}
         {signedIn && (
           <button type="button" className="help-result help-result--ask" onClick={() => openHelpDrawer({ tab: 'ask', query })}>
-            <span className="help-result-title">Ask “{query}”</span>
-            <span className="help-result-snippet">Get an answer from an agent that reads these articles.</span>
+            <span className="help-result-title">{t('common.helpAskQuery', { query })}</span>
+            <span className="help-result-snippet">{t('common.helpAskQueryHint')}</span>
           </button>
         )}
       </div>
@@ -210,34 +214,35 @@ function Highlighted({ text, matches }: { text: string; matches: HelpMatch[] }) 
  * line, "You're set up"; Hide puts it away in this browser.
  */
 export function GetStarted({ account }: { account: GetStartedAccount | null }) {
+  const { t } = useLocale();
   const [hidden, setHidden] = useState(() => localStorage.getItem(GET_STARTED_HIDDEN_KEY) === '1');
   if (hidden || !account) return null;
   const hide = () => {
     localStorage.setItem(GET_STARTED_HIDDEN_KEY, '1');
     setHidden(true);
   };
-  const steps = getStartedSteps(account);
+  const steps = getStartedSteps(account, t);
   const done = steps.filter((step) => step.done).length;
   const next = steps.find((step) => !step.done);
   if (!next) {
     return (
-      <section className="help-get-started help-get-started--done" aria-label="Get started">
+      <section className="help-get-started help-get-started--done" aria-label={t('common.helpGetStartedTitle')}>
         <CheckCircleFilled className="help-step-tick" />
-        <span className="help-get-started-title">You're set up</span>
+        <span className="help-get-started-title">{t('common.helpGetStartedDone')}</span>
         <button type="button" className="help-link-button" onClick={hide}>
-          Hide
+          {t('common.helpHide')}
         </button>
       </section>
     );
   }
   return (
-    <section className="help-get-started" aria-label="Get started">
+    <section className="help-get-started" aria-label={t('common.helpGetStartedTitle')}>
       <div className="help-get-started-head">
         <span className="help-get-started-title">
-          Get started · {done} of {steps.length} done
+          {t('common.helpGetStartedProgress', { done: String(done), total: String(steps.length) })}
         </span>
         <button type="button" className="help-link-button" onClick={hide}>
-          Hide
+          {t('common.helpHide')}
         </button>
       </div>
       <ol className="help-steps">
@@ -248,13 +253,13 @@ export function GetStarted({ account }: { account: GetStartedAccount | null }) {
             data-step={step.key}
             data-done={step.done ? 'true' : 'false'}
           >
-            {step.done ? <CheckCircleFilled className="help-step-tick" aria-label="Done" /> : <span className="help-step-ring" aria-label="Not done" />}
+            {step.done ? <CheckCircleFilled className="help-step-tick" aria-label={t('common.done')} /> : <span className="help-step-ring" aria-label={t('common.helpNotDone')} />}
             <span className="help-step-text">
               <span className="help-step-title">{step.title}</span>
               <span className="help-step-detail">{step.detail}</span>
               {step === next && (
                 <Link to={step.to} className="help-step-start">
-                  Start ›
+                  {t('common.helpStartStep')}
                 </Link>
               )}
             </span>
