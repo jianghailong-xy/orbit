@@ -107,11 +107,11 @@ apiserver plans with; there is no per-account cap beyond the existing one.
 ## 6. Network
 
 The default Virtualization NAT reached the host, the LAN router and the k3s node (research §5). That is never shipped.
-Two ways through Tart, settled in M1 by the canary matrix: **Softnet** (`--net-softnet` with `--net-softnet-block`
-for the private ranges below; Tart's own userspace filter, but it needs a one-time root install of its helper), or
-**`--net-fd`**: the guest NIC's frames go to a socket the channel owns, served by
-[gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock) (Apache-2.0, v0.9.1) dialling out from the host
-user's sockets, no root. Every outbound dial passes one check: public addresses only. 10/8, 172.16/12, 192.168/16, 100.64/10,
+**Settled in M1 ([research](macos-sandbox-research.md) §5, M1b): Tart `--net-fd`.** The guest NIC's frames go to a socket the
+channel owns, served by a filter on [gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock) (Apache-2.0, v0.9.1) that dials
+out from the host user's sockets, no root. Softnet (`--net-softnet`) was the other candidate and does not start without root.
+One filter process runs per VM, and `clean` is baked under it, because a state saved on the default NAT does not restore onto a socket.
+Every outbound dial passes one check: public addresses only. 10/8, 172.16/12, 192.168/16, 100.64/10,
 169.254/16, 127/8, the host's own addresses, multicast and IPv6 ULA/link-local are refused. DNS goes to a fixed
 public resolver, and nothing listens toward the guest. The canary proves the same matrix as W§5: public HTTPS works,
 and 0 of the private targets connect.
