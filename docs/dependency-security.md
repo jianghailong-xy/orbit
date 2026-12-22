@@ -86,6 +86,20 @@ Removal condition: keep the direct call while GHSA-vfj7-8cjw-p6xm has no patched
 `markdownlint-cli2` only when one of those CLI features is needed and its release no longer resolves an affected
 `braces`.
 
+## domutils in the documentation link checker (2026-12-23)
+
+[GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) and
+[GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) (both high) cover `domutils` through 4.0.2 and
+are fixed in 4.1.0. The only path to it was the development-only link checker: `markdown-link-check` 3.15.0 →
+`markdown-link-extractor` → `html-link-extractor` → `cheerio` 1.2.0. An override to `domutils` 4 installs and passes
+the audit, but every selector then throws: `cheerio-select` 2.1.0 and `css-select` 5 and 6 call `DomUtils.isTag`, which
+version 4 removed, and `css-select` 7 no longer has the `_compileToken` that `cheerio-select` 2.1.0 calls. No published
+`cheerio` or `cheerio-select` accepts `domutils` 4.
+
+`scripts/check-docs.mjs` now reads the links from the page `markdown-it` renders, which it already did for anchors.
+`markdown-link-check` and the lockfile entries only it used are removed, with the `css-what` and `basic-ftp` overrides
+that nothing else needs, and no audit exception is added.
+
 ## fflate in the DeepSeek P0 harness (2026-10-04)
 
 [GHSA-px8p-9vwx-vf98](https://github.com/advisories/GHSA-px8p-9vwx-vf98) (CVE-2026-45820, moderate) affects
