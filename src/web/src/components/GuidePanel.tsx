@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CloseOutlined, HistoryOutlined, LeftOutlined, PlusOutlined } from '@ant-design/icons';
 import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
+import { useHelpPanelWidth } from '../lib/helpPanelWidth';
 import { useRightSlot } from '../lib/rightSlot';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
@@ -18,25 +19,29 @@ import './HelpDrawer.css';
 import './GuidePanel.css';
 
 /**
- * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): docked at the window's right, 380 wide, in the same
+ * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): docked at the window's right, 380 wide until dragged, in the same
  * slot and frame as the help drawer — a citation opens the Help center over it, and closing that comes back. The header
  * is the ✦ mark and "Guide", new conversation (＋), past conversations (◷), close; the foot links to the Help center.
  * Underneath it is the help center's Ask, unchanged: the same API, read-only.
  * Drawn by each window that has it — the app shell, Settings, Admin and /help — from the state `GuideProvider` keeps.
  */
 export function GuidePanel() {
+  return useGuide().open ? <OpenGuidePanel /> : null;
+}
+
+function OpenGuidePanel() {
   const [row, setRow] = useState<HTMLElement | null>(null);
   const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
   const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
+  const { width, resize } = useHelpPanelWidth();
   const guide = useGuide();
   const help = useHelpDrawer();
   const { top, below, back } = useRightSlot();
   const host = top?.host;
   const failure = guide.failure;
-  if (!guide.open) return null;
   const openArticle = (slug: string) => help.openHelp({ slug });
   const panel = (
-    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} label="Guide" onClose={guide.closeGuide}>
+    <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label="Guide" onClose={guide.closeGuide}>
       <header className="help-drawer-head">
         {below?.backLabel && (
           <Tooltip content={`Back to ${below.backLabel}`}>

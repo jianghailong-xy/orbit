@@ -35182,6 +35182,19 @@ td > .routing-report-tier + .model-routing-flag {
   z-index: 2;
   cursor: col-resize;
 }
+/* The Help center's and the guide's handle straddles the panel's edge; on the canvas it fills the gap beside it. */
+.side-panel-resizer.help-panel-resizer {
+  width: 8px;
+  margin: 0 -4px;
+}
+.side-panel-resizer.help-panel-resizer:is(:hover, .resizing) {
+  background: linear-gradient(var(--brand), var(--brand)) center / 1px 100% no-repeat;
+}
+@media (min-width: 961px) {
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .side-panel-resizer.help-panel-resizer {
+    margin: 0 0 0 -8px;
+  }
+}
 
 /* A session held by its paused account (AccountPausedCard): the Keep Free note's look, its presses wrapping on the
    right — a switch to each account that can take it, and Resume. */

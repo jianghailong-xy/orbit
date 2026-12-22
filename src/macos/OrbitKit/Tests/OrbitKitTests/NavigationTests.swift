@@ -690,4 +690,50 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(Set([DrawerDestination.machine(runnerID: uuid), .machine(runnerID: PublicID.toPublic(uuid))]).count, 1)
         XCTAssertNotEqual(DrawerDestination.machine(runnerID: "a"), .workspace(agentID: "a"))
     }
+
+    // MARK: scheduled row session / column
+
+    /// A session (or Not started column) opened from a Scheduled row is pushed on the Scheduled
+    /// stack, so `atDestinationRoot` flips false and the phone's left-edge swipe returns to the
+    /// Scheduled list instead of opening the drawer.
+    func testAScheduledColumnPageYieldsTheLeadingEdgeToBackSwipe() {
+        var nav = NavState(section: .scheduled)
+        XCTAssertTrue(nav.atDestinationRoot, "at the Scheduled list, the left edge opens the drawer")
+        XCTAssertTrue(nav.sectionAtRoot)
+        XCTAssertNil(nav.scheduleColumnOnTop)
+
+        let run = ScheduleColumnAddress(scheduleID: "sch1", runID: "run1")
+        nav.replaceTop(with: .scheduleColumn(run))
+        XCTAssertEqual(nav.scheduleColumnOnTop, run)
+        XCTAssertFalse(nav.atDestinationRoot, "a pushed scheduled session keeps the left edge for back-swipe")
+        XCTAssertFalse(nav.sectionAtRoot)
+
+        // Switching to a newly started run replaces the column frame in place (depth stays 1).
+        let started = ScheduleColumnAddress(scheduleID: "sch1", runID: "run2")
+        nav.replaceTop(with: .scheduleColumn(started))
+        XCTAssertEqual(nav.path, [.scheduleColumn(started)])
+        XCTAssertFalse(nav.atDestinationRoot)
+
+        // Swiping back pops to the Scheduled list and gives the left edge back to the drawer.
+        nav.pop()
+        XCTAssertNil(nav.scheduleColumnOnTop)
+        XCTAssertTrue(nav.atDestinationRoot)
+        XCTAssertTrue(nav.sectionAtRoot)
+    }
+
+    /// Deleting a schedule drops its pushed column frame even if the viewer moved to another
+    /// section while the delete request was in flight, matching either id spelling.
+    func testClearingADeletedScheduleColumnOnlyTouchesScheduled() {
+        let uuid = "0199b111-0000-7000-8000-000000000002"
+        var nav = NavState(section: .agents, stacks: [
+            .agents: [.console(sessionID: "s1", origin: .list)],
+            .scheduled: [.scheduleColumn(ScheduleColumnAddress(scheduleID: PublicID.toPublic(uuid), runID: "r1"))],
+        ])
+        nav.clearScheduleColumn(scheduleID: "other")
+        XCTAssertEqual(nav.stacks[.scheduled]?.count, 1, "another schedule's column stays")
+
+        nav.clearScheduleColumn(scheduleID: uuid)
+        XCTAssertNil(nav.stacks[.scheduled], "the deleted schedule's column is cleared")
+        XCTAssertEqual(nav.stacks[.agents], [.console(sessionID: "s1", origin: .list)], "other sections stay intact")
+    }
 }
