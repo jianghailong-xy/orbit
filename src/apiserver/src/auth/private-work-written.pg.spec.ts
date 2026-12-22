@@ -21,14 +21,12 @@ import { DriveChatChanges } from '../drive/drive-chat-changes';
 import { DriveSyncFix } from '../drive/drive-sync-fix';
 import { DriveService } from '../drive/drive.service';
 import { DriveSyncsService } from '../drive/drive-syncs.service';
-import { FeishuRouter } from '../feishu/feishu-router';
+import { FEISHU_DIRECT_REPLIES, FeishuDirectService } from '../feishu/feishu-direct.service';
 import { FILE_UPLOAD_RETENTION } from '../files/file-retention';
 import { FilesService } from '../files/files.service';
 import { takeMount } from '../managed-runners/sandbox-mount-records';
 import { readInFlightJobs } from '../projects/project-integration-line';
 import { readTaskIntegrationViews } from '../projects/project-task-integration';
-import { encryptSecret } from '../providers/provider-crypto';
-import { FeishuTransport } from '../push/feishu-transport';
 import { SessionsService } from '../sessions/sessions.service';
 import { readPublicTask } from '../share-links/public-task';
 import { recordDispatchRefusal } from '../tasks/task-dispatch-refusal';
@@ -199,17 +197,32 @@ test("what Orbit writes at a member's work, and what it picks for them, leaves o
     await share('PRIVATE');
   });
 
-  await t.test("a team's Feishu app alerts nobody and acts on nobody's message: whom it speaks to is not who the work waits on", async () => {
-    process.env.PROVIDER_SECRET_KEY = RUN;
-    const transport = new FeishuTransport(prisma, { allowed: async () => true } as never, silent);
-    const router = new FeishuRouter(prisma, silent, silent, silent, silent, silent);
-    const works = async (accountId: string) => {
-      const appId = `cli_${randomUUID().slice(0, 8)}`;
-      await db.feishuApp.create({ data: { ownerId: accountId, appId, platform: 'FEISHU', appSecretEnc: encryptSecret('x'), enabled: true, ownerOpenId: 'ou_owner' } });
-      const message = { chat_type: 'p2p', message_id: 'om_1', message_type: 'text', content: JSON.stringify({ text: 'hello' }) };
-      const event = { eventId: randomUUID(), appId, eventType: 'im.message.receive_v1', payload: { event: { sender: { sender_id: { open_id: 'ou_owner' } }, message } } };
-      return [await transport.target(accountId) !== null, await router.route(event as never) !== null];
-    };
-    assert.deepEqual({ team: await works(ownerId), person: await works(o) }, { team: [false, false], person: [true, true] });
+  await t.test("a member's Feishu message reaches what they see: another's session once it is shared, and not while it is private", async () => {
+    const appId = `cli_${randomUUID().slice(0, 8)}`;
+    const app = await db.feishuApp.create({ data: { ownerId, appId, platform: 'FEISHU', appSecretEnc: 'x', enabled: true } });
+    const own = await session(m, 'own');
+    for (const sessionId of [own, theirSession]) await db.feishuThread.create({ data: { ownerId, appId, chatId: 'oc_m', rootMessageId: `om_${sessionId}`, sessionId } });
+    const reached: Array<[string, string]> = [];
+    const said: string[] = [];
+    const direct = new FeishuDirectService(
+      prisma,
+      { replyTo: async (_app: unknown, _message: string, words: string) => { said.push(words); } } as never,
+      silent,
+      { createTurn: async (_account: string, sessionId: string, _dto: unknown, { sentById }: { sentById: string }) => { reached.push([sessionId, sentById]); } } as never,
+      silent,
+    );
+    const reply = (sessionId: string) => direct.handleMessage(
+      { ...app, ownerOpenId: 'ou_m', member: { userId: m, role: 'MEMBER' } } as never,
+      { ownerId, actorId: m, credential: { kind: 'FEISHU', appId, openId: 'ou_m', messageId: 'om_1' } } as never,
+      randomUUID(),
+      { event: { message: { chat_id: 'oc_m', chat_type: 'p2p', message_id: 'om_1', root_id: `om_${sessionId}`, message_type: 'text', content: JSON.stringify({ text: 'go on' }) } } },
+    );
+    await reply(own);
+    await reply(theirSession);
+    assert.deepEqual([reached, said], [[[own, m]], [FEISHU_DIRECT_REPLIES.notLinked]]);
+    await share('TEAM');
+    await reply(theirSession);
+    assert.deepEqual(reached, [[own, m], [theirSession, m]]);
+    await share('PRIVATE');
   });
 });

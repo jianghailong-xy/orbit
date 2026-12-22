@@ -37,9 +37,9 @@ export class WorkspacesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post()
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateWorkspaceDto) {
-    return this.workspaces.create(user.ownerId, dto);
+    return this.workspaces.create(user.ownerId, dto, user.actorId);
   }
 
   @PatScope('workspaces:read', { workspaceConfinable: 'LIST' })
@@ -67,7 +67,7 @@ export class WorkspacesController {
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Patch(':id')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateWorkspaceDto) {
     // docs/design/protected-branch-landing.md §8, §12: Push as me lends the workspace the owner's GitHub identity, so
     // only the owner signed in to a client chooses it — not a token an agent or a script could hold.
@@ -77,7 +77,7 @@ export class WorkspacesController {
         message: "Only the workspace's owner, signed in to Orbit, can choose how landings reach GitHub.",
       });
     }
-    return this.workspaces.update(user.ownerId, id, dto);
+    return this.workspaces.update(user.ownerId, id, dto, undefined, user.actorId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
