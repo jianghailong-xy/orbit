@@ -887,6 +887,7 @@ test('an update writes only the fields it was sent, and null clears one', async 
   assert.deepEqual(writes[0], {
     status: 'CANCELLED',
     doneBy: null,
+    doneById: null,
     doneAt: null,
     doneCriteriaDigest: null,
     doneTaskEpochs: Prisma.DbNull,

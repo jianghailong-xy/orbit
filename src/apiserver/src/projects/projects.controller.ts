@@ -440,13 +440,13 @@ export class ProjectsController {
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/acceptance/confirmation')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   confirmStandardSet(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: ConfirmAcceptanceCriteriaDto,
   ) {
-    return this.acceptance.confirmStandardSet(user.ownerId, id, dto);
+    return this.acceptance.confirmStandardSet(user.ownerId, id, dto, undefined, user.actorId);
   }
 
   /**
@@ -460,7 +460,7 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/start')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   async start(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -475,7 +475,7 @@ export class ProjectsController {
     if (dto.automatic !== false && !actingSessionId) {
       await this.projects.assertStartCanOpenCoordinator(user.ownerId, id);
     }
-    const started = await this.acceptance.startProject(user.ownerId, id, dto, actingSessionId);
+    const started = await this.acceptance.startProject(user.ownerId, id, dto, actingSessionId, user.actorId);
     const coordinator = await this.projects.coordinatorAfterStart(user.ownerId, id);
     return { ...started, coordinator };
   }
@@ -498,14 +498,14 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/done')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   done(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: DoneProjectDto,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.acceptance.recordProjectDone(user.ownerId, id, dto, actingSessionId);
+    return this.acceptance.recordProjectDone(user.ownerId, id, dto, actingSessionId, user.actorId);
   }
 
   /**
@@ -520,24 +520,24 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/pause')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   pause(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.projects.pause(user.ownerId, id, actingSessionId);
+    return this.projects.pause(user.ownerId, id, actingSessionId, user.actorId);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/resume')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   resume(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.projects.resume(user.ownerId, id, actingSessionId);
+    return this.projects.resume(user.ownerId, id, actingSessionId, user.actorId);
   }
 
   /**
@@ -571,13 +571,13 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/sessions/complete')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   completeSessions(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.projects.completeSessions(user.ownerId, id, actingSessionId);
+    return this.projects.completeSessions(user.ownerId, id, actingSessionId, user.actorId);
   }
 
   /**
@@ -619,14 +619,14 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/acceptance/criteria-decisions/:intentId')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   decideCriteriaChange(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('intentId', PublicIdPipe) intentId: string,
     @Body() dto: DecideCriteriaChangeDto,
   ) {
-    return this.projects.decideCriteriaChange(user.ownerId, id, intentId, dto);
+    return this.projects.decideCriteriaChange(user.ownerId, id, intentId, dto, undefined, user.actorId);
   }
 
   /**
@@ -664,14 +664,14 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/fuse/:episodeId/resume')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   resumeFuse(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('episodeId', PublicIdPipe) episodeId: string,
     @Body() dto: ResumeProjectFuseDto,
   ) {
-    return this.fuse.resume(user.ownerId, id, episodeId, { raiseLimits: dto });
+    return this.fuse.resume(user.ownerId, id, episodeId, { raiseLimits: dto, actorId: user.actorId });
   }
 
   /**
@@ -684,14 +684,14 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/open-items/:itemId/answer')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   answerOpenItem(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('itemId', PublicIdPipe) itemId: string,
     @Body() dto: AnswerOpenItemDto,
   ) {
-    return this.openItems.answerOpenItem(user.ownerId, id, itemId, dto);
+    return this.openItems.answerOpenItem(user.ownerId, id, itemId, dto, user.actorId);
   }
 
   /**
@@ -704,13 +704,13 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/open-items/:itemId/return-to-coordinator')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   returnOpenItemToCoordinator(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('itemId', PublicIdPipe) itemId: string,
   ) {
-    return this.openItems.returnToCoordinator(user.ownerId, id, itemId);
+    return this.openItems.returnToCoordinator(user.ownerId, id, itemId, user.actorId);
   }
 
   /**
@@ -733,38 +733,38 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/open-items/:itemId/accept')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   acceptOpenItem(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('itemId', PublicIdPipe) itemId: string,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.openItems.acceptOpenItem(user.ownerId, id, itemId, actingSessionId);
+    return this.openItems.acceptOpenItem(user.ownerId, id, itemId, actingSessionId, user.actorId);
   }
 
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':id/open-items/:itemId/resolve')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   resolveOpenItem(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('itemId', PublicIdPipe) itemId: string,
     @Body() dto: ResolveOpenItemDto,
   ) {
-    return this.openItems.resolveOpenItem(user.ownerId, id, itemId, dto, { kind: 'OWNER' });
+    return this.openItems.resolveOpenItem(user.ownerId, id, itemId, dto, { kind: 'OWNER', userId: user.actorId });
   }
 
   @PatScope('projects:write', { workspaceConfinable: false })
   @Post(':id/blockers/:blockerId/resolve')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   resolveBlocker(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Param('blockerId', PublicIdPipe) blockerId: string,
     @Body() dto: ResolveProjectBlockerDto,
   ) {
-    return this.projects.resolveBlocker(user.ownerId, id, blockerId, dto.reason);
+    return this.projects.resolveBlocker(user.ownerId, id, blockerId, dto.reason, undefined, user.actorId);
   }
 
   /**
@@ -791,14 +791,14 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Patch(':id/integration')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   configureIntegration(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: UpdateProjectIntegrationDto,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.projects.configureIntegration(user.ownerId, id, dto, actingSessionId);
+    return this.projects.configureIntegration(user.ownerId, id, dto, actingSessionId, user.actorId);
   }
 
   /**
@@ -819,14 +819,14 @@ export class ProjectsController {
    */
   @PatForbidden('OWNER_INTERACTIVE')
   @Patch(':id/landing-policy')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   updateLandingPolicy(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: UpdateProjectLandingPolicyDto,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
-    return this.projects.updateLandingPolicy(user.ownerId, id, dto, actingSessionId);
+    return this.projects.updateLandingPolicy(user.ownerId, id, dto, actingSessionId, user.actorId);
   }
 
   /**
@@ -853,13 +853,13 @@ export class ProjectsController {
    */
   @PatScope('projects:write', { workspaceConfinable: false })
   @Patch(':id')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   update(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: UpdateProjectDto,
   ) {
-    return this.projects.update(user.ownerId, id, dto, undefined, user.credential);
+    return this.projects.update(user.ownerId, id, dto, undefined, user.credential, user.actorId);
   }
 
   /** Removes an EMPTY project. One that still holds tasks is a 409 naming how many — a task's
