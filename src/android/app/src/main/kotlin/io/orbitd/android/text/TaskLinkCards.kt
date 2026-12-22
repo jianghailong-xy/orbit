@@ -10,6 +10,7 @@ import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatNumber
 import io.orbitd.android.core.i18n.generated.Common
 import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiRequest
@@ -210,7 +211,7 @@ object TaskLinkCopy {
     /** A project card's type name (OrbitKit `OrbitLinkCopy`). */
     fun project(l10n: OrbitL10n) = l10n.t(Common.project)
 
-    fun runs(count: Int, l10n: OrbitL10n = ENGLISH) = if (count == 0) l10n.t(Sessions.orbitLinkNeverRun) else l10n.t(Sessions.orbitLinkRuns, mapOf("count" to count, "shown" to number(count)))
+    fun runs(count: Int, l10n: OrbitL10n = ENGLISH) = if (count == 0) l10n.t(Sessions.orbitLinkNeverRun) else l10n.t(Sessions.orbitLinkRuns, mapOf("count" to count, "shown" to l10n.formatNumber(count)))
     fun activeRun(count: Int, l10n: OrbitL10n = ENGLISH) =
         if (count > 0) l10n.t(Sessions.orbitLinkActiveRun, mapOf("number" to l10n.formatNumber(count))) else l10n.t(Sessions.orbitLinkNeverRun)
     fun turns(count: Int, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.orbitLinkTurns, mapOf("count" to count, "shown" to l10n.formatNumber(count)))
@@ -232,7 +233,7 @@ object TaskLinkCopy {
         listOfNotNull(if (p.total > 0) progressLine(p, l10n) else l10n.t(Sessions.orbitLinkNoTasks), time).joinToString(SEPARATOR)
 
     /** The project page's stalled banner, word for word (OrbitKit `OrbitLinkCopy.stalled`). */
-    fun stalled(ready: Int, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.orbitLinkStalled, mapOf("count" to ready, "shown" to number(ready)))
+    fun stalled(ready: Int, l10n: OrbitL10n = ENGLISH) = l10n.t(Sessions.orbitLinkStalled, mapOf("count" to ready, "shown" to l10n.formatNumber(ready)))
 
     /** "Coordinator · Running": the coordinator session's word, under the card's rule. */
     fun coordinatorLine(word: String, l10n: OrbitL10n = ENGLISH) = "${l10n.t(Sessions.listCoordinator)}$SEPARATOR${stateWord(word, l10n)}"
@@ -277,12 +278,12 @@ object TaskLinkCopy {
         val failed = loaded.count { !it.running && it.status == "FAILED" }
         val done = loaded.count { !it.running && it.status == "DONE" }
         val queued = loaded.count { !it.running && it.queued }
-        val doneSummary = if (done > 0 && done < total) l10n.t(Sessions.orbitLinkCountDone, mapOf("count" to number(done))) else null
+        val doneSummary = if (done > 0 && done < total) l10n.t(Sessions.orbitLinkCountDone, mapOf("count" to l10n.formatNumber(done))) else null
         return when {
-            running > 0 -> BatchAggregate(Tone.LIVE, Glyph.SPINNER, l10n.t(Sessions.displayCountRunning, mapOf("count" to number(running))), doneSummary)
-            failed > 0 -> BatchAggregate(Tone.FAILED, Glyph.CROSSED, l10n.t(Sessions.displayCountFailed, mapOf("count" to number(failed))), doneSummary)
+            running > 0 -> BatchAggregate(Tone.LIVE, Glyph.SPINNER, l10n.t(Sessions.displayCountRunning, mapOf("count" to l10n.formatNumber(running))), doneSummary)
+            failed > 0 -> BatchAggregate(Tone.FAILED, Glyph.CROSSED, l10n.t(Sessions.displayCountFailed, mapOf("count" to l10n.formatNumber(failed))), doneSummary)
             loaded.size == total && total > 0 && done == total -> BatchAggregate(Tone.DONE, Glyph.CHECKED, l10n.t(Sessions.subagentAllDone), null)
-            queued > 0 -> BatchAggregate(Tone.IDLE, Glyph.CLOCK, l10n.t(Sessions.displayCountQueued, mapOf("count" to number(queued))), doneSummary)
+            queued > 0 -> BatchAggregate(Tone.IDLE, Glyph.CLOCK, l10n.t(Sessions.displayCountQueued, mapOf("count" to l10n.formatNumber(queued))), doneSummary)
             doneSummary != null -> BatchAggregate(Tone.IDLE, Glyph.EMPTY, "", doneSummary)
             else -> null
         }
