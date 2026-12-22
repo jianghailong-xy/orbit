@@ -1,4 +1,5 @@
-// Package agent is orbit-win-agent, the guest's side of the agent channel (docs/windows-sandbox-design.md §7).
+// Package agent is the guest's side of the agent channel (docs/windows-sandbox-design.md §7): orbit-win-agent, and in a
+// macOS guest the serve half of orbit-mac-agent, which sets Posix (docs/macos-sandbox-plan.md §1).
 //
 // The agent answers stream 0 (hello, ping, set-time, post-restore, check, df) and serves every stream PID 1 opens:
 // run, attach, kill, status, tar-in and tar-out. A command outlives the call that started it: its output is kept in
@@ -15,10 +16,12 @@ import (
 	"io"
 	"log"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
 	"orbit/vm-init/internal/mux"
+	"orbit/vm-init/internal/posixpath"
 	"orbit/vm-init/internal/winpath"
 	"orbit/vm-init/internal/wire"
 )
@@ -35,8 +38,15 @@ const (
 type Agent struct {
 	Profile  string
 	Version  string
+	Name     string // the program its notes to a client are from
 	Root     string // Linux builds only: the directory C:\ names
 	ExecRoot string
+
+	// A macOS guest: paths are POSIX ones, copies keep symbolic links, and a command starts in WorkDir, or in HomeDir
+	// without one. No command is an interactive Shell.
+	Posix            bool
+	WorkDir, HomeDir string
+	Shell            []string
 
 	OutputCap       int64
 	UnattachedLimit time.Duration
@@ -53,6 +63,8 @@ type Agent struct {
 
 	Log *log.Logger
 
+	instance string // this process, for a caller to tell it from one that started later
+
 	mu       sync.Mutex
 	commands map[string]*command
 	stop     chan struct{}
@@ -61,13 +73,14 @@ type Agent struct {
 // New is an agent with the operating system's operations.
 func New(profile, version, execRoot string) *Agent {
 	return &Agent{
-		Profile: profile, Version: version, Root: "/", ExecRoot: execRoot,
+		Name: "orbit-win-agent", Profile: profile, Version: version, Root: "/", ExecRoot: execRoot,
+		WorkDir: `C:\work`, HomeDir: `C:\`, Shell: defaultShell(),
 		OutputCap: defaultOutputCap, UnattachedLimit: defaultUnattachedLimit, Retention: defaultRetention,
 		SweepEvery: defaultSweepEvery,
 		SetTime:    setSystemTime, PostRestore: postRestore, SecureBoot: secureBoot, Evaluation: evaluation,
 		Network: CheckNetwork, Df: diskFree,
 		Log:      log.New(io.Discard, "", 0),
-		commands: map[string]*command{}, stop: make(chan struct{}),
+		instance: newCommandID(), commands: map[string]*command{}, stop: make(chan struct{}),
 	}
 }
 
@@ -163,9 +176,9 @@ func (a *Agent) answer(m wire.Agent) wire.Agent {
 	case m.Df != nil:
 		p := m.Df.Path
 		if p == "" {
-			p = `C:\`
+			p = a.HomeDir
 		}
-		if err := winpath.Check(p); err != nil {
+		if err := a.checkPath(p); err != nil {
 			r.Error = err.Error()
 			break
 		}
@@ -180,6 +193,41 @@ func (a *Agent) answer(m wire.Agent) wire.Agent {
 		r.Error = "an unknown call"
 	}
 	return r
+}
+
+// Status is what `ctl status` prints in a macOS guest. Commands are the running ones first, then the newest, and at most
+// maxStatusCommands of them, so that a guest that has run thousands still answers in one control message.
+type Status struct {
+	Proto        int             `json:"proto"`
+	Profile      string          `json:"profile"`
+	AgentVersion string          `json:"agentVersion"`
+	Instance     string          `json:"instance"`
+	UTC          string          `json:"utc"`
+	CommandCount int             `json:"commandCount"`
+	Commands     []CommandStatus `json:"commands"`
+}
+
+const maxStatusCommands = 32
+
+func (a *Agent) Status() Status {
+	cmds := a.statuses()
+	s := Status{Proto: wire.Proto, Profile: a.Profile, AgentVersion: a.Version, Instance: a.instance,
+		UTC: time.Now().UTC().Format(time.RFC3339Nano), CommandCount: len(cmds)}
+	sort.Slice(cmds, func(i, j int) bool {
+		if ri, rj := cmds[i].Exit == nil, cmds[j].Exit == nil; ri != rj {
+			return ri
+		}
+		return cmds[i].StartedAt > cmds[j].StartedAt
+	})
+	s.Commands = cmds[:min(len(cmds), maxStatusCommands)]
+	return s
+}
+
+func (a *Agent) checkPath(p string) error {
+	if a.Posix {
+		return posixpath.Check(p)
+	}
+	return winpath.Check(p)
 }
 
 // call serves one stream PID 1 opened.
@@ -210,10 +258,10 @@ func (a *Agent) call(s *mux.Stream) {
 		k := a.kill(c, wire.KilledByCtl)
 		_ = s.Send(wire.Control{Kill: &k})
 	case "status":
-		b, _ := json.Marshal(map[string]any{"profile": a.Profile, "agentVersion": a.Version, "commands": a.statuses()})
+		b, _ := json.Marshal(a.Status())
 		_ = s.Send(wire.Control{Status: b})
 	case "tar-in", "tar-out":
-		if err := winpath.Check(req.Path); err != nil {
+		if err := a.checkPath(req.Path); err != nil {
 			fail(err.Error())
 			return
 		}
