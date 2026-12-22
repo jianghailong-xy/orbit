@@ -13,10 +13,7 @@ import { Popover } from './ui/Popover';
 import { wikiArticleQuery, wikiEntryQuery } from '../lib/queries';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import {
-  WIKI_ACTION_OPEN,
-  WIKI_KIND_LABELS,
-  WIKI_TITLE,
-  WIKI_TOPIC_MISSING,
+  wikiKindWord,
   readWikiSeen,
   wikiAnchorMark,
   wikiChangedSince,
@@ -28,10 +25,6 @@ import {
   type WikiTrust,
 } from '../lib/wiki';
 import {
-  WIKI_ARTICLE_ENTRIES,
-  WIKI_FOOTNOTES,
-  WIKI_FOOTNOTE_GONE,
-  WIKI_NO_ARTICLE_YET,
   wikiArticleEntriesHint,
   wikiArticleGroups,
   wikiArticleKindTags,
@@ -46,6 +39,8 @@ import {
   type WikiArticleFootnote,
   type WikiArticleView,
 } from '../lib/wikiArticles';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * A topic's page, article first (criterion 10, mocks 13–14): the crumb, the title, the tags, when and
@@ -71,9 +66,10 @@ export function WikiArticleRoute({
   topicSlug: string;
   part: number;
 }) {
+  useLocale();
   const article = useQuery(wikiArticleQuery(spaceId, topicSlug, part));
   if (article.data === null) {
-    return <WikiTopicPage spaceId={spaceId} spaceSlug={spaceSlug} topicSlug={topicSlug} note={WIKI_NO_ARTICLE_YET} />;
+    return <WikiTopicPage spaceId={spaceId} spaceSlug={spaceSlug} topicSlug={topicSlug} note={currentTranslator().t('wiki.noArticleYet')} />;
   }
   // A read that failed for another reason still leaves the topic's entries to read.
   if (article.isError) return <WikiTopicPage spaceId={spaceId} spaceSlug={spaceSlug} topicSlug={topicSlug} />;
@@ -88,6 +84,7 @@ export function WikiArticlePage({
   article: WikiArticleView;
   spaceSlug: string;
 }) {
+  useLocale();
   const topicSlug = article.topic.slug;
   // The entries it was written from, as its read carries them (contract `articles.reads.article`).
   const entries = article.entries;
@@ -107,7 +104,7 @@ export function WikiArticlePage({
     <article className="wk-art-page">
       <div className="wk-art-crumbrow">
         <div className="wk-crumb">
-          <Link to={wikiSpacePath(spaceSlug)}>{WIKI_TITLE}</Link>
+          <Link to={wikiSpacePath(spaceSlug)}>{currentTranslator().t('wiki.title')}</Link>
           {article.topic.categoryTitle && (
             <>
               <RightOutlined className="ic" />
@@ -138,7 +135,7 @@ export function WikiArticlePage({
 
       <section className="wk-fnlist">
         <h3>
-          {WIKI_FOOTNOTES} <small>{wikiEntriesCited(article.footnotes.length)}</small>
+          {currentTranslator().t('wiki.footnotes')} <small>{wikiEntriesCited(article.footnotes.length)}</small>
         </h3>
         <ol>
           {article.footnotes.map((note) => (
@@ -149,11 +146,11 @@ export function WikiArticlePage({
                   {note.entry.title}
                 </Link>
               ) : (
-                <span className="tt gone">{WIKI_FOOTNOTE_GONE}</span>
+                <span className="tt gone">{currentTranslator().t('wiki.footnoteGone')}</span>
               )}
               {note.entry && (
                 <span className="mt">
-                  {WIKI_KIND_LABELS[note.entry.kind as WikiEntryKind] ?? note.entry.kind} ·{' '}
+                  {wikiKindWord(note.entry.kind)} ·{' '}
                   <WikiTrustBadge trust={note.entry.trust as WikiTrust} />
                 </span>
               )}
@@ -164,11 +161,11 @@ export function WikiArticlePage({
 
       <section className="wk-art-entries">
         <h3 className="wk-art-entries-h">
-          {WIKI_ARTICLE_ENTRIES}{' '}
+          {currentTranslator().t('wiki.articleEntries')}{' '}
           <small>{wikiArticleEntriesHint(article.entryIds.length)}</small>
         </h3>
         {entries.length === 0 ? (
-          <WikiEmpty>{WIKI_TOPIC_MISSING}</WikiEmpty>
+          <WikiEmpty>{currentTranslator().t('wiki.topicMissing')}</WikiEmpty>
         ) : (
           groups.map((group) => (
             <WikiTopicGroup
@@ -203,6 +200,7 @@ function WikiArticleText({
   notes: Map<number, WikiArticleFootnote>;
   spaceSlug: string;
 }) {
+  useLocale();
   const phone = useMediaQuery(PHONE_QUERY);
   const [open, setOpen] = useState<OpenNote | null>(null);
   const openNote = open ? (notes.get(open.n) ?? null) : null;
@@ -299,6 +297,7 @@ export function WikiFootnoteCard({
   back: { topic: string; part: number };
   sheet?: boolean;
 }) {
+  useLocale();
   const navigate = useNavigate();
   const detail = useQuery(wikiEntryQuery(note.entry ? note.entryId : null));
   const entry = note.entry;
@@ -311,7 +310,7 @@ export function WikiFootnoteCard({
       <div className="k">
         <span className="num">{wikiNoteLabel(note.n)}</span>
         {entry && <WikiKindMark kind={entry.kind} className="kind" />}
-        {entry && <span>{WIKI_KIND_LABELS[entry.kind as WikiEntryKind] ?? entry.kind}</span>}
+        {entry && <span>{wikiKindWord(entry.kind)}</span>}
         {entry && <WikiTrustBadge trust={entry.trust as WikiTrust} />}
       </div>
       {entry ? (
@@ -323,18 +322,18 @@ export function WikiFootnoteCard({
             <WikiAnchorMark mark={mark} />
             {!sheet && (
               <button type="button" className="go" onClick={open}>
-                {WIKI_ACTION_OPEN} ›
+                {currentTranslator().t('wiki.actionOpen')} ›
               </button>
             )}
           </div>
           {sheet && (
             <Button variant="primary" size="large" className="wk-fncard-open" onClick={open}>
-              {WIKI_ACTION_OPEN}
+              {currentTranslator().t('wiki.actionOpen')}
             </Button>
           )}
         </>
       ) : (
-        <div className="d">{WIKI_FOOTNOTE_GONE}</div>
+        <div className="d">{currentTranslator().t('wiki.footnoteGone')}</div>
       )}
     </div>
   );

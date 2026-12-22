@@ -30,6 +30,9 @@ import {
   type WikiPlanPreviewRow,
   type WikiPlanStopDecision,
 } from '../lib/wikiPlanPreview';
+import { formatUiNumber } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
+import { currentLanguage, currentTranslator } from '../lib/localeState';
 
 /**
  * A plan card's change, read the way the owner reviews it (board docs/mocks/wiki-plan-change-diff): on the card, its
@@ -48,6 +51,7 @@ const MARK: Record<WikiPlanPreviewRow['kind'], string> = { added: '+', removed: 
 
 /** A document's change map: its ticks, and the same in words for its title and a screen reader. */
 function ChangeMap({ doc }: { doc: WikiPlanPreviewDoc }) {
+  useLocale();
   const words = wikiPlanMapWords(doc.rows);
   return (
     <span className="ticks" title={words}>
@@ -74,6 +78,8 @@ const CARD_DOCS = 3;
  * the button that opens the preview.
  */
 export function WikiPlanCardSummary({ preview, id }: { preview: WikiPlanPreview; id?: string }) {
+  useLocale();
+  const t = currentTranslator().t;
   const one = preview.docs.length === 1 ? preview.docs[0]! : null;
   const rest = preview.docs.slice(CARD_DOCS);
   return (
@@ -89,11 +95,15 @@ export function WikiPlanCardSummary({ preview, id }: { preview: WikiPlanPreview;
         changesSections(one) ? (
           <span className="wk-pv-map">
             <ChangeMap doc={one} />
-            <span className="cap">{one.added ? `${one.sectionsAfter} sections, new` : `${one.sectionsAfter} sections, was ${one.sectionsBefore}`}</span>
+            <span className="cap">
+              {one.added
+                ? t('wiki.previewSectionsNew', { count: String(one.sectionsAfter) })
+                : t('wiki.previewSectionsWas', { count: String(one.sectionsAfter), before: String(one.sectionsBefore) })}
+            </span>
           </span>
         ) : (
           <span className="wk-pv-map">
-            <span className="cap">{one.sectionsAfter} sections, none change</span>
+            <span className="cap">{t('wiki.previewSectionsNoneChange', { count: String(one.sectionsAfter) })}</span>
           </span>
         )
       ) : (
@@ -103,14 +113,21 @@ export function WikiPlanCardSummary({ preview, id }: { preview: WikiPlanPreview;
               <span className="n">{doc.number}</span>
               <span className="t">
                 {doc.title}
-                {doc.added && <b className="new"> new</b>}
+                {doc.added && <b className="new"> {t('wiki.previewNewBadge')}</b>}
               </span>
-              {changesSections(doc) ? <ChangeMap doc={doc} /> : <span className="w">{doc.fields.some((f) => f.field === 'title') ? 'renamed' : 'fields'}</span>}
+              {changesSections(doc) ? (
+                <ChangeMap doc={doc} />
+              ) : (
+                <span className="w">{doc.fields.some((f) => f.field === 'title') ? t('wiki.previewDirRenamed') : t('wiki.previewFieldsBadge')}</span>
+              )}
             </span>
           ))}
           {rest.length > 0 && (
             <span className="more">
-              +{rest.length} more: {rest.map((doc) => `${doc.number}${doc.added ? ' new' : ''}`).join(' · ')}
+              {t('wiki.previewMoreDocs', {
+                count: String(rest.length),
+                list: rest.map((doc) => `${doc.number}${doc.added ? ` ${t('wiki.previewNewBadge')}` : ''}`).join(' · '),
+              })}
             </span>
           )}
         </span>
@@ -120,17 +137,19 @@ export function WikiPlanCardSummary({ preview, id }: { preview: WikiPlanPreview;
 }
 
 function rowNote(row: WikiPlanPreviewRow): string {
+  const t = currentTranslator().t;
   const parts: string[] = [];
-  if (row.movedFrom) parts.push(`from ${row.movedFrom}`);
-  if (row.movedTo) parts.push(`to ${row.movedTo}`);
-  if (row.kind === 'removed' && !row.movedTo) parts.push('removed');
-  if (row.kind === 'added' && !row.movedFrom) parts.push('new');
-  if (row.was !== null && row.number !== null && row.was !== row.number) parts.push(`was §${row.was}`);
+  if (row.movedFrom) parts.push(t('wiki.previewRowFrom', { from: row.movedFrom }));
+  if (row.movedTo) parts.push(t('wiki.previewRowTo', { to: row.movedTo }));
+  if (row.kind === 'removed' && !row.movedTo) parts.push(t('wiki.previewRowRemoved'));
+  if (row.kind === 'added' && !row.movedFrom) parts.push(t('wiki.previewNewBadge'));
+  if (row.was !== null && row.number !== null && row.was !== row.number) parts.push(t('wiki.previewRowWasSection', { was: String(row.was) }));
   if (row.kind === 'changed') parts.push(row.fields.join(' · '));
   return parts.join(' · ');
 }
 
 function TextRows({ before, after }: { before: string; after: string }) {
+  useLocale();
   return (
     <div className="wk-pv-diff">
       {wikiPlanTextDiff(before, after).map((line, i) => (
@@ -144,18 +163,24 @@ function TextRows({ before, after }: { before: string; after: string }) {
 
 /** What a changed or added section says: its covers before and after, and its title, length and kind when they change. */
 function RowDetail({ row }: { row: WikiPlanPreviewRow }) {
+  useLocale();
+  const t = currentTranslator().t;
+  const lang = currentLanguage();
   if (row.kind === 'same') return null;
   if (row.kind !== 'changed') return <span className="cov">{row.covers}</span>;
   return (
     <span className="wk-pv-detail">
       {row.titleBefore && (
         <span className="wk-pv-was">
-          Title was <del>{row.titleBefore}</del>
+          {t('wiki.previewTitleWas')} <del>{row.titleBefore}</del>
         </span>
       )}
       {row.lengthBefore !== null && (
         <span className="wk-pv-was">
-          Length {row.lengthBefore.toLocaleString('en-US')} → {row.length.toLocaleString('en-US')}
+          {t('wiki.previewLengthChange', {
+            before: formatUiNumber(row.lengthBefore, lang),
+            after: formatUiNumber(row.length, lang),
+          })}
         </span>
       )}
       {row.coversBefore !== null && <TextRows before={row.coversBefore} after={row.covers} />}
@@ -164,6 +189,7 @@ function RowDetail({ row }: { row: WikiPlanPreviewRow }) {
 }
 
 function FieldValue({ field }: { field: WikiPlanPreviewField }) {
+  useLocale();
   if (Array.isArray(field.before) && Array.isArray(field.after)) {
     return (
       <div className="wk-pv-list">
@@ -179,6 +205,7 @@ function FieldValue({ field }: { field: WikiPlanPreviewField }) {
 }
 
 function PreviewFields({ doc }: { doc: WikiPlanPreviewDoc }) {
+  useLocale();
   return (
     <div className="wk-pv-fields">
       {doc.fields.map((field) => (
@@ -193,18 +220,20 @@ function PreviewFields({ doc }: { doc: WikiPlanPreviewDoc }) {
 
 /** The Apply button's words (board 04 ② a): what it applies — all of the changes, or the ones not dropped. */
 export function wikiPlanApplyLabel(total: number, dropped: number, short = false): string {
-  if (total === 0) return 'Apply & rebuild';
-  if (dropped === 0) return short ? 'Apply & rebuild' : `Apply all ${total} & rebuild`;
-  return `Apply ${total - dropped} of ${total} & rebuild`;
+  const t = currentTranslator().t;
+  if (total === 0) return t('wiki.chatActionApplyRebuild');
+  if (dropped === 0) return short ? t('wiki.chatActionApplyRebuild') : t('wiki.previewApplyAll', { total: String(total) });
+  return t('wiki.previewApplyPartial', { kept: String(total - dropped), total: String(total) });
 }
 
 /** The bar's tally (board 04 ② b): what is still open, since a kept change and one not reviewed apply alike. */
 export function wikiPlanReviewTally(total: number, decisions: ReadonlyMap<number, WikiPlanStopDecision>): string {
-  if (total === 0) return 'no changes';
+  const t = currentTranslator().t;
+  if (total === 0) return t('wiki.previewNoChanges');
   const dropped = [...decisions.values()].filter((one) => one === 'dropped').length;
   const open = total - decisions.size;
-  const rest = open > 0 ? `${open} not reviewed` : 'all reviewed';
-  return dropped > 0 ? `${dropped} dropped · ${rest}` : rest;
+  const rest = open > 0 ? t('wiki.previewOpenNotReviewed', { count: String(open) }) : t('wiki.previewAllReviewed');
+  return dropped > 0 ? t('wiki.previewDroppedTally', { dropped: String(dropped), rest }) : rest;
 }
 
 /**
@@ -216,6 +245,7 @@ export function wikiPlanReviewTally(total: number, decisions: ReadonlyMap<number
  * is the card's (`useWikiPlanReview`), so the card's Apply sends the same drops. Keys: N next, P previous, Esc close.
  */
 export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: string; spaceSlug: string; draftId: string }) {
+  useLocale();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const read = useQuery(wikiChatDraftQuery(draftId));
@@ -271,15 +301,15 @@ export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: 
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (read.isError) return <div className="wk-empty">This draft couldn’t be loaded. Check the connection, then try again.</div>;
+  if (read.isError) return <div className="wk-empty">{currentTranslator().t('wiki.draftLoadFailed')}</div>;
   if (!view) return <div className="wk-pl-page" aria-busy />;
   if (view.kind !== 'plan' || (view.state !== 'draft' && view.state !== 'changed')) {
     return (
       <div className="wk-pl-page">
         <div className="wk-empty">
-          This chat draft is no longer open, so there is nothing to preview.{' '}
+          {currentTranslator().t('wiki.previewDraftClosed')}{' '}
           <button type="button" className="lk" onClick={close}>
-            Back to the plan
+            {currentTranslator().t('wiki.previewBackToPlan')}
           </button>
         </div>
       </div>
@@ -375,16 +405,21 @@ export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: 
       <div className="wk-pv-dock">
         {confirming && (
           <div className="wk-pv-confirm" role="alertdialog" aria-labelledby="wk-pv-confirm-h">
-            <b id="wk-pv-confirm-h">Discard this draft?</b>
+            <b id="wk-pv-confirm-h">{currentTranslator().t('wiki.previewDiscardQuestion')}</b>
             <p>
-              All {total} changes go, with the {kept} you kept and the {dropped} you dropped. The plan stays at v{change!.baseVersion}.
+              {currentTranslator().t('wiki.previewDiscardBody', {
+                total: String(total),
+                kept: String(kept),
+                dropped: String(dropped),
+                version: String(change!.baseVersion),
+              })}
             </p>
             <span className="acts">
               <Button size="small" onClick={() => setConfirming(false)}>
-                Cancel
+                {currentTranslator().t('wiki.cancel')}
               </Button>
               <Button size="small" variant="primary" danger loading={busy === 'discard'} onClick={() => void press('discard')}>
-                Discard draft
+                {currentTranslator().t('wiki.previewDiscardDraft')}
               </Button>
             </span>
           </div>
@@ -401,33 +436,33 @@ export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: 
             )}
           </div>
         )}
-        <div className={`wk-pv-bar${menu ? ' menu' : ''}`} role="group" aria-label="Chat draft preview">
-          <b className="ttl">Previewing a chat draft</b>
+        <div className={`wk-pv-bar${menu ? ' menu' : ''}`} role="group" aria-label={currentTranslator().t('wiki.previewAriaLabel')}>
+          <b className="ttl">{currentTranslator().t('wiki.previewBannerTitle')}</b>
           <span className="sub">{wikiPlanReviewTally(total, decisions)}</span>
           <span className="sp" />
           {total > 0 && (
             <>
               <span className="wk-pv-step">
-                <button type="button" className="pv" disabled={at === 0} onClick={() => go(at - 1)} aria-label="Previous change (P)">
+                <button type="button" className="pv" disabled={at === 0} onClick={() => go(at - 1)} aria-label={currentTranslator().t('wiki.previewPrevChange')}>
                   ‹
                 </button>
                 <span className="at" aria-live="polite">
                   <span className="long">
-                    Change <b>{at + 1}</b> of {total}
+                    {currentTranslator().t('wiki.previewChangeAt', { at: String(at + 1), total: String(total) })}
                   </span>
                   <span className="short">
                     <b>{at + 1}</b> / {total}
                   </span>
                 </span>
-                <button type="button" className="nx" disabled={at >= total - 1} onClick={() => go(at + 1)} aria-label="Next change (N)">
+                <button type="button" className="nx" disabled={at >= total - 1} onClick={() => go(at + 1)} aria-label={currentTranslator().t('wiki.previewNextChange')}>
                   ›
                 </button>
               </span>
               <Button size="small" onClick={() => void drop()} loading={busy === 'drop'} disabled={busy !== null || decision === 'dropped'}>
-                Drop
+                {currentTranslator().t('wiki.previewDrop')}
               </Button>
               <Button size="small" onClick={keep} disabled={busy !== null || decision === 'kept'}>
-                Keep
+                {currentTranslator().t('wiki.previewKeep')}
               </Button>
               <span className="vbar" />
             </>
@@ -436,12 +471,12 @@ export function WikiPlanPreviewPage({ spaceId, spaceSlug, draftId }: { spaceId: 
             {wikiPlanApplyLabel(total, dropped)}
           </Button>
           <Button size="small" variant="link" className="wk-pv-discard" onClick={discard} loading={busy === 'discard'} disabled={busy !== null}>
-            Discard draft
+            {currentTranslator().t('wiki.previewDiscardDraft')}
           </Button>
-          <button type="button" className="wk-pv-more" aria-label="More" aria-expanded={menu} onClick={() => setMenu((shown) => !shown)}>
+          <button type="button" className="wk-pv-more" aria-label={currentTranslator().t('wiki.more')} aria-expanded={menu} onClick={() => setMenu((shown) => !shown)}>
             ⋯
           </button>
-          <button type="button" className="wk-pv-x" aria-label="Close preview" onClick={close}>
+          <button type="button" className="wk-pv-x" aria-label={currentTranslator().t('wiki.previewClose')} onClick={close}>
             ×
           </button>
         </div>
@@ -479,6 +514,8 @@ function PreviewDirectory({
   onDrop: (stops: readonly number[]) => void;
   onUndo: (stops: readonly number[]) => void;
 }) {
+  useLocale();
+  const t = currentTranslator().t;
   const [collapsed, setCollapsed] = useState(docs <= 1);
   if (groups.length === 0) return null;
   const rows = groups.flatMap((group) => group.rows.flatMap((one) => ('row' in one ? [one.row] : [])));
@@ -487,26 +524,28 @@ function PreviewDirectory({
   const added = rows.filter((row) => row.kind === 'added').length;
   const opens = groups.filter((group) => group.opens).length;
   const summary = [
-    changed > 0 ? `${changed} change` : null,
-    added > 0 ? `${added} new` : null,
-    opens > 0 ? `${opens} new ${opens === 1 ? 'category' : 'categories'}` : null,
+    changed > 0 ? t('wiki.previewDirChangeCount', { count: String(changed) }) : null,
+    added > 0 ? t('wiki.previewDirNewCount', { count: String(added) }) : null,
+    opens > 0 ? t('wiki.previewDirNewCategoryCount', { count: opens }) : null,
   ].filter(Boolean).join(', ');
   const allDropped = (row: WikiPlanDirRow) => row.stops.length > 0 && row.stops.every((stop) => decisions.get(stop) === 'dropped');
   const progress = (row: WikiPlanDirRow) => {
     const decided = row.stops.filter((stop) => decisions.has(stop)).length;
-    return decided === row.stops.length ? `✓ ${decided} of ${row.stops.length}` : `${decided} of ${row.stops.length} reviewed`;
+    return decided === row.stops.length
+      ? t('wiki.previewDirProgressDone', { decided: String(decided), total: String(row.stops.length) })
+      : t('wiki.previewDirProgressOpen', { decided: String(decided), total: String(row.stops.length) });
   };
   const first = (row: WikiPlanDirRow) => row.stops.find((stop) => !decisions.has(stop)) ?? row.stops[0]!;
   return (
     <div className={`wk-pv-dir${collapsed ? ' collapsed' : ''}`}>
       <div className="hd">
-        <b>Documents</b>
+        <b>{t('wiki.planGateDocCount')}</b>
         <span className="sub">
-          · {summary} · over plan v{baseVersion} · {decisions.size} of {total} reviewed
+          {t('wiki.previewDirMeta', { summary, version: String(baseVersion), decided: String(decisions.size), total: String(total) })}
         </span>
         <span className="sp" />
         <button type="button" className="lk" aria-expanded={!collapsed} onClick={() => setCollapsed((was) => !was)}>
-          {collapsed ? 'Expand' : 'Collapse'}
+          {collapsed ? t('wiki.previewExpand') : t('wiki.previewCollapse')}
         </button>
       </div>
       <div className="line" aria-hidden={!collapsed}>
@@ -515,7 +554,7 @@ function PreviewDirectory({
             {i > 0 && ' · '}
             <button type="button" className={`lk ${row.kind}${row.stops.includes(at) ? ' cur' : ''}${allDropped(row) ? ' dropped' : ''}`} onClick={() => onGo(first(row))}>
               {row.number}
-              {row.kind === 'added' && ' new'}
+              {row.kind === 'added' && ` ${t('wiki.previewNewBadge')}`}
               {row.stops.every((stop) => decisions.has(stop)) && !allDropped(row) && ' ✓'}
             </button>
           </span>
@@ -527,7 +566,7 @@ function PreviewDirectory({
             <div className={`ch${group.opens ? ' opens' : ''}`}>
               {group.opens && '+ '}
               {group.title}
-              {group.opens && <span className="wk-pv-chip add">new category</span>}
+              {group.opens && <span className="wk-pv-chip add">{t('wiki.previewNewCategory')}</span>}
             </div>
             {group.rows.map((one, i) =>
               'fold' in one ? (
@@ -550,7 +589,7 @@ function PreviewDirectory({
                   <span className="note">{one.row.note}</span>
                   <span className="pg">
                     {allDropped(one.row) ? (
-                      <span className="wk-pv-tag dropped">Dropped</span>
+                      <span className="wk-pv-tag dropped">{t('wiki.previewDropped')}</span>
                     ) : one.row.stops.length > 0 ? (
                       progress(one.row)
                     ) : null}
@@ -558,11 +597,11 @@ function PreviewDirectory({
                   <span className="act">
                     {allDropped(one.row) ? (
                       <button type="button" className="lk" onClick={(event) => (event.stopPropagation(), onUndo(one.row.stops))}>
-                        Undo
+                        {t('wiki.settledUndo')}
                       </button>
                     ) : one.row.kind === 'added' ? (
                       <Button size="small" disabled={busy} onClick={(event) => (event.stopPropagation(), onDrop(one.row.stops))}>
-                        Drop document
+                        {t('wiki.previewDropDocument')}
                       </Button>
                     ) : null}
                   </span>
@@ -593,6 +632,9 @@ function PreviewDoc({
   onPick: (stop: number) => void;
   onUndo: (stop: number) => void;
 }) {
+  useLocale();
+  const t = currentTranslator().t;
+  const lang = currentLanguage();
   const stateOf = (stop: number | null) => {
     if (stop === null) return '';
     const decision = decisions.get(stop);
@@ -602,23 +644,23 @@ function PreviewDoc({
   const tag = (stop: number | null) => {
     if (stop === null) return null;
     const decision = decisions.get(stop);
-    if (decision === 'kept') return <span className="wk-pv-tag kept">✓ Kept</span>;
+    if (decision === 'kept') return <span className="wk-pv-tag kept">{t('wiki.previewKept')}</span>;
     if (decision === 'dropped') {
       return (
         <span className="dec">
-          <span className="wk-pv-tag dropped">Dropped</span>
+          <span className="wk-pv-tag dropped">{t('wiki.previewDropped')}</span>
           <button type="button" className="lk" onClick={(event) => (event.stopPropagation(), onUndo(stop))}>
-            Undo
+            {t('wiki.settledUndo')}
           </button>
         </span>
       );
     }
-    return <span className="wk-pv-tag open">Not reviewed</span>;
+    return <span className="wk-pv-tag open">{t('wiki.previewNotReviewed')}</span>;
   };
   const gate = (stop: number | null) =>
     refused && stop === refused.stop ? (
       <div className="wk-pv-gate" role="alert">
-        <b>Can’t drop this change.</b> {refused.line}
+        <b>{t('wiki.previewCantDrop')}</b> {refused.line}
         {refused.details.length > 0 && (
           <ul>
             {refused.details.map((detail) => (
@@ -633,10 +675,12 @@ function PreviewDoc({
       <div className="dh">
         <span className="no">{doc.number}</span>
         <span className="tt">{doc.title}</span>
-        <span className={`wk-pv-chip ${doc.added ? 'add' : 'chg'}`}>{doc.added ? 'new' : 'changed'}</span>
+        <span className={`wk-pv-chip ${doc.added ? 'add' : 'chg'}`}>{doc.added ? t('wiki.previewNewBadge') : t('wiki.previewChangedBadge')}</span>
         <span className="sp" />
         <span className="ct">
-          {doc.sectionsAfter} sections{doc.added ? '' : ` (was ${doc.sectionsBefore})`}
+          {doc.added
+            ? t('wiki.previewDocSectionsCount', { after: String(doc.sectionsAfter) })
+            : t('wiki.previewDocSectionsWas', { after: String(doc.sectionsAfter), before: String(doc.sectionsBefore) })}
         </span>
       </div>
       {doc.fields.length > 0 && (
@@ -646,7 +690,7 @@ function PreviewDoc({
           onClick={() => doc.fieldsStop !== null && onPick(doc.fieldsStop)}
         >
           <div className="fh">
-            <span>Document fields</span>
+            <span>{t('wiki.previewDocumentFields')}</span>
             {tag(doc.fieldsStop)}
           </div>
           <PreviewFields doc={doc} />
@@ -655,7 +699,7 @@ function PreviewDoc({
       )}
       <div className="wk-pv-secs">
         <div className="h">
-          Sections <span className="c">new order</span>
+          {t('wiki.planSections')} <span className="c">{t('wiki.previewNewOrder')}</span>
         </div>
         {wikiPlanPreviewBlocks(doc.rows).map((block, i) =>
           'fold' in block ? (
@@ -681,7 +725,7 @@ function PreviewDoc({
                 {block.row.kind !== 'changed' && <span className="cov">{block.row.covers}</span>}
               </span>
               <span className="ty">{block.row.sectionKind}</span>
-              <span className="len">{block.row.length.toLocaleString('en-US')}</span>
+              <span className="len">{formatUiNumber(block.row.length, lang)}</span>
               <span className="was">{rowNote(block.row).replace(/ · (title|kind|covers|length|sources).*$/u, '')}</span>
               {tag(block.row.stop) ?? <span />}
               {block.row.kind === 'changed' && (
@@ -700,6 +744,8 @@ function PreviewDoc({
 
 /** The strip above the chat's composer (board ③, from the reference's Edited list): its plan drafts not yet decided. */
 export function WikiPlanDraftsWaiting({ cards, onReview }: { cards: readonly WikiChatDraftView[] | null; onReview: (draftId: string) => void }) {
+  useLocale();
+  const t = currentTranslator().t;
   const waiting = (cards ?? []).filter((card) => card.kind === 'plan' && card.state === 'draft' && card.change?.draft);
   if (waiting.length === 0) return null;
   return (
@@ -708,10 +754,10 @@ export function WikiPlanDraftsWaiting({ cards, onReview }: { cards: readonly Wik
         <div key={card.id} className="row">
           <span className="dot" />
           <span className="t">
-            <b>Plan draft waiting</b> · {card.change!.docs.map((doc) => `${doc.number} ${doc.title}`).join(' · ')}
+            <b>{t('wiki.previewPlanDraftWaiting')}</b> · {card.change!.docs.map((doc) => `${doc.number} ${doc.title}`).join(' · ')}
           </span>
           <button type="button" className="lk" onClick={() => onReview(card.id)}>
-            Review
+            {t('wiki.reviewTitle')}
           </button>
         </div>
       ))}

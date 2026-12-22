@@ -136,7 +136,7 @@ export function DriveFilePicker({
         <span>{t('drive.pickerFootWeb')}</span>
         <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" disabled={picked.size === 0} onClick={() => onPick([...picked.values()])}>
-          {picked.size ? t('drive.pickerAddCount', { count: picked.size }) : t('drive.pickerAdd')}
+          {picked.size ? t('drive.pickerAddCount', { count: String(picked.size) }) : t('drive.pickerAdd')}
         </Button>
       </div>
     </div>

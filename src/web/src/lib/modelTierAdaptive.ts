@@ -597,22 +597,16 @@ export function eventText(
       }
       const byRuns = evidence.endedBy ? evidence.endedBy === 'runs' : row && row.runs >= TRIAL_MAX_SAMPLES;
       const head = row
-        ? evidence.endedBy || row
-          ? byRuns
-            ? t('admin.modelTiersEventTrialNotProvenAfterRunsCounts', {
-                tier: tier!,
-                maxSamples: String(TRIAL_MAX_SAMPLES),
-                rowPasses: String(row.passes),
-                rowRuns: String(row.runs),
-              })
-            : t('admin.modelTiersEventTrialNotProvenAfterDaysCounts', {
-                tier: tier!,
-                maxDays: String(TRIAL_MAX_DAYS),
-                rowPasses: String(row.passes),
-                rowRuns: String(row.runs),
-              })
-          : t('admin.modelTiersEventTrialNotProvenCounts', {
+        ? byRuns
+          ? t('admin.modelTiersEventTrialNotProvenAfterRunsCounts', {
               tier: tier!,
+              maxSamples: String(TRIAL_MAX_SAMPLES),
+              rowPasses: String(row.passes),
+              rowRuns: String(row.runs),
+            })
+          : t('admin.modelTiersEventTrialNotProvenAfterDaysCounts', {
+              tier: tier!,
+              maxDays: String(TRIAL_MAX_DAYS),
               rowPasses: String(row.passes),
               rowRuns: String(row.runs),
             })

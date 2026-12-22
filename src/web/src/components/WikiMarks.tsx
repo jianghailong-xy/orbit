@@ -12,11 +12,10 @@ import {
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 import {
-  WIKI_KIND_LABELS,
-  WIKI_OP_LABELS,
   wikiKindWord,
-  WIKI_STATUS_LABELS,
-  WIKI_TRUST_LABELS,
+  wikiOpLabel,
+  wikiStatusLabel,
+  wikiTrustLabel,
   WIKI_TRUST_TONE,
   type WikiAnchorMark as AnchorMarkValue,
   type WikiEntryKind,
@@ -24,6 +23,8 @@ import {
   type WikiTrust,
 } from '../lib/wiki';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The Wiki's marks: the kind icon, the trust badge, the anchor word, the op chip and the change dot.
@@ -56,8 +57,9 @@ export function wikiKindIcon(kind: string): ReactNode {
 }
 
 export function WikiKindMark({ kind, className = 'wk-kind' }: { kind: string; className?: string }) {
+  useLocale();
   return (
-    <Tooltip content={WIKI_KIND_LABELS[kind as WikiEntryKind] ?? kind} delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={wikiKindWord(kind)} delay={TEXT_TOOLTIP_DELAY_MS}>
       <span className={className} aria-hidden="true">
         {wikiKindIcon(kind)}
       </span>
@@ -72,18 +74,20 @@ export function WikiKindMark({ kind, className = 'wk-kind' }: { kind: string; cl
  * one word wide, which is what the mock's grid measures its three trailing columns against.
  */
 export function WikiTrustBadge({ trust, withIcon }: { trust: WikiTrust; withIcon?: boolean }) {
+  useLocale();
   return (
     <span className={`tdp-badge tone-${WIKI_TRUST_TONE[trust]}`}>
       {withIcon && trust === 'confirmed' ? <CheckOutlined /> : null}
-      {WIKI_TRUST_LABELS[trust]}
+      {wikiTrustLabel(trust)}
     </span>
   );
 }
 
 /** An entry's own status, where a page says it instead of its trust (the decision log's rows). */
 export function WikiStatusBadge({ status }: { status: string }) {
+  useLocale();
   const tone = status === 'active' ? 'green' : status === 'proposed' ? 'blue' : 'muted';
-  return <span className={`tdp-badge tone-${tone}`}>{WIKI_STATUS_LABELS[status] ?? status}</span>;
+  return <span className={`tdp-badge tone-${tone}`}>{wikiStatusLabel(status)}</span>;
 }
 
 /**
@@ -92,6 +96,7 @@ export function WikiStatusBadge({ status }: { status: string }) {
  * `null` draws nothing at all — an anchor nobody has re-checked is not a warning.
  */
 export function WikiAnchorMark({ mark }: { mark: AnchorMarkValue | null }) {
+  useLocale();
   if (!mark) return null;
   return (
     <span className={`wk-anchor ${mark.tone === 'green' ? 'ok' : mark.tone}`}>
@@ -109,24 +114,28 @@ export function WikiAnchorMark({ mark }: { mark: AnchorMarkValue | null }) {
 
 /** The op a Review card is about, or a timeline row's change: ADD / AMEND / SUPERSEDE / RETIRE. */
 export function WikiOpChip({ op }: { op: string }) {
+  useLocale();
   const tone = op === 'add' ? 'add' : op === 'amend' || op === 'supersede' ? 'amend' : 'retire';
-  return <span className={`wk-op ${tone}`}>{WIKI_OP_LABELS[op] ?? op.toUpperCase()}</span>;
+  return <span className={`wk-op ${tone}`}>{wikiOpLabel(op)}</span>;
 }
 
 /** A change's dot, and the trust it left behind: owner (deep), confirmed (blue), proposed (grey). */
 export function WikiDot({ tone }: { tone: WikiTone }) {
+  useLocale();
   const cls = tone === 'owner' ? 'owner' : tone === 'blue' || tone === 'green' ? 'confirmed' : tone === 'amber' ? 'amber' : 'proposed';
   return <span className={`wk-dot ${cls}`} aria-hidden="true" />;
 }
 
 /** A path, a sha or a command, in the app's mono face. */
 export function WikiMono({ children }: { children: ReactNode }) {
+  useLocale();
   return <code className="wk-mono">{children}</code>;
 }
 
 /** The pin an entry can wear. Phase 1 has no writer for it; the drawer shows the flag when it is set. */
 export function WikiPinnedBadge() {
-  return <span className="tdp-badge tone-muted">Pinned</span>;
+  useLocale();
+  return <span className="tdp-badge tone-muted">{currentTranslator().t('wiki.pinned')}</span>;
 }
 
 /**
@@ -134,5 +143,6 @@ export function WikiPinnedBadge() {
  * inline anchors cannot drift into two different marks.
  */
 export function WikiAim() {
+  useLocale();
   return <AimOutlined className="ic aim" />;
 }

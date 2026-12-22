@@ -40,7 +40,7 @@ export const driveChangesDone = (n: number, t: Translator['t'] = englishTranslat
 export const driveChangesPending = (n: number, t: Translator['t'] = englishTranslator.t): string =>
   t('drive.changesPending', { count: n });
 export const driveChangesMore = (n: number, t: Translator['t'] = englishTranslator.t): string =>
-  t('drive.changesMore', { count: n });
+  t('drive.changesMore', { count: String(n) });
 export const driveChangesSkipped = (n: number, t: Translator['t'] = englishTranslator.t): string =>
   t('drive.changesSkipped', { count: n });
 

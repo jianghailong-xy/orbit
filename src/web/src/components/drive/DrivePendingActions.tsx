@@ -9,13 +9,13 @@ export function pendingStatus(upload: DriveUpload, t: Translator['t'] = englishT
   switch (upload.status) {
     case 'queued':
     case 'uploading':
-      return t('drive.uploadStatusUploading', { percent });
+      return t('drive.uploadStatusUploading', { percent: String(percent) });
     case 'paused':
       return upload.error
-        ? t('drive.uploadStatusConnectionLostPercent', { percent })
-        : t('drive.uploadStatusPaused', { percent });
+        ? t('drive.uploadStatusConnectionLostPercent', { percent: String(percent) })
+        : t('drive.uploadStatusPaused', { percent: String(percent) });
     case 'needs-file':
-      return t('drive.uploadStatusStopped', { percent });
+      return t('drive.uploadStatusStopped', { percent: String(percent) });
     case 'failed':
       return upload.error ?? t('drive.uploadStatusFailed');
     case 'done':

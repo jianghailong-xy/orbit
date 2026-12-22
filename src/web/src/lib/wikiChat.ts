@@ -17,6 +17,7 @@ import {
   type DriveChatCloud,
   WIKI_CHAT_COPY,
   WIKI_CHAT_RULES,
+  wikiChatActionText,
   wikiChatAppliedInReview,
   wikiChatCardActions,
   wikiChatCardTitle,
@@ -43,7 +44,12 @@ import {
 } from '@orbit/shared';
 import { api, ApiError, sendTurn } from '../api';
 import { routeId } from './idCodec';
+import { currentTranslator, englishTranslator, type Translator } from './localeState';
 import { compatibleUuid } from './uuid';
+
+type WikiT = Translator['t'];
+const enT: WikiT = englishTranslator.t;
+const activeT = (): WikiT => currentTranslator().t;
 
 export type {
   WikiChatAction,
@@ -58,81 +64,74 @@ export type {
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-const { fab, panel, notes } = WIKI_CHAT_COPY;
-
-function fill(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/gu, (whole, key: string) => (key in values ? String(values[key]) : whole));
-}
-
 /** The button's hover at rest (design §3), and the panel's title before the chat has one. */
-export const WIKI_CHAT_LABEL = fab.idle;
-export const WIKI_CHAT_NEW = panel.newChat;
-export const WIKI_CHAT_RUNS_IN = panel.runsIn;
-export const WIKI_CHAT_ASK = panel.ask;
-export const WIKI_CHAT_EMPTY_HINT = panel.emptyHint;
-export const WIKI_CHAT_EMPTY_NOTE = panel.emptyNote;
-export const WIKI_CHAT_PLACEHOLDER = panel.placeholder;
+export const WIKI_CHAT_LABEL = enT('wiki.chatFabIdle');
+export const WIKI_CHAT_NEW = enT('wiki.chatNew');
+export const WIKI_CHAT_RUNS_IN = enT('wiki.chatRunsIn');
+export const WIKI_CHAT_ASK = enT('wiki.chatAsk');
+export const WIKI_CHAT_EMPTY_HINT = enT('wiki.chatEmptyHint');
+export const WIKI_CHAT_EMPTY_NOTE = enT('wiki.chatEmptyNote');
+export const WIKI_CHAT_PLACEHOLDER = enT('wiki.chatPlaceholder');
 /** The composer's words while a card of the chat waits for its press (board 42 ②). */
-export const WIKI_CHAT_PLACEHOLDER_DRAFT = panel.placeholderDraft;
-export const WIKI_CHAT_NO_WORKTREE = panel.noWorktree;
-export const WIKI_CHAT_CHOOSE_WORKSPACE = panel.chooseWorkspace;
+export const WIKI_CHAT_PLACEHOLDER_DRAFT = enT('wiki.chatPlaceholderDraft');
+export const WIKI_CHAT_NO_WORKTREE = enT('wiki.chatNoWorktree');
+export const WIKI_CHAT_CHOOSE_WORKSPACE = enT('wiki.chatChooseWorkspace');
 /** `HPC is offline. The chat waits for it to come back.` — the machine stays the space's (design §5.1). */
-export const wikiChatOffline = (machine: string): string => fill(panel.offline, { machine });
+export const wikiChatOffline = (machine: string, t: WikiT = activeT()): string => t('wiki.chatOffline', { machine });
 
 // The panel's own controls, which neither the design nor the contract words: names for a reader of the screen.
-export const WIKI_CHAT_HISTORY = 'Chats in this space';
-export const WIKI_CHAT_NO_HISTORY = 'No chats in this space yet';
+export const WIKI_CHAT_HISTORY = enT('wiki.chatHistory');
+export const WIKI_CHAT_NO_HISTORY = enT('wiki.chatNoHistory');
 // The history the title opens (board 45 ④, owner 11-11), its row menu the session list's own words.
-export const WIKI_CHAT_HISTORY_TITLE = 'Chats';
-export const WIKI_CHAT_SEARCH = 'Search chats';
-export const WIKI_CHAT_NO_MATCH = 'No chats match';
-export const WIKI_CHAT_GROUP_OPEN = 'Open';
-export const WIKI_CHAT_GROUP_COMPLETED = 'Completed';
-export const WIKI_CHAT_SHOW_MORE = 'Show more';
-export const WIKI_CHAT_TRASH_NOTE = 'Chats you move to Trash stay there for 30 days. Restore them from Trash in the session list.';
-export const WIKI_CHAT_ROW_ACTIONS = 'Chat actions';
-export const WIKI_CHAT_RENAME = 'Rename…';
-export const WIKI_CHAT_RENAME_FIELD = 'Chat name';
-export const WIKI_CHAT_COMPLETE = 'Complete';
-export const WIKI_CHAT_MOVE_TO_TRASH = 'Move to Trash';
-export const WIKI_CHAT_ACTION_FAILED = 'That didn’t work. Try again in a moment.';
-export const WIKI_CHAT_OPEN_SESSION = 'Open as a full session';
-export const WIKI_CHAT_CLOSE = 'Hide chat';
-export const WIKI_CHAT_RESIZE = 'Resize chat';
-export const WIKI_CHAT_WORKSPACE = 'Workspace';
-export const WIKI_CHAT_SEND_FAILED = 'The message couldn’t be sent. Check the connection, then try again.';
+export const WIKI_CHAT_HISTORY_TITLE = enT('wiki.chatHistoryTitle');
+export const WIKI_CHAT_SEARCH = enT('wiki.chatSearch');
+export const WIKI_CHAT_NO_MATCH = enT('wiki.chatNoMatch');
+export const WIKI_CHAT_GROUP_OPEN = enT('wiki.chatGroupOpen');
+export const WIKI_CHAT_GROUP_COMPLETED = enT('wiki.chatGroupCompleted');
+export const WIKI_CHAT_SHOW_MORE = enT('wiki.chatShowMore');
+export const WIKI_CHAT_TRASH_NOTE = enT('wiki.chatTrashNote');
+export const WIKI_CHAT_ROW_ACTIONS = enT('wiki.chatRowActions');
+export const WIKI_CHAT_RENAME = enT('wiki.chatRename');
+export const WIKI_CHAT_RENAME_FIELD = enT('wiki.chatRenameField');
+export const WIKI_CHAT_COMPLETE = enT('wiki.chatComplete');
+export const WIKI_CHAT_MOVE_TO_TRASH = enT('wiki.chatMoveToTrash');
+export const WIKI_CHAT_ACTION_FAILED = enT('wiki.chatActionFailed');
+export const WIKI_CHAT_OPEN_SESSION = enT('wiki.chatOpenSession');
+export const WIKI_CHAT_CLOSE = enT('wiki.chatClose');
+export const WIKI_CHAT_RESIZE = enT('wiki.chatResize');
+export const WIKI_CHAT_WORKSPACE = enT('wiki.chatWorkspace');
+export const WIKI_CHAT_SEND_FAILED = enT('wiki.chatSendFailed');
 /** The phone's Ask sheet (docs/wiki-comment-to-session-design.md §5): over the paragraph's sentences, each picked by a tap. */
-export const WIKI_CHAT_PICK_SENTENCES = 'Tap the sentences you mean';
-export const wikiChatRemove = (what: string): string => `Remove ${what}`;
+export const WIKI_CHAT_PICK_SENTENCES = enT('wiki.chatPickSentences');
+export const wikiChatRemove = (what: string, t: WikiT = activeT()): string => t('wiki.chatRemove', { what });
 
 /** The composer's line once its chat takes no more messages (C8 review): why, and the way on. */
-export const WIKI_CHAT_ENDED = 'This chat has ended, so it takes no more messages. Start a new chat to keep going.';
-export const WIKI_CHAT_TRASHED = 'This chat is in Trash, so it takes no more messages. Start a new chat to keep going.';
+export const WIKI_CHAT_ENDED = enT('wiki.chatEnded');
+export const WIKI_CHAT_TRASHED = enT('wiki.chatTrashed');
 
 /**
  * Why a message did not go, said truthfully (C8 review): the server's refusal in its own words — a workspace that has
  * turned its worktrees off (409), attachments it would not take (400 at wikiContext), anything else it refused — and a
  * failure of the server itself as one; only a request that never reached the server asks to check the connection.
  */
-export function wikiChatSendError(error: unknown): string {
-  if (!(error instanceof ApiError)) return WIKI_CHAT_SEND_FAILED;
-  if (error.status >= 500) return `The server couldn’t take the message (${error.status}). Try again in a moment.`;
+export function wikiChatSendError(error: unknown, t: WikiT = activeT()): string {
+  if (!(error instanceof ApiError)) return t('wiki.chatSendFailed');
+  if (error.status >= 500) return t('wiki.chatSendServerError', { status: String(error.status) });
   const said = error.message.trim().replace(/[.:;]+$/u, '');
   const errors = Array.isArray(error.body?.errors) ? (error.body!.errors as Array<{ path?: unknown }>) : [];
   if (errors.some((one) => typeof one?.path === 'string' && one.path.startsWith('wikiContext'))) {
-    return `The attachments weren’t taken: ${said}. Remove them and send again.`;
+    return t('wiki.chatSendAttachmentsRefused', { reason: said });
   }
-  return said ? `Not sent: ${said}.` : `Not sent (${error.status}).`;
+  return said ? t('wiki.chatSendRefused', { reason: said }) : t('wiki.chatSendRefusedStatus', { status: String(error.status) });
 }
 /** Said on the quote chip and the Ask button when a selection ran past the cap (design §4.2: at most 20). */
-export const wikiChatCapped = (selected: number): string =>
-  `The first ${WIKI_CHAT_RULES.selectionSentencesMax} of ${selected} sentences`;
+export const wikiChatCapped = (selected: number, t: WikiT = activeT()): string =>
+  t('wiki.chatCapped', { max: String(WIKI_CHAT_RULES.selectionSentencesMax), selected: String(selected) });
 
 /** The quote chip's counts, in the attachment line's own words: `1 sentence · 2 sources` (board 42 ①). */
-export function wikiChatQuoteCounts(sentences: number, sources: number): string {
-  const n = (count: number, one: string, many: string) => (count === 1 ? one : fill(many, { n: count }));
-  const parts = [n(sentences, notes.sentenceOne, notes.sentenceMany)];
-  if (sources > 0) parts.push(n(sources, notes.sourceOne, notes.sourceMany));
+export function wikiChatQuoteCounts(sentences: number, sources: number, t: WikiT = activeT()): string {
+  const parts = [t('wiki.chatNoteSentences', { count: sentences })];
+  if (sources > 0) parts.push(t('wiki.chatNoteSources', { count: sources }));
   return parts.join(' · ');
 }
 
@@ -152,9 +151,12 @@ export function wikiChatFabShown(route: string, hasSpace: boolean): boolean {
 }
 
 /** The button's look and hover from the chats read (`fab`); none read yet, or a server without chats, is idle. */
-export function wikiChatFab(counts: WikiChatFabCounts | null | undefined): { state: WikiChatFabState; label: string; count: number } {
+export function wikiChatFab(
+  counts: WikiChatFabCounts | null | undefined,
+  t: WikiT = activeT(),
+): { state: WikiChatFabState; label: string; count: number } {
   const read = counts ?? { needsYou: 0, working: false, updated: 0 };
-  const { state, label } = wikiChatFabState(read);
+  const { state, label } = wikiChatFabState(read, t);
   return { state, label, count: state === 'needs_you' ? read.needsYou : 0 };
 }
 
@@ -238,10 +240,14 @@ export function wikiChatHistoryGroups(rows: readonly WikiChatRow[]): { open: Wik
 }
 
 /** A history row's second line (board 45 ④ ③): what it needs from the owner, else that it is working, else how long ago it was spoken in. */
-export function wikiChatHistoryLine(row: WikiChatRow, now: number): { tone: 'needs_you' | 'working' | 'quiet'; text: string } {
-  if (row.needsYou > 0) return { tone: 'needs_you', text: row.needsYou === 1 ? fab.needsYouOne : fill(fab.needsYouMany, { n: row.needsYou }) };
-  if (row.working) return { tone: 'working', text: fab.working };
-  return { tone: 'quiet', text: wikiChatAgo(row.lastActiveAt ?? row.updatedAt, now) };
+export function wikiChatHistoryLine(
+  row: WikiChatRow,
+  now: number,
+  t: WikiT = activeT(),
+): { tone: 'needs_you' | 'working' | 'quiet'; text: string } {
+  if (row.needsYou > 0) return { tone: 'needs_you', text: t('wiki.chatFabNeedsYou', { count: row.needsYou }) };
+  if (row.working) return { tone: 'working', text: t('wiki.chatFabWorking') };
+  return { tone: 'quiet', text: wikiChatAgo(row.lastActiveAt ?? row.updatedAt, now, t) };
 }
 
 const MINUTE = 60_000;
@@ -249,14 +255,14 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 /** "Just now", "5m ago", "2h ago", "Yesterday", "3d ago", "2w ago": when a chat was last spoken in. */
-export function wikiChatAgo(iso: string, now: number): string {
+export function wikiChatAgo(iso: string, now: number, t: WikiT = activeT()): string {
   const diff = now - Date.parse(iso);
-  if (!Number.isFinite(diff) || diff < MINUTE) return 'Just now';
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)}m ago`;
-  if (diff < DAY) return `${Math.floor(diff / HOUR)}h ago`;
-  if (diff < 2 * DAY) return 'Yesterday';
-  if (diff < 7 * DAY) return `${Math.floor(diff / DAY)}d ago`;
-  return `${Math.floor(diff / (7 * DAY))}w ago`;
+  if (!Number.isFinite(diff) || diff < MINUTE) return t('wiki.agoJustNowCap');
+  if (diff < HOUR) return t('wiki.agoMinutes', { n: String(Math.floor(diff / MINUTE)) });
+  if (diff < DAY) return t('wiki.agoHours', { n: String(Math.floor(diff / HOUR)) });
+  if (diff < 2 * DAY) return t('wiki.agoYesterday');
+  if (diff < 7 * DAY) return t('wiki.agoDays', { n: String(Math.floor(diff / DAY)) });
+  return t('wiki.agoWeeks', { n: String(Math.floor(diff / (7 * DAY))) });
 }
 
 /** The address value of a chat not started yet: `?chat=new`. */
@@ -914,14 +920,14 @@ export interface WikiChatCardLook {
  * card's, written at an older commit, and the next maintenance run writes the section from main again when main has
  * changed a file it draws on — a reason, so not a rewrite for nothing, and said on the card rather than left silent.
  */
-export const WIKI_CHAT_UNDONE_REWRITE_NOTE = 'If main has changed the files this section draws on, the next maintenance run writes it from main again.';
+export const WIKI_CHAT_UNDONE_REWRITE_NOTE = enT('wiki.chatUndoneRewriteNote');
 
 /** The line under a card's title a state carries (design §7.3, §8.4). */
-function cardNote(view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable'>, inReview: boolean): string | null {
-  if (inReview) return WIKI_CHAT_COPY.card.appliedInReviewNote;
-  if (view.state === 'replaced') return WIKI_CHAT_COPY.card.replacedNote;
-  if (view.state === 'undone' && view.kind === 'rewrite') return WIKI_CHAT_UNDONE_REWRITE_NOTE;
-  return wikiChatPlanMovedNote(view);
+function cardNote(view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable'>, inReview: boolean, t: WikiT): string | null {
+  if (inReview) return t('wiki.chatCardAppliedInReviewNote');
+  if (view.state === 'replaced') return t('wiki.chatCardReplacedNote');
+  if (view.state === 'undone' && view.kind === 'rewrite') return t('wiki.chatUndoneRewriteNote');
+  return wikiChatPlanMovedNote(view, t);
 }
 
 const STATE_TONE: Record<WikiChatDraftView['state'], WikiChatTone> = {
@@ -937,18 +943,19 @@ const STATE_TONE: Record<WikiChatDraftView['state'], WikiChatTone> = {
 
 export function wikiChatCardLook(
   view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable' | 'rewrite' | 'label' | 'ops'> & { held?: WikiChatDraftView['held'] },
+  t: WikiT = activeT(),
 ): WikiChatCardLook {
   const inReview = wikiChatAppliedInReview(view.state, view.ops);
   const all = wikiChatCardActions(wikiChatCardOf(view));
   return {
-    title: wikiChatCardTitle(view.state, view.label, inReview),
+    title: wikiChatCardTitle(view.state, view.label, inReview, t),
     tone: inReview ? 'amber' : STATE_TONE[view.state],
     quiet: view.state !== 'draft' && view.state !== 'changed',
-    note: cardNote(view, inReview),
+    note: cardNote(view, inReview, t),
     inReview,
     actions: all.filter((action) => !REWRITE_ACTIONS.includes(action)),
     rewriteActions: all.filter((action) => REWRITE_ACTIONS.includes(action)),
-    held: view.state === 'draft' ? wikiChatHeldLine(view.held ?? null) : null,
+    held: view.state === 'draft' ? wikiChatHeldLine(view.held ?? null, t) : null,
   };
 }
 
@@ -975,11 +982,14 @@ const RESULT_TONE: Record<NonNullable<WikiChatDraftView['rewrite']>['result'], W
   gone: 'grey',
 };
 
-export function wikiChatResultLook(view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable' | 'rewrite'>): WikiChatResultLook | null {
+export function wikiChatResultLook(
+  view: Pick<WikiChatDraftView, 'kind' | 'state' | 'undoable' | 'rewrite'>,
+  t: WikiT = activeT(),
+): WikiChatResultLook | null {
   if ((view.state !== 'applied' && view.state !== 'rewritten') || !view.rewrite) return null;
   const card = wikiChatCardOf(view);
   return {
-    line: wikiChatResultLine(card.rewrite!),
+    line: wikiChatResultLine(card.rewrite!, t),
     tone: RESULT_TONE[view.rewrite.result],
     waits: wikiChatRewriteWaits(card),
   };
@@ -1021,12 +1031,25 @@ const textOf = (value: unknown): string | null => {
   return null;
 };
 
-const labelOfField = (key: string): string => key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/gu, ' $1').toLowerCase();
+const FACE_FIELD_LABELS: Record<string, 'wiki.fieldStatement' | 'wiki.fieldRule' | 'wiki.fieldDecision' | 'wiki.fieldSymptom' | 'wiki.fieldSteps' | 'wiki.fieldDefinition'> = {
+  statement: 'wiki.fieldStatement',
+  rule: 'wiki.fieldRule',
+  decision: 'wiki.fieldDecision',
+  symptom: 'wiki.fieldSymptom',
+  steps: 'wiki.fieldSteps',
+  definition: 'wiki.fieldDefinition',
+};
+
+const labelOfField = (key: string, t: WikiT): string => {
+  const catalogKey = FACE_FIELD_LABELS[key];
+  if (catalogKey) return t(catalogKey);
+  return key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/gu, ' $1').toLowerCase();
+};
 
 /** A source as the card's Sources row names it: the chat's own words first-hand, else its kind and where it points. */
-function sourceLine(source: Record<string, unknown>, chatId: string): string {
+function sourceLine(source: Record<string, unknown>, chatId: string, t: WikiT): string {
   const kind = typeof source.kind === 'string' ? source.kind : 'source';
-  if (kind === 'turn' && (source.session === 'self' || source.session === chatId || source.session === undefined)) return WIKI_CHAT_COPY.card.yourMessage;
+  if (kind === 'turn' && (source.session === 'self' || source.session === chatId || source.session === undefined)) return t('wiki.chatCardYourMessage');
   const locator = (source.locator ?? {}) as Record<string, unknown>;
   const path = typeof locator.path === 'string' ? locator.path : null;
   const lines = typeof locator.lines === 'string' ? ` L${locator.lines}` : typeof locator.line === 'number' ? ` L${locator.line}` : '';
@@ -1038,6 +1061,7 @@ function sourceLine(source: Record<string, unknown>, chatId: string): string {
 
 export function wikiChatCardFace(
   view: Pick<WikiChatDraftView, 'kind' | 'ops' | 'rationale' | 'rewrites' | 'sessionId'> & { change?: WikiChatDraftView['change'] },
+  t: WikiT = activeT(),
 ): WikiChatCardFace {
   const rows: WikiChatCardFace['rows'] = [];
   const diff: WikiChatCardFace['diff'] = [];
@@ -1045,8 +1069,8 @@ export function wikiChatCardFace(
   let heading: string | null = null;
   if (view.kind === 'plan' && view.change) {
     // A plan card says what its change does to the document (`wikiChatPlanFace`, board 42 ④ ③), then the agent's why.
-    const plan = wikiChatPlanFace(view.change);
-    if (view.rationale.trim()) plan.rows.push({ label: 'Why', value: view.rationale.trim() });
+    const plan = wikiChatPlanFace(view.change, t);
+    if (view.rationale.trim()) plan.rows.push({ label: t('wiki.chatFaceWhy'), value: view.rationale.trim() });
     return { heading: plan.heading, rows: plan.rows, diff, sources: [] };
   }
   const titleOf = (op: WikiChatDraftOpView): string | null => {
@@ -1065,8 +1089,8 @@ export function wikiChatCardFace(
     const face = kind ? FACE_FIELD[kind] : undefined;
     const first = face ? textOf(fields[face]) : null;
     if (op.op === 'add' || op.op === 'supersede') {
-      if (face && first) rows.push({ label: labelOfField(face), value: first });
-      else if (textOf(draft.summary)) rows.push({ label: 'Summary', value: textOf(draft.summary)! });
+      if (face && first) rows.push({ label: labelOfField(face, t), value: first });
+      else if (textOf(draft.summary)) rows.push({ label: t('wiki.chatFaceSummary'), value: textOf(draft.summary)! });
     }
     if (op.op === 'amend') {
       const changes = (op.payload.changes ?? {}) as Record<string, unknown>;
@@ -1080,12 +1104,12 @@ export function wikiChatCardFace(
       }
     }
   } else {
-    for (const op of view.ops) rows.push({ label: labelOfField(op.op), value: titleOf(op) ?? '—' });
+    for (const op of view.ops) rows.push({ label: labelOfField(op.op, t), value: titleOf(op) ?? '—' });
   }
-  if (view.rationale.trim()) rows.push({ label: 'Why', value: view.rationale.trim() });
+  if (view.rationale.trim()) rows.push({ label: t('wiki.chatFaceWhy'), value: view.rationale.trim() });
   for (const op of view.ops) {
     const raw = Array.isArray(op.payload.sources) ? (op.payload.sources as Array<Record<string, unknown>>) : [];
-    for (const source of raw) if (source && typeof source === 'object') sources.add(sourceLine(source, view.sessionId));
+    for (const source of raw) if (source && typeof source === 'object') sources.add(sourceLine(source, view.sessionId, t));
   }
   return { heading, rows, diff, sources: [...sources] };
 }
@@ -1103,21 +1127,21 @@ export function wikiChatRewritesRow(view: Pick<WikiChatDraftView, 'kind' | 'rewr
 }
 
 /** The labels of the card's rows (board 42 ②): Sources, Rewrites, Similar. */
-export const WIKI_CHAT_SOURCES = WIKI_CHAT_COPY.card.sources;
-export const WIKI_CHAT_REWRITES = WIKI_CHAT_COPY.card.rewrites;
-export const WIKI_CHAT_SIMILAR = 'Similar';
+export const WIKI_CHAT_SOURCES = enT('wiki.chatCardSources');
+export const WIKI_CHAT_REWRITES = enT('wiki.chatCardRewrites');
+export const WIKI_CHAT_SIMILAR = enT('wiki.chatSimilar');
 /** The tag on any card drafted after the chat read the web (design §7.3): a tag, not a state. */
-export const WIKI_CHAT_WEB = WIKI_CHAT_COPY.card.web;
-export const WIKI_CHAT_WEB_NOTE = WIKI_CHAT_COPY.card.webNote;
+export const WIKI_CHAT_WEB = enT('wiki.chatCardWeb');
+export const WIKI_CHAT_WEB_NOTE = enT('wiki.chatCardWebNote');
 /** The left's mark on a section an open card would rewrite (board 42 ②). */
-export const WIKI_CHAT_WOULD_REWRITE = WIKI_CHAT_COPY.card.wouldRewrite;
+export const WIKI_CHAT_WOULD_REWRITE = enT('wiki.chatCardWouldRewrite');
 /** The mark beside a section written since the reader last looked (board 42 ③). */
-export const WIKI_CHAT_SECTION_UPDATED = WIKI_CHAT_COPY.card.sectionUpdated;
+export const WIKI_CHAT_SECTION_UPDATED = enT('wiki.chatCardSectionUpdated');
 /** What Redo sends as the owner's next message (contract `chat.drafts.states.changed`). */
-export const WIKI_CHAT_REDO_MESSAGE = WIKI_CHAT_COPY.card.redoMessage;
-export const wikiChatActionLabel = (action: WikiChatAction): string => WIKI_CHAT_COPY.actions[action];
+export const WIKI_CHAT_REDO_MESSAGE = enT('wiki.chatCardRedoMessage');
+export const wikiChatActionLabel = (action: WikiChatAction, t: WikiT = activeT()): string => wikiChatActionText(action, t);
 /** Said when a press is refused, with the server's reason after it. */
-export const WIKI_CHAT_PRESS_FAILED = 'The card couldn’t be pressed';
+export const WIKI_CHAT_PRESS_FAILED = enT('wiki.chatPressFailed');
 
 /**
  * What a refused press lists under its reason (contract `chat.presses.apply`, C12): each error the plan's gate found in a
@@ -1137,22 +1161,22 @@ export function wikiChatPressDetails(error: unknown): string[] {
 }
 
 /** A press refused or lost, said truthfully: the server's reason, a failure of the server, or no connection. */
-export function wikiChatPressError(error: unknown): string {
+export function wikiChatPressError(error: unknown, t: WikiT = activeT()): string {
   if (error instanceof ApiError) {
-    if (error.status >= 500) return `The server couldn’t take the press (${error.status}). Try again in a moment.`;
-    return `${WIKI_CHAT_PRESS_FAILED}: ${error.message.trim()}`;
+    if (error.status >= 500) return t('wiki.chatPressServerFailed', { status: String(error.status) });
+    return t('wiki.chatPressRefused', { reason: error.message.trim() });
   }
-  return 'The press didn’t reach the server. Check the connection, then try again.';
+  return t('wiki.chatPressUnsent');
 }
 /** The card's read failing: the call stands, its card cannot be read now. */
-export const WIKI_CHAT_CARD_UNREAD = 'This card couldn’t be read. It is still there: open the chat again to retry.';
+export const WIKI_CHAT_CARD_UNREAD = enT('wiki.chatCardUnread');
 /** Edit's dialog (design §7.2: as Review's Edit, the owner's own version of the ops). */
-export const WIKI_CHAT_EDIT_TITLE = 'Edit, then apply';
-export const WIKI_CHAT_EDIT_NOTE = 'What you change here is applied as your own version of the draft.';
+export const WIKI_CHAT_EDIT_TITLE = enT('wiki.chatEditTitle');
+export const WIKI_CHAT_EDIT_NOTE = enT('wiki.chatEditNote');
 /** Its fields, as the drawer's and Review's Edit name theirs, and its way out. */
-export const WIKI_CHAT_EDIT_TITLE_FIELD = 'Title';
-export const WIKI_CHAT_EDIT_LINE = 'One line';
-export const WIKI_CHAT_CANCEL = 'Cancel';
+export const WIKI_CHAT_EDIT_TITLE_FIELD = enT('wiki.chatEditTitleField');
+export const WIKI_CHAT_EDIT_LINE = enT('wiki.chatEditLine');
+export const WIKI_CHAT_CANCEL = enT('wiki.cancel');
 
 // ── See changes (design §8.4, board 42 ③, comment design §12.2) ─────────────────────────────────
 
@@ -1163,17 +1187,17 @@ export const getWikiDocVersions = (spaceId: string, slug: string, key: string) =
   );
 
 /** See changes' title for one section: `See changes · 3.1 §3`. */
-export const wikiSeeChangesTitle = (where: string): string => `${WIKI_CHAT_COPY.actions.see_changes} · ${where}`;
+export const wikiSeeChangesTitle = (where: string, t: WikiT = activeT()): string => t('wiki.chatSeeChangesTitle', { where });
 /** Its line for one write: why, and how many sentences it changed (`After chat … · 1 sentence changed`). */
-export const wikiSeeChangesCause = (version: Pick<WikiDocSectionVersionView, 'reason' | 'changed'>): string =>
-  `${wikiDocVersionHeading(version.reason)} · ${wikiDocChanged(version.changed)}`;
+export const wikiSeeChangesCause = (version: Pick<WikiDocSectionVersionView, 'reason' | 'changed'>, t: WikiT = activeT()): string =>
+  `${wikiDocVersionHeading(version.reason, t)} · ${wikiDocChanged(version.changed, t)}`;
 /** The fold for the versions before the newest one (comment design §12.2: at most four more). */
-export const wikiEarlierChanges = (n: number): string => `Earlier changes (${n})`;
-export const WIKI_SEE_CHANGES_SAME = 'Every sentence reads as it did.';
-export const WIKI_SEE_CHANGES_NONE = 'No earlier version of this section is kept.';
-export const WIKI_SEE_CHANGES_FAILED = 'The versions couldn’t be loaded. Check the connection, then try again.';
+export const wikiEarlierChanges = (n: number, t: WikiT = activeT()): string => t('wiki.chatEarlierChanges', { count: String(n) });
+export const WIKI_SEE_CHANGES_SAME = enT('wiki.chatSeeChangesSame');
+export const WIKI_SEE_CHANGES_NONE = enT('wiki.chatSeeChangesNone');
+export const WIKI_SEE_CHANGES_FAILED = enT('wiki.chatSeeChangesFailed');
 /** Activity's Docs rows: who wrote them. */
-export const WIKI_ACTIVITY_DOCS = 'Docs';
+export const WIKI_ACTIVITY_DOCS = enT('wiki.chatActivityDocs');
 
 /** The Review page's anchor for one op of a changeset, which an In Review card opens (`/wiki/<space>/review#…`). */
 export const wikiReviewItemAnchor = (changesetId: string, seq: number): string => `rv-${changesetId}-${seq}`;

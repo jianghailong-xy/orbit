@@ -133,7 +133,8 @@ export function sessionOriginTag(
 ): string | null {
   if (origin === 'SCHEDULE_CHAT') return t(SCHEDULE_PAGE_CHAT_COPY.fromScheduled);
   if (origin === 'DRIVE_CHAT') return t('drive.chatFromDrive');
-  return origin === 'WIKI_CHAT' ? SESSION_ORIGIN_TAGS[origin] : null;
+  if (origin === 'WIKI_CHAT') return t('wiki.chatFromWiki');
+  return null;
 }
 
 /**

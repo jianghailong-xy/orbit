@@ -11,15 +11,6 @@ import { Button } from './ui/Button';
 import { wikiArticlesQuery, wikiDocsQuery, wikiEntriesOfKindQuery } from '../lib/queries';
 import type { WikiChangeset, WikiChangesetOp, WikiEntry, WikiSpaceRow, WikiSpaceWithUsage, WikiTimelineItem } from '../lib/wiki';
 import {
-  WIKI_AGENTS_USED,
-  WIKI_AGENTS_USED_HINT,
-  WIKI_MOST_USED,
-  WIKI_NO_AGENTS_YET,
-  WIKI_NO_REVIEW,
-  WIKI_PRINCIPLES,
-  WIKI_REVIEW_TITLE,
-  WIKI_SEARCHES,
-  WIKI_SESSIONS_RECEIVED,
   WIKI_TRUST_TONE,
   wikiAllPrinciples,
   wikiChangeNote,
@@ -37,8 +28,6 @@ import {
   type WikiTrust,
 } from '../lib/wiki';
 import {
-  WIKI_AZ_INDEX,
-  WIKI_BROWSE,
   wikiArticlePath,
   wikiBrowsePath,
   wikiDirectoryGroups,
@@ -47,7 +36,6 @@ import {
   type WikiDirectoryGroup,
 } from '../lib/wikiArticles';
 import {
-  WIKI_DOC_NOT_WRITTEN_SHORT,
   wikiDocPath,
   wikiHomeCategories,
   wikiHomeLine,
@@ -57,6 +45,8 @@ import {
   type WikiHomeCategory,
 } from '../lib/wikiDocs';
 import { wikiStartShown } from '../lib/wikiStart';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /** Every principle: the most one read answers (the server's cap), far above any space's own rules. */
 const PRINCIPLES_READ = 200;
@@ -96,6 +86,7 @@ export const RECENT_DECISIONS = 4;
  * thousands, and a principle older than the 200th newest entry dropped off the page.
  */
 export function WikiHome({ space }: { space: WikiSpaceRow }) {
+  useLocale();
   const principleRead = useQuery(wikiEntriesOfKindQuery(space.id, 'principle', PRINCIPLES_READ));
   const home = useWikiHomeContent(space.id);
   // What was new is read before the stamp moves: `seen` is fixed at mount, and the effect below is
@@ -133,11 +124,11 @@ export function WikiHome({ space }: { space: WikiSpaceRow }) {
         <div className="wk-home-more">
           <Link to={wikiBrowsePath(space.slug)}>
             <AppstoreOutlined className="ic" />
-            {WIKI_BROWSE}
+            {currentTranslator().t('wiki.browse')}
           </Link>
           <Link to={wikiIndexPath(space.slug)}>
             <SortAscendingOutlined className="ic" />
-            {WIKI_AZ_INDEX}
+            {currentTranslator().t('wiki.azIndex')}
           </Link>
         </div>
       )}
@@ -150,6 +141,7 @@ export function WikiHome({ space }: { space: WikiSpaceRow }) {
  * topic articles before a plan, `No documents yet` — or a grey bar while the first read is out.
  */
 export function WikiHomeState({ spaceId, action }: { spaceId: string; action?: ReactNode }) {
+  useLocale();
   const home = useWikiHomeContent(spaceId);
   return (
     <div className="wk-home-state">
@@ -185,11 +177,12 @@ function useWikiHomeContent(spaceId: string): {
 
 /** The principles (mock 31 ③): the owner's, the first three a title a row with its day, then `All N ›`. */
 function HomePrinciples({ principles, spaceSlug, seen }: { principles: readonly WikiEntry[]; spaceSlug: string; seen: number }) {
+  useLocale();
   const [all, setAll] = useState(false);
   return (
     <section className="wk-pl-cat wk-home-pr">
       <div className="wk-pl-cat-h">
-        <b>{WIKI_PRINCIPLES}</b>
+        <b>{currentTranslator().t('wiki.principles')}</b>
         <span className="wk-home-n">{principles.length}</span>
         <WikiTrustBadge trust="owner" />
         {!all && principles.length > PRINCIPLES_SHOWN && (
@@ -219,6 +212,7 @@ function HomePrinciples({ principles, spaceSlug, seen }: { principles: readonly 
  * opens to their titles in grey, as the directory draws a document not written yet (mock 26 ②).
  */
 function HomeCategory({ category, spaceSlug }: { category: WikiHomeCategory; spaceSlug: string }) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const folded = wikiNotWrittenRow(category);
   return (
@@ -255,7 +249,7 @@ function HomeCategory({ category, spaceSlug }: { category: WikiHomeCategory; spa
             to={wikiDocPath(spaceSlug, doc.slug)}
             number={doc.number}
             title={doc.title}
-            line={WIKI_DOC_NOT_WRITTEN_SHORT}
+            line={currentTranslator().t('wiki.docNotWrittenShort')}
           />
         ))}
     </section>
@@ -264,6 +258,7 @@ function HomeCategory({ category, spaceSlug }: { category: WikiHomeCategory; spa
 
 /** Before a plan is confirmed: a category of the directory, each topic's article a title a row. */
 function HomeTopics({ group, spaceSlug }: { group: WikiDirectoryGroup; spaceSlug: string }) {
+  useLocale();
   return (
     <section className="wk-pl-cat">
       <div className="wk-pl-cat-h">
@@ -285,6 +280,7 @@ const SKELETON_ROWS: ReadonlyArray<[number, number]> = [
 ];
 
 function HomeSkeleton() {
+  useLocale();
   return (
     <section className="wk-pl-cat wk-home-sk" aria-busy="true">
       <div className="wk-pl-cat-h">
@@ -318,6 +314,7 @@ export function WikiDecisionRows({
   entryById: ReadonlyMap<string, WikiEntry>;
   spaceSlug: string;
 }) {
+  useLocale();
   return (
     <>
       {decisions.map((entry) => (
@@ -329,7 +326,7 @@ export function WikiDecisionRows({
             </div>
             {entry.supersededById && (
               <div className="s">
-                <span>supersedes</span>
+                <span>{currentTranslator().t('wiki.supersedesLabel')}</span>
                 <span className="x">{entryById.get(entry.supersededById)?.title ?? entry.supersededById}</span>
               </div>
             )}
@@ -354,6 +351,7 @@ export function ReviewCard({
   pending: WikiChangesetOp[];
   changesets: WikiChangeset[];
 }) {
+  useLocale();
   const navigate = useNavigate();
   const sessions = new Set(changesets.map((changeset) => changeset.sessionId).filter(Boolean));
   const oldest = pending
@@ -364,13 +362,13 @@ export function ReviewCard({
 
   return (
     <WikiCard
-      title={WIKI_REVIEW_TITLE}
+      title={currentTranslator().t('wiki.reviewTitle')}
       leading={<WikiDot tone="amber" />}
       trailing={<span className="tp-count needs-you">{waiting}</span>}
       className="wk-review-card"
     >
       {waiting === 0 ? (
-        <WikiEmpty>{WIKI_NO_REVIEW}</WikiEmpty>
+        <WikiEmpty>{currentTranslator().t('wiki.noReview')}</WikiEmpty>
       ) : (
         <>
           <div className="project-open-items-hint wk-review-sub">{wikiProposalsFrom(waiting, sessions.size)}</div>
@@ -383,7 +381,7 @@ export function ReviewCard({
           ))}
           <div className="wk-rv-foot">
             <Button variant="primary" size="small" onClick={() => navigate(`${wikiSpacePath(space.slug)}/review`)}>
-              {WIKI_REVIEW_TITLE}
+              {currentTranslator().t('wiki.reviewTitle')}
             </Button>
             {oldest && <span className="hint">{wikiOldest(relTime(oldest))}</span>}
           </div>
@@ -399,6 +397,7 @@ export function ReviewCard({
  * the dot is the entry's trust.
  */
 export function TimelineRow({ item, spaceSlug, fresh }: { item: WikiTimelineItem; spaceSlug: string; fresh?: boolean }) {
+  useLocale();
   const note = wikiChangeNote(item);
   const retired = item.status === 'retired' || item.status === 'superseded' || item.status === 'rejected';
   const trust = (item.trust ?? 'proposed') as WikiTrust;
@@ -426,31 +425,32 @@ export function TimelineRow({ item, spaceSlug, fresh }: { item: WikiTimelineItem
 
 /** The right rail's last card: what the agents have actually done with this wiki. */
 export function UsageCard({ space }: { space: WikiSpaceWithUsage }) {
+  useLocale();
   const usage = space.usage;
   const total = usage?.entries.reduce((sum, entry) => sum + entry.total, 0) ?? 0;
   if (!usage || total === 0) {
     return (
-      <WikiCard title={WIKI_AGENTS_USED} hint={WIKI_AGENTS_USED_HINT}>
-        <WikiEmpty>{WIKI_NO_AGENTS_YET}</WikiEmpty>
+      <WikiCard title={currentTranslator().t('wiki.agentsUsed')} hint={currentTranslator().t('wiki.agentsUsedHint')}>
+        <WikiEmpty>{currentTranslator().t('wiki.noAgentsYet')}</WikiEmpty>
       </WikiCard>
     );
   }
   const top = usage.entries.slice(0, 3);
   const widest = top[0]?.total ?? 1;
   return (
-    <WikiCard title={WIKI_AGENTS_USED} hint={WIKI_AGENTS_USED_HINT}>
+    <WikiCard title={currentTranslator().t('wiki.agentsUsed')} hint={currentTranslator().t('wiki.agentsUsedHint')}>
       <div className="wk-stats">
         <div>
           <div className="n">{usage.sessionsPushed}</div>
-          <div className="l">{WIKI_SESSIONS_RECEIVED}</div>
+          <div className="l">{currentTranslator().t('wiki.sessionsReceived')}</div>
         </div>
         <div>
           <div className="n">{usage.searches}</div>
-          <div className="l">{WIKI_SEARCHES}</div>
+          <div className="l">{currentTranslator().t('wiki.searches')}</div>
         </div>
       </div>
       <div className="wk-bars">
-        <div className="h">{WIKI_MOST_USED}</div>
+        <div className="h">{currentTranslator().t('wiki.mostUsed')}</div>
         {top.map((entry) => (
           <div className="wk-bar" key={entry.entryId}>
             <div className="t">
@@ -469,7 +469,16 @@ export function UsageCard({ space }: { space: WikiSpaceWithUsage }) {
 
 /** A decision's badge: in force, or the ending it met. */
 function WikiDecisionBadge({ entry }: { entry: WikiEntry }) {
-  const word = entry.status === 'active' ? 'Active' : entry.status === 'superseded' ? 'Superseded' : entry.status;
+  useLocale();
+  const t = currentTranslator().t;
+  const word =
+    entry.status === 'active'
+      ? t('wiki.statusActive')
+      : entry.status === 'superseded'
+        ? t('wiki.statusSuperseded')
+        : entry.status === 'retired'
+          ? t('wiki.statusRetired')
+          : entry.status;
   const tone = entry.status === 'active' ? 'green' : 'muted';
   return <span className={`tdp-badge tone-${tone}`}>{word}</span>;
 }
@@ -497,7 +506,7 @@ export function opTitle(op: WikiChangesetOp): string {
   if (typeof payload.entry?.title === 'string') return payload.entry.title;
   if (op.entryTitle) return op.entryTitle;
   if (typeof payload.changes?.title === 'string') return payload.changes.title;
-  return op.op === 'add' ? 'A new entry' : 'An entry';
+  return op.op === 'add' ? currentTranslator().t('wiki.aNewEntry') : currentTranslator().t('wiki.anEntry');
 }
 
 /** When this reader last had the home page open, and the stamp that moves it forward. */

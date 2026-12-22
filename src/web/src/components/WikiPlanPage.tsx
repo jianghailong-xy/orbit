@@ -49,83 +49,16 @@ import { useWikiMaintenanceWhere } from '../lib/useWikiMaintenanceWhere';
 import { useMachinesHref } from '../lib/useMachinesHref';
 import { encodeId } from '../lib/idCodec';
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
-import { WIKI_HISTORY_MAINTENANCE, WIKI_TITLE, shortSha, wikiEntryPath, wikiShowMore, wikiSpacePath } from '../lib/wiki';
+import { shortSha, wikiEntryPath, wikiShowMore, wikiSpacePath } from '../lib/wiki';
 import { wikiCount } from '../lib/wikiArticles';
 import { wikiSectionKindLabel } from '../lib/wikiDocs';
 import {
-  WIKI_PLAN_ACCEPT,
-  WIKI_PLAN_ACCEPT_REFUSED,
-  WIKI_PLAN_ADD_SECTION,
-  WIKI_PLAN_CANCEL,
-  WIKI_PLAN_CHANGE,
-  WIKI_PLAN_CHANGES,
-  WIKI_PLAN_CHANGE_REJECTED,
-  WIKI_PLAN_CHECK,
-  WIKI_PLAN_CONFIRM,
-  WIKI_PLAN_COVERS,
-  WIKI_PLAN_DIFF_LABELS,
-  WIKI_PLAN_DOCUMENTS,
-  WIKI_PLAN_DRAFT,
-  WIKI_PLAN_DRAG,
-  WIKI_PLAN_DRAWS_ON,
-  WIKI_PLAN_EDIT,
-  WIKI_PLAN_EDIT_KIND,
-  WIKI_PLAN_EDIT_TITLE_FIELD,
-  WIKI_PLAN_EMPTY_NOTE_SERVER,
-  WIKI_PLAN_EMPTY_TEXT,
-  WIKI_PLAN_EMPTY_TITLE,
   WIKI_PLAN_FACTS_SHOWN,
-  WIKI_PLAN_FOUND,
-  WIKI_PLAN_FROM,
-  WIKI_PLAN_HIDE_COMPARE,
-  WIKI_PLAN_IN_FORCE,
-  WIKI_PLAN_LENGTH,
-  WIKI_PLAN_NONE,
-  WIKI_PLAN_NOT_COVERED,
-  WIKI_PLAN_NOT_FOUND,
-  WIKI_PLAN_NOT_PROTECTED_NOTE,
-  WIKI_PLAN_ONE_PER_LINE,
-  WIKI_PLAN_PASSED,
-  WIKI_PLAN_PROPOSED_BY,
-  WIKI_PLAN_PROTECTED,
-  WIKI_PLAN_PROTECTED_NOTE,
-  WIKI_PLAN_PROTECTED_SWITCH,
-  WIKI_PLAN_QUESTION,
-  WIKI_PLAN_REDRAFT,
-  WIKI_PLAN_REDRAFT_ALREADY,
-  WIKI_PLAN_REDRAFT_ASKED,
-  WIKI_PLAN_REDRAFT_GO,
-  WIKI_PLAN_REDRAFT_PLACEHOLDER,
-  WIKI_PLAN_REDRAFT_TITLE,
   WIKI_PLAN_REFS_SHOWN,
   WIKI_PLAN_REFS_SHOWN_PHONE,
-  WIKI_PLAN_REJECT,
-  WIKI_PLAN_SAVE_DRAFT,
-  WIKI_PLAN_START_OVER,
-  WIKI_PLAN_START_OVER_GO,
-  WIKI_PLAN_START_OVER_TITLE,
-  WIKI_PLAN_SECTIONS,
-  WIKI_PLAN_SESSION_ANCHORS,
-  WIKI_PLAN_SESSION_EVIDENCE,
-  WIKI_PLAN_SESSION_KEYWORDS,
-  WIKI_PLAN_SESSION_KINDS,
-  WIKI_PLAN_SESSION_PROJECTS,
-  WIKI_PLAN_SESSION_TIME,
-  WIKI_PLAN_SESSION_TOPICS,
-  WIKI_PLAN_SOURCES,
-  WIKI_PLAN_SOURCE_CODE,
-  WIKI_PLAN_SOURCE_CONTRACTS,
-  WIKI_PLAN_SOURCE_DOCS,
-  WIKI_PLAN_SOURCE_SESSIONS,
-  WIKI_PLAN_SOURCE_SESSIONS_SHORT,
-  WIKI_PLAN_STATUS_LABELS,
-  WIKI_PLAN_TITLE,
-  WIKI_PLAN_OP_LABELS,
-  WIKI_PLAN_UPDATE_ALREADY,
-  WIKI_PLAN_UPDATE_DOCS,
-  WIKI_PLAN_UPDATE_FAILED,
-  WIKI_PLAN_WHY,
-  WIKI_PLAN_WRITTEN_FOR,
+  wikiPlanDiffLabel,
+  wikiPlanOpLabel,
+  wikiPlanStatusLabel,
   wikiPlanAcceptConfirms,
   wikiPlanAcceptNote,
   wikiPlanAndMore,
@@ -182,7 +115,6 @@ import {
   wikiPlanUpdateDocs,
   wikiPlanVersionLabel,
   wikiPlanVersionRows,
-  WIKI_PLAN_WRITING_NOW,
   type WikiPlanDocForm,
   type WikiPlanJob,
   type WikiPlanJobCard,
@@ -203,6 +135,8 @@ import {
   wikiPlanGateErrors,
 } from '../lib/wikiWrites';
 import { useToast } from '../lib/toast';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The plan page (criterion 11's owner half, criterion 10 revised: mocks 21–22): the plan a wiki's
@@ -277,17 +211,17 @@ export function WikiPlanRoute({
   const preview = params.get('preview');
   // Preview in wiki (board wiki-plan-change-diff ③ ④): a chat's plan draft laid over the version it was drafted on.
   if (preview) return <WikiPlanPreviewPage spaceId={spaceId} spaceSlug={spaceSlug} draftId={preview} />;
-  if (page.state.isError) return <div className="wk-empty">The plan couldn’t be loaded. Check the connection, then try again.</div>;
+  if (page.state.isError) return <div className="wk-empty">{currentTranslator().t('wiki.planLoadFailed')}</div>;
   // A server from before the plan answers none: there is nothing to show or to ask for.
-  if (page.state.data === null) return <div className="wk-empty">{WIKI_PLAN_NONE}</div>;
+  if (page.state.data === null) return <div className="wk-empty">{currentTranslator().t('wiki.planNone')}</div>;
   if (!page.plan || page.loading) return <div className="wk-pl-page" aria-busy />;
   if (docSlug && page.shown) {
     const doc = page.shown.docs.find((row) => row.slug === docSlug);
-    if (!doc) return <div className="wk-empty">That document is not in this version of the plan.</div>;
+    if (!doc) return <div className="wk-empty">{currentTranslator().t('wiki.docNotInPlanVersion')}</div>;
     if (section !== null) {
       const at = section - 1;
       const row = doc.sections[at];
-      if (!row) return <div className="wk-empty">That section is not in this document.</div>;
+      if (!row) return <div className="wk-empty">{currentTranslator().t('wiki.sectionNotInDoc')}</div>;
       return <WikiPlanSectionPage page={page} spaceId={spaceId} spaceSlug={spaceSlug} doc={doc} section={row} index={at} />;
     }
     return <WikiPlanDocPage page={page} spaceId={spaceId} spaceSlug={spaceSlug} doc={doc} />;
@@ -298,6 +232,7 @@ export function WikiPlanRoute({
 type PlanPage = ReturnType<typeof usePlanPage>;
 
 function WikiPlanPage({ page, spaceId, spaceSlug }: { page: PlanPage; spaceId: string; spaceSlug: string }) {
+  useLocale();
   const phone = useMediaQuery(MOBILE_QUERY);
   const navigate = useNavigate();
   const message = useToast();
@@ -335,60 +270,60 @@ function WikiPlanPage({ page, spaceId, spaceSlug }: { page: PlanPage; spaceId: s
       message.success(wikiPlanConfirmed(shown.version));
       navigate(wikiPlanPath(spaceSlug));
     } catch (error) {
-      message.error("Couldn't confirm the plan", error instanceof Error ? error.message : undefined);
+      message.error(currentTranslator().t('wiki.planConfirmFailed'), error instanceof Error ? error.message : undefined);
     }
   };
   const onDraft = async () => {
     try {
       const answer = await draft.mutateAsync(undefined);
-      message.success(answer.created ? WIKI_PLAN_REDRAFT_ASKED : WIKI_PLAN_REDRAFT_ALREADY);
+      message.success(answer.created ? currentTranslator().t('wiki.planRedraftAsked') : currentTranslator().t('wiki.planRedraftAlready'));
     } catch (error) {
-      message.error("Couldn't draft the plan", error instanceof Error ? error.message : undefined);
+      message.error(currentTranslator().t('wiki.planDraftFailed'), error instanceof Error ? error.message : undefined);
     }
   };
   const onUpdate = async () => {
     if (!shown) return;
     try {
       const answer = await update.mutateAsync({ version: shown.version });
-      message.success(answer.created ? wikiPlanUpdateAsked(shown.version) : WIKI_PLAN_UPDATE_ALREADY);
+      message.success(answer.created ? wikiPlanUpdateAsked(shown.version) : currentTranslator().t('wiki.planUpdateAlready'));
     } catch (error) {
-      message.error(WIKI_PLAN_UPDATE_FAILED, error instanceof Error ? error.message : undefined);
+      message.error(currentTranslator().t('wiki.planUpdateFailed'), error instanceof Error ? error.message : undefined);
     }
   };
 
   const onStartOver = (version: number) =>
     void confirmStartOver({
-      title: WIKI_PLAN_START_OVER_TITLE,
+      title: currentTranslator().t('wiki.planStartOverTitle'),
       description: wikiPlanStartOverText(version),
-      confirmText: WIKI_PLAN_START_OVER_GO,
-      cancelText: WIKI_PLAN_CANCEL,
+      confirmText: currentTranslator().t('wiki.planStartOverGo'),
+      cancelText: currentTranslator().t('wiki.cancel'),
       onConfirm: async () => {
         const answer = await draft.mutateAsync(undefined);
-        message.success(answer.created ? WIKI_PLAN_REDRAFT_ASKED : WIKI_PLAN_REDRAFT_ALREADY);
+        message.success(answer.created ? currentTranslator().t('wiki.planRedraftAsked') : currentTranslator().t('wiki.planRedraftAlready'));
       },
       returnFocus: more,
     });
 
   const moreItems = [
     ...(shown && page.base && shown.version !== page.base.version
-      ? [{ key: 'compare', label: comparing ? WIKI_PLAN_HIDE_COMPARE : wikiPlanCompare(page.base.version), onSelect: () => setComparing(!comparing) }]
+      ? [{ key: 'compare', label: comparing ? currentTranslator().t('wiki.planHideCompare') : wikiPlanCompare(page.base.version), onSelect: () => setComparing(!comparing) }]
       : []),
-    ...(startOver !== null ? [{ key: 'start-over', label: WIKI_PLAN_START_OVER, onSelect: () => onStartOver(startOver) }] : []),
+    ...(startOver !== null ? [{ key: 'start-over', label: currentTranslator().t('wiki.planStartOver'), onSelect: () => onStartOver(startOver) }] : []),
   ];
 
   return (
     <div className="wk-pl-page">
       <div className="wk-art-crumbrow">
         <div className="wk-crumb">
-          <Link to={wikiSpacePath(spaceSlug)}>{WIKI_TITLE}</Link>
+          <Link to={wikiSpacePath(spaceSlug)}>{currentTranslator().t('wiki.title')}</Link>
           <RightOutlined className="ic" />
-          <span>{WIKI_PLAN_TITLE}</span>
+          <span>{currentTranslator().t('wiki.directoryPlan')}</span>
         </div>
         <WikiContentsButton />
       </div>
       <div className="wk-pl-head">
         <div className="wk-pl-titlerow">
-          <h1 className="t-title">{WIKI_PLAN_TITLE}</h1>
+          <h1 className="t-title">{currentTranslator().t('wiki.directoryPlan')}</h1>
           {shown && <PlanVersionMenu page={page} spaceSlug={spaceSlug} />}
         </div>
         <div className="wk-pl-meta">
@@ -404,7 +339,7 @@ function WikiPlanPage({ page, spaceId, spaceSlug }: { page: PlanPage; spaceId: s
                 <>
                   <span className="sep">·</span>
                   <button type="button" className="lk" onClick={() => setComparing(!comparing)}>
-                    {comparing ? WIKI_PLAN_HIDE_COMPARE : wikiPlanCompare(page.base.version)}
+                    {comparing ? currentTranslator().t('wiki.planHideCompare') : wikiPlanCompare(page.base.version)}
                   </button>
                 </>
               )}
@@ -412,28 +347,28 @@ function WikiPlanPage({ page, spaceId, spaceSlug }: { page: PlanPage; spaceId: s
           ) : open || page.failed ? (
             <span>{wikiPlanJobHead(open ?? page.failed!)}</span>
           ) : (
-            <span>{WIKI_PLAN_NONE}</span>
+            <span>{currentTranslator().t('wiki.planNone')}</span>
           )}
         </div>
         {(shown || page.failed) && (
           <div className="wk-pl-acts">
             {shown?.status === 'draft' && (
               <Button variant="primary" disabled={confirm.isPending} loading={confirm.isPending} onClick={onConfirm}>
-                {WIKI_PLAN_CONFIRM}
+                {currentTranslator().t('wiki.planConfirm')}
               </Button>
             )}
             {shown?.status !== 'superseded' && (
               <Button icon={<SyncOutlined />} onClick={() => setRedrafting(true)} disabled={!!open}>
-                {WIKI_PLAN_REDRAFT}
+                {currentTranslator().t('wiki.planRedraft')}
               </Button>
             )}
             {updateDocs && (
               <Button icon={<FileSyncOutlined />} onClick={onUpdate} disabled={updateDocs === 'busy' || update.isPending} loading={update.isPending}>
-                {WIKI_PLAN_UPDATE_DOCS}
+                {currentTranslator().t('wiki.planUpdateDocs')}
               </Button>
             )}
             {moreItems.length > 0 && (
-              <Menu items={moreItems} trigger={<Button ref={more} icon={<EllipsisOutlined />} aria-label="More" />} />
+              <Menu items={moreItems} trigger={<Button ref={more} icon={<EllipsisOutlined />} aria-label={currentTranslator().t('wiki.more')} />} />
             )}
           </div>
         )}
@@ -488,6 +423,7 @@ function WikiPlanPage({ page, spaceId, spaceSlug }: { page: PlanPage; spaceId: s
 
 /** The version menu beside the title (mock 21 strip): every stored version. */
 function PlanVersionMenu({ page, spaceSlug }: { page: PlanPage; spaceSlug: string }) {
+  useLocale();
   const navigate = useNavigate();
   const shown = page.shown!;
   const rows = wikiPlanVersionRows(page.versions.data ?? []);
@@ -497,7 +433,7 @@ function PlanVersionMenu({ page, spaceSlug }: { page: PlanPage; spaceSlug: strin
       <span className="wk-pl-verrow">
         <span className="v">{wikiPlanVersionLabel(row.version)}</span>
         <span className="d">{row.note}</span>
-        <span className={`tdp-badge tone-${row.status === 'confirmed' ? 'blue' : 'muted'}`}>{WIKI_PLAN_STATUS_LABELS[row.status]}</span>
+        <span className={`tdp-badge tone-${row.status === 'confirmed' ? 'blue' : 'muted'}`}>{wikiPlanStatusLabel(row.status)}</span>
       </span>
     ),
     selected: row.version === shown.version,
@@ -510,7 +446,7 @@ function PlanVersionMenu({ page, spaceSlug }: { page: PlanPage; spaceSlug: strin
       trigger={
         <button type="button" className="wk-pl-ver">
           <span>{wikiPlanVersionLabel(shown.version)}</span>
-          <span className={`tdp-badge tone-${shown.status === 'confirmed' ? 'blue' : 'muted'}`}>{WIKI_PLAN_STATUS_LABELS[shown.status]}</span>
+          <span className={`tdp-badge tone-${shown.status === 'confirmed' ? 'blue' : 'muted'}`}>{wikiPlanStatusLabel(shown.status)}</span>
           <DownOutlined className="ic" />
         </button>
       }
@@ -520,6 +456,7 @@ function PlanVersionMenu({ page, spaceSlug }: { page: PlanPage; spaceSlug: strin
 
 /** The job's card (mock 21 ⑨, 22 ⑩): grey queued, blue drafting and writing, amber held, red failed. */
 function PlanJobCard({ card, spaceSlug }: { card: WikiPlanJobCard; spaceSlug: string }) {
+  useLocale();
   const machinesHref = useMachinesHref();
   const tone = card.look === 'queued' ? 'wait' : card.look === 'held' ? 'held' : card.look === 'failed' ? 'fail' : 'run';
   const icon =
@@ -553,7 +490,7 @@ function PlanJobCard({ card, spaceSlug }: { card: WikiPlanJobCard; spaceSlug: st
           </div>
           {card.progress.now && (
             <div className="next">
-              {WIKI_PLAN_WRITING_NOW} <b>{card.progress.now}</b>
+              {currentTranslator().t('wiki.planWritingNow')} <b>{card.progress.now}</b>
             </div>
           )}
         </div>
@@ -564,21 +501,23 @@ function PlanJobCard({ card, spaceSlug }: { card: WikiPlanJobCard; spaceSlug: st
 
 /** No plan yet (mock 21 ⑨ A, 22 ①): what a plan is, Draft plan, and where and how long it runs. */
 function PlanEmpty({ busy, onDraft }: { busy: boolean; onDraft: () => void }) {
+  useLocale();
   return (
     <div className="wk-pl-empty">
       <ProfileOutlined className="ic" />
-      <b>{WIKI_PLAN_EMPTY_TITLE}</b>
-      <p>{WIKI_PLAN_EMPTY_TEXT}</p>
+      <b>{currentTranslator().t('wiki.planEmptyTitle')}</b>
+      <p>{currentTranslator().t('wiki.planEmptyText')}</p>
       <Button variant="primary" loading={busy} onClick={onDraft}>
-        {WIKI_PLAN_DRAFT}
+        {currentTranslator().t('wiki.planDraft')}
       </Button>
-      <div className="note">{WIKI_PLAN_EMPTY_NOTE_SERVER}</div>
+      <div className="note">{currentTranslator().t('wiki.planEmptyNoteServer')}</div>
     </div>
   );
 }
 
 /** The gate's report (mock 40 ①, 21 E): four rows and the draft's notes, and the references not found listed where they stand. */
 function PlanGateReport({ shown, base, job, phone }: { shown: WikiPlanShown; base: WikiPlanShown | null; job: WikiPlanJob | null; phone: boolean }) {
+  useLocale();
   const gate = wikiPlanGate(shown, { base, job });
   const [all, setAll] = useState(false);
   const refs = all ? gate.refs : gate.refs.slice(0, phone ? WIKI_PLAN_REFS_SHOWN_PHONE : WIKI_PLAN_REFS_SHOWN);
@@ -646,10 +585,11 @@ function PlanChanges({
   base: WikiPlanShown | null;
   onEdit: (doc: WikiPlanShownDoc) => void;
 }) {
+  useLocale();
   return (
     <section className="wk-pl-changes">
       <div className="h">
-        <h2>{WIKI_PLAN_CHANGES}</h2>
+        <h2>{currentTranslator().t('wiki.planChanges')}</h2>
         <span className="n">{wikiPlanChangesHint(plan.proposals.length)}</span>
       </div>
       {plan.proposals.map((proposal) => (
@@ -683,6 +623,7 @@ function PlanChangeCard({
   base: WikiPlanShown | null;
   onEdit: (doc: WikiPlanShownDoc) => void;
 }) {
+  useLocale();
   const navigate = useNavigate();
   const message = useToast();
   const entries = useQuery(wikiEntriesQuery(spaceId));
@@ -714,36 +655,36 @@ function PlanChangeCard({
     } catch (error) {
       const errors = wikiPlanGateErrors(error);
       if (errors) setRefused(errors.map((e) => `${e.path} ${e.message}`));
-      else message.error(edit ? "Couldn't edit the change" : "Couldn't accept the change", error instanceof Error ? error.message : undefined);
+      else message.error(edit ? currentTranslator().t('wiki.changeEditFailed') : currentTranslator().t('wiki.changeAcceptFailed'), error instanceof Error ? error.message : undefined);
     }
   };
   const onReject = async () => {
     try {
       await reject.mutateAsync(undefined);
-      message.success(WIKI_PLAN_CHANGE_REJECTED);
+      message.success(currentTranslator().t('wiki.planChangeRejected'));
     } catch (error) {
-      message.error("Couldn't reject the change", error instanceof Error ? error.message : undefined);
+      message.error(currentTranslator().t('wiki.changeRejectFailed'), error instanceof Error ? error.message : undefined);
     }
   };
 
   return (
     <div className="approval-card wk-prop wk-pl-prop">
       <div className="approval-head">
-        <span className="wk-op add plan">{WIKI_PLAN_OP_LABELS[change.op]}</span>
+        <span className="wk-op add plan">{wikiPlanOpLabel(change.op)}</span>
         <span className="kind">{change.target}</span>
         <span className="by">
-          · {WIKI_PLAN_PROPOSED_BY} <b className="lk">{WIKI_HISTORY_MAINTENANCE}</b>
+          · {currentTranslator().t('wiki.planProposedBy')} <b className="lk">{currentTranslator().t('wiki.historyMaintenance')}</b>
         </span>
         <span className="age">{relTime(proposal.createdAt)}</span>
       </div>
       <div className="approval-body">
         <div className="wk-prop-t">{change.title}</div>
         <div className="wk-pkv">
-          <div className="k">{WIKI_PLAN_WHY}</div>
+          <div className="k">{currentTranslator().t('wiki.planWhy')}</div>
           <div className="v">{proposal.reason}</div>
           {(change.rows.length > 0 || change.renumber) && (
             <>
-              <div className="k">{WIKI_PLAN_CHANGE}</div>
+              <div className="k">{currentTranslator().t('wiki.planChange')}</div>
               <div className="v">
                 <div className="wk-pl-new">
                   {change.rows.map((row) => (
@@ -766,7 +707,7 @@ function PlanChangeCard({
           )}
           {sources.length > 0 && (
             <>
-              <div className="k">{WIKI_PLAN_SOURCES}</div>
+              <div className="k">{currentTranslator().t('wiki.planSources')}</div>
               <div className="v">
                 {sources.map((line) => (
                   <div key={line}>{line}</div>
@@ -776,7 +717,7 @@ function PlanChangeCard({
           )}
           {facts.length > 0 && (
             <>
-              <div className="k">{WIKI_PLAN_FROM}</div>
+              <div className="k">{currentTranslator().t('wiki.planFrom')}</div>
               <div className="v">
                 {facts.map((fact) =>
                   fact.kind === 'session' ? (
@@ -796,16 +737,16 @@ function PlanChangeCard({
               </div>
             </>
           )}
-          <div className="k">{WIKI_PLAN_CHECK}</div>
+          <div className="k">{currentTranslator().t('wiki.planCheck')}</div>
           <div className="v">
             <span className="wk-pl-okline">
-              <CheckCircleFilled /> {WIKI_PLAN_PASSED}
+              <CheckCircleFilled /> {currentTranslator().t('wiki.planPassed')}
             </span>
           </div>
         </div>
         {refused && (
           <div className="wk-pl-refused">
-            <b>{WIKI_PLAN_ACCEPT_REFUSED}</b>
+            <b>{currentTranslator().t('wiki.planAcceptRefused')}</b>
             <ul>
               {refused.slice(0, 8).map((line) => (
                 <li key={line}>{line}</li>
@@ -816,13 +757,13 @@ function PlanChangeCard({
       </div>
       <div className="card-actions approval-actions">
         <button type="button" className="card-action card-action--primary" disabled={accept.isPending} onClick={() => void run(false)}>
-          {WIKI_PLAN_ACCEPT}
+          {currentTranslator().t('wiki.planAccept')}
         </button>
         <button type="button" className="card-action card-action--secondary" disabled={accept.isPending} onClick={() => void run(true)}>
-          {WIKI_PLAN_EDIT}
+          {currentTranslator().t('wiki.planEdit')}
         </button>
         <button type="button" className="card-action card-action--secondary" disabled={reject.isPending} onClick={() => void onReject()}>
-          {WIKI_PLAN_REJECT}
+          {currentTranslator().t('wiki.planReject')}
         </button>
         <span className="grow" />
         <span className="note">{wikiPlanAcceptNote(plan, change.op)}</span>
@@ -854,6 +795,7 @@ function PlanDocuments({
   canEdit: boolean;
   onEdit: (doc: WikiPlanShownDoc) => void;
 }) {
+  useLocale();
   const [open, setOpen] = useState<string | null>(null);
   const changes = useMemo(() => {
     const counts = new Map<string, number>();
@@ -865,8 +807,8 @@ function PlanDocuments({
     <div className="wk-pl-docs">
       {heading && (
         <div className="wk-pl-docs-h">
-          <h2>{WIKI_PLAN_DOCUMENTS}</h2>
-          <span className="n">{WIKI_PLAN_IN_FORCE}</span>
+          <h2>{currentTranslator().t('wiki.planDocuments')}</h2>
+          <span className="n">{currentTranslator().t('wiki.planInForce')}</span>
           <span className="c">
             {wikiCount(shown.docs.length)} {shown.docs.length === 1 ? 'document' : 'documents'}
           </span>
@@ -914,7 +856,7 @@ function PlanDocuments({
                   <span className="t">
                     <span className="tt">{doc.title}</span>
                     {doc.protected && <LockOutlined className="ic lock" />}
-                    {marked && marked !== 'same' && <span className={`wk-pl-diff ${marked}`}>{WIKI_PLAN_DIFF_LABELS[marked]}</span>}
+                    {marked && marked !== 'same' && <span className={`wk-pl-diff ${marked}`}>{wikiPlanDiffLabel(marked)}</span>}
                   </span>
                   {!isOpen && <span className="q">{doc.question}</span>}
                 </button>
@@ -928,7 +870,7 @@ function PlanDocuments({
                   <span>{wikiPlanDocLine(doc)}</span>
                   {isOpen && canEdit && doc.stored && (
                     <Button size="small" icon={<EditOutlined />} onClick={() => onEdit(doc)}>
-                      {WIKI_PLAN_EDIT}
+                      {currentTranslator().t('wiki.planEdit')}
                     </Button>
                   )}
                 </span>
@@ -965,14 +907,15 @@ function PlanDocuments({
 
 /** A document's fields (mock 21 ④): what it answers, for whom, what it covers and leaves out, how long, protected, what it draws on. */
 function PlanDocFields({ shown, doc }: { shown: WikiPlanShown; doc: WikiPlanShownDoc }) {
+  useLocale();
   const numbers = new Map(shown.docs.map((row) => [row.slug, row.number]));
   return (
     <div className="wk-pl-kv">
-      <div className="k">{WIKI_PLAN_QUESTION}</div>
+      <div className="k">{currentTranslator().t('wiki.docQuestion')}</div>
       <div className="v">
         <b>{doc.question}</b>
       </div>
-      <div className="k">{WIKI_PLAN_WRITTEN_FOR}</div>
+      <div className="k">{currentTranslator().t('wiki.docWrittenFor')}</div>
       <div className="v">
         <ul>
           {doc.audience.map((line) => (
@@ -980,7 +923,7 @@ function PlanDocFields({ shown, doc }: { shown: WikiPlanShown; doc: WikiPlanShow
           ))}
         </ul>
       </div>
-      <div className="k">{WIKI_PLAN_COVERS}</div>
+      <div className="k">{currentTranslator().t('wiki.docCovers')}</div>
       <div className="v">
         <ul>
           {doc.scopeIn.map((line) => (
@@ -990,7 +933,7 @@ function PlanDocFields({ shown, doc }: { shown: WikiPlanShown; doc: WikiPlanShow
       </div>
       {doc.scopeOut.length > 0 && (
         <>
-          <div className="k">{WIKI_PLAN_NOT_COVERED}</div>
+          <div className="k">{currentTranslator().t('wiki.docNotCovered')}</div>
           <div className="v">
             <ul>
               {doc.scopeOut.map((out) => (
@@ -1008,19 +951,19 @@ function PlanDocFields({ shown, doc }: { shown: WikiPlanShown; doc: WikiPlanShow
           </div>
         </>
       )}
-      <div className="k">{WIKI_PLAN_LENGTH}</div>
+      <div className="k">{currentTranslator().t('wiki.planLength')}</div>
       <div className="v">{wikiPlanChars(doc.length)}</div>
-      <div className="k">{WIKI_PLAN_PROTECTED}</div>
+      <div className="k">{currentTranslator().t('wiki.planProtected')}</div>
       <div className="v">
         {doc.protected ? (
           <span className="lockline">
-            <LockOutlined className="ic" /> {WIKI_PLAN_PROTECTED_NOTE}
+            <LockOutlined className="ic" /> {currentTranslator().t('wiki.planProtectedNote')}
           </span>
         ) : (
-          <span className="dim">{WIKI_PLAN_NOT_PROTECTED_NOTE}</span>
+          <span className="dim">{currentTranslator().t('wiki.planNotProtectedNote')}</span>
         )}
       </div>
-      <div className="k">{WIKI_PLAN_DRAWS_ON}</div>
+      <div className="k">{currentTranslator().t('wiki.planDrawsOn')}</div>
       <div className="v">{wikiPlanDrawsOn(doc)}</div>
     </div>
   );
@@ -1028,11 +971,12 @@ function PlanDocFields({ shown, doc }: { shown: WikiPlanShown; doc: WikiPlanShow
 
 /** A document's sections (mock 21 ④), each opening to its sources. */
 function PlanSections({ shown, doc }: { shown: WikiPlanShown; doc: WikiPlanShownDoc }) {
+  useLocale();
   const [open, setOpen] = useState<number | null>(null);
   return (
     <div className="wk-pl-secs">
       <div className="h">
-        {WIKI_PLAN_SECTIONS} <span className="c">{wikiPlanSectionsHint(doc.sections.length)}</span>
+        {currentTranslator().t('wiki.planSections')} <span className="c">{wikiPlanSectionsHint(doc.sections.length)}</span>
       </div>
       {doc.sections.map((section, index) => (
         <PlanSectionRow
@@ -1064,6 +1008,7 @@ function PlanSectionRow({
   open: boolean;
   onToggle: () => void;
 }) {
+  useLocale();
   return (
     <div className={`wk-pl-sec${open ? ' open' : ''}`}>
       <span className="n">{index + 1}</span>
@@ -1080,18 +1025,20 @@ function PlanSectionRow({
 }
 
 function FoundMark({ found }: { found: boolean | null }) {
+  useLocale();
   if (found === null) return null;
-  return <span className={found ? 'ok' : 'bad'}>{found ? WIKI_PLAN_FOUND : WIKI_PLAN_NOT_FOUND}</span>;
+  return <span className={found ? 'ok' : 'bad'}>{found ? currentTranslator().t('wiki.planFound') : currentTranslator().t('wiki.planNotFound')}</span>;
 }
 
 /** A section's sources (mock 21 ④, 22 ④⑤): design docs, code and contracts, each found or not; where to look in sessions. */
 function PlanSources({ shown, doc, section, index, short = false }: { shown: WikiPlanShown; doc: WikiPlanShownDoc; section: WikiPlanShownSection; index: number; short?: boolean }) {
+  useLocale();
   const sessions = section.sources.sessions;
   return (
     <div className="wk-pl-src">
       {section.sources.docs.length > 0 && (
         <>
-          <div className="g">{WIKI_PLAN_SOURCE_DOCS}</div>
+          <div className="g">{currentTranslator().t('wiki.planSourceDocs')}</div>
           {section.sources.docs.map((source, k) => (
             <div className="r" key={`d${k}`}>
               <span className="p">
@@ -1105,7 +1052,7 @@ function PlanSources({ shown, doc, section, index, short = false }: { shown: Wik
       )}
       {section.sources.code.length > 0 && (
         <>
-          <div className="g">{WIKI_PLAN_SOURCE_CODE}</div>
+          <div className="g">{currentTranslator().t('wiki.planSourceCode')}</div>
           {section.sources.code.map((source, k) => (
             <div className="r" key={`c${k}`}>
               <span className="p">
@@ -1119,7 +1066,7 @@ function PlanSources({ shown, doc, section, index, short = false }: { shown: Wik
       )}
       {section.sources.contracts.length > 0 && (
         <>
-          <div className="g">{WIKI_PLAN_SOURCE_CONTRACTS}</div>
+          <div className="g">{currentTranslator().t('wiki.planSourceContracts')}</div>
           {section.sources.contracts.map((source, k) => (
             <div className="r" key={`k${k}`}>
               <span className="p">
@@ -1132,11 +1079,11 @@ function PlanSources({ shown, doc, section, index, short = false }: { shown: Wik
       )}
       {sessions && (
         <>
-          <div className="g">{short ? WIKI_PLAN_SOURCE_SESSIONS_SHORT : WIKI_PLAN_SOURCE_SESSIONS}</div>
+          <div className="g">{short ? currentTranslator().t('wiki.planSourceSessionsShort') : currentTranslator().t('wiki.planSourceSessions')}</div>
           <div className="cond">
             {sessions.projects.length > 0 && (
               <>
-                <span className="k">{WIKI_PLAN_SESSION_PROJECTS}</span>
+                <span className="k">{currentTranslator().t('wiki.planSessionProjects')}</span>
                 <span className="v">
                   {sessions.projects.map((project) => (
                     <span className="chip" key={project.id ?? project.title}>
@@ -1146,11 +1093,11 @@ function PlanSources({ shown, doc, section, index, short = false }: { shown: Wik
                 </span>
               </>
             )}
-            <span className="k">{WIKI_PLAN_SESSION_TIME}</span>
+            <span className="k">{currentTranslator().t('wiki.planSessionTime')}</span>
             <span className="v">{wikiPlanTime(sessions.since, sessions.until)}</span>
             {sessions.keywords.length > 0 && (
               <>
-                <span className="k">{WIKI_PLAN_SESSION_KEYWORDS}</span>
+                <span className="k">{currentTranslator().t('wiki.planSessionKeywords')}</span>
                 <span className="v">
                   {sessions.keywords.map((word) => (
                     <span className="chip" key={word}>
@@ -1162,7 +1109,7 @@ function PlanSources({ shown, doc, section, index, short = false }: { shown: Wik
             )}
             {sessions.anchorPaths.length > 0 && (
               <>
-                <span className="k">{WIKI_PLAN_SESSION_ANCHORS}</span>
+                <span className="k">{currentTranslator().t('wiki.planSessionAnchors')}</span>
                 <span className="v">
                   {sessions.anchorPaths.map((path) => (
                     <code key={path}>{path}</code>
@@ -1172,19 +1119,19 @@ function PlanSources({ shown, doc, section, index, short = false }: { shown: Wik
             )}
             {sessions.entryKinds.length > 0 && (
               <>
-                <span className="k">{WIKI_PLAN_SESSION_KINDS}</span>
+                <span className="k">{currentTranslator().t('wiki.planSessionKinds')}</span>
                 <span className="v">{sessions.entryKinds.join(' · ')}</span>
               </>
             )}
             {sessions.topics.length > 0 && (
               <>
-                <span className="k">{WIKI_PLAN_SESSION_TOPICS}</span>
+                <span className="k">{currentTranslator().t('wiki.planSessionTopics')}</span>
                 <span className="v">{sessions.topics.join(' · ')}</span>
               </>
             )}
             {sessions.evidence && (
               <>
-                <span className="k">{WIKI_PLAN_SESSION_EVIDENCE}</span>
+                <span className="k">{currentTranslator().t('wiki.planSessionEvidence')}</span>
                 <span className="v">{sessions.evidence}</span>
               </>
             )}
@@ -1198,10 +1145,11 @@ function PlanSources({ shown, doc, section, index, short = false }: { shown: Wik
 // ── A phone's document and section pages (mock 22 ③–⑤) ─────────────────────────────────────────
 
 function PlanSubCrumb({ spaceSlug, parent, parentTo }: { spaceSlug: string; parent: string; parentTo: string }) {
+  useLocale();
   return (
     <div className="wk-art-crumbrow">
       <div className="wk-crumb">
-        <Link to={wikiPlanPath(spaceSlug)}>{WIKI_PLAN_TITLE}</Link>
+        <Link to={wikiPlanPath(spaceSlug)}>{currentTranslator().t('wiki.directoryPlan')}</Link>
         <RightOutlined className="ic" />
         <Link to={parentTo}>{parent}</Link>
       </div>
@@ -1212,6 +1160,7 @@ function PlanSubCrumb({ spaceSlug, parent, parentTo }: { spaceSlug: string; pare
 
 /** A plan document's own page on a phone (mock 22 ③): its number, title and lock; its line; its fields; its sections. */
 function WikiPlanDocPage({ page, spaceId, spaceSlug, doc }: { page: PlanPage; spaceId: string; spaceSlug: string; doc: WikiPlanShownDoc }) {
+  useLocale();
   const shown = page.shown!;
   const plan = page.plan!;
   const [editing, setEditing] = useState(false);
@@ -1221,17 +1170,17 @@ function WikiPlanDocPage({ page, spaceId, spaceSlug, doc }: { page: PlanPage; sp
   const canEdit = (shown.status === 'draft' || shown.status === 'confirmed') && wikiPlanNewest(plan)?.version === shown.version && !!doc.stored;
   return (
     <div className="wk-pl-page wk-pl-docpage">
-      <PlanSubCrumb spaceSlug={spaceSlug} parent={category ? `${category.number} ${category.title}` : WIKI_PLAN_TITLE} parentTo={wikiPlanPath(spaceSlug, version)} />
+      <PlanSubCrumb spaceSlug={spaceSlug} parent={category ? `${category.number} ${category.title}` : currentTranslator().t('wiki.directoryPlan')} parentTo={wikiPlanPath(spaceSlug, version)} />
       <div className="wk-pl-titlerow">
         <h1 className="t-title">
           {doc.number} {doc.title}
           {doc.protected && <LockOutlined className="ic lock" />}
         </h1>
-        {canEdit && <Button icon={<EditOutlined />} aria-label={WIKI_PLAN_EDIT} onClick={() => setEditing(true)} />}
+        {canEdit && <Button icon={<EditOutlined />} aria-label={currentTranslator().t('wiki.planEdit')} onClick={() => setEditing(true)} />}
       </div>
       <div className="wk-pl-meta">
         <span>
-          {wikiPlanVersionLabel(shown.version)} · {WIKI_PLAN_STATUS_LABELS[shown.status]}
+          {wikiPlanVersionLabel(shown.version)} · {wikiPlanStatusLabel(shown.status)}
         </span>
         {missing > 0 && (
           <>
@@ -1245,7 +1194,7 @@ function WikiPlanDocPage({ page, spaceId, spaceSlug, doc }: { page: PlanPage; sp
       <PlanDocFields shown={shown} doc={doc} />
       <div className="wk-pl-secs phone">
         <div className="h">
-          {WIKI_PLAN_SECTIONS} <span className="c">{wikiCount(doc.sections.length)}</span>
+          {currentTranslator().t('wiki.planSections')} <span className="c">{wikiCount(doc.sections.length)}</span>
         </div>
         {doc.sections.map((section, index) => (
           <Link className="wk-pl-sec phone" to={wikiPlanSectionPath(spaceSlug, doc.slug, index, version)} key={index}>
@@ -1281,6 +1230,7 @@ function WikiPlanSectionPage({
   section: WikiPlanShownSection;
   index: number;
 }) {
+  useLocale();
   const shown = page.shown!;
   const plan = page.plan!;
   const [editing, setEditing] = useState(false);
@@ -1293,13 +1243,13 @@ function WikiPlanSectionPage({
         <h1 className="t-title">
           §{index + 1} {section.title}
         </h1>
-        {canEdit && <Button icon={<EditOutlined />} aria-label={WIKI_PLAN_EDIT} onClick={() => setEditing(true)} />}
+        {canEdit && <Button icon={<EditOutlined />} aria-label={currentTranslator().t('wiki.planEdit')} onClick={() => setEditing(true)} />}
       </div>
       <div className="wk-pl-meta">
         <span>{wikiPlanSectionMeta(shown, section)}</span>
       </div>
       <div className="wk-pl-kv">
-        <div className="k">{WIKI_PLAN_COVERS}</div>
+        <div className="k">{currentTranslator().t('wiki.docCovers')}</div>
         <div className="v">{section.covers}</div>
       </div>
       <PlanSources shown={shown} doc={doc} section={section} index={index} short />
@@ -1337,6 +1287,7 @@ function PlanRedraftModal({
   plan: WikiPlanState;
   protectedDocs: string[];
 }) {
+  useLocale();
   const message = useToast();
   const [words, setWords] = useState(() => wikiPlanRedraftWords(plan));
   const field = useRef<HTMLTextAreaElement>(null);
@@ -1345,11 +1296,11 @@ function PlanRedraftModal({
   const submit = async () => {
     try {
       const answer = await redraft.mutateAsync(words);
-      message.success(answer.created ? WIKI_PLAN_REDRAFT_ASKED : WIKI_PLAN_REDRAFT_ALREADY);
+      message.success(answer.created ? currentTranslator().t('wiki.planRedraftAsked') : currentTranslator().t('wiki.planRedraftAlready'));
       setWords('');
       onClose();
     } catch (error) {
-      message.error("Couldn't redraft the plan", error instanceof Error ? error.message : undefined);
+      message.error(currentTranslator().t('wiki.planRedraftFailed'), error instanceof Error ? error.message : undefined);
     }
   };
   return (
@@ -1358,22 +1309,22 @@ function PlanRedraftModal({
       onClose={onClose}
       title={
         <span className="wk-pl-modal-t">
-          <SyncOutlined className="ic" /> {WIKI_PLAN_REDRAFT_TITLE}
+          <SyncOutlined className="ic" /> {currentTranslator().t('wiki.planRedraftTitle')}
         </span>
       }
       initialFocus={field}
       className="wk-pl-redraft-dialog"
       footer={
         <>
-          <Button onClick={onClose}>{WIKI_PLAN_CANCEL}</Button>
+          <Button onClick={onClose}>{currentTranslator().t('wiki.cancel')}</Button>
           <Button variant="primary" loading={redraft.isPending} disabled={!wikiPlanRedraftReady(plan, words)} onClick={() => void submit()}>
-            {WIKI_PLAN_REDRAFT_GO}
+            {currentTranslator().t('wiki.planRedraftGo')}
           </Button>
         </>
       }
     >
       <p className="wk-pl-modal-p">{wikiPlanRedraftNote(newest ? { version: newest.version, inForce: newest.status === 'confirmed' } : null)}</p>
-      <Textarea ref={field} value={words} onChange={(event) => setWords(event.target.value)} rows={4} placeholder={WIKI_PLAN_REDRAFT_PLACEHOLDER} />
+      <Textarea ref={field} value={words} onChange={(event) => setWords(event.target.value)} rows={4} placeholder={currentTranslator().t('wiki.planRedraftPlaceholder')} />
       {protectedDocs.length > 0 && <div className="wk-pl-modal-note">{wikiPlanProtectedKept(protectedDocs)}</div>}
     </Dialog>
   );
@@ -1404,6 +1355,7 @@ function PlanEditDrawer({
   doc: WikiPlanShownDoc;
   onClose: () => void;
 }) {
+  useLocale();
   const phone = useMediaQuery(MOBILE_QUERY);
   const navigate = useNavigate();
   const message = useToast();
@@ -1434,7 +1386,7 @@ function PlanEditDrawer({
     } catch (error) {
       const errors = wikiPlanGateErrors(error);
       if (errors) setRefused(errors.map((e) => `${e.path} ${e.message}`));
-      else message.error("Couldn't save the draft", error instanceof Error ? error.message : undefined);
+      else message.error(currentTranslator().t('wiki.planSaveFailed'), error instanceof Error ? error.message : undefined);
     }
   };
 
@@ -1456,55 +1408,55 @@ function PlanEditDrawer({
       footer={
         <div className="wk-pl-dfoot">
           <span className="l">{wikiPlanSaveNote(next)}</span>
-          <Button onClick={onClose}>{WIKI_PLAN_CANCEL}</Button>
+          <Button onClick={onClose}>{currentTranslator().t('wiki.cancel')}</Button>
           <Button variant="primary" loading={save.isPending} onClick={() => void submit()}>
-            {WIKI_PLAN_SAVE_DRAFT}
+            {currentTranslator().t('wiki.planSaveDraft')}
           </Button>
         </div>
       }
     >
       <div className="wk-pl-form">
         <label className="wk-pl-f">
-          <span className="l">{WIKI_PLAN_EDIT_TITLE_FIELD}</span>
+          <span className="l">{currentTranslator().t('wiki.planEditTitleField')}</span>
           <Input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
         </label>
         <label className="wk-pl-f">
-          <span className="l">{WIKI_PLAN_QUESTION}</span>
+          <span className="l">{currentTranslator().t('wiki.docQuestion')}</span>
           <Textarea autoSize value={form.question} onChange={(event) => setForm({ ...form, question: event.target.value })} />
         </label>
         <label className="wk-pl-f">
           <span className="l">
-            {WIKI_PLAN_WRITTEN_FOR} <span className="dim">{WIKI_PLAN_ONE_PER_LINE}</span>
+            {currentTranslator().t('wiki.docWrittenFor')} <span className="dim">{currentTranslator().t('wiki.planOnePerLine')}</span>
           </span>
           <Textarea autoSize value={form.audience.join('\n')} onChange={(event) => setForm({ ...form, audience: event.target.value.split('\n') })} />
         </label>
         <label className="wk-pl-f">
           <span className="l">
-            {WIKI_PLAN_COVERS} <span className="dim">{WIKI_PLAN_ONE_PER_LINE}</span>
+            {currentTranslator().t('wiki.docCovers')} <span className="dim">{currentTranslator().t('wiki.planOnePerLine')}</span>
           </span>
           <Textarea autoSize value={form.scopeIn.join('\n')} onChange={(event) => setForm({ ...form, scopeIn: event.target.value.split('\n') })} />
         </label>
         <div className="wk-pl-f row2">
           <div className="grow">
-            <span className="l">{WIKI_PLAN_LENGTH}</span>
+            <span className="l">{currentTranslator().t('wiki.planLength')}</span>
             <div className="len">
               <NumberInput min={1} value={form.length.min} onValueChange={(value) => setForm({ ...form, length: { ...form.length, min: Number(value) || 1 } })} />
               <span>–</span>
               <NumberInput min={1} value={form.length.max} onValueChange={(value) => setForm({ ...form, length: { ...form.length, max: Number(value) || 1 } })} />
-              <span className="dim">chars</span>
+              <span className="dim">{currentTranslator().t('wiki.planCharsUnit')}</span>
             </div>
           </div>
           <div>
-            <span className="l">{WIKI_PLAN_PROTECTED}</span>
+            <span className="l">{currentTranslator().t('wiki.planProtected')}</span>
             <div className="sw">
               <Switch checked={form.protected} onCheckedChange={(value) => setForm({ ...form, protected: value })} />
-              <span className="dim">{WIKI_PLAN_PROTECTED_SWITCH}</span>
+              <span className="dim">{currentTranslator().t('wiki.planProtectedSwitch')}</span>
             </div>
           </div>
         </div>
         <div className="wk-pl-f">
           <span className="l">
-            {WIKI_PLAN_SECTIONS} <span className="dim">{WIKI_PLAN_DRAG}</span>
+            {currentTranslator().t('wiki.planSections')} <span className="dim">{currentTranslator().t('wiki.planDrag')}</span>
           </span>
           {form.sections.map((row, i) => (
             <div
@@ -1524,7 +1476,7 @@ function PlanEditDrawer({
               {row.key ? (
                 <span className="t">{row.title}</span>
               ) : (
-                <Input size="small" value={row.title} placeholder={WIKI_PLAN_EDIT_TITLE_FIELD} onChange={(event) => setSection(i, { title: event.target.value })} />
+                <Input size="small" value={row.title} placeholder={currentTranslator().t('wiki.planEditTitleField')} onChange={(event) => setSection(i, { title: event.target.value })} />
               )}
               <Select<WikiPlanSectionKind>
                 size="small"
@@ -1533,15 +1485,15 @@ function PlanEditDrawer({
                 onValueChange={(kind) => {
                   if (kind !== null) setSection(i, { kind });
                 }}
-                aria-label={WIKI_PLAN_EDIT_KIND}
+                aria-label={currentTranslator().t('wiki.planEditKind')}
               />
-              <button type="button" className="x" aria-label="Remove" onClick={() => setForm({ ...form, sections: form.sections.filter((_, j) => j !== i) })}>
+              <button type="button" className="x" aria-label={currentTranslator().t('wiki.removeLabel')} onClick={() => setForm({ ...form, sections: form.sections.filter((_, j) => j !== i) })}>
                 <CloseOutlined />
               </button>
             </div>
           ))}
           <button type="button" className="wk-pl-add" onClick={() => setForm({ ...form, sections: [...form.sections, { key: null, title: '', kind: 'other' }] })}>
-            <PlusOutlined /> {WIKI_PLAN_ADD_SECTION}
+            <PlusOutlined /> {currentTranslator().t('wiki.planAddSection')}
           </button>
         </div>
         {refused && (
@@ -1574,6 +1526,7 @@ function PlanSectionEditModal({
   index: number;
   onClose: () => void;
 }) {
+  useLocale();
   const message = useToast();
   const stored = doc.stored!.sections[index];
   const [form, setForm] = useState({ title: stored.title, kind: stored.kind, covers: stored.covers, length: stored.length });
@@ -1588,7 +1541,7 @@ function PlanSectionEditModal({
     } catch (error) {
       const errors = wikiPlanGateErrors(error);
       if (errors) setRefused(errors.map((e) => `${e.path} ${e.message}`));
-      else message.error("Couldn't save the draft", error instanceof Error ? error.message : undefined);
+      else message.error(currentTranslator().t('wiki.planSaveFailed'), error instanceof Error ? error.message : undefined);
     }
   };
   return (
@@ -1599,20 +1552,20 @@ function PlanSectionEditModal({
       className="wk-pl-section-dialog"
       footer={
         <>
-          <Button onClick={onClose}>{WIKI_PLAN_CANCEL}</Button>
+          <Button onClick={onClose}>{currentTranslator().t('wiki.cancel')}</Button>
           <Button variant="primary" loading={save.isPending} onClick={() => void submit()}>
-            {WIKI_PLAN_SAVE_DRAFT}
+            {currentTranslator().t('wiki.planSaveDraft')}
           </Button>
         </>
       }
     >
       <div className="wk-pl-form">
         <label className="wk-pl-f">
-          <span className="l">{WIKI_PLAN_EDIT_TITLE_FIELD}</span>
+          <span className="l">{currentTranslator().t('wiki.planEditTitleField')}</span>
           <Input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
         </label>
         <label className="wk-pl-f">
-          <span className="l">{WIKI_PLAN_EDIT_KIND}</span>
+          <span className="l">{currentTranslator().t('wiki.planEditKind')}</span>
           <Select<WikiPlanSectionKind>
             value={form.kind}
             options={KIND_OPTIONS}
@@ -1622,11 +1575,11 @@ function PlanSectionEditModal({
           />
         </label>
         <label className="wk-pl-f">
-          <span className="l">{WIKI_PLAN_COVERS}</span>
+          <span className="l">{currentTranslator().t('wiki.docCovers')}</span>
           <Textarea autoSize value={form.covers} onChange={(event) => setForm({ ...form, covers: event.target.value })} />
         </label>
         <label className="wk-pl-f">
-          <span className="l">{WIKI_PLAN_LENGTH}</span>
+          <span className="l">{currentTranslator().t('wiki.planLength')}</span>
           <NumberInput min={1} value={form.length} onValueChange={(value) => setForm({ ...form, length: Number(value) || 1 })} />
         </label>
         <div className="wk-pl-f hint">{wikiPlanSaveNote(wikiPlanNextVersion(plan))}</div>
@@ -1646,5 +1599,6 @@ function PlanSectionEditModal({
 
 /** The one mark a gate row wears on its own: used by the home card's rows. */
 export function WikiPlanCheckIcon({ ok }: { ok: boolean }): ReactNode {
+  useLocale();
   return ok ? <CheckCircleOutlined /> : <CloseCircleFilled />;
 }

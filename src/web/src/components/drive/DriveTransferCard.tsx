@@ -205,7 +205,7 @@ function FileList({ files, kind, folder }: { files: DriveTransferFile[]; kind: D
       {hidden > 0 && (
         <li className="drive-xfer-more">
           <button type="button" onClick={() => setAll(true)}>
-            {t('drive.syncShowAllCount', { count: files.length })}
+            {t('drive.syncShowAllCount', { count: String(files.length) })}
           </button>
         </li>
       )}
@@ -248,19 +248,19 @@ export function DriveTransferCard({
     ? words.title
     : clean
       ? t('drive.transferDoneCount', { went: words.went, files: filesText(summary.done, t, resolved) })
-      : t('drive.transferDoneOfCount', { went: words.went, done: summary.done, files: filesText(summary.total, t, resolved) });
+      : t('drive.transferDoneOfCount', { went: words.went, done: String(summary.done), files: filesText(summary.total, t, resolved) });
   const position = summary.done + summary.failed + 1;
   const counting = summary.finished
     ? [
-        t('drive.transferCountPast', { count: summary.done, past: words.past }),
-        summary.failed ? t('drive.transferCountFailed', { count: summary.failed }) : null,
-        summary.stopped ? t('drive.transferCountStopped', { count: summary.stopped }) : null,
+        t('drive.transferCountPast', { count: String(summary.done), past: words.past }),
+        summary.failed ? t('drive.transferCountFailed', { count: String(summary.failed) }) : null,
+        summary.stopped ? t('drive.transferCountStopped', { count: String(summary.stopped) }) : null,
       ]
         .filter(Boolean)
         .join(', ')
     : summary.waiting > 0
-      ? t('drive.transferGoingOf', { going: words.going, position, total: summary.total })
-      : t('drive.transferGoingFile', { going: words.going, position });
+      ? t('drive.transferGoingOf', { going: words.going, position: String(position), total: String(summary.total) })
+      : t('drive.transferGoingFile', { going: words.going, position: String(position) });
   const bytes = summary.finished
     ? `${formatSize(summary.sentBytes)}${timing}`
     : summary.leftBytes !== null && summary.waiting === 0
@@ -269,7 +269,7 @@ export function DriveTransferCard({
   const pace = summary.finished
     ? average && t('drive.transferAverage', { rate: average })
     : stalled
-      ? t('drive.transferNoProgress', { seconds: Math.floor(stalledMs / 1000) })
+      ? t('drive.transferNoProgress', { seconds: String(Math.floor(stalledMs / 1000)) })
       : rate
         ? [
             rateText(rate),

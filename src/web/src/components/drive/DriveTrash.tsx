@@ -377,7 +377,7 @@ export function DriveTrash() {
         {/* The list carries a group's first 20 top items; the row's Restore still brings back every one. */}
         {expanded && group.items.length >= 20 && (
           <tr className="files-trash-child files-trash-more">
-            <td colSpan={columns}>{t('drive.trashMoreItemsNote', { listed: group.items.length, items: items(group.itemCount, t, resolved) })}</td>
+            <td colSpan={columns}>{t('drive.trashMoreItemsNote', { listed: String(group.items.length), items: items(group.itemCount, t, resolved) })}</td>
           </tr>
         )}
       </Fragment>

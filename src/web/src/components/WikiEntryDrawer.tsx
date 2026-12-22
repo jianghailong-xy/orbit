@@ -24,28 +24,8 @@ import { Textarea } from './ui/Textarea';
 import { linkPreviewsQuery, wikiEntryQuery } from '../lib/queries';
 import { decodeId } from '../lib/idCodec';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
-import { WIKI_NOT_SENT_UNREVIEWED, wikiEntryAnswerable } from '../lib/wikiReviewMode';
+import { wikiEntryAnswerable } from '../lib/wikiReviewMode';
 import {
-  WIKI_ACTION_COPY_LINK,
-  WIKI_ACTION_EDIT,
-  WIKI_ACTION_RETIRE,
-  WIKI_ACTION_SUPERSEDE,
-  WIKI_ANCHOR_DEFERRED,
-  WIKI_ANCHORS_NOTE,
-  WIKI_HISTORY_CONFIRMED_BY,
-  WIKI_HISTORY_MAINTENANCE,
-  WIKI_HISTORY_PROPOSED_BY,
-  WIKI_HISTORY_SYSTEM,
-  WIKI_LINK_COPIED,
-  WIKI_NO_ENTRY_SELECTED,
-  WIKI_NO_USE_YET,
-  WIKI_RETIRE_NOTE,
-  WIKI_RETIRE_REASON_PLACEHOLDER,
-  WIKI_SECTION_ANCHORS,
-  WIKI_SECTION_DETAILS,
-  WIKI_SECTION_HISTORY,
-  WIKI_SECTION_SOURCES,
-  WIKI_SECTION_USED,
   wikiAnchorDeferred,
   wikiAnchorLabel,
   wikiAnchorMark,
@@ -68,6 +48,8 @@ import {
   wikiIdempotencyKey,
 } from '../lib/wikiWrites';
 import { useToast } from '../lib/toast';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * One entry, as a drawer over the page it was opened from.
@@ -96,6 +78,7 @@ export function WikiEntryDrawer({
   spaceSlug: string;
   onClose: () => void;
 }) {
+  useLocale();
   const entry = useQuery(wikiEntryQuery(entryId));
   const message = useToast();
   const phone = useMediaQuery(PHONE_QUERY);
@@ -119,19 +102,19 @@ export function WikiEntryDrawer({
 
   if (entry.isError) {
     return (
-      <aside className="wk-drawer" aria-label="Entry">
+      <aside className="wk-drawer" aria-label={currentTranslator().t('wiki.entryAriaLabel')}>
         <div className="tdp-head">
           <div className="tdp-head-main">
-            <div className="tdp-title">{WIKI_NO_ENTRY_SELECTED}</div>
+            <div className="tdp-title">{currentTranslator().t('wiki.noEntrySelected')}</div>
           </div>
-          <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label="Close" />
+          <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label={currentTranslator().t('wiki.close')} />
         </div>
       </aside>
     );
   }
 
   return (
-    <aside className="wk-drawer" aria-label={data ? data.title : 'Entry'}>
+    <aside className="wk-drawer" aria-label={data ? data.title : currentTranslator().t('wiki.entryAriaLabel')}>
       <div className="tdp-head">
         <div className="tdp-head-main">
           <div className="wk-dkind">
@@ -146,8 +129,8 @@ export function WikiEntryDrawer({
             <div className="tdp-meta">
               <WikiTrustBadge trust={data.trust} withIcon />
               <WikiAnchorMark mark={wikiAnchorMark(data)} />
-              {data.pinned && <span className="tdp-badge tone-muted">Pinned</span>}
-              {data.tainted && <span className="tdp-badge tone-amber">Web-derived</span>}
+              {data.pinned && <span className="tdp-badge tone-muted">{currentTranslator().t('wiki.pinned')}</span>}
+              {data.tainted && <span className="tdp-badge tone-amber">{currentTranslator().t('wiki.webDerived')}</span>}
             </div>
           )}
         </div>
@@ -158,38 +141,38 @@ export function WikiEntryDrawer({
             icon={<EditOutlined />}
             onClick={() => setEditor('edit')}
             disabled={!data}
-            aria-label={WIKI_ACTION_EDIT}
+            aria-label={currentTranslator().t('wiki.actionEdit')}
           >
-            {phone && data && wikiEntryAnswerable(data) ? null : WIKI_ACTION_EDIT}
+            {phone && data && wikiEntryAnswerable(data) ? null : currentTranslator().t('wiki.actionEdit')}
           </Button>
           <Menu
             open={menuOpen}
             onOpenChange={setMenuOpen}
             items={[
-              { key: 'supersede', icon: <SwapOutlined />, label: WIKI_ACTION_SUPERSEDE, onSelect: () => setEditor('supersede') },
-              { key: 'retire', icon: <StopOutlined />, label: WIKI_ACTION_RETIRE, danger: true, onSelect: () => setEditor('retire') },
+              { key: 'supersede', icon: <SwapOutlined />, label: currentTranslator().t('wiki.actionSupersede'), onSelect: () => setEditor('supersede') },
+              { key: 'retire', icon: <StopOutlined />, label: currentTranslator().t('wiki.actionRetire'), danger: true, onSelect: () => setEditor('retire') },
               { type: 'separator', key: 'divider' },
               {
                 key: 'copy',
                 icon: <LinkOutlined />,
-                label: copied ? WIKI_LINK_COPIED : WIKI_ACTION_COPY_LINK,
+                label: copied ? currentTranslator().t('wiki.linkCopied') : currentTranslator().t('wiki.actionCopyLink'),
                 onSelect: async () => {
                   await copyEntryLink(spaceSlug, entryId);
                   setCopied(true);
-                  message.success(WIKI_LINK_COPIED);
+                  message.success(currentTranslator().t('wiki.linkCopied'));
                 },
               },
             ]}
-            trigger={<Button ref={more} variant="text" icon={<EllipsisOutlined />} aria-label="More actions" />}
+            trigger={<Button ref={more} variant="text" icon={<EllipsisOutlined />} aria-label={currentTranslator().t('wiki.moreActions')} />}
           />
         </div>
-        <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label="Close" />
+        <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label={currentTranslator().t('wiki.close')} />
       </div>
       {data && <WikiMarkBar entry={data} />}
 
       {data && (
         <>
-          <Section title={WIKI_SECTION_DETAILS}>
+          <Section title={currentTranslator().t('wiki.sectionDetails')}>
             <div className="wk-dkv">
               {wikiFieldRows(data.kind, data.fields).map((row) => (
                 <DetailRow key={row.label} label={row.label} value={row.value} />
@@ -197,17 +180,17 @@ export function WikiEntryDrawer({
             </div>
           </Section>
 
-          <Section title={WIKI_SECTION_SOURCES} count={data.sources?.length ?? 0}>
+          <Section title={currentTranslator().t('wiki.sectionSources')} count={data.sources?.length ?? 0}>
             {(data.sources?.length ?? 0) === 0 ? (
-              <WikiEmpty>A quote is what makes a claim checkable. This entry cites none.</WikiEmpty>
+              <WikiEmpty>{currentTranslator().t('wiki.noSources')}</WikiEmpty>
             ) : (
               <WikiSourceList sources={data.sources ?? []} />
             )}
           </Section>
 
-          <Section title={WIKI_SECTION_ANCHORS} count={data.anchors?.length ?? 0}>
+          <Section title={currentTranslator().t('wiki.sectionAnchors')} count={data.anchors?.length ?? 0}>
             {(data.anchors?.length ?? 0) === 0 ? (
-              <WikiEmpty>No anchor: nothing in the repository has to stay true for this to hold.</WikiEmpty>
+              <WikiEmpty>{currentTranslator().t('wiki.noAnchors')}</WikiEmpty>
             ) : (
               <>
                 <div className="wk-anchors">
@@ -218,27 +201,27 @@ export function WikiEntryDrawer({
                         <WikiAim />
                         <span className="p">
                           {wikiAnchorLabel(anchor)}
-                          {wikiAnchorDeferred(anchor) && <span className="wk-anc-deferred">{WIKI_ANCHOR_DEFERRED}</span>}
+                          {wikiAnchorDeferred(anchor) && <span className="wk-anc-deferred">{currentTranslator().t('wiki.anchorDeferred')}</span>}
                         </span>
                         <WikiAnchorMark mark={state} />
                       </div>
                     );
                   })}
                 </div>
-                <div className="wk-anc-note">{WIKI_ANCHORS_NOTE}</div>
+                <div className="wk-anc-note">{currentTranslator().t('wiki.anchorsNote')}</div>
               </>
             )}
           </Section>
 
-          <Section title={WIKI_SECTION_USED}>
+          <Section title={currentTranslator().t('wiki.sectionUsed')}>
             {/* The push leaves an Unreviewed entry out, so the section says so first (mock 17 ④). */}
-            {data.status === 'active' && data.trust === 'unreviewed' && <WikiEmpty>{WIKI_NOT_SENT_UNREVIEWED}</WikiEmpty>}
+            {data.status === 'active' && data.trust === 'unreviewed' && <WikiEmpty>{currentTranslator().t('wiki.notSentUnreviewed')}</WikiEmpty>}
             <UsedSection exposure={data.exposure ?? []} quiet={data.status === 'active' && data.trust === 'unreviewed'} />
           </Section>
 
-          <Section title={WIKI_SECTION_HISTORY}>
+          <Section title={currentTranslator().t('wiki.sectionHistory')}>
             {(data.history?.length ?? 0) === 0 ? (
-              <WikiEmpty>No revision has been recorded.</WikiEmpty>
+              <WikiEmpty>{currentTranslator().t('wiki.noRevisions')}</WikiEmpty>
             ) : (
               <ol className="wk-hist">
                 {/* Ordered here rather than trusted: which revision is CURRENT is a claim this list
@@ -282,6 +265,7 @@ export function WikiEntryDrawer({
 
 /** One section of the drawer: the task detail panel's own section frame. */
 function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+  useLocale();
   return (
     <section className="tdp-section">
       <div className="tdp-section-title">
@@ -294,6 +278,7 @@ function Section({ title, count, children }: { title: string; count?: number; ch
 }
 
 function DetailRow({ label, value }: { label: string; value: string | string[] }) {
+  useLocale();
   return (
     <>
       <span className="k">{label}</span>
@@ -318,6 +303,7 @@ function DetailRow({ label, value }: { label: string; value: string | string[] }
  * row is a fact this page already has, and a title is a nicety it may not get.
  */
 function UsedSection({ exposure, quiet = false }: { exposure: WikiEntryDetail['exposure']; quiet?: boolean }) {
+  useLocale();
   const rows = exposure ?? [];
   const pushed = rows.filter((row) => row.channel === 'push');
   const sessions = new Set(pushed.map((row) => row.sessionId).filter((id): id is string => !!id));
@@ -349,7 +335,7 @@ function UsedSection({ exposure, quiet = false }: { exposure: WikiEntryDetail['e
     return map;
   }, [answers]);
 
-  if (rows.length === 0) return quiet ? null : <WikiEmpty>{WIKI_NO_USE_YET}</WikiEmpty>;
+  if (rows.length === 0) return quiet ? null : <WikiEmpty>{currentTranslator().t('wiki.noUseYet')}</WikiEmpty>;
   return (
     <>
       <div className="wk-used-h">{wikiPushedTo(sessions.size, fetched)}</div>
@@ -363,10 +349,10 @@ function UsedSection({ exposure, quiet = false }: { exposure: WikiEntryDetail['e
           <div className="tdp-session-main">
             <div className="tdp-session-title">{sessionTitle(row.sessionId, titles)}</div>
             <div className="tdp-session-sub">
-              {row.channel === 'push' ? 'in its Wiki context at start' : 'wiki_get'} · {relTime(row.at)}
+              {row.channel === 'push' ? currentTranslator().t('wiki.pushedAtStart') : 'wiki_get'} · {relTime(row.at)}
             </div>
           </div>
-          <span className="tdp-badge tone-muted">{row.channel === 'push' ? 'Pushed' : 'Fetched'}</span>
+          <span className="tdp-badge tone-muted">{row.channel === 'push' ? currentTranslator().t('wiki.pushedBadge') : currentTranslator().t('wiki.fetchedBadge')}</span>
         </div>
       ))}
     </>
@@ -383,30 +369,30 @@ function UsedSection({ exposure, quiet = false }: { exposure: WikiEntryDetail['e
  * better thing to show than a blank.
  */
 export function sessionTitle(sessionId: string | null, titles: Map<string, string>): string {
-  if (!sessionId) return 'A session without an id';
-  return titles.get(sessionId) ?? titles.get(decodeId(sessionId) ?? sessionId) ?? `Session ${sessionId.slice(0, 8)}`;
+  const t = currentTranslator().t;
+  if (!sessionId) return t('wiki.sessionWithoutId');
+  return titles.get(sessionId) ?? titles.get(decodeId(sessionId) ?? sessionId) ?? t('wiki.sessionShort', { id: sessionId.slice(0, 8) });
 }
 
 /** Who wrote a revision, in the design's own three words. */
 function historyWord(authorKind: string): string {
   switch (authorKind) {
     case 'owner':
-      return WIKI_HISTORY_CONFIRMED_BY;
+      return currentTranslator().t('wiki.historyConfirmedBy');
     case 'maintenance':
-      return WIKI_HISTORY_MAINTENANCE;
+      return currentTranslator().t('wiki.historyMaintenance');
     case 'system':
-      return WIKI_HISTORY_SYSTEM;
+      return currentTranslator().t('wiki.historySystem');
     default:
-      return WIKI_HISTORY_PROPOSED_BY;
+      return currentTranslator().t('wiki.historyProposedBy');
   }
 }
 
 /** What a refused write says, by the form it came from; the server's reason goes on the line under it. */
-const ENTRY_WRITE_FAILED = {
-  edit: "Couldn't save the entry",
-  supersede: "Couldn't supersede the entry",
-  retire: "Couldn't retire the entry",
-} as const;
+function entryWriteFailedMessage(mode: 'edit' | 'supersede' | 'retire'): string {
+  const t = currentTranslator().t;
+  return mode === 'edit' ? t('wiki.entrySaveFailed') : mode === 'supersede' ? t('wiki.entrySupersedeFailed') : t('wiki.entryRetireFailed');
+}
 
 /**
  * The drawer's two forms, one component: a supersede is an edit that keeps the entry's id and gets a
@@ -424,6 +410,8 @@ function EntryEditor({
   onClose: () => void;
   returnFocus?: RefObject<HTMLButtonElement | null>;
 }) {
+  useLocale();
+  const t = currentTranslator().t;
   const [title, setTitle] = useState(entry.title);
   const [summary, setSummary] = useState(entry.summary);
   const [reason, setReason] = useState('');
@@ -448,10 +436,10 @@ function EntryEditor({
         idempotencyKey: wikiIdempotencyKey(`wiki-${mode}`),
         ops: [op],
       });
-      message.success(mode === 'retire' ? 'Retired' : mode === 'supersede' ? 'Superseded' : 'Saved');
+      message.success(mode === 'retire' ? t('wiki.retired') : mode === 'supersede' ? t('wiki.superseded') : t('wiki.saved'));
       onClose();
     } catch (error) {
-      message.error(ENTRY_WRITE_FAILED[mode], error instanceof Error ? error.message : undefined);
+      message.error(entryWriteFailedMessage(mode), error instanceof Error ? error.message : undefined);
     }
   };
 
@@ -459,14 +447,14 @@ function EntryEditor({
     <Dialog
       open
       title={
-        mode === 'retire' ? WIKI_ACTION_RETIRE : mode === 'supersede' ? WIKI_ACTION_SUPERSEDE : WIKI_ACTION_EDIT
+        mode === 'retire' ? t('wiki.actionRetire') : mode === 'supersede' ? t('wiki.actionSupersede') : t('wiki.actionEdit')
       }
       onClose={onClose}
       returnFocus={returnFocus}
       className="wk-entry-edit-dialog"
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('wiki.cancel')}</Button>
           <Button
             variant="primary"
             danger={mode === 'retire'}
@@ -474,27 +462,27 @@ function EntryEditor({
             loading={write.isPending}
             onClick={() => void submit()}
           >
-            {mode === 'retire' ? 'Retire' : mode === 'supersede' ? 'Supersede' : 'Save'}
+            {mode === 'retire' ? t('wiki.retireConfirm') : mode === 'supersede' ? t('wiki.supersedeConfirm') : t('wiki.save')}
           </Button>
         </>
       }
     >
       {mode === 'retire' ? (
         <>
-          <p className="wk-modal-note">{WIKI_RETIRE_NOTE}</p>
+          <p className="wk-modal-note">{t('wiki.retireNote')}</p>
           <Textarea
             rows={3}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder={WIKI_RETIRE_REASON_PLACEHOLDER}
+            placeholder={t('wiki.reasonPlaceholder')}
           />
         </>
       ) : (
         <>
           <p className="wk-modal-note">
             {mode === 'supersede'
-              ? 'The replacement keeps this entry’s kind, fields and anchor, and this entry points at it.'
-              : 'Only the title and the one-line summary change here.'}
+              ? t('wiki.supersedeNote')
+              : t('wiki.editNote')}
           </p>
           <WikiTitleSummaryFields title={title} summary={summary} onTitle={setTitle} onSummary={setSummary} />
         </>
@@ -518,14 +506,16 @@ export function WikiTitleSummaryFields({
   onTitle: (value: string) => void;
   onSummary: (value: string) => void;
 }) {
+  useLocale();
+  const t = currentTranslator().t;
   return (
     <>
-      <Input value={title} onChange={(event) => onTitle(event.target.value)} placeholder="Title" />
+      <Input value={title} onChange={(event) => onTitle(event.target.value)} placeholder={t('wiki.titlePlaceholder')} />
       <Textarea
         rows={3}
         value={summary}
         onChange={(event) => onSummary(event.target.value)}
-        placeholder="One line"
+        placeholder={t('wiki.summaryPlaceholder')}
         style={{ marginTop: 8 }}
       />
     </>

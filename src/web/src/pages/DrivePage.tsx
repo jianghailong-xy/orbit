@@ -588,7 +588,7 @@ function DriveBrowser() {
       if (moved.length === 1) toast.success(t('drive.movedTo', { folder: into.name }), moved[0]!.name ?? undefined);
       else {
         const names = moved.map((item) => item.name).filter((name): name is string => name != null);
-        toast.success(t('drive.movedItemsTo', { count: moved.length, folder: into.name }), names.length > 0 ? names.join(', ') : undefined);
+        toast.success(t('drive.movedItemsTo', { count: String(moved.length), folder: into.name }), names.length > 0 ? names.join(', ') : undefined);
       }
     })();
   };
@@ -705,14 +705,14 @@ function DriveBrowser() {
     await client.invalidateQueries({ queryKey: ['drive'] });
     const subtitle = trashed.map((item) => item.entry.name).join(', ');
     showToast({
-      message: trashed.length === 1 ? t('drive.movedToTrash') : t('drive.movedItemsToTrash', { count: trashed.length }),
+      message: trashed.length === 1 ? t('drive.movedToTrash') : t('drive.movedItemsToTrash', { count: String(trashed.length) }),
       subtitle,
       tone: 'neutral',
       icon: 'trash',
       key: `drive-trash-batch-${trashed[0]!.trashGroupId}`,
       action: {
         label: t('drive.changesUndo'),
-        ariaLabel: t('drive.undoMovingItemsToTrashAria', { count: trashed.length }),
+        ariaLabel: t('drive.undoMovingItemsToTrashAria', { count: String(trashed.length) }),
         onClick: () =>
           void Promise.all(trashed.map((item) => restoreDriveGroup(item.trashGroupId)))
             .then(() => client.invalidateQueries({ queryKey: ['drive'] }))
@@ -1019,7 +1019,7 @@ function DriveBrowser() {
               <>
               {selectedEntries.length >= 2 && (
                 <div className="files-selection-bar" role="toolbar" aria-label={t('drive.selectionActionsAria')}>
-                  <span className="files-selection-count">{t('drive.selectedCount', { count: selectedEntries.length })}</span>
+                  <span className="files-selection-count">{t('drive.selectedCount', { count: String(selectedEntries.length) })}</span>
                   {selectedFiles.length > 0 && (
                     <span className="files-selection-meta">· {formatSize(selectedBytes)}</span>
                   )}
@@ -1031,7 +1031,7 @@ function DriveBrowser() {
                         icon={<DownloadOutlined />}
                         onClick={() => void downloadMany(selectedFiles)}
                       >
-                        {t('drive.downloadCount', { count: selectedFiles.length })}
+                        {t('drive.downloadCount', { count: String(selectedFiles.length) })}
                       </Button>
                     )}
                     <Button size="small" onClick={() => setDialog({ kind: 'move', entries: selectedEntries })}>

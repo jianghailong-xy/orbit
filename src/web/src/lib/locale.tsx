@@ -1,27 +1,18 @@
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  createTranslator,
-  englishMessages,
   type Segment,
   type UiLanguage,
   type UiLanguagePreference,
 } from '@orbit/shared';
 import { api, getToken } from '../api';
+import { currentLanguage, currentTranslator, englishTranslator, setActiveTranslator, type Translator } from './localeState';
 import { meQuery, type Me } from './queries';
 import { isUiLanguagePreference, loadUiTranslator, readStoredPreference, resolveUiLanguage, storeUiPreference, UI_LANGUAGE_STORAGE_KEY } from './uiLanguage';
 import { updateWebPushLocale } from './webPush';
 
 export { UI_LANGUAGE_STORAGE_KEY, resolveUiLanguage } from './uiLanguage';
-
-export type Translator = ReturnType<typeof createTranslator>;
-export const englishTranslator: Translator = createTranslator('en', englishMessages);
-
-let activeTranslator: Translator = englishTranslator;
-/** The currently loaded UI translator, for non-React stores such as resumable upload errors. */
-export function currentTranslator(): Translator {
-  return activeTranslator;
-}
+export { currentLanguage, currentTranslator, englishTranslator, type Translator } from './localeState';
 
 /** Render parsed catalog rich-text segments with renderer-owned indexed tag components. */
 export function renderSegments(
@@ -103,7 +94,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    activeTranslator = translatorState.translator;
+    setActiveTranslator(translatorState.translator, translatorState.language);
   }, [translatorState.translator]);
 
   // Load the resolved catalog lazily (English is synchronous; zh-Hans loads its code-split chunk).
@@ -135,6 +126,8 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     );
     void api('/users/me/preferences', { method: 'PATCH', body: { uiLanguage: next } }).catch(() => {});
   };
+
+  setActiveTranslator(translatorState.translator, translatorState.language);
 
   return (
     <LocaleContext.Provider

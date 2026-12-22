@@ -215,14 +215,14 @@ export function timeLeftText(leftBytes: number, rate: number, t: Translator['t']
   if (!rate) return null;
   const seconds = leftBytes / rate;
   if (seconds < 60) return t('drive.timeLeftUnderMinute');
-  return t('drive.timeLeftMinutes', { minutes: Math.round(seconds / 60) });
+  return t('drive.timeLeftMinutes', { minutes: String(Math.round(seconds / 60)) });
 }
 
 export function durationText(ms: number, t: Translator['t'] = englishTranslator.t): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) return t('drive.durationSeconds', { seconds });
+  if (seconds < 60) return t('drive.durationSeconds', { seconds: String(seconds) });
   const minutes = Math.floor(seconds / 60);
-  return t('drive.durationMinutesSeconds', { minutes, seconds: seconds % 60 });
+  return t('drive.durationMinutesSeconds', { minutes: String(minutes), seconds: String(seconds % 60) });
 }
 
 export const rateText = (rate: number) => `${formatSize(rate)}/s`;

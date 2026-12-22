@@ -90,7 +90,7 @@ function SyncFailures({ sync }: { sync: DriveSync }) {
     <>
       <div className="drive-act-title">
         {sync.sourceName} → {sync.destPath}
-        {sync.failedCount > 0 && <b className="drive-act-bad"> {t('drive.syncFailedCount', { count: sync.failedCount })}</b>}
+        {sync.failedCount > 0 && <b className="drive-act-bad"> {t('drive.syncFailedCount', { count: String(sync.failedCount) })}</b>}
       </div>
       <div className="drive-act-meta">
         {formatWhen(sync.endedAt ?? sync.startedAt, new Date(), t, resolved)}
@@ -105,7 +105,7 @@ function SyncFailures({ sync }: { sync: DriveSync }) {
               <code>{f.path}</code> · {f.error}
             </li>
           ))}
-          {sync.failedCount > FAILED_SHOWN && <li>{t('drive.activityMoreFailed', { count: sync.failedCount - FAILED_SHOWN })}</li>}
+          {sync.failedCount > FAILED_SHOWN && <li>{t('drive.activityMoreFailed', { count: String(sync.failedCount - FAILED_SHOWN) })}</li>}
         </ul>
       )}
       {sync.failed.length === 0 && sync.error && <div className="drive-act-meta">{sync.error}</div>}

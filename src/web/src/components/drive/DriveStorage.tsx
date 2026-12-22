@@ -38,8 +38,8 @@ export function DriveStoragePill() {
     s.level === 'red'
       ? t('drive.storageFullPill')
       : s.quotaLevel === 'amber'
-        ? t('drive.storageQuotaPercentPill', { percent: s.quotaPercent ?? 90 })
-        : t('drive.storageStorePercentPill', { percent: s.storePercent ?? 90 });
+        ? t('drive.storageQuotaPercentPill', { percent: String(s.quotaPercent ?? 90) })
+        : t('drive.storageStorePercentPill', { percent: String(s.storePercent ?? 90) });
   return (
     <button type="button" className="drive-storage-pill" data-level={s.level} onClick={() => navigate('/settings/storage')}>
       {label}

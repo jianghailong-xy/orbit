@@ -148,7 +148,7 @@ export function DriveMoveDialog({
     if (moved.length > 0) {
       await client.invalidateQueries({ queryKey: ['drive'] });
       if (moved.length === 1) toast.success(t('drive.movedTo', { folder: picked.name }), moved[0]!.name);
-      else toast.success(t('drive.movedItemsTo', { count: moved.length, folder: picked.name }), moved.map((e) => e.name).join(', '));
+      else toast.success(t('drive.movedItemsTo', { count: String(moved.length), folder: picked.name }), moved.map((e) => e.name).join(', '));
       onMoved?.();
     }
     if (firstError !== null) {

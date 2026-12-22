@@ -14,7 +14,6 @@ import { wikiArticlesQuery, wikiDocsQuery, wikiPlanQuery, wikiSpaceQuery } from 
 import { useWikiMaintenanceWhere } from '../lib/useWikiMaintenanceWhere';
 import { wikiSpacePath } from '../lib/wiki';
 import {
-  WIKI_DIRECTORY_PLAN,
   wikiDocDirectoryGroups,
   wikiDocPath,
   wikiDocSectionPath,
@@ -23,10 +22,6 @@ import {
 } from '../lib/wikiDocs';
 import { wikiPlanPath, wikiPlanPending } from '../lib/wikiPlan';
 import {
-  WIKI_AZ_INDEX,
-  WIKI_BROWSE,
-  WIKI_CONTENTS,
-  WIKI_DIRECTORY_HOME,
   wikiArticlePath,
   wikiBrowsePath,
   wikiCount,
@@ -34,6 +29,8 @@ import {
   wikiIndexPath,
 } from '../lib/wikiArticles';
 import { Button } from './ui/Button';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The category directory (criterion 10, mocks 11 ③, 12 ③, 13 ①, 15 ①③; by the plan since its second
@@ -96,6 +93,7 @@ export function WikiDirectory({
   /** The desktop column's Activity row (board docs/mocks/wiki-rail ③), after the Plan; the Contents drawer has none. */
   activity?: ReactNode;
 }) {
+  useLocale();
   const directory = useQuery(wikiArticlesQuery(spaceId));
   const docs = useQuery(wikiDocsQuery(spaceId));
   const plan = useQuery(wikiPlanQuery(spaceId));
@@ -111,30 +109,30 @@ export function WikiDirectory({
   const section = useDocSection(openDoc);
 
   return (
-    <nav className="wk-toc autohide-scrollbar" aria-label={WIKI_CONTENTS}>
+    <nav className="wk-toc autohide-scrollbar" aria-label={currentTranslator().t('wiki.contents')}>
       <Link className={`wk-toc-item${at.view === 'home' ? ' active' : ''}`} data-row-focus="" to={wikiSpacePath(spaceSlug)}>
         <span className="tp-ico">
           <HomeOutlined />
         </span>
-        <span className="lb">{WIKI_DIRECTORY_HOME}</span>
+        <span className="lb">{currentTranslator().t('wiki.directoryHome')}</span>
       </Link>
       <Link className={`wk-toc-item${at.view === 'browse' ? ' active' : ''}`} data-row-focus="" to={wikiBrowsePath(spaceSlug)}>
         <span className="tp-ico">
           <AppstoreOutlined />
         </span>
-        <span className="lb">{WIKI_BROWSE}</span>
+        <span className="lb">{currentTranslator().t('wiki.browse')}</span>
       </Link>
       <Link className={`wk-toc-item${at.view === 'index' ? ' active' : ''}`} data-row-focus="" to={wikiIndexPath(spaceSlug)}>
         <span className="tp-ico">
           <SortAscendingOutlined />
         </span>
-        <span className="lb">{WIKI_AZ_INDEX}</span>
+        <span className="lb">{currentTranslator().t('wiki.azIndex')}</span>
       </Link>
       <Link className={`wk-toc-item plan${at.view === 'plan' ? ' active' : ''}`} data-row-focus="" to={wikiPlanPath(spaceSlug)}>
         <span className="tp-ico">
           <ProfileOutlined />
         </span>
-        <span className="lb">{WIKI_DIRECTORY_PLAN}</span>
+        <span className="lb">{currentTranslator().t('wiki.directoryPlan')}</span>
         {pending > 0 && <span className="tp-count needs-you">{pending}</span>}
       </Link>
       {activity}
@@ -192,6 +190,7 @@ function WikiDocGroupRows({
   openDoc: string | null;
   section: string | null;
 }) {
+  useLocale();
   return (
     <div className="wk-toc-group">
       <div className="wk-toc-cat">{group.title}</div>
@@ -207,7 +206,7 @@ function WikiDocGroupRows({
             >
               <span className="no">{doc.number}</span>
               <span className="lb">{doc.title}</span>
-              {doc.needsReview && <span className="st" aria-label="Needs review" />}
+              {doc.needsReview && <span className="st" aria-label={currentTranslator().t('wiki.docNeedsReview')} />}
             </Link>
             {open &&
               doc.sections.map((row) => (
@@ -248,6 +247,7 @@ export function WikiContentsProvider({
   at: WikiDirectoryAt;
   children: ReactNode;
 }) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const location = useLocation();
   useEffect(() => setOpen(false), [location.pathname]);
@@ -266,10 +266,10 @@ export function WikiContentsProvider({
       {open && (
         <>
           <div className="wk-contents-backdrop" onClick={() => setOpen(false)} />
-          <aside className="wk-contents" role="dialog" aria-label={WIKI_CONTENTS}>
+          <aside className="wk-contents" role="dialog" aria-label={currentTranslator().t('wiki.contents')}>
             <div className="wk-contents-h">
-              <b>{WIKI_CONTENTS}</b>
-              <button type="button" className="wk-contents-x" aria-label="Close" onClick={() => setOpen(false)}>
+              <b>{currentTranslator().t('wiki.contents')}</b>
+              <button type="button" className="wk-contents-x" aria-label={currentTranslator().t('wiki.close')} onClick={() => setOpen(false)}>
                 <CloseOutlined />
               </button>
             </div>
@@ -288,7 +288,8 @@ export function WikiContentsProvider({
  * beside it), shown only where there is no directory column (`.wk-contents-btn` in index.css).
  */
 export function WikiContentsButton() {
+  useLocale();
   const open = useContext(ContentsContext);
   if (!open) return null;
-  return <Button className="wk-contents-btn" icon={<UnorderedListOutlined />} aria-label={WIKI_CONTENTS} onClick={open} />;
+  return <Button className="wk-contents-btn" icon={<UnorderedListOutlined />} aria-label={currentTranslator().t('wiki.contents')} onClick={open} />;
 }

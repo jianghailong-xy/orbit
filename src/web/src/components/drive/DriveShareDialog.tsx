@@ -159,7 +159,7 @@ export function DriveShareDialog({
             {phase.warnings.map((warning) => (
               <li key={`${warning.kind}-${warning.line}`}>
                 <span>{shapeLabel(warning.kind)}</span>
-                <span className="files-share-line">{t('drive.shareWarningLine', { line: warning.line })}</span>
+                <span className="files-share-line">{t('drive.shareWarningLine', { line: String(warning.line) })}</span>
               </li>
             ))}
           </ul>
