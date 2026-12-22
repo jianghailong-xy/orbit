@@ -58,7 +58,7 @@ async function settle(): Promise<void> {
   }
 }
 
-async function visit(path: string): Promise<void> {
+async function visit(path: string, onNavigate?: () => void): Promise<void> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -70,7 +70,7 @@ async function visit(path: string): Promise<void> {
         <QueryClientProvider client={client}>
           <HelpDrawerProvider>
             <GuideProvider>
-              <TasksSidePanel />
+              <TasksSidePanel onNavigate={onNavigate} />
               <input aria-label="A field" />
               <textarea aria-label="A text area" />
               <div aria-label="An editor" contentEditable suppressContentEditableWarning />
@@ -171,6 +171,15 @@ describe('the guide’s ✦ entrance (board guide-in-ask 04 B)', () => {
     await press(guideButton()!);
     expect(guide()).toBeNull();
     expect(guideButton()!.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('closes the narrow layout’s menu it was pressed in', async () => {
+    serve('MEMBER');
+    const onNavigate = vi.fn();
+    await visit('/projects', onNavigate);
+    await press(guideButton()!);
+    expect(guide()).toBeTruthy();
+    expect(onNavigate).toHaveBeenCalledOnce();
   });
 
   it('is there on the collapsed rail, beside the avatar, and opens and closes the panel from it', async () => {

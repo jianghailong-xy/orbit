@@ -228,6 +228,7 @@ private struct MacSessionRowHighlight: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.sessionPick) private var pick
     @Environment(\.macSessionRowHoverProbeID) private var hoverProbeID
+    @Environment(\.sessionRowShowsHairline) private var rowShowsHairline
     let sessionID: String
     let sessionStorageKey: String
     let projectID: String?
@@ -283,7 +284,7 @@ private struct MacSessionRowHighlight: ViewModifier {
     func body(content: Content) -> some View {
         let selected = isSelected
         let activeHover = hovering || menuOpen
-        let showHairline = !selected && !activeHover && !nextRowHighlighted
+        let showHairline = rowShowsHairline && !selected && !activeHover && !nextRowHighlighted
         content
             .orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)
             .overlay(alignment: .trailing) {

@@ -507,6 +507,12 @@ func TestSessionSettlesAnUnconfirmedMessageInsteadOfRepeatingIt(t *testing.T) {
 	if settled == nil || settled.Status != stFailed {
 		t.Fatalf("turn-2 settled as %v, want a failure so it is never re-delivered", settled)
 	}
+	if settled.Subtype != subtypeDeliveryUnconfirmed {
+		t.Errorf("turn-2 settled subtype = %q, want %q", settled.Subtype, subtypeDeliveryUnconfirmed)
+	}
+	if settled.Admission != nil {
+		t.Errorf("turn-2 settled admission = %v, want nil", *settled.Admission)
+	}
 	if !strings.Contains(settled.Result, "unconfirmed") {
 		t.Errorf("the turn result %q does not name the ambiguity", settled.Result)
 	}
@@ -583,8 +589,64 @@ func TestSessionNeverShowsAMessageIntoADeadEngineAsSent(t *testing.T) {
 	if settled == nil || settled.Status != stFailed {
 		t.Fatalf("the undelivered turn settled as %v, want a failure", settled)
 	}
+	if settled.Subtype != subtypeDeliveryUnconfirmed {
+		t.Errorf("the undelivered turn subtype = %q, want %q", settled.Subtype, subtypeDeliveryUnconfirmed)
+	}
 	if !strings.Contains(settled.Result, "not delivered") {
 		t.Errorf("the turn result %q does not say the message was not delivered", settled.Result)
+	}
+}
+
+// A CLI that emits a stdout line exceeding claudeStdoutMaxTokenSize trips bufio.ErrTooLong
+// and leaves the child still alive. Teardown must cancel and drain stdout before rt.wait()
+// instead of hanging, emit a non-retryable evError, and settle the unconfirmed turn with
+// subtype delivery_unconfirmed.
+func TestSessionTearsDownPromptlyOnScannerError(t *testing.T) {
+	prev := claudeStdoutMaxTokenSize
+	claudeStdoutMaxTokenSize = 1024
+	t.Cleanup(func() { claudeStdoutMaxTokenSize = prev })
+
+	start := time.Now()
+	run := runDeliverySession(t,
+		[]fakeStep{
+			{Emit: "system_init"},
+			{Await: "user"},
+			{Emit: "assistant", Text: strings.Repeat("x", 4096)},
+			{Await: "release"},
+		},
+		[]scriptedTurn{messageTurn("turn-1", "trigger oversized frame")}, nil)
+	if elapsed := time.Since(start); elapsed >= 2*time.Second {
+		t.Fatalf("teardown after scanner error took %v, want < 2s", elapsed)
+	}
+
+	errEvents := run.eventsOfType(evError)
+	if len(errEvents) == 0 {
+		t.Fatalf("expected evError on scanner failure, got none")
+	}
+	msg, _ := errEvents[0].Payload["message"].(string)
+	if !strings.Contains(msg, "claude stdout read failed") {
+		t.Errorf("evError message = %q, want claude stdout read failed prefix", msg)
+	}
+
+	settled := run.turnResult("turn-1")
+	if settled == nil || settled.Status != stFailed {
+		t.Fatalf("turn-1 settled as %v, want failed", settled)
+	}
+	if settled.Subtype != subtypeDeliveryUnconfirmed {
+		t.Errorf("turn-1 settled subtype = %q, want %q", settled.Subtype, subtypeDeliveryUnconfirmed)
+	}
+	if settled.Admission != nil {
+		t.Errorf("turn-1 settled admission = %v, want nil", *settled.Admission)
+	}
+}
+
+// A turn refused at rt.reserve() (e.g. a child that stopped reading stdin until the queue
+// filled or closed) is provably unwritten and must settle with subtype delivery_failed.
+func TestSessionProvablyUnwrittenTurnEmitsDeliveryFailed(t *testing.T) {
+	var settled []settledTurn
+	failUndeliveredTurn("turn-unwritten", errWriteQueueFull, &ClaimedSession{}, recordingCompleter(&settled))
+	if len(settled) != 1 || settled[0].status != stFailed || settled[0].subtype != subtypeDeliveryFailed {
+		t.Fatalf("failUndeliveredTurn settled %+v, want status=%s subtype=%s", settled, stFailed, subtypeDeliveryFailed)
 	}
 }
 
