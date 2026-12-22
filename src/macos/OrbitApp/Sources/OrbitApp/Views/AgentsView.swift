@@ -237,7 +237,7 @@ struct WorkspaceNavigationRow: View {
                     #if os(macOS)
                     // Bare text, like a menu's key equivalent: nine filled pills outshout the names.
                     // OrbitTokens is macOS-only; only the Mac's sidebar passes a shortcut.
-                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
                     #endif
             }
         }
