@@ -120,14 +120,12 @@ class TranscriptDeliveryCardTest {
         val web = java.io.File(root, "src/web/src/components/OpenItemDeliveryCard.tsx").readText()
         val sharedKeys = listOf(
             "sessions.openItemOpenSession",
-            "sessions.openItemOpenLanding",
             "sessions.openItemOpenTask",
             "sessions.openItemHeader",
             "sessions.openItemGoToCard",
             "sessions.openItemCardNotHere",
-            "sessions.ownerAnswerSentNoTime",
+            "sessions.ownerAnswerSent",
             "sessions.ownerAnswerUndelivered",
-            "sessions.openItemRawSummary",
             "sessions.openItemKindConflict",
             "sessions.openItemKindCheckFailed",
             "sessions.openItemKindIntegrationError",
@@ -144,14 +142,15 @@ class TranscriptDeliveryCardTest {
             "sessions.openItemHowReportedFailed",
             "sessions.openItemHowTaskFailed",
             "sessions.openItemShowFewerFiles",
-            "sessions.openItemConflictDefault",
+            "sessions.openItemConflictNoBranch",
         )
         for (key in sharedKeys) {
             assertTrue("OpenItemDeliveryCard.tsx missing $key", web.contains(key))
             val prop = key.removePrefix("sessions.")
             assertTrue("OpenItemDelivery.swift missing $prop", swift.contains(prop))
-            assertTrue("en missing $key", io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN).t(key).isNotEmpty())
-            assertTrue("zh-Hans missing $key", io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS).t(key).isNotEmpty())
+            val args = if (key == "sessions.ownerAnswerSent") mapOf("time" to "12:00") else emptyMap()
+            assertTrue("en missing $key", io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN).t(key, args).isNotEmpty())
+            assertTrue("zh-Hans missing $key", io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS).t(key, args).isNotEmpty())
         }
         assertTrue(swift.contains("public static let filesShown = ${OpenItemDeliveryCopy.filesShown}"))
         // The chips and their sentences are gone from OrbitKit; this end draws none either.
