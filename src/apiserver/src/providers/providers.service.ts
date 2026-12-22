@@ -1017,8 +1017,9 @@ export class ProvidersService {
    *  added by the sign-in (CodexLoginService), never as a provider, so one that names providers is
    *  refused rather than quietly emptied of them. It starts with its owner among its people, as its ADMIN
    *  (migration 0358): the row the pool page's doors find them by when they add people and API keys to it
-   *  (SharedPoolsService). */
-  async createPool(ownerId: string, dto: CreateProviderPoolDto) {
+   *  (SharedPoolsService). One made in a team starts with nobody: its people are the team's members only once
+   *  team pools exist (docs/team-design.md §6.2). */
+  async createPool(ownerId: string, dto: CreateProviderPoolDto, actorId = ownerId) {
     const providerIds = [...new Set(dto.providerIds ?? [])];
     const engine = dto.engine ?? AgentProvider.CLAUDE;
     if (engine === AgentProvider.CODEX && providerIds.length) {
@@ -1036,7 +1037,7 @@ export class ProvidersService {
           ownerId,
           engine,
           members: { createMany: { data: providerIds.map((providerId) => ({ providerId })) } },
-          ...(engine === AgentProvider.CODEX ? { people: { create: { userId: ownerId, role: 'ADMIN' } } } : {}),
+          ...(engine === AgentProvider.CODEX && actorId === ownerId ? { people: { create: { userId: ownerId, role: 'ADMIN' } } } : {}),
         },
         select: POOL_SELECT,
       }),

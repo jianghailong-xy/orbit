@@ -67,7 +67,7 @@ import {
   type SwitchedVolume,
   type VolumeSwitchCheck,
 } from './managed-runner-volume-switch';
-import { managedRunnerWaitingWork, managedRunnerWork, recordManagedDemand, sleepingRunnersWithDemand } from './managed-runner-work';
+import { managedRunnerWaitingWork, managedRunnerWork, OWNER_NOT_DISABLED, recordManagedDemand, sleepingRunnersWithDemand } from './managed-runner-work';
 import { RUNNER_BEATS, RUNNER_SILENT_AFTER_MS, runnerLastBeatAt } from '../runners/runner-presence';
 
 const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice while this turn was running. Send a message to continue.';
@@ -636,7 +636,7 @@ export class ManagedRunnerManager {
           { lastError: { path: ['code'], equals: 'PVC_MISSING' } },
           { desiredState: 'RUNNING', lastError: { path: ['code'], equals: MODEL_UNAVAILABLE } },
           { desiredState: 'RUNNING', lastError: { path: ['code'], equals: 'STARTUP_TIMEOUT' } },
-          { desiredState: 'RUNNING', nextAttemptAt: { lte: now }, lastError: { path: ['retryable'], equals: true }, owner: { user: { disabledAt: null } } },
+          { desiredState: 'RUNNING', nextAttemptAt: { lte: now }, lastError: { path: ['retryable'], equals: true }, ...OWNER_NOT_DISABLED },
         ],
       },
       orderBy: { updatedAt: 'asc' },

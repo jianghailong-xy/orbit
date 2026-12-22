@@ -7,7 +7,7 @@ const WORKSPACE_ID = '0190f3a2-7b1c-7d4e-9f00-000000000001';
 /** Just what workspaceWriteCardInput reads: the owner's switch and one workspace. */
 function db(workspace: Record<string, unknown>) {
   return {
-    user: { findUniqueOrThrow: async () => ({ preferences: {} }) },
+    user: { findUnique: async () => ({ preferences: {} }) },
     runner: { findFirst: async () => null },
     workspace: { findFirst: async () => ({ id: WORKSPACE_ID, name: 'orbit-cloud', workDir: '/home/orbit/orbit', env: {},
       runner: { id: 'r', name: 'Orbit Cloud', displayName: null }, repoUrl: null, autoInitGit: false, enableWorktree: false,

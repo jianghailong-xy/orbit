@@ -16,6 +16,9 @@ import type { PrismaService } from '../prisma/prisma.service';
  * functions over the database, so the manager uses them without the Nest service.
  */
 
+/** A mapping whose owner no administrator disabled. A team's account is one: it has no user, and only a user is disabled. */
+export const OWNER_NOT_DISABLED = { NOT: { owner: { user: { disabledAt: { not: null } } } } } satisfies Prisma.ManagedRunnerWhereInput;
+
 /**
  * Record demand on the runner's mapping: the demand counter and time, and RUNNING desired — which
  * is what wakes a sleeping mapping and calls off a drain that has not been acknowledged. One
@@ -29,7 +32,7 @@ export async function recordManagedDemand(
   now: Date,
 ): Promise<ManagedRunner | null> {
   const { count } = await prisma.managedRunner.updateMany({
-    where: { runnerId, desiredState: { not: 'DELETED' }, owner: { user: { disabledAt: null } } },
+    where: { runnerId, desiredState: { not: 'DELETED' }, ...OWNER_NOT_DISABLED },
     data: { demandRevision: { increment: 1 }, lastDemandAt: now, desiredState: 'RUNNING' },
   });
   return count === 0 ? null : prisma.managedRunner.findUnique({ where: { runnerId } });
@@ -160,8 +163,8 @@ export async function sleepingRunnersWithDemand(prisma: Pick<PrismaService, '$qu
   const work = workSql(Prisma.raw('m."runner_id"'));
   const rows = await prisma.$queryRaw<Array<{ runnerId: string }>>(Prisma.sql`
     SELECT m."runner_id"::text AS "runnerId" FROM "managed_runner" m
-      JOIN "user" u ON u."id" = m."owner_id" AND u."disabled_at" IS NULL
-     WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING'
+      LEFT JOIN "user" u ON u."id" = m."owner_id"
+     WHERE m."management_state" = 'SLEEPING' AND m."desired_state" = 'SLEEPING' AND u."disabled_at" IS NULL
        AND (${Prisma.join(WAKING_WORK.map((kind) => work[kind]), ' OR ')})
      ORDER BY m."state_entered_at" ASC
      LIMIT ${limit}`);

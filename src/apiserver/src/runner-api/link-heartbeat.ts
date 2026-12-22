@@ -551,7 +551,7 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
              prev."queued_subagent_run_ids" AS "prevQueuedSubagentRunIds",
              ${credentialHeld} AS "credentialHeld", u."disabled_at" IS NOT NULL AS "ownerDisabled",
              EXISTS (SELECT 1 FROM "managed_runner" m WHERE m."runner_id" = r."id") AS "managed", ${landingNamed} AS "landingNamed"
-        FROM "runner" r JOIN "user" u ON u."id" = r."owner_id"
+        FROM "runner" r LEFT JOIN "user" u ON u."id" = r."owner_id"
         LEFT JOIN "runner_presence" prev ON prev."runner_id" = r."id"
        WHERE r."id" = ${input.runnerId}::uuid AND r."owner_id" = ${input.ownerId}::uuid
     ),

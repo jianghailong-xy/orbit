@@ -179,9 +179,9 @@ export class ProvidersController {
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
   @Post('pools')
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   createPool(@CurrentUser() user: AuthUser, @Body() dto: CreateProviderPoolDto) {
-    return this.providers.createPool(user.ownerId, dto);
+    return this.providers.createPool(user.ownerId, dto, user.actorId);
   }
 
   @PatScope('workspaces:write', { workspaceConfinable: false })
