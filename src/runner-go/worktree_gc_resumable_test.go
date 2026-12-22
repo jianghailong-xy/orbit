@@ -65,10 +65,8 @@ type resumableFixture struct {
 	// alsoAnswer is what the reply calls resumable besides, asked or not.
 	alsoAnswer []string
 
-	// Focused Linux process table (see worktree_gc_resumable_fixture_proc_*_test.go).
-	procTableDir     string
-	procTableRestore string
-	procTableMu      sync.Mutex
+	// Focused Linux process table (see worktree_focused_proc_linux_test.go).
+	procTable *focusedProcessTable
 }
 
 func newResumableFixture(t *testing.T) *resumableFixture {
