@@ -64,7 +64,7 @@ export class AccountsService {
 
   /**
    * The accounts `userId` is in, their own first. `waitingCount` is the number of conversations there that need an
-   * answer, the app badge's own count; nothing waits on a VIEWER, who can answer none.
+   * answer and that they see, the app badge's own count; nothing waits on a VIEWER, who can answer none.
    */
   async list(userId: string) {
     const rows = await this.prisma.accountMember.findMany({
@@ -73,7 +73,7 @@ export class AccountsService {
     });
     const views = await Promise.all(rows.map(async ({ role, account }) => ({
       ...viewOf(account, role),
-      waitingCount: role === 'VIEWER' ? 0 : (await this.push.needsYouSessions(account.id)).length,
+      waitingCount: role === 'VIEWER' ? 0 : (await this.push.needsYouSessions({ ownerId: account.id, people: [userId] })).length,
     })));
     return views.sort((a, b) => Number(b.kind === 'PERSONAL') - Number(a.kind === 'PERSONAL') || a.name.localeCompare(b.name));
   }
