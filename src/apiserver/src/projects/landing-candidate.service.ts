@@ -2468,6 +2468,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         needsOwnerReason: string | null;
         catchUpFromId: string | null;
         catchUpAttempt: number;
+        fastCarried: boolean;
         nonCleanCatchUpCount: number;
         queuedToLandAt: Date | null;
       }>>`
@@ -2478,7 +2479,8 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
                "candidate_ref" AS "candidateRef", "state", "failure_code" AS "failureCode",
                "gate_verdict" AS "gateVerdict", "needs_owner_reason" AS "needsOwnerReason",
                "catch_up_from_id" AS "catchUpFromId", "catch_up_attempt" AS "catchUpAttempt",
-               "non_clean_catch_up_count" AS "nonCleanCatchUpCount", "queued_to_land_at" AS "queuedToLandAt"
+               "fast_carried" AS "fastCarried", "non_clean_catch_up_count" AS "nonCleanCatchUpCount",
+               "queued_to_land_at" AS "queuedToLandAt"
           FROM "project_landing_candidate"
          WHERE "id" = ${input.candidateId}::uuid
            AND "owner_id" = ${input.ownerId}::uuid

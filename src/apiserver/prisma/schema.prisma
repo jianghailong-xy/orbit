@@ -4954,8 +4954,10 @@ model ProjectIntegrationJob {
   finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  /// The landing subject this attempt belongs to (migration 0436, contract §2.9). Written at INSERT
-  /// only, never updated — so J4's terminal guard has nothing to refuse. A HISTORY REFERENCE WITH NO
+  /// The landing subject this attempt belongs to (migration 0436, contract §2.9). Written at INSERT, and
+  /// changed at most once, while the attempt is RUNNING: a LAND_CANDIDATE whose candidate is fast-carried
+  /// moves to the carried candidate's landing (2376, `attestFastCarry`). Never on a terminal row, so
+  /// J4's terminal guard has nothing to refuse. A HISTORY REFERENCE WITH NO
   /// RELATION, for 0423/0424's reason: a landing row is never deleted while its attempts outlive it,
   /// and a foreign key would turn that into a cascade or a refused delete.
   landingId String? @map("landing_id") @db.Uuid
@@ -5205,6 +5207,14 @@ model ProjectLandingCandidate {
   /// Retired by 2355 (`queuedToLandAt`, `queuedBy`); never read or written. Kept while an older apiserver may select them.
   ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
   approvalQueuedBy   String?   @map("approval_queued_by")
+  /// The platform carried `catchUpFromId`'s checked change onto a target that had moved without touching what
+  /// it depends on (2376, `attestFastCarry`); no policy agent looked at this candidate. The two below are set
+  /// with it and only with it (`project_landing_candidate_fast_carry_chk`).
+  fastCarried        Boolean   @default(false) @map("fast_carried")
+  /// The target commit the candidate it came from was built on; `baseSha` is the one it was carried to.
+  fastCarryFromBaseSha String? @map("fast_carry_from_base_sha") @db.Char(40)
+  /// What decided it (`FastCarryProof`): the tree the checks ran on, the scopes file, both changes' digests.
+  fastCarryProof     Json?     @map("fast_carry_proof")
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -5229,7 +5239,8 @@ model ProjectLandingCandidateRefCleanup {
 }
 
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
-/// (docs/design/agent-first-landing.md §10.1, migration 2230).
+/// (docs/design/agent-first-landing.md §10.1, migration 2230), or the platform's copy of one for a
+/// fast-carried candidate (2376).
 model ProjectLandingPlan {
   id                 String   @id @default(uuid(7)) @db.Uuid
   candidateId        String   @unique @map("candidate_id") @db.Uuid
@@ -5247,6 +5258,10 @@ model ProjectLandingPlan {
   revision           Int      @default(1)
   /// One entry per amendment: { round, reason, replaced[{ stepId, byStepId, why }], at } (2307).
   amendments         Json     @default("[]")
+  /// POLICY_GATE | FAST_CARRY_ATTESTED (2376)
+  origin             String   @default("POLICY_GATE")
+  /// The reviewer said any move of the target can change what this plan proves: never fast-carried (2376).
+  scopeWidenedToAll  Boolean  @default(false) @map("scope_widened_to_all")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("project_landing_plan")
@@ -5269,7 +5284,7 @@ model ProjectLandingPlanStep {
   spec                   Json
   fromHardGuardrail      Boolean   @default(false) @map("from_hard_guardrail")
   /// PENDING | RUNNING | PASSED | FAILED | INCONCLUSIVE | NEEDS_OWNER | REUSED | SKIPPED_UPSTREAM_FAIL | CANCELLED
-  /// | PREEXISTING | AMENDED (2307)
+  /// | PREEXISTING | AMENDED (2307) | FAST_CARRIED (2376)
   status                 String    @default("PENDING")
   /// Backing ProjectIntegrationJob (for SHELL) or VERIFIER Session (for AGENT_CHECK); FK-free.
   integrationJobId       String?   @map("integration_job_id") @db.Uuid

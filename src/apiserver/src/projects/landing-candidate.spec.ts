@@ -24,7 +24,9 @@ test('a candidate reaches LANDING only through the queue, and only what may land
 });
 
 test('nextNonCleanCatchUpCount counts catch-ups in a row that went wrong, and a clean one starts over', () => {
-  const root = { state: 'LANDING', gateVerdict: 'PASS', needsOwnerReason: null, catchUpFromId: null, nonCleanCatchUpCount: 0 };
+  const root = {
+    state: 'LANDING', gateVerdict: 'PASS', needsOwnerReason: null, catchUpFromId: null, fastCarried: false, nonCleanCatchUpCount: 0,
+  };
   const child = { ...root, catchUpFromId: 'parent', nonCleanCatchUpCount: 2 };
   assert.equal(nextNonCleanCatchUpCount(root), 0);
   assert.equal(nextNonCleanCatchUpCount(child), 0, 'passed again');
@@ -35,6 +37,7 @@ test('nextNonCleanCatchUpCount counts catch-ups in a row that went wrong, and a 
   assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'CONFLICT', gateVerdict: null }), 3);
   assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'FAILED' }), 3, 'it passed, and failed to land');
   assert.equal(nextNonCleanCatchUpCount({ ...child, catchUpFromId: null }), 2, 'the author\'s fix is no catch-up: the run goes on');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, fastCarried: true, state: 'FAILED' }), 2, 'and neither is a fast carry');
 });
 
 test('computeStepQuiet uses fallbackAt when RUNNING step has outputMovedAt === null', () => {

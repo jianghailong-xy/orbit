@@ -113,7 +113,7 @@ export async function serialLineBusyInTx(
 /** The names of the current steps that did not finish clean, for the words agents read. */
 export function unfinishedStepNames(steps: ReadonlyArray<{ name: string; status: string }>): string[] {
   return currentPlanSteps(steps)
-    .filter((s) => !['PASSED', 'REUSED', 'PREEXISTING', 'NEEDS_OWNER'].includes(s.status))
+    .filter((s) => !['PASSED', 'REUSED', 'FAST_CARRIED', 'PREEXISTING', 'NEEDS_OWNER'].includes(s.status))
     .map((s) => `${s.name} (${s.status})`);
 }
 

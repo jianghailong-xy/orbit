@@ -69,16 +69,18 @@ export const MAX_TOTAL_CATCH_UP_LINEAGE = 25;
  * The `non_clean_catch_up_count` of the candidate that follows `prior`: its Smart Catch-Up child when the target
  * moved, or the new root cut once the author fixed it (W7). A catch-up is clean when it was ready to land again:
  * the gate passed it, or handed the owner a judgment call the owner approved. A clean one ends the run; any other
- * (a conflict, a failed check) adds to it. A root is no catch-up, so it only carries the run on.
+ * (a conflict, a failed check) adds to it. A root is no catch-up, and neither is a fast-carried candidate: they only
+ * carry the run on.
  */
 export function nextNonCleanCatchUpCount(prior: {
   state: string;
   gateVerdict: string | null;
   needsOwnerReason: string | null;
   catchUpFromId: string | null;
+  fastCarried: boolean;
   nonCleanCatchUpCount: number;
 }): number {
-  if (prior.catchUpFromId === null) return prior.nonCleanCatchUpCount;
+  if (prior.catchUpFromId === null || prior.fastCarried) return prior.nonCleanCatchUpCount;
   const clean = (prior.state === 'LANDING' || prior.state === 'PULL_REQUEST')
     && (prior.gateVerdict === 'PASS'
       || (prior.gateVerdict === 'NEEDS_OWNER' && prior.needsOwnerReason === 'OWNER_JUDGMENT'));
@@ -199,9 +201,20 @@ export function deterministicLandingSessionId(
   attempt: number,
   tag?: string,
 ): string {
-  const input = tag
+  return deterministicUuid(tag
     ? `orbit:landing-session:v1:${role}:${subjectId}:${attempt}:${tag}`
-    : `orbit:landing-session:v1:${role}:${subjectId}:${attempt}`;
+    : `orbit:landing-session:v1:${role}:${subjectId}:${attempt}`);
+}
+
+/**
+ * The id of the candidate a fast-carry of `candidateId` makes (docs/design/parallel-landing-queue.md §3.9). A
+ * candidate is carried at most once, and the runner is told the holding ref before the candidate exists.
+ */
+export function fastCarriedCandidateId(candidateId: string): string {
+  return deterministicUuid(`orbit:fast-carried-candidate:v1:${candidateId}`);
+}
+
+function deterministicUuid(input: string): string {
   const hash = createHash('sha256').update(input).digest();
   const bytes = Buffer.from(hash.subarray(0, 16));
   // RFC 4122 version 5 + variant 10xx bits so PostgreSQL uuid accepts it cleanly.
@@ -500,9 +513,10 @@ export interface LandTreeRefusal {
 
 /**
  * Step statuses that never count against a candidate, in any mode. PREEXISTING failed the same way on
- * main in the baseline view (docs/landing-agent-first-design.md §3.1).
+ * main in the baseline view (docs/landing-agent-first-design.md §3.1). FAST_CARRIED passed for the candidate
+ * this one was carried from, and only `attestFastCarry` writes it (docs/design/parallel-landing-queue.md §3.9).
  */
-const LANDABLE_STEP_STATUSES: ReadonlySet<string> = new Set(['PASSED', 'REUSED', 'PREEXISTING']);
+const LANDABLE_STEP_STATUSES: ReadonlySet<string> = new Set(['PASSED', 'REUSED', 'PREEXISTING', 'FAST_CARRIED']);
 
 /**
  * Every `land_tree` authority & physics invariant (J2, M7, §7.1, §9.3), checked before a candidate
@@ -512,7 +526,7 @@ const LANDABLE_STEP_STATUSES: ReadonlySet<string> = new Set(['PASSED', 'REUSED',
  *   1. `policy.confirmedAt !== null`
  *   2. `candidate.policyRevision === policy.policyRevision`
  *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every current plan step is `PASSED`,
- *      `REUSED` or `PREEXISTING` (`AMENDED` steps were replaced by the reviewer and are never counted)
+ *      `REUSED`, `FAST_CARRIED` or `PREEXISTING` (`AMENDED` steps were replaced by the reviewer and are never counted)
  *   4. `gateVerdict === 'PASS'`
  *   An owner `/approve` also accepts `NEEDS_OWNER` steps and a `NEEDS_OWNER` verdict: the Policy Gate
  *   handed exactly that call to the owner (agent-first-landing.md, approval view), so refusing it here
@@ -647,7 +661,7 @@ export type CandidateVerification = 'IN_PROGRESS' | 'COMPLETE' | 'INCOMPLETE';
  * Whether a candidate's checks are done (docs/landing-agent-first-design.md §2.1), over its current
  * steps (`AMENDED` ignored):
  *   - `IN_PROGRESS` while a step is `PENDING` or `RUNNING`, or `INCONCLUSIVE` and not finished;
- *   - otherwise `COMPLETE` when every step is `PASSED`, `REUSED`, `PREEXISTING` or `NEEDS_OWNER`;
+ *   - otherwise `COMPLETE` when every step is `PASSED`, `REUSED`, `FAST_CARRIED`, `PREEXISTING` or `NEEDS_OWNER`;
  *   - otherwise `INCOMPLETE` (a `FAILED`, finished `INCONCLUSIVE`, `SKIPPED_UPSTREAM_FAIL` or `CANCELLED` step).
  */
 export function verificationOf(steps: readonly StepState[]): CandidateVerification {
