@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import type { AccountRole } from '@prisma/client';
 import { PUBLIC_ID_FIELDS, toUuid } from '@orbit/shared';
 import type { AuthCredential, AuthUser } from '../common/current-user.decorator';
 import { visitorAddress } from '../shared/public-surface.guard';
@@ -25,6 +26,7 @@ import {
   patForbiddenBody,
 } from './pat-scope.decorator';
 import { PAT_PREFIX, type PatGrant, PatService } from './pat.service';
+import { roleCovers, teamRoleOf, teamRoleRefusal } from './team-role';
 
 /** How deep a request is searched for the ids it names. Past it, what it names is unknown and refused. */
 const MAX_ID_DEPTH = 32;
@@ -91,10 +93,12 @@ export class JwtAuthGuard implements CanActivate {
       // A disabled account's token was refused 403 ACCOUNT_DISABLED by `verify` (docs/google-sign-in-
       // design.md §5.5), before anything is recorded of it: not its use, and not its refused writes.
       if (!grant) throw new UnauthorizedException('invalid token');
+      const role = grant.accountId ? grant.role! : 'OWNER';
       const user: AuthUser = {
         // The account the token was issued in, whatever account the request names (docs/team-design.md §3.1).
         ownerId: grant.accountId ?? grant.userId,
         actorId: grant.userId,
+        role,
         email: grant.email,
         credential: {
           kind: 'PAT',
@@ -108,6 +112,7 @@ export class JwtAuthGuard implements CanActivate {
       this.audit?.watch(req, context.switchToHttp().getResponse(), grant);
       try {
         const admitted = this.admitToken(context, grant.scopes);
+        this.admitRole(context, req.method, role);
         if (grant.workspaceIds.length > 0 && admitted.kind === 'SCOPE') {
           await this.confine(req, admitted.workspaceConfinable, grant);
         }
@@ -133,6 +138,7 @@ export class JwtAuthGuard implements CanActivate {
         // user's own account whatever account the request names: viewing a person opens none of their teams.
         ownerId: viewing.userId,
         actorId: viewing.userId,
+        role: 'OWNER',
         email: viewing.email,
         credential: { kind: 'IMPERSONATION', administratorId: viewing.administratorId, expiresAt: viewing.expiresAt },
       };
@@ -154,24 +160,32 @@ export class JwtAuthGuard implements CanActivate {
     // The login session is read from the token, not looked up: an access token outlives its session.
     const credential: AuthCredential = { kind: 'LOGIN', ...(payload.sid ? { loginSessionId: payload.sid } : {}) };
     const named = req.headers[ACCOUNT_HEADER] ?? (fromQuery ? req.query[ACCOUNT_QUERY] : undefined);
-    const ownerId = await this.accountOf(payload.sub, named);
-    const user: AuthUser = { ownerId, actorId: payload.sub, email: payload.email, credential };
+    const { ownerId, role } = await this.accountOf(payload.sub, named);
+    const user: AuthUser = { ownerId, actorId: payload.sub, role, email: payload.email, credential };
     req.user = user;
+    this.admitRole(context, req.method, role);
     return true;
   }
 
   /**
-   * The account a signed-in person's request acts in: the one it names, when they are in it, and their own when it
+   * The account a signed-in person's request acts in, and their role there: the one it names, when they are in it, and their own when it
    * names none. Any other is a 404, the same for an account that does not exist, before the route reads anything.
    */
-  private async accountOf(userId: string, named: unknown): Promise<string> {
-    if (named === undefined) return userId;
+  private async accountOf(userId: string, named: unknown): Promise<{ ownerId: string; role: AccountRole }> {
+    const own = { ownerId: userId, role: 'OWNER' as const };
+    if (named === undefined) return own;
     const accountId = asUuid(named)?.toLowerCase();
-    if (accountId === userId) return userId;
-    if (!accountId || !(await this.memberships?.has(userId, accountId))) {
-      throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
-    }
-    return accountId;
+    if (accountId === userId) return own;
+    const role = accountId && (await this.memberships?.role(userId, accountId));
+    if (!accountId || !role) throw new NotFoundException({ code: ACCOUNT_NOT_FOUND, message: 'account not found' });
+    return { ownerId: accountId, role };
+  }
+
+  /** Refuses a member whose role in the account does not reach this route (docs/team-design.md §4, team-role.ts). */
+  private admitRole(context: ExecutionContext, method: string, role: AccountRole): void {
+    if (role === 'OWNER') return;
+    const needed = teamRoleOf(this.reflector, context.getHandler(), context.getClass(), method);
+    if (!roleCovers(role, needed)) throw teamRoleRefusal(role, needed);
   }
 
   /**

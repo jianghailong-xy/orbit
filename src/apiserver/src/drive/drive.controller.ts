@@ -22,6 +22,7 @@ import { DriveEnabledGuard } from './drive-switch';
 import { CreateDriveFolderDto, DriveDownloadLinkDto, OpenDriveUploadDto, RestoreDriveVersionDto, UpdateDriveEntryDto } from './dto';
 import { DriveSyncsService, type DriveSyncView } from './drive-syncs.service';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /** What every Drive route declares for a token: the drive scope; Drive holds no workspace, so a confined token is refused. */
 export const DRIVE_PAT = () => PatScope('drive', { workspaceConfinable: false });
@@ -322,6 +323,7 @@ export class DriveController {
   @DRIVE_PAT()
   @Post('entries/:id/download-link')
   @HttpCode(HttpStatus.OK)
+  @TeamRole('VIEWER')
   @Reads('ownerId')
   downloadLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: DriveDownloadLinkDto) {
     return this.downloadLinks.mint(user.ownerId, id, dto.versionId, dto.play === true);

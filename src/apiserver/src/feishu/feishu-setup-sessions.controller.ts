@@ -9,6 +9,7 @@ import { actingSession } from '../wiki/wiki.controller';
 import { ApproveFeishuSetupDto, PollFeishuSetupDto, StartFeishuSetupDto } from './dto';
 import { FeishuSetupSessionsService } from './feishu-setup-sessions.service';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * Secret-free Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1).
@@ -17,6 +18,7 @@ import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
  * (matching `PatDeviceLoginController`), while `:userCode`, `:userCode/approve`, and `:userCode/deny` are
  * owner-interactive (`JwtAuthGuard`, `@PatForbidden('OWNER_INTERACTIVE')`, and acting-session refusal).
  */
+@TeamRole('ADMIN')
 @Controller('integrations/feishu/setup-sessions')
 export class FeishuSetupSessionsController {
   constructor(private readonly setup: FeishuSetupSessionsService) {}

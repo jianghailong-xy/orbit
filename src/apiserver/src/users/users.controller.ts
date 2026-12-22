@@ -34,6 +34,7 @@ import { translationAvailable, translationUnavailableUntil } from '../sessions/t
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
 import { SandboxControl } from '../managed-runners/sandbox-control';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /** What every answer about one's own account reads: the account, when its photo was set, and how
  *  it signs in. */
@@ -202,6 +203,7 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Patch('me/preferences')
+  @TeamRole('VIEWER')
   @Reads('actorId', 'ownerId')
   async updatePreferences(
     @CurrentUser() user: AuthUser,
@@ -231,8 +233,9 @@ export class UsersController {
       await recordDefaultPermissionModeChange(tx, user.actorId, current, preferences, sender);
       return updated;
     }, loggedRetry(this.logger, 'users.updatePreferences'));
-    // Committed off: every sandbox of the account that runs stops now, its storage kept.
-    if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.ownerId);
+    // Committed off: every sandbox of the person's own account that runs stops now, its storage kept. Never a team's,
+    // whichever account they act in: the switch is theirs.
+    if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.actorId);
     return this.answer(account);
   }
 }

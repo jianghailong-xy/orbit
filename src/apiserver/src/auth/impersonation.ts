@@ -96,11 +96,18 @@ export const WritesNothing = () => SetMetadata(WRITES_NOTHING, true);
 
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
+/** Whether a route only reads: a GET, one whose access token scope is a read scope, or one marked @WritesNothing. */
+export function isRead(reflector: Reflector, handler: Function, controller: Function, method: string): boolean {
+  if (READ_METHODS.has(method)) return true;
+  const declared = patDeclaration(reflector, handler, controller);
+  return (declared.kind === 'SCOPE' && declared.scope.endsWith(':read'))
+    || reflector.get<boolean | undefined>(WRITES_NOTHING, handler) === true;
+}
+
 /**
  * Why an administrator viewing Orbit as another account is refused this request, or undefined: they
  * read and write nothing, and they are not shown what an access token is never shown either —
- * administration, and a stored key in the clear. A read is a GET, a route whose access token scope is
- * a read scope (`tasks:read` on a POST that takes its question as a body) or one marked @WritesNothing.
+ * administration, and a stored key in the clear.
  */
 export function impersonationRefusal(reflector: Reflector, handler: Function, controller: Function, method: string): ForbiddenException | undefined {
   const declared = patDeclaration(reflector, handler, controller);
@@ -116,11 +123,7 @@ export function impersonationRefusal(reflector: Reflector, handler: Function, co
       message: 'A stored key is not shown while viewing Orbit as another user',
     });
   }
-  const reads =
-    READ_METHODS.has(method)
-    || (declared.kind === 'SCOPE' && declared.scope.endsWith(':read'))
-    || reflector.get<boolean | undefined>(WRITES_NOTHING, handler) === true;
-  if (reads) return undefined;
+  if (isRead(reflector, handler, controller, method)) return undefined;
   return new ForbiddenException({
     code: IMPERSONATION_READ_ONLY,
     message: 'You are viewing Orbit as another user, read-only: nothing can be changed',

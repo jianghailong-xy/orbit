@@ -20,11 +20,13 @@ import { WorkspacesService } from './workspaces.service';
 import { MainCheckoutService } from './main-checkout.service';
 import { CreateWorkspaceDto, ReorderWorkspacesDto, UpdateWorkspaceDto } from './dto';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 @UseGuards(JwtAuthGuard)
 // Both paths are live on purpose: `workspaces` is the name, `agents` is what every already-
 // shipped client (web build, TestFlight iOS/macOS, field runners) still calls. The alias goes
 // away once those have all rolled over; until then removing it is a hard break, not a cleanup.
+@TeamRole('ADMIN')
 @Controller(['workspaces', 'agents'])
 export class WorkspacesController {
   constructor(

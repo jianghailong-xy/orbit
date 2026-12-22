@@ -109,6 +109,7 @@ test('a token reaches a route that declares a scope it holds, as its user with c
   assert.deepEqual(answer.user, {
     ownerId: USER,
     actorId: USER,
+    role: 'OWNER',
     email: EMAIL,
     credential: { kind: 'PAT', tokenId: grants.get(token)!.tokenId, scopes: ['tasks:read'], workspaceIds: [] },
   });
@@ -296,7 +297,7 @@ test('a login JWT is let through every one of these routes as before — credent
     for (const [controller, handler] of routes) {
       const answer = await present(bearer, controller, handler, through);
       assert.equal(answer.status, 200, `${controller.name}.${handler}: ${JSON.stringify(answer.body)}`);
-      assert.deepEqual(answer.user, { ownerId: USER, actorId: USER, email: EMAIL, credential: { kind: 'LOGIN' } });
+      assert.deepEqual(answer.user, { ownerId: USER, actorId: USER, role: 'OWNER', email: EMAIL, credential: { kind: 'LOGIN' } });
     }
   }
 });

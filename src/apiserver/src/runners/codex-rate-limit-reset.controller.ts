@@ -23,6 +23,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { CodexRateLimitResetService } from './codex-rate-limit-reset.service';
 import { Reads } from '../auth/owner-actor-reads.decorator';
+import { TeamRole } from '../auth/team-role';
 
 /**
  * Codex earned rate-limit reset, as the account owner's clients reach it
@@ -33,6 +34,7 @@ import { Reads } from '../auth/owner-actor-reads.decorator';
  * `codexResetOperationView`, which has no field for it, and a refusal names only a code and an id.
  */
 @UseGuards(JwtAuthGuard)
+@TeamRole('ADMIN')
 @Controller('runners')
 export class CodexRateLimitResetController {
   constructor(private readonly resets: CodexRateLimitResetService) {}
