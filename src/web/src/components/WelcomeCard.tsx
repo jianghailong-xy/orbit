@@ -21,11 +21,13 @@ export const anySessionQuery = (view: 'open' | 'completed') =>
  * draft page wear the welcome card (board 03, rule 1); nothing is stored to remember it. A read that
  * fails, or answers anything but two empty lists, is an account that is not new.
  */
-export function useNewAccount(enabled: boolean): boolean {
+export function useNewAccount(enabled: boolean): boolean | undefined {
   const open = useQuery({ ...anySessionQuery('open'), enabled });
   const completed = useQuery({ ...anySessionQuery('completed'), enabled });
   const empty = (data: unknown) => Array.isArray(data) && data.length === 0;
-  return enabled && empty(open.data) && empty(completed.data);
+  if (!enabled || open.isError || completed.isError) return false;
+  if (open.isPending || completed.isPending) return undefined;
+  return empty(open.data) && empty(completed.data);
 }
 
 /** The card's head: who it greets and what Orbit is, in one sentence. */
