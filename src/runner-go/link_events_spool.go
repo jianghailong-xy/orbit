@@ -348,9 +348,12 @@ func (q *linkSpoolQueue) finishOpen(path string) *linkSpoolSegment {
 }
 
 // linkSpoolRead reads a segment's events after stored, stopping at the first line that is not a whole event following
-// on from the one before it, which it reports. read counts the whole lines, those through stored included.
+// on from the one before it, which it reports. read counts the whole lines, those through stored included. A segment
+// another process holds for a moment, as a Windows virus scanner does one just written, is waited for: its callers
+// take one that cannot be read for a lost one, and delete it.
 func linkSpoolRead(path string, stored uint64) (events []*linkEvent, read int, err error) {
-	data, err := os.ReadFile(path)
+	var data []byte
+	err = retryWhileFileBusy(func() (err error) { data, err = os.ReadFile(path); return err })
 	if err != nil {
 		return nil, 0, err
 	}

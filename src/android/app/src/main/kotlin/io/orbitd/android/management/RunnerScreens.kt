@@ -129,7 +129,7 @@ internal class RunnersModel(private val api: ManagementApi) {
     private var releaseRead = false
     val latestVersion get() = RunnerPage.latestRunnerVersion(published, runners.map { it.str("version") })
     fun runner(id: String) = runners.firstOrNull { ObjectId.same(it.text("id"), id) }
-    fun workspacesOf(runnerId: String) = workspaces.filter { ObjectId.same(it.text("runnerId"), runnerId) }
+    fun workspacesOf(runnerId: String) = RunnerPage.workspacesOnRunner(runnerId, workspaces)
 
     suspend fun load() {
         try {
@@ -657,7 +657,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 workspaces.forEachIndexed { index, workspace ->
                     if (index > 0) HorizontalDivider()
                     WorkspaceRow(workspace, RunnerPage.runningCount(workspace, model.counts), isolation = {
-                        WorktreeIsolationSwitch(api, workspace, reload = { model.load() }, failed = notice::show)
+                        // The account's own row: its warnings are about the main checkout, on the primary machine.
+                        WorktreeIsolationSwitch(api, model.workspaces.firstOrNull { it.text("id") == workspace.text("id") } ?: workspace, reload = { model.load() }, failed = notice::show)
                     }) { openWorkspace(workspace.text("id")) }
                 }
                 // One more workspace on this machine (docs/mocks/new-workspace-form/02-apple-entry, owner A). With none yet, Start a

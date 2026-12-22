@@ -96,11 +96,13 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
     /// The review drawn as a grouped page: cards on the grouped backdrop. The batch card's review
     /// draws its content as cards, and the other reviews keep the plain sheet they were built on.
     let grouped: Bool
+    /// The card drawn whole in the Mac's conversation, as web's desktop draws it; nil keeps the preview.
+    let mac: MacCardFace?
     private let content: Content
     private let actions: Actions
 
     init(title: String, subtitle: String? = nil, symbol: String, tone: Color, summary: String,
-         dimmed: Bool = false, emphasized: Bool = false, badge: String? = nil, grouped: Bool = false,
+         dimmed: Bool = false, emphasized: Bool = false, badge: String? = nil, grouped: Bool = false, mac: MacCardFace? = nil,
          @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.subtitle = subtitle
@@ -111,11 +113,24 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
         self.emphasized = emphasized
         self.badge = badge
         self.grouped = grouped
+        self.mac = mac
         self.content = content()
         self.actions = actions()
     }
 
     var body: some View {
+        #if os(macOS)
+        if let mac, !inReview {
+            MacAskCard(title: title, face: mac, dimmed: dimmed) { content } actions: { actions }
+        } else {
+            layout
+        }
+        #else
+        layout
+        #endif
+    }
+
+    @ViewBuilder private var layout: some View {
         if inReview {
             ScrollView {
                 VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {

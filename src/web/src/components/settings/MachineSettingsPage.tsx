@@ -68,6 +68,7 @@ import {
   runnerDisk,
   runnerLocationLine,
   runnerVersionLine,
+  workspacesOnRunner,
   type AttentionItem,
   type AttentionKind,
 } from '../../lib/runnerAttention';
@@ -150,6 +151,7 @@ interface MachineWorkspace {
   enabled?: boolean;
   workDirFreeBytes?: string | number | null;
   workDirTotalBytes?: string | number | null;
+  machines?: { runnerId: string }[];
 }
 
 /** The engines a deep link (`?engine=`, from `/infrastructure?runner=…&engine=…`) may name. */
@@ -267,7 +269,7 @@ export function MachineSettingsPage() {
     meta: { entities: ['workspace', 'checkout'] },
     queryFn: () => api<MachineWorkspace[]>('/workspaces'),
   });
-  const workspaces = (workspacesQ.data ?? []).filter((a) => a.runnerId === runnerId);
+  const workspaces = runnerId ? workspacesOnRunner(workspacesQ.data ?? [], runnerId) : [];
   // Each workspace's sessions in flight, for its row's "N running" — the sidebar's own tallies.
   const sessionCounts = useQuery(workspaceSessionCountsQuery()).data ?? [];
   // The newest runner release anyone can see: this instance's /dl/version.json, or any of the
