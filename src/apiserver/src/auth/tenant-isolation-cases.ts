@@ -34,10 +34,6 @@ export const REFUSED_IN_A_TEAM: Readonly<Record<string, string>> = Object.fromEn
     'DELETE /providers/pools/:id/codex-login/account'].map((route) => [route,
     "a ChatGPT login is a person's, so the route asks for the caller among the pool's people, and a team's pool has none of "
       + "its members there until team pools exist (docs/team-design.md §6.2, §9 phase 4; providers/codex-login.service.ts, poolOf)"]),
-  ...['GET /integrations/feishu/setup-sessions/:userCode', 'POST /integrations/feishu/setup-sessions/:userCode/approve',
-    'POST /integrations/feishu/setup-sessions/:userCode/deny'].map((route) => [route,
-    "a setup code keeps the person who decided it, and the route looks for the account there until a decision made in a team "
-      + "names its person (docs/team-design.md §5, §9 phase 3; feishu/feishu-setup-sessions.service.ts, findByCode)"]),
 ]);
 
 /**

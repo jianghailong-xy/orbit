@@ -42,10 +42,10 @@ export class FeishuSetupSessionsController {
   @UseGuards(JwtAuthGuard)
   @PatForbidden('OWNER_INTERACTIVE')
   @Get(':userCode')
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   lookup(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string, @Req() req: Request) {
     refuseSetupActingSession(req);
-    return this.setup.lookup(user.ownerId, userCode, visitorAddress(req) || null);
+    return this.setup.lookup(user.ownerId, userCode, visitorAddress(req) || null, user.actorId);
   }
 
   /** Signed-in owner supplies App Secret and approves connecting the staged Feishu app. */
@@ -53,7 +53,7 @@ export class FeishuSetupSessionsController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':userCode/approve')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   approve(
     @CurrentUser() user: AuthUser,
     @Param('userCode') userCode: string,
@@ -61,7 +61,7 @@ export class FeishuSetupSessionsController {
     @Req() req: Request,
   ) {
     refuseSetupActingSession(req);
-    return this.setup.approve(user.ownerId, userCode, dto);
+    return this.setup.approve(user.ownerId, userCode, dto, user.actorId);
   }
 
   /** Signed-in owner declines a staged Feishu setup request. */
@@ -69,10 +69,10 @@ export class FeishuSetupSessionsController {
   @PatForbidden('OWNER_INTERACTIVE')
   @Post(':userCode/deny')
   @HttpCode(200)
-  @Reads('ownerId')
+  @Reads('actorId', 'ownerId')
   deny(@CurrentUser() user: AuthUser, @Param('userCode') userCode: string, @Req() req: Request) {
     refuseSetupActingSession(req);
-    return this.setup.deny(user.ownerId, userCode);
+    return this.setup.deny(user.ownerId, userCode, user.actorId);
   }
 }
 

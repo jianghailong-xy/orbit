@@ -532,14 +532,14 @@ export class RunnersService {
    * never heard from until then, and a re-registered one keeps what its last beat left, which reads
    * as it did a moment ago and ages out if no process comes back with the new credential.
    */
-  async approveDeviceEnrollment(ownerId: string, userCode: string) {
+  async approveDeviceEnrollment(ownerId: string, userCode: string, actorId = ownerId) {
     this.rateLimitDeviceLookup(ownerId);
     const s = await this.openDeviceEnrollment(ownerId, userCode);
     const runnerName = s.name;
     if (s.status !== 'PENDING') return deviceDecidedAlready(s, 'APPROVED');
     const claimed = await this.prisma.deviceEnrollment.updateMany({
       where: { id: s.id, status: 'PENDING', expiresAt: { gt: new Date() } },
-      data: { status: 'APPROVED', approvedById: ownerId, approvedAt: new Date() },
+      data: { status: 'APPROVED', approvedById: actorId, accountId: ownerId, approvedAt: new Date() },
     });
     if (claimed.count !== 1) {
       return deviceDecidedAlready(await this.openDeviceEnrollment(ownerId, userCode), 'APPROVED');
@@ -580,14 +580,14 @@ export class RunnersService {
    * Deny a device session: its CLI is told so on its next poll and stops, and nothing is minted.
    * Denying one already denied is answered as it stands, as approving is.
    */
-  async denyDeviceEnrollment(ownerId: string, userCode: string) {
+  async denyDeviceEnrollment(ownerId: string, userCode: string, actorId = ownerId) {
     this.rateLimitDeviceLookup(ownerId);
     const s = await this.openDeviceEnrollment(ownerId, userCode);
     if (s.status !== 'PENDING') return deviceDecidedAlready(s, 'DENIED');
     const now = new Date();
     const denied = await this.prisma.deviceEnrollment.updateMany({
       where: { id: s.id, status: 'PENDING', expiresAt: { gt: now } },
-      data: { status: 'DENIED', approvedById: ownerId, approvedAt: now },
+      data: { status: 'DENIED', approvedById: actorId, accountId: ownerId, approvedAt: now },
     });
     if (denied.count === 1) return { ok: true, name: s.name };
     return deviceDecidedAlready(await this.openDeviceEnrollment(ownerId, userCode), 'DENIED');
@@ -1716,12 +1716,12 @@ export async function accountRemoveSessionsOf(
 
 /**
  * A device enrollment nobody has decided is open to whoever holds its code — that is the device
- * flow. Once approved or denied it is its decider's (`approvedById` names them either way): to every
- * other account the code is one that names nothing, so its machine's name and host, and whether it
- * exists at all, stay the decider's.
+ * flow. Once approved or denied it is the account's it was decided in, by `approvedById` either way: to
+ * every other account the code is one that names nothing, so its machine's name and host, and whether
+ * it exists at all, stay that account's. One decided before 2390 was in its person's own.
  */
-function decidedByAnother(s: { status: string; approvedById: string | null }, ownerId: string): boolean {
-  return s.status !== 'PENDING' && s.approvedById !== ownerId;
+function decidedByAnother(s: { status: string; approvedById: string | null; accountId: string | null }, ownerId: string): boolean {
+  return s.status !== 'PENDING' && (s.accountId ?? s.approvedById) !== ownerId;
 }
 
 /**
