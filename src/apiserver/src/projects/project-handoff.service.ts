@@ -49,6 +49,7 @@ import { Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'node:crypto';
 import { uuidToBase62, type OwnerCardTranslation } from '@orbit/shared';
 
+import { assertInCharge } from '../auth/work-decisions';
 import type { AuthCredential } from '../common/current-user.decorator';
 import { orderedIds } from '../common/lock-order';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -1315,6 +1316,7 @@ export class ProjectHandoffService {
     credential?: AuthCredential,
   ): Promise<HandoffAnswer> {
     const { row } = await this.get(ownerId, id, now);
+    await assertInCharge(this.prisma, ownerId, userId, { projectId: row.toProjectId ?? row.fromProjectId });
     const state = row.state as HandoffStoredState;
     const next = nextHandoffState(state, decision);
     if (!next) throw this.transitionRefusal(row, decision);
@@ -1572,6 +1574,7 @@ export class ProjectHandoffService {
         );
       }
     }
+    await assertInCharge(this.prisma, ownerId, userId, { projectId: first.toProjectId ?? first.fromProjectId });
     if (decision === 'APPROVE') {
       if (!this.moveApplier) {
         throw new ServiceUnavailableException(
