@@ -83,7 +83,8 @@ const both = <Line>(first: string, second: string, routes: Readonly<Record<strin
 
 /** The routes whose cross-account case is read by hand, each with a request that names a private piece of work or a row under one. */
 export const PRIVATE_ROW_CASES: Readonly<Record<string, (of: PrivateSet) => TenantRequest>> = {
-  'PATCH /account/work/:kind/:id/visibility': (of) => ({ params: { kind: 'task', id: of.taskId }, body: { visibility: 'TEAM' } }),
+  // The positive control must leave the private fixture private for the reads that follow it.
+  'PATCH /account/work/:kind/:id/visibility': (of) => ({ params: { kind: 'task', id: of.taskId }, body: { visibility: 'PRIVATE' } }),
   'POST /account/work/task/:id/move-out': (of) => on(of.taskId),
 
   'GET /conditions/:id': (of) => on(of.rows.conditionId),
