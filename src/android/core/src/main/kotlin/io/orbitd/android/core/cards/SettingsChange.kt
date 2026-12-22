@@ -73,6 +73,8 @@ object SettingsFromConversation {
         row("acceptBetaUpdates", Settings.betaUpdates, GENERAL_PAGE, Settings.pageGeneral, Settings.updates),
         row("modelRouting", Settings.routeByTier, MODEL_ROUTING_PAGE, Settings.pageModelRouting, null),
         row("optimizeFor", Settings.optimizeFor, MODEL_ROUTING_PAGE, Settings.pageModelRouting, null),
+        row("relaxBlockedPins", Settings.runPinnedElsewhere, MODEL_ROUTING_PAGE, Settings.pageModelRouting, null),
+        row("subagentBlockedProviders", Settings.subagentBlockedProviders, MODEL_ROUTING_PAGE, Settings.pageModelRouting, null),
         row("defaultPermissionMode", Settings.defaultPermissionMode, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionNewSessions),
         row("enableOrchestration", Settings.letSessionsOrchestrate, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionOrchestration),
         row("cardFreeTaskCreates", Settings.cardFreeTaskCreates, GENERAL_PAGE, Settings.pageGeneral, Settings.sectionOrchestration),
@@ -81,9 +83,9 @@ object SettingsFromConversation {
 
     /** The keys with no row of their own in Settings, by title. */
     private val rowless = mapOf(
+        "coordinatorLivenessWindowSeconds" to Sessions.approvalSettingsLivenessWindow,
         "defaultModel" to Settings.providersDefaultModel, "defaultModels" to Sessions.approvalSettingsDefaultModels,
-        "defaultEffort" to Sessions.approvalSettingsDefaultEffort, "subagentBlockedProviders" to Sessions.approvalSettingsSubagentProviders,
-        "relaxBlockedPins" to Sessions.approvalSettingsPinnedElsewhere,
+        "defaultEffort" to Sessions.approvalSettingsDefaultEffort,
     )
 
     /** Settings' route ids for the pages that hold rows (`SettingsScreen`). */
@@ -151,6 +153,14 @@ object SettingsFromConversation {
             "defaultModels" -> return (value as? JsonObject)?.takeIf { it.isNotEmpty() }
                 ?.let { models -> models.keys.sorted().joinToString(", ") { "$it: ${models[it]?.str().orEmpty()}" } } ?: l10n.t(Common.none)
             "subagentBlockedProviders" -> return (value as? JsonArray)?.mapNotNull { it.str() }?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: l10n.t(Common.none)
+            "coordinatorLivenessWindowSeconds" -> (value as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.let { seconds ->
+                return when {
+                    seconds >= 86_400 && seconds % 86_400 == 0L -> l10n.t(Sessions.approvalSettingsDurationDays, mapOf("count" to (seconds / 86_400)))
+                    seconds >= 3_600 && seconds % 3_600 == 0L -> l10n.t(Sessions.approvalSettingsDurationHours, mapOf("count" to (seconds / 3_600)))
+                    seconds >= 60 && seconds % 60 == 0L -> l10n.t(Sessions.approvalSettingsDurationMinutes, mapOf("count" to (seconds / 60)))
+                    else -> l10n.t(Sessions.approvalSettingsDurationSeconds, mapOf("count" to seconds))
+                }
+            }
         }
         if (value is JsonNull) return l10n.t(Sessions.approvalSettingsDefault)
         return (value as? JsonPrimitive)?.content ?: l10n.t(Sessions.approvalSettingsDefault)

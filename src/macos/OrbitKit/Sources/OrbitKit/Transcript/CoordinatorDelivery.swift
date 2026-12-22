@@ -36,6 +36,8 @@ public struct CoordinatorDelivery: Sendable, Equatable, Codable {
         case looksFinished = "LOOKS_FINISHED"
         case settledUnmerged = "SETTLED_UNMERGED"
         case mergedIntoMain = "MERGED_INTO_MAIN"
+        case landingWorkReady = "LANDING_WORK_READY"
+        case landingCandidateDeclined = "LANDING_CANDIDATE_DECLINED"
         case criteriaApproved = "CRITERIA_APPROVED"
         case criteriaRejected = "CRITERIA_REJECTED"
         case nobodyHasThis = "NOBODY_HAS_THIS"
@@ -197,6 +199,8 @@ public enum CoordinatorDeliveryCard {
         case .looksFinished: return "Looks finished, not recorded Done"
         case .settledUnmerged: return "Settled with work not on main: {count}"
         case .mergedIntoMain: return "Merged into main: {count}"
+        case .landingWorkReady: return "Staged work ready to land: {count}"
+        case .landingCandidateDeclined: return "Landing candidate declined"
         case .criteriaApproved: return "Criteria proposal approved"
         case .criteriaRejected: return "Criteria proposal rejected"
         case .nobodyHasThis: return "Nobody has this: {task}"
@@ -207,7 +211,7 @@ public enum CoordinatorDeliveryCard {
     /// How `{count}` is said for each kind that counts something (web `COORDINATOR_DELIVERY_COUNTS`).
     public static func countWords(for kind: CoordinatorDelivery.Kind) -> CountWords? {
         switch kind {
-        case .criterionUnlanded, .mergedIntoMain: return tasks
+        case .criterionUnlanded, .mergedIntoMain, .landingWorkReady: return tasks
         case .acceptanceLanded, .acceptanceLandedHeld, .acceptanceLandedDone: return criteria
         case .settledUnmerged: return commits
         default: return nil

@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { WorkflowReportGroup } from '@orbit/shared';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { ModelTierCell, QualityCell } from '../../components/ModelTiers';
+import { BlockedProviders } from '../../components/SubagentSettings';
 import { Button } from '../../components/ui/Button';
 import { Segmented } from '../../components/ui/Segmented';
 import { Select } from '../../components/ui/Select';
@@ -64,6 +65,7 @@ export const ROUTING_HINTS = {
  */
 export function ModelRoutingPage() {
   const { t } = useLocale();
+  const [editingProviders, setEditingProviders] = useState(false);
   const { prefs, save } = usePreferences();
   const [params, setParams] = useSearchParams();
   const view: ReportView = params.get('view') === 'workflows' ? 'workflows' : 'subagents';
@@ -83,6 +85,7 @@ export function ModelRoutingPage() {
 
   const subagents = report.data?.subagents ?? [];
   const workflows = report.data?.workflows ?? [];
+  const providers = tiers.data?.providers ?? [];
   const agents = [
     { value: ALL_AGENTS, label: t('settings.modelRoutingAllAgents') },
     ...((workspaces.data ?? []) as Array<{ id: string; name: string }>).map((agent) => ({ value: agent.id, label: agent.name })),
@@ -151,8 +154,32 @@ export function ModelRoutingPage() {
               />
             }
           />
+          <SettingsRow
+            anchor={S.subagentBlockedProviders.anchor}
+            title={t('settings.subagentBlockedProviders')}
+            description={
+              tiers.isSuccess && tiers.data?.providers
+                ? t('settings.subagentsAccountProvidersLine', {
+                    allowed: String(providers.filter((provider) => !(prefs.subagentBlockedProviders ?? []).includes(provider.slug)).length),
+                    total: String(providers.length),
+                  })
+                : t('settings.subagentBlockedProvidersDescription')
+            }
+            control={
+              <Button onClick={() => setEditingProviders(true)} disabled={!tiers.isSuccess || !tiers.data?.providers}>
+                {t('common.edit')}
+              </Button>
+            }
+          />
         </SettingsCard>
       </SettingsSection>
+      {editingProviders && tiers.isSuccess && tiers.data?.providers && (
+        <BlockedProviders
+          providers={providers}
+          blocked={prefs.subagentBlockedProviders ?? []}
+          onClose={() => setEditingProviders(false)}
+        />
+      )}
 
       <SettingsSection
         title={t('settings.modelRoutingSectionModels')}

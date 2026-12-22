@@ -1771,6 +1771,10 @@ export const COORDINATOR_DELIVERY_KINDS = [
   'SETTLED_UNMERGED',
   /** `PROJECT_MERGED_INTO_UPSTREAM`: one of the project's promotions merged its line into main. */
   'MERGED_INTO_MAIN',
+  /** `LANDING_WORK_READY`: staged code tasks settled with commits awaiting a landing candidate. */
+  'LANDING_WORK_READY',
+  /** `LANDING_CANDIDATE_DECLINED`: the account owner declined a landing candidate. */
+  'LANDING_CANDIDATE_DECLINED',
   /** The owner approved the session's criteria proposal. */
   'CRITERIA_APPROVED',
   /** The owner refused the session's criteria proposal. */

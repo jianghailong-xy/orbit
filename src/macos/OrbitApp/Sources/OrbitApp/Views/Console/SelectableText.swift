@@ -633,6 +633,11 @@ extension SelectableText {
             if url.scheme == MarkdownTail.scheme {
                 return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptOpen)) { [weak self] _ in self?.openTail?(url) }
             }
+            if let place = SettingsFromConversation.place(for: url) {
+                return UIAction(title: "Open") { [weak self] _ in
+                    self?.app?.openSettings(at: place)
+                }
+            }
             if let route = ReferenceLink.route(url) {
                 return UIAction(title: l10n.t(OrbitL10n.Sessions.transcriptOpen)) { [weak self] _ in
                     guard let self else { return }
@@ -2578,6 +2583,10 @@ extension SelectableText {
             }
             if AttachmentLink.isFileReference(url) {
                 openFileLink(url, in: textView, at: charIndex)
+                return true
+            }
+            if let place = SettingsFromConversation.place(for: url), let app {
+                app.openSettings(at: place)
                 return true
             }
             if let route = ReferenceLink.route(url), let app {

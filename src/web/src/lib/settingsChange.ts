@@ -90,7 +90,6 @@ const ROWLESS_TITLES: Readonly<Partial<Record<TieredSettingKey, PlainMessageKey>
   defaultModel: 'settings.providersDefaultModel',
   defaultModels: 'sessions.approvalSettingsDefaultModels',
   defaultEffort: 'sessions.approvalSettingsDefaultEffort',
-  subagentBlockedProviders: 'sessions.approvalSettingsSubagentProviders',
 };
 
 /** A row's title in the UI language, by its anchor. */

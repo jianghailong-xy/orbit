@@ -250,7 +250,9 @@ public enum SubagentSettings {
     /// Workflows' line while SubAgents is off (board docs/mocks/workspace-settings-redesign).
     public static var workflowsNeedsSubagents: String { en.t(OrbitL10n.Settings.subagentsWorkflowsNeedsSubagents) }
     public static var providers: String { en.t(OrbitL10n.Settings.subagentsProviders) }
-    public static var providersDetail: String { en.t(OrbitL10n.Settings.subagentsProvidersDetail) }
+    public static var providersDetail: String { en.t(OrbitL10n.Settings.subagentsProvidersDetailAccountWide) }
+    public static var accountProvidersTitle: String { en.t(OrbitL10n.Settings.subagentBlockedProviders) }
+    public static var accountProvidersDescription: String { en.t(OrbitL10n.Settings.subagentBlockedProvidersDescription) }
     public static var edit: String { en.t(OrbitL10n.Common.edit) }
     public static var providersLoadFailed: String { en.t(OrbitL10n.Settings.subagentsProvidersLoadFailed) }
     public static var saveBlockedFailed: String { en.t(OrbitL10n.Settings.subagentsSaveBlockedFailed) }
@@ -295,10 +297,19 @@ public enum SubagentSettings {
     }
 
     /// The Providers row's line (board docs/mocks/workspace-settings-redesign): "5 of 6 enabled providers. Block one to
-    /// keep SubAgents off it.", or the general line until the providers are read. Its button says Edit.
+    /// keep SubAgents off it. Applies account-wide.", or the general line until the providers are read. Its button says Edit.
     public static func providersLine(_ providers: [ProviderTierRow]?, blocked: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
-        guard let providers else { return l10n.t(OrbitL10n.Settings.subagentsProvidersDetail) }
-        return l10n.t(OrbitL10n.Settings.subagentsProvidersLine, [
+        guard let providers else { return l10n.t(OrbitL10n.Settings.subagentsProvidersDetailAccountWide) }
+        return l10n.t(OrbitL10n.Settings.subagentsProvidersLineAccountWide, [
+            "allowed": .number(allowedCount(providers, blocked: blocked)),
+            "total": .number(providers.count),
+        ])
+    }
+
+    /// The Account Settings Model routing row's line (`SubAgent providers`).
+    public static func accountProvidersLine(_ providers: [ProviderTierRow]?, blocked: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let providers else { return l10n.t(OrbitL10n.Settings.subagentBlockedProvidersDescription) }
+        return l10n.t(OrbitL10n.Settings.subagentsAccountProvidersLine, [
             "allowed": .number(allowedCount(providers, blocked: blocked)),
             "total": .number(providers.count),
         ])

@@ -147,6 +147,10 @@ test('settings proposals: a session files a card, and no preference is written',
       message: '"Let sessions orchestrate" gives agents more reach; only you can turn it on, in Settings.',
       settings: [{ key: 'enableOrchestration', title: 'Let sessions orchestrate', path: '/settings/general', link: 'orbit-settings:enableOrchestration' }],
     });
+    const blockedBody = response(await propose(acc, { subagentBlockedProviders: [] }).catch((e: unknown) => e));
+    assert.deepEqual(blockedBody.settings, [
+      { key: 'subagentBlockedProviders', title: 'SubAgent providers', path: '/settings/providers/routing', link: 'orbit-settings:subagentBlockedProviders' },
+    ]);
     assert.deepEqual(await cards(acc), [], 'nothing filed');
     assert.deepEqual(told, [], 'nobody told');
     assert.deepEqual(await preferences(acc), PREFERENCES, 'nothing written');

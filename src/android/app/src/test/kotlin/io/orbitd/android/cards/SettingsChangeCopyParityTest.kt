@@ -46,7 +46,7 @@ class SettingsChangeCopyParityTest {
             "approvalSettingsChanged", "approvalSettingsUndone", "ownerRequestDeclined", "approvalSettingsStale", "approvalSettingsOpen",
             "approvalSettingsTurnedOn", "approvalSettingsTurnedOff", "approvalSettingsSetFrom", "approvalSettingsAConversation", "approvalSettingsUntitled",
             "approvalSettingsEngineDefault", "approvalSettingsDefault", "approvalSettingsDefaultModels", "approvalSettingsDefaultEffort",
-            "approvalSettingsSubagentProviders"))
+            "approvalSettingsLivenessWindow"))
         assertShared("common", listOf("undo", "on", "off", "none"))
         assertShared("settings", listOf("title", "sectionNewSessions", "sectionTranslation", "sectionOrchestration", "updates", "system", "light", "dark",
             "optimizeCost", "optimizeBalance", "optimizeIntelligence", "feishuGroupModeDefault", "feishuGroupModePlan", "feishuGroupModeAcceptEdits",
@@ -78,27 +78,83 @@ class SettingsChangeCopyParityTest {
         assertFalse("the web card grew an Always allow; the Android card has none", drawn.contains("Always allow") || drawn.contains("approvalAlwaysAllow"))
     }
 
+    private fun stripComments(source: String): String = source
+        .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), " ")
+        .replace(Regex("//[^\\n]*"), "")
+
+    /** Parses `SETTING_TIER_KEYS` and `SETTING_ROWS` directly from `src/shared/src/settingsTiers.ts` so every tiered key is checked
+     *  without hardcoded lists. */
+    private data class SharedSettingRow(val key: String, val indexKey: String?, val inlineTitle: String?, val hasRow: Boolean)
+
+    private fun parseSettingsTiers(): Pair<List<String>, Map<String, SharedSettingRow>> {
+        val clean = stripComments(read("src/shared/src/settingsTiers.ts"))
+        val tierBlock = Regex("SETTING_TIER_KEYS\\s*=\\s*\\{(.*?)\\}\\s*as const", RegexOption.DOT_MATCHES_ALL)
+            .find(clean)?.groupValues?.get(1) ?: error("SETTING_TIER_KEYS block not found")
+        val tierKeys = Regex("'([A-Za-z0-9_]+)'").findAll(tierBlock).map { it.groupValues[1] }.toList()
+        assertTrue("SETTING_TIER_KEYS parsed empty", tierKeys.isNotEmpty())
+
+        val rowsBlock = Regex("SETTING_ROWS[^=]*=\\s*\\{(.*?)\\};", RegexOption.DOT_MATCHES_ALL)
+            .find(clean)?.groupValues?.get(1) ?: error("SETTING_ROWS block not found")
+        val rows = linkedMapOf<String, SharedSettingRow>()
+        Regex("([A-Za-z0-9_]+)\\s*:\\s*row\\(PERSONAL_SETTINGS\\.([A-Za-z0-9_]+)\\)").findAll(rowsBlock).forEach { m ->
+            val key = m.groupValues[1]
+            rows[key] = SharedSettingRow(key, indexKey = m.groupValues[2], inlineTitle = null, hasRow = true)
+        }
+        Regex("([A-Za-z0-9_]+)\\s*:\\s*\\{\\s*title:\\s*'([^']+)'\\s*,\\s*path:\\s*(null|'[^']+')\\s*,\\s*anchor:\\s*(null|'[^']+')\\s*\\}")
+            .findAll(rowsBlock).forEach { m ->
+                val key = m.groupValues[1]
+                val path = m.groupValues[3]
+                rows[key] = SharedSettingRow(key, indexKey = null, inlineTitle = m.groupValues[2], hasRow = path != "null")
+            }
+        return tierKeys to rows
+    }
+
     @Test fun everyRowTitleAndPageIsTheWebs() {
         val index = read("src/shared/src/settingsIndex.ts")
-        val tiers = read("src/shared/src/settingsTiers.ts")
         val pages = read("src/web/src/pages/settings/settingsIndex.ts")
-        for (key in listOf("theme", "uiLanguage", "translationEnabled", "translationLanguage", "translationAgentLanguage", "translationBilingual",
-            "notifySessionFinished", "notifyAgentMessage", "recaps", "promptSuggestions", "promptOptimizer", "acceptBetaUpdates", "modelRouting", "optimizeFor",
-            "defaultPermissionMode", "enableOrchestration", "cardFreeTaskCreates", "sandboxesEnabled")) {
-            val place = SettingsFromConversation.place(key)!!
+        val (tierKeys, sharedRows) = parseSettingsTiers()
+        assertEquals("every SETTING_TIER_KEYS entry must appear in SETTING_ROWS", tierKeys.toSet(), sharedRows.keys)
+
+        val rowKeys = sharedRows.values.filter { it.hasRow }.map { it.key }
+        val rowlessKeys = sharedRows.values.filter { !it.hasRow }.map { it.key }
+        assertTrue("expected both rows and rowless keys", rowKeys.isNotEmpty() && rowlessKeys.isNotEmpty())
+
+        for (key in rowKeys) {
+            val shared = sharedRows.getValue(key)
+            val place = SettingsFromConversation.place(key)
+            assertTrue("missing SettingsFromConversation.rows entry for $key", place != null)
+            place!!
             assertTrue("settingsIndex.ts no longer titles $key ${place.titleKey}", index.contains("titleKey: '${place.titleKey}'"))
             assertTrue("pages/settingsIndex.ts has no page ${place.webPageKey}", pages.contains("labelKey: '${place.webPageKey}'"))
+            val sectionKey = shared.indexKey ?: key
             place.sectionKey?.let { section ->
-                assertTrue("settingsChange.ts no longer files $key under $section",
-                    web.contains("${if (key == "translationAgentLanguage") "agentLanguage" else key}: '$section'"))
+                assertTrue("settingsChange.ts no longer files $key under $section", web.contains("$sectionKey: '$section'"))
             }
             assertNotEquals(SettingsFromConversation.title(key, en), SettingsFromConversation.title(key, zh))
             assertNotEquals(SettingsFromConversation.pathLabel(place, en), SettingsFromConversation.pathLabel(place, zh))
+            if (place.page == SettingsFromConversation.MODEL_ROUTING_PAGE) {
+                assertEquals("Model routing", place.webPage)
+                assertTrue(
+                    "pages/settingsIndex.ts MODEL_ROUTING_PAGE drifted",
+                    pages.contains("MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: '${place.webPage}', labelKey: '${place.webPageKey}' }"),
+                )
+                assertTrue(
+                    "settingsIndex.ts no longer lists $sectionKey under Model routing",
+                    index.contains("'$sectionKey',\n    '/settings/providers/routing',\n    '${place.title}'") ||
+                        index.contains("'$sectionKey', '/settings/providers/routing', '${place.title}'"),
+                )
+                assertEquals(null, place.sectionKey)
+                assertEquals("Settings › Model routing", SettingsFromConversation.pathLabel(place))
+            }
         }
-        // The routing switches are on the web's own Model routing page, which names no section: `Settings › Model routing`.
-        for (key in listOf("modelRouting", "optimizeFor")) assertEquals("Settings › Model routing", SettingsFromConversation.pathLabel(key))
-        for (key in listOf("defaultModel", "defaultModels", "defaultEffort", "subagentBlockedProviders"))
-            assertTrue("settingsTiers.ts no longer titles $key", tiers.contains("'${SettingsFromConversation.title(key)}'"))
+        for (key in rowlessKeys) {
+            val shared = sharedRows.getValue(key)
+            assertEquals("$key must be rowless in SettingsFromConversation", null, SettingsFromConversation.place(key))
+            val title = SettingsFromConversation.title(key)
+            assertTrue("missing SettingsFromConversation.rowless title for $key", title != key)
+            shared.inlineTitle?.let { assertEquals("rowless title mismatch for $key", it, title) }
+            assertNotEquals(title, SettingsFromConversation.title(key, zh))
+        }
         // Settings → Sandboxes (docs/sandbox-design.md §9): has its own page on web, iOS, and Android.
         assertEquals(SettingsFromConversation.SANDBOXES_PAGE, SettingsFromConversation.place("sandboxesEnabled")!!.page)
         assertEquals("Settings › Sandboxes", SettingsFromConversation.pathLabel("sandboxesEnabled"))

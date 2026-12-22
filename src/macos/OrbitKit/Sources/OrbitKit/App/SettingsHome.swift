@@ -466,6 +466,11 @@ public enum SettingsCopy {
     public static var optimizeFor: String { OrbitL10n(.en).t(OrbitL10n.Settings.optimizeFor) }
     public static var optimizeForHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.optimizeForDescription) }
 
+    // MARK: Run pinned tasks elsewhere (the web's Model routing page)
+
+    public static let runPinnedElsewhere = "Run pinned tasks elsewhere"
+    public static let runPinnedElsewhereHint = "When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way."
+
     // MARK: Suggested replies (the web page's Session defaults card)
 
     /// The account's switch for the engine's guess at the next message, on unless turned off. On iOS'
