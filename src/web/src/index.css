@@ -33292,10 +33292,6 @@ button.agent-progress-agent:hover {
   background: var(--bg-raised); box-shadow: 0 2px 10px rgba(0, 0, 0, .06); font-size: 13px; max-height: 45vh; overflow: auto; }
 /* It stops short of the Agent button, which is pinned in the same corner. */
 .wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 120px; }
-@media (max-width: 960px) {
-  /* Clear of the search beside Agent. */
-  .wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 160px; }
-}
 .wk-pv-dir > .hd { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .wk-pv-dir > .hd > .sub { color: var(--text-3); font-size: 12.5px; }
 .wk-pv-dir > .hd > .sp { flex: 1; }
@@ -33347,7 +33343,7 @@ button.agent-progress-agent:hover {
   /* The Documents block is its one line of numbers. */
   .wk-pv-dir > .line { display: block; }
   .wk-pv-dir > .groups, .wk-pv-dir > .hd > .lk { display: none; }
-  .wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 84px; }
+  .wk-page:has(> .wk-chat-corner) .wk-pv-dir { margin-right: 44px; }
 }
 /* A narrow column (a phone, or beside the chat panel) keeps a section's title and its decision. */
 @container wk-pv-secs (max-width: 620px) {
