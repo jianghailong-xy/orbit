@@ -159,26 +159,20 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         /// The record a change inside the envelope left here (§4): "Changed Codex stable check: time 10:00 →
         /// 09:00 · Undo", placed at its own `createdAt`.
         case scheduleRecord(scheduleID: String, revision: Int)
-        /// A scheduled task's change conversation (§8.2, board 03-change): Orbit's opening — the strip naming the
-        /// schedule and the schedule as it was when the conversation was opened — at the conversation's head,
-        /// before the person's first words, placed at the conversation's creation.
-        case scheduleChangeOpening
-        /// A scheduled task's run, at the head of its own session: "Scheduled run · planned 10:00, started 10:01 ·
-        /// access Check only · …" (§7.4), placed at the run's planned time.
-        case scheduleRunStrip(runID: String)
-        /// What that run reported, after its last event: placed at the run's end.
+        /// What that run reported, after its last event: placed at the run's end and gated on `!detached`.
         case scheduleRunReport(runID: String)
         /// A line recording a change of the session's permission mode, or a correction Claude refused
         /// (`PermissionModeLine.lines`), placed at its moment.
         case permissionModeLine(PermissionModeLine)
 
         /// Historical records obey the conversation's creation boundary when placed by moment.
-        /// A promotion approval placed by moment is a blocked candidate's record.
+        /// A promotion approval placed by moment is a blocked candidate's record; a `projectDone`
+        /// placed by moment is a recorded done receipt.
         public var isRecord: Bool {
             switch self {
             case .criteriaDecisionReceipt, .evidenceDecisionReceipt,
                  .acceptanceConfirmationReceipt, .ownerDecisionReceipt, .promotionReceipt,
-                 .coordinatorQuestionRecord, .promotionApproval, .permissionModeLine:
+                 .coordinatorQuestionRecord, .promotionApproval, .projectDone, .permissionModeLine:
                 return true
             default:
                 return false
@@ -189,21 +183,11 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         /// moment (`escalatedItem`, `fusePause`, pending `ownerRequest`, pending `scheduleCard`,
         /// live `crossingBatch`). When its timestamp predates the loaded window while
         /// `canPageOlder == true`, a live blocker is routed to the dedicated reachable fallback
-        /// slot rather than being stranded above `.loadOlder` or silently withheld.
+        /// slot rather than being stranded above `.loadOlder` or silently withheld. When settled
+        /// (absent from `liveBlockerIDs`), it obeys `conversationCreatedAt` clean-start filtering.
         public var canBeLiveBlocker: Bool {
             switch self {
             case .escalatedItem, .fusePause, .ownerRequest, .scheduleCard, .crossingBatch:
-                return true
-            default:
-                return false
-            }
-        }
-
-        /// Conversation prologues placed at creation/run-start time; withheld while older pages
-        /// remain (`canPageOlder == true`) without counting as hidden earlier records.
-        fileprivate var isPrologue: Bool {
-            switch self {
-            case .scheduleChangeOpening, .scheduleRunStrip:
                 return true
             default:
                 return false
@@ -317,8 +301,6 @@ public struct DeliveredDecisionCard: Identifiable, Equatable, Sendable {
         case .scheduleCard(let requestID):        return "schedule-card-\(PublicID.storageKey(requestID))"
         case .scheduleRecord(let scheduleID, let revision):
             return "schedule-record-\(PublicID.storageKey(scheduleID))@\(revision)"
-        case .scheduleChangeOpening:              return "schedule-change-opening"
-        case .scheduleRunStrip(let runID):        return "schedule-run-strip-\(PublicID.storageKey(runID))"
         case .scheduleRunReport(let runID):       return "schedule-run-report-\(PublicID.storageKey(runID))"
         case .permissionModeLine(let line):       return line.id
         }
@@ -476,42 +458,29 @@ public enum DeliveryAnchor {
     public static func onArrival(of kind: DeliveredDecisionCard.Kind,
                                  items: [TranscriptItem]) -> String? {
         switch kind {
-        case .ownerConfirmation:
+        // Live open standing questions follow the tail (trailingDecisions, below recap and above
+        // pending approvals), matching Web and Android. Once settled, they transition to `.at(...)`
+        // timeline receipts anchored to their recorded moment.
+        case .ownerConfirmation,
+             .criteriaDecision,
+             .evidenceDecision,
+             .coordinatorQuestion,
+             .startProject,
+             .criteriaChange,
+             .acceptanceConfirmation,
+             .projectDone,
+             .promotionApproval:
             return nil
         // Exhaustive rather than defaulted: a card added later has to say which of the two it is.
-        // The owner cards — the question, the merge — anchor where they arrived, like every
-        // question the platform files: what they are about happened before the read that found
-        // them.
-        //
-        // The exception that became the owner's and the pause they lift are NOT delivered this way
-        // any more: they carry a moment of their own and are placed by it (`exception(_:items:)`).
-        // Their arm here is what that rule falls back to for a stamp nothing can parse — the same
-        // arrival, kept because these two are questions still waiting on the reader: dropping one
-        // for a bad stamp would take away the only thing on screen that can be pressed.
-        //
-        // All the receipts are placed by the door's own clock rather than here —
-        // `CriteriaDecisions.receipts`, `EvidenceDecisions.receipts`,
-        // `AcceptanceConfirmations.receipt`, `OwnerConfirmations.receipts`,
-        // `PromotionCards.receipts` and `CoordinatorQuestions.receipts`: a record has no arrival of
-        // its own on a device that was not there. They answer the same question this switch asks — where a row delivered RIGHT NOW
-        // would go — and none of them is delivered that way. The last of them arrived here first,
-        // and the owner's iOS screenshot of 2026-09-20 is what that cost: three records stacked
-        // under the newest row.
-        //
-        // The start card and the change card anchor where they arrived too: both are delivered by
-        // the read that follows the coordinator's turn, and what they ask about — the plan it asked
-        // to start, the criteria it changed — is in that turn, above them. So do the two closing
-        // cards: the request is in the coordinator's turn above the done card, and the card that
-        // explains why the project is not done stays where the reader first saw it. (A project
-        // already recorded done is placed by its record's moment instead — the console's
-        // `donePlacement`.)
-        case .criteriaDecision, .criteriaDecisionReceipt, .acceptanceConfirmation,
-             .startProject, .projectDone, .projectNotDone, .criteriaChange,
+        // Mid-stream timestamped blockers (exceptions, owner requests, crossings, schedule cards)
+        // and historical records are normally placed via `.at(moment)`; their arm here is the
+        // fallback when a stamp cannot be parsed.
+        case .criteriaDecisionReceipt, .projectNotDone,
              .acceptanceConfirmationReceipt,
-             .evidenceDecision, .ownerDecisionReceipt, .evidenceDecisionReceipt,
-             .promotionApproval, .promotionReceipt, .coordinatorQuestion,
+             .ownerDecisionReceipt, .evidenceDecisionReceipt,
+             .promotionReceipt,
              .coordinatorQuestionRecord, .escalatedItem, .fusePause, .ownerRequest, .crossingBatch,
-             .scheduleCard, .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport,
+             .scheduleCard, .scheduleRecord, .scheduleRunReport,
              .permissionModeLine:
             return items.last?.id
         }
@@ -561,7 +530,8 @@ public enum DeliveryAnchor {
                                  items: [TranscriptItem]) -> DeliveredDecisionCard.Placement {
         guard let moment = PromotionCards.blockedAt(view),
               ThinkingSummary.date(moment) != nil else {
-            return .onArrival(afterItemID: items.last?.id)
+            return .onArrival(afterItemID: onArrival(of: .promotionApproval(promotionID: view.promotionId),
+                                                     items: items))
         }
         return .at(moment)
     }
@@ -574,6 +544,12 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
     /// A successor coordinator's handoff from the one before it (board 02 ③): the note card and
     /// the waits that moved here, at the top of the conversation it opened.
     case handoffReceived(SessionCoordinatorHandoffReceived)
+    /// A scheduled task's change conversation opening (§8.2, board 03-change): explicit prologue
+    /// row shown only once page 1 is loaded (`!canPageOlder`).
+    case scheduleChangeOpening
+    /// A scheduled task's run strip (and optional not-started status card) at the head of its run
+    /// session (§7.4): explicit prologue row shown only once page 1 is loaded (`!canPageOlder`).
+    case scheduleRunStrip(runID: String)
     case loadOlder(cursor: Int, hiddenRecords: Int = 0)
     /// Section header introducing live actionable mid-stream blockers whose timestamp predates the
     /// loaded window while `canPageOlder == true`, keeping them reachable at the tail instead of
@@ -619,6 +595,8 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
         switch self {
         case .createdWorkspace:      return "created-workspace"
         case .handoffReceived:       return "coordinator-handoff-received"
+        case .scheduleChangeOpening: return "schedule-change-opening"
+        case .scheduleRunStrip(let runID): return "schedule-run-strip-\(PublicID.storageKey(runID))"
         case .loadOlder(let cursor, _): return "load-older-\(cursor)"
         case .earlierBlockersHeader:    return "earlier-blockers-header"
         case .item(let item):        return item.id
@@ -649,7 +627,8 @@ public enum TranscriptRow: Identifiable, Equatable, Sendable {
         switch self {
         case .loadOlder, .working, .bottom:
             return false
-        case .createdWorkspace, .handoffReceived, .earlierBlockersHeader, .item, .turnHead,
+        case .createdWorkspace, .handoffReceived, .scheduleChangeOpening, .scheduleRunStrip,
+             .earlierBlockersHeader, .item, .turnHead,
              .steps, .agents, .transfer, .exchanges, .statusCard, .chatCard, .decisionCard,
              .approval, .recap, .queued:
             return true
@@ -720,6 +699,18 @@ public enum TranscriptRows {
         return liveBlockerIDs.contains(card.id)
     }
 
+    /// Whether a moment-placed card must obey `conversationCreatedAt` clean-start filtering:
+    /// always true for historical records (including recorded `projectDone` and blocked
+    /// `promotionApproval`), and true for terminal/settled states of dual-mode cards
+    /// (`escalatedItem`, `fusePause`, `ownerRequest`, `scheduleCard`, `crossingBatch`) when
+    /// `liveBlockerIDs` excludes them.
+    public static func obeysConversationStart(_ card: DeliveredDecisionCard,
+                                              liveBlockerIDs: Set<String>?) -> Bool {
+        if card.kind.isRecord { return true }
+        guard card.kind.canBeLiveBlocker, let liveBlockerIDs else { return false }
+        return !liveBlockerIDs.contains(card.id)
+    }
+
     public static func build(state: TranscriptState,
                              statusCards: [LocalStatusCard],
                              canPageOlder: Bool,
@@ -735,12 +726,17 @@ public enum TranscriptRows {
                              watchName: ((WatchWake, WatchWakeTarget) -> String?)? = nil,
                              handoffReceived: SessionCoordinatorHandoffReceived? = nil,
                              createdWorkspace: CreatedWorkspaceLine? = nil,
+                             scheduleChangeOpening: Bool = false,
+                             scheduleRunStripID: String? = nil,
                              chatCards: [TranscriptChatCard] = []) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
         rows.reserveCapacity(max(16, state.items.count / 4 + 8))
         if let createdWorkspace, !canPageOlder { rows.append(.createdWorkspace(createdWorkspace)) }
         // The note the conversation opened with, by the same rule: first, once the first page is in.
         if let handoffReceived, !canPageOlder { rows.append(.handoffReceived(handoffReceived)) }
+        // Schedule conversation prologues: explicit `!canPageOlder` prologue rows, never `.at(...)` cards.
+        if scheduleChangeOpening, !canPageOlder { rows.append(.scheduleChangeOpening) }
+        if let scheduleRunStripID, !canPageOlder { rows.append(.scheduleRunStrip(runID: scheduleRunStripID)) }
         // A command run before the first transcript event belongs above events that arrive later;
         // the rest are placed after the item that was last at invocation time.
         var anchored: [String: [LocalStatusCard]] = [:]
@@ -793,6 +789,8 @@ public enum TranscriptRows {
                 }
             }
             for card in cards {
+                // Schedule run reports are epilogues and never render inside a detached middle window.
+                if case .scheduleRunReport = card.kind, detached { continue }
                 switch card.placement {
                 case .onArrival(nil):
                     trailingDecisions.append(card)
@@ -801,8 +799,10 @@ public enum TranscriptRows {
                 case .at(let moment):
                     let read = clocks ?? ReceiptAnchor.Clocks(state.items)
                     clocks = read
+                    let since = Self.obeysConversationStart(card, liveBlockerIDs: liveBlockerIDs)
+                        ? conversationCreatedAt : nil
                     switch ReceiptAnchor.place(read, at: moment,
-                                               since: card.kind.isRecord ? conversationCreatedAt : nil,
+                                               since: since,
                                                detached: detached) {
                     case .after(let anchor):
                         anchoredDecisions[anchor, default: []].append(card)
@@ -813,7 +813,7 @@ public enum TranscriptRows {
                             if seenEarlierBlockerIDs.insert(card.id).inserted {
                                 earlierLiveBlockers.append(card)
                             }
-                        } else if !card.kind.isPrologue {
+                        } else {
                             seenHiddenRecordIDs.insert(card.id)
                         }
                     case .afterWindow, .beforeConversation, .unplaceable:

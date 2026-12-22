@@ -236,15 +236,15 @@ final class PromotionPlacementTests: XCTestCase {
                        ["i1", "i2", "promotion-pr-2", "i3", "transcript-bottom"])
     }
 
-    /// A candidate still ASKING has no moment of its own, and keeps the rule every question has: it
-    /// arrives where the read found it. Ninety-nine of these are ordinary; the hundredth is the one
-    /// that must not walk up the conversation when main moves under its check.
-    func testACandidateStillAskingIsDeliveredWhereItArrived() {
+    /// A candidate still ASKING follows the tail in `trailingDecisions` (matching Web and Android),
+    /// rather than freezing onto `items.last?.id` at delivery; once blocked or merged it transitions
+    /// to a `.at(...)` timeline record.
+    func testACandidateStillAskingFollowsTheTail() {
         let items = transcript()
         XCTAssertEqual(PromotionCards.blockedAt(asking()), nil)
         XCTAssertEqual(DeliveryAnchor.promotion(asking(), items: items),
-                       .onArrival(afterItemID: "i3"))
-        XCTAssertEqual(rows(items: items, cards: [approval(asking(), items: items)]),
+                       .onArrival(afterItemID: nil))
+        XCTAssertEqual(rows(items: items, cards: [approval(asking(), items: Array(items.prefix(1)))]),
                        ["i1", "i2", "i3", "promotion-pr-3", "transcript-bottom"])
     }
 
@@ -256,7 +256,7 @@ final class PromotionPlacementTests: XCTestCase {
         let items = transcript()
         for view in [blocked(at: nil), blocked(at: "some time last Tuesday")] {
             XCTAssertEqual(DeliveryAnchor.promotion(view, items: items),
-                           .onArrival(afterItemID: "i3"))
+                           .onArrival(afterItemID: nil))
             XCTAssertEqual(rows(items: items, cards: [approval(view, items: items)]),
                            ["i1", "i2", "i3", "promotion-pr-2", "transcript-bottom"])
         }

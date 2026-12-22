@@ -130,25 +130,26 @@ final class OwnerConfirmationPlacementTests: XCTestCase {
                        ["i1", "i2", cardID, "working-indicator", "transcript-bottom"])
     }
 
-    // MARK: what this change may not take with it
+    // MARK: live open standing questions align at the tail (Option C)
 
-    /// The other delivered cards sit where they ARRIVED, on purpose: a proposal delivered an hour
-    /// ago must not walk back down to the tail every time somebody speaks, which is what the
-    /// "N open questions below" bar points up at. Only the confirmation's arrival is somebody
-    /// else's clock, so only the confirmation moved.
-    func testTheOtherDeliveredQuestionsStillStayWhereTheyArrived() {
+    /// Live open standing questions (`criteriaDecision`, `evidenceDecision`, `coordinatorQuestion`,
+    /// `startProject`, `criteriaChange`, `acceptanceConfirmation`, asking `projectDone`, asking
+    /// `promotionApproval`) follow the tail in `trailingDecisions` (matching Web and Android) rather
+    /// than freezing onto `items.last?.id` at delivery, transitioning to `.at(decidedAt)` timeline
+    /// receipts once settled.
+    func testLiveOpenStandingQuestionsFollowTheTailMatchingWebAndAndroid() {
         let atDelivery = [question("i1")]
         let items = [question("i1"), report("i2")]
         let criteria = deliveredNow(.criteriaDecision(intentID: "in-1"), into: atDelivery)
         let evidence = deliveredNow(.evidenceDecision(taskID: taskID, evidenceRevision: "2"),
                                     into: atDelivery)
         let settlement = deliveredNow(.acceptanceConfirmation, into: atDelivery)
-        XCTAssertEqual(criteria.placement, .onArrival(afterItemID: "i1"))
-        XCTAssertEqual(evidence.placement, .onArrival(afterItemID: "i1"))
-        XCTAssertEqual(settlement.placement, .onArrival(afterItemID: "i1"))
+        XCTAssertEqual(criteria.placement, .onArrival(afterItemID: nil))
+        XCTAssertEqual(evidence.placement, .onArrival(afterItemID: nil))
+        XCTAssertEqual(settlement.placement, .onArrival(afterItemID: nil))
         XCTAssertEqual(rows(items: items, cards: [criteria, evidence, settlement]),
-                       ["i1", "criteria-decision-in-1", "evidence-decision-\(taskID)@2",
-                        "acceptance-confirmation", "i2", "transcript-bottom"])
+                       ["i1", "i2", "criteria-decision-in-1", "evidence-decision-\(taskID)@2",
+                        "acceptance-confirmation", "transcript-bottom"])
     }
 
     // MARK: the record of an answer, where it was MADE

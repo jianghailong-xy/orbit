@@ -1346,6 +1346,8 @@ private final class TranscriptRowsMemo {
         let recap: RecapCard?
         let handoffReceived: SessionCoordinatorHandoffReceived?
         let createdWorkspace: CreatedWorkspaceLine?
+        let scheduleChangeOpening: ScheduleChangeOpening?
+        let scheduleRunStripID: String?
         let chatCards: [TranscriptChatCard]
         let watches: [String: WatchSessionSummary]
         let settledFoldsOpen: Set<String>
@@ -2160,6 +2162,8 @@ struct TranscriptView: View {
             recap: recapCard,
             handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
             createdWorkspace: console.createdWorkspaceLine,
+            scheduleChangeOpening: console.scheduleChangeOpening,
+            scheduleRunStripID: console.scheduleRun?.run.id,
             chatCards: chatCards?.cards ?? [],
             watches: app.watches?.summaries ?? [:],
             settledFoldsOpen: settledFoldsOpen)
@@ -2191,6 +2195,8 @@ struct TranscriptView: View {
                              watchName: watchWakeName,
                              handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
                              createdWorkspace: console.createdWorkspaceLine,
+                             scheduleChangeOpening: console.scheduleChangeOpening != nil,
+                             scheduleRunStripID: console.scheduleRun?.run.id,
                              chatCards: chatCards?.cards ?? [])
     }
 
@@ -2313,6 +2319,10 @@ struct TranscriptView: View {
                     createdAt: conversationCreatedAt)) {
                 app.route(to: .session(received.handoffFromSessionId))
             }
+        case .scheduleChangeOpening:
+            ScheduleChangeOpeningRowView(console: console).orbitCardWidth()
+        case .scheduleRunStrip:
+            ScheduleRunStripRowView(console: console).orbitCardWidth()
         case .loadOlder(_, let hiddenRecords):
             // List laziness keeps this un-materialized — and the fetch un-fired — while the user
             // stays at the tail.

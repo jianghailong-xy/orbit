@@ -178,25 +178,19 @@ final class ExceptionCardPlacementTests: XCTestCase {
 
     // MARK: (c) the card that asks for a merge keeps the rule it has
 
-    /// The exception rule is for the two cards whose moment IS the item's own: the merge a person is
-    /// asked to approve still arrives the way a question does — what it is about happened before the
-    /// read found it — so it anchors where it arrived and this change did not move it.
-    ///
-    /// ONE OF ITS FOUR STATES IS NOT A QUESTION, and has a moment of its own like the two above: a
-    /// candidate a check BLOCKED is delivered at `decided_at` rather than at arrival
-    /// (`DeliveryAnchor.promotion`, added 2026-09-24 — `PromotionPlacementTests`). The arrival
-    /// anchor below is the one this switch hands back for a candidate still asking.
-    func testAMergeApprovalStillAnchorsWhereItArrived() {
+    /// A merge approval still asking follows the tail in `trailingDecisions` (matching Web and
+    /// Android), while a candidate a check BLOCKED is delivered at `decided_at`
+    /// (`DeliveryAnchor.promotion` — `PromotionPlacementTests`).
+    func testAMergeApprovalFollowsTheTailWhileAsking() {
         let items = transcript()
-        XCTAssertEqual(DeliveryAnchor.onArrival(of: .promotionApproval(promotionID: "pr-1"),
-                                                items: items),
-                       "i3")
+        XCTAssertNil(DeliveryAnchor.onArrival(of: .promotionApproval(promotionID: "pr-1"),
+                                              items: items))
         // The new rule agrees, for the state that is still a question: it is not a second rule.
         let asking = ProjectPromotionView(
             promotionId: "pr-1", state: .ready, sourceRef: "refs/heads/project/34ODo",
             sourceSha: "58f3a4711d0c", upstreamRef: "refs/heads/main",
             askedAt: "2026-09-21T09:25:00.000Z", recheckedAt: nil, decidedAt: nil, merged: nil)
         XCTAssertEqual(DeliveryAnchor.promotion(asking, items: items),
-                       .onArrival(afterItemID: "i3"))
+                       .onArrival(afterItemID: nil))
     }
 }

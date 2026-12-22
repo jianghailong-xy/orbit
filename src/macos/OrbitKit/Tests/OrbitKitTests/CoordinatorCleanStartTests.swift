@@ -126,4 +126,60 @@ final class CoordinatorCleanStartTests: XCTestCase {
             decisionCards: [hidden, head, future], detached: true, conversationCreatedAt: createdAt)
         XCTAssertEqual(detached.map(\.id), ["load-older-10"] + state.items.map(\.id) + ["transcript-bottom"])
     }
+
+    /// Terminal/settled states of dual-mode cards (recorded `projectDone`, answered `crossingBatch`,
+    /// settled `escalatedItem`, settled `ownerRequest`) obey `conversationCreatedAt` clean-start
+    /// filtering, while live states still cross a coordinator handoff boundary.
+    func testTerminalDualModeCardsObeyConversationCreatedAtWhileLiveOnesCrossBoundary() throws {
+        let fixture = try fixture()
+        let createdAt = try XCTUnwrap(fixture["createdAt"] as? String)
+        var state = TranscriptState()
+        state.items = try items(fixture)
+        state.oldestSeq = 1
+
+        let beforeStamp = "2026-11-15T09:00:00.000Z"
+        let afterStamp = "2026-11-16T15:05:00.000Z"
+
+        let oldDone = DeliveredDecisionCard(kind: .projectDone, placement: .at(beforeStamp))
+        let oldCrossing = DeliveredDecisionCard(kind: .crossingBatch(batchID: "crossing-batch-old"),
+                                                placement: .at(beforeStamp))
+        let liveCrossing = DeliveredDecisionCard(kind: .crossingBatch(batchID: "crossing-batch-live"),
+                                                 placement: .at(beforeStamp))
+        let oldOwnerReq = DeliveredDecisionCard(kind: .ownerRequest(requestID: "req-old"),
+                                                placement: .at(beforeStamp))
+        let liveOwnerReq = DeliveredDecisionCard(kind: .ownerRequest(requestID: "req-live"),
+                                                 placement: .at(beforeStamp))
+        let oldException = DeliveredDecisionCard(kind: .escalatedItem(itemID: "ex-old"),
+                                                 placement: .at(beforeStamp))
+        let liveException = DeliveredDecisionCard(kind: .escalatedItem(itemID: "ex-live"),
+                                                  placement: .at(beforeStamp))
+        let afterCrossing = DeliveredDecisionCard(kind: .crossingBatch(batchID: "crossing-batch-new"),
+                                                  placement: .at(afterStamp))
+
+        let liveIDs: Set<String> = [liveCrossing.id, liveOwnerReq.id, liveException.id]
+        let rows = TranscriptRows.build(
+            state: state, statusCards: [], canPageOlder: false, showWorkingIndicator: false,
+            decisionCards: [oldDone, oldCrossing, liveCrossing, oldOwnerReq, liveOwnerReq,
+                            oldException, liveException, afterCrossing],
+            liveBlockerIDs: liveIDs,
+            conversationCreatedAt: createdAt)
+        let rowIDs = rows.map(\.id)
+
+        XCTAssertFalse(rowIDs.contains(oldDone.id), "recorded projectDone before createdAt must be hidden")
+        XCTAssertFalse(rowIDs.contains(oldCrossing.id), "answered crossingBatch before createdAt must be hidden")
+        XCTAssertFalse(rowIDs.contains(oldOwnerReq.id), "settled ownerRequest before createdAt must be hidden")
+        XCTAssertFalse(rowIDs.contains(oldException.id), "settled exception before createdAt must be hidden")
+
+        XCTAssertTrue(rowIDs.contains(liveCrossing.id), "live crossingBatch crosses handoff boundary")
+        XCTAssertTrue(rowIDs.contains(liveOwnerReq.id), "live ownerRequest crosses handoff boundary")
+        XCTAssertTrue(rowIDs.contains(liveException.id), "live exception crosses handoff boundary")
+        XCTAssertTrue(rowIDs.contains(afterCrossing.id), "answered crossingBatch after createdAt is kept")
+
+        // Recorded projectDone at/after conversationCreatedAt renders normally.
+        let newDone = DeliveredDecisionCard(kind: .projectDone, placement: .at(afterStamp))
+        let newDoneRows = TranscriptRows.build(
+            state: state, statusCards: [], canPageOlder: false, showWorkingIndicator: false,
+            decisionCards: [newDone], liveBlockerIDs: [], conversationCreatedAt: createdAt)
+        XCTAssertTrue(newDoneRows.map(\.id).contains(newDone.id))
+    }
 }

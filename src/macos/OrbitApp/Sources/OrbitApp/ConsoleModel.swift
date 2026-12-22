@@ -6448,7 +6448,7 @@ final class ConsoleModel {
             case .scheduleCard(let requestID):
                 // Create or Allow on the card itself, by pressing.
                 return waiting(scheduleCard(requestID)?.isPending == true, question: false)
-            case .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport, .permissionModeLine:
+            case .scheduleRecord, .scheduleRunReport, .permissionModeLine:
                 return nil
             }
         }
@@ -6525,6 +6525,8 @@ final class ConsoleModel {
         let localStatusCards: [LocalStatusCard]
         let showWorkingIndicator: Bool
         let conversationCreatedAt: String?
+        let scheduleChangeOpening: Bool
+        let scheduleRunStripID: String?
     }
 
     /// Cached row order reported by `TranscriptView` for the current snapshot (includes view-only
@@ -6544,7 +6546,9 @@ final class ConsoleModel {
             permissionModeCards: permissionModeCards,
             localStatusCards: localStatusCards,
             showWorkingIndicator: showWorkingIndicator,
-            conversationCreatedAt: conversationCreatedAt)
+            conversationCreatedAt: conversationCreatedAt,
+            scheduleChangeOpening: scheduleChangeOpening != nil,
+            scheduleRunStripID: scheduleRun?.run.id)
     }
 
     /// The assembled `[TranscriptRow]` id order and index map for `openBelowRows` and `side(ofRow:)`.
@@ -6568,7 +6572,9 @@ final class ConsoleModel {
             clocks: receiptClocks,
             detached: detached,
             liveBlockerIDs: liveBlockerCardIDs,
-            conversationCreatedAt: conversationCreatedAt)
+            conversationCreatedAt: conversationCreatedAt,
+            scheduleChangeOpening: scheduleChangeOpening != nil,
+            scheduleRunStripID: scheduleRun?.run.id)
         let rowIDs = built.map(\.id)
         var rowIndices: [String: Int] = [:]
         rowIndices.reserveCapacity(rowIDs.count)
@@ -7209,15 +7215,10 @@ final class ConsoleModel {
         let read = try? await api.sessionScheduleCards(sessionID: sessionID)
         if let read {
             if scheduleCards != read { scheduleCards = read }
-            // A change conversation opens with Orbit's message, before the person's first words (§8.2): the
-            // strip naming the schedule and the opening, at the head of the transcript. Placed at the
-            // conversation's creation, which precedes every row; without it there is no moment to place it
-            // by yet, and the next read (a reconnect, the minute) delivers it.
+            // A change conversation opens with Orbit's message, before the person's first words (§8.2):
+            // rendered as an explicit `!canPageOlder` prologue row in `TranscriptRows`.
             if let change = read.change {
                 if scheduleChangeOpening != change { scheduleChangeOpening = change }
-                if let createdAt = conversationCreatedAt {
-                    deliver(.scheduleChangeOpening, placement: .at(createdAt))
-                }
             }
             var said: [(at: String, kind: DeliveredDecisionCard.Kind)] = []
             for card in read.cards {
@@ -7245,7 +7246,6 @@ final class ConsoleModel {
         guard let detail = try? await api.schedule(run.scheduleId) else { return }
         scheduleRun = (detail.schedule, run)
         scheduleRunDetail = detail
-        deliver(.scheduleRunStrip(runID: run.id), placement: .at(run.plannedAt))
         if let ended = run.endedAt, ScheduleDisplay.runEnded(run.state) {
             deliver(.scheduleRunReport(runID: run.id), placement: .at(ended))
         }
@@ -7278,7 +7278,6 @@ final class ConsoleModel {
         guard let found else { return }
         scheduleRun = (found.0, found.1)
         scheduleRunDetail = try? await api.schedule(found.0.id)
-        deliver(.scheduleRunStrip(runID: found.1.id), placement: .at(found.1.plannedAt))
         if let ended = found.1.endedAt, ScheduleDisplay.runEnded(found.1.state) {
             deliver(.scheduleRunReport(runID: found.1.id), placement: .at(ended))
         }
@@ -7432,8 +7431,19 @@ final class ConsoleModel {
     private func deliver(_ kind: DeliveredDecisionCard.Kind,
                          placement: DeliveredDecisionCard.Placement) {
         let card = DeliveredDecisionCard(kind: kind, placement: placement)
-        guard !closedCards.contains(card.id), !decisionCards.contains(where: { $0.id == card.id })
-        else { return }
+        guard !closedCards.contains(card.id) else { return }
+        if let idx = decisionCards.firstIndex(where: { $0.id == card.id }) {
+            let existing = decisionCards[idx].placement
+            if existing != placement {
+                switch (existing, placement) {
+                case (.onArrival(.some), .onArrival(.some)):
+                    break
+                default:
+                    decisionCards[idx] = card
+                }
+            }
+            return
+        }
         decisionCards.append(card)
         // A card arriving by a read of its own — an owner request comes from the account's list, not
         // from a publish or the ruler's read — may be the one a project row's tap is waiting for.
