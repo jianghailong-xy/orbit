@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WikiChatDraftView, WikiPlanVersion } from '@orbit/shared';
 import { WikiDraftCard, WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
 import { WikiPlanPreviewPage } from './WikiPlanPreview';
-import { wikiPlanFoldLine, wikiPlanMapTicks, wikiPlanPreview, wikiPlanPreviewBlocks } from '../lib/wikiPlanPreview';
+import { wikiPlanDirectory, wikiPlanDirFoldLine, wikiPlanFoldLine, wikiPlanMapTicks, wikiPlanPreview, wikiPlanPreviewBlocks, wikiPlanPreviewChips } from '../lib/wikiPlanPreview';
 
 /**
  * A plan card's change laid over its version (board docs/mocks/wiki-plan-change-diff): the rows and stops the page and
@@ -70,14 +70,15 @@ describe('wikiPlanPreview', () => {
       ['3.1 §2–3 added', ['sec:run:s6', 'sec:run:s7']],
       ['3.1 §6 changed', ['sec:run:s5']],
     ]);
-    expect(preview.counts).toEqual({ added: 2, removed: 1, changed: 2, renumbered: 3, fields: 1 });
+    expect(preview.counts).toEqual({ added: 2, removed: 1, changed: 2, moved: 0, renumbered: 3, fields: 1, categories: 0 });
+    expect(preview.fieldNames).toEqual(['question']);
     const fold = wikiPlanPreviewBlocks(doc.rows).find((block) => 'fold' in block) as { fold: typeof doc.rows };
     expect(wikiPlanFoldLine(fold.fold)).toBe('2 unchanged, were §3–§4');
   });
 
   it('a long document shares ticks, each wearing its most telling kind', () => {
     const rows = wikiPlanPreview(BASE, CHANGE)!.docs[0]!.rows;
-    expect(wikiPlanMapTicks(rows, 3)).toEqual(['changed', 'added', 'changed']);
+    expect(wikiPlanMapTicks(rows, 3)).toEqual(['removed', 'added', 'changed']);
     expect(wikiPlanMapTicks(rows)).toHaveLength(7);
   });
 
@@ -134,6 +135,7 @@ function Where() {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   card = draft();
+  sessionStorage.clear();
   writes = [];
   refuseDropOf = null;
   vi.stubGlobal('fetch', vi.fn(serve));
@@ -161,6 +163,85 @@ async function press(label: string) {
   await settle();
 }
 
+describe('the Documents block (board 04 ④)', () => {
+  const doc = (category: string, slug: string, title: string, sections = [sec('s1', 'One')]) => ({
+    id: slug, position: 0, category, slug, title, question: 'q?', audience: ['Server'], scopeIn: [], scopeOut: [],
+    length: { min: 1000, max: 9000 }, protected: false, extra: {}, sections,
+  });
+  const cats = [
+    { key: 'session', title: 'Session', question: '', forAgents: false, extra: {} },
+    { key: 'runner', title: 'Runner', question: '', forAgents: false, extra: {} },
+  ];
+  const base = {
+    version: 9,
+    categories: cats,
+    docs: [
+      doc('session', 'run', 'Session runtime', [sec('s1', 'Overview'), sec('s2', 'Old states'), sec('s3', 'Resume')]),
+      doc('session', 'sync', 'Sync'),
+      doc('runner', 'r1', 'Runner register'), doc('runner', 'mv', 'Runner resume'), doc('runner', 'r3', 'Sandboxes'),
+      doc('runner', 'r4', 'Heartbeat'), doc('runner', 'r5', 'Drain'),
+    ],
+  } as unknown as WikiPlanVersion;
+  const draftDoc = (category: string, slug: string, title: string, sections = [input('s1', 'One')]) => ({
+    category, slug, title, question: 'q?', audience: ['Server'], scopeIn: [], scopeOut: [], length: { min: 1000, max: 9000 }, sections,
+  });
+  const viewDoc = (slug: string, title: string, number: string, added: boolean, category: string, fields: string[], sections: unknown[]) =>
+    ({ slug, title, number, added, category: { key: category, title: category, opens: category === 'release' }, fields, sections });
+  // run gives §2 to a new document, state; mv moves to Session and is renamed; release opens with rel.
+  const change = {
+    baseVersion: 9,
+    version: null,
+    docs: [
+      viewDoc('run', 'Session runtime', '1.1', false, 'session', [], []),
+      viewDoc('state', 'State model', '1.3', true, 'session', [], [{ key: 's2', title: 'Phases', number: 2, edit: 'added', fields: [], covers: 'Phases.' }]),
+      viewDoc('mv', 'Session resume on the runner', '2.2', false, 'session', ['title', 'category'], []),
+      viewDoc('rel', 'Two-stage release', '3.1', true, 'release', [], [{ key: 's1', title: 'One', number: 1, edit: 'added', fields: [], covers: 'One.' }]),
+    ],
+    moves: [{ title: 'Old states', from: { doc: 'run', number: '1.1', key: 's2', section: 2 }, to: { doc: 'state', number: '1.3', key: 's1', section: 1 }, fields: [], covers: null }],
+    draft: {
+      categories: [{ key: 'release', title: 'Release', question: 'q', forAgents: false }],
+      docs: [
+        draftDoc('session', 'run', 'Session runtime', [input('s1', 'Overview'), input('s3', 'Resume')]),
+        draftDoc('session', 'state', 'State model', [input('s1', 'Old states'), input('s2', 'Phases')]),
+        draftDoc('session', 'mv', 'Session resume on the runner'),
+        draftDoc('release', 'rel', 'Two-stage release'),
+      ],
+    },
+    dropped: [],
+  } as unknown as NonNullable<WikiChatDraftView['change']>;
+
+  it('says what the change does to the documents: a move out, a new document by its neighbour, a category move with its ghost and the numbers behind it', () => {
+    const preview = wikiPlanPreview(base, change)!;
+    expect(wikiPlanPreviewChips(preview).map((chip) => chip.text)).toEqual(['+2 documents', '+1 category', '+2 sections', '1 moved', 'Document title · category']);
+    const groups = wikiPlanDirectory(base, change, preview);
+    const lines = groups.map((group) => [
+      group.title,
+      group.opens,
+      group.rows.map((one) => ('fold' in one ? `fold ${wikiPlanDirFoldLine(one.fold)}` : `${one.row.kind} ${one.row.number} ${one.row.title} | ${one.row.note}`)),
+    ]);
+    expect(lines).toEqual([
+      ['Session', false, [
+        'changed 1.1 Session runtime | 1 → 1.3',
+        'added 1.3 State model | new · 2 sections · after 1.2 Sync',
+        'moved 1.4 Session resume on the runner | from 2.2 · Runner · renamed',
+      ]],
+      ['Runner', false, [
+        'ghost 2.2 Runner resume | → 1.4',
+        'shifted 2.2 Sandboxes | was 2.3',
+        'fold 2.3–2.4 · 2 move up one, were 2.4–2.5',
+      ]],
+      ['Release', true, ['added 3.1 Two-stage release | new · 1 section']],
+    ]);
+    const moved = groups[0]!.rows[2]!;
+    expect('row' in moved && moved.row.titleBefore).toBe('Runner resume');
+    // The move belongs to both of its documents: dropping it says so on the one it leaves.
+    const stop = preview.docs[0]!.rows.find((row) => row.movedTo)!.stop!;
+    expect('row' in groups[0]!.rows[1]! && groups[0]!.rows[1]!.row.stops).toContain(stop);
+    const after = wikiPlanDirectory(base, change, preview, new Set([stop]));
+    expect('row' in after[0]!.rows[0]! && after[0]!.rows[0]!.row.note).toBe('1 move dropped');
+  });
+});
+
 describe('the plan card with its draft (board 02 ②)', () => {
   it('is compact: counts, a change map and its Why, and the whole card opens Preview in wiki', async () => {
     const calls: string[] = [];
@@ -180,9 +261,11 @@ describe('the plan card with its draft (board 02 ②)', () => {
       );
     });
     await settle();
-    expect([...container.querySelectorAll('.wk-pv-chip')].map((one) => one.textContent)).toEqual(['+2 sections', '−1 section', '~2 changed', '1 field']);
-    expect([...container.querySelectorAll('.wk-pv-map .ticks > i')].map((one) => one.className)).toEqual(['changed', 'removed', 'added', 'added', 'same', 'same', 'changed']);
+    expect([...container.querySelectorAll('.wk-pv-chip')].map((one) => one.textContent)).toEqual(['+2 sections', '−1 section', '~2 changed', 'Document question']);
+    expect([...container.querySelectorAll('.wk-pv-map .tk > i')].map((one) => one.className)).toEqual(['changed', 'removed', 'added', 'added', 'same', 'same', 'changed']);
     expect(container.querySelector('.wk-pv-map .cap')?.textContent).toBe('6 sections, was 5');
+    expect(container.querySelector('.wk-pv-map .ticks')?.getAttribute('title')).toBe('§2–3 added, §1 and §6 changed, 1 removed');
+    expect(container.querySelector('.wk-pv-door-b')?.getAttribute('aria-label')).toBe('Preview in wiki: 3.1 Session runtime');
     expect(container.querySelector('.wk-pv-why b')?.textContent).toBe('Why');
     // No outline and no Rewrites on the card: the preview has them.
     expect(container.querySelector('.wk-draft-kv')).toBeNull();
@@ -194,6 +277,34 @@ describe('the plan card with its draft (board 02 ②)', () => {
     expect(calls).toEqual(['preview D1', 'preview D1', 'preview D1']);
     await act(async () => button('Discard').click());
     expect(calls).toEqual(['preview D1', 'preview D1', 'preview D1']);
+  });
+
+  it("shares the preview's review: it says how far it is, and its Apply sends the same drops", async () => {
+    // The owner kept the document's fields and dropped §1's change in the preview, then closed it.
+    const stops = wikiPlanPreview(BASE, CHANGE)!.stops;
+    sessionStorage.setItem('orbit.wikiPlanReview.D1', JSON.stringify({
+      sig: stops.map((stop) => stop.ids.join(',')).join('|'), decisions: [[0, 'kept'], [1, 'dropped']], at: 2, open: false,
+    }));
+    const host: WikiDraftCardHost = {
+      spaceId: SPACE, openSection: () => {}, openEntry: () => {}, openReview: () => {}, openSettings: () => {},
+      openPlan: () => {}, previewPlan: () => {}, send: async () => {}, focus: null,
+    };
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client()}>
+          <MemoryRouter>
+            <WikiDraftCardCtx.Provider value={host}>
+              <WikiDraftCard draftId="D1" />
+            </WikiDraftCardCtx.Provider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('.wk-pv-pill')?.textContent).toBe('2 of 5 reviewed · 1 dropped');
+    await press('Apply 4 of 5 & rebuild');
+    expect(writes.at(-1)).toEqual({ path: '/api/wiki/chat-drafts/D1/apply', body: { dropped: ['sec:run:s1'] } });
+    expect(sessionStorage.getItem('orbit.wikiPlanReview.D1')).toBeNull();
   });
 });
 
@@ -213,14 +324,14 @@ describe('Preview in wiki (board ③ ④)', () => {
     });
     await settle();
   }
-  const at = () => container.querySelector('.wk-pv-step .at')!.textContent;
-  const current = () => container.querySelector('.cur')?.id;
+  const at = () => container.querySelector('.wk-pv-step .at .long')!.textContent;
+  const current = () => container.querySelector('.wk-pv-doc .cur')?.id;
 
   it('steps through the changes with Next and N, and outlines the one it is at', async () => {
     await open();
     expect(at()).toBe('Change 1 of 5');
     expect(current()).toBe('wk-pv-run-fields');
-    await press('Next ›');
+    await press('›');
     expect(at()).toBe('Change 2 of 5');
     expect(current()).toBe('wk-pv-run-s1');
     await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n' })));
@@ -232,17 +343,32 @@ describe('Preview in wiki (board ③ ④)', () => {
     refuseDropOf = 'sec:run:s2';
     await open();
     await press('Keep');
-    expect(container.querySelector('.wk-pv-bar .sub')!.textContent).toContain('1 kept · 0 dropped · 4 left');
+    expect(container.querySelector('.wk-pv-bar .sub')!.textContent).toBe('4 not reviewed');
+    expect(container.querySelector('#wk-pv-run-fields .wk-pv-tag')!.textContent).toBe('✓ Kept');
     await press('Drop');
     expect(writes.at(-1)).toEqual({ path: '/api/wiki/chat-drafts/D1/check', body: { dropped: ['sec:run:s1'] } });
     expect(at()).toBe('Change 3 of 5');
+    expect(container.querySelector('.wk-pv-bar .sub')!.textContent).toBe('1 dropped · 3 not reviewed');
+    expect(container.querySelector('#wk-pv-run-s1 .wk-pv-tag')!.textContent).toBe('Dropped');
     await press('Drop');
     expect(container.querySelector('.wk-pv-gate')!.textContent).toContain('Can’t drop this change.');
     expect(container.querySelector('.wk-pv-gate')!.textContent).toContain('3.1 would be over its length');
     expect(at()).toBe('Change 3 of 5');
-    expect(button('Apply kept & rebuild')).toBeTruthy();
-    await press('Apply kept & rebuild');
+    expect(button('Apply 4 of 5 & rebuild')).toBeTruthy();
+    await press('Apply 4 of 5 & rebuild');
     expect(writes.at(-1)).toEqual({ path: '/api/wiki/chat-drafts/D1/apply', body: { dropped: ['sec:run:s1'] } });
     expect(where).toBe('/wiki/ops/plan');
+  });
+
+  it('Discard draft goes at once with nothing decided, and asks first once a change is decided', async () => {
+    await open();
+    await press('Keep');
+    await press('Discard draft');
+    expect(writes.some((one) => one.path.endsWith('/discard'))).toBe(false);
+    expect(container.querySelector('.wk-pv-confirm')!.textContent).toContain('All 5 changes go, with the 1 you kept and the 0 you dropped.');
+    await act(async () => container.querySelector<HTMLButtonElement>('.wk-pv-confirm .orbit-button-danger')!.click());
+    await settle();
+    expect(writes.at(-1)!.path).toBe('/api/wiki/chat-drafts/D1/discard');
+    expect(sessionStorage.getItem('orbit.wikiPlanReview.D1')).toBeNull();
   });
 });

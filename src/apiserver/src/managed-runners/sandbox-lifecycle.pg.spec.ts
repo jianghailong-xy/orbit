@@ -329,7 +329,6 @@ Module._load = function (request) {
     await w.drive(device.id, 'QUEUED');
     const second = await create(120, null);
     assert.deepEqual([second.state, second.queuedFrom], ['QUEUED', 'STARTING']);
-    await assert.rejects(create(30, null), /two compute reservations/);
     const queued = await capture();
     assert.deepEqual(queued.session.map((row: { kind: string; profile: string; state: string }) => [row.kind, row.profile, row.state]),
       [['ANDROID', 'api36-phone', 'QUEUED']]);
@@ -388,7 +387,9 @@ Module._load = function (request) {
     assert.equal(w.cluster.object('pods', device.podName!), undefined);
     const linux = await w.lifecycle.create({ ...request, cpuMillis: 2000 });
     assert.equal(linux.state, 'RESOLVING');
-    await assert.rejects(w.lifecycle.create({ ...request, kind: 'ANDROID' }), /two compute reservations/);
+    const third = await w.lifecycle.create({ ...request, kind: 'ANDROID' });
+    assert.deepEqual([third.state, third.queueCause], ['QUEUED', 'BEHIND'], 'admitted beside two that hold compute, and queued behind the one that waits for a slot');
+    await w.lifecycle.stop(accountId, third.id, 'AGENT');
     w.cluster.scheduler = null;
     w.later(30_000);
     await w.lifecycle.queuePass();

@@ -89,6 +89,8 @@ export interface SandboxWorldOptions {
   enabled?: boolean;
   /** Android and Windows on, over a KVM Node that is ready. Default off. */
   kvm?: boolean;
+  /** The KVM Node's allocatable slots, with `kvm`. Default 8. */
+  kvmSlots?: number;
   /** Another apiserver of an existing world's deployment: same profile, cluster and clock. */
   sameDeploymentAs?: SharedDeployment;
 }
@@ -168,6 +170,11 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         played.mounts = played.mounts.filter((m) => m.id !== mountId);
         return exec.exit(0);
       }
+      if (exec.command[0] === '/.orbit/orbit-emu-init') {
+        assert.deepEqual(exec.command.slice(1), ['ctl', 'status']);
+        exec.stdout(JSON.stringify({ phase: 'ready', ready: true, profile: 'api36-phone' }));
+        return exec.exit(0);
+      }
       if (exec.command[0] === WINDOWS_INIT) {
         assert.deepEqual(exec.command.slice(1), ['ctl', 'status']);
         exec.stdout(JSON.stringify({ phase: 'ready', ready: true, profile: 'win11-dev' }));
@@ -198,7 +205,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     ...(options.kvm && {
       getNode: async (name: string) => ({
         metadata: { name, labels: { 'kubernetes.io/hostname': name, 'kubernetes.io/os': 'linux', 'kubernetes.io/arch': 'amd64' } },
-        status: { conditions: [{ type: 'Ready', status: 'True' }], allocatable: { 'devices.kubevirt.io/kvm': '8' } },
+        status: { conditions: [{ type: 'Ready', status: 'True' }], allocatable: { 'devices.kubevirt.io/kvm': String(options.kvmSlots ?? 8) } },
       }),
     }),
     pods: {

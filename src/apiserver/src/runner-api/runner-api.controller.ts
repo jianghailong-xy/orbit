@@ -9334,6 +9334,7 @@ export class RunnerApiController {
         ? await closeUnansweredRequests(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
             lastAssistantText: current.lastAssistantText,
           })
@@ -9345,6 +9346,7 @@ export class RunnerApiController {
         ? await abandonUnansweredReviews(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
           })
         : [];
@@ -9454,7 +9456,11 @@ export class RunnerApiController {
         : nextStatus === RunStatus.AWAITING_INPUT
           ? await settleChecksOfEndedRun(tx, { sessionId, taskId: current.taskId },
             `its run stopped without calling ${CRITERION_CHECK_REPORT_TOOL}`,
-            { runningBgJobs: current.runningBgJobs, retryAt: retryArmAt ?? current.retryAt })
+            {
+              runningBgJobs: current.runningBgJobs,
+              runningSubagents: current.runningSubagents,
+              retryAt: retryArmAt ?? current.retryAt,
+            })
           : [];
       // A release owed tells the task at the release (releaseTaskAfterFailedTurn): a task with a session still held is
       // not reclaimed (reclaimStalledTask), and the hold is one.

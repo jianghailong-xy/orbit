@@ -44,7 +44,7 @@ import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
 import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, CSSProperties, ReactNode } from 'react';
-import { trackPicture } from '../lib/picturesInFlight';
+import { trackLoad } from '../lib/loadsInFlight';
 import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
   AgentProvider,
@@ -4707,7 +4707,7 @@ function resolveFileObjectUrl(
 // cold open's reveal can wait for it (useRevealHeld).
 export const TRANSCRIPT_MEDIA_SIZED = 'orbit-transcript-media-sized';
 function resolveLoadedImageUrl(resolve: (key: string) => Promise<string>, key: string): Promise<string> {
-  return trackPicture(
+  return trackLoad(
     resolveFileObjectUrl(resolve, key).then(
       (url) =>
         new Promise<string>((done) => {
