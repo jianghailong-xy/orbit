@@ -17,11 +17,12 @@ import type { AuthUser } from '../common/current-user.decorator';
 import { ProjectsService } from '../projects/projects.service';
 import { QueueService } from '../queue/queue.service';
 import { AutoRetryService } from '../sessions/auto-retry.service';
+import { joinStartingTurn } from '../sessions/join-starting-turn';
 import { openingTurnKey } from '../sessions/orbit-authored-turn';
 import { SessionsController } from '../sessions/sessions.controller';
 import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from '../tasks/tasks.service';
-import { privateWorkTeam } from '../test-support/private-work-team';
+import { privateWorkTeam, refusalOf } from '../test-support/private-work-team';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const WORDS = 'can you look at the export?';
@@ -69,7 +70,6 @@ test('a message a member sends a session names them', { skip: !URL, timeout: 120
   await t.test('in the session of another, while it runs', async () => {
     const said: Array<[string, (id: string) => Promise<unknown>]> = [
       ['for its next turn', (id) => doors.turn(asM, id, words())],
-      ['into the turn it is on', (id) => doors.routedTurn(asM, id, { ...words(), intent: 'CURRENT_WORK' })],
       ['going on with it', (id) => doors.resume(asM, id, words())],
       ['instead of the turn it is on', (id) => doors.interrupt(asM, id, words())],
     ];
@@ -78,6 +78,45 @@ test('a message a member sends a session names them', { skip: !URL, timeout: 120
       await say(id);
       assert.deepEqual(await sent(id), [[OPENING, 'O'], [WORDS, 'M']], how);
     }
+  });
+
+  await t.test("and it waits behind another member's turn, at every door that writes into a running one", async () => {
+    await slots(9);
+    const placed = async (id: string) => (await db.conversationTurn.findMany({
+      where: { sessionId: id, seq: { gt: 1 } }, orderBy: { seq: 'asc' }, select: { kind: true, status: true, sentById: true },
+    })).map(({ kind, status, sentById }) => [kind, status, sentById === o ? 'O' : 'M']);
+    const last = async (id: string) => (await db.conversationTurn.findFirstOrThrow({ where: { sessionId: id }, orderBy: { seq: 'desc' } })).id;
+    const unavailable = { code: 'CURRENT_WORK_UNAVAILABLE', reason: 'ANOTHER_MEMBERS_TURN' };
+    const refusedInto = async (into: Promise<unknown>) => {
+      const { code, reason } = await refusalOf(into) as typeof unavailable;
+      assert.deepEqual({ code, reason }, unavailable);
+    };
+    // O's own message goes into the turn O sent; M's, sent the same way, is a turn of its own.
+    for (const [asSender, name, kind] of [[asO, 'O', 'steer'], [asM, 'M', 'message']] as const) {
+      const id = await running();
+      await doors.turn(asSender, id, words());
+      assert.deepEqual(await placed(id), [[kind, 'PENDING', name]], 'sent with no word of where');
+    }
+    const id = await running();
+    await refusedInto(doors.routedTurn(asM, id, { ...words(), intent: 'CURRENT_WORK' }));
+    assert.deepEqual(await placed(id), [], 'sent into the turn it is on: refused, and not written');
+    await doors.turn(asM, id, words());
+    const queued = await last(id);
+    for (const presser of [asM, asO]) await refusedInto(doors.steerTurn(presser, id, queued));
+    assert.deepEqual(await placed(id), [['message', 'PENDING', 'M']], "the tray's Steer, whoever presses it");
+    // One held for its translation is placed when it is released.
+    const held = await running();
+    await doors.turn(asM, held, words());
+    await db.conversationTurn.update({ where: { id: await last(held) }, data: { status: 'HELD', translationState: 'FAILED', translationLang: 'en', displayPrompt: WORDS } });
+    await doors.sendTurnAsWritten(asM, held, await last(held));
+    assert.deepEqual(await placed(held), [['message', 'PENDING', 'M']]);
+    // Those sent while a turn starts join it up to the first that is another member's.
+    const starting = await session(o, 'starting', { visibility: 'TEAM', ...ran, runtimeSessionId: randomUUID() });
+    for (const asSender of [asO, asO, asM, asO]) await doors.turn(asSender, starting, words());
+    const opening = await db.conversationTurn.findFirstOrThrow({ where: { sessionId: starting }, orderBy: { seq: 'asc' } });
+    await db.conversationTurn.update({ where: { id: opening.id }, data: { status: 'IN_FLIGHT' } });
+    assert.equal(await joinStartingTurn(db, starting, opening), 1);
+    assert.deepEqual((await placed(starting)).map(([kind, , name]) => [kind, name]), [['steer', 'O'], ['message', 'M'], ['message', 'O']]);
   });
 
   await t.test('before it has started, and once it has ended', async () => {

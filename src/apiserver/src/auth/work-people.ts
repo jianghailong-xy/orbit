@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 /**
  * Who a piece of work belongs to (docs/team-design.md §5): the member who asked for it, and the one who answers for it
@@ -56,6 +56,15 @@ export async function askerInSession(
   if (!sessionId) return undefined;
   return askerOf(await db.session.findUnique({ where: { id: sessionId }, select: SESSION_ASKER }));
 }
+
+/** `askerOf` in SQL, for the session named. */
+export const askerSql = (sessionId: string): Prisma.Sql => Prisma.sql`(
+  SELECT COALESCE(
+    (SELECT sender."sent_by_id" FROM "conversation_turn" sender
+      WHERE sender."session_id" = asking."id" AND sender."status" = 'IN_FLIGHT' AND sender."sent_by_id" IS NOT NULL
+      ORDER BY sender."seq" LIMIT 1),
+    asking."responsible_id", asking."requested_by_id")
+    FROM "session" asking WHERE asking."id" = ${sessionId}::uuid)`;
 
 /**
  * The person whose preferences a piece of work runs with: its permission mode default, orchestration, model routing and

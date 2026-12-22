@@ -249,7 +249,7 @@ import {
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
 import {
-  askerInSession, askerOf, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
+  askerInSession, askerOf, askerSql, openingSenderOf, personOf, preferencesHolderOf, SESSION_ASKER, WORK_PEOPLE, WORK_PREFERENCES,
 } from '../auth/work-people';
 import { hiddenWork, seenSql, seenWhere, seesAll, viewerFrom, viewerKey, visibleWhere, type WorkReader, type WorkViewer } from '../auth/work-visibility';
 import type { AuthCredential } from '../common/current-user.decorator';
@@ -762,9 +762,19 @@ const CURRENT_WORK_UNAVAILABLE = 'CURRENT_WORK_UNAVAILABLE';
  *  the one card whose yes may also start what it creates (`ApprovalDecisionRequest.startAfterCreate`). */
 const TASK_CREATE_APPROVAL_TOOL = 'orbit_task_create';
 
+/**
+ * Whether a message by `sentById` may go into this running turn. In a team another member's waits behind it and runs as a
+ * turn of its own (docs/team-design.md §5.1): one turn with two senders would ask one of them about the other's words.
+ */
+const takesMessageBy = (live: { askerId?: string | null }, sentById: string | null | undefined): boolean =>
+  !sentById || !live.askerId || live.askerId === sentById;
+
+const ANOTHER_MEMBERS_TURN = "another member's turn is running, so this message waits for the next one";
+
 function currentWorkUnavailable(
   reason:
     | 'NO_CURRENT_WORK'
+    | 'ANOTHER_MEMBERS_TURN'
     | 'TARGET_LEASE_EXPIRED'
     | 'STEER_UNSUPPORTED'
     | 'SHELL_UNSUPPORTED',
@@ -8335,9 +8345,9 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     sessionId: string,
     exactTurnId?: string,
-  ): Promise<{ id: string; seq: number } | null> {
-    const rows = await tx.$queryRaw<Array<{ id: string; seq: number }>>(Prisma.sql`
-      SELECT id, seq FROM "conversation_turn"
+  ): Promise<{ id: string; seq: number; askerId?: string | null } | null> {
+    const rows = await tx.$queryRaw<Array<{ id: string; seq: number; askerId?: string | null }>>(Prisma.sql`
+      SELECT id, seq, ${askerSql(sessionId)} AS "askerId" FROM "conversation_turn"
        WHERE "session_id" = ${sessionId}::uuid
          AND kind = 'message'
          AND status = 'IN_FLIGHT'
@@ -8435,9 +8445,10 @@ export class SessionsService {
     tx: Prisma.TransactionClient,
     sessionId: string,
     session: SessionEngineFacts & { assignedRunnerId: string | null },
+    sentById?: string | null,
   ): Promise<{ id: string } | null> {
     const live = await this.liveEngineTurn(tx, sessionId);
-    if (!live || !(await this.runtimeTakesSteer(tx, session))) return null;
+    if (!live || !takesMessageBy(live, sentById) || !(await this.runtimeTakesSteer(tx, session))) return null;
     return this.liveEngineTurn(tx, sessionId, live.id);
   }
 
@@ -8982,7 +8993,7 @@ export class SessionsService {
       // turn or waits behind it decides which queued turn it can join, and a placement changed after
       // joining could only be undone in a second transaction — the fallback this lock exists to avoid.
       const steerTarget = opts?.steerIfLive && intent === 'NEXT_TURN' && dto.kind !== 'shell'
-        ? await this.steerTargetIfLive(tx, id, session)
+        ? await this.steerTargetIfLive(tx, id, session, opts.sentById)
         : null;
       const joined = await opts?.coalesce?.(
         tx,
@@ -9083,6 +9094,7 @@ export class SessionsService {
             'the current turn is being stopped, so there is no live message turn to receive CURRENT_WORK',
           );
         }
+        if (!takesMessageBy(liveTarget, opts?.sentById)) throw currentWorkUnavailable('ANOTHER_MEMBERS_TURN', ANOTHER_MEMBERS_TURN);
         if (!(await this.runtimeTakesSteer(tx, session))) {
           throw currentWorkUnavailable(
             'STEER_UNSUPPORTED',
@@ -9125,9 +9137,10 @@ export class SessionsService {
           // into the running turn would jump the queue (owner decision of 2026-11-14, which the
           // web composer kept on its own until clients stopped choosing). Behind a turn that is
           // starting, it is taken into that turn once it runs (joinStartingTurn).
+          const live = dto.kind === 'shell' ? null : await this.liveEngineTurn(tx, id);
           kind = dto.kind === 'shell'
             ? 'shell'
-            : (await this.liveEngineTurn(tx, id))
+            : live && takesMessageBy(live, opts?.sentById)
                 && !(await this.nextTurnWaiting(tx, id))
                 && (await this.runtimeTakesLegacySteer(tx, session))
               ? 'steer'
@@ -9467,7 +9480,7 @@ export class SessionsService {
       }
       const isOpening = SessionsService.isOpeningTurn(session, turn);
       const steerTarget = turn.sendIntent == null && !isOpening
-        ? await this.steerTargetIfLive(tx, sessionId, session)
+        ? await this.steerTargetIfLive(tx, sessionId, session, turn.sentById)
         : null;
       const updated = await tx.conversationTurn.update({
         where: { id: turn.id },
@@ -10570,6 +10583,7 @@ export class SessionsService {
           targetTurnId: true,
           clientTurnId: true,
           senderSessionId: true,
+          sentById: true,
         },
       });
       if (turn?.kind === 'steer' && turn.sendIntent === 'CURRENT_WORK') return turn;
@@ -10594,6 +10608,7 @@ export class SessionsService {
           'the current turn is being stopped, so there is no live message turn to receive CURRENT_WORK',
         );
       }
+      if (!takesMessageBy(live, turn.sentById)) throw currentWorkUnavailable('ANOTHER_MEMBERS_TURN', ANOTHER_MEMBERS_TURN);
       if (!(await this.runtimeTakesSteer(tx, session))) {
         throw currentWorkUnavailable(
           'STEER_UNSUPPORTED',
