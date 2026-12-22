@@ -489,10 +489,10 @@ private fun ChangeSetting(spec: io.orbitd.android.core.cards.OwnerRequestChangeS
 private fun WikiCreateFacts(request: OwnerRequest, store: OwnerRequestStore, tag: String) {
     val l10n = LocalOrbitL10n.current
     val app = LocalContext.current.applicationContext as OrbitApplication
-    val wiki = remember(store.handle) { WikiStore.of(app.session, store.handle, app.processScope) }
+    val wiki = remember(store.handle) { WikiStore.of(app.session, store.handle, app.processScope) { app.l10nStore.l10n } }
     val data by rememberDirectoryData(app, store.handle)
     val choices = rememberWikiWorkspaceChoices(wiki, data).choices
-    val facts = WikiStartLogic.createCardFacts(request.repoUrlNorm, request.workspaceId, choices)
+    val facts = WikiStartLogic.createCardFacts(request.repoUrlNorm, request.workspaceId, choices, l10n)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         facts.repository?.let { Fact(l10n.t(Sessions.ownerRequestWikiRepository), "$tag:repository") { Text(it, style = MaterialTheme.typography.bodySmall) } }
@@ -527,7 +527,7 @@ private fun WikiCreateActions(request: OwnerRequest, store: OwnerRequestStore, t
     }
     if (changing) {
         val app = LocalContext.current.applicationContext as OrbitApplication
-        val wiki = remember(store.handle) { WikiStore.of(app.session, store.handle, app.processScope) }
+        val wiki = remember(store.handle) { WikiStore.of(app.session, store.handle, app.processScope) { app.l10nStore.l10n } }
         val data by rememberDirectoryData(app, store.handle)
         WikiCreateSheet(wiki, data, workspaceId = request.workspaceId, created = { store.load(*store.state.value.lists.keys.toTypedArray()) },
             close = { changing = false })

@@ -1,5 +1,7 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -56,11 +58,12 @@ internal val wikiPlanSectionKinds = listOf("overview", "concepts", "flow", "inte
 @Composable
 internal fun WikiPlanRedraftSheet(state: WikiPlanState, note: String, protectedDocs: List<String>, busy: Boolean = false, close: () -> Unit,
     redraft: suspend (String) -> Boolean) {
+    val l10n = LocalOrbitL10n.current
     var words by rememberSaveable { mutableStateOf(WikiPlanLogic.redraftWords(state)) }
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     WikiSheet(sending, close, Modifier.testTag("wiki-plan-redraft-sheet")) {
-        SheetBar(WikiPlanCopy.redraftTitle, WikiPlanCopy.cancel, WikiPlanCopy.redraftGo,
+        SheetBar(WikiPlanCopy.redraftTitle(l10n), WikiPlanCopy.cancel(l10n), WikiPlanCopy.redraftGo(l10n),
             confirmEnabled = !sending && !busy && WikiPlanLogic.redraftReady(state, words),
             confirmTag = "wiki-plan-redraft-go", cancel = close, cancelEnabled = !sending) {
             sending = true
@@ -69,8 +72,8 @@ internal fun WikiPlanRedraftSheet(state: WikiPlanState, note: String, protectedD
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(note, style = WikiType.label, color = WikiPalette.secondary)
             OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth().heightIn(min = 120.dp).testTag("wiki-plan-redraft-words"),
-                placeholder = { Text(WikiPlanCopy.redraftPlaceholder) })
-            if (protectedDocs.isNotEmpty()) Text(WikiPlanCopy.protectedKept(protectedDocs), style = WikiType.label, color = WikiPalette.secondary)
+                placeholder = { Text(WikiPlanCopy.redraftPlaceholder(l10n)) })
+            if (protectedDocs.isNotEmpty()) Text(WikiPlanCopy.protectedKept(protectedDocs, l10n = l10n), style = WikiType.label, color = WikiPalette.secondary)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -86,6 +89,7 @@ internal fun WikiPlanRedraftSheet(state: WikiPlanState, note: String, protectedD
 @Composable
 internal fun WikiPlanEditSheet(number: String, stored: WikiPlanDoc, nextVersion: Int, busy: Boolean = false, close: () -> Unit,
     save: suspend (WikiPlanDocInput) -> List<String>?) {
+    val l10n = LocalOrbitL10n.current
     var form by remember(stored) { mutableStateOf(WikiPlanLogic.docForm(stored)) }
     var minText by remember(stored) { mutableStateOf(form.length.min.toString()) }
     var maxText by remember(stored) { mutableStateOf(form.length.max.toString()) }
@@ -103,7 +107,7 @@ internal fun WikiPlanEditSheet(number: String, stored: WikiPlanDoc, nextVersion:
     val heights = remember { mutableMapOf<String, Int>() }
     var list by remember { mutableStateOf<LayoutCoordinates?>(null) }
     WikiSheet(saving, close, Modifier.testTag("wiki-plan-edit-sheet")) {
-        SheetBar(WikiPlanCopy.editTitle(number), WikiPlanCopy.cancel, WikiPlanCopy.saveDraft, confirmEnabled = !saving && !busy,
+        SheetBar(WikiPlanCopy.editTitle(number, l10n = l10n), WikiPlanCopy.cancel(l10n), WikiPlanCopy.saveDraft(l10n), confirmEnabled = !saving && !busy,
             confirmTag = "wiki-plan-edit-save", cancel = close, cancelEnabled = !saving) {
             saving = true
             val input = WikiPlanLogic.docEdit(stored, form)
@@ -113,12 +117,12 @@ internal fun WikiPlanEditSheet(number: String, stored: WikiPlanDoc, nextVersion:
             item(key = "fields") {
                 WikiCard {
                     OutlinedTextField(form.title, { form = form.copy(title = it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                        .testTag("wiki-plan-edit-title"), label = { Text(WikiPlanCopy.editTitleField) }, singleLine = true)
+                        .testTag("wiki-plan-edit-title"), label = { Text(WikiPlanCopy.editTitleField(l10n)) }, singleLine = true)
                     OutlinedTextField(form.question, { form = form.copy(question = it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                        .testTag("wiki-plan-edit-question"), label = { Text(WikiPlanCopy.question) }, minLines = 2, maxLines = 6)
+                        .testTag("wiki-plan-edit-question"), label = { Text(WikiPlanCopy.question(l10n)) }, minLines = 2, maxLines = 6)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(WikiPlanCopy.length, Modifier.weight(1f), style = WikiType.prose)
+                        Text(WikiPlanCopy.length(l10n), Modifier.weight(1f), style = WikiType.prose)
                         PlanNumberField(minText, "wiki-plan-edit-min") { text ->
                             minText = text; text.toIntOrNull()?.let { form = form.copy(length = form.length.copy(min = it)) }
                         }
@@ -131,14 +135,14 @@ internal fun WikiPlanEditSheet(number: String, stored: WikiPlanDoc, nextVersion:
                     Row(Modifier.fillMaxWidth().toggleable(form.protected, role = Role.Switch) { form = form.copy(protected = it) }
                         .padding(horizontal = 16.dp, vertical = 10.dp).testTag("wiki-plan-edit-protected"), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(WikiPlanCopy.protected, style = WikiType.prose)
-                            Text(WikiPlanCopy.protectedSwitch, style = WikiType.label, color = WikiPalette.secondary)
+                            Text(WikiPlanCopy.protected(l10n), style = WikiType.prose)
+                            Text(WikiPlanCopy.protectedSwitch(l10n), style = WikiType.label, color = WikiPalette.secondary)
                         }
                         Switch(checked = form.protected, onCheckedChange = null)
                     }
                 }
             }
-            item(key = "sections-header") { WikiPlanSectionHead(WikiPlanCopy.sections) }
+            item(key = "sections-header") { WikiPlanSectionHead(WikiPlanCopy.sections(l10n)) }
             item(key = "sections") {
                 WikiCard(Modifier.testTag("wiki-plan-edit-sections")) {
                     val shown = drag?.order?.mapNotNull { id -> form.sections.firstOrNull { it.id == id } } ?: form.sections
@@ -177,11 +181,11 @@ internal fun WikiPlanEditSheet(number: String, stored: WikiPlanDoc, nextVersion:
                         .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp).testTag("wiki-plan-edit-add"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(painterResource(R.drawable.ic_add_circle), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(WikiPlanCopy.addSection, style = WikiType.prose, color = MaterialTheme.colorScheme.primary)
+                        Text(WikiPlanCopy.addSection(l10n), style = WikiType.prose, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
-            item(key = "save-note") { WikiPlanFootnote(WikiPlanCopy.saveNote(nextVersion)) }
+            item(key = "save-note") { WikiPlanFootnote(WikiPlanCopy.saveNote(nextVersion, l10n = l10n)) }
             refused?.let { lines -> item(key = "refused") { PlanRefusedLines(lines, "wiki-plan-edit-refused") } }
         }
     }
@@ -192,17 +196,18 @@ internal fun WikiPlanEditSheet(number: String, stored: WikiPlanDoc, nextVersion:
 @Composable
 private fun PlanEditRow(index: Int, row: WikiPlanLogic.DocForm.Section, count: Int, change: (WikiPlanLogic.DocForm.Section) -> Unit,
     remove: () -> Unit, move: (Int) -> Unit, onHandlePlaced: (LayoutCoordinates) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("wiki-plan-edit-row:$index")
         .semantics {
-            customActions = listOfNotNull(CustomAccessibilityAction(WikiPlanCopy.moveUp) { move(-1); true }.takeIf { index > 0 },
-                CustomAccessibilityAction(WikiPlanCopy.moveDown) { move(1); true }.takeIf { index < count - 1 })
+            customActions = listOfNotNull(CustomAccessibilityAction(WikiPlanCopy.moveUp(l10n)) { move(-1); true }.takeIf { index > 0 },
+                CustomAccessibilityAction(WikiPlanCopy.moveDown(l10n)) { move(1); true }.takeIf { index < count - 1 })
         }, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = remove, modifier = Modifier.testTag("wiki-plan-edit-remove:$index")) {
             Icon(painterResource(R.drawable.ic_remove_circle), "Delete", tint = MaterialTheme.colorScheme.error)
         }
         Column(Modifier.weight(1f)) {
             if (row.key == null) OutlinedTextField(row.title, { change(row.copy(title = it)) }, Modifier.fillMaxWidth().testTag("wiki-plan-edit-row-title:$index"),
-                placeholder = { Text(WikiPlanCopy.editTitleField) }, singleLine = true)
+                placeholder = { Text(WikiPlanCopy.editTitleField(l10n)) }, singleLine = true)
             else Text(row.title, Modifier.padding(top = 6.dp), style = WikiType.prose, maxLines = 1, overflow = TextOverflow.Ellipsis)
             PlanKindMenu(row.kind, "wiki-plan-edit-kind:$index") { change(row.copy(kind = it)) }
         }
@@ -219,6 +224,7 @@ private fun PlanEditRow(index: Int, row: WikiPlanLogic.DocForm.Section, count: I
 @Composable
 internal fun WikiPlanSectionEditSheet(index: Int, stored: WikiPlanSection, nextVersion: Int, busy: Boolean = false, close: () -> Unit,
     save: suspend (title: String, kind: String, covers: String, length: Int) -> List<String>?) {
+    val l10n = LocalOrbitL10n.current
     var title by rememberSaveable(stored.id) { mutableStateOf(stored.title) }
     var kind by rememberSaveable(stored.id) { mutableStateOf(stored.kind) }
     var covers by rememberSaveable(stored.id) { mutableStateOf(stored.covers ?: "") }
@@ -228,7 +234,7 @@ internal fun WikiPlanSectionEditSheet(index: Int, stored: WikiPlanSection, nextV
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     WikiSheet(saving, close, Modifier.testTag("wiki-plan-section-edit-sheet")) {
-        SheetBar(WikiPlanCopy.editTitle("§${index + 1}"), WikiPlanCopy.cancel, WikiPlanCopy.saveDraft, confirmEnabled = !saving && !busy,
+        SheetBar(WikiPlanCopy.editTitle("§${index + 1}", l10n = l10n), WikiPlanCopy.cancel(l10n), WikiPlanCopy.saveDraft(l10n), confirmEnabled = !saving && !busy,
             confirmTag = "wiki-plan-section-edit-save", cancel = close, cancelEnabled = !saving) {
             saving = true
             scope.launch { val answer = save(title, kind, covers, length); saving = false; if (answer != null) refused = answer else close() }
@@ -236,19 +242,19 @@ internal fun WikiPlanSectionEditSheet(index: Int, stored: WikiPlanSection, nextV
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp)) {
             WikiCard {
                 OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("wiki-plan-section-edit-title"), label = { Text(WikiPlanCopy.editTitleField) }, singleLine = true)
+                    .testTag("wiki-plan-section-edit-title"), label = { Text(WikiPlanCopy.editTitleField(l10n)) }, singleLine = true)
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(WikiPlanCopy.editKind, Modifier.weight(1f), style = WikiType.prose)
+                    Text(WikiPlanCopy.editKind(l10n), Modifier.weight(1f), style = WikiType.prose)
                     PlanKindMenu(kind, "wiki-plan-section-edit-kind") { kind = it }
                 }
                 OutlinedTextField(covers, { covers = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("wiki-plan-section-edit-covers"), label = { Text(WikiPlanCopy.covers) }, minLines = 2, maxLines = 8)
+                    .testTag("wiki-plan-section-edit-covers"), label = { Text(WikiPlanCopy.covers(l10n)) }, minLines = 2, maxLines = 8)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(WikiPlanCopy.length, Modifier.weight(1f), style = WikiType.prose)
+                    Text(WikiPlanCopy.length(l10n), Modifier.weight(1f), style = WikiType.prose)
                     PlanNumberField(lengthText, "wiki-plan-section-edit-length") { text -> lengthText = text; text.toIntOrNull()?.let { length = it } }
                 }
             }
-            WikiPlanFootnote(WikiPlanCopy.saveNote(nextVersion))
+            WikiPlanFootnote(WikiPlanCopy.saveNote(nextVersion, l10n = l10n))
             refused?.let { PlanRefusedLines(it, "wiki-plan-section-edit-refused") }
         }
     }
@@ -257,16 +263,17 @@ internal fun WikiPlanSectionEditSheet(index: Int, stored: WikiPlanSection, nextV
 /** A section's kind, picked from the contract's kinds. */
 @Composable
 private fun PlanKindMenu(kind: String, tag: String, pick: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var expanded by remember { mutableStateOf(false) }
-    val label = WikiDocCopy.sectionKind(kind)
+    val label = WikiDocCopy.sectionKind(kind, l10n = l10n)
     Box {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.testTag(tag).semantics { contentDescription = "${WikiPlanCopy.editKind}: $label" }) {
+        TextButton(onClick = { expanded = true }, modifier = Modifier.testTag(tag).semantics { contentDescription = "${WikiPlanCopy.editKind(l10n)}: $label" }) {
             Text(label)
             Icon(painterResource(R.drawable.ic_chevron_updown), null, Modifier.padding(start = 4.dp).size(14.dp))
         }
         OrbitDropdownMenu(expanded, { expanded = false }) {
             wikiPlanSectionKinds.forEach { option ->
-                DropdownMenuItem(text = { Text(WikiDocCopy.sectionKind(option)) }, modifier = Modifier.testTag("$tag:$option"),
+                DropdownMenuItem(text = { Text(WikiDocCopy.sectionKind(option, l10n = l10n)) }, modifier = Modifier.testTag("$tag:$option"),
                     leadingIcon = { if (option == kind) Icon(painterResource(R.drawable.ic_check), null) else Spacer(Modifier.size(24.dp)) },
                     onClick = { expanded = false; pick(option) })
             }

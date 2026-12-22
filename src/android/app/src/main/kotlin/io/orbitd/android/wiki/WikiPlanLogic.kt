@@ -1,5 +1,7 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -10,139 +12,210 @@ import kotlinx.serialization.json.*
 // owner's edit goes the other way, in the draft's shape — never as it was read back.
 
 internal object WikiPlanCopy {
-    const val title = "Plan"
-    const val redraft = "Redraft…"
-    const val confirm = "Confirm plan"
-    const val draft = "Draft plan"
-    const val open = "Open plan"
-    const val edit = "Edit"
-    const val accept = "Accept"
-    const val reject = "Reject"
-    const val cancel = "Cancel"
-    const val viewRun = "View run"
-    const val setUp = "Set up maintenance"
-    const val viewRunners = "View runners"
-    const val none = "This space has no plan yet"
-    const val emptyTitle = "No plan yet"
-    const val documents = "Documents"
-    const val inForce = "the plan in force"
-    const val queued = "Queued"
-    const val drafting = "Drafting"
-    const val held = "Held"
-    const val ready = "Ready for review"
-    const val passed = "Passed the plan check"
-    const val writing = "Writing documents"
-    const val writingNow = "Writing now:"
-    const val jobFailed = "The draft didn’t finish"
-    const val redraftFailed = "The redraft didn’t finish"
-    const val buildFailed = "Writing documents didn’t finish"
-    const val queuedText = "starts after the Wiki maintenance run that’s going now"
-    const val writingSoon = "waiting for its run to start"
-    const val question = "Question"
-    const val writtenFor = "Written for"
-    const val covers = "Covers"
-    const val notCovered = "Not covered"
-    const val length = "Length"
-    const val protected = "Protected"
-    const val drawsOn = "Draws on"
-    const val sections = "Sections"
-    const val protectedNote = "Protected — a redraft keeps it as it is; only you can change it"
-    const val notProtectedNote = "Not protected — a redraft may change it"
-    const val sourceDocs = "Design docs"
-    const val sourceCode = "Code"
-    const val sourceContracts = "Contracts"
-    const val sourceSessions = "Where to look for the words"
-    const val sessionProjects = "Projects"
-    const val sessionTime = "Time"
-    const val sessionKeywords = "Keywords"
-    const val sessionAnchors = "Anchor paths"
-    const val sessionKinds = "Entry kinds"
-    const val sessionTopics = "Topics"
-    const val sessionEvidence = "Looking for"
-    const val found = "✓ found"
-    const val notFound = "✗ not found"
-    const val changes = "Changes to review"
-    const val proposedBy = "Proposed by"
-    const val why = "Why"
-    const val change = "Change"
-    const val sources = "Sources"
-    const val from = "From"
-    const val check = "Check"
-    const val changeRejected = "Change rejected"
-    const val redraftAsked = "Redraft asked for — it runs on the server with the System model"
-    const val redraftAlready = "A draft is already on its way"
-    const val acceptRefused = "This change no longer passes the plan check, so nothing was confirmed:"
-    const val redraftTitle = "Redraft the plan"
-    const val redraftGo = "Redraft"
-    const val redraftPlaceholder = "What should change: what to merge, add or leave out"
-    /** Start over…: the ⋯ menu's item, and its confirmation. */
-    const val more = "More"
-    const val startOver = "Start over…"
-    const val startOverTitle = "Start over"
-    const val startOverGo = "Start over"
-    const val editTitleField = "Title"
-    const val editKind = "Kind"
-    const val protectedSwitch = "A redraft keeps it as it is"
-    const val addSection = "Add section"
-    const val saveDraft = "Save draft"
+    fun title(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.directoryPlan)
+    val title: String get() = title(wikiEnL10n)
+    fun redraft(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planRedraft)
+    val redraft: String get() = redraft(wikiEnL10n)
+    fun confirm(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planConfirm)
+    val confirm: String get() = confirm(wikiEnL10n)
+    fun draft(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planDraft)
+    val draft: String get() = draft(wikiEnL10n)
+    fun open(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planOpen)
+    val open: String get() = open(wikiEnL10n)
+    fun edit(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planEdit)
+    val edit: String get() = edit(wikiEnL10n)
+    fun accept(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planAccept)
+    val accept: String get() = accept(wikiEnL10n)
+    fun reject(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planReject)
+    val reject: String get() = reject(wikiEnL10n)
+    fun cancel(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.cancel)
+    val cancel: String get() = cancel(wikiEnL10n)
+    fun viewRun(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planViewRun)
+    val viewRun: String get() = viewRun(wikiEnL10n)
+    fun setUp(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSetUp)
+    val setUp: String get() = setUp(wikiEnL10n)
+    fun viewRunners(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planViewRunners)
+    val viewRunners: String get() = viewRunners(wikiEnL10n)
+    fun none(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planNone)
+    val none: String get() = none(wikiEnL10n)
+    fun emptyTitle(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planEmptyTitle)
+    val emptyTitle: String get() = emptyTitle(wikiEnL10n)
+    fun documents(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planDocuments)
+    val documents: String get() = documents(wikiEnL10n)
+    fun inForce(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planInForce)
+    val inForce: String get() = inForce(wikiEnL10n)
+    fun queued(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planQueued)
+    val queued: String get() = queued(wikiEnL10n)
+    fun drafting(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planDrafting)
+    val drafting: String get() = drafting(wikiEnL10n)
+    fun held(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planHeld)
+    val held: String get() = held(wikiEnL10n)
+    fun ready(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planReady)
+    val ready: String get() = ready(wikiEnL10n)
+    fun passed(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planPassed)
+    val passed: String get() = passed(wikiEnL10n)
+    fun writing(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planWriting)
+    val writing: String get() = writing(wikiEnL10n)
+    fun writingNow(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planWritingNow)
+    val writingNow: String get() = writingNow(wikiEnL10n)
+    fun jobFailed(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planJobFailed)
+    val jobFailed: String get() = jobFailed(wikiEnL10n)
+    fun redraftFailed(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planRedraftFailed)
+    val redraftFailed: String get() = redraftFailed(wikiEnL10n)
+    fun buildFailed(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planBuildFailed)
+    val buildFailed: String get() = buildFailed(wikiEnL10n)
+    fun queuedText(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planQueuedText)
+    val queuedText: String get() = queuedText(wikiEnL10n)
+    fun writingSoon(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planWritingSoon)
+    val writingSoon: String get() = writingSoon(wikiEnL10n)
+    fun question(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.docQuestion)
+    val question: String get() = question(wikiEnL10n)
+    fun writtenFor(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.docWrittenFor)
+    val writtenFor: String get() = writtenFor(wikiEnL10n)
+    fun covers(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.docCovers)
+    val covers: String get() = covers(wikiEnL10n)
+    fun notCovered(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.docNotCovered)
+    val notCovered: String get() = notCovered(wikiEnL10n)
+    fun length(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planLength)
+    val length: String get() = length(wikiEnL10n)
+    fun protected(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planProtected)
+    val protected: String get() = protected(wikiEnL10n)
+    fun drawsOn(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planDrawsOn)
+    val drawsOn: String get() = drawsOn(wikiEnL10n)
+    fun sections(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSections)
+    val sections: String get() = sections(wikiEnL10n)
+    fun protectedNote(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planProtectedNote)
+    val protectedNote: String get() = protectedNote(wikiEnL10n)
+    fun notProtectedNote(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planNotProtectedNote)
+    val notProtectedNote: String get() = notProtectedNote(wikiEnL10n)
+    fun sourceDocs(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSourceDocs)
+    val sourceDocs: String get() = sourceDocs(wikiEnL10n)
+    fun sourceCode(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSourceCode)
+    val sourceCode: String get() = sourceCode(wikiEnL10n)
+    fun sourceContracts(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSourceContracts)
+    val sourceContracts: String get() = sourceContracts(wikiEnL10n)
+    fun sourceSessions(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSourceSessionsShort)
+    val sourceSessions: String get() = sourceSessions(wikiEnL10n)
+    fun sessionProjects(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSessionProjects)
+    val sessionProjects: String get() = sessionProjects(wikiEnL10n)
+    fun sessionTime(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSessionTime)
+    val sessionTime: String get() = sessionTime(wikiEnL10n)
+    fun sessionKeywords(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSessionKeywords)
+    val sessionKeywords: String get() = sessionKeywords(wikiEnL10n)
+    fun sessionAnchors(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSessionAnchors)
+    val sessionAnchors: String get() = sessionAnchors(wikiEnL10n)
+    fun sessionKinds(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSessionKinds)
+    val sessionKinds: String get() = sessionKinds(wikiEnL10n)
+    fun sessionTopics(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSessionTopics)
+    val sessionTopics: String get() = sessionTopics(wikiEnL10n)
+    fun sessionEvidence(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSessionEvidence)
+    val sessionEvidence: String get() = sessionEvidence(wikiEnL10n)
+    fun found(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planFound)
+    val found: String get() = found(wikiEnL10n)
+    fun notFound(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planNotFound)
+    val notFound: String get() = notFound(wikiEnL10n)
+    fun changes(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planChanges)
+    val changes: String get() = changes(wikiEnL10n)
+    fun proposedBy(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planProposedBy)
+    val proposedBy: String get() = proposedBy(wikiEnL10n)
+    fun why(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planWhy)
+    val why: String get() = why(wikiEnL10n)
+    fun change(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planChange)
+    val change: String get() = change(wikiEnL10n)
+    fun sources(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSources)
+    val sources: String get() = sources(wikiEnL10n)
+    fun from(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planFrom)
+    val from: String get() = from(wikiEnL10n)
+    fun check(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planCheck)
+    val check: String get() = check(wikiEnL10n)
+    fun changeRejected(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planChangeRejected)
+    val changeRejected: String get() = changeRejected(wikiEnL10n)
+    fun redraftAsked(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planRedraftAsked)
+    val redraftAsked: String get() = redraftAsked(wikiEnL10n)
+    fun redraftAlready(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planRedraftAlready)
+    val redraftAlready: String get() = redraftAlready(wikiEnL10n)
+    fun acceptRefused(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planAcceptRefused)
+    val acceptRefused: String get() = acceptRefused(wikiEnL10n)
+    fun redraftTitle(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planRedraftTitle)
+    val redraftTitle: String get() = redraftTitle(wikiEnL10n)
+    fun redraftGo(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planRedraftGo)
+    val redraftGo: String get() = redraftGo(wikiEnL10n)
+    fun redraftPlaceholder(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planRedraftPlaceholder)
+    val redraftPlaceholder: String get() = redraftPlaceholder(wikiEnL10n)
+    fun more(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.more)
+    val more: String get() = more(wikiEnL10n)
+    fun startOver(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planStartOver)
+    val startOver: String get() = startOver(wikiEnL10n)
+    fun startOverTitle(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planStartOverTitle)
+    val startOverTitle: String get() = startOverTitle(wikiEnL10n)
+    fun startOverGo(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planStartOverGo)
+    val startOverGo: String get() = startOverGo(wikiEnL10n)
+    fun editTitleField(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planEditTitleField)
+    val editTitleField: String get() = editTitleField(wikiEnL10n)
+    fun editKind(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planEditKind)
+    val editKind: String get() = editKind(wikiEnL10n)
+    fun protectedSwitch(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planProtectedSwitch)
+    val protectedSwitch: String get() = protectedSwitch(wikiEnL10n)
+    fun addSection(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planAddSection)
+    val addSection: String get() = addSection(wikiEnL10n)
+    fun saveDraft(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSaveDraft)
+    val saveDraft: String get() = saveDraft(wikiEnL10n)
     const val refsShownPhone = 3
     const val factsShown = 2
     const val newSectionLength = 500
 
-    private fun plural(n: Int, one: String, many: String) = "${WikiArticleCopy.count(n)} ${if (n == 1) one else many}"
     fun versionLabel(version: Int) = "v$version"
 
-    /** Who drafts the plan (`WIKI_PLAN_DRAFTER_SERVER`): the wiki-worker's System model, never the account's provider.
-     * Every sentence that names the drafter takes this name. */
-    const val drafterServer = "System model"
-
-    const val emptyText = "A plan lays out this wiki’s documents: the categories, the documents in each, who each one is for and what it covers, " +
-        "and where each section’s material comes from. The $drafterServer drafts it; nothing is written until you confirm it."
-
-    /** Where a draft runs and how long it takes, under Draft plan (`WIKI_PLAN_EMPTY_NOTE_SERVER`): the wiki-worker drafts
-     * it with the System model. */
-    const val noteServer = "System model · about 1–2 hours"
-    const val emptyNoteServer = "Runs on the server with the System model — usually 1–2 hours. Until you confirm a plan, the Wiki shows its topic articles."
-    fun startOverText(version: Int) =
-        "Writes a new plan from the repository. It doesn’t read v$version: only protected documents stay. Once you confirm it, most documents are written again."
-    fun chars(length: WikiPlanRange) = if (length.min == length.max) "${WikiArticleCopy.count(length.min)} chars"
-        else "${WikiArticleCopy.count(length.min)}–${WikiArticleCopy.count(length.max)} chars"
-    fun sectionChars(n: Int) = "~${WikiArticleCopy.count(n)} chars"
-    fun notFoundCount(n: Int) = "${WikiArticleCopy.count(n)} not found"
-    fun changeCount(n: Int) = plural(n, "change", "changes")
-    fun andMore(n: Int) = "and ${WikiArticleCopy.count(n)} more"
-    fun saveNote(next: Int) = "Saving makes draft v$next; it goes through the plan check again."
-    fun editTitle(number: String) = "Edit $number"
-    fun confirmed(version: Int) = "Plan v$version confirmed"
-    fun changeAdded(version: Int) = "Change added to draft v$version"
-    fun draftSaved(version: Int) = "Draft v$version saved"
-    fun acceptedNotConfirmed(version: Int, why: String) = "Accepted into draft v$version, but it was not confirmed: $why"
-    /** The Edit sheet's TalkBack actions, standing in for the drag a screen reader cannot make. */
-    const val moveUp = "Move up"
-    const val moveDown = "Move down"
-    fun protectedKept(numbers: List<String>) = "Protected, kept as they are: ${numbers.joinToString(" · ")}"
-    fun time(since: String?, until: String?) = if (since == null && until == null) "any time" else "${since ?: "the start"} → ${until ?: "now"}"
-    fun redraftNote(from: Pair<Int, Boolean>?): String {
-        val base = from?.let { if (it.second) " from v${it.first}, the plan in force," else " from draft v${it.first}," } ?: ""
-        return "The $drafterServer drafts it again$base with what you write here."
+    fun drafterServer(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planDrafterServer)
+    val drafterServer: String get() = drafterServer(wikiEnL10n)
+    fun emptyText(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planEmptyText)
+    val emptyText: String get() = emptyText(wikiEnL10n)
+    fun noteServer(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planNoteServer)
+    val noteServer: String get() = noteServer(wikiEnL10n)
+    fun emptyNoteServer(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planEmptyNoteServer)
+    val emptyNoteServer: String get() = emptyNoteServer(wikiEnL10n)
+    fun startOverText(version: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planStartOverText, mapOf("version" to version.toString()))
+    fun chars(length: WikiPlanRange, l10n: OrbitL10n = wikiEnL10n) = if (length.min == length.max)
+        l10n.t(Wiki.planCharsExact, mapOf("count" to WikiArticleCopy.count(length.min, l10n)))
+    else l10n.t(Wiki.planCharsRange, mapOf("min" to WikiArticleCopy.count(length.min, l10n), "max" to WikiArticleCopy.count(length.max, l10n)))
+    fun sectionChars(n: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSectionChars, mapOf("count" to WikiArticleCopy.count(n, l10n)))
+    fun notFoundCount(n: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planNotFoundCount, mapOf("count" to WikiArticleCopy.count(n, l10n)))
+    fun changeCount(n: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planChangeCount, mapOf("count" to n, "formatted" to WikiArticleCopy.count(n, l10n)))
+    fun andMore(n: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planAndMore, mapOf("count" to WikiArticleCopy.count(n, l10n)))
+    fun saveNote(next: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planSaveNote, mapOf("next" to next.toString()))
+    fun editTitle(number: String, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planEditTitle, mapOf("number" to number))
+    fun confirmed(version: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planConfirmed, mapOf("version" to version.toString()))
+    fun changeAdded(version: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planChangeAdded, mapOf("version" to version.toString()))
+    fun draftSaved(version: Int, l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planDraftSaved, mapOf("version" to version.toString()))
+    fun acceptedNotConfirmed(version: Int, why: String, l10n: OrbitL10n = wikiEnL10n) =
+        l10n.t(Wiki.planAcceptedNotConfirmed, mapOf("version" to version.toString(), "why" to why))
+    fun moveUp(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planMoveUp)
+    val moveUp: String get() = moveUp(wikiEnL10n)
+    fun moveDown(l10n: OrbitL10n = wikiEnL10n) = l10n.t(Wiki.planMoveDown)
+    val moveDown: String get() = moveDown(wikiEnL10n)
+    fun protectedKept(numbers: List<String>, l10n: OrbitL10n = wikiEnL10n) =
+        l10n.t(Wiki.planProtectedKept, mapOf("numbers" to numbers.joinToString(" · ")))
+    fun time(since: String?, until: String?, l10n: OrbitL10n = wikiEnL10n) =
+        if (since == null && until == null) l10n.t(Wiki.planTimeAny)
+        else "${since ?: l10n.t(Wiki.planTimeStart)} → ${until ?: l10n.t(Wiki.planTimeNow)}"
+    fun redraftNote(from: Pair<Int, Boolean>?, l10n: OrbitL10n = wikiEnL10n): String = when {
+        from == null -> l10n.t(Wiki.planRedraftNote)
+        from.second -> l10n.t(Wiki.planRedraftNoteInForce, mapOf("version" to from.first.toString()))
+        else -> l10n.t(Wiki.planRedraftNoteDraft, mapOf("version" to from.first.toString()))
+    }
+    fun missWhy(kind: String, l10n: OrbitL10n = wikiEnL10n) = when (kind) {
+        "file" -> l10n.t(Wiki.planMissFile); "contract" -> l10n.t(Wiki.planMissContract)
+        "docSection" -> l10n.t(Wiki.planMissDocSection); "symbol" -> l10n.t(Wiki.planMissSymbol); else -> ""
     }
 }
 
 internal object WikiPlanLogic {
-    private fun plural(n: Int, one: String, many: String) = "${WikiArticleCopy.count(n)} ${if (n == 1) one else many}"
+    private fun counted(key: String, n: Int, l10n: OrbitL10n) = l10n.t(key, mapOf("count" to n, "formatted" to WikiArticleCopy.count(n, l10n)))
 
-    // MARK: orders — the web phone's, top to bottom
-
-    /** The plan page's blocks (`WIKI_PLAN_PAGE_SECTIONS`). */
     enum class PageSection { CRUMB, TITLE, META, ACTIONS, JOB, GATE, CHANGES, DOCUMENTS }
-    /** A document's own page (`WIKI_PLAN_DOC_SECTIONS`). */
     enum class DocSection { CRUMB, TITLE, META, FIELDS, SECTIONS }
-    /** A section's own page (`WIKI_PLAN_SECTION_SECTIONS`). */
     enum class SectionSection { CRUMB, TITLE, META, COVERS, SOURCES }
-    /** A change's card (`WIKI_PLAN_CHANGE_PARTS`). */
     enum class ChangePart { HEAD, TITLE, WHY, CHANGE, SOURCES, FROM, CHECK, ACTIONS }
-
-    // MARK: a plan, as the page draws it
 
     data class ShownProject(val id: String?, val title: String)
     data class ShownSessions(val projects: List<ShownProject>, val since: String?, val until: String?, val keywords: List<String>,
@@ -156,7 +229,15 @@ internal object WikiPlanLogic {
         val audience: List<String>, val scopeIn: List<String>, val scopeOut: List<ShownScopeOut>, val length: WikiPlanRange,
         val protected: Boolean, val sections: List<ShownSection>, val stored: WikiPlanDoc?)
     data class ShownCategory(val key: String, val number: Int, val title: String, val question: String, val forAgents: Boolean, val docs: List<ShownDoc>)
-    enum class ShownStatus(val label: String) { DRAFT("Draft"), CONFIRMED("Confirmed"), SUPERSEDED("Superseded") }
+    enum class ShownStatus {
+        DRAFT, CONFIRMED, SUPERSEDED;
+        fun label(l10n: OrbitL10n = wikiEnL10n): String = when (this) {
+            DRAFT -> l10n.t(Wiki.planStatusDraft)
+            CONFIRMED -> l10n.t(Wiki.planStatusConfirmed)
+            SUPERSEDED -> l10n.t(Wiki.planStatusSuperseded)
+        }
+        val label: String get() = label(wikiEnL10n)
+    }
     data class Shown(val version: Int, val status: ShownStatus, val origin: String, val baseVersion: Int?, val proposalId: String?,
         val categories: List<ShownCategory>, val docs: List<ShownDoc>, val target: WikiPlanRange, val gate: WikiPlanGateReport?,
         val repoCheck: WikiPlanRepoCheck?, val model: String?, val createdAt: String?, val confirmedAt: String?)
@@ -166,7 +247,6 @@ internal object WikiPlanLogic {
         val protected: Boolean, val sections: List<ShownSection>, val stored: WikiPlanDoc?)
     private class CategoryRow(val key: String, val title: String, val question: String, val forAgents: Boolean)
 
-    /** Number the documents the way the directory does: `<category number>.<place in the category>`. */
     private fun numbered(categories: List<CategoryRow>, rows: List<DocRow>): Pair<List<ShownCategory>, List<ShownDoc>> {
         val numberOf = mutableMapOf<String, Int>()
         categories.forEachIndexed { i, category -> numberOf.putIfAbsent(category.key, i + 1) }
@@ -189,7 +269,6 @@ internal object WikiPlanLogic {
     }
     private fun shownStatus(status: String) = when (status) { "confirmed" -> ShownStatus.CONFIRMED; "superseded" -> ShownStatus.SUPERSEDED; else -> ShownStatus.DRAFT }
 
-    /** A stored version, as the page draws it (`wikiPlanFromVersion`). */
     fun fromVersion(version: WikiPlanVersion): Shown {
         val rows = version.docs.orEmpty().mapIndexed { index, doc ->
             DocRow(index, doc.slug, doc.category, doc.title, doc.question ?: "", doc.audience.orEmpty(), doc.scopeIn.orEmpty(),
@@ -209,15 +288,9 @@ internal object WikiPlanLogic {
     }
 
     fun newest(state: WikiPlanState) = state.draft ?: state.confirmed
-    /** Whether Redraft can be sent (`wikiPlanRedraftReady`): a redraft reads the version stored, so it needs words; with none
-     * stored, it may go empty. */
     fun redraftReady(state: WikiPlanState, words: String) = newest(state) == null || words.isNotBlank()
-    /** What Redraft's box opens holding (`wikiPlanRedraftWords`): the words of the run that failed. */
     fun redraftWords(state: WikiPlanState) = failedJob(state)?.instructions.orEmpty()
-    /** The version Start over… would leave unread, or null when the menu has no such item (`wikiPlanStartOver`): only with a
-     * version stored, and no draft job open. It sends the redraft with no instructions: a fresh draft. */
     fun startOver(state: WikiPlanState): Int? = if (openJob(state) == null) newest(state)?.version else null
-    /** A draft or a revision that left no draft, with no version stored since it was asked for (`wikiPlanFailedJob`). */
     fun failedJob(state: WikiPlanState): WikiPlanJob? {
         val job = state.job ?: return null
         if (job.state != "failed" || job.kind == "build") return null
@@ -235,62 +308,74 @@ internal object WikiPlanLogic {
     }
     fun base(shown: Shown, state: WikiPlanState): Shown? = if (shown.status == ShownStatus.DRAFT) state.confirmed?.let(::fromVersion) else null
 
-    // MARK: the head
-
-    private fun counts(shown: Shown): String {
+    private fun counts(shown: Shown, l10n: OrbitL10n): String {
         val sections = shown.docs.sumOf { it.sections.size }
-        return "${plural(shown.categories.size, "category", "categories")} · ${plural(shown.docs.size, "document", "documents")} · " +
-            plural(sections, "section", "sections")
+        return "${counted(Wiki.categoryCount, shown.categories.size, l10n)} · ${counted(Wiki.documentCount, shown.docs.size, l10n)} · " +
+            counted(Wiki.sectionCount, sections, l10n)
     }
-    fun meta(shown: Shown, job: WikiPlanJob?, docs: Pair<Int, Int>?, zone: ZoneId = ZoneId.systemDefault()): List<String> = when (shown.status) {
+    fun meta(shown: Shown, job: WikiPlanJob?, docs: Pair<Int, Int>?, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): List<String> = when (shown.status) {
         ShownStatus.CONFIRMED -> buildList {
-            add("Confirmed ${shown.confirmedAt?.let { WikiModeLogic.monthDay(it, zone) } ?: ""} by you".replace("  ", " "))
-            add(counts(shown))
-            if (docs != null && docs.first < docs.second) add("${WikiArticleCopy.count(docs.first)} written, ${WikiArticleCopy.count(docs.second - docs.first)} to write")
+            val day = shown.confirmedAt?.let { WikiModeLogic.monthDay(it, zone, l10n) }
+            add(if (day != null) l10n.t(Wiki.planConfirmedOnByYou, mapOf("day" to day)) else l10n.t(Wiki.planConfirmedByYou))
+            add(counts(shown, l10n))
+            if (docs != null && docs.first < docs.second) add(l10n.t(Wiki.planDocsWrittenProgress, mapOf(
+                "written" to WikiArticleCopy.count(docs.first, l10n),
+                "left" to WikiArticleCopy.count(docs.second - docs.first, l10n),
+            )))
         }
-        ShownStatus.SUPERSEDED -> listOf("Superseded · made ${WikiDocCopy.monthDayTime(shown.createdAt, zone) ?: ""}", counts(shown))
+        ShownStatus.SUPERSEDED -> listOf(
+            l10n.t(Wiki.planSupersededMade, mapOf("when" to (WikiDocCopy.monthDayTime(shown.createdAt, zone, l10n) ?: ""))),
+            counts(shown, l10n),
+        )
         else -> buildList {
             val asked = job?.trigger == "owner"
-            if (shown.origin == "owner") add(if (shown.proposalId != null) "v${shown.baseVersion ?: 0} with the change you accepted" else "v${shown.baseVersion ?: 0} with your edit")
-            else if (shown.baseVersion != null) add("Redrafted from v${shown.baseVersion}${if (asked) " at your request" else ""}")
-            else add(if (asked) "First draft · at your request" else "First draft")
-            val made = listOfNotNull(shown.model, WikiDocCopy.monthDayTime(shown.createdAt, zone)).joinToString(" · ")
+            if (shown.origin == "owner") add(if (shown.proposalId != null)
+                l10n.t(Wiki.planOriginAccepted, mapOf("base" to (shown.baseVersion ?: 0).toString()))
+            else l10n.t(Wiki.planOriginEdit, mapOf("base" to (shown.baseVersion ?: 0).toString())))
+            else if (shown.baseVersion != null) add(if (asked)
+                l10n.t(Wiki.planOriginRedraftedAsked, mapOf("base" to shown.baseVersion.toString()))
+            else l10n.t(Wiki.planOriginRedrafted, mapOf("base" to shown.baseVersion.toString())))
+            else add(if (asked) l10n.t(Wiki.planOriginFirstDraftAsked) else l10n.t(Wiki.planOriginFirstDraft))
+            val made = listOfNotNull(shown.model, WikiDocCopy.monthDayTime(shown.createdAt, zone, l10n)).joinToString(" · ")
             if (made.isNotEmpty()) add(made)
-            add(counts(shown))
+            add(counts(shown, l10n))
         }
     }
     data class VersionRow(val version: Int, val status: ShownStatus, val note: String)
-    fun versionRows(versions: List<WikiPlanVersionSummary>, zone: ZoneId = ZoneId.systemDefault()): List<VersionRow> {
+    fun versionRows(versions: List<WikiPlanVersionSummary>, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): List<VersionRow> {
         val rows = versions.map { row ->
-            val at = WikiDocCopy.monthDayTime(row.confirmedAt ?: row.createdAt, zone) ?: ""
-            val made = if (row.origin == "owner") (if (row.proposalId != null) "Accepted change" else "Your edit") else if (row.baseVersion != null) "Redraft" else "First draft"
+            val at = WikiDocCopy.monthDayTime(row.confirmedAt ?: row.createdAt, zone, l10n) ?: ""
+            val made = if (row.origin == "owner") (if (row.proposalId != null) l10n.t(Wiki.planVerAccepted) else l10n.t(Wiki.planVerEdit))
+                else if (row.baseVersion != null) l10n.t(Wiki.planVerRedraft) else l10n.t(Wiki.planVerFirstDraft)
             val status = shownStatus(row.status)
-            val note = when (status) { ShownStatus.CONFIRMED -> "$at · confirmed by you"; ShownStatus.DRAFT -> "$made · $at · waiting for you"; else -> "$made · $at" }
+            val note = when (status) {
+                ShownStatus.CONFIRMED -> l10n.t(Wiki.planVerConfirmed, mapOf("at" to at))
+                ShownStatus.DRAFT -> l10n.t(Wiki.planVerWaiting, mapOf("made" to made, "at" to at))
+                else -> "$made · $at"
+            }
             VersionRow(row.version, status, note)
         }
         return rows.sortedByDescending { it.version }
     }
-    fun jobHead(job: WikiPlanJob, zone: ZoneId = ZoneId.systemDefault()): String {
-        val what = if (job.kind == "revise") "Redraft" else "First draft"
-        if (job.trigger == "space_created") return "$what · asked when the space was made"
-        return "$what · you asked ${WikiDocCopy.monthDayTime(job.requestedAt, zone) ?: ""}"
+    fun jobHead(job: WikiPlanJob, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): String {
+        val what = if (job.kind == "revise") l10n.t(Wiki.planVerRedraft) else l10n.t(Wiki.planVerFirstDraft)
+        if (job.trigger == "space_created") return l10n.t(Wiki.planJobHeadSpaceCreated, mapOf("what" to what))
+        return l10n.t(Wiki.planJobHeadAsked, mapOf("what" to what, "when" to (WikiDocCopy.monthDayTime(job.requestedAt, zone, l10n) ?: "")))
     }
-
-    // MARK: the job
 
     enum class Held { NO_MAINTENANCE_WORKSPACE, MAINTENANCE_PROVIDER_UNUSABLE, RUNNER_OFFLINE }
-    fun heldText(held: Held) = when (held) {
-        Held.NO_MAINTENANCE_WORKSPACE -> "No maintenance workspace is set up — a draft runs where maintenance runs."
-        Held.MAINTENANCE_PROVIDER_UNUSABLE -> "No usable maintenance provider is set up — a draft runs on the provider maintenance uses."
-        Held.RUNNER_OFFLINE -> "The maintenance runner is offline — the draft starts once it’s back."
+    fun heldText(held: Held, l10n: OrbitL10n = wikiEnL10n) = when (held) {
+        Held.NO_MAINTENANCE_WORKSPACE -> l10n.t(Wiki.planHeldNoWorkspace)
+        Held.MAINTENANCE_PROVIDER_UNUSABLE -> l10n.t(Wiki.planHeldProvider)
+        Held.RUNNER_OFFLINE -> l10n.t(Wiki.planHeldRunnerOffline)
     }
-    fun buildHeldText(held: Held) = when (held) {
-        Held.NO_MAINTENANCE_WORKSPACE -> "No maintenance workspace is set up — documents are written where maintenance runs."
-        Held.MAINTENANCE_PROVIDER_UNUSABLE -> "No usable maintenance provider is set up — documents are written on the provider maintenance uses."
-        Held.RUNNER_OFFLINE -> "The maintenance runner is offline — writing starts once it’s back."
+    fun buildHeldText(held: Held, l10n: OrbitL10n = wikiEnL10n) = when (held) {
+        Held.NO_MAINTENANCE_WORKSPACE -> l10n.t(Wiki.planBuildHeldNoWorkspace)
+        Held.MAINTENANCE_PROVIDER_UNUSABLE -> l10n.t(Wiki.planBuildHeldProvider)
+        Held.RUNNER_OFFLINE -> l10n.t(Wiki.planBuildHeldRunnerOffline)
     }
-    fun heldText(job: WikiPlanJob, held: Held) = if (job.kind == "build") buildHeldText(held) else heldText(held)
-    /** What the server stored, or a job whose run has not started while the maintenance runner is offline. */
+    fun heldText(job: WikiPlanJob, held: Held, l10n: OrbitL10n = wikiEnL10n) =
+        if (job.kind == "build") buildHeldText(held, l10n) else heldText(held, l10n)
     fun held(job: WikiPlanJob?, runnerOnline: Boolean?): Held? {
         job ?: return null
         if (job.state == "held") return if (job.held?.reason == "maintenance_provider_unusable") Held.MAINTENANCE_PROVIDER_UNUSABLE else Held.NO_MAINTENANCE_WORKSPACE
@@ -298,8 +383,6 @@ internal object WikiPlanLogic {
         return null
     }
     fun buildJob(state: WikiPlanState): WikiPlanJob? = state.job?.takeIf { it.kind == "build" && it.state in openStates }
-    /** A build of the version in force that ended failed, and nothing asked since: its documents are not all written
-     * (`wikiPlanFailedBuild`). */
     fun failedBuild(state: WikiPlanState): WikiPlanJob? =
         state.job?.takeIf { it.kind == "build" && it.state == "failed" && state.confirmed != null && it.version == state.confirmed.version }
     fun buildCounts(build: WikiPlanJob?, docs: Pair<Int, Int>?): Pair<Int, Int>? = build?.progress?.let { it.docs.done to it.docs.total } ?: docs
@@ -316,79 +399,101 @@ internal object WikiPlanLogic {
         data class Link(val label: String, val to: LinkTo, val sessionId: String?)
         data class Progress(val done: Int, val total: Int, val now: String?)
     }
-    /** Why a job left no draft, and what stands (`wikiPlanFailedText`): its own words, then the version nothing happened to. */
-    fun failedText(job: WikiPlanJob, state: WikiPlanState): String {
-        val why = job.error ?: "Its run ended without a draft."
-        state.draft?.let { return "$why Draft v${it.version} is unchanged." }
-        return "$why ${state.confirmed?.let { "v${it.version} stays in force." } ?: "Nothing was saved."}"
+    fun failedText(job: WikiPlanJob, state: WikiPlanState, l10n: OrbitL10n = wikiEnL10n): String {
+        val why = job.error ?: l10n.t(Wiki.planEndedNoDraft)
+        state.draft?.let { return l10n.t(Wiki.planFailedDraftUnchanged, mapOf("why" to why, "version" to it.version.toString())) }
+        return state.confirmed?.let { l10n.t(Wiki.planFailedConfirmedStays, mapOf("why" to why, "version" to it.version.toString())) }
+            ?: l10n.t(Wiki.planFailedNothingSaved, mapOf("why" to why))
     }
-    private fun runLink(sessionId: String?) = sessionId?.let { JobCard.Link(WikiPlanCopy.viewRun, JobCard.LinkTo.RUN, it) }
-    /** [failed]: the job that left no draft, if the plan shows one, with the plan it left as it was (`wikiPlanJobCard`). */
-    fun jobCard(job: WikiPlanJob?, now: Instant, runnerOnline: Boolean?, failed: Pair<WikiPlanJob, WikiPlanState>?, inForce: Boolean, directory: WikiDocsDirectory?): JobCard? {
+    private fun runLink(sessionId: String?, l10n: OrbitL10n) = sessionId?.let { JobCard.Link(WikiPlanCopy.viewRun(l10n), JobCard.LinkTo.RUN, it) }
+    fun jobCard(job: WikiPlanJob?, now: Instant, runnerOnline: Boolean?, failed: Pair<WikiPlanJob, WikiPlanState>?, inForce: Boolean,
+        directory: WikiDocsDirectory?, l10n: OrbitL10n = wikiEnL10n): JobCard? {
         val draft = job?.takeIf { it.kind != "build" && it.state in openStates }
         val build = if (inForce) job?.takeIf { it.kind == "build" && it.state in openStates } else null
         val going = draft ?: build
         if (going != null) held(going, runnerOnline)?.let { why ->
-            val link = if (why == Held.RUNNER_OFFLINE) JobCard.Link(WikiPlanCopy.viewRunners, JobCard.LinkTo.RUNNERS, null)
-                else JobCard.Link(WikiPlanCopy.setUp, JobCard.LinkTo.SETTINGS, null)
-            return JobCard(JobLook.HELD, WikiPlanCopy.held, heldText(going, why), link, null)
+            val link = if (why == Held.RUNNER_OFFLINE) JobCard.Link(WikiPlanCopy.viewRunners(l10n), JobCard.LinkTo.RUNNERS, null)
+                else JobCard.Link(WikiPlanCopy.setUp(l10n), JobCard.LinkTo.SETTINGS, null)
+            return JobCard(JobLook.HELD, WikiPlanCopy.held(l10n), heldText(going, why, l10n), link, null)
         }
         if (going != null && going.state == "queued") {
-            return JobCard(JobLook.QUEUED, WikiPlanCopy.queued, WikiPlanCopy.queuedText, null, null)
+            return JobCard(JobLook.QUEUED, WikiPlanCopy.queued(l10n), WikiPlanCopy.queuedText(l10n), null, null)
         }
         if (draft != null && draft.state == "running") {
-            val who = WikiPlanCopy.drafterServer
-            val text = draft.startedAt?.let { "$who · attempt ${draft.attempt ?: 1} of ${draft.attemptsMax ?: 3} · started ${WikiHealthLogic.ago(it, now)}" }
-                ?: "$who · waiting for its run to start"
-            return JobCard(JobLook.DRAFTING, WikiPlanCopy.drafting, text, runLink(draft.sessionId), null)
+            val who = WikiPlanCopy.drafterServer(l10n)
+            val text = draft.startedAt?.let {
+                l10n.t(Wiki.planDraftingAttempt, mapOf(
+                    "drafter" to who, "attempt" to (draft.attempt ?: 1).toString(),
+                    "max" to (draft.attemptsMax ?: 3).toString(), "ago" to WikiHealthLogic.ago(it, now, l10n),
+                ))
+            } ?: l10n.t(Wiki.planDraftingWaiting, mapOf("drafter" to who))
+            return JobCard(JobLook.DRAFTING, WikiPlanCopy.drafting(l10n), text, runLink(draft.sessionId, l10n), null)
         }
         if (build != null && build.state == "running") {
             val docs = directory?.takeIf { it.plan != null }?.docs?.let { it.written to it.total }
             val counts = buildCounts(build, docs)
-            val written = counts?.let { "${WikiArticleCopy.count(it.first)} of ${WikiArticleCopy.count(it.second)} written" } ?: WikiPlanCopy.writingSoon
-            val text = build.startedAt?.let { "$written · started ${WikiHealthLogic.ago(it, now)}" } ?: written
-            return JobCard(JobLook.WRITING, WikiPlanCopy.writing, text, runLink(build.sessionId),
+            val written = counts?.let {
+                l10n.t(Wiki.planWritingProgress, mapOf("done" to WikiArticleCopy.count(it.first, l10n), "total" to WikiArticleCopy.count(it.second, l10n)))
+            } ?: WikiPlanCopy.writingSoon(l10n)
+            val text = build.startedAt?.let {
+                l10n.t(Wiki.planWritingProgressStarted, mapOf("written" to written, "ago" to WikiHealthLogic.ago(it, now, l10n)))
+            } ?: written
+            return JobCard(JobLook.WRITING, WikiPlanCopy.writing(l10n), text, runLink(build.sessionId, l10n),
                 counts?.let { JobCard.Progress(it.first, it.second, writingDoc(build, directory)) })
         }
         if (failed != null) {
             val (left, state) = failed
-            val title = if (state.confirmed != null || state.draft != null) WikiPlanCopy.redraftFailed else WikiPlanCopy.jobFailed
-            return JobCard(JobLook.FAILED, title, failedText(left, state), runLink(left.sessionId), null)
+            val title = if (state.confirmed != null || state.draft != null) WikiPlanCopy.redraftFailed(l10n) else WikiPlanCopy.jobFailed(l10n)
+            return JobCard(JobLook.FAILED, title, failedText(left, state, l10n), runLink(left.sessionId, l10n), null)
         }
         if (inForce && job != null && job.kind == "build" && job.state == "failed")
-            return JobCard(JobLook.FAILED, WikiPlanCopy.buildFailed, buildFailedText(job), runLink(job.sessionId), null)
+            return JobCard(JobLook.FAILED, WikiPlanCopy.buildFailed(l10n), buildFailedText(job, l10n), runLink(job.sessionId, l10n), null)
         return null
     }
-    fun buildFailedText(job: WikiPlanJob) = "${job.error?.let { "$it · " } ?: ""}Wiki maintenance writes what’s left on its next run"
-
-    // MARK: the gate's report
+    fun buildFailedText(job: WikiPlanJob, l10n: OrbitL10n = wikiEnL10n) =
+        if (job.error != null) l10n.t(Wiki.planBuildFailedWithError, mapOf("error" to job.error)) else l10n.t(Wiki.planBuildFailedText)
 
     val gateOrder = listOf("docCount", "protected", "references", "schema")
-    fun gateTitle(check: String) = when (check) { "docCount" -> "Documents"; "protected" -> "Protected documents"; "references" -> "References"; else -> "Fields" }
+    fun gateTitle(check: String, l10n: OrbitL10n = wikiEnL10n) = when (check) {
+        "docCount" -> l10n.t(Wiki.planGateDocCount); "protected" -> l10n.t(Wiki.planGateProtected)
+        "references" -> l10n.t(Wiki.planGateReferences); else -> l10n.t(Wiki.planGateSchema)
+    }
     data class GateRow(val check: String, val ok: Boolean, val title: String, val text: String)
     data class RefRow(val where: String, val kind: String, val ref: String, val why: String)
     data class Gate(val passed: Boolean, val title: String, val line: String, val aside: String?, val rows: List<GateRow>,
         val refKinds: List<String>, val refs: List<RefRow>)
     private fun firstMatch(pattern: String, text: String): List<String>? = Regex(pattern).find(text)?.groupValues
-    private fun singular(many: String) = many.replace(Regex("ies$"), "y").replace(Regex("s$"), "")
-    private fun refKind(path: String): Pair<String, String> {
-        val kinds = listOf(
-            Triple("\\.sources\\.code\\[\\d+\\]\\.symbols\\[\\d+\\]$", "Symbol", "symbols"),
-            Triple("\\.sources\\.code\\[\\d+\\](\\.path)?$", "Code path", "code paths"),
-            Triple("\\.sources\\.docs\\[\\d+\\]\\.section$", "Doc section", "doc sections"),
-            Triple("\\.sources\\.docs\\[\\d+\\](\\.path)?$", "Doc path", "doc paths"),
-            Triple("\\.sources\\.contracts\\[\\d+\\]", "Contract", "contracts"),
-            Triple("\\.sessions\\.projects\\[\\d+\\]$", "Project", "projects"),
-            Triple("\\.sessions\\.topics\\[\\d+\\]$", "Topic", "topics"),
-            Triple("\\.sessions\\.anchorPaths\\[\\d+\\]$", "Anchor path", "anchor paths"),
-            Triple("\\.sessions\\.entryKinds\\[\\d+\\]$", "Entry kind", "entry kinds"),
-            Triple("\\.scopeOut\\[\\d+\\]", "Document", "documents"),
-            Triple("\\.category$", "Category", "categories"),
-        )
-        kinds.forEach { (pattern, one, many) -> if (firstMatch(pattern, path) != null) return one to many }
-        return "Reference" to "references"
+    private enum class RefKindKey(val labelKey: String, val countKey: String) {
+        SYMBOL(Wiki.planRefSymbol, Wiki.planRefCountSymbol),
+        CODE_PATH(Wiki.planRefCodePath, Wiki.planRefCountCodePath),
+        DOC_SECTION(Wiki.planRefDocSection, Wiki.planRefCountDocSection),
+        DOC_PATH(Wiki.planRefDocPath, Wiki.planRefCountDocPath),
+        CONTRACT(Wiki.planRefContract, Wiki.planRefCountContract),
+        PROJECT(Wiki.planRefProject, Wiki.planRefCountProject),
+        TOPIC(Wiki.planRefTopic, Wiki.planRefCountTopic),
+        ANCHOR_PATH(Wiki.planRefAnchorPath, Wiki.planRefCountAnchorPath),
+        ENTRY_KIND(Wiki.planRefEntryKind, Wiki.planRefCountEntryKind),
+        DOCUMENT(Wiki.planRefDocument, Wiki.planRefCountDocument),
+        CATEGORY(Wiki.planRefCategory, Wiki.planRefCountCategory),
+        REFERENCE(Wiki.planRefReference, Wiki.planRefCountReference),
     }
-    /** `plan.docs[12].sections[2]…` is `7.2 §3` (`wikiPlanErrorWhere`). */
+    private fun refKind(path: String): RefKindKey {
+        val kinds = listOf(
+            "\\.sources\\.code\\[\\d+\\]\\.symbols\\[\\d+\\]$" to RefKindKey.SYMBOL,
+            "\\.sources\\.code\\[\\d+\\](\\.path)?$" to RefKindKey.CODE_PATH,
+            "\\.sources\\.docs\\[\\d+\\]\\.section$" to RefKindKey.DOC_SECTION,
+            "\\.sources\\.docs\\[\\d+\\](\\.path)?$" to RefKindKey.DOC_PATH,
+            "\\.sources\\.contracts\\[\\d+\\]" to RefKindKey.CONTRACT,
+            "\\.sessions\\.projects\\[\\d+\\]$" to RefKindKey.PROJECT,
+            "\\.sessions\\.topics\\[\\d+\\]$" to RefKindKey.TOPIC,
+            "\\.sessions\\.anchorPaths\\[\\d+\\]$" to RefKindKey.ANCHOR_PATH,
+            "\\.sessions\\.entryKinds\\[\\d+\\]$" to RefKindKey.ENTRY_KIND,
+            "\\.scopeOut\\[\\d+\\]" to RefKindKey.DOCUMENT,
+            "\\.category$" to RefKindKey.CATEGORY,
+        )
+        kinds.forEach { (pattern, key) -> if (firstMatch(pattern, path) != null) return key }
+        return RefKindKey.REFERENCE
+    }
     fun errorWhere(shown: Shown, path: String): Pair<ShownDoc?, String> {
         val doc = firstMatch("(?:^|\\.)docs\\[(\\d+)\\]", path)?.get(1)?.toIntOrNull()?.takeIf { it < shown.docs.size } ?: return null to "—"
         val row = shown.docs[doc]
@@ -409,41 +514,47 @@ internal object WikiPlanLogic {
     private fun sameDoc(a: ShownDoc, b: ShownDoc) = a.title == b.title && a.question == b.question && a.audience == b.audience && a.scopeIn == b.scopeIn &&
         a.scopeOut == b.scopeOut && a.length == b.length &&
         a.sections.map { "${it.title}|${it.kind}|${it.covers}|${it.length}" } == b.sections.map { "${it.title}|${it.kind}|${it.covers}|${it.length}" }
-    private fun joinAnd(items: List<String>) = if (items.size <= 1) items.firstOrNull() ?: "" else "${items.dropLast(1).joinToString(", ")} and ${items.last()}"
-    fun protectedText(shown: Shown, base: Shown?): String {
+    private fun joinAnd(items: List<String>, l10n: OrbitL10n) =
+        if (items.size <= 1) items.firstOrNull() ?: ""
+        else l10n.t(Wiki.listJoinAnd, mapOf("head" to items.dropLast(1).joinToString(", "), "tail" to items.last()))
+    fun protectedText(shown: Shown, base: Shown?, l10n: OrbitL10n = wikiEnL10n): String {
         val kept = base?.docs.orEmpty().filter { it.protected }
-        if (kept.isEmpty()) return "No document is protected"
+        if (kept.isEmpty()) return l10n.t(Wiki.planGateNoProtected)
         val changed = mutableListOf<String>(); val unchanged = mutableListOf<String>()
         kept.forEach { doc ->
             val now = shown.docs.firstOrNull { it.slug == doc.slug }
             val number = now?.number ?: doc.number
             val lost = lostSections(shown, base, doc.slug)
             when {
-                now == null -> changed += "$number is left out"
-                lost.isNotEmpty() -> changed += "$number lost " + lost.joinToString(", ") { "§${it.number} ${it.title}${it.movedTo?.let { m -> " (moved to $m)" } ?: ""}" }
-                !sameDoc(doc, now) -> changed += "$number is changed"
+                now == null -> changed += l10n.t(Wiki.planGateProtectedLeftOut, mapOf("number" to number))
+                lost.isNotEmpty() -> {
+                    val secs = lost.joinToString(", ") { l ->
+                        val moved = l.movedTo?.let { m -> l10n.t(Wiki.planGateProtectedMovedTo, mapOf("target" to m)) } ?: ""
+                        "§${l.number} ${l.title}$moved"
+                    }
+                    changed += l10n.t(Wiki.planGateProtectedLost, mapOf("number" to number, "sections" to secs))
+                }
+                !sameDoc(doc, now) -> changed += l10n.t(Wiki.planGateProtectedChanged, mapOf("number" to number))
                 else -> unchanged += number
             }
         }
-        if (changed.isEmpty()) return "${joinAnd(unchanged)} unchanged"
-        val rest = if (unchanged.isEmpty()) "" else " ${joinAnd(unchanged)} ${if (unchanged.size == 1) "is" else "are"} unchanged."
-        return "${changed.joinToString("; ")}.$rest"
+        if (changed.isEmpty()) return l10n.t(Wiki.planGateProtectedUnchanged, mapOf("list" to joinAnd(unchanged, l10n)))
+        if (unchanged.isNotEmpty()) {
+            return l10n.t(Wiki.planGateProtectedRestUnchanged, mapOf(
+                "count" to unchanged.size, "changed" to changed.joinToString("; "), "list" to joinAnd(unchanged, l10n),
+            ))
+        }
+        return "${changed.joinToString("; ")}."
     }
-    /** What a reference not found was looked for in: why the report lists it (`MISS_WHY`). */
-    private fun missWhy(kind: String) = when (kind) { "file", "contract" -> "no such file"; "docSection" -> "no such heading"; "symbol" -> "not in the file"; else -> "" }
-    /** How many things a stored draft says to look at: its references not found, a count outside its target, its notes (`wikiPlanToLook`). */
     fun toLook(shown: Shown): Int {
         val docs = shown.gate?.docs ?: shown.docs.size
         val target = shown.gate?.target ?: shown.target
         val outside = docs < target.min || docs > target.max
         return shown.repoCheck?.missing.orEmpty().size + shown.gate?.notes.orEmpty().size + (if (outside) 1 else 0)
     }
-    /** What was checked, and what the draft says to look at (`wikiPlanGate`, mock 40): the references not found, each placed
-     * where it stands, a count outside the target, and the notes of its last round under the check each belongs to. A stored
-     * draft can always be confirmed: the amber look says read this, and nothing here stands in the way. */
-    fun gate(shown: Shown, base: Shown?, job: WikiPlanJob?): Gate {
+    fun gate(shown: Shown, base: Shown?, job: WikiPlanJob?, l10n: OrbitL10n = wikiEnL10n): Gate {
         val sha = shown.repoCheck?.let { WikiLogic.shortSha(it.sha) }
-        val at = sha?.let { " · references checked at $it" } ?: ""
+        val at = sha?.let { l10n.t(Wiki.planGateRefsCheckedAt, mapOf("sha" to it)) } ?: ""
         val gate = shown.gate
         val docs = gate?.docs ?: shown.docs.size
         val target = gate?.target ?: shown.target
@@ -453,47 +564,55 @@ internal object WikiPlanLogic {
         val missing = shown.repoCheck?.missing.orEmpty()
         val outside = docs < target.min || docs > target.max
         val toLook = toLook(shown)
-        val attempt = if (job?.version == shown.version) job.attempt?.let { "attempt $it" } else null
+        val attempt = if (job?.version == shown.version) job.attempt?.let { l10n.t(Wiki.planGateAttempt, mapOf("attempt" to it.toString())) } else null
         fun rowOf(check: String): GateRow {
-            val title = gateTitle(check)
+            val title = gateTitle(check, l10n)
             return when (check) {
-                "docCount" -> if (outside) GateRow(check, false, title,
-                    "${plural(docs, "document", "documents")} — the plan asks for ${target.min}–${target.max}. Confirm it as it is, or Redraft with what to merge or split.")
-                    else GateRow(check, true, title, "${plural(docs, "document", "documents")} — within ${target.min}–${target.max}")
-                "protected" -> GateRow(check, true, title, if (skipped) "Not checked — the version is your own edit" else protectedText(shown, base))
+                "docCount" -> {
+                    val docsStr = counted(Wiki.documentCount, docs, l10n)
+                    if (outside) GateRow(check, false, title,
+                        l10n.t(Wiki.planGateDocsOutside, mapOf("docs" to docsStr, "min" to target.min.toString(), "max" to target.max.toString())))
+                    else GateRow(check, true, title,
+                        l10n.t(Wiki.planGateDocsWithin, mapOf("docs" to docsStr, "min" to target.min.toString(), "max" to target.max.toString())))
+                }
+                "protected" -> GateRow(check, true, title, if (skipped) l10n.t(Wiki.planGateProtectedSkipped) else protectedText(shown, base, l10n))
                 "references" -> {
                     val checked = shown.repoCheck?.checked ?: 0
-                    if (missing.isNotEmpty()) GateRow(check, false, title,
-                        "${WikiArticleCopy.count(maxOf(0, checked - missing.size))} of ${WikiArticleCopy.count(checked)} found at ${sha ?: ""} — " +
-                            "the rest stay on their sections, and a document is written without any that’s still missing")
-                    else GateRow(check, true, title, if (shown.repoCheck != null) "All ${WikiArticleCopy.count(checked)} found at ${sha ?: ""}" else "Every project and topic is this space’s")
+                    if (missing.isNotEmpty()) GateRow(check, false, title, l10n.t(Wiki.planGateRefsMissing, mapOf(
+                        "found" to WikiArticleCopy.count(maxOf(0, checked - missing.size), l10n),
+                        "checked" to WikiArticleCopy.count(checked, l10n), "sha" to (sha ?: ""),
+                    )))
+                    else GateRow(check, true, title, if (shown.repoCheck != null)
+                        l10n.t(Wiki.planGateRefsAllFound, mapOf("checked" to WikiArticleCopy.count(checked, l10n), "sha" to (sha ?: "")))
+                    else l10n.t(Wiki.planGateRefsLocal))
                 }
-                else -> GateRow(check, true, title, if (newFields.isEmpty()) "Every field is one the plan has"
-                    else "${plural(newFields.size, "field", "fields")} to add: ${newFields.joinToString(", ") { "${it.name} (${it.at})" }}")
+                else -> GateRow(check, true, title, if (newFields.isEmpty()) l10n.t(Wiki.planGateFieldsOk)
+                    else l10n.t(Wiki.planGateFieldsToAdd, mapOf(
+                        "count" to newFields.size, "formatted" to WikiArticleCopy.count(newFields.size, l10n),
+                        "list" to newFields.joinToString(", ") { "${it.name} (${it.at})" },
+                    )))
             }
         }
-        val kinds = LinkedHashMap<String, Int>() // many, count
+        val kinds = LinkedHashMap<RefKindKey, Int>()
         val refs = missing.map { miss ->
             val path = miss.at ?: ""
-            val (kind, many) = refKind(path)
-            kinds[many] = (kinds[many] ?: 0) + 1
-            RefRow(errorWhere(shown, path).second, kind, miss.ref, missWhy(miss.kind))
+            val key = refKind(path)
+            kinds[key] = (kinds[key] ?: 0) + 1
+            RefRow(errorWhere(shown, path).second, l10n.t(key.labelKey), miss.ref, WikiPlanCopy.missWhy(miss.kind, l10n))
         }
-        return Gate(toLook == 0, if (toLook == 0) WikiPlanCopy.passed else WikiPlanCopy.ready,
-            if (toLook == 0) "4 checks$at" else "${WikiArticleCopy.count(toLook)} to look at$at", attempt,
-            gateOrder.flatMap { check -> listOf(rowOf(check)) + notes.filter { it.check == check }.map { GateRow(check, false, gateTitle(check), it.text) } },
-            kinds.entries.sortedByDescending { it.value }.map { (many, count) -> "${WikiArticleCopy.count(count)} ${if (count == 1) singular(many) else many}" }, refs)
+        return Gate(toLook == 0, if (toLook == 0) WikiPlanCopy.passed(l10n) else WikiPlanCopy.ready(l10n),
+            if (toLook == 0) "${l10n.t(Wiki.planGateChecks, mapOf("count" to "4"))}$at"
+            else "${l10n.t(Wiki.planGateToLookAt, mapOf("count" to WikiArticleCopy.count(toLook, l10n)))}$at", attempt,
+            gateOrder.flatMap { check -> listOf(rowOf(check)) + notes.filter { it.check == check }.map { GateRow(check, false, gateTitle(check, l10n), it.text) } },
+            kinds.entries.sortedByDescending { it.value }.map { (key, count) -> counted(key.countKey, count, l10n) }, refs)
     }
 
-    // MARK: categories, documents and sections
-
-    fun categoryLine(category: ShownCategory) = plural(category.docs.size, "document", "documents")
-    fun docLine(doc: ShownDoc) = "${plural(doc.sections.size, "section", "sections")} · ${WikiPlanCopy.chars(doc.length)}"
-    /** The references not found in one document (`wikiPlanDocMissing`). */
-    /** From the path's start: `.sources.docs[1]` further along is a section's source, not the second document. */
+    fun categoryLine(category: ShownCategory, l10n: OrbitL10n = wikiEnL10n) = counted(Wiki.documentCount, category.docs.size, l10n)
+    fun docLine(doc: ShownDoc, l10n: OrbitL10n = wikiEnL10n) =
+        "${counted(Wiki.sectionCount, doc.sections.size, l10n)} · ${WikiPlanCopy.chars(doc.length, l10n)}"
     fun docMissing(shown: Shown, doc: ShownDoc) = shown.repoCheck?.missing.orEmpty().filter { miss ->
         miss.at?.let { firstMatch("^(?:plan\\.)?docs\\[${doc.index}\\](?:\\.|$)", it) != null } ?: false }
-    fun drawsOn(doc: ShownDoc): String {
+    fun drawsOn(doc: ShownDoc, l10n: OrbitL10n = wikiEnL10n): String {
         val docs = mutableListOf<String>(); val code = mutableListOf<String>(); val contracts = mutableListOf<String>()
         val topics = mutableListOf<String>(); val projects = mutableListOf<String>()
         fun add(value: String, list: MutableList<String>) { if (value !in list) list += value }
@@ -509,27 +628,30 @@ internal object WikiPlanLogic {
             }
         }
         val parts = mutableListOf<String>()
-        if (docs.isNotEmpty()) parts += plural(docs.size, "design doc", "design docs")
-        if (code.isNotEmpty()) parts += plural(code.size, "code path", "code paths")
-        if (contracts.isNotEmpty()) parts += plural(contracts.size, "contract", "contracts")
-        if (topics.isNotEmpty()) parts += "topics ${topics.joinToString(", ")}" else if (sessions) parts += "sessions"
-        if (projects.isNotEmpty()) parts += plural(projects.size, "project", "projects")
-        return if (parts.isEmpty()) "Nothing yet" else parts.joinToString(" · ")
+        if (docs.isNotEmpty()) parts += counted(Wiki.planDesignDocCount, docs.size, l10n)
+        if (code.isNotEmpty()) parts += counted(Wiki.planCodePathCount, code.size, l10n)
+        if (contracts.isNotEmpty()) parts += counted(Wiki.planContractCount, contracts.size, l10n)
+        if (topics.isNotEmpty()) parts += l10n.t(Wiki.planTopicsList, mapOf("topics" to topics.joinToString(", ")))
+        else if (sessions) parts += l10n.t(Wiki.planSessionsWord)
+        if (projects.isNotEmpty()) parts += counted(Wiki.planProjectCount, projects.size, l10n)
+        return if (parts.isEmpty()) l10n.t(Wiki.planNothingYet) else parts.joinToString(" · ")
     }
-    fun sourcesSummary(section: ShownSection): String {
+    fun sourcesSummary(section: ShownSection, l10n: OrbitL10n = wikiEnL10n): String {
         val parts = mutableListOf<String>()
-        if (section.sources.docs.isNotEmpty()) parts += plural(section.sources.docs.size, "doc section", "doc sections")
-        if (section.sources.code.isNotEmpty()) parts += plural(section.sources.code.size, "code file", "code files")
-        if (section.sources.contracts.isNotEmpty()) parts += plural(section.sources.contracts.size, "contract", "contracts")
-        if (section.sources.sessions != null) parts += "sessions"
+        if (section.sources.docs.isNotEmpty()) parts += counted(Wiki.planDocSectionCount, section.sources.docs.size, l10n)
+        if (section.sources.code.isNotEmpty()) parts += counted(Wiki.planCodeFileCount, section.sources.code.size, l10n)
+        if (section.sources.contracts.isNotEmpty()) parts += counted(Wiki.planContractCount, section.sources.contracts.size, l10n)
+        if (section.sources.sessions != null) parts += l10n.t(Wiki.planSessionsWord)
         if (parts.isNotEmpty()) return parts.joinToString(" · ")
-        return if (section.kind == "overview") "Sums up the sections after it" else "No sources yet"
+        return if (section.kind == "overview") l10n.t(Wiki.planOverviewSumsUp) else l10n.t(Wiki.planNoSourcesYet)
     }
-    fun sectionLine(section: ShownSection) = listOf(WikiDocCopy.sectionKind(section.kind), WikiPlanCopy.sectionChars(section.length), sourcesSummary(section)).joinToString(" · ")
-    fun sectionMeta(shown: Shown, section: ShownSection): String {
-        val parts = mutableListOf(WikiDocCopy.sectionKind(section.kind), WikiPlanCopy.sectionChars(section.length))
-        if (section.sources.sessions != null && section.sources.docs.isEmpty() && section.sources.code.isEmpty() && section.sources.contracts.isEmpty()) parts += "sessions"
-        else shown.repoCheck?.let { parts += "references checked at ${WikiLogic.shortSha(it.sha)}" }
+    fun sectionLine(section: ShownSection, l10n: OrbitL10n = wikiEnL10n) =
+        listOf(WikiDocCopy.sectionKind(section.kind, l10n), WikiPlanCopy.sectionChars(section.length, l10n), sourcesSummary(section, l10n)).joinToString(" · ")
+    fun sectionMeta(shown: Shown, section: ShownSection, l10n: OrbitL10n = wikiEnL10n): String {
+        val parts = mutableListOf(WikiDocCopy.sectionKind(section.kind, l10n), WikiPlanCopy.sectionChars(section.length, l10n))
+        if (section.sources.sessions != null && section.sources.docs.isEmpty() && section.sources.code.isEmpty() && section.sources.contracts.isEmpty())
+            parts += l10n.t(Wiki.planSessionsWord)
+        else shown.repoCheck?.let { parts += l10n.t(Wiki.planRefsCheckedAt, mapOf("sha" to WikiLogic.shortSha(it.sha))) }
         return parts.joinToString(" · ")
     }
     fun sourceFound(shown: Shown, doc: ShownDoc, section: Int, kind: String, at: Int): Boolean? {
@@ -540,24 +662,35 @@ internal object WikiPlanLogic {
         return if (shown.repoCheck != null) true else null
     }
 
-    // MARK: the changes proposed
-
-    enum class ChangeOp(val label: String) { ADD_SECTION("ADD SECTION"), REMOVE_SECTION("REMOVE SECTION"), ADD_DOCUMENT("ADD DOCUMENT"), CHANGE_DOCUMENT("CHANGE DOCUMENT") }
+    enum class ChangeOp {
+        ADD_SECTION, REMOVE_SECTION, ADD_DOCUMENT, CHANGE_DOCUMENT;
+        fun label(l10n: OrbitL10n = wikiEnL10n): String = when (this) {
+            ADD_SECTION -> l10n.t(Wiki.planOpAddSection)
+            REMOVE_SECTION -> l10n.t(Wiki.planOpRemoveSection)
+            ADD_DOCUMENT -> l10n.t(Wiki.planOpAddDocument)
+            CHANGE_DOCUMENT -> l10n.t(Wiki.planOpChangeDocument)
+        }
+        val label: String get() = label(wikiEnL10n)
+    }
     data class ChangeRow(val mark: Mark, val n: String, val title: String, val note: String) { enum class Mark { SAME, ADD, REMOVE } }
     data class Change(val op: ChangeOp, val target: String, val title: String, val rows: List<ChangeRow>, val renumber: String?, val added: List<WikiPlanSectionInput>)
     private fun sectionMatch(aKey: String?, aTitle: String, bKey: String?, bTitle: String) = if (aKey != null && bKey != null) aKey == bKey else aTitle == bTitle
-    private fun renumbered(text: String?): String? {
-        val m = text?.let { firstMatch("^§(\\d+)–(\\d+) become §(\\d+)–(\\d+)$", it) } ?: return text
-        return if (m[1] == m[2] && m[3] == m[4]) "§${m[1]} becomes §${m[3]}" else text
+    private fun fmtRenumber(from: Int, end: Int, delta: Int, l10n: OrbitL10n): String? {
+        if (from > end) return null
+        if (from == end) return l10n.t(Wiki.planRenumberSingle, mapOf("from" to from.toString(), "to" to (from + delta).toString()))
+        return l10n.t(Wiki.planRenumberRange, mapOf(
+            "fromStart" to from.toString(), "fromEnd" to end.toString(),
+            "toStart" to (from + delta).toString(), "toEnd" to (end + delta).toString(),
+        ))
     }
-    fun change(proposal: WikiPlanProposal, base: Shown?): Change {
+    fun change(proposal: WikiPlanProposal, base: Shown?, l10n: OrbitL10n = wikiEnL10n): Change {
         val doc = proposal.change?.doc
         val slug = doc?.slug ?: ""
         val title = doc?.title ?: slug
         val sections = doc?.sections.orEmpty()
-        fun note(section: WikiPlanSectionInput) = "${WikiDocCopy.sectionKind(section.kind)} · ${WikiPlanCopy.sectionChars(section.length)}"
+        fun note(section: WikiPlanSectionInput) = "${WikiDocCopy.sectionKind(section.kind, l10n)} · ${WikiPlanCopy.sectionChars(section.length, l10n)}"
         val before = base?.docs?.firstOrNull { it.slug == slug }
-            ?: return Change(ChangeOp.ADD_DOCUMENT, title, "Add document “$title”",
+            ?: return Change(ChangeOp.ADD_DOCUMENT, title, l10n.t(Wiki.planChangeAddDoc, mapOf("title" to title)),
                 sections.mapIndexed { i, s -> ChangeRow(ChangeRow.Mark.ADD, "+${i + 1}", s.title, note(s)) }, null, sections)
         val target = "${before.number} ${before.title}"
         val added = sections.withIndex().filter { item -> before.sections.none { sectionMatch(item.value.key, item.value.title, it.key, it.title) } }
@@ -566,50 +699,55 @@ internal object WikiPlanLogic {
         if (added.isNotEmpty() && removed.isEmpty()) {
             val first = added.first()
             val rows = mutableListOf<ChangeRow>()
-            if (first.index > 0) { val prev = sections[first.index - 1]; rows += ChangeRow(ChangeRow.Mark.SAME, "${first.index}", prev.title, WikiDocCopy.sectionKind(prev.kind)) }
+            if (first.index > 0) { val prev = sections[first.index - 1]; rows += ChangeRow(ChangeRow.Mark.SAME, "${first.index}", prev.title, WikiDocCopy.sectionKind(prev.kind, l10n)) }
             rows += added.map { ChangeRow(ChangeRow.Mark.ADD, "+${it.index + 1}", it.value.title, note(it.value)) }
             val from = first.index + 1
-            val renumber = if (from <= count) "§$from–$count become §${from + added.size}–${count + added.size}" else null
-            return Change(ChangeOp.ADD_SECTION, target, if (added.size == 1) "Add §$from “${first.value.title}”" else "Add ${added.size} sections",
-                rows, renumbered(renumber), added.map { it.value })
+            return Change(ChangeOp.ADD_SECTION, target,
+                if (added.size == 1) l10n.t(Wiki.planChangeAddSection, mapOf("number" to from.toString(), "title" to first.value.title))
+                else l10n.t(Wiki.planChangeAddSections, mapOf("count" to added.size.toString())),
+                rows, fmtRenumber(from, count, added.size, l10n), added.map { it.value })
         }
         if (removed.isNotEmpty() && added.isEmpty()) {
             val first = removed.first()
-            val rows = removed.map { ChangeRow(ChangeRow.Mark.REMOVE, "−${it.index + 1}", it.value.title, WikiDocCopy.sectionKind(it.value.kind)) }
+            val rows = removed.map { ChangeRow(ChangeRow.Mark.REMOVE, "−${it.index + 1}", it.value.title, WikiDocCopy.sectionKind(it.value.kind, l10n)) }
             val from = first.index + 2
-            val renumber = if (from <= count) "§$from–$count become §${from - removed.size}–${count - removed.size}" else null
-            return Change(ChangeOp.REMOVE_SECTION, target, if (removed.size == 1) "Remove §${first.index + 1} “${first.value.title}”" else "Remove ${removed.size} sections",
-                rows, renumbered(renumber), emptyList())
+            return Change(ChangeOp.REMOVE_SECTION, target,
+                if (removed.size == 1) l10n.t(Wiki.planChangeRemoveSection, mapOf("number" to (first.index + 1).toString(), "title" to first.value.title))
+                else l10n.t(Wiki.planChangeRemoveSections, mapOf("count" to removed.size.toString())),
+                rows, fmtRenumber(from, count, -removed.size, l10n), emptyList())
         }
-        return Change(ChangeOp.CHANGE_DOCUMENT, target, "Change “${before.title}”",
+        return Change(ChangeOp.CHANGE_DOCUMENT, target, l10n.t(Wiki.planChangeDoc, mapOf("title" to before.title)),
             added.map { ChangeRow(ChangeRow.Mark.ADD, "+${it.index + 1}", it.value.title, note(it.value)) } +
-                removed.map { ChangeRow(ChangeRow.Mark.REMOVE, "−${it.index + 1}", it.value.title, WikiDocCopy.sectionKind(it.value.kind)) },
+                removed.map { ChangeRow(ChangeRow.Mark.REMOVE, "−${it.index + 1}", it.value.title, WikiDocCopy.sectionKind(it.value.kind, l10n)) },
             null, added.map { it.value })
     }
-    fun sourceLines(sources: WikiPlanSourcesInput?, projectTitle: (String) -> String? = { null }): List<String> {
+    fun sourceLines(sources: WikiPlanSourcesInput?, l10n: OrbitL10n = wikiEnL10n, projectTitle: (String) -> String? = { null }): List<String> {
         sources ?: return emptyList()
         val lines = mutableListOf<String>()
-        sources.docs.orEmpty().forEach { lines += "Design doc ${it.path}${it.section?.let { s -> " § $s" } ?: ""}" }
-        sources.code.orEmpty().forEach { val symbols = it.symbols.orEmpty(); lines += "Code ${it.path}${if (symbols.isEmpty()) "" else " · ${symbols.joinToString(" · ")}"}" }
-        sources.contracts.orEmpty().forEach { lines += "Contract ${it.path}" }
+        sources.docs.orEmpty().forEach { lines += l10n.t(Wiki.planSourceLineDoc, mapOf("path" to "${it.path}${it.section?.let { s -> " § $s" } ?: ""}")) }
+        sources.code.orEmpty().forEach {
+            val symbols = it.symbols.orEmpty()
+            lines += l10n.t(Wiki.planSourceLineCode, mapOf("path" to "${it.path}${if (symbols.isEmpty()) "" else " · ${symbols.joinToString(" · ")}"}"))
+        }
+        sources.contracts.orEmpty().forEach { lines += l10n.t(Wiki.planSourceLineContract, mapOf("path" to it.path)) }
         sources.sessions?.let { sessions ->
             val projects = sessions.projects.orEmpty().map { "「${projectTitle(it) ?: it}」" }
             val words = sessions.keywords.orEmpty()
-            lines += "Sessions${if (projects.isEmpty()) "" else " in ${projects.joinToString(", ")}"}${sessions.since?.let { " since $it" } ?: ""}" +
-                (if (words.isEmpty()) "" else " · ${words.joinToString(" · ")}")
+            val inClause = if (projects.isEmpty()) "" else l10n.t(Wiki.planSourceLineSessionsIn, mapOf("projects" to projects.joinToString(", ")))
+            val sinceClause = sessions.since?.let { l10n.t(Wiki.planSourceLineSessionsSince, mapOf("since" to it)) } ?: ""
+            lines += "${l10n.t(Wiki.planSourceLineSessions)}$inClause$sinceClause${if (words.isEmpty()) "" else " · ${words.joinToString(" · ")}"}"
         }
         return lines
     }
-    fun acceptNote(state: WikiPlanState, op: ChangeOp): String {
+    fun acceptNote(state: WikiPlanState, op: ChangeOp, l10n: OrbitL10n = wikiEnL10n): String {
         val next = nextVersion(state)
-        state.draft?.let { return "Draft v${it.version} is waiting for you — accepting adds this change to a new draft, v$next, for you to confirm" }
-        return "Accepting confirms plan v$next · Wiki maintenance writes the ${if (op == ChangeOp.ADD_DOCUMENT || op == ChangeOp.CHANGE_DOCUMENT) "document" else "section"} next"
+        state.draft?.let { return l10n.t(Wiki.planAcceptNoteDraft, mapOf("draft" to it.version.toString(), "next" to next.toString())) }
+        return if (op == ChangeOp.ADD_DOCUMENT || op == ChangeOp.CHANGE_DOCUMENT)
+            l10n.t(Wiki.planAcceptNoteConfirmDoc, mapOf("next" to next.toString()))
+        else l10n.t(Wiki.planAcceptNoteConfirmSection, mapOf("next" to next.toString()))
     }
     fun acceptConfirms(state: WikiPlanState) = state.draft == null
 
-    // MARK: Edit — in the draft's shape
-
-    /** A section of the read, in the draft's shape: no id or position, projects by id (`wikiPlanSectionInput`). */
     fun sectionInput(section: WikiPlanSection): WikiPlanSectionInput {
         val sources = section.sources
         val sessions = sources?.sessions?.let { c -> WikiPlanSessionConditionInput(c.projects.orEmpty().map { it.id }, c.since, c.until,
@@ -630,7 +768,6 @@ internal object WikiPlanLogic {
     }
     fun docForm(doc: WikiPlanDoc) = DocForm(doc.title, doc.question ?: "", doc.audience.orEmpty(), doc.scopeIn.orEmpty(), doc.length ?: WikiPlanRange(0, 0),
         doc.protected ?: false, doc.sections.orEmpty().map { DocForm.Section(it.key, it.title, it.kind) })
-    /** The form's fields over the document as it was — every kept section with its covers, length and sources (`wikiPlanDocEdit`). */
     fun docEdit(doc: WikiPlanDoc, form: DocForm): WikiPlanDocInput {
         val input = docInput(doc)
         val byKey = LinkedHashMap<String, WikiPlanSectionInput>().apply { input.sections.forEach { s -> s.key?.let { putIfAbsent(it, s) } } }
@@ -643,13 +780,10 @@ internal object WikiPlanLogic {
             })
     }
     fun docEditBody(version: Int, slug: String, doc: WikiPlanDocInput) = buildJsonObject { put("baseVersion", version); put("docSlug", slug); put("doc", doc.json()) }
-    /** One section, as its own page edits it (`wikiPlanSectionEditBody`). */
     fun sectionEditBody(version: Int, slug: String, section: WikiPlanSection, title: String, kind: String, covers: String, length: Int): JsonObject {
         val input = sectionInput(section).copy(title = title.trim(), kind = kind, covers = covers.trim(), length = length)
         return buildJsonObject { put("baseVersion", version); put("docSlug", slug); put("sectionKey", section.key); put("section", input.json()) }
     }
-
-    // MARK: the plan on the home
 
     enum class Look { HELD, DRAFT_FAILED, DRAFT_READY, CHANGES, DRAFTING, QUEUED, WRITING, NO_PLAN }
     fun look(state: WikiPlanState, runnerOnline: Boolean?): Look? {
@@ -670,50 +804,47 @@ internal object WikiPlanLogic {
         (if (failedJob(state) != null) 1 else 0) + (if (state.draft != null) 1 else 0) + state.proposals.orEmpty().size
     data class Banner(val text: String, val amber: Boolean, val toSettings: Boolean)
 
-    /** One of Activity's amber plan banners: the banner for one kind of thing that waits, and how many of [pending] it is. */
     data class WaitingBanner(val banner: Banner, val look: Look, val count: Int)
 
-    /** Activity's amber plan banners (`wikiPlanWaitingBanners`, design §12.3.3): the banner for each kind of thing of the plan
-     * that waits on the owner, in the order the looks win — held, the draft that failed, the draft to confirm, the changes
-     * — each with how many of [pending] it is, so a page's amber banners add up to the number on the bar's Activity badge.
-     * Empty when nothing waits. */
-    fun waitingBanners(state: WikiPlanState, now: Instant, docs: Pair<Int, Int>?, runnerOnline: Boolean?): List<WaitingBanner> =
+    fun waitingBanners(state: WikiPlanState, now: Instant, docs: Pair<Int, Int>?, runnerOnline: Boolean?, l10n: OrbitL10n = wikiEnL10n): List<WaitingBanner> =
         listOf(Look.HELD to (if (held(openJob(state) ?: buildJob(state), runnerOnline) != null) 1 else 0),
             Look.DRAFT_FAILED to (if (failedJob(state) != null) 1 else 0), Look.DRAFT_READY to (if (state.draft != null) 1 else 0),
             Look.CHANGES to state.proposals.orEmpty().size)
             .filter { (_, count) -> count > 0 }
-            .map { (look, count) -> WaitingBanner(banner(look, state, now, docs, runnerOnline), look, count) }
-    fun banner(look: Look, state: WikiPlanState, now: Instant, docs: Pair<Int, Int>?, runnerOnline: Boolean?): Banner {
+            .map { (look, count) -> WaitingBanner(banner(look, state, now, docs, runnerOnline, l10n), look, count) }
+    fun banner(look: Look, state: WikiPlanState, now: Instant, docs: Pair<Int, Int>?, runnerOnline: Boolean?, l10n: OrbitL10n = wikiEnL10n): Banner {
         val job = openJob(state)
         return when (look) {
             Look.HELD -> {
                 val why = held(job ?: buildJob(state), runnerOnline)
-                val what = if (job != null) "Plan draft held" else "Writing documents held"
-                if (why == Held.RUNNER_OFFLINE) Banner("$what — the runner is offline", true, false) else Banner("$what — set up maintenance", true, true)
+                if (job != null) {
+                    if (why == Held.RUNNER_OFFLINE) Banner(l10n.t(Wiki.planBannerHeldDraftOffline), true, false)
+                    else Banner(l10n.t(Wiki.planBannerHeldDraftSetup), true, true)
+                } else {
+                    if (why == Held.RUNNER_OFFLINE) Banner(l10n.t(Wiki.planBannerHeldWriteOffline), true, false)
+                    else Banner(l10n.t(Wiki.planBannerHeldWriteSetup), true, true)
+                }
             }
-            Look.DRAFT_FAILED -> Banner("Plan draft didn’t finish", true, false)
-            Look.DRAFT_READY -> Banner("Plan draft ready to confirm", true, false)
-            Look.CHANGES -> Banner("${plural(state.proposals.orEmpty().size, "plan change", "plan changes")} to review", true, false)
-            Look.DRAFTING -> Banner("Drafting the plan${job?.startedAt?.let { " · started ${WikiHealthLogic.ago(it, now)}" } ?: ""}", false, false)
-            Look.QUEUED -> Banner("Plan draft queued", false, false)
+            Look.DRAFT_FAILED -> Banner(l10n.t(Wiki.planBannerDraftFailed), true, false)
+            Look.DRAFT_READY -> Banner(l10n.t(Wiki.planBannerDraftReady), true, false)
+            Look.CHANGES -> Banner(counted(Wiki.planBannerChanges, state.proposals.orEmpty().size, l10n), true, false)
+            Look.DRAFTING -> Banner(job?.startedAt?.let { l10n.t(Wiki.planBannerDraftingStarted, mapOf("ago" to WikiHealthLogic.ago(it, now, l10n))) }
+                ?: l10n.t(Wiki.planBannerDrafting), false, false)
+            Look.QUEUED -> Banner(l10n.t(Wiki.planBannerQueued), false, false)
             Look.WRITING -> {
                 val counts = buildCounts(buildJob(state), docs) ?: (0 to 0)
-                Banner("Writing documents · ${WikiArticleCopy.count(counts.first)} of ${WikiArticleCopy.count(counts.second)}", false, false)
+                Banner(l10n.t(Wiki.planBannerWriting, mapOf("done" to WikiArticleCopy.count(counts.first, l10n), "total" to WikiArticleCopy.count(counts.second, l10n))), false, false)
             }
-            Look.NO_PLAN -> Banner("No plan yet — draft one", false, false)
+            Look.NO_PLAN -> Banner(l10n.t(Wiki.planBannerNoPlan), false, false)
         }
     }
-    /** What the web's Plan card says of a draft the check turned back (`wikiPlanCard`, `draftFailed`), and the note under one
-     * it passed (`draftReady`): the home's setup card says them too. */
-    fun draftFailedText(job: WikiPlanJob, state: WikiPlanState) =
-        "${if (state.confirmed != null || state.draft != null) WikiPlanCopy.redraftFailed else WikiPlanCopy.jobFailed}. ${failedText(job, state)}"
-    /** What the web's Plan card says of a draft that waits for the owner (`wikiPlanCard`'s `draftReady`), which the home's setup
-     * card says too: how it went, and how many things to look at. */
-    fun draftReadyText(draft: WikiPlanVersion): String {
+    fun draftFailedText(job: WikiPlanJob, state: WikiPlanState, l10n: OrbitL10n = wikiEnL10n) =
+        "${if (state.confirmed != null || state.draft != null) WikiPlanCopy.redraftFailed(l10n) else WikiPlanCopy.jobFailed(l10n)}. ${failedText(job, state, l10n)}"
+    fun draftReadyText(draft: WikiPlanVersion, l10n: OrbitL10n = wikiEnL10n): String {
         val look = toLook(fromVersion(draft))
-        val how = if (look == 0) "passed the plan check and waits for you" else "is ready for review, with ${WikiArticleCopy.count(look)} to look at"
-        return "Draft v${draft.version} $how. Documents are written once you confirm it."
+        return if (look == 0) l10n.t(Wiki.planCardDraftPassed, mapOf("version" to draft.version.toString()))
+        else l10n.t(Wiki.planCardDraftToLook, mapOf("version" to draft.version.toString(), "toLook" to WikiArticleCopy.count(look, l10n)))
     }
-    fun draftReadyNote(draft: WikiPlanVersion) =
-        "${plural(draft.categories.orEmpty().size, "category", "categories")} · ${plural(draft.docs.orEmpty().size, "document", "documents")}"
+    fun draftReadyNote(draft: WikiPlanVersion, l10n: OrbitL10n = wikiEnL10n) =
+        "${counted(Wiki.categoryCount, draft.categories.orEmpty().size, l10n)} · ${counted(Wiki.documentCount, draft.docs.orEmpty().size, l10n)}"
 }

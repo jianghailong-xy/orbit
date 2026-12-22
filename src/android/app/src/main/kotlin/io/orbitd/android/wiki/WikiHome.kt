@@ -1,5 +1,10 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.i18n.generated.Common
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,6 +89,7 @@ internal fun rememberMinuteClock(): Instant {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiHomeScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     var contentsShown by rememberSaveable { mutableStateOf(false) }
@@ -134,7 +140,7 @@ internal fun WikiHomeScreen(store: WikiStore, route: OrbitRoute, data: Directory
     if (linkedSpaceMissing || !linkedSpaceApplied) {
         PageBar.Bind(route, title = "")
         Box(Modifier.fillMaxSize().testTag(if (linkedSpaceMissing) "wiki-space-unavailable" else "wiki-home-loading"), contentAlignment = Alignment.Center) {
-            if (linkedSpaceMissing) StatusMessage(WikiCopy.spaceUnavailable, WikiCopy.spaceUnavailableNote) else LoadingMessage("Loading…")
+            if (linkedSpaceMissing) StatusMessage(WikiCopy.spaceUnavailable(l10n), WikiCopy.spaceUnavailableNote(l10n)) else LoadingMessage(l10n.t(Common.loading))
         }
         return
     }
@@ -151,10 +157,10 @@ internal fun WikiHomeScreen(store: WikiStore, route: OrbitRoute, data: Directory
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val headerOnScreen by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
     PageBar.Bind(route, title = if (headerOnScreen) "" else WikiSpaceLogic.names(state.spaces)[space.id] ?: space.title ?: space.slug) {
-        BarIcon(R.drawable.ic_contents, WikiArticleCopy.contents, "wiki-bar-contents") { contentsShown = true }
+        BarIcon(R.drawable.ic_contents, WikiArticleCopy.contents(l10n), "wiki-bar-contents") { contentsShown = true }
         WikiActivityButton(state.currentSpaceWaiting) { nav.open(OrbitRoute(Destination.WIKI_ACTIVITY)) }
         WikiShareButton(live = SharePanel.open(shareRead) != null) { sharing = true }
-        BarIcon(R.drawable.ic_settings, WikiModeCopy.settings, "wiki-bar-settings") { nav.open(OrbitRoute(Destination.WIKI_SETTINGS)) }
+        BarIcon(R.drawable.ic_settings, WikiModeCopy.settings(l10n), "wiki-bar-settings") { nav.open(OrbitRoute(Destination.WIKI_SETTINGS)) }
     }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = {
         scope.launch { refreshing = true; try { wikiHomeLoad(store) } finally { refreshing = false } }
@@ -186,7 +192,8 @@ private suspend fun wikiHomeLoad(store: WikiStore) = kotlinx.coroutines.coroutin
  * web page's own sentence, not a failure to retry (iOS `WikiDisabledNote`). */
 @Composable
 internal fun WikiDisabledNote() {
-    Box(Modifier.fillMaxSize().testTag("wiki-disabled"), contentAlignment = Alignment.Center) { StatusMessage(WikiCopy.title, WikiCopy.disabledNote) }
+    val l10n = LocalOrbitL10n.current
+    Box(Modifier.fillMaxSize().testTag("wiki-disabled"), contentAlignment = Alignment.Center) { StatusMessage(WikiCopy.title(l10n), WikiCopy.disabledNote(l10n)) }
 }
 
 /** What stands where the home would be before there is a space to draw: a spinner, the reason the spaces could not be
@@ -194,11 +201,12 @@ internal fun WikiDisabledNote() {
  * while it holds one. */
 @Composable
 private fun WikiHomePlaceholder(state: WikiState, store: WikiStore, data: DirectoryData, openTrash: (() -> Unit)?, retry: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     if (!state.spacesState.lastLoadFailed && state.spacesState.hasLoaded && state.spaces.isEmpty())
         return WikiHomeFirstStart(store, data, state.trash.size, openTrash)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (state.spacesState.lastLoadFailed) StatusMessage("The wiki couldn't be loaded", "Check the connection, then try again.", retry)
-        else LoadingMessage("Loading…")
+        if (state.spacesState.lastLoadFailed) StatusMessage(l10n.t(Wiki.wikiLoadFailed), l10n.t(Wiki.checkConnection), retry)
+        else LoadingMessage(l10n.t(Common.loading))
     }
 }
 
@@ -208,12 +216,13 @@ private fun WikiHomePlaceholder(state: WikiState, store: WikiStore, data: Direct
  * there among them — the line under the lead says so, and [openTrash] is its way in (docs/mocks/wiki-trash). */
 @Composable
 private fun WikiHomeFirstStart(store: WikiStore, data: DirectoryData, trashed: Int, openTrash: (() -> Unit)?) {
+    val l10n = LocalOrbitL10n.current
     val workspaces = rememberWikiWorkspaceChoices(store, data)
     var creating by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp).testTag("wiki-home-first")) {
-        Text(WikiCopy.title, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
+        Text(WikiCopy.title(l10n), Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineLarge)
-        WikiStartSteps(WikiStartLogic.firstCard(workspaces.loading || workspaces.choices.any { it.repository != null }), busy = false,
+        WikiStartSteps(WikiStartLogic.firstCard(workspaces.loading || workspaces.choices.any { it.repository != null }, l10n = l10n), busy = false,
             underLead = openTrash?.let { open -> { WikiFirstStartTrashLine(trashed, open) } }) { creating = true }
     }
     if (creating) WikiCreateSheet(store, data, close = { creating = false })
@@ -222,10 +231,11 @@ private fun WikiHomeFirstStart(store: WikiStore, data: DirectoryData, trashed: I
 /** The web's line on its first-wiki card: what Trash holds, then Open Trash as a link. */
 @Composable
 private fun WikiFirstStartTrashLine(trashed: Int, open: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val link = SpanStyle(color = MaterialTheme.colorScheme.primary)
     Text(buildAnnotatedString {
-        append(WikiModeCopy.trashHoldsWhenEmpty(trashed) + " ")
-        withLink(LinkAnnotation.Clickable("open-trash", TextLinkStyles(link)) { open() }) { append(WikiModeCopy.openTrash) }
+        append(WikiModeCopy.trashHoldsWhenEmpty(trashed, l10n = l10n) + " ")
+        withLink(LinkAnnotation.Clickable("open-trash", TextLinkStyles(link)) { open() }) { append(WikiModeCopy.openTrash(l10n)) }
     }, Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 4.dp).testTag("wiki-home-first-trash"), style = WikiType.label,
         color = WikiPalette.secondary)
 }
@@ -236,6 +246,7 @@ private fun WikiFirstStartTrashLine(trashed: Int, open: () -> Unit) {
  * draws nothing until the plan is read. */
 @Composable
 private fun WikiHomeStart(store: WikiStore, state: WikiState, space: WikiSpace, data: DirectoryData, nav: WikiNav, setUp: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val now = rememberMinuteClock()
     val choices = rememberWikiWorkspaceChoices(store, data).choices
@@ -243,7 +254,7 @@ private fun WikiHomeStart(store: WikiStore, state: WikiState, space: WikiSpace, 
     val plan = state.plan ?: return
     val maintenance = space.settings?.maintenance ?: WikiMaintenanceSettings.default
     val readsFrom = choices.firstOrNull { sameWikiId(it.id, maintenance.workspaceId) }?.label
-    val card = WikiStartLogic.card(plan, WikiStartLogic.Context(now, maintenance.enabled, readsFrom, wikiMaintenanceRunnerOnline(space, data), state.docsDirectory))
+    val card = WikiStartLogic.card(plan, WikiStartLogic.Context(now, maintenance.enabled, readsFrom, wikiMaintenanceRunnerOnline(space, data), state.docsDirectory), l10n = l10n)
     WikiStartSteps(card, state.busy) { to ->
         when (to) {
             WikiStartLogic.ActionTo.SET_UP -> setUp()
@@ -251,12 +262,12 @@ private fun WikiHomeStart(store: WikiStore, state: WikiState, space: WikiSpace, 
             WikiStartLogic.ActionTo.RUNNERS -> nav.runners()
             WikiStartLogic.ActionTo.DRAFT -> scope.launch {
                 val (created, refusal) = store.redraftPlan(null)
-                if (refusal != null) notice = refusal else OrbitToasts.show(if (created) WikiPlanCopy.redraftAsked else WikiPlanCopy.redraftAlready)
+                if (refusal != null) notice = refusal else OrbitToasts.show(if (created) WikiPlanCopy.redraftAsked(l10n) else WikiPlanCopy.redraftAlready(l10n))
             }
             WikiStartLogic.ActionTo.CREATE -> Unit
         }
     }
-    WikiRefusalAlert(WikiCopy.planDraftFailed, notice) { notice = null }
+    WikiRefusalAlert(WikiCopy.planDraftFailed(l10n), notice) { notice = null }
 }
 
 /** The setup card (mock 41, the web's `WikiStartSteps`): its heading and lead over one card of three steps, with at most one
@@ -336,6 +347,7 @@ private fun WikiStartMark(number: Int, state: WikiStartLogic.StepState) {
 private fun WikiHomePage(space: WikiSpace, state: WikiState, seen: Double?, store: WikiStore, data: DirectoryData, nav: WikiNav,
     listState: androidx.compose.foundation.lazy.LazyListState, retry: () -> Unit, pickSpace: (String) -> Unit, manageSpaces: () -> Unit, newWiki: () -> Unit,
     setUp: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var query by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<WikiSearchHit>>(emptyList()) }
     var searched by rememberSaveable { mutableStateOf("") }
@@ -354,8 +366,8 @@ private fun WikiHomePage(space: WikiSpace, state: WikiState, seen: Double?, stor
     }
     val loading = state.homeLoading
     val principles = WikiLogic.principles(state.principles)
-    val line = WikiLogic.homeLine(state.docsDirectory, state.directory, loading)
-    val documents = WikiLogic.homeDocuments(state.docsDirectory, state.directory, loading, seen)
+    val line = WikiLogic.homeLine(state.docsDirectory, state.directory, loading, l10n = l10n)
+    val documents = WikiLogic.homeDocuments(state.docsDirectory, state.directory, loading, seen, l10n = l10n)
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-home-list"), state = listState) {
         item(key = "header") { HomeHeader(space, state.spaces, pickSpace, manageSpaces, newWiki) }
         WikiLogic.HomeBand.entries.forEach { band ->
@@ -363,9 +375,9 @@ private fun WikiHomePage(space: WikiSpace, state: WikiState, seen: Double?, stor
                 WikiLogic.HomeBand.STATE -> item(key = "state") { HomeLine(line) }
                 WikiLogic.HomeBand.SEARCH -> item(key = "search") { SearchField(query) { query = it } }
                 WikiLogic.HomeBand.PRINCIPLES -> if (!searching && principles.isNotEmpty())
-                    principlesBand(principles, allPrinciples, seen, showAll = { allPrinciples = true }, open = nav::entry)
+                    principlesBand(principles, allPrinciples, seen, l10n, showAll = { allPrinciples = true }, open = nav::entry)
                 WikiLogic.HomeBand.DOCUMENTS -> if (!searching) documentsBand(documents, failed = loading && state.homeState.lastLoadFailed,
-                    unfolded = unfolded, fold = { key -> unfolded = if (key in unfolded) unfolded - key else unfolded + key }, retry = retry,
+                    unfolded = unfolded, l10n = l10n, fold = { key -> unfolded = if (key in unfolded) unfolded - key else unfolded + key }, retry = retry,
                     openDoc = { slug -> nav.open(OrbitRoute(Destination.WIKI_DOC, slug)) },
                     openArticle = { topic -> nav.open(OrbitRoute(Destination.WIKI_ARTICLE, topic, wikiPart = 0)) },
                     start = { WikiHomeStart(store, state, space, data, nav, setUp) })
@@ -377,10 +389,10 @@ private fun WikiHomePage(space: WikiSpace, state: WikiState, seen: Double?, stor
         if (searching) {
             if (hits.isEmpty() && searched == query && query.isNotEmpty()) item(key = "no-results") {
                 // iOS's system `ContentUnavailableView.search(text:)`, in its English words.
-                StatusMessage("No Results for “$query”", "Check the spelling or try a new search.")
+                StatusMessage(l10n.t(Wiki.noResultsFor, mapOf("query" to query)), l10n.t(Wiki.noResultsHint))
             } else items(hits, key = { "hit:${it.id}" }) { hit ->
                 WikiRowButton("wiki-hit:${hit.id}", onClick = { nav.entry(hit.id) }) {
-                    WikiRowLabel(hit.title ?: hit.id, detail = listOf(WikiCopy.kindLabel(hit.kind), hit.summary ?: "").filter { it.isNotEmpty() }.joinToString(" · "))
+                    WikiRowLabel(hit.title ?: hit.id, detail = listOf(WikiCopy.kindLabel(hit.kind, l10n = l10n), hit.summary ?: "").filter { it.isNotEmpty() }.joinToString(" · "))
                 }
             }
         }
@@ -406,18 +418,18 @@ private fun wikiPlaceholder(): Color = MaterialTheme.colorScheme.onSurface.copy(
 
 /** The principles (mock 31 ③): the owner's, the first three a title a row with its day, then `All N ›`. */
 private fun androidx.compose.foundation.lazy.LazyListScope.principlesBand(principles: List<WikiEntry>, all: Boolean, seen: Double?,
-    showAll: () -> Unit, open: (String) -> Unit) {
+    l10n: OrbitL10n, showAll: () -> Unit, open: (String) -> Unit) {
     item(key = "principles-head") {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 20.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(WikiCopy.principles, Modifier.semantics { heading() }, style = WikiType.subtext.copy(fontWeight = FontWeight.SemiBold), color = wikiHomeHeadColor)
+            Text(WikiCopy.principles(l10n), Modifier.semantics { heading() }, style = WikiType.subtext.copy(fontWeight = FontWeight.SemiBold), color = wikiHomeHeadColor)
             Text("${principles.size}", style = WikiType.subtext.copy(fontFeatureSettings = "tnum"), color = WikiPalette.secondary)
-            WikiBadge(WikiCopy.trustLabel("owner"), WikiTone.OWNER)
+            WikiBadge(WikiCopy.trustLabel("owner", l10n = l10n), WikiTone.OWNER)
             Spacer(Modifier.weight(1f))
             if (!all && principles.size > WikiLogic.PRINCIPLES_SHOWN) TextButton(onClick = showAll,
                 // Said without its chevron: TalkBack reads the words.
                 modifier = Modifier.testTag("wiki-home-principles-all").semantics { contentDescription = "All ${principles.size}" }) {
-                Text(WikiCopy.allPrinciples(principles.size), style = WikiType.subtext)
+                Text(WikiCopy.allPrinciples(principles.size, l10n = l10n), style = WikiType.subtext)
             }
         }
     }
@@ -437,16 +449,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.principlesBand(princi
  * (mock 41) — above the categories until the first of them is written — or grey bars while the first read is out (mock 31 ⑦):
  * the reason it failed, with Retry, when it did. */
 private fun androidx.compose.foundation.lazy.LazyListScope.documentsBand(documents: WikiLogic.HomeDocuments, failed: Boolean,
-    unfolded: List<String>, fold: (String) -> Unit, retry: () -> Unit, openDoc: (String) -> Unit, openArticle: (String) -> Unit,
+    unfolded: List<String>, l10n: OrbitL10n, fold: (String) -> Unit, retry: () -> Unit, openDoc: (String) -> Unit, openArticle: (String) -> Unit,
     start: @Composable () -> Unit) {
     if (documents.start) item(key = "start") { start() }
     when (documents) {
         WikiLogic.HomeDocuments.Loading -> if (failed) item(key = "documents-failed") {
             WikiCard(Modifier.testTag("wiki-home-failed")) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("The wiki couldn't be loaded", style = WikiType.subtext.copy(fontWeight = FontWeight.SemiBold))
-                    Text("Check the connection, then try again.", style = WikiType.label, color = WikiPalette.secondary)
-                    TextButton(onClick = retry, modifier = Modifier.testTag("wiki-home-retry")) { Text("Retry") }
+                    Text(l10n.t(Wiki.wikiLoadFailed), style = WikiType.subtext.copy(fontWeight = FontWeight.SemiBold))
+                    Text(l10n.t(Wiki.checkConnection), style = WikiType.label, color = WikiPalette.secondary)
+                    TextButton(onClick = retry, modifier = Modifier.testTag("wiki-home-retry")) { Text(l10n.t(Common.retry)) }
                 }
             }
         } else item(key = "documents-skeleton") { HomeSkeleton() }
@@ -459,13 +471,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.documentsBand(documen
                         WikiDocRow(WikiDocMark.Number(doc.number), doc.title, "wiki-home-doc:${doc.slug}", line = doc.lead, lead = true,
                             fresh = doc.fresh, onClick = { openDoc(doc.slug) })
                     }
-                    WikiDocLogic.notWrittenRow(category)?.let { text ->
+                    WikiDocLogic.notWrittenRow(category, l10n = l10n)?.let { text ->
                         val open = category.key in unfolded
                         if (category.written.isNotEmpty()) WikiDocDivider()
                         WikiDocFoldedRow(text, open, "wiki-home-fold:${category.key}") { fold(category.key) }
                         if (open) category.notWritten.forEach { doc ->
                             WikiDocDivider()
-                            WikiDocRow(WikiDocMark.Number(doc.number), doc.title, "wiki-home-doc:${doc.slug}", line = WikiDocCopy.notWrittenShort,
+                            WikiDocRow(WikiDocMark.Number(doc.number), doc.title, "wiki-home-doc:${doc.slug}", line = WikiDocCopy.notWrittenShort(l10n),
                                 muted = true, onClick = { openDoc(doc.slug) })
                         }
                     }
@@ -524,14 +536,15 @@ private fun HomeSkeleton() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeMore(browse: () -> Unit, index: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onClick = browse, modifier = Modifier.testTag("wiki-home-browse")) {
             Icon(painterResource(R.drawable.ic_grid), null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-            Text(WikiArticleCopy.browse, style = WikiType.subtext)
+            Text(WikiArticleCopy.browse(l10n), style = WikiType.subtext)
         }
         TextButton(onClick = index, modifier = Modifier.testTag("wiki-home-index")) {
             Icon(painterResource(R.drawable.ic_index), null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
-            Text(WikiArticleCopy.azIndex, style = WikiType.subtext)
+            Text(WikiArticleCopy.azIndex(l10n), style = WikiType.subtext)
         }
     }
 }
@@ -552,6 +565,7 @@ private fun HomeHeader(space: WikiSpace, spaces: List<WikiSpace>, pickSpace: (St
 @Composable
 internal fun WikiSpacePicker(space: WikiSpace, spaces: List<WikiSpace>, pick: (String) -> Unit, manage: () -> Unit, newWiki: () -> Unit = {},
     title: androidx.compose.ui.text.TextStyle? = null) {
+    val l10n = LocalOrbitL10n.current
     val names = WikiSpaceLogic.names(spaces)
     val name = names[space.id] ?: space.title ?: space.slug
     // Given a [title] style, the name is the head's title (board docs/mocks/wiki-rail-name B, iOS `WikiSpacePicker`'s
@@ -560,7 +574,7 @@ internal fun WikiSpacePicker(space: WikiSpace, spaces: List<WikiSpace>, pick: (S
         var expanded by remember { mutableStateOf(false) }
         Box {
             Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { expanded = true }.padding(horizontal = 4.dp, vertical = 2.dp)
-                .testTag("wiki-space-picker").semantics(mergeDescendants = true) { heading(); contentDescription = WikiCopy.spacePickerHint },
+                .testTag("wiki-space-picker").semantics(mergeDescendants = true) { heading(); contentDescription = WikiCopy.spacePickerHint(l10n) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(name, Modifier.weight(1f, fill = false), style = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp), tint = WikiPalette.secondary)
@@ -573,7 +587,7 @@ internal fun WikiSpacePicker(space: WikiSpace, spaces: List<WikiSpace>, pick: (S
     var expanded by remember { mutableStateOf(false) }
     Box {
         Row(capsule.clickable(role = Role.Button) { expanded = true }.heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 6.dp)
-            .testTag("wiki-space-picker").semantics(mergeDescendants = true) { contentDescription = WikiCopy.spacePickerHint },
+            .testTag("wiki-space-picker").semantics(mergeDescendants = true) { contentDescription = WikiCopy.spacePickerHint(l10n) },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, Modifier.weight(1f, fill = false), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(painterResource(R.drawable.ic_chevron_updown), null, Modifier.size(14.dp))
@@ -586,6 +600,7 @@ internal fun WikiSpacePicker(space: WikiSpace, spaces: List<WikiSpace>, pick: (S
 @Composable
 private fun WikiSpaceMenu(expanded: Boolean, close: () -> Unit, space: WikiSpace, spaces: List<WikiSpace>, names: Map<String, String>,
     pick: (String) -> Unit, manage: () -> Unit, newWiki: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     OrbitDropdownMenu(expanded, close) {
         WikiSpaceLogic.menuRows(spaces, names).forEach { row ->
             val current = row.id == space.id
@@ -597,13 +612,13 @@ private fun WikiSpaceMenu(expanded: Boolean, close: () -> Unit, space: WikiSpace
                         Text(row.subtitle(sayWaiting = false), style = WikiType.label, color = WikiPalette.secondary)
                     }
                 },
-                trailingIcon = if (row.waiting > 0) ({ WikiWaitingBadge(row.waiting, WikiCopy.spaceWaiting(row.waiting).removePrefix("· ")) }) else null,
+                trailingIcon = if (row.waiting > 0) ({ WikiWaitingBadge(row.waiting, WikiCopy.spaceWaiting(row.waiting, l10n = l10n).removePrefix("· ")) }) else null,
                 onClick = { close(); if (!current) pick(row.slug) })
         }
         OrbitMenuDivider()
-        DropdownMenuItem(modifier = Modifier.testTag("wiki-space-manage"), text = { Text(WikiCopy.manageSpaces) },
+        DropdownMenuItem(modifier = Modifier.testTag("wiki-space-manage"), text = { Text(WikiCopy.manageSpaces(l10n)) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_settings), null) }, onClick = { close(); manage() })
-        DropdownMenuItem(modifier = Modifier.testTag("wiki-space-new"), text = { Text(WikiStartCopy.newWiki) },
+        DropdownMenuItem(modifier = Modifier.testTag("wiki-space-new"), text = { Text(WikiStartCopy.newWiki(l10n)) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_plus), null) }, onClick = { close(); newWiki() })
     }
 }
@@ -619,8 +634,9 @@ internal fun WikiWaitingBadge(count: Int, words: String) {
  * waits on the owner across every space — and nothing at zero; TalkBack says "Activity" and the number in words. */
 @Composable
 internal fun WikiActivityButton(waiting: Int, onClick: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     IconButton(onClick = onClick, modifier = Modifier.testTag("wiki-bar-activity")
-        .semantics { if (waiting > 0) stateDescription = WikiCopy.waitingOnYou(waiting) }) {
+        .semantics { if (waiting > 0) stateDescription = WikiCopy.waitingOnYou(waiting, l10n = l10n) }) {
         BadgedBox(badge = {
             // The number keeps the size it has at the default type size, as the bar's icons do: grown with the type, the
             // badge passed the button's round clip and was cut in half (dark, 200 %). TalkBack says it as words.
@@ -628,7 +644,7 @@ internal fun WikiActivityButton(waiting: Int, onClick: () -> Unit) {
                 Badge(Modifier.testTag("wiki-bar-activity-badge").clearAndSetSemantics {}, containerColor = Color(0xFFFF9500),
                     contentColor = Color.White) { Text("$waiting") }
             }
-        }) { Icon(painterResource(R.drawable.ic_history), WikiCopy.activity) }
+        }) { Icon(painterResource(R.drawable.ic_history), WikiCopy.activity(l10n)) }
     }
 }
 
@@ -646,6 +662,7 @@ internal fun WikiShareButton(live: Boolean, onClick: () -> Unit) {
 /** The search under the title (the owner's call for iOS: under the title, never at the bottom). */
 @Composable
 private fun SearchField(query: String, change: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val focus = LocalFocusManager.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -658,7 +675,7 @@ private fun SearchField(query: String, change: (String) -> Unit) {
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text(WikiCopy.searchPlaceholder, style = WikiType.prose, color = WikiPalette.secondary)
+                    if (query.isEmpty()) Text(WikiCopy.searchPlaceholder(l10n), style = WikiType.prose, color = WikiPalette.secondary)
                     inner()
                 }
             })

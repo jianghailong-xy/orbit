@@ -11129,6 +11129,9 @@ export interface MessageParams {
   "wiki.noEntrySelected": undefined;
   "wiki.noHistory": undefined;
   "wiki.noLongerPushed": undefined;
+  "wiki.noAppForLink": undefined;
+  "wiki.noResultsFor": { query: string };
+  "wiki.noResultsHint": undefined;
   "wiki.noQuoteGiven": undefined;
   "wiki.noReview": undefined;
   "wiki.noRevisions": undefined;
@@ -11172,6 +11175,7 @@ export interface MessageParams {
   "wiki.pendingExpires": { when: string };
   "wiki.pinned": undefined;
   "wiki.planAccept": undefined;
+  "wiki.planAcceptedNotConfirmed": { version: string; why: string };
   "wiki.planAcceptNoteConfirmDoc": { next: string };
   "wiki.planAcceptNoteConfirmSection": { next: string };
   "wiki.planAcceptNoteDraft": { draft: string; next: string };
@@ -11305,6 +11309,8 @@ export interface MessageParams {
   "wiki.planMissDocSection": undefined;
   "wiki.planMissFile": undefined;
   "wiki.planMissSymbol": undefined;
+  "wiki.planMoveDown": undefined;
+  "wiki.planMoveUp": undefined;
   "wiki.planNoSourcesYet": undefined;
   "wiki.planNone": undefined;
   "wiki.planNotFound": undefined;
@@ -11827,6 +11833,7 @@ export interface MessageParams {
   "wiki.trashHoldsWhenEmpty": { count: number; formatted: string };
   "wiki.trashKept": undefined;
   "wiki.trashLeaves": undefined;
+  "wiki.trashLoadFailed": undefined;
   "wiki.trashNote": undefined;
   "wiki.trashOpen": undefined;
   "wiki.trashOpenTrash": undefined;
