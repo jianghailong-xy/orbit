@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 630 |
+| `user` | 640 |
 | `admin` | 50 |
 | `runner` | 290 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1022** |
+| **Total** | **1032** |
 
 ## Public routes
 
@@ -157,6 +157,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/access-tokens/device/:userCode` | path `userCode` | `PatDeviceLoginController.lookup` |
 | `POST` | `/api/access-tokens/device/:userCode/approve` | path `userCode` | `PatDeviceLoginController.approve` |
 | `POST` | `/api/access-tokens/device/:userCode/deny` | path `userCode` | `PatDeviceLoginController.deny` |
+| `PATCH` | `/api/account` | body `TeamNameDto` | `AccountController.rename` |
 | `GET` | `/api/account-health` | — | `AccountHealthController.list` |
 | `POST` | `/api/account-health/:id/check` | path `id` | `AccountHealthController.check` |
 | `GET` | `/api/account-secrets` | — | `AccountSecretsController.list` |
@@ -165,6 +166,15 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PUT` | `/api/account-secrets/:id` | body `ReplaceAccountSecretDto`; path `id` | `AccountSecretsController.replace` |
 | `GET` | `/api/account-secrets/grants` | query `removed` | `AccountSecretsController.grants` |
 | `POST` | `/api/account-secrets/grants/:id/revoke` | path `id` | `AccountSecretsController.revokeGrant` |
+| `POST` | `/api/account/invites` | body `InviteMemberDto` | `AccountController.invite` |
+| `DELETE` | `/api/account/invites/:id` | path `id` | `AccountController.revokeInvite` |
+| `POST` | `/api/account/leave` | — | `AccountController.leave` |
+| `GET` | `/api/account/members` | — | `AccountController.members` |
+| `DELETE` | `/api/account/members/:userId` | path `userId` | `AccountController.removeMember` |
+| `PATCH` | `/api/account/members/:userId` | body `ChangeRoleDto`; path `userId` | `AccountController.changeRole` |
+| `GET` | `/api/accounts` | — | `AccountsController.list` |
+| `POST` | `/api/accounts` | body `TeamNameDto` | `AccountsController.create` |
+| `POST` | `/api/accounts/invites/accept` | body `AcceptInviteDto` | `AccountsController.accept` |
 | `GET` | `/api/agents` | — | `WorkspacesController.list` |
 | `POST` | `/api/agents` | body `CreateWorkspaceDto` | `WorkspacesController.create` |
 | `DELETE` | `/api/agents/:id` | path `id` | `WorkspacesController.remove` |
