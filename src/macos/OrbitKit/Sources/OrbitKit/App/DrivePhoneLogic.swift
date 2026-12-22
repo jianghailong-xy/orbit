@@ -332,12 +332,37 @@ extension DriveLogic {
 
     // MARK: Storage (frame 13)
 
-    public static let inThisAccount = "in this account"
-    public static let otherStorage = "Other storage"
-    public static let storedFiles = "Stored files"
-    public static let storageFoot = "Each file counts once, however many sessions use it. These are kept under their own rules " +
-        "and are not in the drive."
-    public static let addedEachWeek = "Added each week"
+    public static let used = "Used"
+    public static let spaceFoot = "Files stay until you delete them. Trash includes older versions; emptying it makes room."
+
+    /// The parts of the Drive's bar, 0 to 1: its live files and its Trash, against the quota, or against what the Drive
+    /// keeps where it has no quota or is past it.
+    public struct SpaceBar: Equatable, Sendable {
+        public let files: Double
+        public let trash: Double
+    }
+
+    public static func spaceBar(_ usage: DriveUsage) -> SpaceBar {
+        let whole = Double(max(usage.quotaBytes ?? 0, usage.driveBytes, 1))
+        let trash = min(usage.trashBytes, usage.driveBytes)
+        return SpaceBar(files: Double(usage.driveBytes - trash) / whole, trash: Double(trash) / whole)
+    }
+
+    /// The Drive's live files: "2.6 TiB". Older versions live in Trash.
+    public static func filesSize(_ usage: DriveUsage) -> String {
+        storageSize(max(0, usage.driveBytes - usage.trashBytes))
+    }
+
+    /// "of 10 TiB", or nil when the account has no Drive quota.
+    public static func capacity(_ usage: DriveUsage) -> String? {
+        guard let limit = usage.quotaBytes, limit > 0 else { return nil }
+        return "of \(storageSize(limit))"
+    }
+
+    /// Trash's row: "822 items · 93.4 GiB", the size alone until Trash is read.
+    public static func trashValue(count: Int?, usage: DriveUsage?) -> String {
+        [count.map { items($0) }, usage.map { storageSize($0.trashBytes) }].compactMap { $0 }.joined(separator: " · ")
+    }
 
     // MARK: uploads (frames 8, 16-18)
 

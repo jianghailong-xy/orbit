@@ -136,6 +136,8 @@ public enum NavNode: Hashable, Sendable {
     /// Trash and Storage, the last rows of the drive's top level (01-ios ②, ⑪, ⑬).
     case driveTrash
     case driveStorage
+    /// The Drive's own page under Settings → Storage: what it uses and its Trash, pushed from Storage's card.
+    case driveSpace
     /// A session someone else owns and invited this account to reply in: the guest view
     /// (docs/session-guests-design.md §4). Its Shared with me row is its destination, so it leads like
     /// a list — the drawer's hamburger, not back — and a 404 from the owner's read of a session id

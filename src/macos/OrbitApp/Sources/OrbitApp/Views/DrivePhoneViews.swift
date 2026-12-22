@@ -2260,6 +2260,7 @@ private struct DriveTrashGroupCard: View {
 
 // MARK: - Storage (frame 13, D13, D19)
 
+/// Settings → Storage: one card, what the Drive keeps of its quota. The card opens the Drive's page, where Trash is.
 struct DriveStoragePage: View {
     @Environment(AppModel.self) private var app
 
@@ -2270,110 +2271,73 @@ struct DriveStoragePage: View {
     private func page(_ model: DriveModel) -> some View {
         List {
             if let usage = model.usage {
-                Section { total(usage, refreshFailed: model.usageError != nil) }
-                if let quota = DriveLogic.driveQuota(usage) {
-                    Section { DriveQuotaBlock(quota: quota).padding(.vertical, 6) }
-                }
+                Section { card(usage, refreshFailed: model.usageError != nil) }
             } else if model.usageError != nil {
                 Section {
                     DriveStorageReadFailed()
-                    Button(DriveLogic.retry) { Task { await model.loadStorage() } }
+                    Button(DriveLogic.retry) { Task { await model.loadUsage() } }
                 }
-            }
-            // Trash opens from here, as on the web: Drive's own list has no Trash row (docs/mocks/drive-ios-files-native ⑥).
-            Section { trashRow(model) }
-            if let storage = model.storage {
-                Section {
-                    if model.usage != nil || model.usageError == nil {
-                        valueRow(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
-                                 value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
-                    }
-                    valueRow(DriveLogic.storedFiles, detail: nil, value: DriveLogic.storedValue(storage))
-                } header: {
-                    Text(DriveLogic.otherStorage)
-                } footer: {
-                    Text(DriveLogic.storageFoot)
-                }
-                if !storage.weeks.isEmpty {
-                    Section(DriveLogic.addedEachWeek) {
-                        ForEach(storage.weeks.reversed()) { week in
-                            rankRow(DriveLogic.weekLabel(week.weekStart), bytes: week.bytes, open: nil)
-                        }
-                    }
-                }
-            } else if let error = model.storageError {
-                Text("Couldn't read this: \(error)").foregroundStyle(.red)
+                // With no card to open, Trash stays reachable from here.
+                Section { DriveTrashRow(model: model) }
             }
         }
         .listStyle(.insetGrouped)
-        .overlay { if model.usage == nil && model.usageError == nil && model.storageError == nil { ProgressView() } }
+        .overlay { if model.usage == nil && model.usageError == nil { ProgressView() } }
         .navigationTitle(DriveLogic.storage)
         .navigationBarTitleDisplayMode(.large)
-        .task(id: model.changes) {
-            await model.loadStorage()
-            await model.loadTrash()
-        }
+        .task(id: model.changes) { await model.loadUsage() }
         .task(id: model.usage?.stale) { await model.refreshStaleUsage() }
-        .refreshable { await model.loadStorage() }
+        .refreshable { await model.loadUsage() }
     }
 
-    private func trashRow(_ model: DriveModel) -> some View {
-        Button { app.push(.driveTrash) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: DrivePlace.trash.systemImage).foregroundStyle(.secondary).frame(width: 24)
-                Text(DrivePlace.trash.title).foregroundStyle(.primary)
-                Spacer(minLength: 8)
-                if let groups = model.trash {
-                    Text(DriveLogic.items(groups.reduce(0) { $0 + $1.itemCount })).foregroundStyle(.secondary).monospacedDigit()
+    private func card(_ usage: DriveUsage, refreshFailed: Bool) -> some View {
+        let quota = DriveLogic.driveQuota(usage)
+        let color = DriveSpaceBar.color(quota)
+        let legend = DriveLogic.storageLegend(usage)
+        return Button { app.push(.driveSpace) } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(DriveLogic.drive)
+                    Spacer(minLength: 8)
+                    if let tag = quota?.tag {
+                        Text(tag).font(.orbitMeta).foregroundStyle(color)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
                 }
-                Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
+                // Redrawn by the minute, as a figure turns 10 minutes old while the page is open.
+                TimelineView(.everyMinute) { _ in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(DriveLogic.storageSize(usage.driveBytes)).font(.orbitFigure)
+                        if let capacity = DriveLogic.capacity(usage) {
+                            Text(capacity).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: refreshFailed) {
+                            DriveStorageFreshness(note: note, updating: usage.stale == true)
+                        }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                DriveSpaceBar(usage: usage).frame(height: 10)
+                HStack(spacing: 12) {
+                    legendItem(legend[0], color)
+                    legendItem(legend[1], color.opacity(DriveSpaceBar.trashOpacity))
+                }
+                if let note = quota?.note {
+                    Text(note).font(.orbitLabel).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+                }
+                if let warning = DriveLogic.storeWarning(usage) {
+                    Text(warning).font(.orbitListSubtitle).foregroundStyle(.orange)
+                }
             }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("drive-trash")
-    }
-
-    private func total(_ usage: DriveUsage, refreshFailed: Bool) -> some View {
-        let bar = DriveLogic.storageBar(usage)
-        let legend = DriveLogic.storageLegend(usage)
-        return VStack(alignment: .leading, spacing: 10) {
-            // The freshness note takes the label's place, beside the figure; redrawn by the minute, as a figure turns
-            // 10 minutes old while the page is open.
-            TimelineView(.everyMinute) { _ in
-                HStack(alignment: .firstTextBaseline) {
-                    Text(DriveLogic.storageSize(usage.totalBytes)).font(.orbitFigure)
-                    if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: refreshFailed) {
-                        DriveStorageFreshness(note: note, updating: usage.stale == true)
-                        Spacer(minLength: 0)
-                    } else {
-                        Spacer(minLength: 8)
-                        Text(DriveLogic.inThisAccount).font(.orbitSubtext).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            GeometryReader { proxy in
-                HStack(spacing: 0) {
-                    Rectangle().fill(Color.accentColor).frame(width: proxy.size.width * bar.drive)
-                    Rectangle().fill(Color.accentColor.opacity(0.45)).frame(width: proxy.size.width * bar.trash)
-                    Rectangle().fill(Color.secondary.opacity(0.45)).frame(width: proxy.size.width * bar.other)
-                    Spacer(minLength: 0)
-                }
-                .background(Color.secondary.opacity(0.15))
-                .clipShape(Capsule())
-            }
-            .frame(height: 10)
-            HStack(spacing: 12) {
-                legendItem(legend[0], Color.accentColor)
-                legendItem(legend[1], Color.accentColor.opacity(0.45))
-                legendItem(legend[2], Color.secondary.opacity(0.45))
-            }
-            if let warning = DriveLogic.storeWarning(usage) {
-                Text(warning).font(.orbitListSubtitle).foregroundStyle(.orange)
-            }
-        }
-        .padding(.vertical, 6)
+        .accessibilityIdentifier("drive-quota")
     }
 
     private func legendItem(_ text: String, _ color: Color) -> some View {
@@ -2382,34 +2346,111 @@ struct DriveStoragePage: View {
             Text(text).font(.orbitMeta).foregroundStyle(.secondary)
         }
     }
+}
 
-    private func valueRow(_ title: String, detail: String?, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if let detail { Text(detail).font(.orbitListSubtitle).foregroundStyle(.secondary) }
+/// The Drive's page under Storage: what it uses, its files and its Trash.
+struct DriveSpacePage: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if let model = app.drive { page(model) }
+    }
+
+    private func page(_ model: DriveModel) -> some View {
+        Form {
+            if let usage = model.usage {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(DriveLogic.used)
+                            Spacer(minLength: 8)
+                            Text(DriveLogic.driveQuota(usage)?.value ?? DriveLogic.storageSize(usage.driveBytes))
+                                .foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        DriveSpaceBar(usage: usage).frame(height: 6)
+                    }
+                    .padding(.vertical, 6)
+                    .accessibilityElement(children: .combine)
+                }
             }
-            Spacer(minLength: 8)
-            Text(value).foregroundStyle(.secondary).monospacedDigit().multilineTextAlignment(.trailing)
+            Section {
+                if let usage = model.usage {
+                    HStack(spacing: 12) {
+                        RoundedRectangle(cornerRadius: 4).fill(DriveSpaceBar.color(DriveLogic.driveQuota(usage)))
+                            .frame(width: 14, height: 14).frame(width: 24)
+                        Text("Files")
+                        Spacer(minLength: 8)
+                        Text(DriveLogic.filesSize(usage)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                DriveTrashRow(model: model)
+            } footer: {
+                Text(DriveLogic.spaceFoot)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
+        .navigationTitle(DriveLogic.drive)
+        .navigationBarTitleDisplayMode(.large)
+        // Emptying Trash changes both figures, and this page is the one it returns to.
+        .task(id: model.changes) { await model.loadUsage() }
+        .refreshable {
+            await model.loadUsage()
+            await model.loadTrash()
+        }
+    }
+}
+
+/// The Drive's bar: its files, then its Trash lighter; blue below 90% of the quota, orange from 90%, red when full.
+private struct DriveSpaceBar: View {
+    static let trashOpacity = 0.45
+    let usage: DriveUsage
+
+    static func color(_ quota: DriveLogic.DriveQuotaState?) -> Color {
+        switch quota?.level {
+        case .near: return .orange
+        case .full: return .red
+        case .under, nil: return .accentColor
         }
     }
 
-    @ViewBuilder
-    private func rankRow(_ name: String, bytes: Int, open: (() -> Void)?) -> some View {
-        let line = HStack {
-            Text(name).lineLimit(1).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            Text(DriveLogic.storageSize(bytes)).foregroundStyle(.secondary).monospacedDigit()
-            if open != nil {
+    var body: some View {
+        let bar = DriveLogic.spaceBar(usage)
+        let color = Self.color(DriveLogic.driveQuota(usage))
+        GeometryReader { proxy in
+            HStack(spacing: 0) {
+                Rectangle().fill(color).frame(width: proxy.size.width * bar.files)
+                Rectangle().fill(color.opacity(Self.trashOpacity)).frame(width: proxy.size.width * bar.trash)
+                Spacer(minLength: 0)
+            }
+            .background(Color.secondary.opacity(0.15))
+            .clipShape(Capsule())
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Trash's row, with how much it holds: Drive's own list has none (docs/mocks/drive-ios-files-native ⑥).
+private struct DriveTrashRow: View {
+    @Environment(AppModel.self) private var app
+    let model: DriveModel
+
+    var body: some View {
+        Button { app.push(.driveTrash) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: DrivePlace.trash.systemImage).foregroundStyle(.secondary).frame(width: 24)
+                Text(DrivePlace.trash.title).foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Text(DriveLogic.trashValue(count: model.trash.map { $0.reduce(0) { $0 + $1.itemCount } }, usage: model.usage))
+                    .foregroundStyle(.secondary).monospacedDigit()
                 Image(systemName: "chevron.right").font(.orbitLabel.weight(.semibold)).foregroundStyle(.tertiary)
             }
+            .contentShape(Rectangle())
         }
-        .contentShape(Rectangle())
-        if let open {
-            Button(action: open) { line }.buttonStyle(.plain)
-        } else {
-            line
-        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("drive-trash")
+        .task(id: model.changes) { await model.loadTrash() }
     }
 }
 

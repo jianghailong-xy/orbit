@@ -560,21 +560,6 @@ public enum DriveLogic {
 
     // MARK: Storage (D13, D19)
 
-    /// One bar of the Storage total, by what it holds.
-    public struct StorageBar: Equatable, Sendable {
-        public let drive: Double
-        public let trash: Double
-        public let other: Double
-    }
-
-    /// The total's bar: the drive's live files, its Trash, and everything else, as fractions of the account's total.
-    public static func storageBar(_ usage: DriveUsage) -> StorageBar {
-        let total = Double(max(usage.totalBytes, 1))
-        let trash = Double(min(usage.trashBytes, usage.driveBytes))
-        return StorageBar(drive: Double(usage.driveBytes) / total - trash / total,
-                          trash: trash / total, other: Double(usage.otherBytes) / total)
-    }
-
     /// Storage's sizes in binary units, as the web's Storage page writes them (`formatBinarySize`; docs/mocks/drive-account-quota/
     /// 02-storage, D1 A): "52.1 GiB", "50 GiB", "300 MiB": one decimal under 100, none above.
     public static func storageSize(_ bytes: Int) -> String {
@@ -593,11 +578,9 @@ public enum DriveLogic {
             : "\(Int(tenths) / 10).\(Int(tenths) % 10) \(units[unit])"
     }
 
-    /// The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB", "Other 6.2 GiB". Older versions live in Trash.
+    /// The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB". Older versions live in Trash.
     public static func storageLegend(_ usage: DriveUsage) -> [String] {
-        ["Files \(storageSize(max(0, usage.driveBytes - usage.trashBytes)))",
-         "Trash \(storageSize(usage.trashBytes))",
-         "Other \(storageSize(usage.otherBytes))"]
+        ["Files \(filesSize(usage))", "Trash \(storageSize(usage.trashBytes))"]
     }
 
     /// When the Drive's figures cannot be read and there are none to keep showing.
@@ -625,11 +608,6 @@ public enum DriveLogic {
         }
         if used >= quota { return "The drive's storage is full. Ask the operator to raise the limit." }
         return "Drive storage is \(used * 100 / quota)% full. Uploads stop at 100%. Ask the operator to raise the limit."
-    }
-
-    /// Everything kept besides the drive: "1.8 GiB · 1,204 files". Attachments are never limited.
-    public static func storedValue(_ usage: StorageUsage) -> String {
-        "\(storageSize(usage.totalBytes)) · \(files(usage.fileCount))"
     }
 
     /// The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): the figures, how full the bar is,
@@ -667,20 +645,6 @@ public enum DriveLogic {
 
     public static let drive = "Drive"
     public static let everythingElse = "Everything else"
-    public static let everythingElseNote = "Conversation pictures, attachments, evidence files and earlier file uploads"
-
-    /// Everything else's detail: with a Drive quota it says it is not limited, so no one reads the total against the limit.
-    public static func everythingElseDetail(_ usage: DriveUsage?) -> String {
-        usage?.quotaBytes == nil ? everythingElseNote : "\(everythingElseNote) · not limited"
-    }
-
-    /// "Week of Nov 16" from the week's Monday, `YYYY-MM-DD`, read as a day (no zone shift).
-    public static func weekLabel(_ weekStart: String) -> String {
-        let parts = weekStart.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3, (1...12).contains(parts[1]) else { return "Week of \(weekStart)" }
-        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        return "Week of \(months[parts[1] - 1]) \(parts[2])"
-    }
 
     // MARK: uploads popover (board 03-mac frame 4, 01-ios frames 16-18)
 
