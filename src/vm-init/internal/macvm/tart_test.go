@@ -106,6 +106,7 @@ func (f *fakeTart) start(t *testing.T, name string) Process {
 }
 
 func TestTartLifetime(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFakeTart(t), context.Background()
 	f.start(t, "m1")
 	if b, _ := os.ReadFile(filepath.Join(f.home, "vms/m1/state.vzvmsave")); string(b) != "clean state.vzvmsave" {
@@ -143,6 +144,7 @@ func TestTartLifetime(t *testing.T) {
 }
 
 func TestTartCloneFails(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFakeTart(t), context.Background()
 	if err := f.Clone(ctx, "none", "m1"); err == nil {
 		t.Error("a missing bundle was cloned")
@@ -168,6 +170,7 @@ func TestTartCloneFails(t *testing.T) {
 }
 
 func TestTartSuspend(t *testing.T) {
+	t.Parallel()
 	f := newFakeTart(t)
 	if err := os.Remove(filepath.Join(f.home, "vms/clean/state.vzvmsave")); err != nil {
 		t.Fatal(err)
@@ -183,6 +186,7 @@ func TestTartSuspend(t *testing.T) {
 }
 
 func TestTartStopKillsWhatHangs(t *testing.T) {
+	t.Parallel()
 	f := newFakeTart(t)
 	p := f.start(t, "m1")
 	f.mark(t, "m1", "hang")
@@ -196,6 +200,7 @@ func TestTartStopKillsWhatHangs(t *testing.T) {
 }
 
 func TestTartProcessEnds(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFakeTart(t), context.Background()
 	// Tart exits 0 when a state does not restore.
 	if err := f.Clone(ctx, "clean", "m1"); err != nil {
@@ -241,6 +246,7 @@ func TestTartProcessEnds(t *testing.T) {
 }
 
 func TestTartExec(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFakeTart(t), context.Background()
 	var out, errw bytes.Buffer
 	code, err := f.Exec(ctx, "m1", []string{"kill", "id"}, Stdio{In: strings.NewReader("input"), Out: &out, Err: &errw})
