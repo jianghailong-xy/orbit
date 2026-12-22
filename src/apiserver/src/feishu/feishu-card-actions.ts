@@ -1,11 +1,12 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { FeishuTransport } from '../push/feishu-transport';
+import { hiddenWork } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
 import type { QuestionAnswers } from '@orbit/shared';
 import { approvalClass, FEISHU_CARD_ACTIONS, parseQuestionField, questionsOf, type FeishuCard } from './cards/feishu-cards';
 import { FeishuOutbound } from './feishu-outbound';
-import { feishuMemberOf } from './feishu-member';
+import { feishuMemberOf, feishuViewerOf } from './feishu-member';
 import { classify, FeishuRouter, type FeishuActor, type InboundEvent } from './feishu-router';
 
 /** What a click is answered with in Feishu (§7.4). English, as every word the bot sends (CLAUDE.md §5). */
@@ -166,6 +167,10 @@ export class FeishuCardActions implements OnModuleInit {
       where: { id: approvalId, session: { ownerId: actor.ownerId } },
       select: { id: true, sessionId: true, toolName: true, input: true },
     });
+    // In a team, nor does a session the member no longer sees, whose card is not drawn again either.
+    if (approval && (await hiddenWork(this.prisma, feishuViewerOf(actor), [approval.sessionId])).size > 0) {
+      return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.stale } };
+    }
     // Allow once and Deny answer a tool permission; the form answers the agent's question; nothing answers the rest.
     if (approval && approvalClass(approval.toolName) !== (answering ? 'question' : 'tool')) {
       return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.openInOrbit } };

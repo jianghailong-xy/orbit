@@ -1,5 +1,6 @@
 import type { AccountRole, Prisma, PrismaClient } from '@prisma/client';
 import { roleCovers } from '../auth/team-role';
+import type { WorkViewer } from '../auth/work-visibility';
 
 /** The member of a team an event of the team's app acts as (docs/team-design.md §8.2). */
 export interface FeishuMemberActor {
@@ -8,6 +9,12 @@ export interface FeishuMemberActor {
   /** Where the sessions they start in a direct message open; null is the app's own default. */
   defaultWorkspaceId: string | null;
 }
+
+/**
+ * What the sender of a Feishu event sees of the account's work (docs/team-design.md §7.1). An event does not pass the
+ * door a request's own is asked at, so whatever one names is asked of this. In a personal account it is all of it.
+ */
+export const feishuViewerOf = (actor: { ownerId: string; actorId: string }): WorkViewer => ({ ownerId: actor.ownerId, people: [actor.actorId] });
 
 /**
  * Who `openId` is in the team whose app `app` is, or null when it is nobody who may act there: an open_id no member

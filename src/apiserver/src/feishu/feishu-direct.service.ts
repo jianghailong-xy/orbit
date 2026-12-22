@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpException, Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { hiddenWork } from '../auth/work-visibility';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { taskMovesRowWord } from '@orbit/shared';
@@ -22,6 +23,7 @@ import {
 import { groupReason } from './feishu-group.service';
 import { openSlotStarted, releaseOpenSlot, reserveOpenSlot, type FeishuOpenRequest } from './feishu-open-limits';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
+import { feishuViewerOf } from './feishu-member';
 import { credentialsOf, FeishuOwnerService, type FeishuOwnerApp } from './feishu-owner.service';
 import type { FeishuActor } from './feishu-router';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -189,7 +191,7 @@ export class FeishuDirectService {
       return;
     }
     if (command === 'status') {
-      await this.status(app, message);
+      await this.status(app, actor, message);
       return;
     }
     await this.start(app, actor, message, message.text);
@@ -358,7 +360,8 @@ export class FeishuDirectService {
   private async reply(app: FeishuDirectApp, actor: FeishuActor, eventId: string, message: DirectMessage, text: string): Promise<void> {
     const root = message.rootId ?? message.parentId!;
     const sessionId = await this.sessionOfChain(app, message);
-    if (!sessionId) {
+    // In a team a chain may be of a session another member keeps to themselves: that one is not there for the sender.
+    if (!sessionId || (await hiddenWork(this.prisma, feishuViewerOf(actor), [sessionId])).has(sessionId)) {
       await this.owner.replyTo(app, message.messageId, FEISHU_DIRECT_REPLIES.notLinked);
       return;
     }
@@ -369,6 +372,7 @@ export class FeishuDirectService {
       const translation = isSlashCommand(text) ? null : await ownerWordsForAgent(text, langs);
       await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text }, {
         ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
+        sentById: actor.actorId,
         senderClient: { client: 'feishu' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
         listed: true,
@@ -424,7 +428,7 @@ export class FeishuDirectService {
     if (!session) {
       try {
         // No permissionMode: the account's default applies (§7.2).
-        const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text }, { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', openingSenderClient: { client: 'feishu' } });
+        const made = await this.sessions.create(app.ownerId, { workspaceId: workspace.id, prompt: text }, { id: sessionId, requestedById: actor.actorId, credential: actor.credential, openedBy: 'FEISHU', openingSenderClient: { client: 'feishu' } });
         session = { id: made.id, title: made.title };
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -465,12 +469,13 @@ export class FeishuDirectService {
     await this.replyCard(app, message.messageId, 'workspace-picker', renderWorkspacePickerCard(workspaces));
   }
 
-  /** `status`: the sessions waiting on the owner, the owner items in them, each with Open in Orbit. */
-  private async status(app: FeishuDirectApp, message: DirectMessage): Promise<void> {
-    const ids = await this.push.needsYouSessions(app.ownerId);
+  /** `status`: the sessions waiting on the owner, or in a team on the member asking, the owner items in them, each with Open in Orbit. */
+  private async status(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage): Promise<void> {
+    const viewer = feishuViewerOf(actor);
+    const ids = await this.push.needsYouSessions(viewer);
     const [sessions, decisions] = await Promise.all([
       this.prisma.session.findMany({ where: { id: { in: ids }, ownerId: app.ownerId }, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, title: true } }),
-      readOwnerDecisionsBySession(this.prisma, app.ownerId, { sessionIds: ids }),
+      readOwnerDecisionsBySession(this.prisma, viewer, { sessionIds: ids }),
     ]);
     const entries = sessions.map((s) => ({
       title: s.title,

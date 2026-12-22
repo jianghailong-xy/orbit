@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpException, Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { hiddenWork } from '../auth/work-visibility';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
@@ -10,6 +11,7 @@ import { feishuDerivedUuid, feishuTurnKey, refusalWords } from './feishu-direct.
 import { FEISHU_GROUP_REPLIES } from './feishu-chat-route.service';
 import { FEISHU_OPEN_REPLIES, openSlotStarted, releaseOpenSlot, reserveOpenSlot } from './feishu-open-limits';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
+import { feishuViewerOf } from './feishu-member';
 import { credentialsOf, type FeishuOwnerApp } from './feishu-owner.service';
 import type { FeishuActor } from './feishu-router';
 
@@ -176,7 +178,7 @@ export class FeishuGroupService {
         const made = await this.sessions.create(
           route.ownerId,
           { workspaceId: route.workspaceId, prompt: message.text, permissionMode: route.permissionMode },
-          { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', ...(sender ? { externalSender: sender } : {}), openingSenderClient: { client: 'feishu' } },
+          { id: sessionId, credential: actor.credential, openedBy: 'FEISHU', requestedById: actor.actorId, ...(sender ? { externalSender: sender } : {}), openingSenderClient: { client: 'feishu' } },
         );
         session = { id: made.id, title: made.title };
       } catch (error) {
@@ -215,7 +217,8 @@ export class FeishuGroupService {
       where: { appId: app.appId, ownerId: route.ownerId, chatId: message.chatId, rootMessageId: root },
       select: { sessionId: true },
     });
-    if (!thread) {
+    // In a team, a topic whose session another member keeps to themselves is not there for the sender.
+    if (!thread || (await hiddenWork(this.prisma, feishuViewerOf(actor), [thread.sessionId])).has(thread.sessionId)) {
       await this.reply(app, message.messageId, 'not-linked', FEISHU_GROUP_WORK_REPLIES.notLinked(bot), true);
       return;
     }
@@ -225,7 +228,7 @@ export class FeishuGroupService {
         senderClient: { client: 'feishu' },
         // A group member's message is a person's: the row moves to the top of the list.
         listed: true,
-        ...(sender ? { externalSender: sender } : {}),
+        ...(sender ? { externalSender: sender } : { sentById: actor.actorId }),
         // Written with the turn, so a replay of this clientTurnId records nothing again.
         onTurnWritten: async (tx, turn) => {
           await this.registerTopic(tx, app, route, message.chatId, root, sessionId);

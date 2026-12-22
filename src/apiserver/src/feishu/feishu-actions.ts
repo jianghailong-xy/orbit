@@ -19,7 +19,7 @@ export interface FeishuAllowedAction {
 
 export const FEISHU_ALLOWED_ACTIONS: readonly FeishuAllowedAction[] = [
   // "What needs me": the sessions waiting on the owner (§7.2, the read-only row).
-  { service: 'PushService', method: 'needsYouSessions', access: 'READ', condition: 'Always: it reads the account’s own sessions.' },
+  { service: 'PushService', method: 'needsYouSessions', access: 'READ', condition: 'Always: it reads the account’s own sessions, in a team those waiting on the member who asks.' },
   // Reply to a session (§7.2, §7.3 1, §8.2): feishu/feishu-direct.service.ts, feishu/feishu-group.service.ts.
   {
     service: 'SessionsService',
@@ -115,7 +115,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'direct-reply', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.createTurn'],
-    scope: 'root_id / parent_id: a feishu_thread or feishu_message row of this appId and ownerId; the turn is created as the app’s account.',
+    scope: 'root_id / parent_id: a feishu_thread or feishu_message row of this appId and ownerId; the turn is created as the app’s account. In a team it is the member’s, in a session they see.',
   },
   {
     key: 'direct-start', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['SessionsService.create'],
@@ -123,7 +123,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'direct-status', route: 'DIRECT_MESSAGE', handler: 'feishu-direct.service.ts#handleMessage', calls: ['PushService.needsYouSessions'],
-    scope: 'Names nothing: the sessions waiting on the app’s ownerId.',
+    scope: 'Names nothing: the sessions waiting on the app’s ownerId, in a team on the member who asks.',
   },
   {
     key: 'direct-workspace-pick', route: 'CARD_ACTION', handler: 'feishu-direct.service.ts#handleCardAction', calls: [],
@@ -132,7 +132,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   {
     key: 'card-approval', route: 'CARD_ACTION', handler: 'feishu-card-actions.ts#answer',
     calls: ['SessionsService.listApprovals', 'SessionsService.decideApproval'],
-    scope: 'The button’s approvalId: an approval whose session is the app’s ownerId’s, and in a team a card sent to the member who clicks; the card redrawn only from this appId’s own feishu_message.',
+    scope: 'The button’s approvalId: an approval whose session is the app’s ownerId’s, and in a team a card sent to the member who clicks, of a session they see; the card redrawn only from this appId’s own feishu_message.',
   },
   {
     key: 'card-question', route: 'CARD_ACTION', handler: 'feishu-card-actions.ts#answer',
@@ -149,7 +149,7 @@ export const FEISHU_ACTIONS: readonly FeishuInboundAction[] = [
   },
   {
     key: 'group-turn', route: 'GROUP_MENTION', handler: 'feishu-group.service.ts#handleMention', calls: ['SessionsService.createTurn'],
-    scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat.',
+    scope: 'The topic’s root_id: a feishu_thread row of this appId, the route’s ownerId and this chat, in a team of a session the sender sees.',
   },
   {
     key: 'bot-removed', route: 'BOT_REMOVED_FROM_CHAT', handler: 'feishu-chat-route.service.ts#botRemoved', calls: [],
