@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WikiChatDraftView, WikiPlanVersion } from '@orbit/shared';
 import { WikiDraftCard, WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
 import { WikiPlanPreviewPage } from './WikiPlanPreview';
-import { wikiPlanDirectory, wikiPlanDirFoldLine, wikiPlanFoldLine, wikiPlanMapTicks, wikiPlanPreview, wikiPlanPreviewBlocks, wikiPlanPreviewChips } from '../lib/wikiPlanPreview';
+import { wikiPlanDirectory, wikiPlanDirFoldLine, wikiPlanFoldLine, wikiPlanMapTicks, wikiPlanPreview, wikiPlanPreviewBlocks, wikiPlanPreviewChips, wikiPlanTextDiff } from '../lib/wikiPlanPreview';
 
 /**
  * A plan card's change laid over its version (board docs/mocks/wiki-plan-change-diff): the rows and stops the page and
@@ -74,6 +74,11 @@ describe('wikiPlanPreview', () => {
     expect(preview.fieldNames).toEqual(['question']);
     const fold = wikiPlanPreviewBlocks(doc.rows).find((block) => 'fold' in block) as { fold: typeof doc.rows };
     expect(wikiPlanFoldLine(fold.fold)).toBe('2 unchanged, were §3–§4');
+  });
+
+  it('compares by sentence, and a dot inside a name ends none', () => {
+    const rows = wikiPlanTextDiff('Reads session.status first. Then v1.2 stops。好。', 'Reads session.status first. Then v1.3 stops。好。');
+    expect(rows.map((row) => row.text)).toEqual(['Reads session.status first.', 'Then v1.2 stops。', 'Then v1.3 stops。', '好。']);
   });
 
   it('a long document shares ticks, each wearing its most telling kind', () => {

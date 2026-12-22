@@ -285,7 +285,8 @@ export function wikiPlanFoldPlace(rows: readonly WikiPlanPreviewRow[]): string {
 
 /** A covers or question rewritten, sentence by sentence (the comparison See changes draws), kept sentences included. */
 export function wikiPlanTextDiff(before: string, after: string): WikiDocSentenceRow[] {
-  const split = (text: string) => text.split(/(?<=[。！？.!?;；])\s*/u).filter((one) => one.trim().length > 0);
+  // An ASCII stop ends a sentence only before a space: "session.status" is one name.
+  const split = (text: string) => text.split(/(?<=[。！？；])\s*|(?<=[.!?;])\s+/u).filter((one) => one.trim().length > 0);
   return wikiDocSentenceDiff(split(before), split(after)).rows;
 }
 
