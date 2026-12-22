@@ -392,7 +392,9 @@ func TestLabVerbs(t *testing.T) {
 			os.WriteFile(filepath.Join(tree, "sub/a b.txt"), []byte("alpha"), 0o644), os.Symlink("sub/a b.txt", filepath.Join(tree, "link"))); err != nil {
 			t.Fatal(err)
 		}
-		archive, err := exec.Command("tar", "-C", src, "-cf", "-", "tree").Output()
+		pack := exec.Command("tar", "-C", src, "-cf", "-", "tree")
+		pack.Env = append(os.Environ(), "COPYFILE_DISABLE=1") // or macOS's tar adds a ._ file for every extended attribute
+		archive, err := pack.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
