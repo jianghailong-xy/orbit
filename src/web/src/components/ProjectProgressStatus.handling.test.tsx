@@ -304,6 +304,21 @@ describe('where exception cards are drawn', () => {
     expect(insertsInWindow([old], events, false, false)).toEqual([old]);
   });
 
+  it('filters settled exceptions before conversationCreatedAt while keeping open owner items across handoffs', () => {
+    const events = [{ seq: 1, ts: at(20 * MINUTE) }];
+    const createdAt = at(30 * MINUTE);
+    const oldSettled = { ...ownerSettled, itemId: 'old-settled', escalatedAt: at(45 * MINUTE) };
+    const newSettled = { ...ownerSettled, itemId: 'new-settled', escalatedAt: at(25 * MINUTE) };
+    const oldOpen = { ...ESCALATED_WHILE_HANDLING, itemId: 'old-open', escalatedAt: at(45 * MINUTE) };
+    const rows = exceptionCardRows(
+      { needsYou: [oldOpen], withCoordinator: [], settled: [oldSettled, newSettled] },
+      events,
+      createdAt,
+    );
+    const placed = rows.filter(({ anchor }) => anchor !== null).map(({ row }) => row.itemId);
+    expect(placed).toEqual(['old-open', 'new-settled']);
+  });
+
   it('never points the owner’s pinned line at a card that has ended', () => {
     expect(items.settled!.filter(isOwnerExceptionCard)).toEqual([]);
   });

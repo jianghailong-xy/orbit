@@ -3098,10 +3098,16 @@ export function isOwnerExceptionCard(row: ProjectOpenItemRow): boolean {
 export function exceptionCardRows(
   items: ProjectOpenItemsView | undefined,
   events: ReadonlyArray<{ seq: number; ts?: string }>,
+  createdAt?: string | null,
 ): Array<{ row: ProjectOpenItemRow; anchor: ReceiptPlacement | null }> {
+  const settledIds = new Set((items?.settled ?? []).map((row) => row.itemId));
   return ordered(items).map((row) => ({
     row,
-    anchor: decisionReceiptAnchor(events, row.escalatedAt ?? row.waitingSince),
+    anchor: decisionReceiptAnchor(
+      events,
+      row.escalatedAt ?? row.waitingSince,
+      row.outcome || settledIds.has(row.itemId) ? createdAt : null,
+    ),
   }));
 }
 

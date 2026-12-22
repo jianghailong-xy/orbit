@@ -122,8 +122,24 @@ function serve() {
 }
 
 const EVENTS = [{ seq: 1, ts: '2026-11-09T08:00:00.000Z' }];
-function Host({ sessionId, projectId, signal = '' }: { sessionId: string; projectId: string; signal?: string }) {
-  const { inserts, pointers } = useCrossingDecisionCards(sessionId, projectId, EVENTS, signal);
+function Host({
+  sessionId,
+  projectId,
+  signal = '',
+  conversationCreatedAt,
+}: {
+  sessionId: string;
+  projectId: string;
+  signal?: string;
+  conversationCreatedAt?: string | null;
+}) {
+  const { inserts, pointers } = useCrossingDecisionCards(
+    sessionId,
+    projectId,
+    EVENTS,
+    signal,
+    conversationCreatedAt,
+  );
   return (
     <div>
       <p data-pointers>{pointers.map((p) => p.label).join('|')}</p>
@@ -163,12 +179,12 @@ async function settle() {
   }
 }
 
-async function mount(sessionId = COORDINATOR, projectId = TARGET) {
+async function mount(sessionId = COORDINATOR, projectId = TARGET, conversationCreatedAt?: string | null) {
   root = createRoot(host);
   act(() => {
     root!.render(
       <QueryClientProvider client={qc}>
-        <Host sessionId={sessionId} projectId={projectId} />
+        <Host sessionId={sessionId} projectId={projectId} conversationCreatedAt={conversationCreatedAt} />
       </QueryClientProvider>,
     );
   });
@@ -355,6 +371,42 @@ describe('the crossing decision card in a coordinator conversation', () => {
     expect(text()).toContain('Move refused');
     expect(text()).not.toContain('Move this task here?');
     expect(text()).toMatch(/Decision recorded · ✓ Refused by you at/);
+  });
+
+  it('filters answered crossing batches before conversationCreatedAt while keeping live and post-creation batches', async () => {
+    const createdAt = '2026-11-09T08:30:00.000Z';
+    rows = [
+      row(1, {
+        kind: 'FILE_TASK',
+        subjectTask: null,
+        title: 'Old answered filing',
+        state: 'DENIED',
+        requestedAt: '2026-11-09T08:10:00.000Z',
+        decidedAt: '2026-11-09T08:20:00.000Z',
+      }),
+      row(2, {
+        kind: 'DEPEND_ON_TASK',
+        subjectTask: null,
+        title: 'Old live dependency',
+        state: 'PENDING',
+        requestedAt: '2026-11-09T08:15:00.000Z',
+        decidedAt: null,
+      }),
+      row(3, {
+        kind: 'FILE_TASK',
+        subjectTask: null,
+        title: 'New answered filing',
+        state: 'APPLIED',
+        requestedAt: '2026-11-09T08:35:00.000Z',
+        decidedAt: '2026-11-09T08:40:00.000Z',
+      }),
+    ];
+    await mount(COORDINATOR, TARGET, createdAt);
+    const previews = [...document.querySelectorAll('.crossing-decision-preview')].map((p) => p.textContent ?? '');
+    expect(previews).toHaveLength(2);
+    expect(previews.some((p) => p.includes('refused'))).toBe(false);
+    expect(previews.some((p) => p.includes('Allow this dependency?'))).toBe(true);
+    expect(previews.some((p) => p.includes('approved'))).toBe(true);
   });
 
   it('draws nothing for a conversation that coordinates no project', async () => {

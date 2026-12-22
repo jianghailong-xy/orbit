@@ -7506,7 +7506,7 @@ export function WorkspaceView({
   // moves `dataUpdatedAt`, which is exactly the tick these labels need.
   const exceptionCards = useMemo(
     () =>
-      exceptionCardRows(openItems.data, transcriptEvents).flatMap(({ row, anchor }) => {
+      exceptionCardRows(openItems.data, transcriptEvents, conversationCreatedAt).flatMap(({ row, anchor }) => {
         if (anchor === null || !coordinatedProjectId) return [];
         return [{
           anchor,
@@ -7526,6 +7526,7 @@ export function WorkspaceView({
       }),
     [
       chatAboutThis,
+      conversationCreatedAt,
       coordinatedMain,
       coordinatedProjectId,
       currentPromotion.data?.promotionId,
@@ -7544,7 +7545,7 @@ export function WorkspaceView({
     () =>
       coordinatedProjectId
         ? [
-            ...exceptionCardRows(openItems.data, transcriptEvents)
+            ...exceptionCardRows(openItems.data, transcriptEvents, conversationCreatedAt)
               .filter(({ row, anchor }) => anchor !== null && isOwnerExceptionCard(row))
               .map(({ row }) => row),
             // Synthesized Agent-First `AWAITING_OWNER` landing candidate rows from `openItems.needsYou`,
@@ -7554,7 +7555,7 @@ export function WorkspaceView({
             ),
           ]
         : [],
-    [coordinatedProjectId, openItems.data, transcriptEvents],
+    [conversationCreatedAt, coordinatedProjectId, openItems.data, transcriptEvents],
   );
   // Which side of the reader each sits on is measured on scroll, and a card can arrive or go on its
   // read's own clock without the conversation moving — so a change in which cards there are is a
@@ -7696,6 +7697,7 @@ export function WorkspaceView({
     selectedTrashed ? null : coordinatedProjectId,
     transcriptEvents,
     taskMoveSignal(selectedSession as { taskMoves?: Array<{ handoffIds?: string[] }> } | null),
+    conversationCreatedAt,
   );
 
   // The mode this session's engine is actually running in, as the server recorded it, and how it came to be:

@@ -274,6 +274,7 @@ export function useCrossingDecisionCards(
   projectId: string | null | undefined,
   events: ReadonlyArray<{ seq: number; ts?: string }>,
   moveSignal = '',
+  conversationCreatedAt?: string | null,
 ): { inserts: TranscriptInsert[]; pointers: CrossingPointer[] } {
   const qc = useQueryClient();
   const read = useQuery({
@@ -366,10 +367,15 @@ export function useCrossingDecisionCards(
 
   const inserts = useMemo(() => {
     return batches.flatMap((batch): TranscriptInsert[] => {
-      const anchor = decisionReceiptAnchor(events, batch.moment);
+      const live = isLive(batch);
+      const anchor = decisionReceiptAnchor(
+        events,
+        batch.moment,
+        live ? null : conversationCreatedAt,
+      );
       if (anchor === null) return [];
       let receipt: CrossingReceipt | null = null;
-      if (!isLive(batch)) {
+      if (!live) {
         const at = batchDecidedAt(batch) ?? pressed[batch.id] ?? batch.moment;
         receipt = pressed[batch.id] || !seenLive.has(batch.id)
           ? { kind: 'BY_YOU', at }
@@ -378,7 +384,7 @@ export function useCrossingDecisionCards(
       return [{
         anchor,
         moment: batch.moment,
-        live: isLive(batch),
+        live,
         key: batch.id,
         element: (
           <CrossingDecisionCard
@@ -394,7 +400,7 @@ export function useCrossingDecisionCards(
     });
     // `answer.mutate` is stable; the mutation object itself is not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batches, events, pressed, seenLive, refusals, batchRefusals, busy]);
+  }, [batches, events, conversationCreatedAt, pressed, seenLive, refusals, batchRefusals, busy]);
 
   const pointers = useMemo(
     () =>

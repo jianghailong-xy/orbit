@@ -111,10 +111,19 @@ describe('open items are not records: drawn as before (shared fixture)', () => {
   for (const c of F.openItems) {
     it(`open item: ${c.name}`, () => {
       const items = { needsYou: [openQuestion('open-1', c.stamp)], withCoordinator: [] } as unknown as ProjectOpenItemsView;
-      const [row] = exceptionCardRows(items, events);
+      const [row] = exceptionCardRows(items, events, F.createdAt);
       expect(row.anchor).toBe(placementOf(c.expect));
     });
   }
+
+  it('settled exceptions before conversationCreatedAt are hidden while post-creation ones stay placed', () => {
+    const before = { ...openQuestion('settled-old', '2026-11-15T09:00:00.000Z'), outcome: { state: 'RESOLVED', resolution: 'HANDLED', at: '2026-11-15T09:05:00.000Z' } };
+    const after = { ...openQuestion('settled-new', '2026-11-16T15:05:00.000Z'), outcome: { state: 'RESOLVED', resolution: 'HANDLED', at: '2026-11-16T15:06:00.000Z' } };
+    const items = { needsYou: [], withCoordinator: [], settled: [before, after] } as unknown as ProjectOpenItemsView;
+    const rows = exceptionCardRows(items, events, F.createdAt);
+    expect(rows.find(({ row }) => row.itemId === 'settled-old')?.anchor).toBeNull();
+    expect(rows.find(({ row }) => row.itemId === 'settled-new')?.anchor).toBe('head');
+  });
 });
 
 describe("the successor's note card counts what came before it (shared fixture)", () => {
