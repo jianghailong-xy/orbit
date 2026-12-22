@@ -22,6 +22,8 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
+import io.orbitd.android.composer.MachineSetupCopy
+import io.orbitd.android.composer.WorkspaceClone
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.ClaudeRegionCopy
 import io.orbitd.android.core.cards.SessionRunStart
@@ -30,9 +32,12 @@ import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.NetworkException
 import io.orbitd.android.management.RunnerPage
+import io.orbitd.android.reader.EngineErrors
 import io.orbitd.android.reader.SessionConsole
 import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.tasks.TaskApi
+import io.orbitd.android.toast.OrbitToasts
+import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -54,17 +59,32 @@ import java.util.UUID
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, detail: JsonObject?, fresh: Boolean, console: SessionConsole,
-    chat: () -> Unit, sendAgain: () -> Unit, openRunner: (String) -> Unit, move: (() -> Unit)?) {
+    chat: () -> Unit, sendAgain: () -> Unit, openRunner: (String) -> Unit, move: (() -> Unit)?,
+    queuedReason: String? = null, signedIn: Boolean = false, hasOpenTranscriptRepair: Boolean = false, retryClone: (suspend () -> Unit)? = null) {
     detail ?: return
+    val status = detail.text("runStatus") ?: detail.text("status")
+    val isQueued = status == "PENDING" || status == "QUEUED" || detail.text("runState") == "QUEUED"
+    if (hasOpenTranscriptRepair && !isQueued) return
     val runner = detail.obj("assignedRunner")
-    val card = SessionRunStart.card(detail, runner?.let { io.orbitd.android.management.RunnerPage.nameOf(detail.text("assignedRunnerId") ?: it.text("id"), it.text("name"), it.text("displayName")).takeIf { n -> n.isNotEmpty() } }, runner?.text("version"),
-        console.region) ?: return
+    val runnerName = console.runnerName ?: runner?.let {
+        RunnerPage.nameOf(detail.text("assignedRunnerId") ?: it.text("id"), it.text("name"), it.text("displayName")).takeIf { n -> n.isNotEmpty() }
+    }
+    val runnerVersion = console.runnerVersion ?: runner?.text("version")
+    val card = SessionRunStart.card(
+        detail, runnerName, runnerVersion, console.region,
+        engine = console.engine,
+        signedIn = signedIn,
+        queuedReason = queuedReason,
+        cloneRepository = WorkspaceClone.repositoryOf(detail.obj("workspace")?.text("repoUrl")),
+        isAutoRetryError = { EngineErrors.isUsageLimitErrorText(it) || EngineErrors.isRetryableApiErrorText(it) },
+    ) ?: return
     val api = remember(handle) { TaskApi(app.session, handle) { app.canWrite(handle) } }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val taskId = detail.text("taskId")
     val runnerId = detail.text("assignedRunnerId") ?: runner?.text("id")
     var starting by remember(detail.text("id")) { mutableStateOf(false) }
+    var retryingClone by remember(detail.text("id")) { mutableStateOf(false) }
     var said by remember(detail.text("id")) { mutableStateOf<String?>(null) }
     // Use another provider's list of the credentials the session's Claude Code can move to.
     var choosingProvider by remember(detail.text("id")) { mutableStateOf(false) }
@@ -78,6 +98,7 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
         SessionRunStart.Kind.MOVE_SESSION -> move != null
         // Only where the runner checks at all (`region` is null where it doesn't).
         SessionRunStart.Kind.CHECK_AGAIN -> console.region != null
+        SessionRunStart.Kind.RETRY_CLONE -> retryClone != null
         else -> true
     }
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).background(warn.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
@@ -89,10 +110,15 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.why, Modifier.testTag("session-run-start:why"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
             // The body, and after it the page it cites (the region check's Supported regions), in the link colour.
-            Text(buildAnnotatedString {
-                append(card.body)
-                card.link?.let { link -> append(" "); withLink(LinkAnnotation.Url(link.url, linkStyle)) { append(link.label) } }
-            }, Modifier.testTag("session-run-start:body"), style = MaterialTheme.typography.bodySmall, color = secondary)
+            if (card.body.isNotEmpty() || card.link != null) {
+                Text(buildAnnotatedString {
+                    append(card.body)
+                    card.link?.let { link ->
+                        if (card.body.isNotEmpty()) append(" ")
+                        withLink(LinkAnnotation.Url(link.url, linkStyle)) { append(link.label) }
+                    }
+                }, Modifier.testTag("session-run-start:body"), style = MaterialTheme.typography.bodySmall, color = secondary)
+            }
         }
         // Each line wraps, never cut: "Checked 19:58 · Claude’s connection: mainland China (no proxy)" takes two lines on a phone.
         if (card.lines.isNotEmpty()) SelectionContainer {
@@ -108,7 +134,8 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
                 val enabled = when (action.kind) {
                     SessionRunStart.Kind.START_IT_AGAIN -> fresh && !starting && taskId != null
                     SessionRunStart.Kind.SEND_IT_AGAIN -> fresh
-                    SessionRunStart.Kind.OPEN_RUNNER -> runnerId != null
+                    SessionRunStart.Kind.OPEN_RUNNER, SessionRunStart.Kind.OPEN_PROVIDERS -> runnerId != null
+                    SessionRunStart.Kind.RETRY_CLONE -> fresh && !retryingClone
                     SessionRunStart.Kind.CHAT_ABOUT_THIS -> true
                     SessionRunStart.Kind.OTHER_PROVIDER, SessionRunStart.Kind.MOVE_SESSION -> fresh
                     // Asked of a runner that is there to check, one check at a time.
@@ -129,6 +156,15 @@ internal fun SessionRunStartCard(app: OrbitApplication, handle: SessionHandle, d
                         } }
                         SessionRunStart.Kind.SEND_IT_AGAIN -> sendAgain()
                         SessionRunStart.Kind.OPEN_RUNNER -> runnerId?.let(openRunner)
+                        SessionRunStart.Kind.OPEN_PROVIDERS -> runnerId?.let { console.openRunner(it, console.engine) }
+                        SessionRunStart.Kind.RETRY_CLONE -> scope.launch {
+                            retryingClone = true
+                            try { retryClone?.invoke() }
+                            catch (cancel: CancellationException) { throw cancel }
+                            catch (failure: Exception) {
+                                OrbitToasts.show(MachineSetupCopy.CLONE_RETRY_FAILED, detail = failureReason(failure), tone = ToastTone.ERROR)
+                            } finally { retryingClone = false }
+                        }
                         SessionRunStart.Kind.CHAT_ABOUT_THIS -> chat()
                         SessionRunStart.Kind.OTHER_PROVIDER -> choosingProvider = true
                         SessionRunStart.Kind.MOVE_SESSION -> move?.invoke()
