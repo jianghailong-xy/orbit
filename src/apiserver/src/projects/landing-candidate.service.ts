@@ -79,8 +79,6 @@ import {
   needsOwnerItemDedupeKey,
   ownerReviewResolutionFor,
   settleOwnerReviewItemsInTx,
-  shownCandidateState,
-  shownCandidateStateWhere,
   type LandingApprovalBinding,
   type LandingApprovalOutcome,
 } from './landing-owner-review';
@@ -133,6 +131,15 @@ interface LockedLandingCandidate {
   state: string;
   gateVerdict: string | null;
   needsOwnerReason: string | null;
+  candidatePatchDigest: string | null;
+  approvedPatchDigest: string | null;
+  approvedPolicyRevision: number | null;
+  approvedRiskLevel: string | null;
+  approvedAt: Date | null;
+  approvedByUserId: string | null;
+  approvedGateVerdict: string | null;
+  approvedNeedsOwnerReason: string | null;
+  fastCarried: boolean;
   queuedToLandAt: Date | null;
   queuedBy: string | null;
   catchUpFromId: string | null;
@@ -145,7 +152,17 @@ const LOCKED_CANDIDATE_COLUMNS = Prisma.raw(`
   "upstream_ref" AS "upstreamRef", "base_sha" AS "baseSha",
   "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
   "candidate_ref" AS "candidateRef", "state", "gate_verdict" AS "gateVerdict",
-  "needs_owner_reason" AS "needsOwnerReason", "queued_to_land_at" AS "queuedToLandAt", "queued_by" AS "queuedBy",
+  "needs_owner_reason" AS "needsOwnerReason",
+  "candidate_patch_digest" AS "candidatePatchDigest",
+  "approved_patch_digest" AS "approvedPatchDigest",
+  "approved_policy_revision" AS "approvedPolicyRevision",
+  "approved_risk_level" AS "approvedRiskLevel",
+  "approved_at" AS "approvedAt",
+  "approved_by_user_id" AS "approvedByUserId",
+  "approved_gate_verdict" AS "approvedGateVerdict",
+  "approved_needs_owner_reason" AS "approvedNeedsOwnerReason",
+  "fast_carried" AS "fastCarried",
+  "queued_to_land_at" AS "queuedToLandAt", "queued_by" AS "queuedBy",
   "catch_up_from_id" AS "catchUpFromId", "catch_up_attempt" AS "catchUpAttempt"`);
 
 /** Lock one candidate `FOR UPDATE` by (id, project, owner), rank 60. */
@@ -218,6 +235,7 @@ export interface SubmitLandingCandidateInput {
 }
 
 const SHA40_RE = /^[0-9a-f]{40}$/i;
+const SHA256_RE = /^[0-9a-f]{64}$/i;
 const MAX_SUBMIT_NOTE_CHARS = 2_000;
 /** The states in which a newer submission is refused instead of superseding the candidate. */
 const LANDING_IN_PROGRESS_STATES: ReadonlySet<string> = new Set(['QUEUED_TO_LAND', 'LANDING', 'PULL_REQUEST']);
@@ -262,6 +280,7 @@ export interface CandidateJobSettledEvent {
   changedPaths?: string[];
   diffStat?: string | null;
   diffExcerpt?: string | null;
+  candidatePatchDigest?: string | null;
 }
 
 type StrandedCandidateJob = {
@@ -1070,6 +1089,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     baseSha?: string | null;
     candidateCommitSha?: string | null;
     candidateTreeSha?: string | null;
+    candidatePatchDigest?: string | null;
     conflicts?: string[];
     errorDetail?: string;
     diffOverride?: Partial<PolicyGateDiffMetadata>;
@@ -1113,6 +1133,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           throw new ConflictException('READY prepare result requires candidateCommitSha and candidateTreeSha');
         }
         const policySessionId = deterministicLandingSessionId('POLICY_GATE', candidate.id, 0);
+        const normalizedPatchDigest =
+          typeof input.candidatePatchDigest === 'string' && SHA256_RE.test(input.candidatePatchDigest.trim())
+            ? input.candidatePatchDigest.trim().toLowerCase()
+            : null;
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
           data: {
@@ -1120,6 +1144,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
             baseSha: input.baseSha ?? null,
             candidateCommitSha: input.candidateCommitSha,
             candidateTreeSha: input.candidateTreeSha,
+            ...(normalizedPatchDigest ? { candidatePatchDigest: normalizedPatchDigest } : {}),
             candidateRef: candidate.candidateRef ?? candidateHoldingRef(candidate.id),
             policySessionId,
           },
@@ -1146,6 +1171,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
                 changedPaths: diffOverridePaths,
                 ...(input.diffOverride?.diffStat ? { diffStat: input.diffOverride.diffStat } : {}),
                 ...(input.diffOverride?.diffText ? { diffExcerpt: input.diffOverride.diffText } : {}),
+                ...(normalizedPatchDigest ? { candidatePatchDigest: normalizedPatchDigest } : {}),
               },
               text: diffOverridePaths.length > 0
                 ? `Prepared candidate diff (${diffOverridePaths.length} ${diffOverridePaths.length === 1 ? 'file' : 'files'} changed).`
@@ -1479,12 +1505,14 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     policyRevision: number;
   }): Promise<{
     candidateId: string;
-    /** `AWAITING_OWNER` with `approvalQueued` while it waits in the queue: the state an installed client knows. */
-    state: 'LANDING' | 'AWAITING_OWNER';
+    state: 'LANDING' | 'QUEUED_TO_LAND';
     landJobId: string | null;
     candidateTreeSha: string;
     policyRevision: number;
     approvalQueued?: true;
+    queuedToLandAt?: string | null;
+    queuePosition?: number | null;
+    queueLength?: number | null;
   }> {
     refuseLandingCandidateActingSession(input.actingSessionId);
     if (typeof input.candidateTreeSha !== 'string' || typeof input.policyRevision !== 'number') {
@@ -1499,13 +1527,38 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     const landJobId = landed?.candidateId === committed.candidateId ? landed.landJobId : null;
     this.push?.scheduleBadgeSync(input.ownerId);
 
+    let queuePosition: number | null = null;
+    let queueLength: number | null = null;
+    if (!landJobId) {
+      const [pos] = await this.prisma.$queryRaw<Array<{ queuePosition: number; queueLength: number }>>`
+        SELECT ranked."queuePosition", ranked."queueLength"
+          FROM (
+            SELECT "id",
+                   ROW_NUMBER() OVER (ORDER BY "queued_to_land_at" ASC, "id" ASC)::int AS "queuePosition",
+                   COUNT(*) OVER ()::int AS "queueLength"
+              FROM "project_landing_candidate"
+             WHERE "serial_key" = ${committed.serialKey}
+               AND "state" = 'QUEUED_TO_LAND'
+          ) ranked
+         WHERE ranked."id" = ${committed.candidateId}::uuid`;
+      queuePosition = pos?.queuePosition ?? null;
+      queueLength = pos?.queueLength ?? null;
+    }
+
     return {
       candidateId: committed.candidateId,
-      state: landJobId ? 'LANDING' : 'AWAITING_OWNER',
+      state: landJobId ? 'LANDING' : 'QUEUED_TO_LAND',
       landJobId,
       candidateTreeSha: committed.candidateTreeSha,
       policyRevision: committed.policyRevision,
-      ...(landJobId ? {} : { approvalQueued: true as const }),
+      ...(landJobId
+        ? {}
+        : {
+            approvalQueued: true as const,
+            queuedToLandAt: committed.queuedToLandAt?.toISOString() ?? null,
+            queuePosition,
+            queueLength,
+          }),
     };
   }
 
@@ -1516,7 +1569,13 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     candidateId: string;
     candidateTreeSha: string;
     policyRevision: number;
-  }): Promise<{ candidateId: string; serialKey: string; candidateTreeSha: string; policyRevision: number }> {
+  }): Promise<{
+    candidateId: string;
+    serialKey: string;
+    candidateTreeSha: string;
+    policyRevision: number;
+    queuedToLandAt: Date | null;
+  }> {
     return withTransactionRetry(this.prisma, async (tx) => {
       const candidate = await lockCandidateForLandingInTx(tx, {
         candidateId: input.candidateId,
@@ -1529,7 +1588,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         throw new ConflictException({
           code: 'CANDIDATE_NOT_AWAITING_OWNER',
           message: `Cannot approve landing candidate in state ${candidate.state}.`,
-          state: shownCandidateState(candidate),
+          state: candidate.state,
         });
       }
 
@@ -1546,8 +1605,10 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
+      let queuedToLandAt = candidate.queuedToLandAt;
       if (!alreadyQueued) {
         const now = new Date();
+        queuedToLandAt = candidate.queuedToLandAt ?? now;
         await settleOwnerReviewItemsInTx(tx, {
           projectId: candidate.projectId,
           candidateId: candidate.id,
@@ -1557,9 +1618,30 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           note: 'The account owner approved this landing candidate.',
           now,
         });
+        // Durable approval binding (parallel-landing-queue.md §1.3): PROMPT_INJECTION approvals are
+        // strictly single-tree and never persisted as carryable approvals.
+        const durable = candidate.needsOwnerReason !== 'PROMPT_INJECTION';
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
-          data: { state: 'QUEUED_TO_LAND', queuedToLandAt: candidate.queuedToLandAt ?? now, queuedBy: 'OWNER' },
+          data: {
+            state: 'QUEUED_TO_LAND',
+            queuedToLandAt,
+            queuedBy: 'OWNER',
+            ...(durable
+              ? {
+                  approvedPatchDigest: candidate.candidatePatchDigest,
+                  approvedPolicyRevision: policy!.policyRevision,
+                  approvedRiskLevel: plan!.riskLevel,
+                  approvedAt: now,
+                  approvedByUserId: input.ownerId,
+                  approvedGateVerdict: candidate.gateVerdict,
+                  approvedNeedsOwnerReason:
+                    candidate.gateVerdict === 'NEEDS_OWNER' && candidate.needsOwnerReason === 'OWNER_JUDGMENT'
+                      ? 'OWNER_JUDGMENT'
+                      : null,
+                }
+              : {}),
+          },
           select: { id: true },
         });
       }
@@ -1568,6 +1650,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         serialKey: candidate.serialKey,
         candidateTreeSha: candidate.candidateTreeSha!,
         policyRevision: candidate.policyRevision,
+        queuedToLandAt,
       };
     }, loggedRetry(this.logger, 'landingCandidate.approve'));
   }
@@ -1961,7 +2044,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     const stateFilter: Prisma.ProjectLandingCandidateWhereInput = trimmedState
       ? trimmedState.toLowerCase() === 'active'
         ? { state: { in: [...LIVE_CANDIDATE_STATES] } }
-        : shownCandidateStateWhere(trimmedState)
+        : { state: trimmedState }
       : {};
 
     if (input.candidateId) {
@@ -2012,7 +2095,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         !trimmedState
         || (trimmedState.toLowerCase() === 'active'
           ? (LIVE_CANDIDATE_STATES as readonly string[]).includes(selectedRow.state)
-          : shownCandidateState(selectedRow) === trimmedState);
+          : selectedRow.state === trimmedState);
 
       return {
         projectId: input.projectId,
@@ -2795,6 +2878,32 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         }),
       ]);
       if (!plan || !fastCarryOffer(parent, plan)) throw refused('its review does not allow carrying it');
+      if (
+        carry.candidatePatchDigest
+        && parent.candidatePatchDigest
+        && carry.candidatePatchDigest !== parent.candidatePatchDigest
+      ) {
+        throw refused('the carried patch digest differs from the checked candidate');
+      }
+      // Durable approval carry-over on strictly-disjoint fast-carry (§1.3): includes PASS and
+      // NEEDS_OWNER (OWNER_JUDGMENT), excludes PROMPT_INJECTION, and requires matching patch digest
+      // and policy revision.
+      if (parent.queuedBy === 'OWNER' || parent.queuedBy === 'INHERITED_OWNER_APPROVAL') {
+        if (
+          parent.approvedAt === null
+          || !parent.approvedPatchDigest
+          || parent.needsOwnerReason === 'PROMPT_INJECTION'
+          || parent.approvedNeedsOwnerReason === 'PROMPT_INJECTION'
+          || !policy
+          || policy.confirmedAt === null
+          || parent.approvedPolicyRevision !== policy.policyRevision
+          || !carry.candidatePatchDigest
+          || carry.candidatePatchDigest !== parent.approvedPatchDigest
+          || parent.candidatePatchDigest !== parent.approvedPatchDigest
+        ) {
+          throw refused('the durable owner approval no longer matches the carried patch or policy');
+        }
+      }
       const mode = await this.queuedLandingModeInTx(tx, parent, policy, plan);
       const failure = mode && landTreePreconditionFailure({ candidate: parent, policy, plan, steps, mode });
       if (!mode || failure) throw refused(failure?.body.message ?? 'what let it land no longer holds');
@@ -2833,6 +2942,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           baseSha: carry.toBaseSha,
           candidateCommitSha: carry.candidateCommitSha,
           candidateTreeSha: carry.candidateTreeSha,
+          candidatePatchDigest: carry.candidatePatchDigest ?? parent.candidatePatchDigest,
           candidateRef: candidateHoldingRef(childId),
           state: 'LANDING',
           catchUpFromId: parent.id,
@@ -2842,6 +2952,17 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           gateSummary: parent.gateSummary,
           needsOwnerReason: parent.needsOwnerReason,
           ownerBrief: parent.ownerBrief,
+          ...(parent.approvedAt !== null && parent.needsOwnerReason !== 'PROMPT_INJECTION'
+            ? {
+                approvedPatchDigest: parent.approvedPatchDigest,
+                approvedPolicyRevision: parent.approvedPolicyRevision,
+                approvedRiskLevel: parent.approvedRiskLevel,
+                approvedAt: parent.approvedAt,
+                approvedByUserId: parent.approvedByUserId,
+                approvedGateVerdict: parent.approvedGateVerdict,
+                approvedNeedsOwnerReason: parent.approvedNeedsOwnerReason,
+              }
+            : {}),
           queuedToLandAt: parent.queuedToLandAt,
           queuedBy: parent.queuedBy,
           fastCarried: true,
@@ -2989,7 +3110,23 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         stallSummary: job.stepSummary ?? undefined,
       });
     } else {
-      await this.onIntegrationJobSettled(job, job.candidateId);
+      let candidatePatchDigest = job.candidatePatchDigest ?? null;
+      if (job.kind === 'PREPARE_CANDIDATE' && job.state === 'READY' && !candidatePatchDigest) {
+        const diffEvent = await this.prisma.projectIntegrationJobEvent.findFirst({
+          where: { jobId: job.jobId, key: 'prepare-diff' },
+          select: { data: true },
+        });
+        const rawDigest = diffEvent?.data && typeof diffEvent.data === 'object' && !Array.isArray(diffEvent.data)
+          ? (diffEvent.data as { candidatePatchDigest?: unknown }).candidatePatchDigest
+          : undefined;
+        if (typeof rawDigest === 'string' && SHA256_RE.test(rawDigest.trim())) {
+          candidatePatchDigest = rawDigest.trim().toLowerCase();
+        }
+      }
+      await this.onIntegrationJobSettled(
+        candidatePatchDigest ? { ...job, candidatePatchDigest } : job,
+        job.candidateId,
+      );
     }
   }
 
@@ -3040,6 +3177,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         baseSha: event.upstreamSha ?? null,
         candidateCommitSha: event.testedSha ?? null,
         candidateTreeSha: event.testedTreeSha ?? null,
+        ...(event.candidatePatchDigest ? { candidatePatchDigest: event.candidatePatchDigest } : {}),
         conflicts: event.conflicts ?? [],
         errorDetail: event.errorCode ?? undefined,
         ...(diffOverride ? { diffOverride } : {}),

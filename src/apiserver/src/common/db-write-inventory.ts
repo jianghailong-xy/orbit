@@ -404,7 +404,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/landing-candidate.service.ts#onPrepareCompleted',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), then one UPDATE to PLANNING (pre-allocating deterministic policy_session_id), CONFLICT, or FAILED, plus optional openCandidateExceptionItemInTx (project_open_item INSERT, rank 60). No session row is locked or written.',
+    locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), then one UPDATE to PLANNING (pre-allocating deterministic policy_session_id and persisting canonical candidate_patch_digest), CONFLICT, or FAILED, plus optional openCandidateExceptionItemInTx (project_open_item INSERT, rank 60). No session row is locked or written.',
     identity: 'Candidate state CAS from PREPARING (already-terminal rows return no-op; deterministic policySessionId from candidateId + attempt 0).',
     isolation: '',
     attempts: 4,
@@ -437,7 +437,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/landing-candidate.service.ts#approveOnce',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60, lockCandidateForLandingInTx), reads project_landing_policy, project_landing_plan, project_landing_plan_step, closes the OPEN NEEDS_OWNER project_open_item (rank 60), then one candidate UPDATE to QUEUED_TO_LAND with queued_by OWNER and queued_to_land_at (kept when a Smart Catch-Up child already carries its parent\'s). No session row and no other candidate row is locked.',
+    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60, lockCandidateForLandingInTx), reads project_landing_policy, project_landing_plan, project_landing_plan_step, closes the OPEN NEEDS_OWNER project_open_item (rank 60), then one candidate UPDATE to QUEUED_TO_LAND with queued_by OWNER, queued_to_land_at (kept when a Smart Catch-Up child already carries its parent\'s), and durable approval binding columns (approved_patch_digest, approved_policy_revision, approved_risk_level, approved_at, approved_by_user_id, approved_gate_verdict, approved_needs_owner_reason — skipped for PROMPT_INJECTION). No session row and no other candidate row is locked.',
     identity: 'Owner-interactive CAS matching { candidateTreeSha, policyRevision } with acting-session header refused before any DB read (approveCandidate); a second press on an approval still in the queue writes nothing.',
     isolation: '',
     attempts: 4,
@@ -514,7 +514,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/landing-candidate.service.ts#attestFastCarry',
     shape: 'TX_RETRIED',
-    locks: 'Reads the job\'s landing_id without a lock, then takes project_landing_candidate FOR UPDATE by (landing_id, owner_id) and that RUNNING LAND_CANDIDATE project_integration_job FOR NO KEY UPDATE, fenced on (runner_id, claim_lease_owner, claim_generation): the candidate before its job, both rank 60. Then reads project_landing_policy, project_landing_plan and project_landing_plan_step, and writes rank 60 only: the parent UPDATE to SUPERSEDED (releasing J1), child project_landing (openCandidateLanding), child project_landing_candidate INSERT in LANDING (taking J1), its project_landing_plan and project_landing_plan_step INSERTs, the job UPDATE onto the child\'s landing, commit and tree, and one project_integration_job_event INSERT. No second candidate row and no session row is locked.',
+    locks: 'Reads the job\'s landing_id without a lock, then takes project_landing_candidate FOR UPDATE by (landing_id, owner_id) and that RUNNING LAND_CANDIDATE project_integration_job FOR NO KEY UPDATE, fenced on (runner_id, claim_lease_owner, claim_generation): the candidate before its job, both rank 60. Then reads project_landing_policy, project_landing_plan and project_landing_plan_step (verifying durable approval patch digest and policy revision when queued by owner or inherited approval), and writes rank 60 only: the parent UPDATE to SUPERSEDED (releasing J1), child project_landing (openCandidateLanding), child project_landing_candidate INSERT in LANDING (taking J1, carrying candidate_patch_digest and durable approval columns excluding PROMPT_INJECTION), its project_landing_plan and project_landing_plan_step INSERTs, the job UPDATE onto the child\'s landing, commit and tree, and one project_integration_job_event INSERT. No second candidate row and no session row is locked.',
     identity: 'The claim fence, then the parent in LANDING with the base, commit and tree the request names, still able to land on the authority that queued it. The child\'s id is fastCarriedCandidateId(parent), so a second copy of the request finds the job on a fast-carried candidate: the same carry is answered the same and writes nothing, any other is refused.',
     isolation: '',
     attempts: 4,
@@ -602,7 +602,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'projects/policy-gate.service.ts#recordVerdict',
     shape: 'TX_RETRIED',
-    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60), reads plan, steps and project_landing_policy, then one candidate UPDATE to QUEUED_TO_LAND (a PASS that needs no owner press: queued_to_land_at, kept when a Smart Catch-Up child already carries its parent\'s, and queued_by), AWAITING_OWNER, or FAILED (with optional openCandidateExceptionItemInTx on FAIL). No session row and no other candidate row is locked, and whether another candidate is LANDING is not asked.',
+    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60), reads plan, steps and project_landing_policy (and approved catch-up ancestors when eligible), then one candidate UPDATE to QUEUED_TO_LAND (a PASS that needs no owner press, or a repeated NEEDS_OWNER OWNER_JUDGMENT / PASS carrying durable owner approval with patch digest, policy revision, risk ceiling, and no PROMPT_INJECTION or requiresOwnerNote: keeps queued_to_land_at, sets queued_by and carried durable approval fields), AWAITING_OWNER, or FAILED (with optional openCandidateExceptionItemInTx on FAIL). No session row and no other candidate row is locked, and whether another candidate is LANDING is not asked.',
     identity: 'Candidate in JUDGING with matching policy_session_id; terminal guard prevents overwriting a settled candidate.',
     isolation: '',
     attempts: 4,

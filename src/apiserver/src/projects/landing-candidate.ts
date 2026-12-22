@@ -99,40 +99,90 @@ export function riskLevelRank(level: string | null | undefined): number {
   return RISK_LEVEL_RANK[level] ?? Number.POSITIVE_INFINITY;
 }
 
+const SHA256_RE = /^[0-9a-f]{64}$/i;
+
+export interface ApprovedCatchUpAncestor {
+  policyRevision: number;
+  approvedPolicyRevision: number | null;
+  approvedPatchDigest: string | null;
+  riskLevel: string | null;
+  approvedRiskLevel: string | null;
+  approvedAt: Date | null;
+  approvedByUserId: string | null;
+  approvedGateVerdict: string | null;
+  approvedNeedsOwnerReason: string | null;
+  needsOwnerReason: string | null;
+  ownerApproved: boolean;
+}
+
 /**
- * D3 / M7 guard for inheriting owner `/approve` across Smart Catch-Up child candidates (§7.4):
- * An `ASK_OWNER`-approved parent's approval carries forward ONLY when:
- *   1. The parent (and its approved chain) was explicitly owner-approved under `ASK_OWNER`,
- *   2. `policy.confirmedAt !== null`,
+ * D3 / M7 guard for inheriting durable owner `/approve` across Smart Catch-Up child candidates (§1.3, §7.4):
+ * An owner's approval carries forward ONLY when:
+ *   1. `policy.confirmedAt !== null`,
+ *   2. `childPlan.requiresOwnerNote === null` (`requiresOwnerReview` is unset),
  *   3. `policyRevision` did not change (`child.policyRevision === policy.policyRevision` AND every
- *      approved ancestor's `policyRevision === policy.policyRevision`),
- *   4. `childPlan.requiresOwnerNote === null` (`requiresOwnerReview` is unset), and
- *   5. `riskLevel` did not increase (`riskLevelRank(child) <= riskLevelRank(parent)` and does not
- *      exceed any approved ancestor's `riskLevel`).
+ *      approved ancestor's `policyRevision` and `approvedPolicyRevision` equal `policy.policyRevision`),
+ *   4. `childPatchDigest` is a valid 64-hex SHA-256 and equals every approved ancestor's `approvedPatchDigest`
+ *      (fail-closed: missing digest or conflict-resolution edits to candidate hunks re-prompt the owner),
+ *   5. `riskLevel` did not increase (`riskLevelRank(child) <= riskLevelRank(approvedRiskLevel ?? riskLevel)`),
+ *   6. Neither the child nor any approved ancestor carries `PROMPT_INJECTION`, and
+ *   7. A child whose Turn 2 verdict is `NEEDS_OWNER` (`OWNER_JUDGMENT`) carries ONLY if the ancestor was
+ *      explicitly approved for `NEEDS_OWNER` (`OWNER_JUDGMENT`).
  */
 export function canInheritOwnerApprovalForCatchUp(input: {
   policy: { confirmedAt: Date | null; policyRevision: number; authority: string } | null;
   childPolicyRevision: number;
+  childPatchDigest: string | null;
+  childVerdict?: string | null;
+  childNeedsOwnerReason?: string | null;
   childPlan: { riskLevel: string; requiresOwnerNote: string | null } | null;
-  approvedAncestors: ReadonlyArray<{
-    policyRevision: number;
-    riskLevel: string | null;
-    ownerApproved: boolean;
-  }>;
+  approvedAncestors: ReadonlyArray<ApprovedCatchUpAncestor>;
 }): boolean {
   if (!input.policy || input.policy.confirmedAt === null) return false;
   if (!input.childPlan || input.childPlan.requiresOwnerNote !== null) return false;
   if (input.childPolicyRevision !== input.policy.policyRevision) return false;
+  if (input.childNeedsOwnerReason === 'PROMPT_INJECTION') return false;
+  if (typeof input.childPatchDigest !== 'string' || !SHA256_RE.test(input.childPatchDigest)) return false;
+  const childVerdict = input.childVerdict ?? 'PASS';
+  if (childVerdict !== 'PASS' && !(childVerdict === 'NEEDS_OWNER' && input.childNeedsOwnerReason === 'OWNER_JUDGMENT')) {
+    return false;
+  }
   if (input.approvedAncestors.length === 0) return false;
 
   const childRank = riskLevelRank(input.childPlan.riskLevel);
   if (!Number.isFinite(childRank)) return false;
+  const normalizedChildDigest = input.childPatchDigest.toLowerCase();
 
   for (const ancestor of input.approvedAncestors) {
-    if (!ancestor.ownerApproved) return false;
-    if (ancestor.policyRevision !== input.policy.policyRevision) return false;
-    const ancestorRank = riskLevelRank(ancestor.riskLevel);
-    if (!Number.isFinite(ancestorRank) || childRank > ancestorRank) return false;
+    if (!ancestor.ownerApproved || ancestor.approvedAt === null) return false;
+    if (ancestor.needsOwnerReason === 'PROMPT_INJECTION' || ancestor.approvedNeedsOwnerReason === 'PROMPT_INJECTION') {
+      return false;
+    }
+    if (
+      ancestor.policyRevision !== input.policy.policyRevision
+      || ancestor.approvedPolicyRevision !== input.policy.policyRevision
+    ) {
+      return false;
+    }
+    if (
+      typeof ancestor.approvedPatchDigest !== 'string'
+      || !SHA256_RE.test(ancestor.approvedPatchDigest)
+      || ancestor.approvedPatchDigest.toLowerCase() !== normalizedChildDigest
+    ) {
+      return false;
+    }
+    const ceilingRank = riskLevelRank(ancestor.approvedRiskLevel ?? ancestor.riskLevel);
+    if (!Number.isFinite(ceilingRank) || childRank > ceilingRank) return false;
+    if (ancestor.riskLevel !== null) {
+      const ancestorRank = riskLevelRank(ancestor.riskLevel);
+      if (!Number.isFinite(ancestorRank) || childRank > ancestorRank) return false;
+    }
+    if (
+      childVerdict === 'NEEDS_OWNER'
+      && !(ancestor.approvedGateVerdict === 'NEEDS_OWNER' && ancestor.approvedNeedsOwnerReason === 'OWNER_JUDGMENT')
+    ) {
+      return false;
+    }
   }
   return true;
 }
@@ -470,7 +520,9 @@ export interface LandTreeGatePreconditions {
     policyRevision: number;
     candidateCommitSha: string | null;
     candidateTreeSha: string | null;
+    candidatePatchDigest?: string | null;
     gateVerdict: string | null;
+    needsOwnerReason?: string | null;
   };
   policy: {
     confirmedAt: Date | null;
@@ -491,12 +543,9 @@ export interface LandTreeGatePreconditions {
     | { kind: 'OWNER_APPROVE'; candidateTreeSha: string; policyRevision: number }
     | {
         kind: 'INHERITED_OWNER_APPROVAL';
-        approvedAncestors: ReadonlyArray<{
-          policyRevision: number;
-          riskLevel: string | null;
-          ownerApproved: boolean;
-        }>;
+        approvedAncestors: ReadonlyArray<ApprovedCatchUpAncestor>;
         childRiskLevel: string;
+        allowNeedsOwnerJudgment?: boolean;
       };
   /** Overrides `candidate.gateVerdict` when called inside `recordVerdict` as `'PASS'` is being written. */
   effectiveGateVerdict?: string | null;
@@ -568,7 +617,11 @@ export function landTreePreconditionFailure(input: LandTreeGatePreconditions): L
       planTreeSha: plan?.candidateTreeSha ?? null,
     });
   }
-  const ownerDecides = mode.kind === 'OWNER_APPROVE';
+  const ownerDecides =
+    mode.kind === 'OWNER_APPROVE'
+    || (mode.kind === 'INHERITED_OWNER_APPROVAL'
+      && mode.allowNeedsOwnerJudgment === true
+      && candidate.needsOwnerReason === 'OWNER_JUDGMENT');
   const unpassed = currentPlanSteps(steps).filter((step) =>
     !LANDABLE_STEP_STATUSES.has(step.status)
     && !(ownerDecides && step.status === 'NEEDS_OWNER'));
@@ -600,12 +653,15 @@ export function landTreePreconditionFailure(input: LandTreeGatePreconditions): L
     if (!canInheritOwnerApprovalForCatchUp({
       policy,
       childPolicyRevision: candidate.policyRevision,
+      childPatchDigest: candidate.candidatePatchDigest ?? null,
+      childVerdict: verdict,
+      childNeedsOwnerReason: candidate.needsOwnerReason ?? null,
       childPlan: { riskLevel: mode.childRiskLevel, requiresOwnerNote: plan.requiresOwnerNote },
       approvedAncestors: mode.approvedAncestors,
     })) {
       return conflict({
         code: 'LANDING_OWNER_APPROVAL_REQUIRED',
-        message: 'Cannot inherit owner approval on Smart Catch-Up child: riskLevel increased, requiresOwnerReview is set, or policyRevision changed (M7).',
+        message: 'Cannot inherit owner approval on Smart Catch-Up child: patch digest changed, riskLevel increased, requiresOwnerReview is set, prompt injection appeared, or policyRevision changed (M7).',
       });
     }
     return null;

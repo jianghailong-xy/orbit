@@ -780,6 +780,13 @@ async function readCandidateCommandFields(
       candidateTreeSha: true,
       needsOwnerReason: true,
       fastCarried: true,
+      queuedBy: true,
+      policyRevision: true,
+      candidatePatchDigest: true,
+      approvedPatchDigest: true,
+      approvedPolicyRevision: true,
+      approvedAt: true,
+      approvedNeedsOwnerReason: true,
     },
   });
   if (!candidate) return {};
@@ -2506,6 +2513,15 @@ interface PreparedCandidateDiffPayload {
   changedPaths: string[];
   diffStat?: string;
   diffExcerpt?: string;
+  candidatePatchDigest?: string;
+}
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
+function sanitizeCandidatePatchDigest(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  return SHA256_HEX_RE.test(trimmed) ? trimmed : undefined;
 }
 
 function sanitizePreparedCandidateDiff(body: IntegrationJobResultRequest): PreparedCandidateDiffPayload | null {
@@ -2523,11 +2539,13 @@ function sanitizePreparedCandidateDiff(body: IntegrationJobResultRequest): Prepa
   const rawExcerpt = typeof body.diffExcerpt === 'string' && body.diffExcerpt.trim()
     ? redactCheckOutput(body.diffExcerpt).slice(0, PREPARE_CANDIDATE_MAX_DIFF_EXCERPT_CHARS)
     : undefined;
-  if (changedPaths.length === 0 && !rawStat && !rawExcerpt) return null;
+  const candidatePatchDigest = sanitizeCandidatePatchDigest(body.candidatePatchDigest);
+  if (changedPaths.length === 0 && !rawStat && !rawExcerpt && !candidatePatchDigest) return null;
   return {
     changedPaths,
     ...(rawStat ? { diffStat: rawStat } : {}),
     ...(rawExcerpt ? { diffExcerpt: rawExcerpt } : {}),
+    ...(candidatePatchDigest ? { candidatePatchDigest } : {}),
   };
 }
 
@@ -3079,6 +3097,7 @@ export async function applyIntegrationJobResult(
             changedPaths: preparedDiff.changedPaths,
             ...(preparedDiff.diffStat ? { diffStat: preparedDiff.diffStat } : {}),
             ...(preparedDiff.diffExcerpt ? { diffExcerpt: preparedDiff.diffExcerpt } : {}),
+            ...(preparedDiff.candidatePatchDigest ? { candidatePatchDigest: preparedDiff.candidatePatchDigest } : {}),
           },
           text: count > 0
             ? `Prepared candidate diff (${count} ${count === 1 ? 'file' : 'files'} changed).`
@@ -3124,6 +3143,7 @@ export async function applyIntegrationJobResult(
                   changedPaths: preparedDiff.changedPaths,
                   diffStat: preparedDiff.diffStat ?? null,
                   diffExcerpt: preparedDiff.diffExcerpt ?? null,
+                  candidatePatchDigest: preparedDiff.candidatePatchDigest ?? null,
                 }
               : {}),
           },

@@ -5719,6 +5719,8 @@ export interface IntegrationJobResultRequest {
   diffStat?: string | null;
   /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
   diffExcerpt?: string | null;
+  /** With PREPARE_CANDIDATE READY: canonical SHA-256 over sorted per-file normalized unified diff of base..candidate (2377). */
+  candidatePatchDigest?: string | null;
   /** With PREPARE_CANDIDATE, whatever its state: the command's `retiredCandidateRefs` gone from the remote after
    *  the job, deleted now or already absent. */
   retiredCandidateRefsDeleted?: string[];
@@ -6199,6 +6201,8 @@ export interface LandingFastCarryAttestRequest {
   fromCandidateTreeSha: string;
   candidateCommitSha: string;
   candidateTreeSha: string;
+  /** Canonical SHA-256 over sorted per-file normalized unified diff of toBaseSha..candidateCommitSha (2377). */
+  candidatePatchDigest?: string;
   proof: LandingFastCarryRunnerProof;
 }
 
@@ -6350,6 +6354,8 @@ export interface ProjectLandingPlanDto {
   /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
   revision?: number;
   amendments?: ProjectLandingPlanAmendmentDto[];
+  /** POLICY_GATE for a reviewer-authored plan, FAST_CARRY_ATTESTED for the platform's copy on a fast-carried candidate (2376). */
+  origin?: 'POLICY_GATE' | 'FAST_CARRY_ATTESTED';
   createdAt: string;
   steps: ProjectLandingPlanStepDto[];
 }
@@ -6448,15 +6454,31 @@ export interface ProjectLandingCandidateDto {
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
   /**
-   * True while the owner's approval waits for the serial line to free. The candidate is stored
-   * `QUEUED_TO_LAND`, a state installed clients cannot draw, so `state` reads `AWAITING_OWNER` here.
+   * True while the owner's approval waits for the serial line to free. Kept alongside
+   * `state: 'QUEUED_TO_LAND'` and `queuedBy: 'OWNER'` for rolling-deploy compatibility.
    */
   approvalQueued?: boolean;
   /**
-   * True on a `LANDING` candidate with no job yet: a PASS that needed no owner press waits for the serial
-   * line to free. It is stored `QUEUED_TO_LAND` too. Absent otherwise.
+   * True when a PASS (or inherited durable approval) waits for the serial line to free.
+   * Kept alongside `state: 'QUEUED_TO_LAND'` for rolling-deploy compatibility.
    */
   landingQueued?: true;
+  /** Timestamp when this candidate first entered `QUEUED_TO_LAND` (preserved across Smart Catch-Up). */
+  queuedToLandAt?: string | null;
+  /** 1-based FIFO position among `QUEUED_TO_LAND` candidates sharing `serialKey`, derived at read time. */
+  queuePosition?: number | null;
+  /** Total `QUEUED_TO_LAND` candidates currently sharing `serialKey`, derived at read time. */
+  queueLength?: number | null;
+  /** Authority that placed this candidate in `QUEUED_TO_LAND`. */
+  queuedBy?: 'OWNER' | 'AUTOMATIC' | 'INHERITED_OWNER_APPROVAL' | null;
+  /** True when the platform fast-carried this candidate onto a moved base with 0 extra LLM turns (2376). */
+  fastCarried?: boolean;
+  /** The base SHA the parent candidate was verified on before fast-carry; `baseSha` is the carried target tip. */
+  fastCarryFromBaseSha?: string | null;
+  /** Canonical SHA-256 over sorted per-file normalized unified diff of `baseSha..candidateCommitSha` (2377). */
+  candidatePatchDigest?: string | null;
+  /** True when a durable owner approval carried automatically from an ancestor candidate (2377). */
+  approvalCarried?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

@@ -34,11 +34,36 @@ export interface FastCarryProof extends LandingFastCarryRunnerProof {
  * its parent's.
  */
 export function fastCarryOffer(
-  candidate: { id: string; baseSha: string | null; needsOwnerReason: string | null; fastCarried: boolean },
+  candidate: {
+    id: string;
+    baseSha: string | null;
+    needsOwnerReason: string | null;
+    fastCarried: boolean;
+    queuedBy?: string | null;
+    policyRevision?: number;
+    candidatePatchDigest?: string | null;
+    approvedPatchDigest?: string | null;
+    approvedPolicyRevision?: number | null;
+    approvedAt?: Date | null;
+    approvedNeedsOwnerReason?: string | null;
+  },
   plan: { scopeWidenedToAll: boolean } | null,
 ): LandingFastCarryOffer | null {
   if (candidate.fastCarried || !candidate.baseSha || candidate.needsOwnerReason === 'PROMPT_INJECTION') return null;
   if (!plan || plan.scopeWidenedToAll) return null;
+  // Durable approval carry-over (§1.3): an owner-approved candidate is offered fast-carry only when its
+  // durable patch digest and policy revision match the candidate and no PROMPT_INJECTION is attached.
+  if (candidate.queuedBy === 'OWNER' || candidate.queuedBy === 'INHERITED_OWNER_APPROVAL') {
+    if (
+      candidate.approvedAt == null
+      || !candidate.approvedPatchDigest
+      || candidate.candidatePatchDigest !== candidate.approvedPatchDigest
+      || candidate.approvedPolicyRevision !== candidate.policyRevision
+      || candidate.approvedNeedsOwnerReason === 'PROMPT_INJECTION'
+    ) {
+      return null;
+    }
+  }
   return { baseSha: candidate.baseSha, candidateRef: candidateHoldingRef(fastCarriedCandidateId(candidate.id)) };
 }
 
@@ -63,6 +88,9 @@ export function fastCarryAttestOf(body: LandingFastCarryAttestRequest): LandingF
     return [...value];
   };
   const proof: Partial<LandingFastCarryRunnerProof> = body?.proof ?? {};
+  const candidatePatchDigest = body?.candidatePatchDigest !== undefined
+    ? text(body.candidatePatchDigest, SHA256, 'candidatePatchDigest')
+    : undefined;
   return {
     leaseOwner: text(body?.leaseOwner, /^.+$/s, 'leaseOwner'),
     claimGeneration: text(body?.claimGeneration, /^\d{1,19}$/, 'claimGeneration'),
@@ -72,6 +100,7 @@ export function fastCarryAttestOf(body: LandingFastCarryAttestRequest): LandingF
     fromCandidateTreeSha: text(body?.fromCandidateTreeSha, SHA40, 'fromCandidateTreeSha'),
     candidateCommitSha: text(body?.candidateCommitSha, SHA40, 'candidateCommitSha'),
     candidateTreeSha: text(body?.candidateTreeSha, SHA40, 'candidateTreeSha'),
+    ...(candidatePatchDigest !== undefined ? { candidatePatchDigest } : {}),
     proof: {
       scopesBlobSha: text(proof.scopesBlobSha, SHA40, 'proof.scopesBlobSha'),
       candidateScopes: list(proof.candidateScopes, MAX_PROOF_SCOPES, 'proof.candidateScopes'),

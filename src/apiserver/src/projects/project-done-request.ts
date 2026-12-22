@@ -42,7 +42,6 @@ import {
   taskLanding,
   type CriterionLanding,
 } from './project-criterion-landing';
-import { shownCandidateState } from './landing-owner-review';
 import { readCriterionSatisfaction } from './project-criterion-satisfaction';
 import { START_REQUEST_KIND } from './project-start-request';
 
@@ -207,7 +206,7 @@ export async function readDoneState(
       .map((candidate) => ({
         integrationJobId: candidate.id,
         kind: 'LAND_CANDIDATE',
-        state: shownCandidateState(candidate),
+        state: candidate.state,
         taskId: null,
       })),
   ];
