@@ -556,6 +556,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // the way `creatorId` names one.
   'requestedById',
   'responsibleId',
+  // The work named by a cross-account move request.
+  'workId',
   'sentById',
   'authorId',
   'createdById',

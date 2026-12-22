@@ -364,7 +364,7 @@ export class AccountsService {
   private async moveTask(tx: Tx, from: string, to: string, person: string, id: string) {
     await this.portableTask(tx, from, person, id);
     await tx.task.update({ where: { id }, data: { ownerId: to, requestedById: person, responsibleId: person, visibility: 'PRIVATE', handedOverToOwners: false } });
-    await tx.$queryRaw`SELECT pg_notify('orbit_work_visibility', ${from})`;
+    await tx.$executeRaw`SELECT pg_notify('orbit_work_visibility', ${from})`;
   }
 
   async removeMember(accountId: string, actorId: string, userId: string) {
