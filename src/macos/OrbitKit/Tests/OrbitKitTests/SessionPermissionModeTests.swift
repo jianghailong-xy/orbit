@@ -409,7 +409,7 @@ final class SessionPermissionModeTests: XCTestCase {
                              runsAsRoot: false, scheduled: false),
             actual: "default",
             refusals: [eventRefusal, detailRefusal])
-        XCTAssertNil(lines[0].seq)
+        XCTAssertEqual(lines[0].seq, 12, "the report goes with the refusal that answers it")
         XCTAssertEqual(lines[1].seq, 12)
         XCTAssertNil(lines[2].seq)
 
