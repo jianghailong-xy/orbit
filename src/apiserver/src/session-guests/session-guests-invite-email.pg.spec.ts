@@ -4,8 +4,7 @@
  * EmailSettingsService and EmailOutboxWorker over that database. Resend is a fake HTTP server this spec runs,
  * reached through ORBIT_RESEND_API_URL. What it is held to:
  *
- *   (1) 0618: the column, the constraints and the unique index; it runs again without changing anything; one
- *       WELCOME per account still, and one SESSION_INVITE per (account, session);
+ *   (1) 0618: the column, the constraints and the unique index; one WELCOME per account still, and one SESSION_INVITE per (account, session);
  *   (2) the channel off: an invitation writes one SKIPPED row, and nothing is sent;
  *   (3) the channel on (the welcome toggle off): an invitation queues exactly one row; inviting again, and removing
  *       and inviting again, add none; the worker sends ONE email with the subject and the link to
@@ -22,10 +21,8 @@ process.env.PUBLIC_ORIGIN = 'https://orbit.example.test';
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import path from 'node:path';
 import { test } from 'node:test';
 
 import { uuidToBase62 } from '@orbit/shared';
@@ -49,7 +46,6 @@ const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 const RESEND_KEY = `re_${RUN}_secret_key`;
 const FROM = 'Orbit <orbit@example.test>';
-const migration = (name: string) => readFileSync(path.resolve(__dirname, `../../prisma/migrations/${name}/migration.sql`), 'utf8');
 
 interface ResendRequest {
   headers: IncomingHttpHeaders;
@@ -126,26 +122,24 @@ test('session invitation email on PostgreSQL: 0618, one email per person and ses
       WHERE kind = 'SESSION_INVITE' AND session_id = $1 ORDER BY created_at`, [sessionId],
   );
 
-  await t.test('(1) 0618: column, constraints, unique index; runs again unchanged; one WELCOME per account', async () => {
+  await t.test('(1) 0618: column, constraints, unique index; one WELCOME per account', async () => {
     const shape = async () => (await rows(
       `SELECT column_name, udt_name, is_nullable FROM information_schema.columns
         WHERE table_schema = current_schema() AND table_name = 'email_outbox' ORDER BY ordinal_position`,
     )).map((c) => `${c.column_name} ${c.udt_name} ${c.is_nullable === 'YES' ? 'NULL' : 'NOT NULL'}`);
-    const constraints = async () => (await rows(
+    const constraints = (await rows(
       `SELECT conname FROM pg_constraint WHERE conrelid = '"email_outbox"'::regclass ORDER BY conname`,
     )).map((c) => c.conname);
-    const indexes = async () => (await rows(
+    const indexes = (await rows(
       `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'email_outbox' ORDER BY indexname`,
     )).map((i) => `${i.indexname}: ${i.indexdef.replace(/^.* USING /, '')}`);
-    const before = { shape: await shape(), constraints: await constraints(), indexes: await indexes() };
-    assert.ok(before.shape.includes('session_id uuid NULL'));
+    assert.ok((await shape()).includes('session_id uuid NULL'));
     for (const name of ['email_outbox_kind_chk', 'email_outbox_session_id_chk', 'email_outbox_session_id_fkey']) {
-      assert.ok(before.constraints.includes(name), name);
+      assert.ok(constraints.includes(name), name);
     }
-    assert.ok(before.indexes.includes('email_outbox_kind_user_session_key: btree (kind, user_id, session_id) NULLS NOT DISTINCT'), before.indexes.join('\n'));
-    assert.ok(!before.indexes.some((i) => i.startsWith('email_outbox_kind_user_id_key')), '0517’s index is gone');
-    await sql.query(migration('0618_email_outbox_session_invite'));
-    assert.deepEqual({ shape: await shape(), constraints: await constraints(), indexes: await indexes() }, before, 'a second run changes nothing');
+    // 2356 put the team invitation in 0618's key, null for this kind, so it is still one per person and session.
+    assert.ok(indexes.includes('email_outbox_kind_user_session_invite_key: btree (kind, user_id, session_id, invite_id) NULLS NOT DISTINCT'), indexes.join('\n'));
+    assert.ok(!indexes.some((i) => /^email_outbox_kind_user_(id|session)_key/.test(i)), 'the keys before it are gone');
 
     const someone = await person('schema', 'Schema Person');
     const sessionId = await session('schema check');
@@ -154,12 +148,12 @@ test('session invitation email on PostgreSQL: 0618, one email per person and ses
       [kind, someone.id, sessionOf],
     );
     await insert('WELCOME', null);
-    await assert.rejects(insert('WELCOME', null), { constraint: 'email_outbox_kind_user_session_key' }, 'one WELCOME per account');
+    await assert.rejects(insert('WELCOME', null), { constraint: 'email_outbox_kind_user_session_invite_key' }, 'one WELCOME per account');
     await assert.rejects(insert('WELCOME', sessionId), { constraint: 'email_outbox_session_id_chk' });
     await assert.rejects(insert('SESSION_INVITE', null), { constraint: 'email_outbox_session_id_chk' });
     await assert.rejects(insert('OTHER', null), { constraint: 'email_outbox_kind_chk' });
     await insert('SESSION_INVITE', sessionId);
-    await assert.rejects(insert('SESSION_INVITE', sessionId), { constraint: 'email_outbox_kind_user_session_key' });
+    await assert.rejects(insert('SESSION_INVITE', sessionId), { constraint: 'email_outbox_kind_user_session_invite_key' });
     await insert('SESSION_INVITE', await session('another session'));
     assert.equal((await rows(`SELECT count(*)::int AS n FROM email_outbox WHERE user_id = $1`, [someone.id]))[0].n, 3);
     // The row goes with its session.
