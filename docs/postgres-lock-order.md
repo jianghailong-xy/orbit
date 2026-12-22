@@ -118,7 +118,7 @@ id 各一次），于是第二次之后的每一次都在**持有该 Session `FO
 | `TasksService.applyDag` | ✔ | — | — | — | 0132 起只写边，一个 `task` 行都不写 ⇒ 没有第二次写、没有外键重查 |
 | `TasksService.addDependency` / `removeDependency` | ✔ | — | — | — | 同上；两侧推进同一个 `task_dispatch_epoch` 行（秩 70；HISTORY: until 2341 also 0132's revision row） |
 | `TasksService.deleteAndStopRuns` | ✔ | — | ✔（附着的 run） | ✔（这些 task 的 project） | 锁序**唯一声明的例外**，见 §5 |
-| `TasksService.consumeRunAt` | — | — | — | — | 单行单语句；`run_at` 不在任何触发器的列表里 |
+| `TasksService.consumeRunAt` | — | — | — | — | 单行单语句；改 `run_at` 会让语句级触发器 `task_dispatch_epoch_update` 接着推进该 Task 的 `task_dispatch_epoch`（秩 70） |
 | `TasksService.clearFailedForRetry` | — | — | — | — | 0182 后单行 `status` 写不再触发 project acceptance 写 |
 | `TasksService.batchAssign` | ✔ | — | — | — | 多行 `task` 写 ⇒ I1；`assignee_id` 不进任何触发器 |
 | `TaskListsService.writePolicy` | ✔ | ✔ | — | — | 先写列表行再写列表里每个 Task |
