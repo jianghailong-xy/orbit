@@ -21,7 +21,7 @@ import { asksDisplayFirst, sevenStateReads, type ReadSite } from './sessionDispl
 const DRAWN_FROM_FACTS_FIRST: Record<string, string[]> = {
   'components/WorkspaceView.tsx': ['StatusIcon', 'statusLabel', 'orbitLinkStateWord', 'statusGlyphMotion', 'downloadHtml'],
   'components/TaskDetailPanel.tsx': ['sessionStatusMeta', 'runRow', 'TaskDetailPanel'],
-  'components/OrbitLinkCard.tsx': ['OrbitLinkCard'],
+  'components/OrbitLinkCard.tsx': ['OrbitLinkCard', 'OrbitCreatedToolCard'],
   'lib/sessionState.ts': ['sessionStateWord'],
   'pages/SharedSessionPage.tsx': ['sharedStateTone'],
 };
@@ -39,7 +39,6 @@ const NOT_AN_ICON_OR_WORD: Record<string, Record<string, string>> = {
     isSessionBusy: 'whether a turn is queued or dispatched (which run is the task panel\'s live run, Stop)',
     sessionEndedBanner: 'the ended banner\'s prose about how the session ended, not the state word',
   },
-  'lib/sessionGrouping.ts': { sessionFailed: 'Needs you group membership, which must not change' },
   'lib/claudeRegion.ts': { claudeRegionHeld: 'whether a queued turn is held for the Claude region (the queue line)' },
   'lib/runnerSlots.ts': { waitingNoticeFor: 'whether the starting/compacting notice shows (the row line, the notice)' },
   'lib/queuedCapacity.ts': {

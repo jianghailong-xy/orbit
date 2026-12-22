@@ -65,7 +65,7 @@ class DriveVideoDeviceTest {
             capture("v-play")
             val played = stats().contains("/api/drive/entries/ep2/download-link")
             assertTrue("the page asked for a play link", played)
-            assertFalse("the chat's round button stays off a video (owner 12-03)", exists("chat-fab"))
+            assertFalse("the Chat button stays off a video (owner 12-03)", exists("drive-chat-button"))
             assertTrue("details icon appears once the video entry loads", exists("drive-video-details"))
 
             // Fullscreen button is shown on PlayerView, hides the app bar in landscape, and Back restores portrait.
@@ -94,7 +94,7 @@ class DriveVideoDeviceTest {
 
             compose.onNodeWithContentDescription("Back").performClick()
             await { exists("drive-entry:Episode 01.mkv") }
-            assertTrue("the folder has the chat's round button again", exists("chat-fab"))
+            assertTrue("the folder has the top-bar Chat button again", exists("drive-chat-button"))
             compose.onNodeWithTag("drive-entry:Episode 01.mkv").performClick()
             opened()
             // The player gives up on the .mkv's bytes a few seconds after it starts reading them; wait for its card to photograph.

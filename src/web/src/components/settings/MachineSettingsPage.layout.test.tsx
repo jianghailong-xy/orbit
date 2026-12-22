@@ -293,7 +293,7 @@ describe('a runner’s page, laid out as web.png', () => {
       'machine-capacity',
       'settings-section machine-section-workspaces',
       'settings-section machine-section-about',
-      'settings-section machine-section-delete',
+      'settings-section settings-section--danger machine-section-delete',
     ]);
     expect($('.rd-attention').getAttribute('aria-label')).toBe('Needs Attention');
     expect(sectionTitles()).toEqual([
@@ -302,7 +302,7 @@ describe('a runner’s page, laid out as web.png', () => {
       'Capacity',
       'Workspaces on this machine',
       'About This Runner',
-      'Delete machine',
+      'Danger Zone',
     ]);
     // The header: its name, a status pill with how many of its sessions run, and who it is on one line.
     expect(text($('.machine-title'))).toBe('wikova');
@@ -362,6 +362,11 @@ describe('a runner’s page, laid out as web.png', () => {
       ['warn', 'Can’t update itself', 'Copy Command'],
       ['warn', 'Claude Code update failed', 'Update Engines Now'],
     ]);
+    const warnings = $$('.rd-attention-card');
+    expect(warnings[0].dataset.helpError).toBe('engine.signed-out');
+    expect(warnings[0].querySelector('[data-help-article="install-or-update-an-engine"]')).not.toBeNull();
+    expect(warnings[2].dataset.helpError).toBeUndefined(); // 99% is not exhausted.
+    expect(warnings[5].dataset.helpError).toBe('runner.outdated');
     // A window with no reset time reported says nothing about one.
     expect(cards()[3].detail).toBe('tools runs on this machine’s Codex login — its sessions pause if the limit runs out.');
 
@@ -606,7 +611,7 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(text($('.runner-token-box'))).toBe('orbit_rt_fresh');
   });
 
-  it('renames from the ⋯, and deletes from it or from Delete machine once asked', async () => {
+  it('renames from the ⋯, and deletes from it or from Danger Zone once asked', async () => {
     const { sent } = await mount(machine('real wikova'));
     await click((await openActions())[0]);
     expect(nameOf($('[role="dialog"]'))).toBe('Rename runner');
@@ -648,7 +653,7 @@ describe('a runner’s page, laid out as web.png', () => {
     // A row opens that workspace's own Settings page.
     await click($('.machine-workspace-row'));
     expect(text($('.settings-header-title'))).toBe('orbit');
-    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger zone']);
+    expect($$('.settings-section-title').map(text)).toEqual(['General', 'Sessions', 'SubAgents', 'Agent environment', 'Danger Zone']);
   });
 
   it('the Mac mini, offline: when it was last seen, how to wake it, and the command that updates it', async () => {
@@ -668,13 +673,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(offlineCard.getAttribute('data-help-error')).toBe('runner.offline');
     expect(text($('.help-learn-more', offlineCard))).toBe('Learn more →');
     expect($('.help-learn-more', offlineCard).dataset.helpArticle).toBe('machine-offline');
-    expect($$('.rd-attention-card')[1].hasAttribute('data-help-error')).toBe(false);
+    expect($$('.rd-attention-card')[1].dataset.helpError).toBe('runner.outdated');
     // Nothing on it can be updated, re-read or signed in from here while it is away, and the page
     // says why.
     // The keys footer's Connect a provider is the account's, not the machine's, and stays.
     expect(
       $$('.machine-section-engines button')
-        .filter((b) => !(b as HTMLButtonElement).disabled && !b.closest('.re-keys-foot'))
+        .filter((b) => !(b as HTMLButtonElement).disabled && !b.closest('.re-keys-foot, .help-learn-more'))
         .map(text),
     ).toEqual([]);
     expect(text($('.machine-section-engines .re-keys-foot button'))).toBe('Connect a provider');

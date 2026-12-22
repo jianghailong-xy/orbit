@@ -63,6 +63,19 @@ public struct RunnerConfig: Codable, Equatable, Sendable {
         self.workDir = workDir
         self.autoInstallEngines = autoInstallEngines
     }
+
+    public func updating(name: String? = nil, runnerToken: String? = nil) -> RunnerConfig {
+        RunnerConfig(
+            serverUrl: serverUrl,
+            runnerId: runnerId,
+            runnerToken: runnerToken ?? self.runnerToken,
+            name: name ?? self.name,
+            labels: labels,
+            maxConcurrent: maxConcurrent,
+            workDir: workDir,
+            autoInstallEngines: autoInstallEngines
+        )
+    }
 }
 
 /// Reads and writes the local runner's config + logs. Cross-platform Foundation, so this is
@@ -700,4 +713,156 @@ public struct DevicePollResponse: Codable, Sendable {
     public let name: String?
 
     public var deviceStatus: DeviceStatus? { DeviceStatus(rawValue: status) }
+}
+
+// MARK: - Unified "This Mac" sidebar state (macOS Settings → Machines)
+
+/// Visual status indicator for the unified local-Mac row in macOS Settings → Machines.
+public enum LocalMacSidebarIndicator: Equatable, Sendable {
+    /// No local `~/.orbit/config.json` on this Mac.
+    case notConnected
+    /// Enrolling or installing the local LaunchAgent.
+    case progress
+    /// Local launchd service running, server heartbeat online, no attention items.
+    case online
+    /// Needs attention: different server, 404 on account, install failure, running locally while
+    /// offline on the server, or non-empty `RunnerAttention`.
+    case attention
+    /// Enrolled on this server, local service stopped or not installed.
+    case offline
+}
+
+/// Pure presentation and search logic for the unified local-Mac entry in macOS Settings → Machines.
+/// Combines local `RunnerControl` state (`~/.orbit/config.json` + launchd) with the matching server
+/// `Runner` record (when enrolled on the current server) so this Mac renders once instead of twice.
+public struct LocalMacSidebarState: Equatable, Sendable {
+    public let title: String
+    public let trailingTag: String?
+    public let indicator: LocalMacSidebarIndicator
+    /// Server runner ID to open when the row is selected, or `nil` to open `SettingsMacPage.thisMac`.
+    public let runnerID: String?
+
+    public init(title: String, trailingTag: String?, indicator: LocalMacSidebarIndicator, runnerID: String?) {
+        self.title = title
+        self.trailingTag = trailingTag
+        self.indicator = indicator
+        self.runnerID = runnerID
+    }
+
+    public static func resolve(
+        hasLocalRunner: Bool,
+        matchesCurrentServer: Bool,
+        serverRunnerMissing: Bool,
+        serviceRunning: Bool,
+        isStarting: Bool,
+        installError: String?,
+        configName: String?,
+        localRunner: Runner?,
+        serverRunner: Runner?,
+        hasAttention: Bool,
+        now: Date
+    ) -> LocalMacSidebarState {
+        guard hasLocalRunner else {
+            return LocalMacSidebarState(
+                title: "This Mac",
+                trailingTag: isStarting ? nil : "Off",
+                indicator: isStarting ? .progress : .notConnected,
+                runnerID: nil
+            )
+        }
+
+        if !matchesCurrentServer {
+            return LocalMacSidebarState(
+                title: "This Mac",
+                trailingTag: "Other server",
+                indicator: isStarting ? .progress : .attention,
+                runnerID: nil
+            )
+        }
+
+        if serverRunnerMissing {
+            let trimmed = configName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = (trimmed?.isEmpty == false ? trimmed! : "This Mac")
+            let tag = title.caseInsensitiveCompare("This Mac") == .orderedSame ? nil : "This Mac"
+            return LocalMacSidebarState(
+                title: title,
+                trailingTag: tag,
+                indicator: isStarting ? .progress : .attention,
+                runnerID: nil
+            )
+        }
+
+        let resolvedRunner = localRunner ?? serverRunner
+        let title: String
+        if let resolvedRunner {
+            title = RunnerPageFormat.displayName(resolvedRunner)
+        } else if let trimmed = configName?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+            title = trimmed
+        } else {
+            title = "This Mac"
+        }
+
+        let indicator: LocalMacSidebarIndicator
+        if isStarting {
+            indicator = .progress
+        } else if installError != nil {
+            indicator = .attention
+        } else if !serviceRunning {
+            indicator = .offline
+        } else if let resolvedRunner {
+            let serverOffline = RunnerPageFormat.isOffline(resolvedRunner, now: now)
+            indicator = (serverOffline || hasAttention) ? .attention : .online
+        } else {
+            indicator = .online
+        }
+
+        let tag = title.caseInsensitiveCompare("This Mac") == .orderedSame ? nil : "This Mac"
+        return LocalMacSidebarState(
+            title: title,
+            trailingTag: tag,
+            indicator: indicator,
+            runnerID: localRunner?.id
+        )
+    }
+
+    /// Keywords that match the unified local-Mac row in Settings search.
+    public static let localKeywords: [String] = [
+        "This Mac",
+        "proxy",
+        "local runner",
+        LaunchAtLoginCopy.sectionTitle,
+        LaunchAtLoginCopy.toggleTitle,
+        "launch at login",
+    ]
+
+    public static func matches(query: String, title: String, hostname: String?) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return true }
+        if title.localizedCaseInsensitiveContains(trimmed) { return true }
+        if let hostname, !hostname.isEmpty, hostname.localizedCaseInsensitiveContains(trimmed) { return true }
+        return localKeywords.contains { $0.localizedCaseInsensitiveContains(trimmed) }
+    }
+
+    /// True when the search matched a local-only keyword (such as "proxy" or "at login") rather than
+    /// the machine's name or hostname, so clicking the row jumps straight to the local settings sub-page.
+    public static func prefersLocalSubpage(query: String, title: String, hostname: String?) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if title.localizedCaseInsensitiveContains(trimmed) { return false }
+        if let hostname, !hostname.isEmpty, hostname.localizedCaseInsensitiveContains(trimmed) { return false }
+        return localKeywords.contains {
+            $0 != "This Mac" && $0.localizedCaseInsensitiveContains(trimmed)
+        }
+    }
+
+    /// Whether a runner row matches a sidebar search query (by display name or hostname).
+    public static func matchesRunner(_ runner: Runner, query: String, managedRunnerID: String?) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return true }
+        if RunnerPageFormat.displayName(runner, managedRunnerID: managedRunnerID)
+            .localizedCaseInsensitiveContains(trimmed) { return true }
+        if let hostname = runner.hostname, !hostname.isEmpty,
+           hostname.localizedCaseInsensitiveContains(trimmed) { return true }
+        return false
+    }
 }

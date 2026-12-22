@@ -16,16 +16,12 @@ internal object WikiCopy {
         "$count proposal${if (count == 1) "" else "s"} from $sessions session${if (sessions == 1) "" else "s"}"
     fun oldest(`when`: String) = "oldest $`when`"
 
-    /** Activity and the number waiting on the owner (design §12.3.2–§12.3.4, §12.3.7): every space's proposals and the
-     * things each plan waits on the owner for; the drawer's Wiki row and the bar's Activity badge show it, and say it the
-     * way the Projects row says its own. */
+    /** Activity and the number waiting on the owner (design §12.3.2–§12.3.4, §12.3.7): the drawer's Wiki row counts
+     * every space, and Activity's badge counts the space on screen, both said as "3 waiting on you". */
     const val activity = "Activity"
     fun waitingOnYou(count: Int) = "$count waiting on you"
     /** Beside Recently changed: how many of its rows came after the reader last looked. */
     fun newSinceLastLooked(count: Int) = "$count new since you last looked"
-    /** The share of Activity's first banner that is another space's: `3 proposals to review · 2 in wikova`. */
-    /** After another space's plan banner, which space it is: `Plan draft ready to confirm · in wikova`. */
-    fun inSpace(space: String) = "· in $space"
     /** After a space's name in the picker, what waits on the owner in it: `wikova · 2 waiting`. */
     fun spaceWaiting(count: Int) = "· $count waiting"
     /** The picker's words (mock 31 ④): the way into Wiki settings under the spaces, and each space's documents. */
@@ -171,6 +167,9 @@ internal object WikiCopy {
     const val challengeNote = "Flags an entry for re-check; changes nothing"
     const val alwaysAsks = "Always asks you"
     const val alwaysAsksNote = "Add, Amend and Retire, and anything a session proposed after reading the web."
+    const val alwaysAsksNoteAutomatic = "Principles, and anything a session proposed after reading the web. The System model decides every other change, to entries you wrote or confirmed too."
+    /** The panel's note for the space's review mode (`wikiAlwaysAsksNote`). */
+    fun alwaysAsksNote(mode: String): String = if (mode == "automatic") alwaysAsksNoteAutomatic else alwaysAsksNote
 
     const val previous = "Previous"
     const val next = "Next"
@@ -228,6 +227,7 @@ internal object WikiModeCopy {
 
     // The wiki's Trash (docs/mocks/wiki-trash, the web's `WIKI_TRASH_*`): the foot of Wiki settings, the question Move to
     // Trash asks, the ways to Trash, and Trash itself.
+    const val dangerZone = "Danger Zone"
     const val trashTitle = "Move to Trash"
     const val trashNote = "It stays in Trash for 365 days and can be restored until then."
     const val trashOpen = "Move to Trash…"
@@ -289,10 +289,8 @@ internal object WikiModeCopy {
         "automatic" -> "The System model checks each change against its sources first: supported ones apply, partly supported ones show as Unreviewed, the rest are rejected with a reason."
         else -> ""
     }
-    const val spotCheck = "Spot-check Automatic"
-    const val spotCheckNote = "Send 1 in 200 of the changes it applies to Review, to see what it lets through. Off by default; spot checks do not count toward the 30 waiting in Review."
     const val floorsLead = "Always asks you, in any mode:"
-    const val floorsNote = "principles, anything a session proposed after reading the web, and changes to entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
+    const val floorsNote = "principles, and anything a session proposed after reading the web. Manual and Tiered also ask before changing entries you wrote or confirmed. A run that would change more than 10% of the wiki stops."
     const val maintenance = "Maintenance"
     const val maintenanceName = WikiCopy.historyMaintenance
     const val off = "Off"

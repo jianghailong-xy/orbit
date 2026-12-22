@@ -6,6 +6,8 @@ import {
   LANDING_POLICY_CHANGE_COPY as COPY,
   LANDING_POLICY_SETTINGS_COPY,
   landingPolicyChangePayloadOf,
+  landingPolicyReasonFolds,
+  landingPolicyTextFolds,
 } from '../lib/landingPolicy';
 import { landingPolicyDiff } from '../lib/landingPolicyDiff';
 import type { OwnerRequest } from '../lib/ownerRequests';
@@ -127,7 +129,7 @@ export function LandingPolicyChangeCard({
             ) : null}
           </div>
         ) : null}
-        {whyText ? <p className="settings-change-why">{`${COPY.REASON_LEAD}: “${whyText}”`}</p> : null}
+        {whyText ? <PolicyReason text={whyText} /> : null}
         <p className="settings-change-foot">{COPY.FOOT}</p>
       </div>
       {failure ? <Alert type="error" title="That was not recorded" description={failure.message} /> : null}
@@ -181,6 +183,7 @@ type PolicyView = 'changes' | 'proposed' | 'previous';
 function PolicyTextChange({ previous, proposed }: { previous: string; proposed: string }): JSX.Element {
   const diff = useMemo(() => landingPolicyDiff(previous, proposed), [previous, proposed]);
   const [view, setView] = useState<PolicyView>('changes');
+  const [open, setOpen] = useState(false);
   if (diff.state !== 'changed') {
     return (
       <div className="landing-policy-change-section is-proposed">
@@ -188,7 +191,8 @@ function PolicyTextChange({ previous, proposed }: { previous: string; proposed: 
           {diff.state === 'first' ? COPY.PROPOSED_POLICY : COPY.TEXT_UNCHANGED}
         </div>
         {diff.state === 'first' ? <p className="landing-policy-change-note">{COPY.NO_PREVIOUS_POLICY}</p> : null}
-        <p className="landing-policy-change-text">{proposed}</p>
+        <FoldedText text={proposed} open={open} />
+        <FoldToggle text={proposed} open={open} onToggle={setOpen} />
       </div>
     );
   }
@@ -220,10 +224,50 @@ function PolicyTextChange({ previous, proposed }: { previous: string; proposed: 
             </p>
           ))
         ) : (
-          <p className="landing-policy-change-text">{view === 'proposed' ? proposed : previous}</p>
+          <FoldedText text={view === 'proposed' ? proposed : previous} open={open} />
         )}
       </div>
+      {view === 'changes' ? null : (
+        <FoldToggle text={view === 'proposed' ? proposed : previous} open={open} onToggle={setOpen} />
+      )}
     </div>
+  );
+}
+
+/** A whole policy text, cut to a few lines with a fade while it is long and not opened. */
+function FoldedText({ text, open }: { text: string; open: boolean }): JSX.Element {
+  const folded = !open && landingPolicyTextFolds(text);
+  return <p className={`landing-policy-change-text${folded ? ' is-folded' : ''}`}>{text}</p>;
+}
+
+function FoldToggle({ text, open, onToggle }: {
+  text: string;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+}): JSX.Element | null {
+  if (!landingPolicyTextFolds(text)) return null;
+  return (
+    <button type="button" className="owner-request-link landing-policy-change-fold" onClick={() => onToggle(!open)}>
+      {open ? COPY.SHOW_LESS : COPY.SHOW_MORE}
+    </button>
+  );
+}
+
+/** The coordinator's reason, after the change: four lines and Show more while it is long. */
+function PolicyReason({ text }: { text: string }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const folds = landingPolicyReasonFolds(text);
+  return (
+    <>
+      <p className={`settings-change-why${folds && !open ? ' landing-policy-change-reason-folded' : ''}`}>
+        {`${COPY.REASON_LEAD}: “${text}”`}
+      </p>
+      {folds ? (
+        <button type="button" className="owner-request-link landing-policy-change-fold" onClick={() => setOpen(!open)}>
+          {open ? COPY.SHOW_LESS : COPY.SHOW_MORE}
+        </button>
+      ) : null}
+    </>
   );
 }
 

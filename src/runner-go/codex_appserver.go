@@ -1551,7 +1551,10 @@ func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSe
 	if err != nil {
 		return "", false, err
 	}
-	if method == "thread/resume" || replaced {
+	// A SubAgent resume (`delegate` with resume) starts a fresh app-server to continue its thread as a
+	// normal follow-up turn, not a crash-recovery or compaction reset (matching Claude and Grok). Arm the
+	// context-reset note only for a non-SubAgent resume, or when the thread had to be replaced.
+	if (method == "thread/resume" && agentDelegates(job.Agent)) || replaced {
 		a.resetNotePending.Store(true)
 	}
 	if id := threadIDFromResult(result); id != "" {
@@ -2436,7 +2439,9 @@ func handleCodexAppNotificationWithImageFallback(threadID string, msg codexRPCMe
 		}
 		activeMu.Unlock()
 	case "error":
-		said := nestedString(params, "error", "message")
+		rawSaid := nestedString(params, "error", "message")
+		rawCode := codexErrorInfoName(mapValue(params["error"])["codexErrorInfo"])
+		said, code := normalizeCodexError(rawSaid, rawCode)
 		errMsg := said
 		if errMsg == "" {
 			errMsg = "codex app-server error"
@@ -2449,7 +2454,7 @@ func handleCodexAppNotificationWithImageFallback(threadID string, msg codexRPCMe
 			(*active).result.Subtype = "error"
 			(*active).result.Error = errMsg
 			(*active).result.failureSaid = said
-			(*active).result.failureCode = codexErrorInfoName(mapValue(params["error"])["codexErrorInfo"])
+			(*active).result.failureCode = code
 		}
 		activeMu.Unlock()
 	case "item/autoApprovalReview/completed":
@@ -2499,11 +2504,12 @@ func handleCodexAppNotificationWithImageFallback(threadID string, msg codexRPCMe
 		result := codexTurnResult{RuntimeSessionID: firstString(params, "threadId")}
 		switch status {
 		case "failed":
+			said, code := normalizeCodexError(errMsg, codexErrorInfoName(mapValue(turn["error"])["codexErrorInfo"]))
 			result.Status = stFailed
 			result.Subtype = "failed"
-			result.Error = errMsg
-			result.failureSaid = errMsg
-			result.failureCode = codexErrorInfoName(mapValue(turn["error"])["codexErrorInfo"])
+			result.Error = asAuthError(said)
+			result.failureSaid = said
+			result.failureCode = code
 		case "interrupted":
 			result.Status = stInterrupted
 			result.Subtype = "interrupted"

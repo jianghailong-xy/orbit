@@ -691,7 +691,10 @@ struct SessionProjectPage: View {
     @ViewBuilder private func projectTimeSection(_ section: ProjectTimelineSection) -> some View {
         #if os(macOS)
         TitledListSection {
-            ForEach(section.sessions) { session in sessionRow(session) }
+            ForEach(Array(section.sessions.enumerated()), id: \.element.id) { idx, session in
+                let nextID = idx + 1 < section.sessions.count ? section.sessions[idx + 1].id : nil
+                sessionRow(session, nextSessionID: nextID)
+            }
         } title: {
             Text(section.title).textCase(nil)
         }
@@ -759,7 +762,7 @@ struct SessionProjectPage: View {
         .orbitRevealSurface()
         .orbitListSelectionByRows()
         .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .safeAreaInset(edge: .top, spacing: 0) {
             macColumnHeader
         }
@@ -1128,6 +1131,8 @@ struct SessionProjectPage: View {
     /// A member: pushed over a phone's page, selected in the iPad's column, and in the sheet the
     /// conversation the sheet was opened over gives its place to it (`openProjectMemberFromSheet`).
     private func openMember(_ session: Session) {
+        // A row that says it needs you opens at the card that does, as the session list's project row does.
+        if (session.pendingApprovals ?? 0) > 0 || session.waitingKind != nil { app.focusWaitingCard(in: session) }
         #if os(iOS)
         if leaveSheet != nil {
             go { app.openProjectMemberFromSheet(session) }
@@ -1235,14 +1240,14 @@ struct SessionProjectPage: View {
     }
     #endif
 
-    @ViewBuilder private func sessionRow(_ session: Session) -> some View {
+    @ViewBuilder private func sessionRow(_ session: Session, nextSessionID: String? = nil) -> some View {
         let scope: SessionView = session.effectiveLifecycleState == .completed ? .completed : .open
         // A column shell's selection opens the member; a pushed page's own press does.
         let open: (() -> Void)? = rowNavigation == .push ? { openMember(session) } : nil
         SessionRow(session: session, navigation: rowNavigation, scope: scope,
                    onTag: { taggingSession = session },
                    onShare: { sharingSession = session }, onMove: moveAction(session),
-                   onOpen: open)
+                   onOpen: open, nextSessionID: nextSessionID)
     }
 
     /// Move: the Move panel for this row, on every platform.

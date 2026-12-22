@@ -5,78 +5,141 @@ import XCTest
 
 @MainActor
 final class MacChromeLayoutTests: XCTestCase {
-    func testUnifiedHorizonAndFullscreenClearanceGeometry() {
-        // Unified center_y = 30pt inside the invariant 8pt-inset 44pt header band; body starts at 52pt.
+    func testWindowBarControlsAndPanelHeadGeometry() {
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.panelHeaderHeight / 2, MacChromeLayout.horizonCenterY)
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.panelHeaderHeight, MacChromeLayout.sidebarTopBarHeight)
         XCTAssertEqual(MacChromeLayout.toggleTopY + MacChromeLayout.toggleSize / 2, MacChromeLayout.horizonCenterY)
 
-        // Windowed vs fullscreen collapsed reopen toggle x-origin (no traffic lights in fullscreen)
-        // and open sidebar trailing action spacing (`[🔍] 4pt [◧] · 10pt trailing`).
-        XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: false), 78)
-        XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: true), 20)
-        XCTAssertEqual(MacChromeLayout.sidebarTopBarActionGap, 4)
-        XCTAssertEqual(MacChromeLayout.sidebarTopBarTrailingInset, 10)
+        XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: false), 75)
+        XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: true), 14)
+        XCTAssertEqual(MacChromeLayout.toggleLeadingWindowed - MacChromeLayout.trafficLightsMaxX, 8)
+        XCTAssertEqual(MacChromeLayout.windowBarControlGap, 8)
+        XCTAssertEqual(MacChromeLayout.windowBarTrailingInset, 16)
+        XCTAssertEqual(MacChromeLayout.toggleLeadingWindowed + MacChromeLayout.toggleSize
+                           + MacChromeLayout.windowBarControlGap, 111,
+                       "search follows the stationary toggle")
 
-        // Leftmost column Row 1 leading clearance inside the 8pt card:
-        // Expanded always uses natural padding; collapsed clears toggle + 8pt gap in both windowed & fullscreen.
-        XCTAssertEqual(MacChromeLayout.headerLeading(collapsed: false, fullScreen: false), 20)
-        XCTAssertEqual(MacChromeLayout.headerLeading(collapsed: false, fullScreen: true), 20)
-        XCTAssertEqual(MacChromeLayout.headerLeading(collapsed: true, fullScreen: false), 106)
-        XCTAssertEqual(MacChromeLayout.headerLeading(collapsed: true, fullScreen: true), 48)
-        XCTAssertEqual(
-            OrbitTokens.Space.panelGap + MacChromeLayout.collapsedHeaderLeadingWindowed,
-            MacChromeLayout.toggleLeadingWindowed + MacChromeLayout.toggleSize + 8
-        )
-        XCTAssertEqual(
-            OrbitTokens.Space.panelGap + MacChromeLayout.collapsedHeaderLeadingFullScreen,
-            MacChromeLayout.toggleLeadingFullScreen + MacChromeLayout.toggleSize + 8
-        )
+        XCTAssertEqual(MacChromeLayout.windowBarTop, 8)
+        XCTAssertEqual(MacChromeLayout.windowBarTop + MacChromeLayout.windowBarHeight / 2, MacChromeLayout.horizonCenterY)
+    }
 
-        // Centered max-width pages: indent only when narrow enough to overlap chrome.
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: false, containerWidth: 1400, maxColumnWidth: 900, horizontalPadding: 32
-            ),
-            0
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: false, containerWidth: 804, maxColumnWidth: 900, horizontalPadding: 32
-            ),
-            74
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: true, containerWidth: 804, maxColumnWidth: 900, horizontalPadding: 32
-            ),
-            16
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: true, containerWidth: 1084, maxColumnWidth: 900, horizontalPadding: 32
-            ),
-            0
-        )
-        // Settings (maxWidth 860, innerLeading 36)
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: false, containerWidth: 1084, maxColumnWidth: 860, horizontalPadding: 0, innerLeading: 36
-            ),
-            0
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: false, containerWidth: 804, maxColumnWidth: 860, horizontalPadding: 0, innerLeading: 36
-            ),
-            70
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: true, containerWidth: 804, maxColumnWidth: 860, horizontalPadding: 0, innerLeading: 36
-            ),
-            12
-        )
+    /// The collapsed rail stays 56pt, every white card starts at y = 52pt under the 44pt bar, and page heads
+    /// no longer need horizontal clearance from the traffic lights or shell toggle.
+    func testWindowBarGeometryRailAndPanelTop() {
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false), 56)
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: true), 56)
+        XCTAssertEqual(MacChromeLayout.windowBarHeight, 44)
+        XCTAssertEqual(MacChromeLayout.panelTop, 52)
+        XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.windowBarHeight, MacChromeLayout.panelTop)
+        XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.windowBarHeight / 2, MacChromeLayout.horizonCenterY)
+        XCTAssertEqual(MacChromeLayout.trafficLightsMaxX, 60 + 7)
+        XCTAssertLessThan(MacChromeLayout.horizonCenterY + 7, MacChromeLayout.panelTop)
+        XCTAssertEqual(MacChromeLayout.panelTop - MacChromeLayout.windowBarHeight, MacChromeLayout.windowBarTop)
+    }
+
+    private final class BarProbe {
+        var listHead: CGRect = .null
+        var chatHead: CGRect = .null
+        var listBody: CGRect = .null
+        var chatBody: CGRect = .null
+        var plainBody: CGRect = .null
+    }
+
+    /// The panel as `MacPagePanel` lays it out: 8pt of canvas, a fixed 44pt bar offset, then list and chat
+    /// columns whose heads and bodies are inside the white card.
+    private struct WindowBarHarness: View {
+        let probe: BarProbe
+        let railWidth: CGFloat
+
+        private func probed(_ store: @escaping (CGRect) -> Void) -> some View {
+            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { store($0) }
+        }
+
+        var body: some View {
+            HStack(spacing: 0) {
+                Color.clear.frame(width: railWidth)
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        Text("orbit-ws01").font(.orbitHeader)
+                            .background { probed { probe.listHead = $0 } }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: MacChromeLayout.panelHeaderHeight)
+                            .padding(.leading, OrbitTokens.Space.sessionColGutter)
+                        Color.clear.background { probed { probe.listBody = $0 } }
+                    }
+                    .padding(.top, MacChromeLayout.windowBarHeight)
+                    .frame(width: 300)
+                    VStack(spacing: 0) {
+                        Text("Session prep time").font(.orbitHeader)
+                            .background { probed { probe.chatHead = $0 } }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: MacChromeLayout.panelHeaderHeight)
+                            .padding(.leading, OrbitTokens.Space.paneGutter)
+                        Color.clear.background { probed { probe.chatBody = $0 } }
+                    }
+                    .padding(.top, MacChromeLayout.windowBarHeight)
+                    VStack(spacing: 0) {
+                        Color.clear.background { probed { probe.plainBody = $0 } }
+                    }
+                    .padding(.top, MacChromeLayout.windowBarHeight)
+                    .frame(width: 200)
+                }
+                .clipShape(MacPanelBelowBarShape())
+                .background { MacPanelSurface().padding(.top, MacChromeLayout.windowBarHeight) }
+                .padding(.top, OrbitTokens.Space.panelGap)
+                .padding(.trailing, OrbitTokens.Space.panelGap)
+                .padding(.bottom, OrbitTokens.Space.panelGap)
+            }
+            .coordinateSpace(name: "window")
+        }
+    }
+
+    func testPageHeadsAndBodiesStartInsideThePanel() {
+        for railShown in [true, false] {
+            let probe = BarProbe()
+            let rail = railShown ? MacChromeLayout.railWidth(fullScreen: false) : 280
+            let size = NSSize(width: 1100, height: 720)
+            let host = NSHostingView(rootView: WindowBarHarness(probe: probe, railWidth: rail)
+                .frame(width: size.width, height: size.height))
+            host.frame = NSRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            host.layoutSubtreeIfNeeded()
+
+            XCTAssertGreaterThanOrEqual(probe.listHead.minY, MacChromeLayout.panelTop, "sessions head inside its panel")
+            XCTAssertGreaterThanOrEqual(probe.chatHead.minY, MacChromeLayout.panelTop, "chat head inside its panel")
+            XCTAssertEqual(probe.listBody.minY, MacChromeLayout.panelTop + MacChromeLayout.panelHeaderHeight,
+                           accuracy: 0.5, "the list body follows its pre-bar head in the card")
+            XCTAssertEqual(probe.chatBody.minY, MacChromeLayout.panelTop + MacChromeLayout.panelHeaderHeight,
+                           accuracy: 0.5, "the chat body follows its pre-bar head in the card")
+            XCTAssertEqual(probe.plainBody.minY, MacChromeLayout.panelTop, accuracy: 0.5,
+                           "a column without a head starts at the card's top, nothing of it on the bar")
+            XCTAssertEqual(probe.listHead.minX, rail + OrbitTokens.Space.sessionColGutter, accuracy: 0.5)
+            XCTAssertEqual(probe.chatHead.minX, rail + 300 + OrbitTokens.Space.paneGutter, accuracy: 0.5)
+        }
+    }
+
+    func testBlankWindowBarAreaRemainsAWindowDragSurface() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: window.contentRect(forFrameRect: window.frame))
+        window.contentView = content
+        let drag = MacWindowBarDragView(frame: NSRect(x: 0, y: 660, width: 1100, height: 44))
+        content.addSubview(drag)
+        defer { window.orderOut(nil) }
+
+        XCTAssertTrue(drag.mouseDownCanMoveWindow)
+        XCTAssertTrue(MacWindowBarDragView.covers(NSPoint(x: 500, y: 680), in: window),
+                      "empty window-bar space moves the window")
+        XCTAssertFalse(MacWindowBarDragView.covers(NSPoint(x: 500, y: 500), in: window),
+                       "panel content is not a window-drag surface")
     }
 
     func testWebWindowChromeAnchorsTrafficLightsAtHorizonCenterYInWindowedMode() {
@@ -113,9 +176,9 @@ final class MacChromeLayoutTests: XCTestCase {
 
         if let close, let mini, let zoom, let superview = close.superview {
             XCTAssertGreaterThanOrEqual(superview.bounds.height, 44, "Unified toolbar titlebar must be tall enough so traffic lights at cy=30pt are never clipped")
-            XCTAssertEqual(close.frame.minX, 20, accuracy: 0.5)
-            XCTAssertEqual(mini.frame.minX, 40, accuracy: 0.5)
-            XCTAssertEqual(zoom.frame.minX, 60, accuracy: 0.5)
+            XCTAssertEqual(close.frame.midX, 20, accuracy: 1)
+            XCTAssertEqual(mini.frame.midX, 40, accuracy: 1)
+            XCTAssertEqual(zoom.frame.midX, 60, accuracy: 1)
 
             let centerFromTop = superview.isFlipped
                 ? close.frame.midY
@@ -194,7 +257,7 @@ final class MacChromeLayoutTests: XCTestCase {
 
         if let close = window.standardWindowButton(.closeButton), let superview = close.superview {
             XCTAssertGreaterThanOrEqual(superview.bounds.height, 44)
-            XCTAssertEqual(close.frame.minX, 20, accuracy: 0.5)
+            XCTAssertEqual(close.frame.midX, 20, accuracy: 1)
             let centerFromTop = superview.isFlipped
                 ? close.frame.midY
                 : superview.bounds.height - close.frame.midY
@@ -247,6 +310,59 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(window.toolbar?.isVisible, true)
     }
 
+    /// A page opened while already in fullscreen makes SwiftUI attach a new toolbar; it must be hidden too.
+    func testWebWindowChromeHidesToolbarOfPageOpenedInFullScreen() {
+        struct Host: View {
+            let showChildToolbar: Bool
+            var body: some View {
+                Color.clear
+                    .frame(width: 1100, height: 720)
+                    .toolbar {
+                        if showChildToolbar {
+                            ToolbarItem(placement: .primaryAction) { Button("Chat") {} }
+                        }
+                    }
+                    .orbitWebWindowChrome()
+            }
+        }
+
+        let size = NSSize(width: 1100, height: 720)
+        let host = NSHostingView(rootView: Host(showChildToolbar: false))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            // Close the posted transition (see the tests above) so later tests still receive key events.
+            window.contentView = nil
+            NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+            window.orderOut(nil)
+        }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: window)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertNil(window.toolbar)
+
+        host.rootView = Host(showChildToolbar: true)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(window.toolbar?.isVisible, false, "The page's toolbar is attached, and hidden")
+
+        NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(window.toolbar?.isVisible, true)
+    }
+
     func testWebWindowChromeSupportsChildToolbarTogglesWithoutCrashing() {
         struct Host: View {
             let showChildToolbar: Bool
@@ -289,7 +405,7 @@ final class MacChromeLayoutTests: XCTestCase {
             XCTAssertEqual(window.toolbarStyle, .unified)
             if let close = window.standardWindowButton(.closeButton), let superview = close.superview {
                 XCTAssertGreaterThanOrEqual(superview.bounds.height, 44)
-                XCTAssertEqual(close.frame.minX, 20, accuracy: 0.5)
+                XCTAssertEqual(close.frame.midX, 20, accuracy: 1)
                 let centerFromTop = superview.isFlipped
                     ? close.frame.midY
                     : superview.bounds.height - close.frame.midY

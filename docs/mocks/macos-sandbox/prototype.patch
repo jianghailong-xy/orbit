@@ -1,0 +1,141 @@
+diff --git a/src/shared/src/dto.ts b/src/shared/src/dto.ts
+index dc679f5..3239b96 100644
+--- a/src/shared/src/dto.ts
++++ b/src/shared/src/dto.ts
+@@ -5825,7 +5825,7 @@ export type SandboxPurgeReason =
+  */
+ export interface SandboxView {
+   /** Absent on apiservers that only knew Linux sandboxes. */
+-  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS';
++  kind?: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
+   /** An Android or Windows machine's curated profile (`api36-phone`, `win11-dev`, …); null for Linux. */
+   profile?: string | null;
+   id: string;
+diff --git a/src/shared/src/settingsIndex.ts b/src/shared/src/settingsIndex.ts
+index 3a17703..ff35d17 100644
+--- a/src/shared/src/settingsIndex.ts
++++ b/src/shared/src/settingsIndex.ts
+@@ -136,7 +136,7 @@ export const PERSONAL_SETTINGS = {
+     'sandboxesEnabled',
+     '/settings/sandboxes',
+     'Sandboxes',
+-    'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows sandboxes are discarded with their files and installed programs.',
++    'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded. Windows and macOS sandboxes are discarded with their files and installed programs.',
+   ),
+   storedFiles: setting(
+     'storedFiles',
+diff --git a/src/web/src/components/SessionSandboxesStrip.tsx b/src/web/src/components/SessionSandboxesStrip.tsx
+index 06171e5..d2bc712 100644
+--- a/src/web/src/components/SessionSandboxesStrip.tsx
++++ b/src/web/src/components/SessionSandboxesStrip.tsx
+@@ -6,6 +6,7 @@ import { ApiError, listSandboxes, stopSandbox } from '../api';
+ import {
+   accountDiskLine,
+   ephemeralStopCopy,
++  failureLine,
+   historyTime,
+   imageLine,
+   machineLabel,
+@@ -192,7 +193,7 @@ function SandboxRow({
+     </>
+   );
+   const time = timeLine(row, now);
+-  const facts = [accountDiskLine(row), time].filter(Boolean).join(' · ');
++  const facts = [accountDiskLine(row), time, row.kind === 'MACOS' && row.state === 'FAILED' && failureLine(row).replace(/^Failed(: )?/, '')].filter(Boolean).join(' · ');
+   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
+   return (
+     <div
+diff --git a/src/web/src/lib/orbitWrittenNotice.ts b/src/web/src/lib/orbitWrittenNotice.ts
+index 3b0815d..9108664 100644
+--- a/src/web/src/lib/orbitWrittenNotice.ts
++++ b/src/web/src/lib/orbitWrittenNotice.ts
+@@ -143,7 +143,7 @@ export function parseSandboxNotice(
+       let statusFact: string;
+       const summaryParts = [image];
+ 
+-      if (live.state === 'STOPPING' && (live.kind === 'WINDOWS' || live.kind === 'ANDROID') && !live.stopReason) {
++      if (live.state === 'STOPPING' && (live.kind === 'WINDOWS' || live.kind === 'MACOS' || live.kind === 'ANDROID') && !live.stopReason) {
+         // An Android or Windows reset: a stop with no reason, back to RUNNING with its TTL kept.
+         title = 'Sandbox resetting';
+         statusFact = 'Resetting';
+@@ -159,7 +159,7 @@ export function parseSandboxNotice(
+         tone = 'error';
+         if (failureReason) summaryParts.push(firstSentence(failureReason));
+         statusFact = failureReason ? `Failed: ${failureReason}` : 'Failed';
+-      } else if (live.state === 'PURGED' && live.kind === 'WINDOWS') {
++      } else if (live.state === 'PURGED' && (live.kind === 'WINDOWS' || live.kind === 'MACOS')) {
+         title = 'Sandbox stopped';
+         summaryParts.push(stopWord ?? 'files deleted');
+         statusFact = stopWord ? `Stopped: ${stopWord} · files deleted` : 'Stopped · files deleted';
+diff --git a/src/web/src/lib/sandboxRows.ts b/src/web/src/lib/sandboxRows.ts
+index 6ee3b8f..1c21818 100644
+--- a/src/web/src/lib/sandboxRows.ts
++++ b/src/web/src/lib/sandboxRows.ts
+@@ -109,7 +109,7 @@ export function imageLine(row: SandboxView): { image: string; digest: string | n
+ }
+ 
+ /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken. */
+-export const isEphemeral = (row: Pick<SandboxView, 'kind'>): boolean => row.kind === 'ANDROID' || row.kind === 'WINDOWS';
++export const isEphemeral = (row: Pick<SandboxView, 'kind'>): boolean => row.kind === 'ANDROID' || row.kind === 'WINDOWS' || row.kind === 'MACOS';
+ 
+ export function androidLabel(row: SandboxView): string | null {
+   if (row.kind !== 'ANDROID') return null;
+@@ -120,15 +120,18 @@ export function androidLabel(row: SandboxView): string | null {
+  *  Null for Linux, and for a payload from before kinds, which is Linux. */
+ export function machineLabel(row: SandboxView): string | null {
+   if (row.kind === 'WINDOWS') return row.profile ? `Windows · ${row.profile}` : 'Windows';
++  if (row.kind === 'MACOS') return row.profile ? `macOS · ${row.profile}` : 'macOS';
+   return androidLabel(row);
+ }
+ 
+ export const ANDROID_STOP_COPY = 'The Android device and its data are discarded. It cannot be woken.';
+ export const WINDOWS_STOP_COPY = 'Stopping this Windows sandbox deletes its files and installed programs.';
++export const MACOS_STOP_COPY = 'Stopping this macOS sandbox deletes its files and installed programs.';
+ 
+ /** What stopping a sandbox does, in its confirmation; null for Linux, whose copy depends on the surface. */
+ export function ephemeralStopCopy(row: SandboxView): string | null {
+   if (row.kind === 'WINDOWS') return WINDOWS_STOP_COPY;
++  if (row.kind === 'MACOS') return MACOS_STOP_COPY;
+   return row.kind === 'ANDROID' ? ANDROID_STOP_COPY : null;
+ }
+ 
+@@ -136,7 +139,7 @@ export function stateLine(row: SandboxView): string {
+   if (row.kind === 'ANDROID' && row.state === 'PURGED') {
+     return row.stopReason ? `Stopped: ${STOP_WORDS[row.stopReason]} · Device discarded` : 'Device discarded';
+   }
+-  if (row.kind === 'WINDOWS' && row.state === 'PURGED') {
++  if ((row.kind === 'WINDOWS' || row.kind === 'MACOS') && row.state === 'PURGED') {
+     return row.stopReason ? `Stopped: ${STOP_WORDS[row.stopReason]} · Files deleted` : 'Stopped · Files deleted';
+   }
+   // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its TTL kept
+@@ -332,14 +335,15 @@ export function stoppedByTurningOff<T extends Pick<SandboxView, 'state'>>(rows:
+ }
+ 
+ /** The question the switch asks before it turns sandboxes off: how many will stop, and what is kept. */
+-export function turnOffQuestion(running: number, android = 0, windows = 0): { title: string; description: string } {
+-  const discarded = android + windows;
++export function turnOffQuestion(running: number, android = 0, windows = 0, macos = 0): { title: string; description: string } {
++  const discarded = android + windows + macos;
+   const stops =
+     discarded > 0
+       ? [
+           `${running === 1 ? '1 sandbox' : `${running} sandboxes`} will stop.`,
+           android > 0 && 'Android devices are discarded.',
+-          windows > 0 && 'Windows sandboxes are discarded with their files and installed programs.',
++          windows + macos > 0 &&
++            `${[windows > 0 && 'Windows', macos > 0 && 'macOS'].filter(Boolean).join(' and ')} sandboxes are discarded with their files and installed programs.`,
+           running > discarded && 'Linux disks are kept for 30 days.',
+         ].filter(Boolean).join(' ')
+       : running === 0
+diff --git a/src/web/src/pages/settings/SandboxesPage.tsx b/src/web/src/pages/settings/SandboxesPage.tsx
+index fe3c04f..3630185 100644
+--- a/src/web/src/pages/settings/SandboxesPage.tsx
++++ b/src/web/src/pages/settings/SandboxesPage.tsx
+@@ -178,6 +178,7 @@ export function SandboxesSettingsPage() {
+     stopping.length,
+     stopping.filter((row) => row.kind === 'ANDROID').length,
+     stopping.filter((row) => row.kind === 'WINDOWS').length,
++    stopping.filter((row) => row.kind === 'MACOS').length,
+   );
+   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
+   const queued = activeRows.filter((row) => row.state === 'QUEUED').length;

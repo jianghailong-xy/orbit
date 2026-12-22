@@ -472,9 +472,6 @@ struct ProjectDetailView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #else
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
-    @State private var macPanelWidth: CGFloat = 0
     #endif
     let projectID: String
 
@@ -770,7 +767,6 @@ struct ProjectDetailView: View {
             .padding(.horizontal, OrbitTokens.Space.pageSide)
             .padding(.bottom, 24)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macPanelWidth = $0 }
         #endif
     }
 
@@ -839,13 +835,6 @@ struct ProjectDetailView: View {
     /// recorded it done, and at its far end Share, Copy link and the ⋯ menu that holds the project's own actions.
     @ViewBuilder
     private func macHeader(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
-        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
-            collapsed: macSidebarCollapsed,
-            fullScreen: macWindowFullScreen,
-            containerWidth: macPanelWidth,
-            maxColumnWidth: 1040,
-            horizontalPadding: OrbitTokens.Space.pageSide
-        )
         VStack(alignment: .leading, spacing: 0) {
             Button { model.selectedProjectID = nil } label: {
                 Label("Back", systemImage: "arrow.left")
@@ -858,9 +847,8 @@ struct ProjectDetailView: View {
             // the title bar's band (owner ruling E, 2026-12-03); 14 under it puts the title on the web's line (the
             // web's grows from 33 to 34px between 1100 and 1600, so it is within 1pt at both).
             .frame(height: MacChromeLayout.panelHeaderHeight, alignment: .leading)
-            .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 17))
-            .padding(.leading, extraLeading)
-            .padding(.top, MacChromeLayout.webPageTop + 5)
+            .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 17) / 2)
+            .padding(.top, 25 + 5)
             .padding(.bottom, 14)
             Text(document.title)
                 .font(.orbitProjectTitle)
@@ -2540,9 +2528,18 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func graphSection(_ store: ProjectDetailModel) -> some View {
-        if let graph = store.graph, !graph.marks.isEmpty {
+        if let graph = store.graph, let section = ProjectGraph.section(graph) {
             pageSection {
-                ProjectGraphCard(graph: graph, expanded: $expandedFolds, onOpenTask: openTask)
+                switch section {
+                case .card:
+                    ProjectGraphCard(graph: graph, expanded: $expandedFolds, onOpenTask: openTask)
+                case .empty:
+                    Text(ProjectGraph.emptyNotice)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
             } header: {
                 sectionHeader("Task graph", detail: "Prerequisite → dependent")
             }
@@ -3595,20 +3592,15 @@ private struct ProjectDoneSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                card
-                    .padding()
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
-            }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(record == nil ? "Cancel" : "Done") { dismiss() }
-                }
-            }
+            card
+                .environment(\.inApprovalReview, true)
+                .environment(\.dismissApprovalReview, { dismiss() })
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ApprovalReviewCloseButton { dismiss() } }
+                #else
+                .toolbar { if store.document == nil { ApprovalReviewCloseButton { dismiss() } } }
+                #endif
         }
         .task { await store.loadDoneCard() }
     }
@@ -3618,6 +3610,7 @@ private struct ProjectDoneSheet: View {
         if let document = store.document {
             let subject = document.doneSubject
             let row = ProjectDone.live(openItems: store.openItems, status: document.status.rawValue)
+            let escalated = row == nil && store.openItems?.recordAsDone != nil
             let digest = store.confirmation?.currentVersion.digest
             let owner = OwnerCardTranslations.ownerLanguage(model.user)
             ProjectDoneCard(
@@ -3633,7 +3626,12 @@ private struct ProjectDoneSheet: View {
                 error: error ?? store.doneCheckError,
                 doneCheck: store.doneCheck,
                 onRecord: { await recordDone(subject, row: row, digest: digest) },
-                onNotYet: notYet(row),
+                onNotYet: (row != nil || escalated) ? notYet(row) : nil,
+                onAskCoordinatorToLand: document.coordinatorSessionId != nil ? askToLand(row) : nil,
+                onCancel: { dismiss() },
+                escalated: escalated,
+                ownerInitiated: row == nil,
+                coordinatorEnded: document.coordinatorSessionId == nil,
                 onReopen: { await reopen() },
                 followUps: ProjectDoneFollowUpActions(
                     openTask: openTask,
@@ -3647,9 +3645,9 @@ private struct ProjectDoneSheet: View {
                                                                     showOriginal: showOriginal),
                 onFlipTranslation: { showOriginal.toggle() },
                 notYetRefused: store.doneDeclineRefusedUntranslated,
-                onNotYetAsWritten: notYet(row, sendAsWritten: true))
+                onNotYetAsWritten: (row != nil || escalated) ? notYet(row, sendAsWritten: true) : nil)
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -3668,15 +3666,27 @@ private struct ProjectDoneSheet: View {
         }
     }
 
-    /// "Not yet…", on a card the coordinator asked for: the note goes, and the sheet gives way.
-    private func notYet(_ row: ProjectOpenItemRow?, sendAsWritten: Bool = false) -> ((String) async -> Bool)? {
-        guard let row else { return nil }
+    /// "Not yet…", on a coordinator request or Orbit's RECORD_AS_DONE escalation: the note goes,
+    /// and the sheet gives way.
+    private func notYet(_ row: ProjectOpenItemRow?, sendAsWritten: Bool = false) -> (String) async -> Bool {
         return { note in
-            if let refused = await store.declineDone(itemID: row.itemId, note: note, sendAsWritten: sendAsWritten) {
+            if let refused = await store.declineDone(itemID: row?.itemId, note: note, sendAsWritten: sendAsWritten) {
                 error = refused
                 return false
             }
             if store.doneDeclineRefusedUntranslated != nil { return false }
+            dismiss()
+            return true
+        }
+    }
+
+    /// 1-tap "Ask coordinator ›" inside ON_PROJECT_BRANCH findings.
+    private func askToLand(_ row: ProjectOpenItemRow?) -> () async -> Bool {
+        return {
+            if let refused = await store.declineDone(itemID: row?.itemId, note: "") {
+                error = refused
+                return false
+            }
             dismiss()
             return true
         }

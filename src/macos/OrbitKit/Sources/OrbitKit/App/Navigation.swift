@@ -77,6 +77,9 @@ public enum NavNode: Hashable, Sendable {
     /// One of the account's own API keys, read-only, pushed from Machines & models' API keys: a DeepSeek
     /// key's page, its account balance first (`DeepSeekBalance`). Changing a key happens on the web.
     case providerDetail(providerID: String)
+    /// One workspace's Settings page, pushed from Settings' Workspaces group (or selected in the iPad
+    /// two-column Settings sheet; docs/mocks/mobile-workspace-settings).
+    case workspaceSettings(workspaceID: String, opensAddMachine: Bool = false)
     /// One project's page, pushed from the Projects list — or over a phone's conversation or a
     /// project's sessions page, so the back swipe returns there.
     case projectDetail(projectID: String, origin: NavOrigin = .list)
@@ -138,6 +141,11 @@ public enum NavNode: Hashable, Sendable {
     /// a list — the drawer's hamburger, not back — and a 404 from the owner's read of a session id
     /// lands here when the guest door answers for it.
     case guestSession(sessionID: String)
+    /// A scheduled row's page on iOS (docs/mocks/schedule-run-session-ios): a run's session, or
+    /// the schedule's Not started column over its change conversation. Pushed on a phone's
+    /// Scheduled stack so the system back-swipe returns to the list instead of opening the drawer,
+    /// and drawn in a regular iPad's detail column.
+    case scheduleColumn(ScheduleColumnAddress)
 }
 
 /// Which section is showing, and every section's stack.
@@ -195,6 +203,12 @@ public struct NavState: Equatable, Sendable {
     public mutating func openSettings(at page: SettingsPage) {
         settingsPresented = true
         settingsPath = [.settingsPage(page)]
+    }
+
+    /// Put Settings up open on a workspace's settings page (docs/mocks/mobile-workspace-settings).
+    public mutating func openWorkspaceSettings(_ workspaceID: String, opensAddMachine: Bool = false) {
+        settingsPresented = true
+        settingsPath = [.workspaceSettings(workspaceID: workspaceID, opensAddMachine: opensAddMachine)]
     }
 
     // MARK: - Derived facts
@@ -458,6 +472,28 @@ public struct NavState: Equatable, Sendable {
     public var taskListsDirectoryOnTop: Bool {
         if case .taskListsDirectory = path.last { return true }
         return false
+    }
+
+    /// `AppModel.selectedScheduleColumn` — the scheduled row's page on top of the Scheduled stack
+    /// (a run's session, or the schedule's Not started column). Read off the stack like every other
+    /// section's detail so a phone's pushed page yields the leading edge to the system back-swipe.
+    public var scheduleColumnOnTop: ScheduleColumnAddress? {
+        guard case .scheduleColumn(let address) = path.last else { return nil }
+        return address
+    }
+
+    /// Drop any column frame for `scheduleID` from the Scheduled stack — used when that schedule is
+    /// deleted, even if the viewer switched sections while the delete request was in flight.
+    public mutating func clearScheduleColumn(scheduleID: String) {
+        guard var frames = stacks[.scheduled] else { return }
+        let key = PublicID.storageKey(scheduleID)
+        frames.removeAll {
+            if case .scheduleColumn(let address) = $0 {
+                return PublicID.storageKey(address.scheduleID) == key
+            }
+            return false
+        }
+        stacks[.scheduled] = frames.isEmpty ? nil : frames
     }
 
     // MARK: - Transitions
@@ -839,5 +875,18 @@ public struct WikiPlanAddress: Hashable, Sendable {
         self.version = version
         self.doc = doc
         self.section = section
+    }
+}
+
+/// A scheduled row's page on iOS: a run's session (when `runID` names a run with a session), or
+/// the schedule's Not started column over its change conversation.
+public struct ScheduleColumnAddress: Hashable, Identifiable, Sendable {
+    public let scheduleID: String
+    public let runID: String?
+    public var id: String { "\(scheduleID)-\(runID ?? "")" }
+
+    public init(scheduleID: String, runID: String? = nil) {
+        self.scheduleID = scheduleID
+        self.runID = runID
     }
 }

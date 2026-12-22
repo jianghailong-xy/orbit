@@ -200,7 +200,7 @@ final class NavigationEntrancesWiringTests: XCTestCase {
                       "a session route opens the lists' spelling of its id")
 
         let manager = code(try appSource("NotificationManager.swift"))
-        let present = try slice(manager, from: "willPresent notification: UNNotification) async",
+        let present = try slice(manager, from: "willPresent notification: UNNotification,",
                                 to: "\n    }")
         XCTAssertTrue(present.contains("PublicID.storageKey(session) != focused.map(PublicID.storageKey)"),
                       "iOS: the approval card skips the session on screen, whichever spelling the push used")
@@ -208,6 +208,37 @@ final class NavigationEntrancesWiringTests: XCTestCase {
                       "macOS: the banner skips the session on screen, whichever spelling the push used")
         XCTAssertFalse(present.contains("session != focused") || present.contains("session == focused"),
                        "no comparison of the two spellings as strings is left")
+    }
+
+    /// `UNUserNotificationCenterDelegate` is an Objective-C protocol with no `@MainActor`
+    /// annotation. Implementing `didReceive` or `willPresent` with Swift's `async` bridge lets the
+    /// compiler resume on the cooperative thread pool and invoke UIKit's completion block off the
+    /// main thread — crashing in `-[UIApplication _performBlockAfterCATransactionCommitSynchronizes:]`
+    /// when a notification response arrives during a scene transition. Keep both on their explicit
+    /// `withCompletionHandler` forms and invoke every completion on the main thread.
+    func testNotificationDelegateCompletesOnMainThreadWithoutAsyncBridge() throws {
+        let manager = code(try appSource("NotificationManager.swift"))
+        let delegateSection = try slice(manager, from: "nonisolated static func runOnMain(", to: "\n}")
+
+        let didReceive = try slice(delegateSection, from: "didReceive response: UNNotificationResponse,",
+                                   to: "\n    }")
+        XCTAssertTrue(didReceive.contains("withCompletionHandler completionHandler:"),
+                      "didReceive uses the completion-handler Objective-C method, not Swift's async bridge")
+        XCTAssertTrue(didReceive.contains("Self.runOnMain"),
+                      "didReceive runs its work and completion handler on the main thread")
+        XCTAssertTrue(didReceive.contains("completionHandler()"))
+
+        let willPresent = try slice(delegateSection, from: "willPresent notification: UNNotification,",
+                                    to: "\n    }")
+        XCTAssertTrue(willPresent.contains("withCompletionHandler completionHandler:"),
+                      "willPresent uses the completion-handler Objective-C method, not Swift's async bridge")
+        XCTAssertTrue(willPresent.contains("Self.runOnMain"),
+                      "willPresent runs its work and completion handler on the main thread")
+
+        XCTAssertFalse(delegateSection.contains("didReceive response: UNNotificationResponse) async"),
+                       "didReceive must not use the async ObjC bridge")
+        XCTAssertFalse(delegateSection.contains("willPresent notification: UNNotification) async"),
+                       "willPresent must not use the async ObjC bridge")
     }
 
     func testScheduleRunUsesTheWorkspaceSessionRoute() throws {
@@ -221,6 +252,23 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         XCTAssertTrue(cards.contains("ScheduleRunStripView(schedule:"))
         XCTAssertTrue(cards.contains("ScheduleRunReportView(run:"))
         XCTAssertFalse(cards.contains("schedule-run-crumb"))
+    }
+
+    /// A session opened from a Scheduled row rides the Scheduled stack (`NavigationStack(path: $model.nav.path)`),
+    /// not a private `.navigationDestination(item:)` beside it — otherwise `model.atDestinationRoot` stays true
+    /// and the compact shell's left-edge drawer strip steals the system back-swipe.
+    func testScheduledColumnPushesOnNavPathForSwipeBack() throws {
+        let shell = code(try appSource("Views/CompactShell.swift"))
+        let scheduled = try slice(shell, from: "case .scheduled:", to: "case .runners:")
+        XCTAssertTrue(scheduled.contains("NavigationStack(path: $model.nav.path)"),
+                      "Scheduled's compact stack binds model.nav.path so atDestinationRoot tracks pushed pages")
+        XCTAssertTrue(scheduled.contains("case .scheduleColumn(let column):"),
+                      "Scheduled's compact stack handles .scheduleColumn frames")
+        XCTAssertTrue(scheduled.contains("ScheduleColumnPage(column: column, presents: true)"))
+
+        let page = code(try appSource("Views/ScheduledPage.swift"))
+        XCTAssertFalse(page.contains(".navigationDestination(item:"),
+                       "ScheduledPage must not push a row column beside nav.path")
     }
 
     /// The approval push's other reader. The Notification Center reconcile read every server

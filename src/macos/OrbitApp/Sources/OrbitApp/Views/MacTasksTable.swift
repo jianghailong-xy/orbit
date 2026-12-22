@@ -9,8 +9,6 @@ import OrbitKit
 /// Assignee column hidden, as the web's. Batches is the web's per-label progress table in place of the rows.
 struct MacTasksTable<Banners: View>: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let tasks: TasksModel
     /// The row's actions and menu, as the narrow list attaches them.
     let decorate: (AnyView, TaskItem) -> AnyView
@@ -68,15 +66,7 @@ struct MacTasksTable<Banners: View>: View {
     // MARK: header
 
     private var header: some View {
-        let extraLeading = max(
-            0,
-            MacChromeLayout.headerLeading(
-                collapsed: macSidebarCollapsed,
-                fullScreen: macWindowFullScreen,
-                natural: OrbitTokens.Space.pageSide
-            ) - OrbitTokens.Space.pageSide
-        )
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 scopeMenu
                 if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
@@ -92,12 +82,10 @@ struct MacTasksTable<Banners: View>: View {
                 }
                 Spacer(minLength: 0)
             }
-            // The 44pt band centred on the 24pt head row, which starts 5 under the web's page top: "All tasks" on the
-            // web's line (50 down the window), the view switch and the rows under it on theirs.
+            // The pre-bar 44pt band centred on the 24pt head row; the view switch and rows keep their original spacing.
             .frame(height: MacChromeLayout.panelHeaderHeight)
-            .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 24))
-            .padding(.leading, extraLeading)
-            .padding(.top, MacChromeLayout.webPageTop + 5)
+            .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 24) / 2)
+            .padding(.top, 25 + 5)
             // The gaps below are measured by ink against the web's header (`.tasks-viewswitch`, `.task-progress`,
             // `.tasks-scope-note`, `.tasks-toolbar`), whose controls are taller than the Mac's: each line lands on the web's.
             if hasLabels {

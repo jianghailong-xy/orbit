@@ -14,8 +14,17 @@ import {
   DONE_CARD_SHOW_ALL,
   DONE_CARD_SHOW_LESS,
   DONE_CARD_HEADING,
+  DONE_CARD_RECORD_HEADING,
   DONE_CARD_MISSING,
   DONE_CARD_NOT_YET,
+  DONE_CARD_NOT_YET_OPTIONAL_LABEL,
+  DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER,
+  DONE_CARD_NOT_YET_ESCALATED_HINT,
+  DONE_CARD_KEEP_OPEN,
+  DONE_CARD_CANCEL,
+  DONE_CARD_LAND_ON_MAIN,
+  DONE_CARD_ASK_COORDINATOR_LAND,
+  DONE_CARD_REVIEW_AND_ACT,
   DONE_CARD_ORBIT_CHECKED,
   DONE_CARD_RECORD,
   DONE_CARD_REOPEN,
@@ -34,9 +43,11 @@ import {
   confirmationLine,
   criteriaPhrase,
   criterionForGap,
+  declineProjectDone,
   doneCriterionRowState,
   doneFindingLine,
   doneProvenance,
+  summarizedWarningLines,
   updateProjectStatus,
   formatDoneDate,
   formatDoneDateTime,
@@ -690,6 +701,7 @@ export function SessionProjectSettlementCard({
   coordinator = true,
   waitingKind = null,
   placement = 'tail',
+  bare = false,
 }: {
   /** Which of the card's two places this one is: `'tail'`, under the conversation, draws the
    *  question while it is asking (and this press's receipt until the document reads it back, or
@@ -703,6 +715,8 @@ export function SessionProjectSettlementCard({
   coordinator?: boolean;
   /** The server's owner-decision signal, used to distinguish a requested card from D5's reminder. */
   waitingKind?: SessionWaitingKind | null;
+  /** Render the card inline without the compact preview + dialog wrapper (for standalone tests). */
+  bare?: boolean;
 }): JSX.Element | null {
   const qc = useQueryClient();
   const project = projectId ?? '';
@@ -716,7 +730,7 @@ export function SessionProjectSettlementCard({
   const openItemsRead = useQuery({
     queryKey: ['project', project, 'open-items'],
     meta: { entities: ['project', 'task', 'session'] },
-    queryFn: () => api<{ doneRequest?: ProjectOpenItemRow | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(`/projects/${encodeURIComponent(project)}/open-items`),
+    queryFn: () => api<{ doneRequest?: ProjectOpenItemRow | null; recordAsDone?: { escalatedAt: string } | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(`/projects/${encodeURIComponent(project)}/open-items`),
     enabled: Boolean(projectId) && coordinator,
     refetchInterval: streamPoll(20_000),
   });
@@ -725,9 +739,13 @@ export function SessionProjectSettlementCard({
   const document = documentRead.data ?? null;
   const doneRequestRow = openItemsRead.data?.doneRequest ?? null;
   const doneRequest = doneRequestRow?.doneRequest ?? null;
+  const recordAsDoneEscalated = !doneRequest && (Boolean(openItemsRead.data?.recordAsDone) || waitingKind === 'RECORD_AS_DONE');
   const [doneDelivered, setDoneDelivered] = useState(false);
   const [doneReceipt, setDoneReceipt] = useState<ProjectDoneRecord | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const previewTrigger = useRef<HTMLButtonElement>(null);
   const hasDoneSignal = waitingKind === 'RECORD_AS_DONE'
+    || Boolean(openItemsRead.data?.recordAsDone)
     || (waitingKind === 'DONE_REQUEST' && Boolean(doneRequestRow?.itemId));
   useEffect(() => {
     if (!coordinator) {
@@ -743,7 +761,6 @@ export function SessionProjectSettlementCard({
       setDoneDelivered(false);
     }
   }, [coordinator, doneRequestRow?.itemId, doneReceipt, hasDoneSignal]);
-  const settled = document?.derivedDone?.done === true;
 
   // The confirmation standing, read only while a card that needs a seal is up — the same key and
   // door the start card uses.
@@ -780,16 +797,26 @@ export function SessionProjectSettlementCard({
     },
     onSuccess: async (next) => {
       setDoneReceipt(next);
+      setReviewOpen(false);
       await qc.invalidateQueries({ queryKey: ['project', project] });
       await qc.invalidateQueries({ queryKey: ['projects'] });
       await qc.invalidateQueries({ queryKey: ['project', project, 'open-items'] });
+      await qc.invalidateQueries({ queryKey: ['sessions'] });
     },
   });
   const decline = useMutation({
-    mutationFn: ({ note, sendAsWritten }: { note: string; sendAsWritten?: boolean }) => api(`/projects/${encodeURIComponent(project)}/done-requests/${encodeURIComponent(doneRequestRow?.itemId ?? '')}/decline`, { method: 'POST', body: { note, ...(sendAsWritten ? { sendAsWritten: true } : {}) } }),
+    mutationFn: ({ note, sendAsWritten }: { note: string; sendAsWritten?: boolean }) =>
+      declineProjectDone(project, {
+        requestId: doneRequestRow?.itemId ?? null,
+        note,
+        ...(sendAsWritten ? { sendAsWritten: true } : {}),
+      }),
     onSuccess: async () => {
       setDoneDelivered(false);
+      setReviewOpen(false);
       await qc.invalidateQueries({ queryKey: ['project', project, 'open-items'] });
+      await qc.invalidateQueries({ queryKey: ['projects'] });
+      await qc.invalidateQueries({ queryKey: ['sessions'] });
     },
   });
   const reopen = useMutation({
@@ -803,16 +830,7 @@ export function SessionProjectSettlementCard({
   });
 
   const standing = standingRead.data ?? null;
-  // The owner's card claims the keys while it is the thing asking (CardHotkey.ts); the receipt it
-  // turns into does not.
-  const asking = placement === 'tail' && doneDelivered && document !== null && !settled;
   const anchor = useRef<HTMLDivElement>(null);
-  const keys = useCardKeyClaim(asking, anchor);
-
-  // A DONE Orbit recorded itself draws nothing here. Until 2026-10-25 it was the old question's
-  // terminal state — "This project is done · recorded by Orbit" — read off the document; the
-  // owner's ruling of that day leaves the project's ending to its sessions page, which draws that
-  // card where the progress card was (`pageSettledDoc` in WorkspaceView.tsx).
 
   // The owner's DONE is a durable record on the project document, so its receipt is drawn from
   // that read too — a refresh loses the local receipt and the answered request, not the record.
@@ -830,17 +848,18 @@ export function SessionProjectSettlementCard({
     : (doneDelivered && !ownerRecordedDone) || (ownerRecordedDone && !recordPlaced);
   if (drawn && document !== null) {
     const doneProject = document as unknown as ProjectDoneDocument;
-    return (
+    const isReceipt = doneReceipt != null || doneProject.status === 'DONE';
+    const card = (
       <ProjectDoneCard
         ref={anchor}
         project={doneProject}
         doneRequest={doneRequest}
+        escalated={recordAsDoneEscalated}
         translation={doneRequestRow?.translation ?? null}
         requestId={doneRequestRow?.itemId ?? null}
         requestWaitingSince={doneRequestRow?.waitingSince ?? null}
         standing={standing}
         receipt={doneReceipt}
-        keys={keys}
         doneCheck={doneCheckRead.data}
         busy={done.isPending || !(doneRequest?.criteriaDigest ?? standing?.currentVersion.digest) || (!doneRequest && !doneCheckRead.data)}
         error={done.error ?? (answerRefusedUntranslated(decline.error) ? null : decline.error) ?? doneCheckRead.error}
@@ -852,17 +871,41 @@ export function SessionProjectSettlementCard({
         openItemsCount={orbitCheckedOpenItemCount(openItemsRead.data)}
         runningCount={criteriaInFlightCount(doneProject.derivedDone)}
         onRecordDone={() => done.mutate()}
-        onNotYet={(note) => {
-          if (doneRequestRow) decline.mutate({ note });
-        }}
+        onNotYet={(note) => decline.mutate({ note })}
+        onAskCoordinatorToLand={() => decline.mutate({ note: '' })}
         onReopen={() => reopen.mutate()}
       />
     );
+    if (bare || isReceipt || placement === 'record') return card;
+    const main = mainBranchName(doneProject.integration?.upstreamRef);
+    const tally = projectDoneCardTally(doneProject.derivedDone?.counts, main);
+    const previewMeta = doneRequest
+      ? [PROJECT_DONE_COPY.askedByCoordinator, doneRequestWaiting(doneRequestRow?.waitingSince, Date.now())].filter(Boolean).join(' · ')
+      : PROJECT_DONE_COPY.escalatedMeta;
+    return (
+      <div className="review-card" id="done-settlement-preview">
+        <button
+          ref={previewTrigger}
+          type="button"
+          className="review-card-preview approval-card start-card-preview"
+          aria-haspopup="dialog"
+          aria-expanded={reviewOpen}
+          onClick={() => setReviewOpen(true)}
+        >
+          <span className="review-card-title">{DONE_CARD_HEADING}</span>
+          <span className="review-card-summary">{[doneProject.title, tally].filter(Boolean).join(' · ')}</span>
+          <span className="review-card-meta">{previewMeta}</span>
+          <span className="start-card-preview-open">
+            {DONE_CARD_REVIEW_AND_ACT}
+            <span aria-hidden="true">›</span>
+          </span>
+        </button>
+        <Dialog open={reviewOpen} title={null} onClose={() => setReviewOpen(false)} width={680} keepMounted returnFocus={previewTrigger} className="project-done-dialog">
+          {card}
+        </Dialog>
+      </div>
+    );
   }
-  // Nobody has asked this conversation to record the project, no press here has recorded it, and
-  // the document does not carry a record: the conversation draws nothing at all. Not a card, not a
-  // line of copy — the older projection's rule-sentence card included, which used to stand in for
-  // the grouped one exactly here.
   return null;
 }
 
@@ -901,7 +944,13 @@ export interface ProjectDoneCardProps {
   notYetRefusal?: unknown;
   onRecordDone?: () => void;
   onNotYet?: (note: string) => void;
+  onAskCoordinatorToLand?: () => void;
+  onCancel?: () => void;
   onReopen?: () => void;
+  /** Orbit escalated this project (`RECORD_AS_DONE`), with no open coordinator `DONE_REQUEST`. */
+  escalated?: boolean;
+  /** True when the project's coordinator conversation has ended or none is bound. */
+  coordinatorEnded?: boolean;
   /** A page opened without a coordinator request. */
   ownerInitiated?: boolean;
   doneCheck?: ProjectDoneCheck | null;
@@ -1078,10 +1127,14 @@ function DoneFindings({
   project,
   findings,
   onMove,
+  onAskCoordinatorToLand,
+  busy = false,
 }: {
   project: ProjectDoneDocument;
   findings: readonly ProjectDoneFinding[];
   onMove?: (finding: ProjectDoneFinding) => void;
+  onAskCoordinatorToLand?: () => void;
+  busy?: boolean;
 }): JSX.Element {
   const main = mainBranchName(project.integration?.upstreamRef);
   const byKey = new Map((project.acceptanceCriteriaItems ?? []).map((item) => [item.key ?? item.id, item]));
@@ -1096,6 +1149,7 @@ function DoneFindings({
     .sort((a, b) => (a.criterion?.ordinal ?? 0) - (b.criterion?.ordinal ?? 0));
   const otherRefusals = findings.filter((finding) => finding.severity === 'REFUSE' && finding.code !== 'DONE_CRITERION_UNSATISFIED');
   const warnings = findings.filter((finding) => finding.severity === 'WARN');
+  const summarizedWarnings = summarizedWarningLines(warnings, main);
   const blocking = [...unmet, ...otherRefusals];
   const projectId = project.id ?? '';
   return (
@@ -1142,7 +1196,18 @@ function DoneFindings({
       {warnings.length > 0 ? (
         <div className="project-done-findings" role="note">
           <b>{warnings.length === 1 ? DONE_CARD_FINDINGS_HEADING_ONE : PROJECT_DONE_COPY.findingsHeading.replace('{n}', String(warnings.length))}</b>
-          <ul>{warnings.map((finding, index) => <li key={index}>{doneFindingLine(finding, main)}</li>)}</ul>
+          <ul>{summarizedWarnings.lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
+          {summarizedWarnings.hasOnProjectBranch && onAskCoordinatorToLand ? (
+            <button
+              type="button"
+              className="project-done-land-action"
+              disabled={busy}
+              onClick={onAskCoordinatorToLand}
+            >
+              <span>{DONE_CARD_LAND_ON_MAIN.replace('{main}', main)}</span>
+              <span className="project-done-land-go">{DONE_CARD_ASK_COORDINATOR_LAND} ›</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
       <p className="project-done-explanation">
@@ -1173,7 +1238,11 @@ export function ProjectDoneCard({
   notYetRefusal,
   onRecordDone,
   onNotYet,
+  onAskCoordinatorToLand,
+  onCancel,
   onReopen,
+  escalated = false,
+  coordinatorEnded = false,
   ownerInitiated = false,
   doneCheck = null,
   openItemsCount = 0,
@@ -1277,19 +1346,39 @@ export function ProjectDoneCard({
     );
   }
 
+  const isOverride = Boolean(
+    (counts && counts.met < counts.criteria)
+    // Owner-initiated / escalated, the press is "anyway" only while the check found something: with
+    // every criterion met and nothing found, it is plainly Record as done (board 02 ⑤ H).
+    || (!doneRequest && (!counts || !doneCheck || doneCheck.findings.length > 0)),
+  );
+  const recordLabel = isOverride ? PROJECT_DONE_COPY.recordAsDoneAnyway : DONE_CARD_RECORD;
+  const canNotYet = Boolean(doneRequest) || (escalated && Boolean(onNotYet));
+  const noteRequired = Boolean(doneRequest);
+  const notYetSubmitLabel = !doneRequest && coordinatorEnded
+    ? DONE_CARD_KEEP_OPEN
+    : PROJECT_DONE_COPY.sendToCoordinator;
+  const manualMode = !doneRequest && !escalated && ownerInitiated;
+  const cardHeading = manualMode ? DONE_CARD_RECORD_HEADING : DONE_CARD_HEADING;
+  const metaTail = doneRequest
+    ? [PROJECT_DONE_COPY.askedByCoordinator, doneRequestWaiting(requestWaitingSince, now)].filter(Boolean).join(' · ')
+    : escalated
+      ? PROJECT_DONE_COPY.escalatedMeta
+      : ownerInitiated
+        ? PROJECT_DONE_COPY.ownerCheckMeta
+        : PROJECT_DONE_COPY.noRequestMeta;
+
   return (
     <div ref={ref} className="approval-card project-settlement project-done-card">
       <div className="approval-head project-settlement-head">
-        <span className="project-settlement-heading">{DONE_CARD_HEADING}</span>
+        <span className="project-settlement-heading">{cardHeading}</span>
         <Tooltip content={PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">FROM ORBIT</span>
         </Tooltip>
       </div>
       <div className="approval-body is-questions project-settlement-body">
         <div className="project-settlement-meta">
-          {title} · {doneRequest
-            ? [PROJECT_DONE_COPY.askedByCoordinator, doneRequestWaiting(requestWaitingSince, now)].filter(Boolean).join(' · ')
-            : PROJECT_DONE_COPY.noRequestMeta}
+          {title} · {metaTail}
         </div>
         {doneRequest ? (
           <div className="project-done-call">
@@ -1305,24 +1394,41 @@ export function ProjectDoneCard({
           {orbitCheckedText(project, standing, openItemsCount, runningCount)}
         </div>
         {!doneRequest && doneCheck && doneCheck.findings.length > 0 ? (
-          <DoneFindings project={project} findings={doneCheck.findings} onMove={project.id ? startMove : undefined} />
+          <DoneFindings
+            project={project}
+            findings={doneCheck.findings}
+            onMove={project.id ? startMove : undefined}
+            onAskCoordinatorToLand={!coordinatorEnded ? onAskCoordinatorToLand : undefined}
+            busy={notYetBusy}
+          />
         ) : doneRequest ? <p className="project-done-explanation">{PROJECT_DONE_COPY.recordingExplanation}</p> : null}
         {error ? <Alert className="project-settlement-error" type="error" title="Project was not recorded done" description={error.message} /> : null}
         {notYetOpen ? (
           <div className="project-done-not-yet">
+            {!noteRequired ? (
+              <label className="project-done-not-yet-label" htmlFor="project-done-not-yet-note">
+                {DONE_CARD_NOT_YET_OPTIONAL_LABEL}
+              </label>
+            ) : null}
             <Textarea
-              aria-label={DONE_CARD_MISSING}
-              placeholder={DONE_CARD_MISSING}
+              id="project-done-not-yet-note"
+              aria-label={noteRequired ? DONE_CARD_MISSING : DONE_CARD_NOT_YET_OPTIONAL_LABEL}
+              placeholder={noteRequired ? DONE_CARD_MISSING : DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER}
               value={note}
               onChange={(event) => setNote(event.target.value)}
               autoSize={{ minRows: 2, maxRows: 5 }}
               disabled={notYetBusy}
             />
-            <p>{PROJECT_DONE_COPY.notYetHint}</p>
+            <p>{noteRequired ? PROJECT_DONE_COPY.notYetHint : DONE_CARD_NOT_YET_ESCALATED_HINT}</p>
             {notYetRefused ? <RefusedAnswerFoot resend={notYetRefused} error={notYetRefusal} /> : null}
             <div className="project-done-not-yet-actions">
-              <button type="button" className="card-action card-action--primary" disabled={notYetBusy || !note.trim()} onClick={() => onNotYet?.(note.trim())}>
-                {PROJECT_DONE_COPY.sendToCoordinator}
+              <button
+                type="button"
+                className="card-action card-action--primary"
+                disabled={notYetBusy || (noteRequired && !note.trim())}
+                onClick={() => onNotYet?.(note.trim())}
+              >
+                {notYetSubmitLabel}
               </button>
               <button type="button" className="card-action card-action--secondary" onClick={() => setNotYetOpen(false)} disabled={notYetBusy}>
                 {PROJECT_DONE_COPY.back}
@@ -1333,20 +1439,39 @@ export function ProjectDoneCard({
       </div>
       {!notYetOpen ? (
         <div className="approval-actions project-settlement-actions">
-          <button type="button" className="card-action card-action--primary" disabled={!canRecord} onClick={onRecordDone}>
-            {(counts && counts.met < counts.criteria)
-              // Owner-initiated, the press is "anyway" only while the check found something: with every
-              // criterion met and nothing found, it is plainly Record as done (board 02 ⑤ H).
-              || (!doneRequest && (!counts || !doneCheck || doneCheck.findings.length > 0))
-              ? PROJECT_DONE_COPY.recordAsDoneAnyway : DONE_CARD_RECORD}
-            {keys && canRecord ? <span className="approval-kbd">{ENTER_HINT}</span> : null}
-          </button>
-          {doneRequest ? (
-            <button type="button" className="card-action card-action--secondary" disabled={busy || notYetBusy} onClick={() => setNotYetOpen(true)}>
-              {DONE_CARD_NOT_YET}
-              {keys ? <span className="approval-kbd">{SHORTCUT_HINT}</span> : null}
-            </button>
-          ) : null}
+          {escalated && isOverride && canNotYet ? (
+            <>
+              <button type="button" className="card-action card-action--primary" disabled={busy || notYetBusy} onClick={() => setNotYetOpen(true)}>
+                {DONE_CARD_NOT_YET}
+              </button>
+              <button type="button" className="card-action card-action--override" disabled={!canRecord} onClick={onRecordDone}>
+                {recordLabel}
+              </button>
+            </>
+          ) : (
+            <>
+              {manualMode && onCancel ? (
+                <button type="button" className="card-action card-action--secondary" disabled={busy} onClick={onCancel}>
+                  {DONE_CARD_CANCEL}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={`card-action ${isOverride ? 'card-action--override' : 'card-action--primary'}`}
+                disabled={!canRecord}
+                onClick={onRecordDone}
+              >
+                {recordLabel}
+                {keys && canRecord && !isOverride ? <span className="approval-kbd">{ENTER_HINT}</span> : null}
+              </button>
+              {canNotYet ? (
+                <button type="button" className="card-action card-action--secondary" disabled={busy || notYetBusy} onClick={() => setNotYetOpen(true)}>
+                  {DONE_CARD_NOT_YET}
+                  {keys ? <span className="approval-kbd">{SHORTCUT_HINT}</span> : null}
+                </button>
+              ) : null}
+            </>
+          )}
         </div>
       ) : null}
       {moving ? <MoveCriterionDialog subject={moving} open onClose={() => setMoving(null)} /> : null}
@@ -1389,7 +1514,7 @@ export function ProjectDoneDialog({
   const openItemsRead = useQuery({
     queryKey: ['project', projectId, 'open-items'],
     meta: { entities: ['project', 'task', 'session'] },
-    queryFn: () => api<{ doneRequest?: ProjectOpenItemRow | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(`/projects/${encodeURIComponent(projectId)}/open-items`),
+    queryFn: () => api<{ doneRequest?: ProjectOpenItemRow | null; recordAsDone?: { escalatedAt: string } | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(`/projects/${encodeURIComponent(projectId)}/open-items`),
     enabled: open && Boolean(projectId) && suppliedRow === undefined,
     refetchInterval: open ? streamPoll(20_000) : false,
   });
@@ -1424,9 +1549,16 @@ export function ProjectDoneDialog({
     },
   });
   const decline = useMutation({
-    mutationFn: (input: { itemId: string; note: string; sendAsWritten?: boolean }) => api(`/projects/${encodeURIComponent(projectId)}/done-requests/${encodeURIComponent(input.itemId)}/decline`, { method: 'POST', body: { note: input.note, ...(input.sendAsWritten ? { sendAsWritten: true } : {}) } }),
+    mutationFn: (input: { itemId: string | null; note: string; sendAsWritten?: boolean }) =>
+      declineProjectDone(projectId, {
+        requestId: input.itemId,
+        note: input.note,
+        ...(input.sendAsWritten ? { sendAsWritten: true } : {}),
+      }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['project', projectId, 'open-items'] });
+      await qc.invalidateQueries({ queryKey: ['projects'] });
+      await qc.invalidateQueries({ queryKey: ['sessions'] });
       onClose();
     },
     onError: (error) => setDeclineError(error instanceof Error ? error : new Error(String(error))),
@@ -1443,6 +1575,7 @@ export function ProjectDoneDialog({
   const project = suppliedProject ?? projectRead.data ?? null;
   const row = suppliedRow !== undefined ? suppliedRow : doneRequestFromView(openItemsRead.data);
   const request = row?.doneRequest ?? null;
+  const escalated = !request && Boolean(openItemsRead.data?.recordAsDone);
   const standing = standingRead.data ?? null;
   const criteriaDigest = request?.criteriaDigest ?? standing?.currentVersion.digest;
   const runningCount = criteriaInFlightCount(project?.derivedDone);
@@ -1452,7 +1585,11 @@ export function ProjectDoneDialog({
     record.mutate({ requestId: row?.itemId ?? null, criteriaDigest, acceptedGaps: (request?.gaps ?? []) as Record<string, unknown>[] });
   };
   const submitNotYet = (note: string): void => {
-    if (row?.itemId && note.trim()) decline.mutate({ itemId: row.itemId, note });
+    if (row?.itemId) {
+      if (note.trim()) decline.mutate({ itemId: row.itemId, note });
+    } else {
+      decline.mutate({ itemId: null, note });
+    }
   };
   return (
     // Kept mounted once open, as before: a note half-typed under Not yet is still there when the
@@ -1462,6 +1599,7 @@ export function ProjectDoneDialog({
         <ProjectDoneCard
           project={project}
           doneRequest={request}
+          escalated={escalated}
           translation={row?.translation ?? null}
           requestId={row?.itemId ?? null}
           requestWaitingSince={row?.waitingSince ?? null}
@@ -1480,6 +1618,8 @@ export function ProjectDoneDialog({
           runningCount={runningCount}
           onRecordDone={submit}
           onNotYet={submitNotYet}
+          onAskCoordinatorToLand={() => decline.mutate({ itemId: row?.itemId ?? null, note: '' })}
+          onCancel={onClose}
           onReopen={() => reopen.mutate()}
         />
       ) : projectRead.isError ? <Alert type="error" title="Project could not be loaded" description={projectRead.error.message} /> : null}

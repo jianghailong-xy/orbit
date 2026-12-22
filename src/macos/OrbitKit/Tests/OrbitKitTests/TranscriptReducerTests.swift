@@ -1423,7 +1423,8 @@ final class TranscriptReducerTests: XCTestCase {
     }
 
     /// Translated while the runner is full: the listing says DONE long before the runner's echo can,
-    /// and the bubble kept in the conversation drops its "Translating…" chip on that listing.
+    /// and the bubble kept in the conversation drops its "Translating…" chip and adopts the
+    /// translated English `content` so bilingual / "Show original" do not repeat the original words.
     func testHeldSendTakesTheListingsTranslationBeforeItsEcho() {
         var r = TranscriptReducer()
         r.addOptimisticUser(clientTurnId: "c1", text: "先给我效果图")
@@ -1438,8 +1439,12 @@ final class TranscriptReducerTests: XCTestCase {
                            placement: "accepted", translation: done),
         ], knownBefore: r.state.listedTurnIDs)
         XCTAssertEqual(r.state.items.count, 1)
-        XCTAssertEqual(r.state.items[0].asUser?.translation?.state, .done)
-        XCTAssertEqual(r.state.items[0].asUser?.pending, true, "still waiting on its echo")
+        let bubble = r.state.items[0].asUser
+        XCTAssertEqual(bubble?.translation?.state, .done)
+        XCTAssertEqual(bubble?.text, "Show me the mockup first", "adopts the translated text so bilingual does not repeat the original")
+        XCTAssertEqual(SessionTranslation.shownUserText(bubble?.text ?? "", bubble?.translation, flipped: false), "先给我效果图")
+        XCTAssertEqual(SessionTranslation.userEnglish(bubble?.text ?? "", bubble?.translation, bilingual: true), "Show me the mockup first")
+        XCTAssertEqual(bubble?.pending, true, "still waiting on its echo")
         XCTAssertTrue(r.state.queued.isEmpty && r.state.accepted.isEmpty, "drawn once")
     }
 
@@ -2768,6 +2773,26 @@ final class TurnEndOutcomeTests: XCTestCase {
         XCTAssertEqual(quoted, TurnOutcome.endedWithoutReply,
                        "web's \(name) and OrbitKit's TurnOutcome.endedWithoutReply have drifted "
                        + "apart (or web's is no longer a single-quoted one-liner this can read)")
+    }
+
+    func testFailureFollowsAnsweredMessageDetectsPreInboxFollowUpFailuresOnly() {
+        var preInbox = TranscriptReducer()
+        preInbox.apply(RunEvent(seq: 1, type: .user, payload: .object(["text": .string("Summarize the rules.")])))
+        preInbox.apply(RunEvent(seq: 2, type: .assistant, payload: .object(["text": .string("Here are the rules.")])))
+        preInbox.apply(RunEvent(seq: 3, type: .turnEnd, payload: .object(["subtype": .string("completed")])))
+        preInbox.apply(RunEvent(seq: 4, type: .error, payload: .object([
+            "message": .string("cannot safely inspect the checkout's .agents configuration: input/output error")
+        ])))
+        XCTAssertTrue(preInbox.state.failureFollowsAnsweredMessage)
+
+        var midTurn = TranscriptReducer()
+        midTurn.apply(RunEvent(seq: 1, type: .user, payload: .object(["text": .string("Check the borders.")])))
+        midTurn.apply(RunEvent(seq: 2, type: .assistant, payload: .object(["text": .string("Locating the section.")])))
+        midTurn.apply(RunEvent(seq: 3, type: .error, payload: .object([
+            "message": .string("Antigravity exited with code 2 before finishing the turn")
+        ])))
+        midTurn.apply(RunEvent(seq: 4, type: .turnEnd, payload: .object(["subtype": .string("error")])))
+        XCTAssertFalse(midTurn.state.failureFollowsAnsweredMessage)
     }
 
     /// Web's transcript, found by walking up from this file until it is under foot — not a fixed

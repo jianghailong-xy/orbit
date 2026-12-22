@@ -103,6 +103,7 @@ describe('the Wiki’s space menu', () => {
       ['wikova', 'github.com/wikova/wikova · 12 documents', null, false],
       ['cbai', 'github.com/wikova/cbai · No documents yet', null, false],
       ['New wiki…', null, null, false],
+      ['View all wikis', null, null, false],
       ['Manage spaces', null, null, false],
     ]);
     // A reader that cannot see the amber hears what waits.
@@ -119,5 +120,12 @@ describe('the Wiki’s space menu', () => {
     await click(trigger());
     await click(rows().find((row) => row.textContent === 'Manage spaces'));
     expect(at).toBe('/settings/wikis/wikova');
+  });
+
+  it('returns to the /wiki directory from View all wikis', async () => {
+    await visit('/wiki/orbit');
+    await click(trigger());
+    await click(rows().find((row) => row.textContent === 'View all wikis'));
+    expect(at).toBe('/wiki');
   });
 });

@@ -1,5 +1,6 @@
 import { quotaExpiresAt, quotaNearLimit, type PlanUsageSnapshot, type PlanUsageWindow } from '@orbit/shared';
 import { accountName, windowName } from './codex-login-gateway';
+import { accountModels, planName } from './codex-pool-models';
 
 /**
  * Which of the ChatGPT accounts a Codex pool of one's own holds (migrations 0323/0324) a session runs on —
@@ -24,6 +25,10 @@ export interface LoginAccount {
   throttledUntil: Date | null;
   pausedUntil?: Date | null;
   usage: PlanUsageSnapshot | null;
+  /** Its plan, and the models the backend listed for it under `modelsPlan` (migration 2297). */
+  plan?: string | null;
+  models?: unknown;
+  modelsPlan?: string | null;
 }
 
 /** A window counts as used up at 100% — the line pool-select.ts draws too. */
@@ -41,14 +46,33 @@ function spentWindows(usage: PlanUsageSnapshot | null, now: Date): PlanUsageWind
 }
 
 /**
- * Whether a session can run on `account` now: OpenAI still takes it, the usage limit the backend named is
- * not still ahead, no window of its last reading is used up — a reading that says a window is full keeps
- * the next run off an account the backend would only refuse — and the backend is not still rate-limiting
- * it, which is a short mark the gateway leaves when a 429 outlasted its own wait.
+ * Whether `account`'s plan includes `model`, as far as its read model list knows (codex-pool-models.ts):
+ * true when no model is named, when this account's list for its current plan has not been read yet, or
+ * when that list includes `model`.
  */
-export function loginCanRun(account: LoginAccount, now: Date): boolean {
+export function loginSupportsModel(account: LoginAccount, model?: string | null): boolean {
+  const asked = model?.trim();
+  if (!asked) return true;
+  const models = accountModels({
+    state: account.state,
+    plan: account.plan ?? null,
+    models: account.models,
+    modelsPlan: account.modelsPlan ?? null,
+  });
+  return !models || models.includes(asked);
+}
+
+/**
+ * Whether a session can run on `account` now: OpenAI still takes it, its plan includes `model` when one is
+ * named and its list for the current plan has been read, the usage limit the backend named is not still
+ * ahead, no window of its last reading is used up — a reading that says a window is full keeps the next run
+ * off an account the backend would only refuse — and the backend is not still rate-limiting it, which is a
+ * short mark the gateway leaves when a 429 outlasted its own wait.
+ */
+export function loginCanRun(account: LoginAccount, now: Date, model?: string | null): boolean {
   return (
     account.state === 'ACTIVE' &&
+    loginSupportsModel(account, model) &&
     !(account.pausedUntil && account.pausedUntil > now) &&
     !(account.spentUntil && account.spentUntil.getTime() > now.getTime()) &&
     !(account.throttledUntil && account.throttledUntil.getTime() > now.getTime()) &&
@@ -60,10 +84,11 @@ export function loginCanRun(account: LoginAccount, now: Date): boolean {
  * When `account` can take a session again: `now` while it can, else once everything holding it has
  * passed — the backend's limit, a rate limit it is still under, and every used-up window, so the latest
  * of them. Null when waiting brings nothing back: OpenAI signed it out, which only its owner's signing in
- * again undoes, or a used-up window named no reset.
+ * again undoes, its plan does not include `model`, or a used-up window named no reset.
  */
-export function loginRunsAgainAt(account: LoginAccount, now: Date): Date | null {
+export function loginRunsAgainAt(account: LoginAccount, now: Date, model?: string | null): Date | null {
   if (account.state !== 'ACTIVE') return null;
+  if (!loginSupportsModel(account, model)) return null;
   const resets = spentWindows(account.usage, now).map((w) => Date.parse(w.resetsAt ?? ''));
   if (resets.some(Number.isNaN)) return null;
   return new Date(Math.max(
@@ -79,12 +104,12 @@ export function loginRunsAgainAt(account: LoginAccount, now: Date): Date | null 
  * When work on a Codex pool of one's own can go again, for the brakes that hold work back rather than send
  * it (QueueService.accountPoolResumesAt) and the retry a failed turn arms (QueueService.loginPoolRetryAt):
  * `now` while one of its accounts can run, else the first of them to come back — one account freeing up is
- * enough for work to continue. Null when none comes back by waiting: the pool holds no account, or OpenAI
- * signed every one of them out.
+ * enough for work to continue. Null when none comes back by waiting: the pool holds no account, OpenAI
+ * signed every one of them out, or none of their plans includes `model`.
  */
-export function loginPoolResumesAt(accounts: readonly LoginAccount[], now: Date): Date | null {
+export function loginPoolResumesAt(accounts: readonly LoginAccount[], now: Date, model?: string | null): Date | null {
   const times = accounts.flatMap((account) => {
-    const at = loginRunsAgainAt(account, now);
+    const at = loginRunsAgainAt(account, now, model);
     return at ? [at.getTime()] : [];
   });
   return times.length > 0 ? new Date(Math.min(...times)) : null;
@@ -112,8 +137,9 @@ export function chooseLoginAccount<Account extends LoginAccount>(
   accounts: readonly Account[],
   stickyId: string | null,
   now: Date,
+  model?: string | null,
 ): Account | null {
-  const usable = accounts.filter((account) => loginCanRun(account, now));
+  const usable = accounts.filter((account) => loginCanRun(account, now, model));
   const chosen =
     usable.find((account) => account.accountId === stickyId) ?? [...usable].sort((a, b) => byChoice(a, b, now))[0];
   if (chosen) return chosen;
@@ -121,7 +147,7 @@ export function chooseLoginAccount<Account extends LoginAccount>(
   const own = eligible.find((account) => account.accountId === stickyId);
   if (own) return own;
   const back = eligible.flatMap((account) => {
-    const at = loginRunsAgainAt(account, now);
+    const at = loginRunsAgainAt(account, now, model);
     return at ? [{ account, at: at.getTime() }] : [];
   });
   return back.sort((a, b) => a.at - b.at)[0]?.account ?? eligible[0] ?? null;
@@ -132,8 +158,8 @@ export function chooseLoginAccount<Account extends LoginAccount>(
  * pool-select.ts poolSwitchNotice's words, for ChatGPT accounts. `from` is null when that account is no
  * longer in the pool.
  */
-export function loginSwitchNotice(to: LoginAccount, from: LoginAccount | null, now: Date): string {
-  const why = from ? whyLeft(from, now) : 'the previous account is no longer in this pool';
+export function loginSwitchNotice(to: LoginAccount, from: LoginAccount | null, now: Date, model?: string | null): string {
+  const why = from ? whyLeft(from, now, model) : 'the previous account is no longer in this pool';
   return `Switched to ${accountName(to)} — ${why}`;
 }
 
@@ -143,8 +169,8 @@ export function loginSwitchNotice(to: LoginAccount, from: LoginAccount | null, n
  * key named by its label as pool-key-select.ts names one. `from` is null when that account is no longer in
  * the pool.
  */
-export function loginToKeySwitchNotice(to: { label: string }, from: LoginAccount | null, now: Date): string {
-  const why = from ? whyLeft(from, now) : 'the previous account is no longer in this pool';
+export function loginToKeySwitchNotice(to: { label: string }, from: LoginAccount | null, now: Date, model?: string | null): string {
+  const why = from ? whyLeft(from, now, model) : 'the previous account is no longer in this pool';
   return `Switched to ${to.label} — ${why}`;
 }
 
@@ -158,11 +184,14 @@ export function keyToLoginSwitchNotice(to: LoginAccount, byOwner = true): string
   return `Switched to ${accountName(to)} — ${byOwner ? 'your ChatGPT accounts come first' : "the pool's ChatGPT accounts come first"}`;
 }
 
-/** Signed out first, since only its owner can undo that; then the used-up window, as the gateway names it. */
-function whyLeft(from: LoginAccount, now: Date): string {
+/** Signed out first, since only its owner can undo that; then paused, plan mismatch, rate limit, or spent window. */
+function whyLeft(from: LoginAccount, now: Date, model?: string | null): string {
   const name = accountName(from);
   if (from.state !== 'ACTIVE') return `${name} was signed out by OpenAI`;
   if (from.pausedUntil && from.pausedUntil > now) return `${name} is paused`;
+  if (model?.trim() && !loginSupportsModel(from, model)) {
+    return `${name} is on ${planName(from.plan ?? null)}, which does not include ${model.trim()}`;
+  }
   // A rate limit that outlasted the gateway's own wait is neither a spent window nor a reached limit:
   // saying so would be a lie about why the session left it.
   if (from.throttledUntil && from.throttledUntil.getTime() > now.getTime()) return `${name} is rate limited right now`;

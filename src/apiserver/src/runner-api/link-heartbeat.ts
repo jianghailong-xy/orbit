@@ -1,4 +1,5 @@
 import { hash } from 'node:crypto';
+import { runnerPersonWaitingSql } from '../common/session-tree-sql';
 import { Prisma } from '@prisma/client';
 import { RUNNER_BURST_UNBOUNDED, type PlanUsage, type RunnerHeartbeatRequest, type RunnerHeartbeatResponse, type RunnerResources } from '@orbit/shared';
 import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
@@ -251,6 +252,10 @@ export const HEARTBEAT_DELIVERIES = {
     how: 'EVERY_BEAT',
     reads: "the beat's own draining flag: a word about this server, which the quiet answer to a draining beat carries as the full one does",
   },
+  personWaiting: {
+    how: 'EVERY_BEAT',
+    reads: "the beat statement's personWaiting column (common/session-tree-sql.ts runnerPersonWaitingSql), which the quiet answer carries as the full one does",
+  },
   capacityClaims: {
     how: 'EVERY_BEAT',
     reads: "nothing: a word about this server (a full runner's claim scope and its returned claims), which the quiet answer carries as the full one does",
@@ -270,6 +275,7 @@ export const HEARTBEAT_DELIVERIES = {
   },
   claudeHistoryRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#requestClaudeHistory'], pending: 'a scan pending or running' },
   dirProbeRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#requestDirProbe'], pending: 'a probe pending or under way' },
+  guideProbeRequest: { how: 'MARKED', writers: ['help/help-ask-probes.ts#collect'], pending: 'a collection of the guide not yet handed over' },
   integrationJobs: {
     how: 'MARKED',
     writers: [
@@ -507,6 +513,8 @@ export interface LinkBeatRow extends RunnerLinkHintColumns {
   planUsage: unknown;
   /** Previous beat's queuedSubagentRunIds so the controller can notify sessions when queue membership moves. */
   prevQueuedSubagentRunIds?: string[] | null;
+  /** Whether a session a person is waiting on is queued for the runner (runnerPersonWaitingSql): the answer's personWaiting. */
+  personWaiting?: boolean;
 }
 
 /**
@@ -599,6 +607,7 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
                AND s."inbox_lease_owner" = ${input.processId}::uuid) AS "leasesHeld",
            ${readPlanUsage} AS "planUsageRead",
            CASE WHEN ${readPlanUsage} THEN (SELECT r."plan_usage" FROM "runner" r WHERE r."id" = c."id") END AS "planUsage",
+           ${runnerPersonWaitingSql(Prisma.sql`c."id"`)} AS "personWaiting",
            ${runnerLinkHintsSql(input.runnerId)}
       FROM caller c
       LEFT JOIN beat b ON true
@@ -652,7 +661,7 @@ export function linkBeatVerdict(
  * and no `agentDirs`, which a runner reads as "keep scanning the directories you have" — a full reconcile names them.
  */
 export function quietHeartbeatAnswer(
-  row: Pick<LinkBeatRow, 'maxConcurrent' | 'minFreeDiskMb'>,
+  row: Pick<LinkBeatRow, 'maxConcurrent' | 'minFreeDiskMb' | 'personWaiting'>,
   extra: Pick<RunnerHeartbeatResponse, 'cursorKeyChecks'> & { linkHints?: RunnerLinkHints; draining?: boolean; sessionRelease?: boolean },
 ): RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } {
   return {
@@ -670,6 +679,8 @@ export function quietHeartbeatAnswer(
     ...(extra.draining ? { drainScopedClaims: true } : {}),
     // As the full answer says it: a full runner names the claims it can start, and gives back one it cannot.
     capacityClaims: true,
+    // As the full answer says it: a person waits on a session queued for this runner.
+    ...(row.personWaiting === true ? { personWaiting: true } : {}),
     // As the full answer says it: a runner that reads no such word declares SESSION_RELEASE_V1 on nothing it sends.
     ...(extra.sessionRelease ? { sessionReleaseV1: true } : {}),
     ...(extra.cursorKeyChecks && extra.cursorKeyChecks.length > 0 ? { cursorKeyChecks: extra.cursorKeyChecks } : {}),
@@ -930,6 +941,18 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
     if (typeof p.exists !== 'boolean') throw new LinkReportUnwritable('a probe says nothing of its directory');
     const isGit = p.exists ? optional(p.isGitRepo, isBoolean, 'isGitRepo') : { given: true, value: null };
     const repoUrl = typeof p.repoUrl === 'string' ? p.repoUrl.trim() : '';
+    const rawRemotes = p.gitRemotes;
+    let gitRemotesGiven = false;
+    let gitRemotes: Record<string, string> | null = null;
+    if (p.exists && p.isGitRepo && rawRemotes !== null && typeof rawRemotes === 'object' && !Array.isArray(rawRemotes)) {
+      gitRemotesGiven = true;
+      gitRemotes = {};
+      for (const [k, v] of Object.entries(rawRemotes as Record<string, unknown>)) {
+        if (typeof k === 'string' && k && typeof v === 'string') {
+          gitRemotes[k] = v.trim();
+        }
+      }
+    }
     byId.set(p.agentId.toLowerCase(), {
       agentId: p.agentId.toLowerCase(),
       exists: p.exists,
@@ -940,12 +963,14 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
       learnRepoUrl: !!(p.exists && p.isGitRepo && typeof p.workDir === 'string' && p.workDir && repoUrl),
       workDir: typeof p.workDir === 'string' ? p.workDir : null,
       repoUrl: repoUrl || null,
+      gitRemotesGiven,
+      gitRemotes,
     });
   }
   const rows = JSON.stringify([...byId.values()].sort(byKey('agentId')));
   const recordset = Prisma.sql`jsonb_to_recordset(${rows}::jsonb) AS v(
              "agentId" uuid, "exists" boolean, "isGitGiven" boolean, "isGit" boolean, "freeBytes" bigint, "totalBytes" bigint,
-             "learnRepoUrl" boolean, "workDir" text, "repoUrl" text)`;
+             "learnRepoUrl" boolean, "workDir" text, "repoUrl" text, "gitRemotesGiven" boolean, "gitRemotes" jsonb)`;
   return {
     workspaces: (after) => Prisma.sql`
     UPDATE "workspace" w
@@ -972,7 +997,12 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
            "work_dir_is_git" = CASE WHEN v."isGitGiven" THEN v."isGit" ELSE wm."work_dir_is_git" END,
            "work_dir_free_bytes" = v."freeBytes",
            "work_dir_total_bytes" = v."totalBytes",
-           "work_dir_probed_at" = (now() AT TIME ZONE 'UTC')
+           "work_dir_probed_at" = (now() AT TIME ZONE 'UTC'),
+           "git_remotes" = CASE
+             WHEN v."gitRemotesGiven" THEN v."gitRemotes"
+             WHEN NOT v."exists" OR v."isGit" = false THEN NULL
+             ELSE wm."git_remotes"
+           END
       FROM ${recordset}, "workspace" w
      WHERE wm."workspace_id" = v."agentId" AND wm."runner_id" = ${runnerId}::uuid AND wm."deleted_at" IS NULL
        AND w."id" = wm."workspace_id" AND w."deleted_at" IS NULL AND w."system_purpose" IS NULL AND ${after}
@@ -1055,6 +1085,10 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
          WHERE m."runner_id" = ${runnerId}::uuid AND m."state" = 'pending'
       )
       OR EXISTS (
+        SELECT 1 FROM "help_ask_probe" p
+         WHERE p."runner_id" = ${runnerId}::uuid AND p."state" = 'PENDING'
+      )
+      OR EXISTS (
         SELECT 1 FROM "workspace_machine" m
           JOIN "workspace" w ON w."id" = m."workspace_id"
          WHERE m."runner_id" = ${runnerId}::uuid AND m."deleted_at" IS NULL
@@ -1112,6 +1146,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || answer.repoCleanupRequest !== undefined
     || answer.claudeHistoryRequest !== undefined
     || answer.dirProbeRequest !== undefined
+    || answer.guideProbeRequest !== undefined
     || answer.codexRateLimitResetRequest !== undefined
     || answer.regionCheckRequest !== undefined
     || answer.managedSleep !== undefined

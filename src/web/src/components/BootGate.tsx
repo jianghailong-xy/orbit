@@ -20,7 +20,8 @@ import {
   sessionsQuery,
   setupStatusQuery,
 } from '../lib/queries';
-import { filedListPage, placedByOwnFiling } from '../lib/sessionFolders';
+import { placedByOwnFiling } from '../lib/sessionFolders';
+import { conversationListPage } from '../lib/sessionFolderPreview';
 import { recordAtOf } from '../lib/transcriptDeepLink';
 import { prefetchSessionSeed } from '../lib/useSessionStream';
 import { workspaceRunnerId, firstOpenableWorkspace } from '../lib/workspaceOrder';
@@ -28,9 +29,9 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { Button } from './ui/Button';
 import { Result } from './ui/Result';
 
-// Routes that render their own loaders and have no first-screen data to wait on. The privacy policy
-// and client download page open on any deployment — even one still waiting for its first-run setup.
-const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/download'];
+// Routes that render their own loaders and have no first-screen data to wait on. The privacy policy,
+// the account deletion page and the client download page open on any deployment — even one still waiting for its first-run setup.
+const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/delete-account', '/delete-data', '/download'];
 // The public share page (/s/<token>) is signed-out and self-loading — never gate it behind
 // the splash or the setup-status check.
 // The help center reads signed out too, and loads its own pages.
@@ -266,12 +267,12 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const folders = useQuery({ ...sessionFoldersQuery(), enabled: warm });
   const projects = useQuery({ ...openProjectsQuery(), enabled: warm });
   // The page the list opens on: a list's address names it (`?folder=`); a conversation's does not, so the console
-  // puts the list where the session is filed (filedListPage) — its folder's page — and that is
-  // the page to warm. Warming the workspace's own list instead left the folder's rows to load after the splash.
+  // puts the list where the session is filed (conversationListPage) — its folder's page, unless that folder is
+  // open in place on the workspace's list — and that is the page to warm. Warming the workspace's own list instead left the folder's rows to load after the splash.
   const [urlPage] = useState(() => new URLSearchParams(loc.search).get('folder'));
   const filed = sessionDetail.data;
   const page = urlPage ??
-    (deep?.kind === 'session' && filed && placedByOwnFiling(filed) ? filedListPage(filed) : null);
+    (deep?.kind === 'session' && filed && placedByOwnFiling(filed) ? conversationListPage(filed, workspaceId) : null);
   const folderPage = page ? (routeId(page) ?? null) : null;
   const listing = !!workspaceId && (folderPage !== null ||
     (folders.data ?? []).some((folder) => folder.workspaceId === workspaceId) || (projects.data?.length ?? 0) > 0);

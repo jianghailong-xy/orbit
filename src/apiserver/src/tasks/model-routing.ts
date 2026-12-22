@@ -386,6 +386,12 @@ export interface ModelRoutingEngineState {
    *  account they are, as account health keys it (subjectKey): what a task run's pace reads (docs/model-routing-design.md §6.1). Absent: none read. */
   paceBuckets?: readonly PlanUsageLongBucket[];
   paceSubject?: string;
+  /** Where the runner's accounts of the engine disagree and the run there is not on Default: why it can run although
+   *  Default is signed out, in one sentence. Absent otherwise. Only provider_list's workspace view reads it. */
+  signInNote?: string;
+  /** The workspace pins the engine to an account that is signed out while another of the runner's accounts is
+   *  signed in: both, as the reason names them (quoted Orbit labels, never an email). */
+  pinnedSignedOut?: { account: string; alternative: string };
 }
 
 export interface ModelRoutingSelection {
@@ -1410,7 +1416,7 @@ function holdOf(input: ModelRoutingInput, removed: readonly SubagentRemovedCandi
     ? `Pinned to ${pin}, which can't run now (${first.line}). Next try at ${at}.`
     : `Waiting for an account: ${first.line}. Next try at ${at}.`;
   // With relaxation off a pin holds, and the hold links the setting that lets it run elsewhere (§7.5).
-  const setting = pin && !input.relaxBlockedPins ? { setting: settingLink('relaxBlockedPins') } : {};
+  const setting = pin && !input.relaxBlockedPins ? { setting: settingLink('relaxBlockedPins') ?? undefined } : {};
   return { kind: 'ACCOUNT_NEEDS_ACTION', reason, until: first.until, accounts, ...setting };
 }
 
@@ -1706,6 +1712,8 @@ export interface SubagentPoolMember {
   fableUtilization?: number | null;
   /** What account health says of it (docs/routing-account-health-design.md §7.1); absent: healthy. */
   health?: readonly RoutingHealthEntry[];
+  /** Models this account's plan includes (codex-pool-models.ts accountModels); absent: all models. */
+  offeredModels?: readonly string[];
 }
 
 /** One provider the owner has, in the owner's order (provider_list). */
@@ -2353,6 +2361,8 @@ type AccountFigures = {
   suspect: boolean; trial: RoutingHealthEntry | null; modelHealth: Map<string, RoutingHealthEntry>;
   /** Sign-in status was unknown on the runner (auth === 'unknown'). */
   authUnknown: boolean;
+  /** Models this pool member's plan includes (Codex login pool); absent: unfiltered. */
+  offeredModels?: readonly string[];
 };
 /** One of a provider's several accounts that can run (accountsVerdict), with what the Why line calls it. */
 type AccountVerdict = AccountFigures & { id: string; label: string; primary: boolean; load?: number };
@@ -2506,6 +2516,9 @@ function rowAccount(
   now: Date = new Date(),
 ): { figures: AccountFigures; account?: RowAccount } | { reason: string; health?: RoutingHealthEntry } {
   const resolve = (figures: AccountFigures): { figures: AccountFigures } | { reason: string; health?: RoutingHealthEntry } => {
+    if (figures.offeredModels && !figures.offeredModels.includes(model)) {
+      return { reason: 'The account plan does not include this model' };
+    }
     const windowOut = windows ? modelWindowRefusal(figures, engine, model) : null;
     if (windowOut) return { reason: windowOut };
     const scoped = engine === AgentProvider.ANTIGRAVITY && figures.buckets?.length
@@ -2589,6 +2602,7 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
       expiresAt: m.expiresAt ?? null, expiryWindowMins: m.expiryWindowMins ?? null, nearLimit: m.nearLimit === true,
       opusUtilization: m.opusUtilization ?? null, fableUtilization: m.fableUtilization ?? null,
       authUnknown: false,
+      ...(m.offeredModels ? { offeredModels: m.offeredModels } : {}),
       ...healthStanding(m.health),
     });
     // Each model row takes the first member, best first, whose own Fable or Opus window allows it (rowAccount); a
@@ -2604,7 +2618,13 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
   const standing = healthStanding(provider.account?.health);
   if (provider.billing === 'subscription') {
     // The runner reports on its own sign-in: a subscription key runs on its own token, whatever that says.
-    if (report?.signedOut && provider.credential.kind === 'login') return { reason: `${engine} is signed out on ${where}` };
+    if (report?.signedOut && provider.credential.kind === 'login') {
+      // A workspace pinned to a signed-out account is refused, never moved: it names the account that would run.
+      const pin = report.pinnedSignedOut;
+      return pin
+        ? { reason: `This workspace is pinned to ${pin.account}, which is signed out on ${where}. ${pin.alternative} is signed in there; choose it for the workspace.` }
+        : { reason: `${engine} is signed out on ${where}` };
+    }
     if (quota && quota.utilization >= ENGINE_QUOTA_LIMIT) {
       return { reason: `The account is at ${quota.utilization}% of its ${quota.window} quota` };
     }

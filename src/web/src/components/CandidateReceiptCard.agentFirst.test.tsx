@@ -303,13 +303,34 @@ describe('ownerReviewMode', () => {
 });
 
 describe('§3.6 / §10 extras: a queued approval, a landing that moved on, a replaced step', () => {
-  it('approvalQueued draws "Approved · lands after the landing ahead" and no Merge', async () => {
+  it('approvalQueued draws "Approved · lands after the landing ahead", Approved pill, pending Land stage, and no Merge or Needs you', async () => {
     await mount(n1Candidate({ approvalQueued: true }));
     expect(host.querySelector('[data-approval-queued]')?.textContent).toBe(`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`);
     expect(buttonLabels()).not.toContain(COPY.MERGE_INTO('main'));
-    // The owner's decision frame stays: what changes for them is still shown.
+    // The owner's decision frame stays: what changes for them is still shown, without Needs you cues.
     expect(host.querySelector('[data-review-mode="decision"]')).not.toBeNull();
+    expect(host.querySelector('.candidate-status-pill')?.textContent).toBe(REVIEW.APPROVED);
+    expect(host.querySelector('.candidate-status-pill')?.classList.contains('is-landed')).toBe(true);
+    expect(host.querySelector('[data-owner-item-id]')).toBeNull();
+    expect(host.querySelector('[data-stage="land"]')?.textContent).toContain(COPY.STAGES.LAND);
+    expect(host.querySelector('[data-stage="land"]')?.classList.contains('is-pending')).toBe(true);
     expect(candidateOwnerActions(n1Candidate({ approvalQueued: true }))?.merge).toBe(false);
+  });
+
+  it('a queued PASS nobody had to approve is a landing with no job yet: no Approved, no Merge or Decline, only Cancel', async () => {
+    await mount(n1Candidate({
+      state: 'LANDING', landingQueued: true, approvalQueued: false, ownerActions: null, reviewHolder: null,
+      ownerBrief: null, currentJobId: null, currentJobState: null,
+    }));
+    expect(host.querySelector('[data-approval-queued]')).toBeNull();
+    expect(host.querySelector('[data-owner-item-id]')).toBeNull();
+    expect(cardText()).not.toContain(REVIEW.APPROVED);
+    expect(cardText()).not.toContain(REVIEW.NEEDS_YOU);
+    expect(host.querySelector('.candidate-status-pill')?.textContent).toBe(COPY.NO_ACTIVE_JOB);
+    const labels = buttonLabels();
+    expect(labels).not.toContain(COPY.MERGE_INTO('main'));
+    expect(labels).not.toContain(REVIEW.DECLINE_ELLIPSIS);
+    expect(labels.some((label) => label.startsWith('Cancel'))).toBe(true);
   });
 
   it('a Merge the server queues turns into the queued line at once, never a press that did nothing', async () => {
@@ -328,6 +349,8 @@ describe('§3.6 / §10 extras: a queued approval, a landing that moved on, a rep
     await act(async () => { merge!.click(); });
     expect(apiMock.mock.calls.some(([path]) => String(path).endsWith('/approve'))).toBe(true);
     expect(cardText()).toContain(REVIEW.APPROVED_WAITS_FOR_LINE);
+    expect(host.querySelector('.candidate-status-pill')?.textContent).toBe(REVIEW.APPROVED);
+    expect(host.querySelector('[data-owner-item-id]')).toBeNull();
     expect(buttonLabels()).not.toContain(COPY.MERGE_INTO('main'));
     expect(host.querySelector('.ui-alert, [role="alert"]')).toBeNull();
   });

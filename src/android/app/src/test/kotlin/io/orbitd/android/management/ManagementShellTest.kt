@@ -40,17 +40,43 @@ class ManagementShellTest {
 
     @Before fun start() { fixture.reset() }
 
-    @Test fun aCancelledWorkspaceEditIsNotThereWhenTheFormOpensAgain() {
+    @Test fun workspaceSettingsStartsFromTheServerAndSavesEditsImmediately() {
         signIn()
         compose.pickFromSessionOptions("Settings")
         await("Working directory")
-        name().performTextReplacement("Cancelled edit")
-        compose.onNode(hasText("Cancel") and hasClickAction()).performClick()
+        name().assert(hasText("Alpha"))
+        back()
         await("Fixture session")
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Working directory").fetchSemanticsNodes().isEmpty() }
+        assertTrue(fixture.writes("workspaces/${fixture.WORKSPACE}").isEmpty())
+        // Renamed elsewhere while the form was closed: reopening starts fresh from the server and writes nothing back.
+        fixture.workspaceName = "Web alpha"
         compose.pickFromSessionOptions("Settings")
         await("Working directory")
-        name().assert(hasText("Alpha"))
+        name().assert(hasText("Web alpha"))
+        back()
+        await("Fixture session")
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Working directory").fetchSemanticsNodes().isEmpty() }
         assertTrue(fixture.writes("workspaces/${fixture.WORKSPACE}").isEmpty())
+        // Typing a new name saves immediately once on Done.
+        compose.pickFromSessionOptions("Settings")
+        await("Working directory")
+        name().performTextReplacement("Renamed workspace")
+        name().performImeAction()
+        compose.waitUntil(60_000) { fixture.workspaceName == "Renamed workspace" }
+        assertEquals(listOf("PATCH workspaces/${fixture.WORKSPACE}"), fixture.writes("workspaces/${fixture.WORKSPACE}"))
+    }
+
+    @Test fun aWorkspaceNameTypedIsSavedWhenTheFormGoesAndIsThereWhenItOpensAgain() {
+        signIn()
+        compose.pickFromSessionOptions("Settings")
+        await("Working directory")
+        name().performTextReplacement("Typed name")
+        back()
+        await("Fixture session")
+        compose.pickFromSessionOptions("Settings")
+        name("Typed name")
+        assertEquals(listOf("PATCH workspaces/${fixture.WORKSPACE}"), fixture.writes("workspaces/${fixture.WORKSPACE}"))
     }
 
     @Test fun theRunnerNamePageStartsFromTheServerAndNeverWritesAnOldDraftBack() {
@@ -85,8 +111,8 @@ class ManagementShellTest {
         signIn()
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
         compose.onNodeWithTag("drawer:settings").performClick()
-        compose.waitUntil(60_000) { compose.onAllNodes(hasText("Old alias") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(hasText("Old alias") and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(machineRow()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(machineRow()).performScrollTo().performClick()
         await("About")
         // A meter: `0 of 2 running`; Edit opens the dialog that changes the limit.
         compose.onNodeWithText("0 of 2 running").performScrollTo()
@@ -112,8 +138,8 @@ class ManagementShellTest {
         signIn()
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
         compose.onNodeWithTag("drawer:settings").performClick()
-        compose.waitUntil(60_000) { compose.onAllNodes(hasText("Old alias") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(hasText("Old alias") and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(machineRow()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(machineRow()).performScrollTo().performClick()
         await("About")
         compose.onNodeWithText("0 of 2 running").performScrollTo()
         compose.onNode(hasContentDescription("Edit Max Concurrent")).performClick()
@@ -130,8 +156,8 @@ class ManagementShellTest {
         compose.onAllNodes(hasText(RunnerCopy.UPDATE_RUNNER_NOW)).assertCountEquals(0)
         back()
         fixture.selfUpdate = "enabled"
-        compose.waitUntil(60_000) { compose.onAllNodes(hasText("Old alias") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(hasText("Old alias") and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(machineRow()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(machineRow()).performScrollTo().performClick()
         compose.waitUntil(60_000) { compose.onAllNodes(hasText(RunnerCopy.UPDATE_RUNNER_NOW) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText(RunnerCopy.UPDATE_RUNNER_NOW) and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(60_000) { fixture.calls.contains("POST runners/${fixture.RUNNER}/self-update") }
@@ -172,11 +198,13 @@ class ManagementShellTest {
         compose.waitUntil(60_000) { app().session.state.value is AuthState.SignedIn && app().realtime.state.value.directoryFresh }
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("directory-list").fetchSemanticsNodes().isNotEmpty() }
     }
+    /** The machine's own row on Settings: a workspace's row under Workspaces names the same machine. */
+    private fun machineRow() = hasText("Old alias") and hasText("running", substring = true) and hasClickAction()
     private fun runnerPage() {
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
         compose.onNodeWithTag("drawer:settings").performClick()
-        compose.waitUntil(60_000) { compose.onAllNodes(hasText("Old alias") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(hasText("Old alias") and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodes(machineRow()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(machineRow()).performScrollTo().performClick()
         await("About")
     }
     private fun runnerNamePage() {

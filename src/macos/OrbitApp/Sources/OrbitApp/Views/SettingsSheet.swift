@@ -153,6 +153,9 @@ struct SettingsSheet: View {
             case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
             // Storage's Trash row (docs/mocks/drive-ios-files-native ⑥), pushed through `AppModel.push`.
             case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
+            case .workspaceSettings(let workspaceID, let opensAddMachine):
+                SettingsWorkspacePage(workspaceID: workspaceID, opensAddMachine: opensAddMachine)
+                    .navigationBarTitleDisplayMode(.inline)
             default:                          EmptyView()
             }
         }
@@ -222,6 +225,8 @@ struct SettingsHomeView: View {
             ForEach(SettingsHome.Group.allCases, id: \.self) { group in
                 if group == .machines {
                     SettingsMachinesSection()
+                } else if group == .workspaces {
+                    SettingsWorkspacesSection()
                 } else {
                     // Storage only while Drive is on; Sandboxes only while the server offers them, as on the web.
                     let shownRows = SettingsHome.rows(group).filter { row in
@@ -243,6 +248,7 @@ struct SettingsHomeView: View {
             signOutSection
             deleteAccountSection
         }
+        .settingsAnchorScroll()
         .navigationTitle("Settings")
         // Beside the page the list has no header to stand in for its title, so it says it large.
         .navigationBarTitleDisplayMode(selection == nil ? .inline : .large)
@@ -286,6 +292,7 @@ struct SettingsHomeView: View {
         // account's own with its people and keys, which say whether it can run.
         .task { alertsAllowed = await model.notifications.alertsAllowed() }
         .task { await model.runners?.load() }
+        .task { if model.agents?.items.isEmpty == true { await model.agents?.load() } }
         .task { await model.agents?.reloadPools() }
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.sharedPools?.load() }
@@ -395,6 +402,7 @@ struct SettingsHomeView: View {
                 Text("Light").tag("light")
                 Text("Dark").tag("dark")
             } label: { label }
+            .settingRow("theme")
         case .providers:
             SettingsLink(NavNode.settingsPage(.providers)) {
                 LabeledContent {
@@ -580,6 +588,88 @@ private struct SettingsMachinesSection: View {
     }
 }
 
+/// Settings' Workspaces group (docs/mocks/mobile-workspace-settings): every workspace, most recently
+/// used first with no fold, each opening its own Settings page on Settings' stack (or selecting in
+/// the iPad two-column sheet), followed by New workspace when at least one machine exists.
+private struct SettingsWorkspacesSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let runners = model.runners?.runners ?? []
+        let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
+        let workspaces = SettingsHome.workspacesByRecentUse(model.agents?.items ?? [])
+        let newWorkspaceMachines = model.agents?.newWorkspaceMachines ?? []
+        if !workspaces.isEmpty || !newWorkspaceMachines.isEmpty {
+            Section {
+                ForEach(workspaces) { workspace in
+                    let machine = SettingsHome.workspaceMachineLabel(workspace, runners: runners, managedRunnerID: managedID)
+                    SettingsLink(NavNode.workspaceSettings(workspaceID: workspace.id)) {
+                        LabeledContent {
+                            if let machine { Text(machine) }
+                        } label: {
+                            Label {
+                                Text(workspace.name)
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(1)
+                            } icon: {
+                                Image(systemName: "folder")
+                                    .foregroundStyle(Color.primary)
+                            }
+                        }
+                    }
+                }
+                if let initial = newWorkspaceMachines.first {
+                    Button { model.openNewWorkspace(initial.id) } label: {
+                        Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: "plus")
+                    }
+                }
+            } header: {
+                if let header = SettingsHome.header(.workspaces) { SettingsHeader(header) }
+            }
+        }
+    }
+}
+
+/// One workspace's Settings page inside `SettingsSheet` (docs/mocks/mobile-workspace-settings): reuses
+/// `AgentFormContent` in Settings mode (immediate per-control save, subtitle + "Open workspace ›",
+/// no Cancel/Done bar collision), and pops/switches cleanly if deleted.
+private struct SettingsWorkspacePage: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.settingsSelection) private var selection
+    let workspaceID: String
+    var opensAddMachine = false
+
+    var body: some View {
+        if let agents = model.agents, let agent = agents.agent(workspaceID) {
+            let runners = model.runners?.runners ?? []
+            let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
+            let subtitle = SettingsHome.workspaceSubtitle(agent, runners: runners, managedRunnerID: managedID)
+            AgentFormContent(
+                agents: agents,
+                agent: agent,
+                opensAddMachine: opensAddMachine,
+                inSettings: true,
+                subtitle: subtitle,
+                onOpenWorkspace: {
+                    model.settingsPresented = false
+                    model.openAgent(agent.id)
+                },
+                onDeleted: {
+                    model.nav.settingsPath = SettingsHome.pathAfterDeletingWorkspace(
+                        agent.id, remaining: agents.items, twoColumns: selection != nil)
+                })
+                .id(workspaceID)
+                .navigationTitle(agent.name)
+        } else {
+            ContentUnavailableView(
+                "Workspace not found",
+                systemImage: "folder",
+                description: Text("This workspace doesn't exist, or isn't yours."))
+                .navigationTitle("Workspace")
+        }
+    }
+}
+
 /// A list row that opens `node`. In the one-column list it is the link that pushes the page, with the
 /// platform's arrow; beside the page (docs/mocks/ipad-settings-split ②) it selects the page instead,
 /// and is filled in the accent colour while that page is the one shown, its words light on the fill.
@@ -596,7 +686,7 @@ private struct SettingsLink<Content: View>: View {
 
     var body: some View {
         if let selection {
-            let selected = selection.wrappedValue == node
+            let selected = Self.matches(selection.wrappedValue, node)
             Button { selection.wrappedValue = node } label: {
                 content
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -609,6 +699,12 @@ private struct SettingsLink<Content: View>: View {
         } else {
             NavigationLink(value: node) { content }
         }
+    }
+
+    private static func matches(_ selected: NavNode?, _ node: NavNode) -> Bool {
+        if selected == node { return true }
+        if case .workspaceSettings(let a, _) = selected, case .workspaceSettings(let b, _) = node { return a == b }
+        return false
     }
 }
 
@@ -1018,6 +1114,8 @@ private struct SessionSettingsPage: View {
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
     @State private var orchestration = true
+    /// Tasks a session files without asking (0–50; absent = 8).
+    @State private var cardFreeTaskCreates = 8
     /// The account's switch for suggested replies. Absent on the server means on.
     @State private var promptSuggestions = true
     /// The account's switch for session recaps. Absent on the server means on.
@@ -1058,6 +1156,9 @@ private struct SessionSettingsPage: View {
             } footer: {
                 Text(SessionSettings.footer(row))
             }
+            if row == .orchestration {
+                cardFreeTaskCreatesSection
+            }
         case .translation:
             translationSection
         case .promptOptimizer:
@@ -1078,6 +1179,11 @@ private struct SessionSettingsPage: View {
         .onChange(of: orchestration) { _, value in
             guard (model.user?.preferences?.enableOrchestration ?? true) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(enableOrchestration: value)) }
+        }
+        .onChange(of: cardFreeTaskCreates) { _, value in
+            let saved = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+            guard saved != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(cardFreeTaskCreates: value)) }
         }
         .onChange(of: promptSuggestions) { _, value in
             guard (model.user?.preferences?.suggestedReplies ?? true) != value else { return }
@@ -1116,6 +1222,28 @@ private struct SessionSettingsPage: View {
         content
         .onChange(of: model.user?.preferences?.translationBilingual) { _, value in bilingual = value == true }
         .onChange(of: model.user?.preferences?.acceptBetaUpdates) { _, value in betaUpdates = value == true }
+        .onChange(of: model.user?.preferences?.cardFreeTaskCreates) { _, value in
+            cardFreeTaskCreates = model.user?.preferences?.cardFreeTaskAllowance ?? 8
+        }
+    }
+
+    private var cardFreeTaskCreatesSection: some View {
+        Section {
+            Stepper(value: $cardFreeTaskCreates, in: 0...50) {
+                HStack {
+                    Text(SettingsCopy.cardFreeTaskCreatesTitle)
+                    Spacer()
+                    Text("\(cardFreeTaskCreates)")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            .settingRow("cardFreeTaskCreates")
+            .accessibilityIdentifier("settings-card-free-task-creates")
+            SettingChangedLineView(key: "cardFreeTaskCreates")
+        } footer: {
+            Text(SettingsCopy.cardFreeTaskCreatesShortHint)
+        }
     }
 
     /// The preference key a General row writes.
@@ -1234,6 +1362,7 @@ private struct SessionSettingsPage: View {
         // a mode the account isn't actually running.
         permMode = PermissionMode(rawValue: p?.defaultPermissionMode ?? "") ?? AgentDefaults.defaultPermissionMode
         orchestration = p?.enableOrchestration ?? true
+        cardFreeTaskCreates = p?.cardFreeTaskAllowance ?? 8
         promptSuggestions = p?.suggestedReplies ?? true
         recaps = p?.showRecaps ?? true
         translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true

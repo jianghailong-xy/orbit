@@ -7,7 +7,7 @@ import OrbitKit
 // Send as written / Cancel. What each line says is `SessionTranslation.userFoot` / `replyFoot` in OrbitKit, where it
 // is tested; these only draw it and call the console's doors.
 
-/// What the open conversation can do about a translation, provided by `ConsoleView`. `on` is the
+/// What the open conversation can do about a translation, provided by `TranscriptHost`. `on` is the
 /// account's switch with the server able to translate: a reply streaming then is greyed (2A).
 struct TranslationActions: Equatable {
     var on: Bool
@@ -41,24 +41,6 @@ extension EnvironmentValues {
     var translationActions: TranslationActions? {
         get { self[TranslationActionsKey.self] }
         set { self[TranslationActionsKey.self] = newValue }
-    }
-}
-
-extension View {
-    /// Settings › Translation for everything drawn off `console`: an answered question keeps the language its card was
-    /// in, and a translated message's foot can do what frames 4–6 say. Every view that hosts a console's transcript
-    /// gives it — the session page and the panels (a schedule's run, a wiki or Drive chat) alike.
-    func sessionTranslation(_ console: ConsoleModel, user: User?) -> some View {
-        environment(\.questionTranslations, console.questionTranslations)
-            .environment(\.translationActions, TranslationActions(
-                on: SessionTranslation.isOn(user),
-                bilingual: SessionTranslation.bilingual(user?.preferences),
-                agentLanguage: SessionTranslation.agentLanguage(user?.preferences),
-                retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
-                sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
-                cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
-                retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
-                consoleID: ObjectIdentifier(console)))
     }
 }
 
@@ -171,7 +153,7 @@ struct InterleavedReplyView: View {
         }()
         let tailInLastPair: Bool = {
             guard tail != nil, case .pair(let pair, _)? = groups.last else { return false }
-            return pair.original != nil
+            return showsOriginal(for: pair)
         }()
         VStack(alignment: .leading, spacing: Self.pairSpacing) {
             ForEach(Array(groups.enumerated()), id: \.offset) { i, group in
@@ -212,8 +194,8 @@ struct InterleavedReplyView: View {
                         .padding(.bottom, pair.kind == .heading && i < runs.count - 1 ? Self.headingBottomTighten : 0)
                 }
             }
-            // The reply ends in a task list, or in a pair with no original (code, a table).
-            if let tail, !Self.endsInOriginal(runs) {
+            // The reply ends in a task list, or in a pair with no original (code, a table, a standalone settings card).
+            if let tail, !endsInOriginal(runs) {
                 tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
@@ -370,8 +352,20 @@ struct InterleavedReplyView: View {
     }
     #endif
 
-    private static func endsInOriginal(_ runs: [OrbitTaskRun<BilingualPairs.Pair>]) -> Bool {
-        if case .item(let pair)? = runs.last { return pair.original != nil }
+    /// Whether a pair draws its English original sub-line beneath the translated block.
+    /// Standalone `orbit-settings:` links render as `SettingsLinkCardView` (which already shows the
+    /// canonical English title and Settings path), so repeating the raw link beneath the card would
+    /// draw a redundant/dead link sub-line.
+    private func showsOriginal(for pair: BilingualPairs.Pair) -> Bool {
+        guard pair.original != nil else { return false }
+        if app?.linkCards != nil, OrbitLinkPlacement.loneSettingsPlace(pair.text) != nil {
+            return false
+        }
+        return true
+    }
+
+    private func endsInOriginal(_ runs: [OrbitTaskRun<BilingualPairs.Pair>]) -> Bool {
+        if case .item(let pair)? = runs.last { return showsOriginal(for: pair) }
         return false
     }
 
@@ -422,7 +416,7 @@ struct InterleavedReplyView: View {
     private func words(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
         VStack(alignment: .leading, spacing: Self.withinPairSpacing) {
             MarkdownView(source: pair.text)
-            if let original = pair.original {
+            if showsOriginal(for: pair), let original = pair.original {
                 #if os(macOS)
                 SelectableText(
                     segments: [ProseSegment(text: original, role: .bilingual, ink: .bilingual,

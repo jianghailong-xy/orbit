@@ -14,23 +14,38 @@ import OrbitKit
 // MARK: - what the conversation draws
 
 private struct ScheduledChatOpenScheduleKey: EnvironmentKey {
-    static let defaultValue: ((String) -> Void)? = nil
+    static let defaultValue: EquatableAction<String>? = nil
+}
+
+/// An answer with the links of its drawn Run now cards taken out. It holds the cards' schedules rather than a closure,
+/// so a redraw that changes none of them leaves the transcript's rows alone.
+struct AssistantTextFilter: Equatable {
+    /// Each answer's schedules whose cards are drawn, by the answer's id (`ScheduledChatTranscript.drawn`).
+    let drawn: [String: Set<String>]
+
+    func callAsFunction(_ bubble: AssistantBubble) -> AssistantBubble {
+        guard let ids = drawn[bubble.id] else { return bubble }
+        var shown = bubble
+        shown.text = ScheduledChatLogic.withoutDrawnOffers(bubble.text, drawn: ids)
+        shown.streamingText = ScheduledChatLogic.withoutDrawnOffers(bubble.streamingText, drawn: ids)
+        return shown
+    }
 }
 
 private struct AssistantTextFilterKey: EnvironmentKey {
-    static let defaultValue: ((AssistantBubble) -> AssistantBubble)? = nil
+    static let defaultValue: AssistantTextFilter? = nil
 }
 
 extension EnvironmentValues {
     /// Set inside a Scheduled chat: a change line's schedule name opens the schedule as the page does (board 4 ③).
-    var scheduledChatOpenSchedule: ((String) -> Void)? {
+    var scheduledChatOpenSchedule: EquatableAction<String>? {
         get { self[ScheduledChatOpenScheduleKey.self] }
         set { self[ScheduledChatOpenScheduleKey.self] = newValue }
     }
 
     /// Set inside a Scheduled chat: an answer as the transcript draws it, its Run now links taken out where their
     /// cards stand (`ScheduledChatLogic.withoutDrawnOffers`).
-    var assistantTextFilter: ((AssistantBubble) -> AssistantBubble)? {
+    var assistantTextFilter: AssistantTextFilter? {
         get { self[AssistantTextFilterKey.self] }
         set { self[AssistantTextFilterKey.self] = newValue }
     }
@@ -38,33 +53,23 @@ extension EnvironmentValues {
 
 /// A Scheduled chat's transcript (`runNow` set): each Run now card after its answer, in the place of the link it stands
 /// for — the answer's words drop that link, so the offer reads once; a change line's name opens its schedule on the
-/// page; and a Run now link no card stands for does nothing of its own. Any other chat's transcript is left as it is.
+/// page; and a Run now link no card stands for does nothing (`TranscriptHost`'s `openURL` discards it). Any other
+/// chat's transcript is left as it is.
 private struct ScheduledChatTranscript: ViewModifier {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
     let runNow: [ScheduledChatLogic.RunNowCard]?
 
     func body(content: Content) -> some View {
         if let runNow {
             let app = app
-            let openURL = openURL
             let byID = Dictionary(runNow.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let drawn = Self.drawn(runNow)
             content
                 .environment(\.transcriptChatCards, TranscriptChatCards(
                     cards: runNow.map { TranscriptChatCard(id: $0.id, turnId: $0.turnID) },
                     render: { id in byID[id].map { AnyView(ScheduledRunNowOffer(card: $0)) } ?? AnyView(EmptyView()) }))
-                .environment(\.assistantTextFilter, { bubble in
-                    guard let ids = drawn[bubble.id] else { return bubble }
-                    var shown = bubble
-                    shown.text = ScheduledChatLogic.withoutDrawnOffers(bubble.text, drawn: ids)
-                    shown.streamingText = ScheduledChatLogic.withoutDrawnOffers(bubble.streamingText, drawn: ids)
-                    return shown
-                })
-                .environment(\.scheduledChatOpenSchedule, { id in app.openScheduleFromChat(id) })
-                .environment(\.openURL, OpenURLAction { url in
-                    if url.scheme != ScheduledChatLogic.runNowScheme { openURL(url) }
-                    return .handled
+                .environment(\.assistantTextFilter, AssistantTextFilter(drawn: Self.drawn(runNow)))
+                .environment(\.scheduledChatOpenSchedule, EquatableAction(id: ObjectIdentifier(app)) { id in
+                    app.openScheduleFromChat(id)
                 })
         } else {
             content
@@ -165,13 +170,13 @@ struct ScheduledRunNowOffer: View {
 
 // MARK: - the toolbar button (board 1 ①, 4 ①)
 
-/// The page's Chat button: pressed while the chat is open, a spinner while a turn runs, an amber count while a card
-/// waits — read from the chats, never stored. A phone's toolbar shows the glyph alone.
+/// Scheduled's Chat toggle, backed by the shared `PageChatButton` with orthogonal working + waiting counts.
 struct ScheduledChatButton: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
+    var pillChrome: Bool = false
 
     private var glyphOnly: Bool {
         #if os(iOS)
@@ -183,34 +188,19 @@ struct ScheduledChatButton: View {
 
     var body: some View {
         if let chat = app.scheduledChat {
-            let look = chat.fab(ScheduledChatLogic.scope)
-            Button {
+            let counts = chat.chatButtonCounts(ScheduledChatLogic.scope)
+            PageChatButton(
+                open: chat.presented && !chat.asSheet,
+                working: counts.working,
+                needsYouCount: counts.needsYou,
+                compact: glyphOnly,
+                pillChrome: pillChrome,
+                label: ScheduledChatCopy.button,
+                countAccessibilityLabel: ScheduledChatCopy.waiting(counts.needsYou),
+                identifier: "scheduled-chat-button"
+            ) {
                 chat.toggleScheduled()
-            } label: {
-                HStack(spacing: 5) {
-                    if look.state == .working {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "bubble.left.and.bubble.right")
-                    }
-                    if !glyphOnly { Text(ScheduledChatCopy.button) }
-                    if look.count > 0 {
-                        Text(look.count > 99 ? "99+" : "\(look.count)")
-                            .font(.orbitMeta.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.orange, in: Capsule())
-                            .accessibilityLabel(ScheduledChatCopy.waiting(look.count))
-                    }
-                }
-                .padding(.horizontal, glyphOnly ? 0 : 4)
-                .foregroundStyle(chat.presented && !chat.asSheet ? Color.accentColor : Color.primary)
             }
-            .help(ScheduledChatCopy.button)
-            .accessibilityLabel(ScheduledChatCopy.button)
-            .accessibilityAddTraits(chat.presented ? .isSelected : [])
-            .accessibilityIdentifier("scheduled-chat-button")
         }
     }
 }
@@ -325,11 +315,17 @@ struct ScheduledChatDetail: View {
                     // The same card as the Wiki's and Drive's (`WikiChatSideCard`), filling the detail column.
                     WikiChatSideCard(chat: chat, scope: ScheduledChatLogic.scope)
                         .accessibilityIdentifier("scheduled-chat-panel")
+                } else if let column = app.selectedScheduleColumn {
+                    // A row's page, which a phone pushes (docs/mocks/schedule-run-session-ios, "Elsewhere 1"). The list
+                    // beside it presents the sheets.
+                    NavigationStack { ScheduleColumnPage(column: column, presents: false) }
                 } else {
                     placeholder
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)
+            // The column has one occupant (design D2): a row picked while the chat holds it closes the chat.
+            .onChange(of: app.scheduled?.rowPicks) { _, _ in if chat.presented { chat.closeByOwner() } }
             .scheduledChatLive(chat, sheet: false)
         } else {
             placeholder

@@ -182,6 +182,9 @@ test('a draining inbox fetch hands out control turns and running work, and no ne
   };
 
   await t.test('a draining fetch hands out interrupt, end, diff, withdraw, setconfig and a steer into the running turn', async () => {
+    // A withdraw goes out only within STEER_WITHDRAW_DELIVERY_WINDOW_MS of being filed, and the apiserver's boot above
+    // can take longer than that on a loaded machine: file it now, as a person would while the turn runs.
+    await sql.query(`UPDATE "conversation_turn" SET "created_at" = now() WHERE "id" = $1::uuid`, [withdraw]);
     assert.deepEqual(handed(await fetch(busy, '1')), [interrupt, 'interrupt']);
     assert.deepEqual(handed(await fetch(busy, '1')), [end, 'end']);
     assert.deepEqual(handed(await fetch(busy, '1')), [diff, 'diff']);

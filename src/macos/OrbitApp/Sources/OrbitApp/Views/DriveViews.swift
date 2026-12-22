@@ -34,8 +34,6 @@ struct DriveContentColumn: View {
 
 private struct DriveListColumn: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @Bindable var model: DriveModel
     @State private var renaming: String?
     @State private var renameText = ""
@@ -576,15 +574,13 @@ private struct DriveListColumn: View {
             }
             .layoutPriority(1)
         }
-        // The 44pt band centred on this 32pt head row, which starts 5 under the web's page top
-        // (`MacChromeLayout.webPageTop`): 4 lower than the web's 34pt row, as owner ruling E (2026-12-03) accepted.
-        // The 12 under it keeps the list on the web's line.
+        // The pre-bar 44pt band centred on this 32pt head row, 30pt into the white panel.
+        // The 12 under it keeps the list on its original line.
         .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 32))
-        .padding(.leading, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
-                                                         fullScreen: macWindowFullScreen))
+        .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 32) / 2)
+        .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter)
-        .padding(.top, MacChromeLayout.webPageTop + 5)
+        .padding(.top, 25 + 5)
         .padding(.bottom, 12)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
@@ -672,51 +668,58 @@ private struct DriveListColumn: View {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .help("New Folder (⇧⌘N)")
                 .disabled(model.searching)
-            headButton("Upload", glyph: "square.and.arrow.up", compact: compact) { pickUploads() }
+            headButton("Upload", glyph: "square.and.arrow.up", compact: compact, primary: true) { pickUploads() }
                 .keyboardShortcut("u", modifiers: .command)
                 .help("Upload (⌘U)")
-            agentsButton(compact: compact)
+            chatButton(compact: compact)
         }
         .fixedSize()
     }
 
-    private func headButton(_ title: String, glyph: String, compact: Bool, _ action: @escaping () -> Void) -> some View {
+    private func headButton(_ title: String, glyph: String, compact: Bool, primary: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: glyph).font(.orbitSubtext)
-                if !compact { Text(title).font(.orbitSidebarLabel) }
+                if !compact { Text(title).font(.orbitSidebarLabel.weight(primary ? .medium : .regular)) }
             }
-            .foregroundStyle(OrbitTokens.Palette.text1)
+            .foregroundStyle(primary ? Color.white : OrbitTokens.Palette.text1)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+            .background {
+                if primary {
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .fill(OrbitTokens.Palette.brand)
+                }
+            }
+            .overlay {
+                if !primary {
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
     }
 
-    /// The brand "Agents" button: opens the Drive chat's column, or folds it away again.
-    @ViewBuilder private func agentsButton(compact: Bool) -> some View {
+    /// Unified top-right Chat toggle for Drive: reflects chats, active uploads/syncs, and items needing the owner.
+    @ViewBuilder private func chatButton(compact: Bool) -> some View {
         if let chat = app.driveChat {
-            Button {
+            let counts = chat.chatButtonCounts(DriveChatLogic.scope)
+            let working = counts.working
+                || model.uploads.contains { $0.state != .done }
+                || model.syncs.contains { $0.running }
+            let needsYou = counts.needsYou + model.syncs.filter { $0.needsHandling }.count
+            PageChatButton(
+                open: chat.presented,
+                working: working,
+                needsYouCount: needsYou,
+                compact: compact,
+                identifier: "drive-chat-button"
+            ) {
                 if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "ellipsis.bubble").font(.orbitSubtext)
-                    if !compact { Text("Agents").font(.orbitSidebarLabel.weight(.medium)) }
-                }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .help("Agents")
-            .accessibilityLabel("Agents")
-            .accessibilityIdentifier("drive-chat-fab")
         }
     }
 

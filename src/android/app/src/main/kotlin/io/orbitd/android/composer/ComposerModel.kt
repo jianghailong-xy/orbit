@@ -30,6 +30,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     parent: CoroutineScope, val target: DraftTarget? = null,
     private val seedImage: suspend (remoteId: String, loadBytes: suspend () -> ByteArray?) -> Unit = { _, _ -> },
     private val onCatalogLoaded: (ComposerCatalog) -> Unit = {},
+    private val onDraftChanged: (sessionId: String, text: String, attachmentMimeTypes: List<String>) -> Unit = { _, _, _ -> },
     private val refresh: () -> Unit = {}) {
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
@@ -64,6 +65,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             // A message the last run left in the outbox comes back as its Not sent bubble, with Retry and Put back: never sent again by
             // itself (owner decision 2, 2026-11-27). Update in place so a catalog or opening bubble adopted from a draft survives restore.
             mutable.update { it.copy(draft = draft, loaded = true, busy = false, error = null) }
+            syncDraftPreview(draft)
             // An upload the last run left unfinished goes again from its saved copy: the chip spins, then lands or goes with why.
             draft.attachments.filter { it.remoteId == null }.forEach { retryUpload(it.id) }
         } catch (cancel: CancellationException) { throw cancel }
@@ -72,8 +74,13 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     }
 
     fun close() { job.cancel() }
+    private fun syncDraftPreview(draft: ComposerDraft = mutable.value.draft) {
+        if (target == null) onDraftChanged(sessionId, draft.text, draft.attachments.map { it.mime })
+    }
     private suspend fun persist() = disk.withLock {
-        auth.writeData(handle, DataKind.DRAFT, key, Wire.json.encodeToString(mutable.value.draft).encodeToByteArray())
+        val draft = mutable.value.draft
+        syncDraftPreview(draft)
+        auth.writeData(handle, DataKind.DRAFT, key, Wire.json.encodeToString(draft).encodeToByteArray())
     }
     private fun error(e: Exception) {
         mutable.update { it.copy(error = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e)
@@ -87,6 +94,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     fun edit(text: String, start: Int, end: Int, refs: Map<String, PickedReference>? = null) {
         if (!state.value.loaded) return
         mutable.update { it.copy(draft = it.draft.copy(text = text, selectionStart = start, selectionEnd = end, refs = refs ?: it.draft.refs)) }
+        syncDraftPreview()
         launch { persist() }
     }
     fun clearError() { mutable.update { it.copy(error = null) } }
@@ -601,13 +609,15 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         }
     }
     /**
-     * Put back in the composer (web `restoreUndelivered`, and `takeBackUndelivered` for a receipt): the words of a steer that was not
-     * delivered, back in the box under any draft as Withdraw returns them — an explicit press, so a draft keeps its place above them.
-     * Nothing is sent. A steer known only from the server's receipt names its turn ([discard]), which is then discarded (DELETE
-     * …/turns/:turnId) and its row gone from the tail; one the server keeps is said, and the words stay in the box.
+     * Put back in the composer (web `restoreUndelivered`, and `takeBackUndelivered` for a receipt): the words of a steer or failed
+     * pre-echo message that was not delivered, back in the box under any draft as Withdraw returns them — an explicit press, so a
+     * draft keeps its place above them. Nothing is sent. A steer known only from the server's receipt names its turn ([discard]),
+     * which is then discarded (DELETE …/turns/:turnId) and its row gone from the tail; one the server keeps is said, and the words
+     * stay in the box. Remote [files] from a failed pre-echo message are re-staged into the draft best-effort (and cached locally
+     * for thumbnails/previews) without re-uploading.
      */
-    fun putBack(words: String, discard: String? = null) {
-        if (!state.value.loaded || (words.isBlank() && discard == null)) return
+    fun putBack(words: String, discard: String? = null, files: List<StagedAttachment> = emptyList()) {
+        if (!state.value.loaded || (words.isBlank() && discard == null && files.isEmpty())) return
         val id = discard?.let { ObjectId.canonical(it) ?: it }
         if (id != null && (id in state.value.withdrawing || id in state.value.withdrawn)) return
         mutable.update { it.copy(draft = if (words.isBlank()) it.draft else it.draft.under(words.trim()),
@@ -615,6 +625,32 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         launch {
             try {
                 if (words.isNotBlank()) persist()
+                if (files.isNotEmpty()) {
+                    var stagedAny = false
+                    for (file in files) {
+                        val remoteId = file.remoteId ?: file.id
+                        if (state.value.draft.attachments.any { it.remoteId == remoteId }) continue
+                        val localId = UUID.randomUUID().toString()
+                        val bytes = runCatching { api.attachment(remoteId) }.getOrNull()?.takeIf { it.isNotEmpty() }
+                        if (bytes != null) {
+                            runCatching { auth.writeData(handle, DataKind.DRAFT, "$key:attachment:$localId", bytes) }
+                            if (file.mime.startsWith("image/")) seedImage(remoteId) { bytes }
+                        }
+                        val staged = StagedAttachment(
+                            id = localId,
+                            name = file.name,
+                            mime = file.mime,
+                            size = bytes?.size ?: file.size,
+                            remoteId = remoteId,
+                        )
+                        mutable.update { now ->
+                            if (now.draft.attachments.any { it.remoteId == remoteId }) now
+                            else now.copy(draft = now.draft.copy(attachments = now.draft.attachments + staged))
+                        }
+                        stagedAny = true
+                    }
+                    if (stagedAny) persist()
+                }
                 if (discard == null) return@launch
                 try { api.mutation("turns/$discard", method = HttpMethod.DELETE) }
                 catch (cancel: CancellationException) { throw cancel }

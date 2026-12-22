@@ -374,9 +374,11 @@ import {
   isHeldPastClaim,
   isReleased,
   releaseFinishedTheWork,
+  RELEASE_FAILURE_SELECT,
   RELEASE_WORK_SELECT,
   releaseWasFailure,
   releaseWasFailureFilter,
+  type ReleaseFailureFacts,
 } from '../common/session-release';
 import { GENERATING_SESSION_FILTER, isSessionGenerating } from '../common/session-generating';
 import {
@@ -492,6 +494,7 @@ import {
 import { deadLetterQueuedWatchWakes } from '../watches/watch-wake-drain';
 import { handBackLandingFixesOfSession, returnQueuedTurns } from '../projects/project-open-item';
 import { type OpenListBase, OpenListDeltaStore } from './open-list-delta';
+import { countOpenListSince } from './open-list-since-metrics';
 import { type OpenListVersionParts, openListEtag, readOpenListVersion, readOpenListVersionParts } from './open-list-version';
 import {
   SESSION_KIND_CONVERSATION,
@@ -1471,10 +1474,11 @@ export class SessionsService {
        */
       helpAsk?: HelpAskMarker;
       /**
-       * The owner's own door (POST /sessions): with Settings › Translation on, the opening message is
-       * laid down HELD in the session's own INSERT transaction and translated before the claim may hand
-       * the session out (turn-translation.ts). Words typed by a person only: a task run, a shell-first
-       * or attachments-only opening, a wiki chat and a Feishu mention are not translated.
+       * The owner's own door (POST /sessions, Wiki chat, Drive chat, Scheduled chat/change): with
+       * Settings › Translation on, the opening message is laid down HELD in the session's own INSERT
+       * transaction and translated before the claim may hand the session out (turn-translation.ts).
+       * Words typed by a person only: a task run, a shell-first or attachments-only opening, a Help
+       * Ask and a Feishu mention are not translated.
        */
       translate?: boolean;
       /**
@@ -1762,11 +1766,21 @@ export class SessionsService {
       if (!legacyRunnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
       await this.assertOwnedRunner(ownerId, legacyRunnerId);
     }
+    const sourceRemote = source.columns.sourceState !== 'UNBOUND' && source.columns.sourceRefAuthority === 'REMOTE'
+      ? (source.columns.sourceCodebaseId
+          ? (await this.prisma.projectCodebase.findUnique({
+              where: { id: source.columns.sourceCodebaseId },
+              select: { remoteName: true },
+            }))?.remoteName ?? 'origin'
+          : 'origin')
+      : undefined;
     const input: SessionStartInput = {
       ownerId, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
       workspace: workspace ?? undefined, accountPermissionMode, accountEffort, anchor: opts?.anchor,
       freeTrial, newWorkspaceTrialSeed: trialSeed, spawn: !!opts?.tree,
       worktree: wikiChat ? 'wiki' : source.columns.sourceKind === 'SESSION_FORK' ? 'fork' : undefined,
+      sourceRemote,
+      sourceRepoUrl: source.columns.sourceRepoUrl ?? undefined,
     };
     const ownerPick = opts?.credential?.kind === 'LOGIN' || opts?.credential?.kind === 'PAT';
     const start = selectMachine
@@ -1955,7 +1969,7 @@ export class SessionsService {
     let lostRunReleased = false;
     // Settings › Translation: the language the opening message is translated from, or null.
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
-    const heldFrom = opts?.translate && dto.skipTranslation !== true && !dto.taskId && !wikiChat && !driveChat && !opts.helpAsk && !dto.shell && !attachmentsAlone
+    const heldFrom = opts?.translate && dto.skipTranslation !== true && !dto.taskId && !opts.helpAsk && !dto.shell && !attachmentsAlone
       && !opts.externalSender && !opts.fence && dto.prompt.trim() && !isSlashCommand(dto.prompt)
       ? (await translationLanguages(this.prisma, ownerId))?.owner ?? null
       : null;
@@ -1971,8 +1985,8 @@ export class SessionsService {
             dto.workspaceId!,
             dto.prompt,
             wikiChat
-              ? { clientTurnId: wikiChat.clientTurnId, wikiContext: wikiChat.wikiContext, needsWorktree: true }
-              : { clientTurnId: driveChat!.clientTurnId, driveContext: driveChat!.driveContext, needsWorktree: false },
+              ? { clientTurnId: wikiChat.clientTurnId, wikiContext: wikiChat.wikiContext, needsWorktree: true, heldFrom }
+              : { clientTurnId: driveChat!.clientTurnId, driveContext: driveChat!.driveContext, needsWorktree: false, heldFrom },
             attachmentIds,
             insertSession,
           )
@@ -2035,8 +2049,10 @@ export class SessionsService {
     else if (opts?.externalSender && !newWorkspace && !dto.shell) await this.seedOpeningTurn(session, opts.externalSender);
     // A held opening starts being translated now that its session exists for everyone to see.
     if (heldFrom) {
+      const openingClientTurnId =
+        wikiChat?.clientTurnId ?? driveChat?.clientTurnId ?? SessionsService.initialTurnClientId(session.id);
       const opening = await this.prisma.conversationTurn.findUnique({
-        where: { sessionId_clientTurnId: { sessionId: session.id, clientTurnId: SessionsService.initialTurnClientId(session.id) } },
+        where: { sessionId_clientTurnId: { sessionId: session.id, clientTurnId: openingClientTurnId } },
         select: { id: true },
       });
       if (opening) this.startTurnTranslation(ownerId, session.id, opening.id, optimizedTranslation);
@@ -2215,6 +2231,8 @@ export class SessionsService {
       driveContext?: DriveChatContext | null;
       /** A wiki chat never runs in a shared checkout; a Drive chat works on the drive and may. */
       needsWorktree: boolean;
+      /** Settings › Translation: when set, lay the opening turn down HELD until translated. */
+      heldFrom?: TranslationLanguage | null;
     },
     attachmentIds: readonly string[],
     insertSession: (tx: Prisma.TransactionClient) => PromiseLike<S>,
@@ -2234,6 +2252,7 @@ export class SessionsService {
         sendIntent: 'NEXT_TURN',
         ...(chat.wikiContext ? { wikiContext: chat.wikiContext as unknown as Prisma.InputJsonValue } : {}),
         ...(chat.driveContext ? { driveContext: chat.driveContext as unknown as Prisma.InputJsonValue } : {}),
+        ...(chat.heldFrom ? heldTurnColumns(content, chat.heldFrom) : {}),
       });
       if (attachmentIds.length > 0) {
         // Still unscoped, as `create` found them; one taken by a task or another session since is left where it went.
@@ -4183,9 +4202,9 @@ export class SessionsService {
    * workspace can be doing with nobody generating in it, and the one thing `running` deliberately
    * does not cover; a stalled job is still counted, as `stalledJobs`, so a surface can say "no output
    * for a while" rather than either hiding the work or vouching for a job that may be hung.
-   * `needsYou` (a person owes the session an answer, or it failed with no retry armed — the Session
-   * list's Needs you section) is returned separately, and a session it counts is in none of `running`, `jobs` or
-   * `stalledJobs`:
+   * `needsYou` (a person owes the session an answer — pending approvals, live background-job or sub-agent
+   * cards, or owner decisions other than `START_REQUEST`, matching iOS `NeedsYouLogic.isCounted`) is returned
+   * separately, and a session it counts is in none of `running`, `jobs` or `stalledJobs`:
    * the Session list draws that row with the waiting glyph, not the spinner or the breathing
    * terminal, and the expanded sidebar shows its activity dot beside the count — where a turn
    * blocked on you would otherwise light the dot for work that is not moving.
@@ -4215,8 +4234,10 @@ export class SessionsService {
       openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] as string[] },
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
+      // Nor a wiki chat, which is in no session list either (listShape).
+      wikiChatSpaceId: null,
     } as const;
-    const [active, queued, tallies, diskHeld, capacityHeld, coordinatorEnded, sandboxQueued] = await Promise.all([
+    const [active, queued, tallies, diskHeld, capacityHeld, sandboxQueued] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
@@ -4230,7 +4251,6 @@ export class SessionsService {
       this.sessionTallies(ownerId, open),
       this.diskHeldWorkspaces(open),
       this.capacityHeldSessions(open),
-      this.pausedCoordinatorEndedWorkspaces(ownerId),
       this.sandboxQueuedParkedSessions(open),
     ]);
     const counts = new Map<
@@ -4256,10 +4276,6 @@ export class SessionsService {
       if (session.workspaceId) row(session.workspaceId).queued = session._count._all;
     }
     for (const workspaceId of tallies.needsYou.values()) row(workspaceId).needsYou += 1;
-    for (const { workspaceId, coordinatorId } of coordinatorEnded) {
-      if (coordinatorId && tallies.needsYou.has(coordinatorId)) continue;
-      row(workspaceId).needsYou += 1;
-    }
     for (const session of tallies.running) row(session.workspaceId).running += 1;
     for (const session of tallies.jobs) {
       if (session.stalled) row(session.workspaceId).stalledJobs += 1;
@@ -4334,7 +4350,7 @@ export class SessionsService {
    * a folder row, the sidebar's workspace row and the row glyphs cannot say two things.
    */
   private async sessionTallies(ownerId: string, open: Prisma.SessionWhereInput) {
-    const [running, jobs, blocked, jobCards, failed] = await Promise.all([
+    const [running, jobs, blocked, jobCards] = await Promise.all([
       // Rows rather than a `groupBy`, so a session that needs you can be taken back out by id.
       // These are the sessions in flight right now — a handful even for a busy account.
       this.prisma.session.findMany({
@@ -4384,14 +4400,6 @@ export class SessionsService {
           },
         },
       }),
-      // A failure nobody is retrying: released by a failed turn, with no retry armed. Nothing runs
-      // there until somebody picks it up, so the Session list files it under Needs you
-      // (lib/sessionGrouping.ts `sessionNeedsOwner`, OrbitKit `SessionTimeGrouping.needsOwner`), and
-      // the rail counts it with the rest of that section — as its own row only; see `foldedFailures`.
-      this.prisma.session.findMany({
-        where: { ...open, ...releaseWasFailureFilter(), retryAt: null },
-        select: { id: true, workspaceId: true },
-      }),
     ]);
     // The other half of "needs you": decisions only the account owner can take, waiting on the
     // conversation they are asked on. Not an `Approval` row and deliberately never one — see
@@ -4421,14 +4429,7 @@ export class SessionsService {
     for (const session of blocked) {
       if (!session.taskId || (await visibleQuestions(this.prisma, session.approvals)).length) visibleBlocked.push(session);
     }
-    // A failed member of a project is not a row of the list: it is folded into its project's row,
-    // which a failure does not light (web lib/sessionProjects.ts, `heldBy` and the row's `waiting`),
-    // so it is in no Needs you section and the rail leaves it out too. A task run the dispatcher
-    // started, failed and left for its coordinator is the common case, and a busy project has dozens.
-    // Folded is the list's rule: in a project, unless the project's coordinator runs in another
-    // workspace, where the member stays a row of its own.
-    const folded = await this.foldedFailures(failed.map((session) => session.id));
-    for (const session of [...visibleBlocked, ...awaitingDecision, ...failed.filter((f) => !folded.has(f.id))]) {
+    for (const session of [...visibleBlocked, ...awaitingDecision]) {
       if (!session.workspaceId || needsYou.has(session.id)) continue;
       needsYou.set(session.id, session.workspaceId);
     }
@@ -4483,52 +4484,6 @@ export class SessionsService {
       jobsHere.push({ id: session.id, workspaceId: session.workspaceId, stalled: bgJobsStalled(session, nowMs) });
     }
     return { needsYou, running: runningHere, jobs: jobsHere };
-  }
-
-  /** Open projects paused because their coordinator ended (`COORDINATOR_ENDED`): their project rows sit in
-   *  Needs you so the workspace rail counts them too. */
-  private async pausedCoordinatorEndedWorkspaces(
-    ownerId: string,
-  ): Promise<Array<{ projectId: string; workspaceId: string; coordinatorId: string | null }>> {
-    return this.prisma.$queryRaw<Array<{ projectId: string; workspaceId: string; coordinatorId: string | null }>>(Prisma.sql`
-      SELECT p.id::text AS "projectId",
-             COALESCE(c.workspace_id, m.workspace_id)::text AS "workspaceId",
-             c.id::text AS "coordinatorId"
-        FROM project p
-        LEFT JOIN session c ON c.id = p.coordinator_session_id AND c.deleted_at IS NULL
-        LEFT JOIN LATERAL (
-          SELECT s.workspace_id
-            FROM session s
-           WHERE s.owner_id = p.owner_id
-             AND s.completed_at IS NULL AND s.archived_at IS NULL AND s.deleted_at IS NULL
-             AND s.workspace_id IS NOT NULL
-             AND s.kind = 'CONVERSATION'
-             AND (${sessionProjectMembershipSql('s')} ->> 'projectId')::uuid = p.id
-           LIMIT 1
-        ) m ON true
-       WHERE p.owner_id = ${ownerId}::uuid
-         AND p.paused_at IS NOT NULL
-         AND p.paused_reason = 'COORDINATOR_ENDED'
-         AND p.status = 'OPEN'
-         AND COALESCE(c.workspace_id, m.workspace_id) IS NOT NULL`);
-  }
-
-  /** Of these sessions, the ones the workspace list folds into a project row rather than listing
-   *  (`workspaceSessionCounts`): a non-coordinator member of a project whose coordinator is not known to run
-   *  in another workspace than the session's own. A failed coordinator puts its own project row in Needs you,
-   *  so it is never folded out. */
-  private async foldedFailures(ids: readonly string[]): Promise<Set<string>> {
-    if (ids.length === 0) return new Set();
-    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT m.id FROM (
-        SELECT s.id, s.workspace_id, ${sessionProjectMembershipSql('s')} ->> 'projectId' AS project_id
-          FROM session s WHERE s.id = ANY(${[...ids]}::uuid[])
-      ) m
-      JOIN project p ON p.id = m.project_id::uuid
-      LEFT JOIN session c ON c.id = p.coordinator_session_id
-      WHERE (c.workspace_id IS NULL OR c.workspace_id = m.workspace_id)
-        AND (p.coordinator_session_id IS NULL OR m.id <> p.coordinator_session_id)`);
-    return new Set(rows.map((row) => row.id));
   }
 
   /** The Open list's data version; see open-list-version.ts. Only the flat list reads it, for the
@@ -4697,6 +4652,7 @@ export class SessionsService {
       // a workspace's own sessions (docs/scheduled-tasks-design.md §7.4): every other view, folder and project read,
       // and the delta that reads this, leave it out. `listRowsByIds` names its sessions: a link card to a run is by id.
       // A schedule's change conversation (§8.2) is in no list at all: it is reached from its schedule.
+      // Nor is a wiki chat (`wiki_chat_space_id`): it is listed beside its space's wiki, and opened from there.
       visibility: view === 'system'
         ? visibility
         : filters.scheduled
@@ -4715,7 +4671,7 @@ export class SessionsService {
                      AND ct.delivered_at IS NOT NULL
                 )
               )`
-          : Prisma.sql`(${visibility}) AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')`,
+          : Prisma.sql`(${visibility}) AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE') AND s.wiki_chat_space_id IS NULL`,
       orderBy,
       pageLimit,
     } };
@@ -4834,8 +4790,12 @@ export class SessionsService {
         })
       : undefined;
     if (since && version !== undefined && this.openListDelta.unchanged(ownerId, scope, since, version)) {
+      countOpenListSince('unchanged');
       return { full: false as const, upserts: [], removedIds: [], cursor: since };
     }
+    // Why this read would be the whole list, read before the build: answering records the new cursor, which may
+    // be `since` itself. A snapshot held here now but evicted while the rows were built still ends up `full`.
+    const miss = since === undefined ? undefined : this.openListDelta.miss(ownerId, scope, since);
     // A runner's heartbeat restamps every row it hosts every 30 seconds; with a few runners that
     // alone would resend most of the list on most polls. The clients that read this delta draw
     // nothing from the raw timestamp — what it decides (the queue gate, capabilities) are fields of
@@ -4871,6 +4831,7 @@ export class SessionsService {
         );
       }
     }
+    if (since !== undefined) countOpenListSince(delta.full ? miss ?? 'full' : 'delta');
     if (delta.full) return delta;
     // Rows have their `id` rewritten to the public spelling on the way out; bare id lists are not
     // walked by that pass, so they are spelled here to match.
@@ -5235,6 +5196,7 @@ export class SessionsService {
       this.prisma.$queryRaw<ListingScoped[]>(Prisma.sql`
         SELECT s.id, s.folder_id AS "folderId", s.pinned_at AS "pinnedAt", s.listed_at AS "listedAt",
                s.created_at AS "createdAt", s.last_turn_at AS "lastTurnAt",
+               s.title, s.updated_at AS "updatedAt",
                COALESCE(s.completed_at, s.archived_at) AS "completedAt",
                (${sessionProjectMembershipSql('s')} ->> 'projectId') AS "projectId",
                -- What the row's attention section reads (Open only): the words and facts readSessionPhaseFields
@@ -5267,6 +5229,7 @@ export class SessionsService {
         : opts.view === 'completed' ? { NOT: { completedAt: null, archivedAt: null } } : {}),
       sessionKind: SESSION_KIND_CONVERSATION,
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
+      wikiChatSpaceId: null,
     };
     // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
     const tallies = async () => {
@@ -5385,7 +5348,8 @@ export class SessionsService {
   ): Promise<ListingSession[]> {
     const place = (s: ListingScoped, row: ListingRowFacts | null): ListingSession => ({
       id: s.id, folderId: s.folderId, pinnedAt: s.pinnedAt, listedAt: s.listedAt, createdAt: s.createdAt,
-      lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId, row,
+      lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId,
+      title: s.title, updatedAt: s.updatedAt, row,
     });
     if (view === 'completed' || scoped.length === 0) return scoped.map((s) => place(s, null));
     const [cards, decisions, sandboxQueued] = await Promise.all([
@@ -6823,8 +6787,15 @@ export class SessionsService {
    * guest's message, which no other guest reads before it is delivered (the guest reads their own at /turns).
    */
   async guestQueuedMessages(sessionId: string): Promise<GuestQueuedMessage[]> {
-    const session = await this.prisma.session.findFirst({ where: { id: sessionId, deletedAt: null }, select: { ownerId: true } });
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, deletedAt: null },
+      select: { ownerId: true, ...RELEASE_FAILURE_SELECT },
+    });
     if (!session) throw linkNotFound();
+    // Failed sessions keep their un-echoed carrying turn in `listQueuedTurns('active')` so the
+    // owner can still read what they sent above RunNeverStartedCard; it is not waiting to be
+    // delivered, so a guest view must not label it Queued.
+    if (releaseWasFailure(session)) return [];
     const turns = (await this.listQueuedTurns(session.ownerId, sessionId, 'active')).filter(
       (t) => t.kind === 'message' && !t.delivery && !t.authoredByOrbit && !t.sessionMessage && !t.sessionReplies
         && (!t.translation || t.translation.state === 'DONE' || t.translation.state === 'SENT_AS_WRITTEN'),
@@ -8265,6 +8236,15 @@ export class SessionsService {
     return chatFiledItsOpening(session) && turn.seq === 1;
   }
 
+  /** Whether `turn` is the session's opening prompt, either seeded (`initial-`) or filed with the session (`writeChat`). */
+  private static isOpeningTurn(
+    session: { id: string; wikiChatSpaceId: string | null; openedBy: string },
+    turn: { clientTurnId: string | null; seq: number },
+  ): boolean {
+    return turn.clientTurnId === SessionsService.initialTurnClientId(session.id)
+      || SessionsService.isChatOpeningTurn(session, turn);
+  }
+
   /** The fixed clientTurnId of the seeded first turn (the prompt) — see ensurePromptSeeded
    *  / queue.service.buildSession. It's a real PENDING message turn but isn't a withdrawable
    *  queued follow-up, so the queued-turn list/cancel paths exclude it. */
@@ -8558,16 +8538,16 @@ export class SessionsService {
     // before Drive.
     if (sameSessionCopyOf.size > 0) {
       await tx.$executeRaw`
-        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, sha256, data)
-        SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.file_name, a.sha256, a.data
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, width, height, file_name, sha256, data)
+        SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.width, a.height, a.file_name, a.sha256, a.data
           FROM unnest(ARRAY[${Prisma.join([...sameSessionCopyOf.keys()])}]::uuid[],
                       ARRAY[${Prisma.join([...sameSessionCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
           JOIN "attachment" a ON a.id = c.source_id`;
     }
     if (verifierCopyOf.size > 0) {
       await tx.$executeRaw`
-        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, label, sha256, data)
-        SELECT c.copy_id, a.owner_id, ${sessionId}::uuid, a.mime_type, a.size_bytes, a.file_name, a.label, a.sha256, a.data
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, width, height, file_name, label, sha256, data)
+        SELECT c.copy_id, a.owner_id, ${sessionId}::uuid, a.mime_type, a.size_bytes, a.width, a.height, a.file_name, a.label, a.sha256, a.data
           FROM unnest(ARRAY[${Prisma.join([...verifierCopyOf.keys()])}]::uuid[],
                       ARRAY[${Prisma.join([...verifierCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
           JOIN "attachment" a ON a.id = c.source_id
@@ -9410,7 +9390,8 @@ export class SessionsService {
       if (session.deletedAt || isReleased(session) || session.cancelRequestedAt) {
         return { ended: true as const };
       }
-      const steerTarget = turn.sendIntent == null && turn.clientTurnId !== SessionsService.initialTurnClientId(sessionId)
+      const isOpening = SessionsService.isOpeningTurn(session, turn);
+      const steerTarget = turn.sendIntent == null && !isOpening
         ? await this.steerTargetIfLive(tx, sessionId, session)
         : null;
       const updated = await tx.conversationTurn.update({
@@ -9424,7 +9405,7 @@ export class SessionsService {
         },
       });
       runnerId = session.assignedRunnerId;
-      if (turn.clientTurnId === SessionsService.initialTurnClientId(sessionId) && session.startedAt == null
+      if (isOpening && session.startedAt == null
         && session.taskId == null && isAppClient(session.openingSenderClient)) {
         overLimitFor = session.ownerId;
       }
@@ -9861,6 +9842,33 @@ export class SessionsService {
    *  they bridge the dequeue → first-user-event window and, as the executable head, remain
    *  accepted/non-cancellable. Splitting the head probe from the returned-row query would let a
    *  lease/complete between the two make one response contradict itself. */
+  /** Fields read for each turn row in `listQueuedTurns` and its failed-turn fallback. */
+  private static readonly listedTurnSelect = {
+    id: true,
+    seq: true,
+    clientTurnId: true,
+    kind: true,
+    targetTurnId: true,
+    deliveryStatus: true,
+    deliveryFailureCode: true,
+    deliveryFailureReason: true,
+    status: true,
+    outcome: true,
+    error: true,
+    deliveredAt: true,
+    content: true,
+    createdAt: true,
+    senderSessionId: true,
+    externalSenderSource: true,
+    externalSenderName: true,
+    displayPrompt: true,
+    translationState: true,
+    translationLang: true,
+    translationFailureReason: true,
+    translationHttpStatus: true,
+    attachments: { select: { id: true, mimeType: true, fileName: true } },
+  } as const satisfies Prisma.ConversationTurnSelect;
+
   listQueuedTurns(ownerId: string, id: string, view: 'active'): Promise<ListedActiveTurn[]>;
   listQueuedTurns(ownerId: string, id: string, view?: undefined): Promise<ListedQueuedTurn[]>;
   async listQueuedTurns(
@@ -9876,7 +9884,7 @@ export class SessionsService {
       // And, for the active view, whether its opening is still only the prompt on the row (below).
       select: {
         id: true, ownerId: true, taskId: true, runSource: true, wikiChatSpaceId: true, openedBy: true, promptByOrbit: true,
-        ...TURN_STATE_SELECT, numTurns: true, importedAt: true, prompt: true, createdAt: true,
+        ...RELEASE_FAILURE_SELECT, numTurns: true, importedAt: true, prompt: true, createdAt: true,
       },
     });
     if (!session) throw new NotFoundException('session not found');
@@ -9901,35 +9909,16 @@ export class SessionsService {
       orderBy: { seq: 'asc' },
       // Carry each queued turn's image refs so the composer can still render them after a
       // reload (the local object-URL previews are gone by then) — e.g. an image-only turn.
-      select: {
-        id: true,
-        seq: true,
-        clientTurnId: true,
-        kind: true,
-        targetTurnId: true,
-        deliveryStatus: true,
-        deliveryFailureCode: true,
-        deliveryFailureReason: true,
-        status: true,
-        outcome: true,
-        error: true,
-        deliveredAt: true,
-        content: true,
-        createdAt: true,
-        senderSessionId: true,
-        externalSenderSource: true,
-        externalSenderName: true,
-        displayPrompt: true,
-        translationState: true,
-        translationLang: true,
-        translationFailureReason: true,
-        translationHttpStatus: true,
-        attachments: { select: { id: true, mimeType: true, fileName: true } },
-      },
+      select: SessionsService.listedTurnSelect,
     });
-    const initialClientTurnId = SessionsService.initialTurnClientId(id);
+    const isOpeningTurn = (turn: { clientTurnId: string | null; seq: number }) =>
+      SessionsService.isOpeningTurn(session, turn);
     const turns = view === 'active'
-      ? [...(await this.unseededOpening(session, listedTurns)), ...listedTurns]
+      ? [
+          ...(await this.unseededOpening(session, listedTurns)),
+          ...(await this.failedUnechoedTurn(session, listedTurns)),
+          ...listedTurns,
+        ]
       : listedTurns;
     // A held message is not executable until it is released, so it is never the head.
     // Nor is a bounced one, which no runner will ever take.
@@ -9950,9 +9939,8 @@ export class SessionsService {
       // it out. The active view lists it: until the runner's echo of it lands it is the session's
       // first message, and a client opening a session no runner has taken yet draws it from here.
       // A held opening is listed in both views: until it is translated the queue is the only place its chip is.
-      .filter((turn) => turn.status === HELD_TURN_STATUS || ((turn.clientTurnId !== initialClientTurnId
+      .filter((turn) => turn.status === HELD_TURN_STATUS || ((!isOpeningTurn(turn)
           || (view === 'active' && turn.kind === 'message'))
-        && !SessionsService.isChatOpeningTurn(session, turn)
         && (!isPlatformContentTurn(turn.clientTurnId) || wakeContent.has(turn.id))))
       .map((turn) => ({
         turn,
@@ -10067,7 +10055,7 @@ export class SessionsService {
           ...cards.get(turn.id),
           ...(isOrbitAuthoredTurnOf(session, turn.clientTurnId) ? { authoredByOrbit: true as const } : {}),
           ...(turnTranslationOf(turn) ? { translation: turnTranslationOf(turn) } : {}),
-          ...(turn.clientTurnId === initialClientTurnId ? { opening: true as const } : {}),
+          ...(isOpeningTurn(turn) ? { opening: true as const } : {}),
           content,
           createdAt: turn.createdAt.toISOString(),
           attachments: turn.attachments.map((attachment) => ({
@@ -10114,12 +10102,19 @@ export class SessionsService {
       select: { id: true },
     });
     if (seeded) return [];
+    return [await this.syntheticOpeningTurn(session, key)];
+  }
+
+  private async syntheticOpeningTurn(
+    session: { id: string; prompt: string; createdAt: Date },
+    key: string,
+  ) {
     const attachments = await this.prisma.attachment.findMany({
       where: { sessionId: session.id, turnId: null },
       orderBy: { createdAt: 'asc' },
       select: { id: true, mimeType: true, fileName: true },
     });
-    return [{
+    return {
       id: openingTurnId(session.id),
       seq: 0,
       clientTurnId: key,
@@ -10143,7 +10138,64 @@ export class SessionsService {
       translationFailureReason: null,
       translationHttpStatus: null,
       attachments,
-    }];
+    };
+  }
+
+  /**
+   * The carrying turn of a session stopped on a failure, when the runner never echoed a `user`
+   * event for it (e.g. runtime failed to initialize, runner went offline, or source refused before
+   * any engine started). Without this, the session opens with only the failure banner and no trace
+   * of the message the user sent.
+   *
+   * Reads the latest work turn with a recorded outcome so an earlier un-echoed failure is never
+   * resurrected past a later succeeded or echoed turn (or a failed `!` shell turn). Falls back to
+   * the seeded opening turn (or the unseeded `session.prompt` + turn-less uploads) only on a
+   * 0-turn failed session with no outcome-bearing turn row. Caller's `announcedTurnIds` check
+   * filters out any turn that already has a durable `user` event.
+   */
+  private async failedUnechoedTurn(
+    session: {
+      id: string; numTurns: number; importedAt: Date | null; prompt: string;
+      wikiChatSpaceId: string | null; openedBy: string; createdAt: Date;
+    } & ReleaseFailureFacts,
+    listed: ReadonlyArray<{ id: string; clientTurnId: string | null }>,
+  ) {
+    if (!releaseWasFailure(session) || session.importedAt) return [];
+    const select = SessionsService.listedTurnSelect;
+    const latestOutcome = await this.prisma.conversationTurn.findFirst({
+      where: {
+        sessionId: session.id,
+        kind: { in: ['message', 'shell'] },
+        outcome: { not: null },
+        NOT: BOUNCED_TURN_WHERE,
+      },
+      orderBy: { seq: 'desc' },
+      select,
+    });
+    if (latestOutcome) {
+      if (latestOutcome.outcome !== 'FAILED' || latestOutcome.kind !== 'message') return [];
+      if (listed.some((row) => row.id === latestOutcome.id)) return [];
+      return [latestOutcome];
+    }
+    if (session.numTurns !== 0) return [];
+    const key = SessionsService.initialTurnClientId(session.id);
+    const turn = chatFiledItsOpening(session)
+      ? await this.prisma.conversationTurn.findFirst({
+          where: { sessionId: session.id, seq: 1, kind: 'message' },
+          select,
+        })
+      : await this.prisma.conversationTurn.findUnique({
+          where: { sessionId_clientTurnId: { sessionId: session.id, clientTurnId: key } },
+          select,
+        });
+    if (turn) {
+      if (turn.kind !== 'message' || listed.some((row) => row.id === turn.id)) return [];
+      return [turn];
+    }
+    if (!session.prompt || chatFiledItsOpening(session) || listed.some((row) => row.clientTurnId === key)) {
+      return [];
+    }
+    return [await this.syntheticOpeningTurn(session, key)];
   }
 
   /** What each of the session's still-queued wake turns has to say, by turn id.
@@ -10252,9 +10304,9 @@ export class SessionsService {
         // queue-slot bookkeeping, since it holds none. Never a held opening, which is the session's prompt.
         const held = await tx.conversationTurn.findFirst({
           where: { id: turnId, sessionId: id, status: HELD_TURN_STATUS },
-          select: { status: true, clientTurnId: true },
+          select: { status: true, clientTurnId: true, seq: true },
         });
-        if (held?.status === HELD_TURN_STATUS && held.clientTurnId !== SessionsService.initialTurnClientId(id)) {
+        if (held?.status === HELD_TURN_STATUS && !SessionsService.isOpeningTurn(session, held)) {
           await deleteTurnsKeepingAttachments(tx, { id: turnId, sessionId: id, status: HELD_TURN_STATUS });
           return null;
         }
@@ -10447,7 +10499,7 @@ export class SessionsService {
         !turn
         || turn.kind !== 'message'
         || turn.status !== 'PENDING'
-        || turn.clientTurnId === SessionsService.initialTurnClientId(id)
+        || SessionsService.isOpeningTurn(session, turn)
       ) {
         throw new ConflictException('message already started or not found');
       }
@@ -14795,7 +14847,7 @@ export class SessionsService {
       ? await this.prisma.session.groupBy({
           by: ['folderId'],
           // Open sessions only, as the list's Open view has them: a completed one is not counted.
-          where: { ownerId, deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, folderId: { in: folders.map((f) => f.id) } },
+          where: { ownerId, deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, wikiChatSpaceId: null, folderId: { in: folders.map((f) => f.id) } },
           _count: { _all: true },
         })
       : [];
@@ -14899,7 +14951,7 @@ export class SessionsService {
       SELECT s.id FROM "session" s
       WHERE s.owner_id = ${ownerId}::uuid AND s.workspace_id = ${workspaceId}::uuid
         AND s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION' AND s.help_ask IS NULL
-        AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')`;
+        AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE') AND s.wiki_chat_space_id IS NULL`;
     let purged = 0;
     for (const { id } of rows) {
       try {

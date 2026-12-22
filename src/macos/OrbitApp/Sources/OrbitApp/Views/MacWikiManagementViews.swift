@@ -80,7 +80,7 @@ struct MacWikiActivityPage: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - containerWidth) > 1 { containerWidth = w }
         }
@@ -497,7 +497,7 @@ struct MacWikiJobPage: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
     }
 }
 
@@ -771,7 +771,7 @@ struct MacWikiEntryDrawer: View {
                 }
             }
         }
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
     }
 
     private func drawerSection<C: View>(_ title: String, count: Int? = nil, last: Bool = false, @ViewBuilder content: () -> C) -> some View {
@@ -948,7 +948,7 @@ struct MacWikiRunDrawer: View {
                 .padding(20)
             }
         }
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
     }
 
     private func runRowView(_ row: WikiModeLogic.RunRow) -> some View {
@@ -977,6 +977,7 @@ struct MacWikiRunDrawer: View {
 struct MacWikiReviewPage: View {
     @Environment(AppModel.self) private var model
     let cards: [WikiLogic.ReviewCard]
+    var mode: WikiReviewMode = .manual
     var entry: (String) -> WikiEntry? = { _ in nil }
     var now: Date = Date()
     var busy = false
@@ -1047,7 +1048,7 @@ struct MacWikiReviewPage: View {
                             .foregroundStyle(OrbitTokens.Palette.text3)
                         autoRow(WikiCopy.reinforce, WikiCopy.reinforceNote)
                         autoRow(WikiCopy.challenge, WikiCopy.challengeNote)
-                        (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNote))
+                        (Text(WikiCopy.alwaysAsks).bold() + Text(" · " + WikiCopy.alwaysAsksNoteIn(mode)))
                             .font(.orbitNote)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                             .padding(10)
@@ -1063,7 +1064,7 @@ struct MacWikiReviewPage: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
     }
 
     private func autoRow(_ title: String, _ note: String) -> some View {
@@ -1277,14 +1278,19 @@ struct MacWikiSettingsPage: View {
                     }
                 }
 
-                // 4. Trash
-                settingsCard(WikiModeLogic.SettingsSection.trash.title) {
+                // 4. Danger Zone (Move to Trash)
+                settingsCard(WikiModeLogic.SettingsSection.trash.title, titleColor: OrbitTokens.Palette.error) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(alignment: .center, spacing: 12) {
-                            Text(WikiModeCopy.trashNote)
-                                .font(.orbitNote)
-                                .foregroundStyle(OrbitTokens.Palette.text2)
-                                .fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(WikiModeCopy.trashTitle)
+                                    .font(.orbitListTitle.weight(.semibold))
+                                    .foregroundStyle(OrbitTokens.Palette.text1)
+                                Text(WikiModeCopy.trashNote)
+                                    .font(.orbitNote)
+                                    .foregroundStyle(OrbitTokens.Palette.text2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                             Spacer(minLength: 8)
                             Button(WikiModeCopy.trashOpen, action: actions.moveToTrash)
                                 .buttonStyle(MacWebButtonStyle(kind: .danger))
@@ -1316,16 +1322,17 @@ struct MacWikiSettingsPage: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .disabled(busy)
     }
 
-    private func settingsCard<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+    private func settingsCard<C: View>(_ title: String, titleColor: Color = OrbitTokens.Palette.text1,
+                                       @ViewBuilder content: () -> C) -> some View {
         MacWikiCard {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title)
                     .font(.orbitCardTitle)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .foregroundStyle(titleColor)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                 Divider().overlay(OrbitTokens.Palette.borderSubtle)
@@ -1370,27 +1377,6 @@ struct MacWikiSettingsPage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            if value == .automatic {
-                HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(WikiModeCopy.spotCheck)
-                            .font(.orbitListSubtitle.weight(.medium))
-                            .foregroundStyle(OrbitTokens.Palette.text1)
-                        Text(WikiModeCopy.spotCheckNote)
-                            .font(.orbitLabel)
-                            .foregroundStyle(OrbitTokens.Palette.text3)
-                    }
-                    Spacer(minLength: 8)
-                    Toggle("", isOn: Binding(get: { space.settings?.automaticSpotChecks == true },
-                                             set: { actions.setSpotChecks($0) }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .disabled(mode != .automatic)
-                }
-                .padding(.leading, 26)
-                .opacity(mode == .automatic ? 1 : 0.5)
-            }
         }
         .padding(12)
         .background(on ? OrbitTokens.Palette.brandTint.opacity(0.45) : OrbitTokens.Palette.bgBase,
@@ -1512,7 +1498,7 @@ struct MacWikiTrashPage: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .disabled(busy)
     }
 }

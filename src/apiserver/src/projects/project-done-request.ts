@@ -42,6 +42,7 @@ import {
   taskLanding,
   type CriterionLanding,
 } from './project-criterion-landing';
+import { shownCandidateState } from './landing-owner-review';
 import { readCriterionSatisfaction } from './project-criterion-satisfaction';
 import { START_REQUEST_KIND } from './project-start-request';
 
@@ -188,7 +189,9 @@ export async function readDoneState(
           state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { id: true, landingId: true, state: true, sourceTaskIds: true },
+        select: {
+          id: true, landingId: true, state: true, sourceTaskIds: true, ownerApprovalQueuedAt: true, approvalQueuedBy: true,
+        },
       })
     : [];
   const coveredLandingIds = new Set(
@@ -206,7 +209,7 @@ export async function readDoneState(
       .map((candidate) => ({
         integrationJobId: candidate.id,
         kind: 'LAND_CANDIDATE',
-        state: candidate.state,
+        state: shownCandidateState(candidate),
         taskId: null,
       })),
   ];
@@ -351,8 +354,9 @@ const UNLANDED: Record<CriterionLandingReason, (ordinal: number) => [string, str
   ],
   ON_PROJECT_BRANCH: (n) => [
     `criterion ${n}'s work is on the project branch and not yet on main`,
-    'It reaches main when the project branch is merged into main. If the owner should record the '
-      + 'project done before that, name it as a gap with what you checked.',
+    'Submit a landing candidate onto main with landing_submit_candidate so the project branch reaches '
+      + 'main. Only if the owner should record the project done before merging, name it as a gap with '
+      + 'what you checked.',
   ],
   NOTHING_TO_LAND: (n) => [
     `criterion ${n}'s work made no commits of its own, so there is nothing to land and no merge for a `
@@ -588,17 +592,25 @@ export function doneRequestDeclineMessage(
         + `${criterion}${reason} Next: ${warning.requiredAction}${tasks}${items}${jobs}`;
     }).join('\n')
     : 'None.';
-  return [
+  const hasCoordinatorRequest = Boolean(request.judgment?.trim()) || request.gaps.length > 0;
+  const lines = [
     `From Orbit · owner says not yet for “${DONE_REQUEST_TITLE}”.`,
     `What’s missing before it’s done? ${note}`,
-    `Coordinator judgment: ${request.judgment}`,
-    'Gaps the coordinator named:',
-    gaps,
+  ];
+  if (hasCoordinatorRequest) {
+    lines.push(
+      `Coordinator judgment: ${request.judgment}`,
+      'Gaps the coordinator named:',
+      gaps,
+    );
+  }
+  lines.push(
     'Warnings on the card:',
     warnings,
-    'After the missing work is complete, call project_request_done again.',
+    'After the missing work is complete, land the work onto main or call project_request_done again.',
     `Answered at ${declinedAt.toISOString()}.`,
-  ].join('\n');
+  );
+  return lines.join('\n');
 }
 
 /**

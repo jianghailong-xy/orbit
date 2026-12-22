@@ -44,7 +44,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type {
   PlanUsage,
@@ -98,7 +98,7 @@ import { MachineOsIcon } from '../lib/machineOs';
 import { setupTitle } from '../lib/machineSetupCopy';
 import { useThemeMode, type ThemeMode } from '../lib/theme';
 import { useToast } from '../lib/toast';
-import { activeSessionDrag, dragCarriesSession, workspaceDropTakes, type DraggedSession } from '../lib/sessionDrag';
+import { hoveredWorkspaceDrop, registerWorkspaceDropHandler, subscribeWorkspaceDropHover, type DraggedSession } from '../lib/sessionDrag';
 import { useSessionWorkspaceDrop } from './SessionMoveModal';
 import {
   projectIsWorking,
@@ -115,6 +115,8 @@ import { compatibleUuid } from '../lib/uuid';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
+import { useGuide } from '../lib/guide';
+import { useGuideAvailable } from '../lib/guideSwitch';
 import { OPTIMIZE_LABELS } from '../lib/settingsChange';
 import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
 
@@ -564,6 +566,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     if (!folded) setUnfolded(false);
   }, [folded]);
   const collapsed = kept || (folded && !unfolded);
+  // The guide's panel (lib/guide): its ✦ entrance sits in the footer below, beside the avatar.
+  const { open: guideOpen, toggleGuide } = useGuide();
+  const guideAvailable = useGuideAvailable();
   const toggleCollapsed = useCallback(() => {
     if (folded && !kept) {
       setUnfolded((u) => !u);
@@ -791,10 +796,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   const openTopNav = useCallback(
     (key: string, lit: string = sel) => {
       onNavigate?.();
-      if (key === lit) return;
+      if (key === lit && loc.pathname === `/${key}`) return;
       navigate(`/${key}`);
     },
-    [navigate, onNavigate, sel],
+    [navigate, onNavigate, sel, loc.pathname],
   );
 
   // Cmd/Ctrl + P opens Projects from every route. Like the other modifier shortcuts, it remains
@@ -1428,6 +1433,20 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             </button>
           }
         />
+        {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
+            closing the guide's own panel. On the collapsed rail it stacks under the avatar. Not drawn on a server
+            with no guide (no DeepSeek key, lib/guideSwitch). */}
+        {guideAvailable && <Tooltip content="Guide">
+          <button
+            type="button"
+            className={`tp-guide${guideOpen ? ' active' : ''}`}
+            aria-label="Guide"
+            aria-pressed={guideOpen}
+            onClick={toggleGuide}
+          >
+            <span aria-hidden>✦</span>
+          </button>
+        </Tooltip>}
       </div>
 
       <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />
@@ -1688,35 +1707,28 @@ export function WorkspaceRow({
   // turn, with nothing here running. Any other mark says more, and a running workspace is not stuck.
   const showWaiting = (waiting > 0 || queued > 0) && !running && !offline && !showDiskBadge && !managedRest(managed);
   const waitingTitle = waiting > 0 ? waitingMarkHint(waiting, runnerLabel) : QUEUED_LABEL;
-  const [dropHover, setDropHover] = useState(false);
-  const takes = (e: ReactDragEvent): boolean =>
-    !!onSessionDrop && dragCarriesSession(e.dataTransfer?.types) && workspaceDropTakes(activeSessionDrag(), workspace.id);
+  const [dropHover, setDropHover] = useState(() => hoveredWorkspaceDrop() === workspace.id);
+  const sessionDropRef = useRef(onSessionDrop);
+  sessionDropRef.current = onSessionDrop;
+  const canDropSession = !!onSessionDrop;
+  useEffect(() => {
+    if (!canDropSession) {
+      setDropHover(false);
+      return;
+    }
+    setDropHover(hoveredWorkspaceDrop() === workspace.id);
+    const unsubHover = subscribeWorkspaceDropHover((id) => setDropHover(id === workspace.id));
+    const unsubDrop = registerWorkspaceDropHandler(workspace.id, (session) => sessionDropRef.current?.(session));
+    return () => {
+      unsubHover();
+      unsubDrop();
+    };
+  }, [canDropSession, workspace.id]);
   const row = (
     <div
+      data-workspace-drop-id={canDropSession ? workspace.id : undefined}
       className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}${dropHover ? ' drop-target' : ''}`}
       onClick={() => onOpen(workspace)}
-      onDragEnter={(e) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        setDropHover(true);
-      }}
-      onDragOver={(e) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        if (!dropHover) setDropHover(true);
-      }}
-      onDragLeave={(e) => {
-        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        setDropHover(false);
-      }}
-      onDrop={(e) => {
-        const dragged = activeSessionDrag();
-        setDropHover(false);
-        if (!takes(e) || !workspaceDropTakes(dragged, workspace.id)) return;
-        e.preventDefault();
-        onSessionDrop!(dragged);
-      }}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuOpen(true);

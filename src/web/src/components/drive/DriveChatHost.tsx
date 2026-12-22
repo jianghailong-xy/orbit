@@ -11,7 +11,6 @@ import {
   DRIVE_CHAT_STORE,
   createDriveChat,
   driveChatContext,
-  driveChatFab,
   driveChatScope,
   driveChatsQuery,
   driveChatToOpen,
@@ -30,7 +29,7 @@ import {
 } from '../../lib/driveActivity';
 import { DriveActivityView } from './DriveActivityView';
 
-/** The Agents button's state (board drive-web 01 ①④): pressed while the panel is open, a ring while work runs, an amber count. */
+/** The Drive Chat button's state (docs/mocks/page-chat-trigger/01-desktop-board.html): pressed while open, a ring while work runs, an amber count. */
 export interface DriveAgents {
   open: boolean;
   working: boolean;
@@ -40,16 +39,12 @@ export interface DriveAgents {
 }
 
 /**
- * Drive's chat (board docs/mocks/drive-chat/01-board.html ② ⑤, owner Q1 A, Q3 A): the Wiki's host, docked beside the
- * drive. At ≥ 1200 it opens by default as the right-hand panel on the chat that needs the owner, else the most recent
- * open one, else New chat; ✕ is remembered per account on this device until the Agents button is pressed. The folder
- * open and the rows selected ride with each message, said in one grey line under the box; a new chat runs on Orbit Cloud,
- * whose state the panel draws only when Cloud cannot take the chat. Only the files view hosts it: Trash, Storage and
- * share pages do not.
- *
- * The panel is the quiet one (board drive-chat 03 ②, owner 12-02 Q1–Q3 A): the page's own Agents button (not the round
- * one) opens and closes it, so where it docks it has no ✕ (see `DriveAgents`); Activity is the history's first row,
- * with what waits on the owner counted beside the title.
+ * Drive's chat (board docs/mocks/drive-chat/01-board.html ② ⑤, docs/mocks/page-chat-trigger/01-desktop-board.html):
+ * the shared chat host, docked beside Drive. At ≥ 1200 it opens by default as the right-hand panel on the chat that
+ * needs the owner, else the most recent open one, else New chat; closing via ✕ or the header Chat button is remembered
+ * per account on this device until opened again. The folder open and the rows selected ride with each message, said in
+ * one grey line under the box; a new chat runs on Orbit Cloud, whose state the panel draws only when Cloud cannot take
+ * the chat. Only the files view hosts it: Trash, Storage and share pages do not.
  */
 export function DriveChatHost({
   folderId,
@@ -61,9 +56,9 @@ export function DriveChatHost({
   folderId: string | null;
   /** Its name, or null while the folder is still being read (no chip yet). */
   folderName: string | null;
-  /** The rows selected in the list: they ride in the composer's attachment row as one chip. */
+  /** The rows selected in the list: they ride in the composer's scope line. */
   selection: WikiChatFiles | null;
-  /** The page, given whether the chat panel is open (file details overlay the list while it is). */
+  /** The page, given the Chat button state. */
   children: ReactNode | ((state: { agents: DriveAgents }) => ReactNode);
 }) {
   const me = useQuery(meQuery());
@@ -75,17 +70,16 @@ export function DriveChatHost({
   const { uploads } = useDriveUploads();
   // A sync needs the owner when it failed, or finished with failed files, nobody has handled it and no agent is on it.
   const failedSyncs = syncs.filter(syncNeedsYou).length;
-  const fab = driveChatFab(list.data ? { ...list.data.fab, needsYou: list.data.fab.needsYou + changes.needsYou, updated: 0 } : null);
+  const count = (list.data?.fab.needsYou ?? 0) + changes.needsYou + failedSyncs;
   const host = useChatHost({
     scope: me.data?.id ?? null,
     store: DRIVE_CHAT_STORE,
     list,
     shown: true,
-    fab,
+    needsYou: count > 0,
     toOpen: driveChatToOpen,
     fixedWidth: DRIVE_CHAT_PANEL_WIDTH,
     frameClass: 'is-drive',
-    ownEntry: true,
     bareHost: true,
   });
   const agents: DriveAgents = {
@@ -94,7 +88,7 @@ export function DriveChatHost({
       (list.data?.fab.working ?? false) ||
       syncs.some(syncRunning) ||
       uploads.some((u) => u.status === 'queued' || u.status === 'uploading'),
-    count: (list.data?.fab.needsYou ?? 0) + changes.needsYou + failedSyncs,
+    count,
     toggle: host.toggle,
   };
 
@@ -137,7 +131,8 @@ export function DriveChatHost({
         return driveContext ? { driveContext } : undefined;
       },
       cards: true,
-      quiet: { scope: driveChatScope },
+      scopeFooter: driveChatScope,
+      exampleStyle: 'cards',
     }),
     [],
   );

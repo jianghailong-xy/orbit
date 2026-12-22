@@ -7,7 +7,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { resetSettingsReturn } from '../../lib/settingsReturn';
-import { SettingsCard, SettingsRow, SettingsSection } from '.';
+import { DANGER_ZONE, SettingsCard, SettingsRow, SettingsSection } from '.';
 
 /**
  * Settings takes over the window (owner's choice A1, docs/mocks/settings-redesign board-2): no app
@@ -584,6 +584,24 @@ describe('the Settings building blocks', () => {
       ['Session recaps', null, false],
     ]);
   });
+
+  it('marks a danger SettingsSection with settings-section--danger for Danger Zone', async () => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <SettingsSection title={DANGER_ZONE} danger>
+          <SettingsCard>
+            <SettingsRow title="Delete machine" />
+          </SettingsCard>
+        </SettingsSection>,
+      );
+    });
+    const section = container.querySelector('section');
+    expect(section?.className).toBe('settings-section settings-section--danger');
+    expect(section?.querySelector('.settings-section-title')?.textContent).toBe('Danger Zone');
+  });
 });
 
 /**
@@ -644,7 +662,7 @@ describe('reordering machines in the nav', () => {
     return click;
   }
 
-  it('draws a grip for each machine, named for it, that shows only on hover or focus', async () => {
+  it('draws a grip for each machine, named for it, that shows only on keyboard focus or mid-drag, not on hover', async () => {
     await visit('/settings/general');
     const grips = [...group('Machines').querySelectorAll<HTMLButtonElement>('button.settings-nav-grip')];
     expect(grips.map((g) => g.getAttribute('aria-label'))).toEqual([
@@ -652,7 +670,7 @@ describe('reordering machines in the nav', () => {
       'Reorder old-laptop',
       'Reorder Studio Mac',
     ]);
-    // Hidden at rest is the stylesheet's to say: opacity 0, shown on the row's hover or the grip's focus.
+    // Hidden at rest and on hover is the stylesheet's to say: opacity 0, shown mid-drag or on the grip's focus.
     const fs = await import('node:fs');
     const css = fs.readFileSync(
       [`${process.cwd()}/src/components/settings/Settings.css`, `${process.cwd()}/src/web/src/components/settings/Settings.css`].find(
@@ -661,7 +679,8 @@ describe('reordering machines in the nav', () => {
       'utf8',
     );
     expect(css).toMatch(/\.settings-nav-grip \{[^}]*opacity: 0;/);
-    expect(css).toMatch(/\.settings-nav-sortable:hover \.settings-nav-grip,[^{]*\.settings-nav-grip:focus-visible \{\s*opacity: 1;/);
+    expect(css).toMatch(/\.settings-nav-sortable\.dragging \.settings-nav-grip,[^{]*\.settings-nav-grip:focus-visible \{\s*opacity: 1;/);
+    expect(css).not.toMatch(/\.settings-nav-sortable:hover \.settings-nav-(grip|icon)/);
     // No other group has one.
     expect(nav().querySelectorAll('button.settings-nav-grip')).toHaveLength(3);
   });

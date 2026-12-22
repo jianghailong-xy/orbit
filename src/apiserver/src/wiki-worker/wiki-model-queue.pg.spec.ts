@@ -10,14 +10,17 @@
  *      answer; the stop's release is the last write on the lease, so no renewal holds the lease out after it;
  *   3. a 401 pauses the queue and a worker that starts with a good key resumes it; a model that is down is not called
  *      at all until it is up again;
- *   4. a request that waited past its step's limit fails with the wait limit's words, which is the job's cue to fail
- *      as infra;
+ *   4. a request the model kept waiting past its step's limit — away, or failing the call again and again — fails with the
+ *      wait limit's words, which is the job's cue to fail as infra; one that only waits behind other jobs' calls never
+ *      does (2026-12-18), and a model that has just gone away does not end those that were already in line;
  *   5. the metrics read the queue's rows: depth, in flight, wait and run quantiles, tokens and errors by status;
  *   6. the worker's thinking switch (ORBIT_WIKI_MODEL_THINKING) rides every call the queue makes, and unset, empty or
  *      unusable it leaves the body byte for byte as it was;
  *   7. a server error the stream carries mid-answer (`{"error": {..., "code": 500}}`, 2026-12-17) is retried on the
  *      backoff and the call then answers; one that keeps coming ends the request after its bounded tries, classed
- *      retryable, and a replay asks under the next attempt; a 4xx error in the stream ends the request at once, `other`.
+ *      retryable, and a replay asks under the next attempt; a 4xx error in the stream ends the request at once, `other`;
+ *      a call that runs out of its budget ends after that one call, retryable, and an answer that falls into a repetition
+ *      loop ends its request at once, `other` (both 2026-12-18).
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki-worker/wiki-model-queue.pg.spec.ts
  *
@@ -254,13 +257,13 @@ afterEach(async () => {
  * case waits for a lease to run out, and a loaded machine can stall a process for longer than a short one, which
  * would make a running row read as abandoned; and a lease let out to now must be told from one that was not.
  */
-function scheduler(h: Harness, probe: WikiModelStatusProbe, concurrency = 2, env: Record<string, string> = {}): WikiModelRequestQueue {
+function scheduler(h: Harness, probe: WikiModelStatusProbe, concurrency = 2, env: Record<string, string> = {}, callBudgetMs?: number): WikiModelRequestQueue {
   const queue = new WikiModelRequestQueue(
     h.prisma as unknown as PrismaService,
     config(h, { ORBIT_WIKI_MODEL_CONCURRENCY: String(concurrency), ...env }),
     probe,
     undefined,
-    { leaseMs: WIKI_MODEL_QUEUE.leaseSeconds * 1000, renewMs: 100, partialMs: 40, pollMs: 30 },
+    { leaseMs: WIKI_MODEL_QUEUE.leaseSeconds * 1000, renewMs: 100, partialMs: 40, pollMs: 30, callBudgetMs },
   );
   live.push(queue);
   return queue;
@@ -573,23 +576,99 @@ test('a model that is down is not called at all, and its recovery resumes the qu
   assert.equal((await request(h, id)).answer, 'ok');
 });
 
-test('a request that waited past its step\'s limit fails with the wait limit\'s words — the job\'s cue to fail as infra', { skip, timeout: 60_000 }, async () => {
+/** The state row as it stands when the model has been away for `seconds`. */
+async function awayFor(h: Harness, probe: WikiModelStatusProbe, seconds: number): Promise<void> {
+  h.model.behaviour.health = 503;
+  await probe.check();
+  await h.sql.query(`UPDATE "wiki_model_status" SET "since" = now() - $1::int * interval '1 second'`, [seconds]);
+}
+
+test('a request a model that is away kept waiting past its step\'s limit fails with the wait limit\'s words — the job\'s cue to fail as infra', { skip, timeout: 60_000 }, async () => {
   const h = await boot();
   await reset(h);
   const probe = await modelUp(h);
   const queue = scheduler(h, probe);
+  await awayFor(h, probe, 4 * 60);
   const late = await enqueue(h, 'docs_build', 'late', { prompt: 'too late', enqueuedAt: new Date(Date.now() - 4 * 60_000) });
   const inTime = await enqueue(h, 'verify', 'fine', { prompt: 'in time', enqueuedAt: new Date(Date.now() - 4 * 60_000) });
+  const justAsked = await enqueue(h, 'docs_build', 'new', { prompt: 'just asked' });
   await queue.runOnce();
   await queue.whenIdle();
-  await queue.onModuleDestroy();
   const failed = await request(h, late);
   assert.equal(failed.state, 'failed');
   assert.equal(failed.error_kind, 'other');
   assert.equal(failed.error, `${WIKI_MODEL_WAIT_LIMIT_ERROR} (180 s)`);
   assert.equal(wikiModelRequestFailedOnWaitLimit(failed.error), true);
-  // The same age under a step with the default limit is not late: 4 minutes is inside the 900 s.
-  assert.equal((await request(h, inTime)).state, 'succeeded');
+  // The same age under a step with the default limit is not late: 4 minutes is inside the 900 s. Nor is one asked just now.
+  assert.equal((await request(h, inTime)).state, 'queued');
+  assert.equal((await request(h, justAsked)).state, 'queued');
+  // A model that has only just gone away has kept nobody waiting, however long a request was in line before.
+  await awayFor(h, probe, 5);
+  const inLine = await enqueue(h, 'docs_build', 'in line', { prompt: 'in line', enqueuedAt: new Date(Date.now() - 60 * 60_000) });
+  await queue.runOnce();
+  await queue.onModuleDestroy();
+  assert.equal((await request(h, inLine)).state, 'queued');
+});
+
+test('requests waiting behind other jobs\' calls are never failed for it: a 25-entry staleness sweep and three jobs beside it all finish', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const queue = scheduler(h, await modelUp(h));
+  // The model is up and busy: its two places are taken by two other jobs, and stay taken.
+  h.model.behaviour.answer = (hit) => ({ kind: 'stream', chunks: ['ok'], ...(hit.prompt.startsWith('holding') ? { holdAfter: 1 } : {}) });
+  const release = freshGate(h);
+  const others = [await secondJob(h), await secondJob(h), await secondJob(h)];
+  for (const [index, jobId] of others.slice(0, 2).entries()) await enqueue(h, 'extract', `holding ${index}`, { jobId, prompt: `holding ${index}` });
+  assert.equal(await queue.runOnce(), 2);
+  // Behind them, all far past every step's limit: the sweep's 25 questions, and the three jobs' own short-limit ones.
+  const hoursAgo = new Date(Date.now() - 8 * 3_600_000);
+  const waiting: string[] = [];
+  for (let entry = 0; entry < 25; entry += 1) waiting.push(await enqueue(h, 'stalenessSweep', `entry-${entry}`, { enqueuedAt: hoursAgo }));
+  for (const jobId of others) waiting.push(await enqueue(h, 'extract', `session of ${jobId}`, { jobId, enqueuedAt: hoursAgo }));
+  for (let pass = 0; pass < 3; pass += 1) await queue.runOnce();
+  for (const id of waiting) {
+    const row = await request(h, id);
+    assert.deepEqual([row.state, row.error, row.attempts], ['queued', null, 0], 'still in line, nothing counted');
+  }
+  // The places come free, and every one is answered under the attempt it was first asked.
+  release();
+  await waitFor('every request answered', async () => {
+    await queue.runOnce();
+    await queue.whenIdle();
+    const { rows } = await h.sql.query<{ n: number }>(
+      `SELECT count(*)::int AS "n" FROM "wiki_model_request" WHERE "owner_id" = $1 AND "state" = 'succeeded'`, [h.owner.id]);
+    return rows[0].n === waiting.length + 2;
+  }, 30);
+  await queue.onModuleDestroy();
+});
+
+test('a call that keeps failing while the model reads up ends at its step\'s limit, and the time it spent in line afterwards is not counted', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const queue = scheduler(h, await modelUp(h));
+  h.model.behaviour.answer = () => ({ kind: 'status', status: 503 });
+  const id = await enqueue(h, 'extract', 'outage', { prompt: 'an outage' });
+  const tries = WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts;
+  for (let i = 0; i < tries; i += 1) await passNow(h, queue);
+  assert.deepEqual([(await request(h, id)).state, (await request(h, id)).attempts], ['queued', tries], 'a short outage is retried past the stream\'s tries');
+  const shift = (firstCall: number, lastRetry: number) => h.sql.query(
+    `UPDATE "wiki_model_request" SET "started_at" = now() - $2::int * interval '1 second', "not_before" = now() - $3::int * interval '1 second'
+     WHERE "id" = $1`, [id, firstCall, lastRetry]);
+  // It failed for ten seconds, an hour ago, and has been in line since: asked again, not ended.
+  await shift(3_610, 3_600);
+  await queue.runOnce();
+  await queue.whenIdle();
+  assert.deepEqual([(await request(h, id)).state, (await request(h, id)).attempts], ['queued', tries + 1]);
+  // It has been failing for longer than its step's limit.
+  await shift(200, 1);
+  const before = hitsOf(h, 'an outage');
+  await queue.runOnce();
+  await queue.whenIdle();
+  await queue.onModuleDestroy();
+  const ended = await request(h, id);
+  assert.equal(ended.state, 'failed');
+  assert.equal(wikiModelRequestFailedOnWaitLimit(ended.error), true);
+  assert.equal(hitsOf(h, 'an outage'), before, 'not asked again');
 });
 
 /** The error object vLLM streamed in place of a chunk on 2026-12-17, its message shortened. */
@@ -644,6 +723,40 @@ test('a 500 the stream keeps carrying ends the request after its bounded tries, 
   assert.equal(hitsOf(h, 'a 500 always'), WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts);
   // A replay of the job does not meet this row again: it asks under the next attempt.
   assert.equal(await wikiModelRequestAttempt(h.prisma as unknown as PrismaService, { jobId: h.owner.jobId, step: 'triageChallenges', unit: 'always' }), 2);
+});
+
+test('a call that runs out of its budget ends at once, retryable: its budget is not spent again here, and a replay asks again', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const queue = scheduler(h, await modelUp(h), 2, {}, 1_000);
+  // Every answer starts and never ends: the gate is not released.
+  h.model.behaviour.answer = () => ({ kind: 'stream', chunks: ['half'], holdAfter: 1 });
+  const id = await enqueue(h, 'extract', 'slow', { prompt: 'too slow' });
+  await passNow(h, queue);
+  await passNow(h, queue);
+  await queue.onModuleDestroy();
+  const ended = await request(h, id);
+  assert.deepEqual([ended.state, ended.error_kind, ended.error], ['failed', 'retryable', 'the call ran out of its 1 s']);
+  assert.equal(hitsOf(h, 'too slow'), 1);
+  assert.equal(await wikiModelRequestAttempt(h.prisma as unknown as PrismaService, { jobId: h.owner.jobId, step: 'extract', unit: 'slow' }), 2,
+    'a replay asks again');
+});
+
+test('an answer that falls into a repetition loop ends its request at once, classed other, long before its budget, and a replay does not ask again', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const queue = scheduler(h, await modelUp(h));
+  // The stream stays open after it, as a stuck model's does: nothing but the loop itself can end the call.
+  h.model.behaviour.answer = () => ({ kind: 'stream', chunks: Array.from({ length: 60 }, () => ' Rau'.repeat(10)), holdAfter: 60 });
+  const id = await enqueue(h, 'extract', 'stuck', { prompt: 'a loop' });
+  await queue.runOnce();
+  await queue.whenIdle();
+  await queue.onModuleDestroy();
+  const ended = await request(h, id);
+  assert.deepEqual([ended.state, ended.error_kind, ended.attempts], ['failed', 'other', 0]);
+  assert.match(ended.error ?? '', /^the answer fell into a repetition loop: .* over and over, stopped at 1\d{3} characters$/u);
+  assert.equal(hitsOf(h, 'a loop'), 1);
+  assert.equal(await wikiModelRequestAttempt(h.prisma as unknown as PrismaService, { jobId: h.owner.jobId, step: 'extract', unit: 'stuck' }), 1);
 });
 
 test('a 4xx the stream carries ends the request at once, classed other, as before', { skip, timeout: 60_000 }, async () => {

@@ -90,14 +90,22 @@ private struct ScheduleClockHands: Shape {
     }
 }
 
-#if os(macOS)
 /// A door of Scheduled's right column as the web draws it: a small button (`.orbit-button-small`, 24 tall, corners 6,
 /// 14 type), brand-filled when it is the primary one, else white with the border and the text in the first colour.
+/// On a phone's page (schedule-run-session-ios ③) it is the sheet's door: 38 tall, the tint on a grey fill.
 struct ScheduleSmallDoor: View {
     let title: String
     var prominent = false
 
     var body: some View {
+        #if os(iOS)
+        Text(title).font(.orbitControl.weight(.medium)).lineLimit(1)
+            .frame(maxWidth: .infinity).frame(height: 38)
+            .foregroundStyle(prominent ? Color.white : Color.accentColor)
+            .background(prominent ? Color.accentColor : Color.secondary.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        #else
         Text(title).font(.orbitScheduleProse).lineLimit(1)
             .frame(maxWidth: .infinity).frame(height: 24)
             .foregroundStyle(prominent ? Color.white : OrbitTokens.Palette.text1)
@@ -106,9 +114,9 @@ struct ScheduleSmallDoor: View {
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(prominent ? Color.clear : OrbitTokens.Palette.border))
             .contentShape(Rectangle())
+        #endif
     }
 }
-#endif
 
 extension Color {
     /// The detail panel's ground and its blocks': the grouped greys on a phone, the window's and a control's on a Mac.
@@ -206,7 +214,8 @@ struct ScheduleRowModel: Identifiable {
 enum ScheduleTimelineRows {
     @MainActor
     static func rows(_ group: ScheduleDisplay.TimelineGroup, scheduled: ScheduledModel, now: Date,
-                     wide: Bool, openTask: @escaping (String) -> Void = { _ in }) -> [ScheduleRowModel] {
+                     wide: Bool, openTask: @escaping (String) -> Void = { _ in },
+                     openColumn: @escaping (ScheduleColumnAddress) -> Void = { _ in }) -> [ScheduleRowModel] {
         let runs = scheduled.timelineRuns
         return ScheduleDisplay.collapseMissedItems(group.items).map { entry -> ScheduleRowModel in
             guard case .item(let item) = entry else {
@@ -220,7 +229,7 @@ enum ScheduleTimelineRows {
                     repeats: false, time: scheduleClock(at), draft: false, paused: wide,
                     scheduleID: wide ? nil : s.id, runID: first.id,
                     kind: .run(s, first),
-                    open: { Self.select(s.id, scheduled, run: first.id) })
+                    open: { Self.select(s.id, scheduled, run: first.id, openColumn: openColumn) })
             }
             switch item {
             case .task(let t):
@@ -252,36 +261,29 @@ enum ScheduleTimelineRows {
                         scheduled.draftPanel = ScheduledModel.DraftPanel(sessionID: card.askedBySessionId ?? card.id,
                                                                          typed: card.intent ?? "")
                     })
-            case .run(let s, let run, _):
+            case .run(let s, let run, _, let ahead):
                 let underWay = ["QUEUED", "RUNNING", "AWAITING_APPROVAL"].contains(run.state)
                 let facts = ScheduleDisplay.runFindingFacts(run, findings: scheduled.detail(s.id)?.findings ?? [])
                 var minutes: Int?
                 if run.state == "RUNNING", let started = run.startedAt.flatMap(ScheduleDisplay.parse) {
                     minutes = max(0, Int(now.timeIntervalSince(started) / 60))
                 }
-                let line: String
-                if !underWay {
-                    line = ScheduleDisplay.runLine(state: run.state, summary: run.summary, failureReason: run.failureReason,
-                                                   reasonText: run.reasonText, notified: facts.notified)
-                } else if wide {
-                    line = ScheduleDisplay.rowLine(rule: s.rule, workspaceName: s.workspaceName, accessLevel: s.accessLevel,
-                                                   state: s.state, heldReason: s.heldReason, agentName: s.agentName,
-                                                   runningMinutes: minutes)
-                } else {
-                    line = ScheduleDisplay.phoneRowLine(rule: s.rule, workspaceName: s.workspaceName,
-                                                        accessLevel: s.accessLevel, state: s.state,
-                                                        heldReason: s.heldReason, runningMinutes: minutes)
-                }
+                // A Run now says what it replaces, a slot waiting behind a run under way says for which
+                // (docs/mocks/schedule-run-now-covers-slot); the phone keeps its short line.
+                let line = ScheduleDisplay.runRowLine(s, run, timezone: scheduled.timezone, agentName: s.agentName,
+                                                      runningMinutes: minutes, ahead: ahead, notified: facts.notified,
+                                                      phone: !wide)
                 return ScheduleRowModel(
                     id: "\(group.id)-\(item.id)",
-                    circle: ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding),
+                    circle: ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding, behind: ahead != nil),
                     title: s.title,
                     line: line,
-                    repeats: underWay && ScheduleDisplay.ruleRepeats(s.rule), time: scheduleClock(run.plannedAt),
+                    repeats: underWay && run.trigger != "MANUAL" && ScheduleDisplay.ruleRepeats(s.rule),
+                    time: scheduleClock(run.plannedAt),
                     // A past run is drawn faint, as the web's `is-past` row.
                     draft: false, paused: wide && !underWay, scheduleID: wide ? nil : s.id, runID: run.id,
                     kind: .run(s, run),
-                    open: { Self.select(s.id, scheduled, run: run.id) })
+                    open: { Self.select(s.id, scheduled, run: run.id, openColumn: openColumn) })
             case .schedule(let s, let at):
                 let inPaused = group.key == .paused
                 // A failing schedule is tagged on its own row on the day of its next run (owner 2026-11-19), with
@@ -304,7 +306,7 @@ enum ScheduleTimelineRows {
                         time: "", draft: false, paused: inPaused, scheduleID: s.id,
                         reading: cantRead || inPaused ? nil : s.condition.flatMap { ConditionDisplay.rowReading($0, now: now) },
                         kind: .schedule(s),
-                        open: { Self.select(s.id, scheduled) })
+                        open: { Self.select(s.id, scheduled, openColumn: openColumn) })
                 }
                 return ScheduleRowModel(
                     id: "\(group.id)-\(item.id)",
@@ -323,17 +325,26 @@ enum ScheduleTimelineRows {
                     repeats: ScheduleDisplay.ruleRepeats(s.rule), time: time, draft: false, paused: inPaused,
                     scheduleID: s.id,
                     kind: .schedule(s),
-                    open: { Self.select(s.id, scheduled) })
+                    open: { Self.select(s.id, scheduled, openColumn: openColumn) })
             }
         }
     }
 
     @MainActor
-    private static func select(_ id: String, _ scheduled: ScheduledModel, run: String? = nil) {
+    private static func select(_ id: String, _ scheduled: ScheduledModel, run: String? = nil,
+                               openColumn: (ScheduleColumnAddress) -> Void) {
         scheduled.draftPanel = nil
         scheduled.changeDraft = nil
+        #if os(iOS)
+        // A phone pushes the row's column onto the Scheduled stack, a regular iPad shows it in its detail column:
+        // a run's session, or the schedule's Not started column (docs/mocks/schedule-run-session-ios ①–④). Its
+        // Schedule opens the sheet.
+        scheduled.inspectedID = nil
+        openColumn(ScheduleColumnAddress(scheduleID: id, runID: run))
+        #else
         scheduled.inspectedID = id
         scheduled.inspectedRunID = run
+        #endif
         scheduled.notePick()
     }
 
@@ -346,6 +357,8 @@ enum ScheduleTimelineRows {
 #if os(iOS)
 struct ScheduledPage: View {
     @Environment(AppModel.self) private var model
+    /// A row pushes its page on this stack (a phone's, and a compact iPad's); a regular iPad's detail column shows it.
+    var pushesColumn = false
     @State private var typed = ""
     @State private var asking = false
     @State private var chosenWorkspace: String?
@@ -442,23 +455,12 @@ struct ScheduledPage: View {
                 for s in scheduled.schedules { await scheduled.loadDetail(s.id) }
             }
         }
-        .sheet(isPresented: Binding(get: { scheduled.inspectedID != nil },
-                                    set: { if !$0 { scheduled.inspectedID = nil; scheduled.inspectedFromChat = false } })) {
-            if let id = scheduled.inspectedID {
-                ScheduleDetailPanel(scheduleID: id)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
-        }
-        .sheet(item: $scheduled.draftPanel) { panel in
-            ScheduleDraftPanel(panel: panel)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        // The draft change conversation (board 03-change ② 3): a page of its own, back to Scheduled.
-        .fullScreenCover(item: $scheduled.changeDraft) { draft in
-            ScheduleChangePage(scheduleID: draft.scheduleID)
-        }
+        // While a row's page is pushed over the list, that page presents them (`ScheduleColumnPage`).
+        .scheduledPresentations(scheduled, active: !pushesColumn || model.selectedScheduleColumn == nil)
+        // The session the page draws is the one that streams (`AppModel.syncConsoleFocus`), by state and not by the
+        // page's appearing, as on the Mac.
+        .onChange(of: model.scheduledColumnSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
+        .onDisappear { model.syncConsoleFocus() }
     }
 
     /// The page's rows, in order: the head, then the empty page's lead and examples, or each group's header and
@@ -564,7 +566,8 @@ struct ScheduledPage: View {
     private func rows(_ group: ScheduleDisplay.TimelineGroup, scheduled: ScheduledModel,
                       now: Date) -> [ScheduleRowModel] {
         ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: false,
-                                  openTask: { id in model.route(to: .task(id)) })
+                                  openTask: { id in model.route(to: .task(id)) },
+                                  openColumn: { model.selectedScheduleColumn = $0 })
     }
 
     private func rowView(_ row: ScheduleRowModel, _ scheduled: ScheduledModel) -> some View {
@@ -702,6 +705,62 @@ struct ScheduledPage: View {
     }
 }
 
+#endif
+
+#if os(iOS)
+/// A row's page (docs/mocks/schedule-run-session-ios ①–④): a run with a session shows that session, anything else
+/// the schedule's Not started column — as the Mac's `ScheduledMacDetail` decides. Its bar's Schedule opens the
+/// schedule's sheet over it. `presents`: the page is on top of the stack, so it presents Scheduled's sheets.
+struct ScheduleColumnPage: View {
+    @Environment(AppModel.self) private var model
+    let column: ScheduleColumnAddress
+    let presents: Bool
+
+    var body: some View {
+        if let scheduled = model.scheduled, let schedule = scheduled.schedule(column.scheduleID) {
+            let run = column.runID.flatMap { scheduled.run($0, of: schedule.id) }
+            Group {
+                if let run, let session = run.sessionId {
+                    ScheduleRunPane(schedule: schedule, run: run, sessionID: session)
+                        .id(run.id)
+                } else {
+                    // A run that never had a session (missed, skipped, held) opens its schedule's column, its card
+                    // saying so.
+                    ScheduleNotStartedPane(schedule: schedule, run: run)
+                        .id(column.id)
+                }
+            }
+            .scheduledPresentations(scheduled, active: presents)
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+extension View {
+    /// Scheduled's sheets — a schedule's detail, a draft's panel — and the draft change conversation's page, on the
+    /// view on screen: the list, or the row's page pushed over it. `active` false leaves them to the other one.
+    func scheduledPresentations(_ scheduled: ScheduledModel, active: Bool) -> some View {
+        sheet(isPresented: Binding(get: { active && scheduled.inspectedID != nil },
+                                   set: { if !$0 { scheduled.inspectedID = nil; scheduled.inspectedFromChat = false } })) {
+            if let id = scheduled.inspectedID {
+                ScheduleDetailPanel(scheduleID: id)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+        }
+        .sheet(item: Binding(get: { active ? scheduled.draftPanel : nil }, set: { scheduled.draftPanel = $0 })) { panel in
+            ScheduleDraftPanel(panel: panel)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        // The draft change conversation (board 03-change ② 3): a page of its own, back to Scheduled.
+        .fullScreenCover(item: Binding(get: { active ? scheduled.changeDraft : nil },
+                                       set: { scheduled.changeDraft = $0 })) { draft in
+            ScheduleChangePage(scheduleID: draft.scheduleID)
+        }
+    }
+}
 #endif
 
 #if os(iOS)
@@ -1239,9 +1298,12 @@ extension ScheduleDetailPanel {
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(when + (late ? "\(SC.separator)\(SC.Inspector.late)" : "")).font(.orbitSubtext)
-                        Text(ScheduleDisplay.runLine(state: run.state, summary: run.summary,
-                                                     failureReason: run.failureReason, reasonText: run.reasonText,
-                                                     notified: facts.notified))
+                        // A skipped run says why (a slot a Run now ran early: "Skipped · Ran early by Run now").
+                        Text(run.state == "SKIPPED" && !(run.reasonText ?? "").isEmpty
+                             ? [SC.runStates["SKIPPED"]!, run.reasonText!].joined(separator: SC.separator)
+                             : ScheduleDisplay.runLine(state: run.state, summary: run.summary,
+                                                       failureReason: run.failureReason, reasonText: run.reasonText,
+                                                       notified: facts.notified))
                             .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
                         if let refused = ConditionDisplay.refusedText(run) {
                             Text(refused).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(3)

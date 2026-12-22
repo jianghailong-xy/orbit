@@ -14,6 +14,8 @@ struct ChatAttachmentImage: View {
     var sourceID: String
     var ns: Namespace.ID
     @Environment(AttachmentImageStore.self) private var store
+    /// The session's known picture sizes (see `TranscriptState.imageSizes`); empty outside a console.
+    @Environment(\.attachmentImageSizes) private var imageSizes
 
     // Thumbnail cap. iOS enlarges the sent image so a screenshot reads on a phone, and allows extra
     // height so a portrait shot isn't squeezed into a thin sliver; macOS keeps a compact 220² since
@@ -28,16 +30,20 @@ struct ChatAttachmentImage: View {
     /// thumbnail that exact size. A `maxWidth/maxHeight` frame is greedy — it fills the whole cap box
     /// and letterboxes a mismatched-aspect image inside, so the rounded border wraps empty space
     /// around a portrait shot. An exact frame makes the border hug the image with no blank margin.
+    /// The placeholder sized from a stored size goes through the same function, so it is the frame
+    /// the picture then takes.
     private static func fitted(_ src: CGSize) -> CGSize {
-        guard src.width > 0, src.height > 0 else { return cap }
-        let k = min(cap.width / src.width, cap.height / src.height)
-        return CGSize(width: src.width * k, height: src.height * k)
+        ImageFit.fitted(src, cap: cap, upscale: true)
     }
+
+    /// The picture's size as the server stored it, when any event or the ref itself states it.
+    private var knownSize: ImageSize? { imageSizes[attachment.id] ?? attachment.size }
 
     var body: some View {
         Group {
             if let img = store.image(for: attachment.id) {
-                let size = Self.fitted(img.size)
+                // From the stored size when there is one, the frame its placeholder held; else as it always was.
+                let size = Self.fitted(knownSize?.cgSize ?? img.size)
                 Image(platformImage: img)
                     .resizable().scaledToFit()
                     .frame(width: size.width, height: size.height)
@@ -53,9 +59,12 @@ struct ChatAttachmentImage: View {
             } else if store.isNotImage(attachment.id) {
                 ChatAttachmentFile(attachment: attachment)   // not an image after all
             } else {
+                // Waiting for the bytes: in the picture's own box when its size is known, so nothing
+                // moves when it lands.
+                let size = knownSize.map { Self.fitted($0.cgSize) } ?? CGSize(width: 120, height: 90)
                 RoundedRectangle(cornerRadius: SentImageGrid.cornerRadius)
                     .fill(.quaternary)
-                    .frame(width: 120, height: 90)
+                    .frame(width: size.width, height: size.height)
             }
         }
         .loadsAttachmentImage(attachment.id, from: store)
@@ -71,9 +80,10 @@ struct ChatAttachmentFile: View {
     let attachment: TurnAttachment
     @Environment(AttachmentImageStore.self) private var store
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.openTextFilePreview) private var openTextFilePreview
     @State private var fetching = false
-    @State private var textPreview: TextFilePreview?
-    @State private var previewData: Data?
+    /// The viewer outside a transcript (task detail, a review sheet, a guest view), where no host opens it.
+    @State private var fallbackPreview: TextFilePreviewTarget?
     @State private var resolvedAttachment: ResolvedAttachment?
     #if os(macOS)
     @State private var macFallbackPreview: FilePreviewRequest?
@@ -176,21 +186,7 @@ struct ChatAttachmentFile: View {
         .buttonStyle(.plain)
         .disabled(fetching)
         .help(helpText)
-        .monospaceOutputViewer(
-            isPresented: Binding(
-                get: { textPreview != nil },
-                set: { if !$0 { textPreview = nil; previewData = nil } }
-            ),
-            text: textPreview?.text ?? "",
-            lineCount: textPreview?.lineCount ?? 0,
-            title: name,
-            previewKind: textPreview?.kind ?? .plain,
-            onOpenFile: {
-                if let previewData, !FileHandoff.deliver(previewData, named: name, app: app) {
-                    app?.showToast("Couldn't open that file", detail: name, tone: .error)
-                }
-            }
-        )
+        .textFilePreview($fallbackPreview, app: app)
         #if os(macOS)
         .sheet(item: $macFallbackPreview) { target in
             FilePreviewDialogSheet(file: target)
@@ -213,60 +209,49 @@ struct ChatAttachmentFile: View {
         #endif
         guard !fetching else { return }
         fetching = true
+        let requestedName = name
+        let requestedMime = effectiveMime
         let shouldProbeMetadata = resolvedHit == nil && attachment.mime == nil && !FilePreviewLogic.hasFileExtension(attachment.name)
         Task {
             defer { fetching = false }
-            let data: Data?
-            var resolvedName = name
-            var resolvedMime = effectiveMime
-            if shouldProbeMetadata {
-                if let fetched = await store.attachment(for: attachment.id) {
-                    data = fetched.data
-                    resolvedName = FilePreviewLogic.resolveAttachmentName(label: baseName, headerFileName: fetched.fileName)
-                    resolvedMime = fetched.mime
-                    let detectedKind = FilePreviewLogic.previewKind(name: resolvedName, mime: fetched.mime)
-                    resolvedAttachment = ResolvedAttachment(
-                        id: attachment.id,
-                        name: resolvedName,
-                        mime: fetched.mime,
-                        kind: detectedKind
-                    )
-                    #if os(macOS)
-                    if let previewKind = detectedKind {
-                        let request = FilePreviewRequest(
-                            key: "attachment:\(attachment.id)",
-                            name: resolvedName,
-                            path: nil,
-                            mime: fetched.mime,
-                            source: .attachment(id: attachment.id),
-                            kind: previewKind
-                        )
-                        if app?.macFilePreviewPanelAvailable == true {
-                            app?.openMacFilePreview(request)
-                        } else {
-                            macFallbackPreview = request
-                        }
-                        return
-                    }
-                    #endif
-                } else {
-                    data = nil
-                }
-            } else {
-                data = await store.data(for: attachment.id)
-            }
-            guard let data else {
+            guard let file = await store.resolveAttachmentFile(attachment.id, name: requestedName, mime: requestedMime,
+                                                               probe: shouldProbeMetadata) else {
                 // Told its bytes went, the chip says so; anything else may come back.
                 if store.expiry(attachment.id) == nil {
-                    app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
+                    app?.showToast("Couldn't open that file", detail: requestedName, tone: .error)
                 }
                 return
             }
-            if let preview = TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime) {
-                previewData = data
-                textPreview = preview
-            } else if !FileHandoff.deliver(data, named: resolvedName, app: app) {
-                app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
+            if shouldProbeMetadata {
+                resolvedAttachment = ResolvedAttachment(id: attachment.id, name: file.name, mime: file.mime, kind: file.kind)
+                #if os(macOS)
+                if let previewKind = file.kind {
+                    let request = FilePreviewRequest(
+                        key: "attachment:\(attachment.id)",
+                        name: file.name,
+                        path: nil,
+                        mime: file.mime,
+                        source: .attachment(id: attachment.id),
+                        kind: previewKind
+                    )
+                    if app?.macFilePreviewPanelAvailable == true {
+                        app?.openMacFilePreview(request)
+                    } else {
+                        macFallbackPreview = request
+                    }
+                    return
+                }
+                #endif
+            }
+            if let preview = TextFilePreview(data: file.data, fileName: file.name, mime: file.mime) {
+                let target = TextFilePreviewTarget(preview: preview, data: file.data, title: file.name)
+                if let openTextFilePreview {
+                    openTextFilePreview(target)
+                } else {
+                    fallbackPreview = target
+                }
+            } else if !FileHandoff.deliver(file.data, named: file.name, app: app) {
+                app?.showToast("Couldn't open that file", detail: file.name, tone: .error)
             }
         }
     }

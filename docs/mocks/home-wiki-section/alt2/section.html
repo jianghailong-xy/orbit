@@ -1,0 +1,68 @@
+<!-- Alternative B for the homepage's Wiki section: the board's own two-panel shape with the smallest set of fixes.
+     The session is one that benefits from an earlier session's entry, and the list uses the wiki's own anchor
+     marks (a checked ref, or Changed). No new CSS.
+     <i data-check></i> stands for the CheckOutlined icon; shoot.mjs swaps it for the page's own. -->
+<section class="home-sec" id="wiki">
+  <h2>
+    A wiki your agents keep.
+    <span>What one session learns about a codebase, the next one starts out knowing.</span>
+  </h2>
+  <div class="home-two">
+    <div class="home-panel">
+      <div class="home-panel-head">
+        <b>Add Apple Pay to checkout</b>
+        <span class="home-panel-head-right">mac-studio · Claude Code</span>
+      </div>
+      <div class="home-panel-body">
+        <p>Before changing the checkout tests, the agent looks up what earlier sessions learned about them.</p>
+        <div class="home-step"><i data-check></i><span class="home-chip">wiki_search</span><span><span class="home-mono">test/checkout/</span> found 2 entries</span></div>
+        <div class="home-step"><i data-check></i><span>Pitfall, from an OpenCode session on build-server: reset the payment mock between tests</span></div>
+        <div class="home-step"><i data-check></i><span>Wrote the Apple Pay tests with the mock reset, suite green on the first run</span></div>
+        <div class="home-step"><i data-check></i><span class="home-chip">wiki_propose</span><span>a recipe for testing wallets in the Simulator</span></div>
+        <p class="home-say">Apple Pay is in. I wrote down how to test a wallet for the next session.</p>
+      </div>
+    </div>
+    <div class="home-panel">
+      <div class="home-panel-head">
+        <b>Wiki</b>
+        <span>api-server</span>
+        <span class="home-panel-head-right">1 waiting for review</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">pitfall</span>
+        <b>Reset the payment mock between tests</b>
+        <span class="home-row-right"><i data-check></i>4db4f9f</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">convention</span>
+        <b>Migrations are numbered by date</b>
+        <span class="home-row-right"><i data-check></i>4db4f9f</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">decision</span>
+        <b>Rate limits are counted per API key</b>
+        <span class="home-row-right"><i class="home-dot home-dot--wait"></i>Changed · held back</span>
+      </div>
+      <div class="home-row">
+        <span class="home-chip">recipe</span>
+        <b>Test wallets in the Simulator</b>
+        <span class="home-row-right">Proposed</span>
+      </div>
+      <div class="home-panel-foot">Anchors are checked after every commit to main</div>
+    </div>
+  </div>
+  <div class="home-points">
+    <p>
+      <b>Read before they write.</b>
+      Sessions search the wiki by file path before they change a file, whichever engine or machine they run on.
+    </p>
+    <p>
+      <b>Checked against the code.</b>
+      Entries are anchored to files and checked after every commit to main. When the code changes, agents stop getting the entry until it is re-checked.
+    </p>
+    <p>
+      <b>Yours to correct.</b>
+      Review what agents propose, or open the chat on any page and say what is wrong.
+    </p>
+  </div>
+</section>

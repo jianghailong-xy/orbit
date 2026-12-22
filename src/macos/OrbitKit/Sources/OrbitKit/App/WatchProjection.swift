@@ -533,9 +533,13 @@ public enum WatchProjection {
             ?? ReferencedTaskNote.pill(status: standing.status)
     }
 
-    /// A session target's standing: the glyph its own header draws for its run state — except a
-    /// landing, whose run state reads AWAITING_INPUT for as long as it is open, and which says how
-    /// its landing stands instead (board docs/mocks/watch-target-landing-word, option A).
+    /// A session target's standing — a landing says how its landing stands, as its run state reads
+    /// AWAITING_INPUT for as long as it is open (board docs/mocks/watch-target-landing-word, option A).
+    /// Any other session is worded as its own row words it (board docs/mocks/session-display-three-states):
+    /// its first mark (Needs you, Failed, Retrying, On hold…); a released one by how its run ended; a parked
+    /// one a wake will resume as Will resume, never "Waiting for your reply"; else its state, Queued,
+    /// Running or Idle. From an older server, which sends no facts, the glyph its header draws for its run
+    /// state. The browser's `WatchTargetPill`.
     public static func stripGlyph(_ target: WatchTarget) -> SessionStatusGlyph? {
         guard target.targetKind == .session else { return nil }
         if let landing = target.targetLanding {
@@ -548,6 +552,19 @@ public enum WatchProjection {
                 : .init(shape: .symbol("checkmark.circle"), tone: .neutral, label: word)
         }
         guard let standing = target.targetStatus else { return nil }
+        let facts = standing.displayFacts
+        if let display = SessionDisplay.state(facts) {
+            if let mark = SessionDisplay.marks(facts)?.first {
+                return .init(shape: .symbol(mark.symbol), tone: mark.tone, label: mark.word)
+            }
+            if facts.released != true {
+                if display == .idle, facts.waitingOn == .wake {
+                    let icon = SessionRowIcon.willResume
+                    return .init(shape: .symbol(icon.symbol), tone: icon.tone, label: icon.tip)
+                }
+                return display.glyph
+            }
+        }
         let state = SessionRunState(rawValue: standing.status) ?? .unknown
         return SessionStatusGlyph.make(runState: state, successLabel: "Finished")
     }

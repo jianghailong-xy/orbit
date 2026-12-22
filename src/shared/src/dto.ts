@@ -35,6 +35,7 @@ import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managed
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { GuideProbeCommand } from './help';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
 export type SessionResumeBlockedReason =
@@ -1276,6 +1277,10 @@ export interface AgentDirProbe {
   /** Local origin clone URL with credentials removed. Omitted if origin is absent or cannot
    *  be read; the server may use it to fill an empty repo_url, never overwrite one. */
   repoUrl?: string;
+  /** Configured git remotes on this checkout, keyed by remote name with credential-stripped URL.
+   *  Omitted when unknown (older runner, missing/non-git dir, or failed probe); `{}` when probed
+   *  with no remotes configured. */
+  gitRemotes?: Record<string, string>;
   /** Free bytes on the filesystem holding this directory, as available to an unprivileged
    *  writer. Reported per working directory rather than per machine because one runner's
    *  agents can sit on different mounts, and the only number that can gate a run is the one
@@ -1864,6 +1869,11 @@ export interface RunnerHeartbeatResponse {
    *  `reason: runner_full`). Said on every answer. Absent from an older server: a runner then asks as before, and a
    *  claim it cannot start waits on it for its slot. */
   capacityClaims?: boolean;
+  /** A session a person is waiting on is queued for this runner (a message they sent from the app or Feishu, or a
+   *  conversation they opened there that has not run): the runner keeps its next free slot for a claim instead of
+   *  handing it to a SubAgent in its own queue, until a claim is answered. Said on every answer, and only when true:
+   *  absent is false, and from an older server. */
+  personWaiting?: boolean;
   /** This server's operator says every replica serves SESSION_RELEASE_V1 (the switch ORBIT_SESSION_RELEASE_V1): a runner
    *  may declare it on its turn-complete and release reports. Absent from an older server and while the switch is
    *  off; a runner that does not read it on its latest answer declares nothing. */
@@ -1928,6 +1938,10 @@ export interface RunnerHeartbeatResponse {
    *  (docs/first-workspace-contract.md §2.3). Present only on the heartbeat that hands it over, once;
    *  absent on older control planes, and whenever nobody is asking. */
   dirProbeRequest?: DirProbeCommand;
+  /** The guide's named checks to run and redact on the machine, answered via POST /runner/guide-probe-result
+   *  (docs/guide-in-ask-design.md §4.4). Present only on the heartbeat that hands a collection over, once, and
+   *  only to a process that declared guide-probe/v1. */
+  guideProbeRequest?: GuideProbeCommand;
   /** Integration jobs this runner has just claimed: the platform's own git work, putting a task's
    *  branch onto its project's integration line
    *  (docs/project-integration-line-contract.md §2.3 J-T2). Sent only to a process that declared
@@ -2852,6 +2866,10 @@ export interface RunnerEngineAccount {
    *  refreshTokenExpiresAt, which the CLI warns about three days ahead). Absent where the CLI recorded
    *  none, for an account not signed in, and for every engine but Claude Code. */
   loginExpiresAt?: string;
+  /** Claude Code on macOS only, beside an `unknown` auth: the machine's login Keychain refused to be
+   *  read (locked, or behind a dialog no one answered), so the sign-in check could not see a login kept
+   *  there. Not a sign-out. */
+  keychainUnreadable?: true;
   /** Claude Code only: this added slot holds the account that was the Default before a Set as default
    *  moved it here. Served by Orbit, never reported. Unless the owner renamed it, it has no `name`, and
    *  is called by `email`, else "Former default" (runnerAccountCopy formerDefaultAccountName). */
@@ -3057,6 +3075,9 @@ export interface RunnerLoginState {
   /** The owner's Use the runner's browser for this attempt: `requested` until the runner answers, then its answer
    *  (LoginResult.browser). Present only while a sign-in is waiting on its link and the owner asked for it. */
   browser?: LoginBrowserState;
+  /** When a `done` sign-in attempt started, ISO 8601, as the server recorded it (`Runner.loginAt`).
+   *  Lets a session card tell a sign-in finished after its failure from an older one left on the runner. */
+  at?: string;
 }
 
 /** Why a sign-in failed, when a client answers it differently from any other failure: `expired` is
@@ -6362,8 +6383,13 @@ export interface ProjectLandingCandidateDto {
   ownerBrief?: string | null;
   /** Reviewer plan amendments used on this candidate (2307). */
   planAmendCount?: number;
-  /** True while an owner approval waits for the serial line to free (2307). */
+  /** True while the owner's approval waits for the serial line to free (2307). */
   approvalQueued?: boolean;
+  /**
+   * True on a `LANDING` candidate with no job yet: a PASS that needed no owner press waits for the serial
+   * line to free (2354). Absent otherwise.
+   */
+  landingQueued?: true;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

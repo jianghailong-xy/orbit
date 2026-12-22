@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import { Fragment, useEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -155,7 +156,7 @@ export function EvidenceThumbnailStrip({
             >
               <img className="candidate-evidence-thumb" src={cover.url} alt={cover.name || item.caption || 'Screenshot'} />
               {label ? <span className="candidate-evidence-name">{label}</span> : null}
-              {item.caption ? <span className="candidate-evidence-caption">{item.caption}</span> : null}
+              {item.caption ? <span className="candidate-evidence-caption" title={item.caption}>{item.caption}</span> : null}
             </button>
           );
         })}
@@ -573,6 +574,7 @@ export function CandidateReceiptCard({
   }, [candidate.state, variant]);
 
   const isAwaiting = candidate.state === 'AWAITING_OWNER';
+  const approvalQueued = isAwaiting && candidate.approvalQueued === true;
   const isDeclined = candidate.state === 'DECLINED';
   const movedOn = staleCard || isLandingMovedOn(candidate);
   const coordinatorHeld = isAwaiting && candidate.reviewHolder === 'COORDINATOR';
@@ -611,6 +613,8 @@ export function CandidateReceiptCard({
     void qc.invalidateQueries({ queryKey: ['project', projectId] });
     void qc.invalidateQueries({ queryKey: ['project', projectId, 'integration'] });
     void qc.invalidateQueries({ queryKey: ['project', projectId, 'open-items'] });
+    void qc.invalidateQueries({ queryKey: ['sessions'] });
+    void qc.invalidateQueries({ queryKey: ['projects'] });
     if (candidate.landingSessionId) {
       void qc.invalidateQueries({ queryKey: ['session', candidate.landingSessionId] });
     }
@@ -1125,7 +1129,10 @@ export function CandidateReceiptCard({
       <div>{ownerBrief}</div>
     </div>
   ) : null;
-  const stateClass = isLanded ? 'is-landed' : isAwaiting ? 'is-awaiting' : isFailed ? 'is-failed' : '';
+  const helpError = candidate.state === 'CONFLICT' ? 'landing.conflict'
+    : candidate.state !== 'FAILED' ? undefined
+    : hasShellFailure || hasAgentFailure ? 'landing.checks-failed' : 'landing.error';
+  const stateClass = isLanded || approvalQueued ? 'is-landed' : isAwaiting ? 'is-awaiting' : isFailed ? 'is-failed' : '';
   const headingTitle = isLanded
     ? COPY.LANDED_INTO(branch, taskCount)
     : isAwaiting
@@ -1144,13 +1151,15 @@ export function CandidateReceiptCard({
 
   const pillText = isLanded
     ? COPY.GATE_PASSED
-    : isAwaiting
-      ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
-      : isFailed
-        ? (candidate.failureCode ?? candidate.state)
-        : waitingLabel ?? `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
+    : approvalQueued
+      ? REVIEW.APPROVED
+      : isAwaiting
+        ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
+        : isFailed
+          ? (candidate.failureCode ?? candidate.state)
+          : waitingLabel ?? `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
 
-  const pillClass = isLanded
+  const pillClass = isLanded || approvalQueued
     ? 'is-landed'
     : isAwaiting
       ? (variant === 'window' && isHighRisk ? 'is-high-risk' : 'is-awaiting')
@@ -1207,6 +1216,8 @@ export function CandidateReceiptCard({
       : mode !== null ? reviewTitle : isLanded ? COPY.LANDED_INTO(branch, taskCount, landedSha7) : headingTitle;
     const glyph = isDeclined ? (
       <span className="candidate-declined-mark" aria-hidden="true">✕</span>
+    ) : approvalQueued ? (
+      <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
     ) : mode === 'coordinator' || agentsFixing ? (
       <span className="candidate-handling-glyph" aria-hidden="true">◐</span>
     ) : mode !== null ? (
@@ -1222,13 +1233,14 @@ export function CandidateReceiptCard({
     );
     const pill = isDeclined
       ? { text: REVIEW.DECLINED, cls: 'is-declined' }
+      : approvalQueued ? { text: REVIEW.APPROVED, cls: 'is-landed' }
       : agentsFixing ? { text: REVIEW.AGENTS_FIXING, cls: 'is-agents-fixing' }
       : mode !== null
         ? { text: mode === 'coordinator' ? REVIEW.COORDINATOR_HANDLING : REVIEW.NEEDS_YOU, cls: urgent ? 'is-review-urgent' : 'is-review' }
         : isLanded
           ? { text: duration ? `Automatically · ${duration}` : COPY.GATE_PASSED, cls: 'is-landed' }
           : { text: pillText, cls: pillClass };
-    const cardClass = isDeclined ? 'is-declined' : agentsFixing ? 'is-agents-fixing' : mode !== null ? (urgent ? 'is-review-urgent' : 'is-review') : stateClass;
+    const cardClass = isDeclined ? 'is-declined' : approvalQueued ? 'is-landed' : agentsFixing ? 'is-agents-fixing' : mode !== null ? (urgent ? 'is-review-urgent' : 'is-review') : stateClass;
 
     let line: JSX.Element | string | null;
     if (isDeclined) {
@@ -1305,11 +1317,13 @@ export function CandidateReceiptCard({
         className={`candidate-receipt-card is-compact-card ${cardClass}`.trim()}
         data-candidate-id={candidate.id}
         data-candidate-state={candidate.state}
+        data-help-error={helpError}
         data-review-mode={mode ?? undefined}
-        data-owner-item-id={(mode !== null ? mode !== 'coordinator' : isAwaiting) ? candidate.id : undefined}
+        data-owner-item-id={!approvalQueued && (mode !== null ? mode !== 'coordinator' : isAwaiting) ? candidate.id : undefined}
         data-collapsed="true"
         onClick={openFromCard}
       >
+        <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
         <div className="candidate-receipt-head">
           <div>
             <div className="candidate-receipt-title">
@@ -1411,17 +1425,19 @@ export function CandidateReceiptCard({
     const projectName = project.data?.title?.trim() || null;
     return (
       <section
-        className={`candidate-receipt-card ${urgent ? 'is-review-urgent' : 'is-review'}`}
+        className={`candidate-receipt-card ${approvalQueued ? 'is-landed' : urgent ? 'is-review-urgent' : 'is-review'}`}
         data-candidate-id={candidate.id}
         data-candidate-state={candidate.state}
         data-review-mode={mode}
-        data-owner-item-id={mode === 'coordinator' ? undefined : candidate.id}
+        data-owner-item-id={mode === 'coordinator' || approvalQueued ? undefined : candidate.id}
         data-collapsed="false"
       >
         <div className="candidate-receipt-head">
           <div>
             <div className="candidate-receipt-title">
-              {mode === 'coordinator' ? (
+              {approvalQueued ? (
+                <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
+              ) : mode === 'coordinator' ? (
                 <span className="candidate-handling-glyph" aria-hidden="true">◐</span>
               ) : (
                 <span className={`candidate-title-diamond${urgent ? ' is-urgent' : ''}`} aria-hidden="true">◆</span>
@@ -1430,8 +1446,8 @@ export function CandidateReceiptCard({
             </div>
             <div className="candidate-receipt-meta">{metaLine}</div>
           </div>
-          <span className={`candidate-status-pill ${urgent ? 'is-review-urgent' : 'is-review'}`}>
-            {mode === 'coordinator' ? REVIEW.COORDINATOR_HANDLING : REVIEW.NEEDS_YOU}
+          <span className={`candidate-status-pill ${approvalQueued ? 'is-landed' : urgent ? 'is-review-urgent' : 'is-review'}`}>
+            {approvalQueued ? REVIEW.APPROVED : mode === 'coordinator' ? REVIEW.COORDINATOR_HANDLING : REVIEW.NEEDS_YOU}
           </span>
         </div>
 
@@ -1571,14 +1587,15 @@ export function CandidateReceiptCard({
     <section
       className={`candidate-receipt-card ${stateClass}`.trim()}
       data-candidate-id={candidate.id}
+      data-help-error={helpError}
       data-candidate-state={candidate.state}
-      data-owner-item-id={isAwaiting ? candidate.id : undefined}
+      data-owner-item-id={isAwaiting && !approvalQueued ? candidate.id : undefined}
       data-collapsed="false"
     >
       <div className="candidate-receipt-head">
         <div>
           <div className="candidate-receipt-title">
-            {isLanded ? (
+            {isLanded || approvalQueued ? (
               <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
             ) : isFailed ? (
               <CloseCircleFilled className="candidate-step-glyph is-failed" aria-hidden="true" />
@@ -1588,6 +1605,7 @@ export function CandidateReceiptCard({
               <span aria-hidden="true">◆</span>
             )}
             <span>{headingTitle}</span>
+            <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
           </div>
           <div className="candidate-receipt-meta">
             {[

@@ -199,12 +199,10 @@ struct ApprovalActions<Content: View>: View {
 /// a fumbled tap and a deliberate one feel identical. No-op on macOS.
 private func decide(_ console: ConsoleModel, _ approval: PendingApproval,
                     _ behavior: ApprovalBehavior,
-                    answers: [String: [String]]? = nil, remember: Bool = false,
-                    startAfterCreate: Bool = false) {
+                    answers: [String: [String]]? = nil, remember: Bool = false) {
     PlatformHaptics.tap()
     Task {
-        await console.decide(approval, behavior: behavior, answers: answers, remember: remember,
-                             startAfterCreate: startAfterCreate)
+        await console.decide(approval, behavior: behavior, answers: answers, remember: remember)
     }
 }
 
@@ -404,15 +402,7 @@ struct ToolApprovalCard: View {
 
     private var actions: some View {
         ApprovalActions {
-            if createAndStartLeads {
-                createAndStartButton(prominent: true)
-                allowButton(prominent: false)
-            } else {
-                allowButton(prominent: true)
-                if Approvals.offersCreateAndStart(toolName: approval.toolName ?? "", input: approval.input) {
-                    createAndStartButton(prominent: false)
-                }
-            }
+            allowButton
             if !rememberRules.isEmpty { rememberButton(rememberRules) }
             denyButton
         }
@@ -685,18 +675,12 @@ struct ToolApprovalCard: View {
         }
     }
 
-    /// Create and start leads the card where it is offered, unless the task was filed held
-    /// (`Approvals.createAndStartLeads`); Create it then sits beside it, bordered.
-    private var createAndStartLeads: Bool {
-        Approvals.createAndStartLeads(toolName: approval.toolName ?? "", input: approval.input)
-    }
-
-    @ViewBuilder private func allowButton(prominent: Bool) -> some View {
-        let button = Button { decide(console, approval, .allow) } label: {
+    private var allowButton: some View {
+        Button { decide(console, approval, .allow) } label: {
             Text(allowLabel)
                 .approvalActionLabel()
         }
-        if prominent { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+        .buttonStyle(.borderedProminent)
     }
 
     /// The yes, in the words of what it does. A batch names its count, because the question above
@@ -712,17 +696,6 @@ struct ToolApprovalCard: View {
         if let writing { return writing.action }
         if let provider { return provider.action }
         return "Allow"
-    }
-    /// The single-task card's second yes, offered only when nothing would start the task otherwise and
-    /// the runner that filed the card acts on the choice (`Approvals.offersCreateAndStart`): it creates
-    /// the task and starts its run in the same press. Filled where it leads the card, bordered on a
-    /// held task, where Create it stays the one filled answer.
-    @ViewBuilder private func createAndStartButton(prominent: Bool) -> some View {
-        let button = Button { decide(console, approval, .allow, startAfterCreate: true) } label: {
-            Text(Approvals.createAndStartAction)
-                .approvalActionLabel()
-        }
-        if prominent { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
     }
     // Secondary "allow": same intent as Allow, so a bordered button (not plain text) that keeps
     // Allow the one filled/prominent action. The exact scope it will remember rides in monospace.
@@ -2814,6 +2787,11 @@ struct DeliveredDecisionCardView: View {
                 OwnerItemCardView(console: console, itemID: itemID, isPause: true)
             case .promotionApproval(let promotionID):
                 PromotionEventLine(console: console, promotionID: promotionID)
+            case .landingCandidate(let projectID, let candidateID):
+                InlineLandingCandidateCardView(
+                    call: LandingCandidateCall(projectId: projectID, candidateId: candidateID,
+                                               initialState: .awaitingOwner),
+                    showsToolHeader: false, rowID: card.id)
             case .promotionReceipt(let promotion):
                 PromotionReceiptLine(promotion: promotion)
             case .ownerRequest(let requestID):
@@ -3813,6 +3791,7 @@ private struct ProjectDoneCardView: View {
     var body: some View {
         if let subject = console.projectDone {
             let row = console.doneRequestRow
+            let escalated = row == nil && (console.openItems?.recordAsDone != nil || console.sessionWaitingKind == .recordAsDone)
             let owner = OwnerCardTranslations.ownerLanguage(model.user)
             ProjectDoneCard(
                 // Drawn translated; Record as done sends the console's own request, as written.
@@ -3828,14 +3807,16 @@ private struct ProjectDoneCardView: View {
                 error: checkError,
                 doneCheck: doneCheck,
                 onRecord: { await console.recordProjectDone() },
-                onNotYet: row == nil ? nil : { await console.declineDoneRequest(note: $0) },
+                onNotYet: (row != nil || escalated) ? { await console.declineDoneRequest(note: $0) } : nil,
+                onAskCoordinatorToLand: { await console.declineDoneRequest(note: "") },
+                escalated: escalated,
                 onReopen: { await console.reopenProject() },
                 followUps: followUps,
                 translationFoot: OwnerCardTranslations.doneCardFoot(subject: subject, request: row, owner: owner,
                                                                     showOriginal: showOriginal),
                 onFlipTranslation: { showOriginal.toggle() },
                 notYetRefused: console.doneDeclineRefusedUntranslated,
-                onNotYetAsWritten: row == nil ? nil : { await console.declineDoneRequest(note: $0, sendAsWritten: true) })
+                onNotYetAsWritten: (row != nil || escalated) ? { await console.declineDoneRequest(note: $0, sendAsWritten: true) } : nil)
                 .task(id: row?.itemId) {
                     guard row == nil else { return }
                     await rereadCheck()

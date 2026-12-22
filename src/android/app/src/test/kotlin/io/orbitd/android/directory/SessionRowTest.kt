@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import io.orbitd.android.composer.SessionDraftPreview
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.ui.OrbitTheme
 import io.orbitd.android.watch.WatchFixture
@@ -38,8 +39,8 @@ class SessionRowTest {
     private val marks = listOf("needs-you", "review", "queued", "running", "watching", "jobs", "services", "failed").map { "session-mark-$it" }
 
     private fun draw(session: DirectorySession, watching: WatchSessionSummary? = null, deleted: Boolean = false, machine: String? = null,
-        mark: SessionProjectMark? = null) {
-        compose.setContent { OrbitTheme { SessionRow(session, machine, {}, deleted, watching, mark) {} } }
+        mark: SessionProjectMark? = null, draft: SessionDraftPreview? = null) {
+        compose.setContent { OrbitTheme { SessionRow(session, machine, {}, deleted, watching, mark, draft) {} } }
         compose.waitForIdle()
     }
     private fun mark(): List<String> = marks.filter { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -224,5 +225,23 @@ class SessionRowTest {
         assertEquals(Color(0xFFFF3B30), tagColor("#FF3B30"))
         assertEquals(Color.Gray, tagColor("red"))
         assertEquals(Color.Gray, tagColor(null))
+    }
+
+    @Test fun unsentDraftShowsNeutralPillAndKeepsNeedsYouChip() {
+        val waiting = parked().copy(phase = "IDLE", released = false, waitingOn = "PERSON", pendingApprovals = 1, recapText = "Old recap")
+        draw(waiting, draft = SessionDraftPreview("Merge into main to upgrade"))
+        compose.onNodeWithTag("session-draft-pill:s", useUnmergedTree = true).assertExists()
+        val draftNode = compose.onNodeWithTag("session-draft:s", useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals("Merge into main to upgrade", draftNode.config[SemanticsProperties.Text].joinToString { it.text })
+        compose.onAllNodesWithTag("session-state:s", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("session-mark:NEEDS_YOU", useUnmergedTree = true).assertExists()
+        val row = compose.onNode(hasText("Row") and hasClickAction()).fetchSemanticsNode().config
+        assertTrue(row.getOrNull(SemanticsProperties.StateDescription).orEmpty().contains("Draft: Merge into main to upgrade"))
+    }
+
+    @Test fun trashRowSuppressesComposerDraft() {
+        draw(parked().copy(recapText = "Old recap"), deleted = true, draft = SessionDraftPreview("Hidden in trash"))
+        compose.onAllNodesWithTag("session-draft-pill:s", useUnmergedTree = true).assertCountEquals(0)
+        assertEquals("Old recap", line())
     }
 }

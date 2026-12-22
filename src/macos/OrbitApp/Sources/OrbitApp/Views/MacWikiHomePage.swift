@@ -35,8 +35,7 @@ struct MacWikiHomePage: View {
 
     var body: some View {
         ScrollView {
-            // The web's line starts 8 pt under the web's page top (`MacChromeLayout.webPageTop`; its text at 48 pt down
-            // the window), and its first card 6 pt under it; the cards keep their 16 pt gaps (parity run 48233256689).
+            // The pre-bar line starts 33pt into the white panel, with its first card 6pt under it and 16pt card gaps.
             VStack(alignment: .leading, spacing: 6) {
                 stateLine
                 VStack(alignment: .leading, spacing: 16) {
@@ -47,11 +46,11 @@ struct MacWikiHomePage: View {
                 }
             }
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.top, MacChromeLayout.webPageTop + 8)
+            .padding(.top, 25 + 8)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .onGeometryChange(for: Bool.self) { proxy in
             let contentWidth = proxy.size.width
             return contentWidth >= 1100

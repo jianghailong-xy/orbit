@@ -86,10 +86,15 @@ class TranscriptRenderingTest {
         assertEquals(record, OrbitLinks.parse("orbit-session:$id?at=$record")!!.recordId)
         assertEquals(record, OrbitLinks.parse("https://orbit.test/sessions/$id?at=$record", "https://orbit.test")!!.recordId)
         assertNotNull(resourceRequest("/root/.orbit/worktrees/$id/src/a.kt:4:2", id))
+        assertNotNull(resourceRequest("file:///home/orbit/.orbit/worktrees/$id/src/web/src/pages/LoginPage.tsx", id))
+        assertNotNull(resourceRequest("file:///home/orbit/.orbit/worktrees/$id/src/web/public/llms.txt#L39", id))
         assertNull(resourceRequest("/root/.orbit/worktrees/$record/x.png", id))
         assertNull(resourceRequest("/root/.orbit/worktrees/$id/../private", id))
         assertNull(resourceRequest("file:///etc/passwd", id))
         assertNull(resourceRequest("https://elsewhere.test/image.png", id))
+        assertTrue(isSourceFileLink("src/web/public/llms.txt:39"))
+        assertTrue(isSourceFileLink("file:///home/orbit/.orbit/worktrees/$id/LoginPage.tsx"))
+        assertFalse(isSourceFileLink("orbit-task:$id"))
     }
     @Test fun backgroundTaskEventsDrawNoTranscriptRowsAndDoNotSplitSteps() {
         val events = listOf(

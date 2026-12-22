@@ -203,6 +203,10 @@ export function coordinatorDeliveryCardOf(
       return counting('CRITERION_UNLANDED', counted(detail.taskCount));
     case 'PROJECT_MERGED_INTO_UPSTREAM':
       return counting('MERGED_INTO_MAIN', counted(detail.taskCount));
+    case 'LANDING_WORK_READY':
+      return counting('LANDING_WORK_READY', counted(detail.taskCount));
+    case 'LANDING_CANDIDATE_DECLINED':
+      return { kind: 'LANDING_CANDIDATE_DECLINED', task: null, revision: null, count: null, deliveredAt, toCoordinator: true };
     case 'PROJECT_ACCEPTANCE_LANDED': {
       const reading = acceptanceLandedReadingOf(content);
       return counting(

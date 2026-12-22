@@ -702,9 +702,10 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertEqual(OwnerReviewLanding.treeSeal(older), "verified tree 4fa1906")
         XCTAssertEqual(LandingPlanStepStatus(rawValue: "PREEXISTING"), .preexisting)
         let response = try JSONDecoder().decode(ApproveLandingCandidateResponse.self, from: Data("""
-        {"candidateId":"c1","state":"AWAITING_OWNER","landJobId":"","candidateTreeSha":"t","policyRevision":1,"approvalQueued":true}
+        {"candidateId":"c1","state":"AWAITING_OWNER","landJobId":null,"candidateTreeSha":"t","policyRevision":1,"approvalQueued":true}
         """.utf8))
         XCTAssertEqual(response.approvalQueued, true)
+        XCTAssertNil(response.landJobId)
     }
 
     /// The conversation's capsule counts a landing card only while it waits on the owner's own press.
@@ -717,6 +718,9 @@ final class LandingPolicyTests: XCTestCase {
 
         let queued = try agentFirst(#"{"id":"q","state":"AWAITING_OWNER","candidateTreeSha":"t","approvalQueued":true}"#)
         XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(queued), "The owner already approved it")
+        XCTAssertEqual(InlineLandingCopy.stateBadge(queued), OwnerReviewLandingCopy.approved)
+        XCTAssertEqual(InlineLandingCopy.stages(for: queued).last, .init(id: "land", label: InlineLandingCopy.stageLand, state: .pending))
+        XCTAssertEqual(OwnerReviewLanding.stages(for: queued, mode: .ownerReview).last, .init(id: "land", label: InlineLandingCopy.stageLand, state: .pending))
 
         let held = try agentFirst(#"{"id":"h","state":"AWAITING_OWNER","reviewHolder":"COORDINATOR"}"#)
         XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(held), "The coordinator holds it; its question is counted")
@@ -964,5 +968,118 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertTrue(receiptView.contains("LandingCandidateAuditSheet"))
         XCTAssertTrue(receiptView.contains("InlineLandingCompact.groupSteps"))
         XCTAssertTrue(receiptView.contains("horizontalSizeClass"))
+    }
+
+    func testOpenItemsDecodesAwaitingLandingCandidate() throws {
+        let json = """
+        {
+          "needsYou": [],
+          "withCoordinator": [],
+          "awaitingLandingCandidate": {
+            "id": "2E6k4sZfYl718ArW5fscyV",
+            "projectId": "35F5EfhhLGeHdRAoIvSYE",
+            "codebaseId": "cb-1",
+            "landingId": "land-1",
+            "serialKey": "sk-1",
+            "policyRevision": 6,
+            "upstreamRef": "refs/heads/main",
+            "sourceTaskIds": ["t1", "t2"],
+            "sourceCommits": [],
+            "state": "AWAITING_OWNER",
+            "catchUpAttempt": 0,
+            "policyRetryCount": 0,
+            "quiet": false,
+            "createdAt": "2026-12-19T11:35:00.000Z",
+            "ownerActions": { "merge": true, "decline": true }
+          }
+        }
+        """
+        let view = try JSONDecoder().decode(ProjectOpenItemsView.self, from: Data(json.utf8))
+        let cand = try XCTUnwrap(view.awaitingLandingCandidate)
+        XCTAssertEqual(cand.id, "2E6k4sZfYl718ArW5fscyV")
+        XCTAssertEqual(cand.state, .awaitingOwner)
+        XCTAssertTrue(OwnerReviewLanding.waitsOnOwner(cand))
+
+        let older = try JSONDecoder().decode(ProjectOpenItemsView.self,
+                                             from: Data(#"{"needsYou":[],"withCoordinator":[]}"#.utf8))
+        XCTAssertNil(older.awaitingLandingCandidate)
+    }
+
+    func testMountedItemIDMatchesExactUUIDBase62AndCatchUpLineage() throws {
+        let uuid = "0196b800-0000-7000-8000-00000000aaaa"
+        let publicID = PublicID.toPublic(uuid)
+        let originUUID = "0196b800-0000-7000-8000-00000000bbbb"
+        let submitCard = ToolCard(
+            id: "toolu_submit_1",
+            name: "mcp__orbit__landing_submit_candidate",
+            input: .object(["projectId": .string("p1"), "taskIds": .array([.string("t1")])]),
+            result: #"{"candidateId":"\#(publicID)","projectId":"p1","state":"PREPARING"}"#,
+            status: .ok, inputSeq: 10, resultSeq: 11)
+        let originCard = ToolCard(
+            id: "toolu_submit_origin",
+            name: "mcp__orbit__landing_submit_candidate",
+            input: .object(["projectId": .string("p1")]),
+            result: #"{"candidateId":"\#(originUUID)","projectId":"p1","state":"PREPARING"}"#,
+            status: .ok, inputSeq: 5, resultSeq: 6)
+        let items: [TranscriptItem] = [.toolCall(originCard), .toolCall(submitCard)]
+
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(candidateID: uuid, in: items), "toolu_submit_1")
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(candidateID: publicID, in: items), "toolu_submit_1")
+        XCTAssertNil(LandingCandidateCall.mountedItemID(candidateID: "missing", in: items))
+
+        let caughtUp = ProjectLandingCandidate(
+            id: "0196b800-0000-7000-8000-00000000cccc",
+            projectId: "p1",
+            upstreamRef: "refs/heads/main",
+            state: .awaitingOwner,
+            catchUpFromId: PublicID.toPublic(originUUID))
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(for: caughtUp, in: items), "toolu_submit_origin")
+
+        let unanchored = ProjectLandingCandidate(id: "0196b800-0000-7000-8000-00000000dddd",
+                                                 projectId: "p1",
+                                                 upstreamRef: "refs/heads/main",
+                                                 state: .awaitingOwner)
+        XCTAssertNil(LandingCandidateCall.mountedItemID(for: unanchored, in: items))
+    }
+
+    /// The server clips a tool result to 2,048 characters, which cuts the receipt of a twelve-task landing.
+    func testAClippedReceiptStillNamesItsCandidate() throws {
+        let commits = (0..<12).map { #"{"taskId":"task-\#($0)","sha":"\#(String(repeating: "a", count: 40))","ref":"refs/heads/task-\#($0)"}"# }
+        let whole = #"{"projectId": "p1", "candidateId": "4OgqBIRRth39k53hZussEw", "landingId": "land-1", "landingSessionId": "sess-1", "state": "PREPARING", "note": "\#(String(repeating: "n", count: 1000))", "sourceCommits": [\#(commits.joined(separator: ","))]}"#
+        let clipped = String(whole.prefix(2048))
+        XCTAssertLessThan(clipped.count, whole.count)
+        let input = JSONValue.object(["projectId": .string("p1")])
+        let call = try XCTUnwrap(LandingCandidateCall.parse(name: "landing_submit_candidate", input: input, result: clipped))
+        XCTAssertEqual(call.candidateId, "4OgqBIRRth39k53hZussEw")
+        XCTAssertEqual(call.landingId, "land-1")
+        XCTAssertEqual(call.landingSessionId, "sess-1")
+
+        let refused = #"landing_submit_candidate failed: 409 {"candidateId":"other"}"#
+        XCTAssertNil(LandingCandidateCall.parse(name: "landing_submit_candidate", input: input, result: refused)?.candidateId)
+
+        let card = ToolCard(id: "toolu_clipped", name: "mcp__orbit__landing_submit_candidate", input: input,
+                            result: clipped, status: .ok, inputSeq: 1, resultSeq: 2, resultTruncated: true)
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(candidateID: "4OgqBIRRth39k53hZussEw", in: [.toolCall(card)]),
+                       "toolu_clipped")
+    }
+
+    func testTheLandingCardDrawnApartFromACallIsWired() throws {
+        let kind = DeliveredDecisionCard.Kind.landingCandidate(projectID: "p1", candidateID: "0196b800-0000-7000-8000-00000000aaaa")
+        let spelled = DeliveredDecisionCard.Kind.landingCandidate(
+            projectID: "p1", candidateID: PublicID.toPublic("0196b800-0000-7000-8000-00000000aaaa"))
+        XCTAssertEqual(DeliveredDecisionCard(kind: kind).id, DeliveredDecisionCard(kind: spelled).id)
+
+        let console = try appSource("ConsoleModel.swift")
+        XCTAssertTrue(console.contains("deliver(.landingCandidate(projectID: projectID, candidateID: awaiting.id))"))
+        XCTAssertTrue(console.contains("openCards: openBelowRows + waitingLandingRows"))
+        XCTAssertTrue(try appSource("Views/ApprovalCards.swift").contains("case .landingCandidate(let projectID, let candidateID):"))
+        XCTAssertTrue(try appSource("Views/SessionProjectPage.swift").contains("app.focusWaitingCard(in: session)"))
+    }
+
+    func testConsoleModelWiresAwaitingLandingCandidateForNavCapsuleReminder() throws {
+        let console = try appSource("ConsoleModel.swift")
+        XCTAssertTrue(console.contains("items.awaitingLandingCandidate"))
+        XCTAssertTrue(console.contains("waitingLandingRowIDs.contains(rowID)"))
+        XCTAssertTrue(console.contains("LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)"))
     }
 }

@@ -133,24 +133,6 @@ private struct DriveChatMacLiveHost: ViewModifier {
 }
 #endif
 
-/// The round button for Drive: the Wiki's, its words the drive's, at the bottom right of the column it is in.
-private struct DriveChatButton: View {
-    let chat: WikiChatModel
-    let compact: Bool
-
-    var body: some View {
-        let inset = CGFloat(compact ? WikiChatLogic.Fab.phoneInset : WikiChatLogic.Fab.wideInset)
-        WikiChatFab(look: chat.fab(DriveChatLogic.scope),
-                    diameter: CGFloat(compact ? WikiChatLogic.Fab.phoneDiameter : WikiChatLogic.Fab.wideDiameter),
-                    identifier: "drive-chat-fab") {
-            chat.openFromButton(spaceID: DriveChatLogic.scope)
-        }
-        .padding(.trailing, inset)
-        .padding(.bottom, inset)
-        .transition(.scale.combined(with: .opacity))
-    }
-}
-
 // MARK: - the third column (Mac; frames 2-3)
 
 #if os(macOS)
@@ -252,24 +234,39 @@ private struct DriveChatPageHost: ViewModifier {
     }
 }
 
-/// The web's Agents button (board drive-web 01 ①④) in an iPad Drive page's toolbar: it opens the docked chat and folds
-/// it away again; filled while the panel is open, with the amber count of what waits on the owner.
-struct DriveAgentsToolbarButton: View {
+/// Unified top-bar trailing Chat toggle for Drive on both iPad and iPhone
+/// (docs/mocks/page-chat-trigger/02-mobile-decisions-board.html).
+struct DriveChatToolbarButton: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var hSize
 
-    /// Read from the chat, not the environment: a page pushed on the drive's stack does not inherit what the stack
-    /// was given. Never where the chat is a sheet (an iPhone, which has the round button), nor on Trash or Storage.
+    private var shown: Bool {
+        if app.drive?.selecting == true { return false }
+        if !DriveChatDock.shown(app) { return false }
+        switch app.nav.path.last {
+        case .driveTrash?, .driveStorage?: return false
+        default: return true
+        }
+    }
+
     var body: some View {
-        if let chat = app.driveChat, !chat.asSheet, DriveChatDock.shown(app) {
-            let look = chat.fab(DriveChatLogic.scope)
-            Button {
+        if let chat = app.driveChat, shown {
+            let counts = chat.chatButtonCounts(DriveChatLogic.scope)
+            let drive = app.drive
+            let working = counts.working
+                || (drive?.uploads.contains { $0.state != .done } ?? false)
+                || (drive?.syncs.contains { $0.running } ?? false)
+            let needsYou = counts.needsYou + (drive?.syncs.filter { $0.needsHandling }.count ?? 0)
+            PageChatButton(
+                open: chat.presented && !chat.asSheet,
+                working: working,
+                needsYouCount: needsYou,
+                compact: hSize == .compact,
+                pillChrome: false,
+                identifier: "drive-chat-button"
+            ) {
                 if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
-            } label: {
-                Label("Agents", systemImage: chat.presented ? "ellipsis.bubble.fill" : "ellipsis.bubble")
             }
-            .badge(look.count)
-            .accessibilityLabel(look.count > 0 ? "Agents, \(look.count) need you" : "Agents")
-            .accessibilityIdentifier("drive-chat-fab")
         }
     }
 }
@@ -278,9 +275,8 @@ struct DriveAgentsToolbarButton: View {
 // MARK: - the sheet (iPhone, iPad compact; frames 5-8)
 
 #if os(iOS)
-/// The iPhone's Drive stack with its chat: the round button at the bottom right of every Drive page but Trash and
-/// Storage, and the two-height sheet it opens, whose half height leaves the list behind it scrollable. Never open on
-/// its own.
+/// The iPhone's Drive stack with its chat: opened from `DriveChatToolbarButton` in the top navigation bar, presenting
+/// the two-height sheet whose half height leaves the list behind it scrollable. Never open on its own.
 private struct DriveChatSheetHost: ViewModifier {
     @Environment(AppModel.self) private var app
     @State private var detent: PresentationDetent = .medium
@@ -288,25 +284,13 @@ private struct DriveChatSheetHost: ViewModifier {
     func body(content: Content) -> some View {
         if let chat = app.driveChat {
             let shown: Bool = {
-                // Select's Move and Trash bar sits where the button would (docs/mocks/drive-ios-files-native ⑤).
                 if app.drive?.selecting == true { return false }
                 switch app.nav.path.last {
                 case .driveTrash?, .driveStorage?: return false
-                // A picture or a video opens full screen (05-ios-picture-viewer; owner 12-03 for a video): nothing floats over it.
-                case .driveFile(let id)?:
-                    guard let entry = app.drive?.known[id] else { return true }
-                    return ![DriveLogic.Preview.picture, .video].contains(DriveLogic.preview(name: entry.name, size: entry.sizeBytes))
                 default: return true
                 }
             }()
             content
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Color.clear.frame(height: shown ? CGFloat(WikiChatLogic.Fab.footClearance) : 0)
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if shown && !chat.presented { DriveChatButton(chat: chat, compact: true) }
-                }
-                .animation(.snappy(duration: 0.25), value: chat.presented)
                 .sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {
                     WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: true,
                                   expanded: detent == .large, onExpand: { detent = .large })

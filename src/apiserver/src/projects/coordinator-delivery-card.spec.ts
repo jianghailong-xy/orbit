@@ -13,6 +13,8 @@ import {
   attemptEndedUnsettledFact,
   criterionUnlandedFact,
   dependentReadyFact,
+  landingCandidateDeclinedFact,
+  landingWorkReadyFact,
   projectAcceptanceLandedFact,
   projectBlockerRaisedFact,
   projectMergedIntoUpstreamFact,
@@ -96,6 +98,15 @@ test('each fact the coordinator is told is the card its line is drawn from', () 
       projectId: PROJECT, promotionId: randomUUID(), upstreamRef: 'refs/heads/main', mergedSha: 'c'.repeat(40),
       taskCount: 14, automatic: true,
     }), card({ kind: 'MERGED_INTO_MAIN', count: 14 })],
+    ['staged code work ready to land', landingWorkReadyFact(PROJECT, [
+      { taskId: TASK, title: 'Phase 1', sha: 'a'.repeat(40) },
+      { taskId: randomUUID(), title: 'Phase 2', sha: 'b'.repeat(40) },
+    ])!, card({ kind: 'LANDING_WORK_READY', count: 2 })],
+    ['a declined landing candidate', landingCandidateDeclinedFact({
+      projectId: PROJECT, candidateId: randomUUID(), upstreamRef: 'refs/heads/main',
+      gateVerdict: 'PASS', gateSummary: 'All checks passed', taskCount: 2,
+      declineReason: 'Hold until phase 4', declineReasonKind: 'NEEDS_CHANGES',
+    }), card({ kind: 'LANDING_CANDIDATE_DECLINED' })],
   ];
   for (const [what, fact, expected] of cases) {
     const words = buildCoordinatorDeliveryMessage(fact, 'Runner link v1');
@@ -114,6 +125,8 @@ test('a fact this carrier does not write, or a wake missing what its sentence ne
   assert.equal(at('COMPLETION_EVIDENCE_REVISED', { title: 'Wiki model queue', evidenceRevision: 'x' }), null);
   assert.equal(at('CRITERION_UNLANDED', {}), null, 'no count');
   assert.equal(at('CRITERION_UNLANDED', { taskCount: 0 }), null);
+  assert.equal(at('LANDING_WORK_READY', {}), null, 'no staged task count');
+  assert.equal(at('LANDING_WORK_READY', { taskCount: 0 }), null);
   assert.equal(at('PROJECT_ACCEPTANCE_LANDED', { criteria: [] }), null);
   assert.equal(at('PROJECT_SETTLED_UNMERGED', { commits: 'abc' }), null);
   assert.equal(at('DEPENDENT_READY', null), null, 'no detail at all');

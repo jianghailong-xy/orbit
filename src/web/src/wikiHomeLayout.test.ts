@@ -35,6 +35,14 @@ describe('the desktop Wiki', () => {
   it('keeps the directory beside every page, scrolling on its own', () => {
     expect(block).toMatch(/\.wk-layout > \.wk-dir-col \{ position: sticky; top: 0; max-height: [^;]+; overflow-y: auto;/);
   });
+
+  it('pins home-state to row 1 and main to row 2 beside the railed directory so the chat corner never pushes main below the viewport', () => {
+    expect(block).toContain('.wk-page--railed > .wk-home-state { grid-column: 2; grid-row: 1; }');
+    expect(block).toContain('.wk-page--railed > .wk-layout > .wk-main { grid-column: 2; grid-row: 2; }');
+    expect(css).toContain('.wk-page--railed > .wk-chat-corner { grid-column: 2; grid-row: 1 / span 2; }');
+    expect(css).toContain('.wk-page--railed:not(.wk-page--activity):has(> .wk-chat-corner) > .wk-home-state');
+    expect(css).toContain('.wk-page:has(> .wk-chat-corner) :is(.wk-art-crumbrow, .wk-crumb--back)');
+  });
 });
 
 /**
@@ -76,30 +84,41 @@ describe('the home on a desktop', () => {
 });
 
 /**
- * Activity on a desktop (design §12.3.2, mock 33 ④ ⑤): the home's old cards in the grid they had there (mock 29) — Review
- * and Plan side by side on top, Recent decisions and Recently changed across under them, Agents used the wiki as the
- * right rail; from 1400px the decisions beside the changes — by the main column's own width. And what waits in another
- * space is there too (design §12.3.3): its plan banners over the cards; the Review card's long words break.
+ * Activity on a desktop: balanced grids by the main column's own width with no dead column under Usage.
+ * At 760px–1159px, Review and Plan share the top 2-column row while Runs, Recent decisions, Recently changed
+ * and a horizontal Usage card span full width; from 1160px, a 6-column grid places Review, Plan and Usage
+ * across row 1, Runs full-width on row 2, and Recent decisions beside Recently changed on row 3.
  */
 describe('Activity on a desktop', () => {
-  it('places its cards in the home’s old grid, by the main column’s width', () => {
+  it('places its cards in balanced full-width grids, by the main column’s width', () => {
     expect(block).toContain('.wk-page--activity > .wk-layout > .wk-main { container: wk-act / inline-size; }');
     const grid = container('wk-act (min-width: 760px)');
-    expect(grid).toContain('.wk-act-cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(290px, 26%, 380px);');
-    expect(grid).toContain('.wk-act-cards > .wk-card { grid-column: 1 / span 2; }');
+    expect(grid).toContain('.wk-act-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }');
+    expect(grid).toContain('.wk-act-cards > .wk-card { grid-column: 1 / -1; }');
     expect(grid).toContain('.wk-act-cards > .wk-review-card { grid-column: 1; grid-row: 1;');
     expect(grid).toContain('.wk-act-cards > .wk-plan-card { grid-column: 2; grid-row: 1;');
-    expect(grid).toContain('.wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / span 2; }');
-    expect(grid).toContain('.wk-act-cards > .wk-changed-card + .wk-card { grid-column: 3; grid-row: 1 / -1; }');
+    expect(grid).toContain('.wk-act-cards:not(:has(> .wk-plan-card)) > .wk-review-card { grid-column: 1 / -1; }');
+    expect(grid).toContain('.wk-act-cards > .wk-usage-card .wk-usage-body { display: grid;');
     // Recently changed: a run per line.
     expect(grid).toContain('.wk-tl-run > div { display: grid;');
-    const wide = container('wk-act (min-width: 1400px)');
-    expect(wide).toContain('.wk-act-cards > .wk-decisions-card, .wk-act-cards > .wk-changed-card { grid-column: auto; grid-row: 2; }');
+    const wide = container('wk-act (min-width: 1160px)');
+    expect(wide).toContain('.wk-act-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }');
+    expect(wide).toContain('.wk-act-cards > .wk-review-card { grid-column: 1 / span 2; grid-row: 1; }');
+    expect(wide).toContain('.wk-act-cards > .wk-plan-card { grid-column: 3 / span 2; grid-row: 1; }');
+    expect(wide).toContain('.wk-act-cards > .wk-usage-card { grid-column: 5 / span 2; grid-row: 1; align-self: stretch; }');
+    expect(wide).toContain('.wk-act-cards > .wk-jobs-card { grid-column: 1 / -1; grid-row: 2; }');
+    expect(wide).toContain('.wk-act-cards > .wk-decisions-card { grid-column: 1 / span 3; grid-row: 2; }');
+    expect(wide).toContain('.wk-act-cards > .wk-changed-card { grid-column: 4 / span 3; grid-row: 2; }');
   });
 
-  it('draws another space’s plan banners on a desktop too, where the cards stand for its own banners', () => {
+  it('highlights only cards with items waiting, not an empty Review card', () => {
+    expect(css).toContain('.wk-act-cards > .wk-card.has-waiting { border-color: var(--warning-border);');
+    expect(container('wk-act (min-width: 760px)')).not.toContain('border-color: var(--warning-border)');
+  });
+
+  it('hides the phone’s banners on a desktop, where the cards stand for them', () => {
     expect(css).toContain('\n.wk-banner { display: none;');
-    expect(css).toContain('\n.wk-banner.wk-plan-banner.elsewhere { display: flex; }');
+    expect(css).not.toContain('.wk-banner.wk-plan-banner.elsewhere');
   });
 
   it('breaks a long word in a Review row where the card ends, rather than cutting it off', () => {
@@ -171,5 +190,26 @@ describe('the home on a phone', () => {
     expect(css).not.toContain('\n  .wk-pl-doc.phone {');
     expect(css).toContain('.wk-pl-doc .main > .q.lead { color: var(--text-2); }');
     expect(css).toContain('.wk-pl-doc.todo .main > .t { color: var(--text-3); }');
+  });
+});
+
+describe("the home's Run now", () => {
+  it("takes the 32px Agent button's box beside it, not a small button's", () => {
+    expect(css).toContain(
+      ':is(.wk-home-state, .wk-chat-corner) .orbit-button.wk-status-run { height: var(--page-chat-btn-h, 32px); padding: 0 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500; }',
+    );
+    // The tooltip's wrapper around an off button adds no line box of its own.
+    expect(css).toContain(':is(.wk-home-state, .wk-chat-corner) span.wk-status-run { display: inline-flex; }');
+  });
+
+  it('stands 8px from Agent in the corner, whatever width Agent has (board docs/mocks/page-chat-trigger ⑤)', () => {
+    expect(css).toContain('.wk-chat-corner { gap: 8px; align-items: flex-start; }');
+    expect(css).toContain('.wk-chat-corner > .wk-status-run { pointer-events: auto; margin-left: 0; }');
+  });
+
+  it('stays the blue button when it is off, faded rather than grey (board docs/mocks/queued-run-now ③)', () => {
+    expect(css).toContain(
+      '.orbit-button-primary.wk-status-run:disabled { color: var(--orbit-control-on-primary); background: var(--orbit-control-primary); border-color: transparent; opacity: .45; }',
+    );
   });
 });

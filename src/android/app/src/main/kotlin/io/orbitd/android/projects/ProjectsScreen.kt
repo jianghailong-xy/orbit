@@ -19,8 +19,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -37,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.core.auth.AuthState
@@ -312,6 +317,8 @@ internal class ProjectPageState {
     var openItems by mutableStateOf<JsonObject?>(null)
     /** A failed first read must not leave the Open items sheet spinning or claim there are none. */
     var openItemsUnread by mutableStateOf(false)
+    /** True whenever the most recent open-items read failed — even with an earlier read in hand. */
+    var openItemsReadFailed by mutableStateOf(false)
     var coordinator by mutableStateOf<JsonObject?>(null)
     var graph by mutableStateOf<JsonObject?>(null)
     var queue by mutableStateOf<JsonObject?>(null)
@@ -407,7 +414,10 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                     state.activeCandidate = res.activeCandidate
                     if (state.landingPolicy == null && res.landingPolicy != null) state.landingPolicy = res.landingPolicy
                 }
-                openItems.await().let { if (it != null) { state.openItems = it; state.openItemsUnread = false } else state.openItemsUnread = state.openItems == null }
+                openItems.await().let {
+                    if (it != null) { state.openItems = it; state.openItemsUnread = false; state.openItemsReadFailed = false }
+                    else { state.openItemsReadFailed = true; state.openItemsUnread = state.openItems == null }
+                }
                 coordinator.await()?.let { state.coordinator = it }
                 graph.await()?.let { state.graph = it }
                 queue.await().onSuccess { state.queue = it; state.queueUnread = false }.onFailure { if (it is CancellationException) throw it; state.queueUnread = true }
@@ -587,179 +597,209 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
     LaunchedEffect(reopenAsks.size) {
         if (reopenAsks.isNotEmpty() && listState.firstVisibleItemIndex == reopenAsks.size && listState.firstVisibleItemScrollOffset == 0) listState.scrollToItem(0)
     }
+    val activeMergeSlot = ProjectMergeTakeover.resolve(
+        candidates = listOfNotNull(state.activeCandidate),
+        landingPolicy = state.landingPolicy,
+        promotion = null,
+        integration = state.integration,
+    )
+    val landing: (@Composable () -> Unit)? = (activeMergeSlot as? ProjectMergeSlot.ActiveCandidate)?.let { slot -> {
+        Box(Modifier.testTag("project-merge-candidate")) {
+            InlineLandingCandidateCard(
+                candidate = slot.candidate,
+                onOpenSession = { sessionId -> open(OrbitRoute(Destination.SESSION, sessionId)) },
+                onApprove = { cand ->
+                    try {
+                        val updated = api.approveLandingCandidate(id, cand.id, cand.candidateTreeSha.orEmpty(), cand.policyRevision)
+                        state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                        scope.launch { load(refreshGraph = false) }
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { failureReason(err) }
+                },
+                onDecline = { cand, kind, reason ->
+                    try {
+                        val updated = api.declineLandingCandidate(id, cand.id, reason, kind)
+                        state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                        scope.launch { load(refreshGraph = false) }
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { failureReason(err) }
+                },
+                onClearInjection = { cand ->
+                    try {
+                        val updated = api.clearInjectionLandingCandidate(id, cand.id)
+                        state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                        scope.launch { load(refreshGraph = false) }
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { failureReason(err) }
+                },
+                onCancel = { cand ->
+                    try {
+                        val updated = api.cancelLandingCandidate(id, cand.id)
+                        state.activeCandidate = updated?.takeUnless { it.isTerminal }
+                        scope.launch { load(refreshGraph = false) }
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { failureReason(err) }
+                },
+                now = now,
+                hasCoordinator = doc.text("coordinatorSessionId") != null,
+                loadEvidence = api::evidencePicture,
+                compact = true,
+                callLabel = false,
+                review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
+            )
+        }
+    } }
+    val itemKeys = remember { mutableListOf<String>() }
+    fun scrollToKey(key: String) {
+        val index = itemKeys.indexOf(key)
+        if (index >= 0) scope.launch { listState.animateScrollToItem(index) }
+    }
     LazyColumn(Modifier.fillMaxSize().testTag("project-detail"), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
-        items(reopenAsks, key = { "reopen:${it.id}" }) { ask ->
+        itemKeys.clear()
+        val tracked = TrackedListScope(this, itemKeys)
+        tracked.addAll(reopenAsks, { "reopen:${it.id}" }) { ask ->
             Box(Modifier.padding(top = 8.dp)) { ProjectReopenCard(ask, ownerRequests, onProjectPage = true, reopened = { scope.launch { load() } }) }
         }
-        items(policyChangeAsks, key = { "landing-policy-change:${it.id}" }) { ask ->
+        tracked.addAll(policyChangeAsks, { "landing-policy-change:${it.id}" }) { ask ->
             Box(Modifier.padding(top = 8.dp)) { LandingPolicyChangeCard(ask, ownerRequests, onApplied = { scope.launch { load() } }) }
         }
-        item(key = "header") { Header(state, doc, now, connected, menu = {
-            OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems }
-            Box {
-                TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = "Project actions" }) {
-                    Text("⋯", style = MaterialTheme.typography.titleLarge) }
-                OrbitDropdownMenu(menu, { menu = false }) {
-                    if (status == "OPEN") {
-                        DropdownMenuItem(text = { Text("Record as done") }, enabled = enabled, onClick = {
-                            menu = false; dialog = if (ProjectDone.hasDoneDoor(doc)) ProjectDialog.Done else ProjectDialog.Status("DONE")
+        val statusActions = ProjectPage.menuStatusActions(status, started)
+        ProjectPageListLogic.rows.forEach { block -> when (block) {
+            ProjectPageRow.HEADER -> tracked.add("header") { Header(state, doc, connected,
+                openItems = { OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems } },
+                menu = {
+                Box {
+                    TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = ProjectPage.MenuAction.moreLabel }) {
+                        Text("⋯", style = MaterialTheme.typography.titleLarge) }
+                    OrbitDropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); state.copied = SharePanelCopy.linkCopied })
+                        DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(state.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
+                            onClick = { menu = false; dialog = ProjectDialog.Share })
+                        DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown) }, onClick = {
+                            menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks)))
+                            state.copied = SharePanelCopy.markdownCopied
                         })
-                        DropdownMenuItem(text = { Text("Record as cancelled") }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("CANCELLED") })
-                    } else DropdownMenuItem(text = { Text("Reopen project") }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("OPEN") })
-                    OrbitMenuDivider()
-                    DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); state.copied = SharePanelCopy.linkCopied })
-                    DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(state.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
-                        onClick = { menu = false; dialog = ProjectDialog.Share })
-                    DropdownMenuItem(text = { Text(SharePanelCopy.copyAsMarkdown) }, onClick = {
-                        menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks)))
-                        state.copied = SharePanelCopy.markdownCopied
-                    })
-                    OrbitMenuDivider()
-                    DropdownMenuItem(text = { Text(ProjectPage.deletePress, color = MaterialTheme.colorScheme.error) }, enabled = enabled && ProjectDoc.taskCount(doc) == 0,
-                        onClick = { menu = false; dialog = ProjectDialog.Delete })
-                }
-            }
-        }) }
-        openItemsAttention(state, doc, enabled, openSheet = { dialog = ProjectDialog.OpenItems }, startOwn = { dialog = ProjectDialog.Start })
-        overviewSection(state, doc, openTask)
-        val activeMergeSlot = ProjectMergeTakeover.resolve(
-            candidates = listOfNotNull(state.activeCandidate),
-            landingPolicy = state.landingPolicy,
-            promotion = null,
-            integration = state.integration,
-        )
-        // The landing is the coordinator's work, so its section holds the card.
-        val landing: (@Composable () -> Unit)? = (activeMergeSlot as? ProjectMergeSlot.ActiveCandidate)?.let { slot -> {
-            Box(Modifier.testTag("project-merge-candidate")) {
-                InlineLandingCandidateCard(
-                    candidate = slot.candidate,
-                    onOpenSession = { sessionId -> open(OrbitRoute(Destination.SESSION, sessionId)) },
-                    onApprove = { cand ->
-                        try {
-                            val updated = api.approveLandingCandidate(id, cand.id, cand.candidateTreeSha.orEmpty(), cand.policyRevision)
-                            state.activeCandidate = updated?.takeUnless { it.isTerminal }
-                            scope.launch { load(refreshGraph = false) }
-                            null
-                        } catch (cancel: CancellationException) { throw cancel }
-                        catch (err: Exception) { failureReason(err) }
-                    },
-                    onDecline = { cand, kind, reason ->
-                        try {
-                            val updated = api.declineLandingCandidate(id, cand.id, reason, kind)
-                            state.activeCandidate = updated?.takeUnless { it.isTerminal }
-                            scope.launch { load(refreshGraph = false) }
-                            null
-                        } catch (cancel: CancellationException) { throw cancel }
-                        catch (err: Exception) { failureReason(err) }
-                    },
-                    onClearInjection = { cand ->
-                        try {
-                            val updated = api.clearInjectionLandingCandidate(id, cand.id)
-                            state.activeCandidate = updated?.takeUnless { it.isTerminal }
-                            scope.launch { load(refreshGraph = false) }
-                            null
-                        } catch (cancel: CancellationException) { throw cancel }
-                        catch (err: Exception) { failureReason(err) }
-                    },
-                    onCancel = { cand ->
-                        try {
-                            val updated = api.cancelLandingCandidate(id, cand.id)
-                            state.activeCandidate = updated?.takeUnless { it.isTerminal }
-                            scope.launch { load(refreshGraph = false) }
-                            null
-                        } catch (cancel: CancellationException) { throw cancel }
-                        catch (err: Exception) { failureReason(err) }
-                    },
-                    now = now,
-                    hasCoordinator = doc.text("coordinatorSessionId") != null,
-                    loadEvidence = api::evidencePicture,
-                    compact = true,
-                    callLabel = false,
-                    review = landingReviewContext(api, id, doc, state.openItems) { load(refreshGraph = false) },
-                )
-            }
-        } }
-        coordinatorSection(state, doc, now, enabled, landing, openCoordinator = { openCoordinator() }, replace = { finished ->
-            // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦): what the next one runs on and its
-            // first instruction are picked there, and its Send replaces it. A project bound to no workspace keeps the replace here.
-            val workspace = state.coordinator?.obj("coordination")?.text("workspaceId")
-            if (workspace != null) open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, coordinatorFor = id))
-            else if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
-        if (started != false) item(key = "runs") {
-            RunSettingsSection(state, doc, now, enabled,
-                integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },
-                stepConcurrency = { stepConcurrency(it) },
-                pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
-                // Read at the press: a merge still live asks before the agent takes over. One that cannot be read asks too.
-                mergeLive = {
-                    if (ProjectMergeTakeover.skipLegacyMergePolling(state.landingPolicy)) state.activeCandidate != null
-                    else try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
-                },
-                updateLandingPolicy = { body ->
-                    attempt("${LandingPolicyCopy.notSaved} — ") {
-                        state.landingPolicy = api.updateLandingPolicy(id, body, revision(doc) + body.toJson())
+                        OrbitMenuDivider()
+                        statusActions.forEach { action ->
+                            when (action) {
+                                ProjectPage.MenuAction.START -> DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Start })
+                                ProjectPage.MenuAction.DONE -> DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = {
+                                    menu = false; dialog = if (ProjectDone.hasDoneDoor(doc)) ProjectDialog.Done else ProjectDialog.Status("DONE")
+                                })
+                                ProjectPage.MenuAction.CANCELLED -> DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("CANCELLED") })
+                                ProjectPage.MenuAction.REOPEN -> DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("OPEN") })
+                                ProjectPage.MenuAction.DELETE -> Unit
+                            }
+                        }
+                        if (ProjectPage.menuOffersDelete(ProjectDoc.taskCount(doc))) {
+                            OrbitMenuDivider()
+                            DropdownMenuItem(text = { Text(ProjectPage.MenuAction.DELETE.label, color = MaterialTheme.colorScheme.error) }, enabled = enabled,
+                                onClick = { menu = false; dialog = ProjectDialog.Delete })
+                        }
                     }
-                })
-        }
-        doc.text("goal")?.trim()?.takeIf { it.isNotEmpty() }?.let { goal -> item(key = "goal") { SectionHead("Goal"); Folded(goal, 132, link) } }
-        state.graph?.takeIf { it.objects("marks").isNotEmpty() }?.let { graph -> item(key = "graph") {
-            SectionHead("Task graph", "Prerequisite → dependent"); ProjectGraph(graph, openTask)
-        } }
-        blockersSection(doc, now, enabled, titleFor = { id -> state.tasks.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("title") }) {
-            dialog = ProjectDialog.Resolve(it)
-        }
-        queueSection(state, enabled, open, run = { item ->
-            val taskId = item.text("taskId") ?: return@queueSection
-            val trigger = UUID.randomUUID().toString()
-            state.starting = state.starting + taskId
-            write("Couldn't start the task: ") {
-                try { api.run(taskId, trigger, "${taskId}:${item.text("status")}:${item.text("runState")}") } finally { state.starting = state.starting - taskId }
+                }
+            }) }
+            ProjectPageRow.GOAL -> tracked.add("goal") { GoalCard(doc.text("goal"), link) }
+            ProjectPageRow.OVERVIEW -> tracked.overviewSection(state, doc, openTask)
+            ProjectPageRow.COORDINATOR -> tracked.coordinatorSection(state, now, enabled, openCoordinator = { openCoordinator() }, replace = { finished ->
+                // The New Session draft in the coordinator's workspace (board coordinator-replace-model ⑦): what the next one runs on and its
+                // first instruction are picked there, and its Send replaces it. A project bound to no workspace keeps the replace here.
+                val workspace = state.coordinator?.obj("coordination")?.text("workspaceId")
+                if (workspace != null) open(OrbitRoute(Destination.DRAFT, workspaceId = workspace, coordinatorFor = id))
+                else if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace
+            }, change = { dialog = ProjectDialog.Change })
+            ProjectPageRow.OPEN_ITEMS -> tracked.openItemsPageSection(state, doc, now, enabled,
+                reviewStart = { row -> openCoordinator(row.text("itemId")?.let { "start:$it" }) },
+                reviewDone = { dialog = ProjectDialog.Done },
+                perform = perform, openTask = openTask, openSession = { open(OrbitRoute(Destination.SESSION, it)) },
+                retry = { scope.launch { load(refreshGraph = false) } })
+            ProjectPageRow.PROMOTION -> if (landing != null) tracked.add("promotion") { Box(Modifier.padding(top = 10.dp)) { landing() } }
+            ProjectPageRow.BLOCKERS -> tracked.blockersSection(doc, now, enabled, titleFor = { tid -> state.tasks.firstOrNull { ObjectId.same(it.text("id"), tid) }?.text("title") }) {
+                dialog = ProjectDialog.Resolve(it)
             }
-        }, resume = { dialog = ProjectDialog.ResumeList(it) })
-        criteriaSection(doc, openTask, criteriaActions.takeIf { enabled }, now)
-        item(key = "instructions") {
-            SectionHead(ProjectPage.instructionsHeading)
-            doc.text("instructions")?.trim()?.takeIf { it.isNotEmpty() }?.let { Folded(it, 180, link) }
-                ?: Text(ProjectPage.noInstructions, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        tasksSection(state, doc, openTask, open, openSession = { open(OrbitRoute(Destination.SESSION, it)) }, loadMore = {
-            val cursor = state.cursor ?: return@tasksSection
-            if (state.loadingMore || state.refreshing) return@tasksSection
-            state.loadingMore = true
-            scope.launch {
-                try {
-                    val page = api.tasks(id, cursor)
-                    val known = state.tasks.mapNotNull { it.text("id") }.toSet()
-                    state.tasks = state.tasks + page.objects("items").filter { it.text("id") !in known }
-                    state.cursor = page.text("nextCursor")
-                } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { } finally { state.loadingMore = false }
-            }
-        })
-        // Last, where the web draws it (iOS `crossingsSection`).
-        crossingsSection(state, connected, crossingAsk, crossingRefusal, ask = { row, approve -> crossingRefusal = null; crossingAsk = row.text("id")?.let { it to approve } },
-            cancel = { crossingAsk = null; crossingRefusal = null }) { row, approve ->
-            // The second press: the answer goes with the key of the crossing it was given on. Taken, the question closes over the
-            // re-read row — a confirmed move reads as moved; refused, it stays open beside the door's own code and reason. It is
-            // being answered until that read lands (iOS's `defer`), so the row's key is never sent again over an answer it took, and
-            // its question stays up until then (iOS's `answerCrossing`): closed before, the row would offer its first press again,
-            // over the row it read before the answer.
-            val rowId = row.text("id")
-            if (rowId != null && state.answeringCrossing == null) {
-                state.answeringCrossing = rowId
-                app.processScope.launch {
-                    try {
-                        val refusal = try { api.decideCrossing(id, row, approve); null }
-                            catch (cancel: CancellationException) { throw cancel }
-                            catch (failure: Exception) { ProjectCrossings.refusal(failure) }
-                        if (refusal != null) crossingRefusal = rowId to refusal
-                        else try {
-                            app.realtime.refreshDirectory()
-                            if (state.attached) load(settled = true)
-                        } finally { crossingAsk = null; crossingRefusal = null }
-                    } finally { state.answeringCrossing = null }
+            ProjectPageRow.CROSSINGS -> tracked.crossingsSection(state, connected, crossingAsk, crossingRefusal,
+                ask = { row, approve -> crossingRefusal = null; crossingAsk = row.text("id")?.let { it to approve } },
+                cancel = { crossingAsk = null; crossingRefusal = null }) { row, approve ->
+                val rowId = row.text("id")
+                if (rowId != null && state.answeringCrossing == null) {
+                    state.answeringCrossing = rowId
+                    app.processScope.launch {
+                        try {
+                            val refusal = try { api.decideCrossing(id, row, approve); null }
+                                catch (cancel: CancellationException) { throw cancel }
+                                catch (failure: Exception) { ProjectCrossings.refusal(failure) }
+                            if (refusal != null) crossingRefusal = rowId to refusal
+                            else try {
+                                app.realtime.refreshDirectory()
+                                if (state.attached) load(settled = true)
+                            } finally { crossingAsk = null; crossingRefusal = null }
+                        } finally { state.answeringCrossing = null }
+                    }
                 }
             }
-        }
+            ProjectPageRow.GRAPH -> state.graph?.let { graph ->
+                tracked.add("graph") {
+                    SectionHead("Task graph", "Prerequisite → dependent")
+                    if (graph.objects("marks").isNotEmpty()) ProjectGraph(graph, openTask)
+                    else Text(ProjectGraphLayout.empty, Modifier.fillMaxWidth().padding(vertical = 24.dp).testTag("project-graph-empty"), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            ProjectPageRow.CRITERIA -> tracked.criteriaSectionTracked(doc, openTask, criteriaActions.takeIf { enabled }, now)
+            ProjectPageRow.RUN_QUEUE -> tracked.queueSection(state, enabled, open, run = { item ->
+                val taskId = item.text("taskId") ?: return@queueSection
+                val trigger = UUID.randomUUID().toString()
+                state.starting = state.starting + taskId
+                write("Couldn't start the task: ") {
+                    try { api.run(taskId, trigger, "${taskId}:${item.text("status")}:${item.text("runState")}") } finally { state.starting = state.starting - taskId }
+                }
+            }, resume = { dialog = ProjectDialog.ResumeList(it) })
+            ProjectPageRow.DETAILS -> tracked.add("details") { DetailsNav(started) { target ->
+                scrollToKey(when (target) {
+                    ProjectPage.DetailsLink.TASKS -> "tasks-head"
+                    ProjectPage.DetailsLink.HOW_IT_RUNS -> "runs"
+                    ProjectPage.DetailsLink.INSTRUCTIONS -> "instructions"
+                })
+            } }
+            ProjectPageRow.INTEGRATION_LINE -> tracked.integrationLineSection(state, doc, now)
+            ProjectPageRow.RUN_SETTINGS -> if (RunSettings.shown(started)) tracked.add("runs") {
+                RunSettingsSection(state, doc, now, enabled,
+                    integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },
+                    stepConcurrency = { stepConcurrency(it) },
+                    pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
+                    mergeLive = {
+                        if (ProjectMergeTakeover.skipLegacyMergePolling(state.landingPolicy)) state.activeCandidate != null
+                        else try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
+                    },
+                    updateLandingPolicy = { body ->
+                        attempt("${LandingPolicyCopy.notSaved} — ") {
+                            state.landingPolicy = api.updateLandingPolicy(id, body, revision(doc) + body.toJson())
+                        }
+                    })
+            }
+            ProjectPageRow.INSTRUCTIONS -> tracked.add("instructions") {
+                SectionHead(ProjectPage.instructionsHeading)
+                doc.text("instructions")?.trim()?.takeIf { it.isNotEmpty() }?.let { Folded(it, 180, link) }
+                    ?: Text(ProjectPage.noInstructions, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ProjectPageRow.TASKS -> tracked.tasksSection(state, doc, openTask, open, openSession = { open(OrbitRoute(Destination.SESSION, it)) }, loadMore = {
+                val cursor = state.cursor ?: return@tasksSection
+                if (state.loadingMore || state.refreshing) return@tasksSection
+                state.loadingMore = true
+                scope.launch {
+                    try {
+                        val page = api.tasks(id, cursor)
+                        val known = state.tasks.mapNotNull { it.text("id") }.toSet()
+                        state.tasks = state.tasks + page.objects("items").filter { it.text("id") !in known }
+                        state.cursor = page.text("nextCursor")
+                    } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { } finally { state.loadingMore = false }
+                }
+            })
+        } }
     }
 
     state.notice?.let { message -> AlertDialog(onDismissRequest = { state.notice = null }, title = { Text("Couldn't do that") }, text = { Text(message) },
@@ -773,10 +813,10 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 enabled = enabled, modifier = Modifier.testTag("project-status-confirm")) {
                 Text(ProjectPage.confirmButton(current.status), color = if (current.status == "CANCELLED") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) } },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
-        ProjectDialog.Delete -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.deleteTitle) }, text = { Text(ProjectPage.deleteMessage) },
+        ProjectDialog.Delete -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.deleteTitle(doc.text("title") ?: "this project")) }, text = { Text(ProjectPage.deleteMessage) },
             confirmButton = { TextButton(onClick = { dialog = null; write("Couldn't delete the project: ") { api.delete(id); state.missing = true; state.document = null } },
                 enabled = enabled, modifier = Modifier.testTag("project-delete-confirm")) {
-                Text(ProjectPage.deletePress, color = MaterialTheme.colorScheme.error) } },
+                Text(ProjectPage.deleteConfirm, color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
         ProjectDialog.Replace -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text(ProjectPage.replaceCoordinatorQuestion) }, text = { Text(ProjectPage.replaceCoordinatorDetail) },
             confirmButton = { TextButton(onClick = { dialog = null; replaceCoordinator() }, enabled = enabled, modifier = Modifier.testTag("project-replace-confirm")) {
@@ -818,11 +858,11 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } })
         ProjectDialog.Start -> OwnerStartSheet(api, id, state, enabled, viewTasks = {
             dialog = null
-            scope.launch { delay(300); listState.animateScrollToItem(maxOf(0, listState.layoutInfo.totalItemsCount - tasksTail(state))) }
+            scope.launch { delay(300); scrollToKey("tasks-head") }
         }, close = { dialog = null }) { body -> attempt("${StartProjectCopy.notRecorded} — ") { api.start(id, body) } }
         ProjectDialog.Share -> ShareSheet(app, handle, ShareRootKind.PROJECT, id, close = { dialog = null }) { state.share = it }
         ProjectDialog.Done -> ProjectDoneSheet(api, id, state, now, enabled, close = { dialog = null }, actions = criteriaActions) { refusal, body -> attempt(refusal, body) }
-        ProjectDialog.OpenItems -> OpenItemsSheet(state, doc, now, enabled, startOwn = { dialog = ProjectDialog.Start }, recordDone = { dialog = ProjectDialog.Done },
+        ProjectDialog.OpenItems -> OpenItemsSheet(state, doc, now, enabled, recordDone = { dialog = ProjectDialog.Done },
             // Review on the coordinator's request to start: into its conversation, onto the start card.
             reviewStart = { row -> dialog = null; openCoordinator(row.text("itemId")?.let { "start:$it" }) }, perform = perform,
             openTask = { taskId -> dialog = null; openTask(taskId) },
@@ -845,35 +885,109 @@ internal fun ResolveBlockerText(blocker: JsonObject, reason: String, onReason: (
     }
 }
 
+private class TrackedListScope(private val scope: LazyListScope, private val keys: MutableList<String>) {
+    fun add(key: String, content: @Composable () -> Unit) {
+        keys += key
+        scope.item(key = key) { content() }
+    }
+    fun <T> addAll(rows: List<T>, key: (T) -> String, content: @Composable (T) -> Unit) {
+        rows.forEach { keys += key(it) }
+        scope.items(rows, key = { key(it) }) { content(it) }
+    }
+}
+
 @Composable
-private fun Header(state: ProjectPageState, doc: JsonObject, now: Instant, connected: Boolean, menu: @Composable () -> Unit) {
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Header(state: ProjectPageState, doc: JsonObject, connected: Boolean, openItems: @Composable () -> Unit, menu: @Composable () -> Unit) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Text(doc.text("title").orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             menu()
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val running = ProjectDoc.status(doc) == "OPEN" && ProjectDoc.started(doc) != false
             Chip(ProjectDoc.statusLabel(doc), if (running) TagTone.BRAND else TagTone.NEUTRAL, Modifier.testTag("project-status"))
             if (ProjectDone.readyToClose(ProjectDoc.status(doc), state.openItems)) Chip(ProjectDone.readyToClose, TagTone.WARNING, Modifier.testTag("project-ready-to-close"))
-            val count = ProjectDoc.taskCount(doc)
-            Text("$count task${if (count == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            openItems()
         }
         if (ProjectDoc.status(doc) == "DONE") Text(ProjectDone.provenance(doc.text("doneBy"), doc.objects("acceptedGaps").size), Modifier.testTag("project-done-by"),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val view = state.integration
-        val facts = view?.let { ProjectPage.integrationFacts(it, now) }
-        when {
-            facts != null -> Text("${if (view.text("line") == "PROJECT_BRANCH") "⎇" else "↓"} ${facts.joinToString(" · ")}", Modifier.testTag("project-integration-facts"),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            view != null && view["line"].let { it == null || it is JsonNull } && ProjectDoc.started(doc) == false -> {
-                val suggestion = state.openItems?.obj("startRequest")?.obj("startRequest")?.obj("settings")
-                Text("⎇ ${RunSettings.undecidedLine(suggestion?.text("line"), StartProjectCopy.startMainBranch(suggestion?.text("upstreamRef"), view))}",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
         if (!connected) OfflineNote()
         state.copied?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalOrbitColors.current.success) }
+    }
+}
+
+/** The goal the owner handed over, leading the page under the title (web's `ProjectGoalCard` with `folded`):
+ * its first two lines, with "Show full goal" / "Show less" for the rest. */
+@Composable
+private fun GoalCard(goal: String?, link: (String) -> Unit) {
+    val body = goal?.trim().orEmpty()
+    val surface = MaterialTheme.colorScheme.surface
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp).background(surface, RoundedCornerShape(10.dp))
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+        .padding(horizontal = 14.dp, vertical = 12.dp).testTag("project-goal"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("◎", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(ProjectPage.goalHeading, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        }
+        if (body.isEmpty()) {
+            Text(ProjectPage.noGoal, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            var expanded by rememberSaveable(body) { mutableStateOf(false) }
+            val bodyStyle = MaterialTheme.typography.bodyMedium
+            val twoLines = with(LocalDensity.current) { (if (bodyStyle.lineHeight.isSp) bodyStyle.lineHeight * ProjectPage.goalFoldedLines else 40.sp).toDp() }
+            Box(Modifier.fillMaxWidth().then(if (expanded) Modifier else Modifier.heightIn(max = twoLines).clipToBounds())) {
+                MarkdownText(body, open = link, bodyStyle = bodyStyle)
+                if (!expanded) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(14.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, surface))))
+            }
+            Text(ProjectPage.goalToggle(expanded), Modifier.clickable(role = Role.Button) { expanded = !expanded }
+                .padding(top = 2.dp).testTag("project-goal-toggle"),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/** Details navigation strip below the decisions (web's `project-details-nav`): Tasks, How it runs (when started), Instructions. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailsNav(started: Boolean?, jump: (ProjectPage.DetailsLink) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp).testTag("project-details-nav"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HorizontalDivider()
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(ProjectPage.detailsTitle, Modifier.align(Alignment.CenterVertically).padding(end = 4.dp),
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ProjectPage.detailsLinks(started).forEach { link ->
+                OutlinedButton(onClick = { jump(link) }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 32.dp).testTag("details-link:${link.name.lowercase()}")) {
+                    Text(link.label, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+/** Where this project's finished work goes (web's `ProjectIntegrationLine`), under Details and above How it runs. */
+private fun TrackedListScope.integrationLineSection(state: ProjectPageState, doc: JsonObject, now: Instant) {
+    val view = state.integration ?: return
+    val facts = ProjectPage.integrationFacts(view, now)
+    val lineText = when {
+        facts != null -> "${if (view.text("line") == "PROJECT_BRANCH") "⎇" else "↓"} ${facts.joinToString(" · ")}"
+        view["line"].let { it == null || it is JsonNull } && ProjectDoc.started(doc) == false -> {
+            val suggestion = state.openItems?.obj("startRequest")?.obj("startRequest")?.obj("settings")
+            "⎇ ${RunSettings.undecidedLine(suggestion?.text("line"), StartProjectCopy.startMainBranch(suggestion?.text("upstreamRef"), view))}"
+        }
+        else -> null
+    } ?: return
+    add("integration-line") {
+        Box(Modifier.fillMaxWidth().padding(top = 10.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(lineText, Modifier.testTag("project-integration-facts"), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -896,31 +1010,70 @@ private fun OpenItemsEntry(summary: ProjectPage.OpenItemsSummary?, unread: Boole
     }
 }
 
-/** On the page, only what needs the owner (iOS `openItemsAttention`): a reminder that opens the sheet — or, with nothing to
- * remind of, the owner's own Start… on a project nobody asked to start, which stays discoverable. */
-private fun LazyListScope.openItemsAttention(state: ProjectPageState, doc: JsonObject, enabled: Boolean, openSheet: () -> Unit, startOwn: () -> Unit) {
-    val attention = ProjectPage.openItemsSummary(doc, state.openItems)?.attention
-    if (attention != null) item(key = "open-items-attention") {
-        val warning = LocalOrbitColors.current.needsYou
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp).background(warning.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = openSheet).padding(horizontal = 12.dp, vertical = 12.dp).testTag("open-items-attention"),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(16.dp).border(1.5.dp, warning, CircleShape), contentAlignment = Alignment.Center) {
-                Text("!", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = warning)
+/** Open items inline on the page (web's `ProjectOpenItems` with `sayWhenEmpty`, iOS `openItemsPageSection`):
+ * "Nothing needs you." only after a read that succeeded and found nothing; on a failed read,
+ * "Couldn't check what needs you." with Retry; while items exist, the Needs you and Being fixed rows. */
+private fun TrackedListScope.openItemsPageSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean,
+    reviewStart: (JsonObject) -> Unit, reviewDone: () -> Unit, perform: (String, JsonObject) -> Unit,
+    openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit) {
+    val main = RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef"))
+    when (val block = ProjectPage.openItemsBlock(doc, state.openItems, state.openItemsReadFailed)) {
+        null -> Unit
+        ProjectPage.OpenItemsBlock.Unreadable -> add("open-items-unreadable") {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp)
+                .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp).testTag("project-open-items-unreadable"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(ProjectPage.openItemsUnreadable, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = retry, enabled = !state.busy, modifier = Modifier.testTag("project-open-items-retry")) { Text(ProjectPage.openItemsRetry) }
             }
-            Text(attention, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = warning)
-            Text("›", fontWeight = FontWeight.SemiBold, color = warning)
         }
-    } else if (StartProjectCopy.pageRow(ProjectDoc.status(doc), ProjectDoc.started(doc), state.openItems) == StartProjectCopy.PageRow.Own) item(key = "start-own") {
-        OwnRow(StartProjectCopy.rowOwn, StartProjectCopy.rowNotAsked, MaterialTheme.colorScheme.primary, enabled, "project-start-own", startOwn)
+        ProjectPage.OpenItemsBlock.NothingNeedsYou -> add("open-items-calm") {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp).testTag("project-open-items-calm"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("✓", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = LocalOrbitColors.current.success)
+                Text(ProjectPage.nothingNeedsYou, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        is ProjectPage.OpenItemsBlock.Items -> {
+            val section = block.section
+            add("open-items-head") { SectionHead(ProjectPage.openItemsHeading, section.hint, Modifier.testTag("project-open-items-section")) }
+            if (section.drawsNeedsYou) {
+                add("open-items-needs-you") { GroupLabel(ProjectPage.needsYouGroup) }
+                section.start?.let { startRow -> add("open-items-start") {
+                    AskedRow(StartProjectCopy.title, null,
+                        startRow.obj("startRequest")?.obj("settings")?.let {
+                            StartProjectCopy.requestSummary(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), state.integration))
+                        } ?: startRow.text("detailLine").orEmpty(),
+                        "${ProjectPage.who(startRow)} · ${ProjectPage.waitingLabel(startRow, now)}", enabled, "page-start-request") { reviewStart(startRow) }
+                } }
+                section.done?.let { doneRow -> add("open-items-done") {
+                    AskedRow(ProjectDone.heading, ProjectDone.readyToClose, ProjectDone.requestRowDetail(doneRow),
+                        "${ProjectPage.who(doneRow)} · ${ProjectPage.waitingLabel(doneRow, now)}", enabled, "page-done-request", reviewDone)
+                } }
+                addAll(section.needsYou, { "page-open-item:${it.text("itemId")}" }) { row ->
+                    OpenItemRow(row, now, main, enabled, perform, openTask, tagPrefix = "page-open-item") { perform("REVIEW", row) }
+                }
+            }
+            if (section.beingFixed.isNotEmpty()) {
+                add("open-items-fixing-head") { GroupLabel("${LandingFixWindowCopy.BEING_FIXED_BY_ITS_SESSION} · ${section.beingFixed.size}", MaterialTheme.colorScheme.primary) }
+                addAll(section.beingFixed, { "page-fixing:${it.text("itemId")}" }) { row ->
+                    BeingFixedRow(row, now, enabled, tagPrefix = "page-open-item") { LandingFix.workSession(row)?.sessionId?.let(openSession) }
+                }
+            }
+        }
     }
 }
 
-/** Open items, over the page (iOS `openItemsSheet`): what needs the owner — the start, the close, the owner's items — then what is
- * with the coordinator. A first read that failed says so with Retry, rather than spinning or claiming there is nothing. */
+/** Open items, over the page (iOS `openItemsSheet`): what needs the owner — the coordinator's requests to start and close,
+ * the owner's items, and work being fixed by its session. A first read that failed says so with Retry, rather than spinning or claiming there is nothing. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, startOwn: () -> Unit, recordDone: () -> Unit,
+private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, recordDone: () -> Unit,
     reviewStart: (JsonObject) -> Unit, perform: (String, JsonObject) -> Unit, openTask: (String) -> Unit, openSession: (String) -> Unit, retry: () -> Unit,
     close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close, modifier = Modifier.testTag("project-open-items-sheet")) {
@@ -940,33 +1093,22 @@ private fun OpenItemsSheet(state: ProjectPageState, doc: JsonObject, now: Instan
                     Text(if (summary.needsYou == 0 && fixingCount > 0) LandingFixWindowCopy.noneWaitingOnYou(fixingCount) else summary.subtitle,
                         Modifier.padding(end = 8.dp).testTag("project-open-items-subtitle"), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val start = StartProjectCopy.pageRow(ProjectDoc.status(doc), ProjectDoc.started(doc), items)
-                    val done = ProjectDone.pageRow(doc, items)
+                    val start = (StartProjectCopy.pageRow(ProjectDoc.status(doc), ProjectDoc.started(doc), items) as? StartProjectCopy.PageRow.Asked)?.row
+                    val done = (ProjectDone.pageRow(doc, items) as? ProjectDone.PageRow.Asked)?.row
                     val needsYou = ProjectPage.needsYouRows(items)
                     // The main branch a rerun of a merge check, or an observation of the line, names.
                     val main = RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef"))
                     Column(Modifier.padding(end = 8.dp)) {
                         if (needsYou.isNotEmpty() || start != null || done != null) {
                             GroupLabel(ProjectPage.needsYouGroup)
-                            when (start) {
-                                is StartProjectCopy.PageRow.Asked -> AskedRow(StartProjectCopy.title, null,
-                                    // Directly into the main branch the start card opens with.
-                                    start.row.obj("startRequest")?.obj("settings")?.let {
-                                        StartProjectCopy.requestSummary(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), state.integration))
-                                    } ?: start.row.text("detailLine").orEmpty(),
-                                    "${ProjectPage.who(start.row)} · ${ProjectPage.waitingLabel(start.row, now)}", enabled, "start-request") { reviewStart(start.row) }
-                                StartProjectCopy.PageRow.Own -> OwnRow(StartProjectCopy.rowOwn, StartProjectCopy.rowNotAsked, MaterialTheme.colorScheme.primary, enabled,
-                                    "project-start-own", startOwn)
-                                null -> Unit
-                            }
-                            when (done) {
-                                is ProjectDone.PageRow.Asked -> AskedRow(ProjectDone.heading, ProjectDone.readyToClose, ProjectDone.requestRowDetail(done.row),
-                                    "${ProjectPage.who(done.row)} · ${ProjectPage.waitingLabel(done.row, now)}", enabled, "project-done-request", recordDone)
-                                // Nobody asked: a grey hint, dot and title alike, counted with nothing that needs the owner.
-                                ProjectDone.PageRow.Own -> OwnRow(ProjectDone.recordAsDoneRow, ProjectDone.notAskedYet, MaterialTheme.colorScheme.onSurfaceVariant, enabled,
-                                    "project-done-own", recordDone)
-                                null -> Unit
-                            }
+                            start?.let { startRow -> AskedRow(StartProjectCopy.title, null,
+                                // Directly into the main branch the start card opens with.
+                                startRow.obj("startRequest")?.obj("settings")?.let {
+                                    StartProjectCopy.requestSummary(it, StartProjectCopy.startMainBranch(it.text("upstreamRef"), state.integration))
+                                } ?: startRow.text("detailLine").orEmpty(),
+                                "${ProjectPage.who(startRow)} · ${ProjectPage.waitingLabel(startRow, now)}", enabled, "start-request") { reviewStart(startRow) } }
+                            done?.let { doneRow -> AskedRow(ProjectDone.heading, ProjectDone.readyToClose, ProjectDone.requestRowDetail(doneRow),
+                                "${ProjectPage.who(doneRow)} · ${ProjectPage.waitingLabel(doneRow, now)}", enabled, "project-done-request", recordDone) }
                             needsYou.forEach { row -> OpenItemRow(row, now, main, enabled, perform, openTask) { perform("REVIEW", row) } }
                         }
                         // Revision 42 (board ④ d ①): the landing failures their task's own session is fixing — nobody's Needs you.
@@ -995,8 +1137,8 @@ private fun GroupLabel(text: String, ink: Color = MaterialTheme.colorScheme.onSu
 /** An item its task's own session is fixing (board ④ d ①): the person mark, the item's title, `The task's session is on it · 4m · round 1
  *  of 2 · nothing was pushed`, and `Open session ›` — the whole row opens that session. No Review: nothing is asked of the owner. */
 @Composable
-private fun BeingFixedRow(row: JsonObject, now: Instant, enabled: Boolean, openSession: () -> Unit) {
-    val tag = "open-item:${row.text("itemId")}"
+private fun BeingFixedRow(row: JsonObject, now: Instant, enabled: Boolean, tagPrefix: String = "open-item", openSession: () -> Unit) {
+    val tag = "$tagPrefix:${row.text("itemId")}"
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = openSession).padding(vertical = 10.dp).testTag(tag),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         Icon(painterResource(R.drawable.ic_person), null, Modifier.padding(top = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -1033,28 +1175,15 @@ private fun AskedRow(title: String, flag: String?, detail: String, meta: String,
     HorizontalDivider()
 }
 
-/** The owner's own press where nobody asked (Start…, Record as done…): a quiet row with a grey dot that opens the card over the page. */
-@Composable
-private fun OwnRow(title: String, note: String, ink: Color, enabled: Boolean, tag: String, press: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = press).padding(vertical = 10.dp).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f), CircleShape))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = ink, fontWeight = FontWeight.SemiBold)
-            Text(note, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /** One open item (iOS `openItem`): whose it is, the item's own words — and what is handling it while that runs (§4.7 H1), a rerun or
  * an observation of [main] — how long it has waited, and its first press across the row; the whole row opens the card it is answered
  * on, in the coordinator conversation. */
 @Composable
-private fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Boolean, perform: (String, JsonObject) -> Unit, openTask: (String) -> Unit, tap: () -> Unit) {
+private fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Boolean, perform: (String, JsonObject) -> Unit, openTask: (String) -> Unit,
+    tagPrefix: String = "open-item", tap: () -> Unit) {
     val owner = row.text("assignee") != "COORDINATOR"
     val action = ProjectPage.primaryAction(row)
-    val tag = "open-item:${row.text("itemId")}"
+    val tag = "$tagPrefix:${row.text("itemId")}"
     Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = tap).padding(vertical = 10.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1092,33 +1221,40 @@ private fun OpenItemRow(row: JsonObject, now: Instant, main: String, enabled: Bo
     HorizontalDivider()
 }
 
-private fun LazyListScope.overviewSection(state: ProjectPageState, doc: JsonObject, openTask: (String) -> Unit) {
+@OptIn(ExperimentalLayoutApi::class)
+private fun TrackedListScope.overviewSection(state: ProjectPageState, doc: JsonObject, openTask: (String) -> Unit) {
     val panorama = state.panorama ?: return
     val buckets = panorama.obj("buckets") ?: JsonObject(emptyMap())
     val status = ProjectDoc.status(doc)
     val started = ProjectDoc.started(doc)
     val paused = doc.text("pausedAt") != null
+    val taskCount = panorama.obj("shape")?.number("taskCount") ?: ProjectDoc.taskCount(doc)
     val manual = if ((buckets.number("ready") ?: 0) > 0) ProjectPage.manualReady(if (state.queueUnread) null else state.queue, status, started, paused) else null
-    val cells = ProjectPage.overviewCells(buckets, panorama.obj("shape")?.number("taskCount") ?: ProjectDoc.taskCount(doc), doc.obj("integration")?.text("line"),
+    val cells = ProjectPage.overviewCells(buckets, taskCount, doc.obj("integration")?.text("line"),
         started, paused, manual?.number("count") ?: 0, RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef")),
         noLine = ProjectLine.none(state.integration, started))
-    item(key = "overview") {
-        SectionHead("Work overview", panorama.obj("shape")?.let(ProjectPage::overviewSubtitle))
-        Column(Modifier.testTag("project-overview"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            cells.chunked(2).forEach { pair -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { cell -> Column(Modifier.weight(1f).testTag("overview:${cell.key}")) {
-                    // The lane's shape carries its colour; the label stays the page's ink (`overviewCell`).
-                    Text(buildAnnotatedString {
-                        withStyle(SpanStyle(color = if (cell.key == "ready" || cell.key == "integrating") MaterialTheme.colorScheme.onSurfaceVariant
-                            else glyphColor(cell.glyph))) { append(glyphText(cell.glyph)) }
-                        append(" ${cell.label}")
-                    }, style = MaterialTheme.typography.labelMedium)
-                    Text("${cell.value}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(cell.footnote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            } }
-            Meter(cells.map { it.value to (if (it.key == "ready" || it.key == "integrating") MaterialTheme.colorScheme.outline else glyphColor(it.glyph)) }, height = 8)
+    val line = ProjectPage.statusLine(cells, taskCount, started, paused)
+    add("overview") {
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp).testTag("project-overview"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth().testTag("project-status-line"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(line.total, Modifier.testTag("project-status-total"), style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                line.counts.forEach { count ->
+                    Row(Modifier.testTag("overview:${count.cell.key}"), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(glyphText(count.cell.glyph), style = MaterialTheme.typography.labelMedium,
+                            color = if (count.cell.key == "ready" || count.cell.key == "integrating") MaterialTheme.colorScheme.onSurfaceVariant
+                                else glyphColor(count.cell.glyph))
+                        Text(count.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Meter(cells.map { it.value to (if (it.key == "ready" || it.key == "integrating") MaterialTheme.colorScheme.outline else glyphColor(it.glyph)) }, height = 6)
             manual?.let { ready -> Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(10.dp).testTag("manual-ready"),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("▶ ${ProjectPage.manualReadyTitle}", fontWeight = FontWeight.SemiBold)
@@ -1136,62 +1272,119 @@ private fun LazyListScope.overviewSection(state: ProjectPageState, doc: JsonObje
     }
 }
 
-private fun LazyListScope.coordinatorSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, landing: (@Composable () -> Unit)?, openCoordinator: () -> Unit, replace: (Boolean) -> Unit,
+@OptIn(ExperimentalLayoutApi::class)
+private fun TrackedListScope.coordinatorSection(state: ProjectPageState, now: Instant, enabled: Boolean, openCoordinator: () -> Unit, replace: (Boolean) -> Unit,
     change: () -> Unit) {
-    val status = state.coordinator
-    if (status == null) {
-        // The coordinator could not be read: a landing is still shown, and can still be approved.
-        if (landing != null) item(key = "merge") { Box(Modifier.padding(top = 18.dp)) { landing() } }
-        return
-    }
+    val status = state.coordinator ?: return
     val pill = ProjectPage.coordinatorPill(status)
     val coordination = status.obj("coordination") ?: JsonObject(emptyMap())
     val finished = ProjectPage.coordinatorFinished(status)
-    item(key = "coordinator") {
-        SectionHead("Coordinator") { Chip(pill.label, pill.tone, Modifier.testTag("coordinator-pill")) }
-        Column(Modifier.testTag("project-coordinator-section"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            coordination.obj("session")?.let { session -> Column {
-                Text(session.text("title") ?: "Coordinator", fontWeight = FontWeight.SemiBold)
-                Text(listOfNotNull(ProjectPage.lastActive(session, status.text("readAt")), ProjectPage.coordinatorOrdinal(coordination.text("coordinatorGeneration"))).joinToString(" · "),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (status.text("state") == "LIVE" && finished) Text(ProjectPage.finishedCoordinatorNote, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
-            } }
-            landing?.invoke()
-            coordination.text("workspaceName")?.let { Labeled("Workspace", it) }
-            coordination.obj("wakeups")?.let { Labeled("Wake-ups", ProjectPage.wakeupsLine(it, now)) }
-            coordination.obj("fuse")?.let { fuse -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Labeled("Self-started today", ProjectPage.selfStartedLine(fuse))
-                ProjectPage.selfStartedFraction(fuse)?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth(),
-                    color = if (fuse.flag("paused")) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.primary) }
-            } }
-            if (status.text("state") == "UNAVAILABLE") status.obj("openability")?.text("requiredAction")?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
-            if (status.text("state") == "LIVE" && coordination.obj("session") != null) {
-                val open = doc.obj("tasksByStatus")?.let { (it.number("OPEN") ?: 0) }
-                val (heading, text) = ProjectPage.dispatchNote(open, finished)
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)).padding(10.dp)) {
-                    Text(heading, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(text, style = MaterialTheme.typography.labelMedium)
+    if (ProjectPage.coordinatorRow(status)) {
+        val session = coordination.obj("session") ?: return
+        val waiting = session.number("pendingApprovals") ?: 0
+        add("coordinator") {
+            val shape = RoundedCornerShape(10.dp)
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(shape)
+                .background(MaterialTheme.colorScheme.surface, shape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                .height(IntrinsicSize.Min).testTag("project-coordinator-section")) {
+                if (pill.tone != TagTone.NEUTRAL) {
+                    Box(Modifier.width(3.dp).fillMaxHeight().background(toneColor(pill.tone)))
                 }
-                // The lead press is the safe one; starting the next coordinator is a one-way door, held behind the menu.
-                var more by remember { mutableStateOf(false) }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = openCoordinator, Modifier.weight(1f).testTag("project-coordinator"), enabled = enabled) {
-                        Text(ProjectPage.coordinatorPress(finished, coordination.obj("session")?.number("pendingApprovals") ?: 0)) }
-                    Box {
-                        FilledTonalButton(onClick = { more = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
-                            modifier = Modifier.testTag("project-coordinator-more").semantics { contentDescription = "More coordinator actions" }) { Text("▾") }
-                        OrbitDropdownMenu(more, { more = false }) {
-                            DropdownMenuItem(text = { Text(CoordinatorChange.button) }, onClick = { more = false; change() },
-                                modifier = Modifier.testTag("project-coordinator-change"))
-                            DropdownMenuItem(text = { Column(Modifier.widthIn(max = 300.dp)) {
-                                Text(ProjectPage.startNewCoordinator)
-                                Text(ProjectPage.startNewCoordinatorDetail(finished), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } }, onClick = { more = false; replace(finished) }, modifier = Modifier.testTag("project-coordinator-replace"))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp).testTag("project-coordinator-row"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(ProjectPage.coordinatorRowLabel, Modifier.align(Alignment.CenterVertically),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        coordination.text("workspaceName")?.let { workspace ->
+                            Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(2.dp)))
+                                Text(workspace, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Chip(pill.label, pill.tone, Modifier.align(Alignment.CenterVertically).testTag("coordinator-pill"))
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(session.text("title") ?: ProjectPage.coordinatorRowLabel, Modifier.weight(1f).testTag("project-coordinator-title"),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        var more by remember { mutableStateOf(false) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(onClick = openCoordinator, enabled = enabled, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp).testTag("project-coordinator")) {
+                                Text(ProjectPage.coordinatorPress(finished, waiting), maxLines = 1)
+                            }
+                            Box {
+                                FilledTonalButton(onClick = { more = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.defaultMinSize(minWidth = 38.dp, minHeight = 36.dp).testTag("project-coordinator-more").semantics { contentDescription = "More coordinator actions" }) { Text("▾") }
+                                OrbitDropdownMenu(more, { more = false }) {
+                                    DropdownMenuItem(text = { Column(Modifier.widthIn(max = 300.dp)) {
+                                        Text(CoordinatorChange.button)
+                                        Text(CoordinatorChange.foot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } }, onClick = { more = false; change() }, modifier = Modifier.testTag("project-coordinator-change"))
+                                    DropdownMenuItem(text = { Column(Modifier.widthIn(max = 300.dp)) {
+                                        Text(ProjectPage.startNewCoordinator)
+                                        Text(ProjectPage.startNewCoordinatorDetail(finished), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } }, onClick = { more = false; replace(finished) }, modifier = Modifier.testTag("project-coordinator-replace"))
+                                }
+                            }
                         }
                     }
                 }
-            } else if (status.obj("openability")?.flag("canOpen") == true) Button(onClick = openCoordinator, Modifier.fillMaxWidth().testTag("project-coordinator"), enabled = enabled) {
-                Text(if (status.text("state") == "NEVER_OPENED") "Start coordinator" else "Start a new coordinator") }
+            }
+        }
+        return
+    }
+    add("coordinator") {
+        val unavailable = status.text("state") == "UNAVAILABLE"
+        Column(Modifier.fillMaxWidth().padding(top = 10.dp)
+            .background(if (unavailable) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+            .border(1.dp, if (unavailable) MaterialTheme.colorScheme.error.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp).testTag("project-coordinator-section"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(ProjectPage.coordinatorRowLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Chip(pill.label, pill.tone, Modifier.testTag("coordinator-pill"))
+            }
+            if (status.text("state") == "NEVER_OPENED") {
+                val landingName = status.obj("openability")?.obj("landing")?.text("workspaceName") ?: coordination.text("workspaceName")
+                val noLanding = status.obj("openability")?.text("refusalCode") == "NO_LANDING_WORKSPACE" || landingName == null
+                Text("This conversation is where you and it decide what runs next — and where every judgment this project needs is answered.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (noLanding) {
+                    val prompt = if (status.obj("openability")?.text("refusalDetail") == "NO_TASK_ASSIGNEE")
+                        "No task here is assigned to a workspace yet, so there is none to borrow. Name the one this conversation runs in."
+                    else status.obj("openability")?.text("requiredAction") ?: "There is no workspace to open in yet — name the one this conversation runs in."
+                    Text(prompt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = change, Modifier.fillMaxWidth().testTag("project-coordinator"), enabled = enabled) { Text("Choose a workspace…") }
+                } else {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp)).padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Opens in $landingName", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = change, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Change") }
+                        }
+                        Text("You can move it to another workspace later.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(onClick = openCoordinator, Modifier.fillMaxWidth().testTag("project-coordinator"), enabled = enabled) { Text("Start coordinator") }
+                }
+            } else {
+                coordination.obj("session")?.text("title")?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+                coordination.text("workspaceName")?.let { Labeled("Workspace", it) }
+                coordination.obj("wakeups")?.let { Labeled("Wake-ups", ProjectPage.wakeupsLine(it, now)) }
+                coordination.obj("fuse")?.let { fuse -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Labeled("Self-started today", ProjectPage.selfStartedLine(fuse))
+                    ProjectPage.selfStartedFraction(fuse)?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth(),
+                        color = if (fuse.flag("paused")) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.primary) }
+                } }
+                if (unavailable) status.obj("openability")?.text("requiredAction")?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (status.obj("openability")?.flag("canOpen") == true) {
+                        Button(onClick = openCoordinator, Modifier.weight(1f).testTag("project-coordinator"), enabled = enabled) { Text(ProjectPage.startNewCoordinator) }
+                    }
+                    OutlinedButton(onClick = change, enabled = enabled, modifier = Modifier.testTag("project-coordinator-change")) { Text(CoordinatorChange.button) }
+                }
+            }
         }
     }
 }
@@ -1213,13 +1406,13 @@ private fun Folded(source: String, height: Int, link: (String) -> Unit) {
     }
 }
 
-private fun LazyListScope.blockersSection(doc: JsonObject, now: Instant, enabled: Boolean, titleFor: (String) -> String? = { null },
+private fun TrackedListScope.blockersSection(doc: JsonObject, now: Instant, enabled: Boolean, titleFor: (String) -> String? = { null },
     resolve: (JsonObject) -> Unit) {
     val blockers = doc.obj("blockers") ?: return
     val open = blockers.objects("open")
     if (open.isEmpty()) return
-    item(key = "blockers-head") { SectionHead("Blockers", ProjectPage.blockersOpen(open.size)) }
-    items(open, key = { "blocker:${it.text("id")}" }) { blocker ->
+    add("blockers-head") { SectionHead("Blockers", ProjectPage.blockersOpen(open.size)) }
+    addAll(open, { "blocker:${it.text("id")}" }) { blocker ->
         val headline = ProjectPage.blockerHeadline(blocker)
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("blocker:${blocker.text("id")}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1245,7 +1438,7 @@ private fun LazyListScope.blockersSection(doc: JsonObject, now: Instant, enabled
             }
         }
     }
-    ProjectPage.blockersResolvedSummary(blockers)?.let { summary -> item(key = "blockers-resolved") {
+    ProjectPage.blockersResolvedSummary(blockers)?.let { summary -> add("blockers-resolved") {
         var open by rememberSaveable { mutableStateOf(false) }
         Column {
             Text("${if (open) "▾" else "▸"} $summary", Modifier.clickable { open = !open }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1254,15 +1447,15 @@ private fun LazyListScope.blockersSection(doc: JsonObject, now: Instant, enabled
     } }
 }
 
-private fun LazyListScope.queueSection(state: ProjectPageState, enabled: Boolean, open: (OrbitRoute) -> Unit, run: (JsonObject) -> Unit, resume: (JsonObject) -> Unit) {
+private fun TrackedListScope.queueSection(state: ProjectPageState, enabled: Boolean, open: (OrbitRoute) -> Unit, run: (JsonObject) -> Unit, resume: (JsonObject) -> Unit) {
     val queue = state.queue ?: return
-    item(key = "queue-head") { SectionHead("Run queue", ProjectPage.queueSummary(queue)) }
-    queue.obj("impactTruncated")?.number("maxTasks")?.let { max -> item(key = "queue-truncated") {
+    add("queue-head") { SectionHead("Run queue", ProjectPage.queueSummary(queue)) }
+    queue.obj("impactTruncated")?.number("maxTasks")?.let { max -> add("queue-truncated") {
         val (title, detail) = ProjectPage.queueImpactTruncated(max)
         Text("⚠ $title. $detail", style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou)
     } }
-    if (queue.objects("items").isEmpty()) item(key = "queue-empty") { Text(ProjectPage.queueEmpty, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    items(queue.objects("items"), key = { "queue:${it.text("taskId")}" }) { item ->
+    if (queue.objects("items").isEmpty()) add("queue-empty") { Text(ProjectPage.queueEmpty, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    addAll(queue.objects("items"), { "queue:${it.text("taskId")}" }) { item ->
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("queue:${item.text("taskId")}"), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1281,7 +1474,7 @@ private fun LazyListScope.queueSection(state: ProjectPageState, enabled: Boolean
             }
         }
     }
-    if (queue.objects("items").isNotEmpty()) item(key = "queue-help") { Text(ProjectPage.queueHelp(queue), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    if (queue.objects("items").isNotEmpty()) add("queue-help") { Text(ProjectPage.queueHelp(queue), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** The run queue's Run (iOS 6f2a10f9f): the play mark and the word in the tint on a light tint of it, a 48dp press however
@@ -1300,15 +1493,18 @@ internal fun RunPress(label: String, enabled: Boolean, tag: String, description:
     }
 }
 
-internal fun LazyListScope.criteriaSection(doc: JsonObject, openTask: (String) -> Unit, actions: CriteriaActions?, now: Instant) {
+internal fun LazyListScope.criteriaSection(doc: JsonObject, openTask: (String) -> Unit, actions: CriteriaActions?, now: Instant) =
+    TrackedListScope(this, mutableListOf()).criteriaSectionTracked(doc, openTask, actions, now)
+
+private fun TrackedListScope.criteriaSectionTracked(doc: JsonObject, openTask: (String) -> Unit, actions: CriteriaActions?, now: Instant) {
     val criteria = ProjectPage.withLandingReasons(doc.objects("acceptanceCriteriaItems"), doc.obj("derivedDone")).sortedBy { it.number("ordinal") ?: 0 }
-    item(key = "criteria-head") { SectionHead("Acceptance criteria") }
+    add("criteria-head") { SectionHead("Acceptance criteria") }
     val movedOut = doc.objects("criteriaMovedOut")
-    if (criteria.isEmpty()) { item(key = "criteria-empty") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (criteria.isEmpty()) { add("criteria-empty") { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(ProjectPage.noCriteria, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         MovedOutLines(movedOut, "criteria-moved-out", actions?.openProject)
     } }; return }
-    item(key = "criteria") {
+    add("criteria") {
         var expanded by rememberSaveable { mutableStateOf(false) }
         val limit = ProjectPage.criteriaPreviewCompact
         // The criteria's words in the owner's language (Settings › Translation), flipped to the agent's by the foot. Only the words:
@@ -1376,17 +1572,13 @@ private fun CriterionRow(criterion: JsonObject, text: String, ref: String?, main
     }
 }
 
-/** How many rows the Tasks section draws, its head included: "View tasks ›" lands on that head. */
-private fun tasksTail(state: ProjectPageState): Int =
-    1 + ProjectPage.taskGroups(state.tasks).let { groups -> if (groups.isEmpty()) 1 else groups.sumOf { 1 + it.tasks.size } } + if (state.cursor != null) 1 else 0
-
-private fun LazyListScope.tasksSection(state: ProjectPageState, doc: JsonObject, openTask: (String) -> Unit, open: (OrbitRoute) -> Unit, openSession: (String) -> Unit, loadMore: () -> Unit) {
+private fun TrackedListScope.tasksSection(state: ProjectPageState, doc: JsonObject, openTask: (String) -> Unit, open: (OrbitRoute) -> Unit, openSession: (String) -> Unit, loadMore: () -> Unit) {
     val groups = ProjectPage.taskGroups(state.tasks)
-    item(key = "tasks-head") { SectionHead("Tasks", "${ProjectDoc.taskCount(doc)}") }
-    if (groups.isEmpty()) item(key = "tasks-empty") { Text("No tasks yet.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    add("tasks-head") { SectionHead("Tasks", "${ProjectDoc.taskCount(doc)}") }
+    if (groups.isEmpty()) add("tasks-empty") { Text("No tasks yet.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     groups.forEach { group ->
-        item(key = "group:${group.key}") { GroupLabel(group.heading) }
-        items(group.tasks, key = { "task:${group.key}:${it.text("id")}" }) { task ->
+        add("group:${group.key}") { GroupLabel(group.heading) }
+        addAll(group.tasks, { "task:${group.key}:${it.text("id")}" }) { task ->
             val tags = ProjectPage.rowTags(task, group.heading, doc.obj("integration")?.text("ref"), doc.obj("integration")?.text("upstreamRef"),
                 noLine = ProjectLine.none(state.integration, ProjectDoc.started(doc)))
             // Revision 42 (board ④ e): while its own session fixes the task's landing, the row goes into that session.
@@ -1411,7 +1603,7 @@ private fun LazyListScope.tasksSection(state: ProjectPageState, doc: JsonObject,
             }
         }
     }
-    if (state.cursor != null) item(key = "tasks-more") {
+    if (state.cursor != null) add("tasks-more") {
         TextButton(onClick = loadMore, enabled = !state.loadingMore, modifier = Modifier.fillMaxWidth()) { if (state.loadingMore) CircularProgressIndicator(Modifier.size(16.dp)) else Text("Load more tasks") }
     }
 }
@@ -1419,19 +1611,20 @@ private fun LazyListScope.tasksSection(state: ProjectPageState, doc: JsonObject,
 /** Work asked across this project's line, in either direction — the account owner's to answer, and nobody else's (iOS
  * `crossingsSection`, web's `ProjectCrossingsCard.tsx`): drawn once the project is an end of a crossing no coordinator conversation
  * answers, or when the read failed with nothing to show. */
-private fun LazyListScope.crossingsSection(state: ProjectPageState, connected: Boolean, asking: Pair<String, Boolean>?,
-    refused: Pair<String, ProjectCrossings.Refusal>?, ask: (JsonObject, Boolean) -> Unit, cancel: () -> Unit, answer: (JsonObject, Boolean) -> Unit) {
+private fun TrackedListScope.crossingsSection(state: ProjectPageState, connected: Boolean, asking: Pair<String, Boolean>?,
+    refused: Pair<String, ProjectCrossings.Refusal>?, ask: (JsonObject, Boolean) -> Unit, cancel: () -> Unit,
+    answer: (JsonObject, Boolean) -> Unit) {
     val rows = state.crossings?.let(ProjectCrossings::pageRows)
     if (!rows.isNullOrEmpty()) {
-        item(key = "crossings-head") { SectionHead(ProjectCrossings.title, ProjectCrossings.waiting(ProjectCrossings.waitingCount(rows)), Modifier.testTag("crossings-head")) }
-        items(ProjectCrossings.ordered(rows), key = { "crossing:${it.text("id")}" }) { row ->
+        add("crossings-head") { SectionHead(ProjectCrossings.title, ProjectCrossings.waiting(ProjectCrossings.waitingCount(rows)), Modifier.testTag("crossings-head")) }
+        addAll(ProjectCrossings.ordered(rows), { "crossing:${it.text("id")}" }) { row ->
             val id = row.text("id")
             val mine = asking?.first == id
             CrossingRow(row, if (mine) asking?.second else null, busy = state.answeringCrossing == id,
                 locked = state.answeringCrossing != null && state.answeringCrossing != id, connected = connected,
                 refusal = if (mine && refused?.first == id) refused?.second else null, ask = { ask(row, it) }, cancel = cancel, answer = { answer(row, it) })
         }
-    } else if (state.crossingsUnread) item(key = "crossings-unread") {
+    } else if (state.crossingsUnread) add("crossings-unread") {
         SectionHead(ProjectCrossings.title)
         Text("⚠ ${ProjectCrossings.unreadable}", Modifier.testTag("crossings-unread"), style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

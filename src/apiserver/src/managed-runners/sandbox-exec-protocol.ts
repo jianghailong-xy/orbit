@@ -307,7 +307,7 @@ export function windowsRunRecord(request: Extract<ExecRequest, { op: 'run' }>, e
   }), 'utf8'));
 }
 
-/** The largest Windows run record PID 1 reads (src/win-init/internal/wire, MaxRunRequest). */
+/** The largest Windows run record PID 1 reads (src/vm-init/internal/wire, MaxRunRequest). */
 export const WINDOWS_RUN_RECORD_MAX = 64 << 10;
 
 /** What a Windows run Pod's `orbit-win-init ctl` is asked (§4's allowlist); the command itself goes in windowsRunRecord. */
@@ -419,6 +419,16 @@ export function message(kind: number, payload: Buffer | string): Buffer {
 
 export function controlMessage(value: Record<string, unknown>): Buffer {
   return message(KIND_CONTROL, JSON.stringify(value));
+}
+
+/**
+ * Why a sandbox stopped under a command, for the end its client is told: ` (LOST: <failure>)`, ` (IDLE)` with no
+ * failure recorded, or nothing when the stop reason is not known.
+ */
+export function stoppedWhy(stopReason: string | null, failure: string | null): string {
+  if (!stopReason) return '';
+  const said = failure?.trim().replace(/[.]$/, '');
+  return ` (${stopReason}${said ? `: ${said}` : ''})`;
 }
 
 /** What a client is told of a command's end, from the supervisor's `exit` (src/sandbox-init/ctl.go, exitCode). */

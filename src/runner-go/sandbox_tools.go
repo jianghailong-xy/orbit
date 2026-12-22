@@ -170,10 +170,11 @@ const mountDirect = "Where the deployment turns it on, a Cloud runner carries th
 	"without failing the running command, and tries direct again later."
 
 const mountWriteBehind = "Changes are written behind: the sandbox answers a create, write, rename or delete once it has queued the change " +
-	"(up to 2,000 changes or 64 MiB, then the next waits), refuses at once what it can tell the runner would refuse, and sends the rest in order. " +
+	"(up to 2,000 changes or 64 MiB, then the next waits), refuses at once what it can tell the runner would refuse (a read-only name such as .claude/ included), and sends the rest in order. " +
+	"A directory's rename waits for the runner, so that mv can fall back to copying what the runner will not move. " +
 	"A process sees its own changes at once. fsync does not wait for the runner under gVisor. " +
 	"The mounting session's bg_run and orbit sandbox exec report a command's exit only once every change it made is on the runner. " +
-	"A change the runner refused after the call returned (a read-only path such as .claude/, no space left, a cap, a mode that became read-only) is named in the command's output, path and reason; the exit code stays the command's. " +
+	"A change the runner refused after the call returned (a path git's configuration makes read-only, such as its hooks directory, no space left, a cap, a mode that became read-only) is named in the command's output, path and reason; the exit code stays the command's. " +
 	"If the mount ended first, the changes not applied are named, and a command that succeeded exits 255. " +
 	"If the sandbox could not be reached to say which, the output says some may be missing, a command that succeeded exits 255, and a notice in the session names them once it can be reached. " +
 	"sandbox_unmount waits up to 15 s for queued changes and names any it could not apply. The turn-end commit waits up to 30 s for them. A read-only mount writes nothing."
@@ -885,7 +886,7 @@ func sandboxSummaryRow(row map[string]any) map[string]any {
 	out := map[string]any{}
 	for _, key := range []string{
 		"id", "state", "purpose", "imageRef", "cpuMillis", "memoryMiB", "diskGiB",
-		"runsForSessionId", "stopsAt", "stopReason", "purgeAt", "diskUsedBytes",
+		"runsForSessionId", "stopsAt", "stopReason", "purgeAt", "purgedAt", "diskUsedBytes",
 		"failure", "seedFailure", "queuePosition", "queuedAt", "message",
 		"mount", "mountNote", "createdAt",
 	} {

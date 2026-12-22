@@ -799,6 +799,8 @@ private struct MarkdownImageView: View {
     /// Where a failed fetch is reported. The app model is what the transcript's own prose links
     /// report through, for the same reason: nothing else would.
     @Environment(AppModel.self) private var app: AppModel?
+    /// The session's known picture sizes (see `TranscriptState.imageSizes`); empty outside a console.
+    @Environment(\.attachmentImageSizes) private var imageSizes
 
     // web `.md-image { max-width: min(100%, 760px); max-height: 70vh }`, rendered at an exact fitted
     // size (below) against a fixed cap — the same approach as the sibling `ChatAttachmentImage` /
@@ -819,10 +821,9 @@ private struct MarkdownImageView: View {
 
     /// Scale the source down to touch the cap (never up — web's `max-*` only shrinks), keeping aspect,
     /// so the rounded border hugs the image with no letterbox margin (see `ChatAttachmentImage`).
+    /// A picture with a stored size is fitted from it loaded or not, so the placeholder is the frame it then takes.
     private func fitted(_ src: CGSize) -> CGSize {
-        guard src.width > 0, src.height > 0 else { return cap }
-        let k = min(cap.width / src.width, cap.height / src.height, 1)
-        return CGSize(width: src.width * k, height: src.height * k)
+        ImageFit.fitted(src, cap: cap, upscale: false)
     }
 
     var body: some View {
@@ -855,7 +856,7 @@ private struct MarkdownImageView: View {
         if let store {
             Group {
                 if let img = store.image(for: id) {
-                    let size = fitted(img.size)
+                    let size = fitted(imageSizes[id]?.cgSize ?? img.size)
                     withPreview(
                         Image(platformImage: img)
                             .resizable().scaledToFit()
@@ -868,6 +869,10 @@ private struct MarkdownImageView: View {
                     ExpiredAttachmentFace(at: expired.expiredAt).frame(width: 120, height: 90)
                 } else if store.isNotImage(id) {
                     unavailable   // the bytes didn't decode as an image
+                } else if let known = imageSizes[id] {
+                    // Waiting for the bytes in the picture's own box, so nothing moves when it lands.
+                    let size = fitted(known.cgSize)
+                    RoundedRectangle(cornerRadius: 8).fill(.quaternary).frame(width: size.width, height: size.height)
                 } else {
                     placeholder
                 }
@@ -1022,13 +1027,14 @@ private struct MarkdownFileLinkView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.previewOwnerID) private var ownerID
+    @Environment(\.openTextFilePreview) private var openTextFilePreview
     private var store: AttachmentImageStore? { envStore ?? app?.consoleRegistry?.attachments }
     @Namespace private var previewNS
     @State private var previewTarget: ImagePreviewTarget?
     @State private var localImage: PlatformImage?
     @State private var fetching = false
-    @State private var textPreview: TextFilePreview?
-    @State private var previewData: Data?
+    /// The viewer outside a transcript (task detail, a review sheet, a guest view), where no host opens it.
+    @State private var fallbackPreview: TextFilePreviewTarget?
     @State private var resolvedAttachment: ResolvedAttachment?
     #if os(macOS)
     @State private var macFallbackPreview: FilePreviewRequest?
@@ -1129,21 +1135,7 @@ private struct MarkdownFileLinkView: View {
         .task(id: ref) { await loadThumbnail() }
         .task(id: ref) { await loadFolder() }
         .imagePreview($previewTarget, images: previewImages, ns: previewNS)
-        .monospaceOutputViewer(
-            isPresented: Binding(
-                get: { textPreview != nil },
-                set: { if !$0 { textPreview = nil; previewData = nil } }
-            ),
-            text: textPreview?.text ?? "",
-            lineCount: textPreview?.lineCount ?? 0,
-            title: fileName,
-            previewKind: textPreview?.kind ?? .plain,
-            onOpenFile: {
-                if let previewData, !FileHandoff.deliver(previewData, named: fileName, app: app) {
-                    app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
-                }
-            }
-        )
+        .textFilePreview($fallbackPreview, app: app)
         #if os(macOS)
         .sheet(item: $macFallbackPreview) { target in
             FilePreviewDialogSheet(file: target)
@@ -1307,76 +1299,72 @@ private struct MarkdownFileLinkView: View {
         let id = attachmentID
         let path = artifactPath
         let sessionID = sessionPreview?.sessionID
-        let currentBaseName = baseFileName
+        let requestedName = fileName
+        let requestedMime = resolvedHit?.mime
         let currentBaseLabel = ref.label.isEmpty ? baseFileName : ref.label
-        let shouldProbeMetadata = id != nil && resolvedHit == nil && !FilePreviewLogic.hasFileExtension(currentBaseName)
+        let shouldProbeMetadata = id != nil && resolvedHit == nil && !FilePreviewLogic.hasFileExtension(baseFileName)
         Task {
             defer { fetching = false }
-            let data: Data?
-            var resolvedName = fileName
-            var resolvedMime = resolvedHit?.mime
-            if let id, shouldProbeMetadata {
-                if let fetched = await store.attachment(for: id) {
-                    data = fetched.data
-                    resolvedName = FilePreviewLogic.resolveAttachmentName(label: currentBaseName, headerFileName: fetched.fileName)
-                    let resolvedLabel = FilePreviewLogic.isGenericAttachmentName(currentBaseLabel) ? resolvedName : currentBaseLabel
-                    resolvedMime = fetched.mime
-                    let detectedKind = FilePreviewLogic.previewKind(name: resolvedName, mime: fetched.mime)
-                    resolvedAttachment = ResolvedAttachment(
-                        id: id,
-                        name: resolvedName,
-                        label: resolvedLabel,
-                        mime: fetched.mime,
-                        kind: detectedKind
-                    )
-                    #if os(macOS)
-                    if let kind = detectedKind {
-                        let request = FilePreviewRequest(
-                            key: "attachment:\(id)",
-                            name: resolvedName,
-                            path: nil,
-                            mime: fetched.mime,
-                            source: .attachment(id: id),
-                            kind: kind
-                        )
-                        if app?.macFilePreviewPanelAvailable == true {
-                            app?.openMacFilePreview(request)
-                        } else {
-                            macFallbackPreview = request
-                        }
-                        return
-                    }
-                    #endif
-                } else {
-                    data = nil
-                }
-            } else if let id {
-                data = await store.data(for: id)
+            let file: ResolvedAttachmentFile?
+            if let id {
+                file = await store.resolveAttachmentFile(id, name: requestedName, mime: requestedMime, probe: shouldProbeMetadata)
             } else if let path, let sessionID {
-                data = await store.artifactData(sessionID: sessionID, path: path)
+                file = await store.artifactData(sessionID: sessionID, path: path)
+                    .map { ResolvedAttachmentFile(data: $0, name: requestedName, mime: requestedMime, kind: nil) }
             } else {
-                data = nil
+                file = nil
             }
-            guard let data else {
+            guard let file else {
                 // Told its bytes went, the card says so; anything else may come back.
                 if expired == nil {
-                    app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
+                    app?.showToast("Couldn't open that file", detail: requestedName, tone: .error)
                 }
                 return
+            }
+            if let id, shouldProbeMetadata {
+                resolvedAttachment = ResolvedAttachment(
+                    id: id,
+                    name: file.name,
+                    label: FilePreviewLogic.isGenericAttachmentName(currentBaseLabel) ? file.name : currentBaseLabel,
+                    mime: file.mime,
+                    kind: file.kind
+                )
+                #if os(macOS)
+                if let kind = file.kind {
+                    let request = FilePreviewRequest(
+                        key: "attachment:\(id)",
+                        name: file.name,
+                        path: nil,
+                        mime: file.mime,
+                        source: .attachment(id: id),
+                        kind: kind
+                    )
+                    if app?.macFilePreviewPanelAvailable == true {
+                        app?.openMacFilePreview(request)
+                    } else {
+                        macFallbackPreview = request
+                    }
+                    return
+                }
+                #endif
             }
             // An old link may have lost its filename. Decode the bytes before choosing a reader:
             // a screenshot must open as an image even when its label only says "View screenshot".
-            if let image = PlatformImage(data: data) {
+            if let image = PlatformImage(data: file.data) {
                 localImage = image
-                if let id { store.seed(id, data: data) }
+                if let id { store.seed(id, data: file.data) }
                 openImage(image)
                 return
             }
-            if let preview = TextFilePreview(data: data, fileName: resolvedName, mime: resolvedMime) {
-                previewData = data
-                textPreview = preview
-            } else if !FileHandoff.deliver(data, named: resolvedName, app: app) {
-                app?.showToast("Couldn't open that file", detail: resolvedName, tone: .error)
+            if let preview = TextFilePreview(data: file.data, fileName: file.name, mime: file.mime) {
+                let target = TextFilePreviewTarget(preview: preview, data: file.data, title: file.name)
+                if let openTextFilePreview {
+                    openTextFilePreview(target)
+                } else {
+                    fallbackPreview = target
+                }
+            } else if !FileHandoff.deliver(file.data, named: file.name, app: app) {
+                app?.showToast("Couldn't open that file", detail: file.name, tone: .error)
             }
         }
     }
@@ -1532,13 +1520,6 @@ enum InlineMarkdownStyle: Hashable {
         case .heading: return nil
         }
     }
-
-    var fileFont: Font {
-        switch self {
-        case .bilingual: return .orbitBilingualFileChip
-        case .prose, .heading, .tableCell: return .orbitFileChip
-        }
-    }
     #endif
 }
 
@@ -1642,11 +1623,14 @@ private struct InlineMarkdownCacheKey: Hashable {
         attributed[range].link = nil
     }
     #if os(macOS)
-    // Keep inline HTML paperclip chips clickable on macOS (bullet lists, bilingual originals, quotes)
-    // so clicking them opens the right-hand HTML preview panel without leaving the app.
+    // Style inline file references as pill-free paperclip + text: muted secondary when inert,
+    // brand link colour when clickable (e.g. HTML preview links in table cells / bilingual originals).
+    for range in fileRanges {
+        attributed[range].swiftUI.foregroundColor = (style == .bilingual ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text2)
+    }
     for item in htmlChipLinks {
         attributed[item.range].link = item.url
-        attributed[item.range].swiftUI.foregroundColor = (style == .bilingual ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+        attributed[item.range].swiftUI.foregroundColor = (style == .bilingual ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.brand)
     }
     // Soften CommonMark `**bold**` (default 700 bold) to semibold in primary prose and medium in
     // bilingual English originals so emphasis stays calm and readable like web's hierarchy.
@@ -1663,13 +1647,12 @@ private struct InlineMarkdownCacheKey: Hashable {
             attributed[item.range].swiftUI.font = item.italic ? strongFont.italic() : strongFont
         }
     }
-    // The Mac draws the web's chips: inline code, inline file references, and links to Orbit objects (`ProseChips`).
+    // The Mac draws inline code and Orbit object chips, and pill-free inline file references (`ProseChips`).
     let result = ProseChips.render(
         LinkDetection.linkifying(attributed),
         codeChips: codeBackground,
         codeFont: style.codeFont,
         boldCodeFont: style.boldCodeFont,
-        fileFont: style.fileFont,
         fileRanges: fileRanges,
         muted: style == .bilingual
     )

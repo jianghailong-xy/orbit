@@ -24,10 +24,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -36,16 +38,20 @@ import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.AccountSandbox
 import io.orbitd.android.core.cards.AccountSandboxes
+import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.composer.ManagementGithub
 import io.orbitd.android.composer.FollowManagedRunner
+import io.orbitd.android.composer.MachineSetup
 import io.orbitd.android.composer.ManagedRunner
+import io.orbitd.android.composer.NewWorkspaceCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import androidx.compose.runtime.saveable.rememberSaveable
 import io.orbitd.android.navigation.*
 import io.orbitd.android.translation.TranslationCopy
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
@@ -57,16 +63,18 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 @Composable
 fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null, newSession: () -> Unit = {}) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null, newSession: () -> Unit = {},
+    fromSettings: Boolean = false, openWorkspace: (String) -> Unit = {}, deleteAccount: (suspend () -> Unit)? = null) {
     // An `orbit-settings:` link names the row it opened Settings for (route.recordId): its page scrolls to it and flashes it.
     CompositionLocalProvider(LocalSettingsAnchor provides route.recordId) { SettingsPages(api, route, revision, open, back, logout, changed,
-        workspaceDeleted, deviceAlerts, notifications, about, driveStorage, newSession) }
+        workspaceDeleted, deviceAlerts, notifications, about, driveStorage, newSession, fromSettings, openWorkspace, deleteAccount) }
 }
 
 @Composable
 private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?, newSession: () -> Unit) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?, newSession: () -> Unit,
+    fromSettings: Boolean, openWorkspace: (String) -> Unit, deleteAccount: (suspend () -> Unit)?) {
     when (route.id) {
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
@@ -77,7 +85,8 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         "providers" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS)
         "model-routing" -> ModelRoutingPage(api, revision)
         "sessions" -> SessionSettingsPage(api, revision)
-        "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open)
+        "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open,
+            fromSettings = fromSettings, openWorkspace = route.workspaceId?.let { id -> { openWorkspace(id) } })
         "sharing" -> SharingSettings(api, revision, open)
         "github" -> GithubSettingsPage(remember(api) { ManagementGithub(api) }, revision)
         "sandboxes" -> SandboxesSettingsPage(api, revision, open)
@@ -107,7 +116,7 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
             }
             Spacer(Modifier.height(24.dp))
         }
-        else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage)
+        else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage, deleteAccount)
     }
 }
 
@@ -148,6 +157,43 @@ internal const val SETTINGS_PROFILE = "Profile"
 internal const val SETTINGS_STORAGE = "Storage"
 /** SettingsHome.title(.providers): the row opening the pools' half of the Machines & models page, and that page's title. */
 internal const val SETTINGS_PROVIDERS = "Providers"
+/** SettingsHome.header(.workspaces): every workspace, most recently used first, and New workspace (docs/mocks/mobile-workspace-settings). */
+internal const val SETTINGS_WORKSPACES = "Workspaces"
+/** SettingsHome.openWorkspace: link at the top of a workspace's Settings page when opened from Settings Home. */
+internal const val SETTINGS_OPEN_WORKSPACE = "Open workspace"
+
+/** SettingsHome.workspacesByRecentUse: most recently used first; never-used last, keeping the list's own order. */
+internal fun settingsWorkspacesByRecentUse(workspaces: List<JsonObject>): List<JsonObject> {
+    fun at(w: JsonObject): Long = w.str("lastActiveAt")?.let {
+        runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
+    } ?: 0L
+    return workspaces.withIndex()
+        .sortedWith(compareByDescending<IndexedValue<JsonObject>> { at(it.value) }.thenBy { it.index })
+        .map { it.value }
+}
+
+/** SettingsHome.workspaceMachineLabel: `"N machines"` when multiple machines are attached, else the primary machine's name. */
+internal fun settingsWorkspaceMachineLabel(workspace: JsonObject, runners: List<JsonObject>, managedRunnerId: String?): String? {
+    val attached = workspace["machines"] as? JsonArray
+    if (attached != null && attached.size > 1) return "${attached.size} machines"
+    val recommendedId = workspace.str("recommendedMachineId")?.let { rec ->
+        attached?.mapNotNull { it as? JsonObject }?.firstOrNull { ObjectId.same(it.text("id"), rec) }?.str("runnerId")
+    } ?: attached?.mapNotNull { it as? JsonObject }?.firstOrNull()?.str("runnerId")
+    val runnerId = recommendedId ?: workspace.str("runnerId") ?: return null
+    val runner = runners.firstOrNull { ObjectId.same(it.text("id"), runnerId) } ?: return null
+    return if (RunnerPage.isManaged(runner.text("id"), managedRunnerId, runner.flag("managed"))) RunnerCopy.MANAGED_RUNNER_LABEL
+    else runner.str("displayName")?.ifBlank { null } ?: runner.text("name").ifBlank { null }
+}
+
+/** SettingsHome.workspaceSubtitle: repository without scheme/suffix when known, else the machine label. */
+internal fun settingsWorkspaceSubtitle(workspace: JsonObject, runners: List<JsonObject>, managedRunnerId: String?): String? {
+    val raw = workspace.str("repoUrl")?.trim().orEmpty()
+    if (raw.isNotEmpty()) {
+        val trimmed = raw.removePrefix("https://").removePrefix("http://").removeSuffix(".git")
+        if (trimmed.isNotEmpty()) return trimmed
+    }
+    return settingsWorkspaceMachineLabel(workspace, runners, managedRunnerId)
+}
 
 /** SettingsHome.needsYouValue: "1 needs you", "3 need you" — null with none. */
 internal fun settingsNeedsYouValue(count: Int): String? = when { count <= 0 -> null; count == 1 -> "1 needs you"; else -> "$count need you" }
@@ -155,6 +201,13 @@ internal fun settingsNeedsYouValue(count: Int): String? = when { count <= 0 -> n
 /** SettingsCopy's hints for the Sessions page's other rows, each its row's footer there, in the web Settings page's words. */
 internal const val DEFAULT_PERMISSION_HINT = "The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in."
 internal const val SESSION_ORCHESTRATION_HINT = "Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused."
+internal const val CARD_FREE_TASK_CREATES = "Tasks a session files without asking"
+internal const val CARD_FREE_TASK_CREATES_HINT = "After this many, each task a session creates waits for your OK on a card. 0 asks for every one."
+internal const val DEFAULT_CARD_FREE_TASK_CREATES = 8
+internal const val MAX_CARD_FREE_TASK_CREATES = 50
+internal fun cardFreeTaskCreates(preferences: JsonObject?): Int =
+    (preferences?.get("cardFreeTaskCreates") as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.coerceIn(0, MAX_CARD_FREE_TASK_CREATES)
+        ?: DEFAULT_CARD_FREE_TASK_CREATES
 internal const val SUGGESTED_REPLIES = "Suggested replies"
 internal const val SUGGESTED_REPLIES_HINT = "When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account."
 
@@ -198,6 +251,17 @@ internal fun sessionRecapsEnabled(preferences: JsonObject?): Boolean =
 /** SettingsHome.signOutTitle: no server name — the instance is the app's business, and the account is on the screen behind it. */
 internal const val SETTINGS_SIGN_OUT_TITLE = "Sign out?"
 
+/** Settings → Delete Account, in iOS's words (SettingsCopy in SettingsHome.swift), which say what deleting does before it is done. */
+internal object DeleteAccountCopy {
+    const val ROW = "Delete Account"
+    const val TITLE = "Delete your account?"
+    const val MESSAGE = "You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. " +
+        "Your sessions, tasks, projects and files are erased within 30 days. This can't be undone."
+    const val CONFIRM = "Delete Account"
+    const val DELETING = "Deleting account…"
+    const val FAILED = "Couldn't delete your account"
+}
+
 /** One preference key written alone, as Settings and its Sessions page write theirs. What the server then has, read back after the
  * write, is what the whole app follows: the theme, smart model selection and session recaps each have a page-wide answer. */
 @Composable
@@ -228,7 +292,7 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
  * iOS's Settings list. */
 @Composable
 private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit, logout: () -> Unit,
-    deviceAlerts: () -> Boolean?, driveStorage: String?) {
+    deviceAlerts: () -> Boolean?, driveStorage: String?, deleteAccount: (suspend () -> Unit)? = null) {
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -265,6 +329,9 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     var sandboxes by remember(api) { mutableStateOf<List<AccountSandbox>?>(null) }
     var alerts by remember { mutableStateOf(deviceAlerts()) }
     var signingOut by remember { mutableStateOf(false) }
+    var confirmingDelete by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf(false) }
+    var deleteFailure by remember { mutableStateOf<String?>(null) }
     var resumedCount by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -386,6 +453,67 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }) else null
             SettingsLink(SETTINGS_PROVIDERS, R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
         }
+        // Workspaces, after Providers as on web, macOS, and iOS (docs/mocks/mobile-workspace-settings): every workspace
+        // ordered by recent use with no fold, then New workspace when at least one machine exists.
+        val orderedWorkspaces = settingsWorkspacesByRecentUse(workspaces)
+        val newWorkspaceMachines = if (machines.loaded) MachineSetup.newWorkspaceMachines(machines.runners, workspaces, now, managedStatus) else emptyList()
+        if (orderedWorkspaces.isNotEmpty() || newWorkspaceMachines.isNotEmpty()) {
+            var newWorkspaceMenu by remember { mutableStateOf(false) }
+            SettingsGroup(SETTINGS_WORKSPACES) {
+                orderedWorkspaces.forEach { ws ->
+                    val wsId = ws.text("id")
+                    val wsName = ws.text("name")
+                    val machine = settingsWorkspaceMachineLabel(ws, machines.runners, managedRunnerId)
+                    SettingsLink(wsName, R.drawable.ic_folder, machine) {
+                        open(OrbitRoute(Destination.SETTINGS, "workspace", wsId, origin = Origin.LIST))
+                    }
+                }
+                if (newWorkspaceMachines.isNotEmpty()) {
+                    if (orderedWorkspaces.isNotEmpty()) HorizontalDivider()
+                    Box {
+                        ListItem(
+                            headlineContent = { Text(NewWorkspaceCopy.NEW_WORKSPACE, color = MaterialTheme.colorScheme.primary) },
+                            colors = settingsRowColors(),
+                            leadingContent = { Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
+                            modifier = Modifier.testTag("settings-new-workspace").clickable(role = Role.Button) {
+                                if (newWorkspaceMachines.size == 1) {
+                                    val m = newWorkspaceMachines.first()
+                                    open(newWorkspaceRoute(m.id, m.workspaces > 0, Origin.LIST))
+                                } else {
+                                    newWorkspaceMenu = true
+                                }
+                            },
+                        )
+                        OrbitDropdownMenu(newWorkspaceMenu, onDismissRequest = { newWorkspaceMenu = false }) {
+                            Text(
+                                NewWorkspaceCopy.NEW_WORKSPACE_ON,
+                                Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            newWorkspaceMachines.forEach { machine ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(machine.name, maxLines = 1)
+                                            Text(
+                                                NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        newWorkspaceMenu = false
+                                        open(newWorkspaceRoute(machine.id, machine.workspaces > 0, Origin.LIST))
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(20.dp))
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
             SettingsLink("About", R.drawable.ic_info, BuildConfig.VERSION_NAME) { page("about") }
@@ -395,6 +523,19 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             ListItem(headlineContent = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, colors = settingsRowColors(),
                 leadingContent = { SettingsIcon(R.drawable.ic_sign_out, MaterialTheme.colorScheme.error) },
                 modifier = Modifier.clickable(role = Role.Button) { signingOut = true })
+        }
+        if (deleteAccount != null) {
+            Spacer(Modifier.height(20.dp))
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                ListItem(headlineContent = {
+                        Text(if (deletingAccount) DeleteAccountCopy.DELETING else DeleteAccountCopy.ROW, color = MaterialTheme.colorScheme.error)
+                    }, colors = settingsRowColors(),
+                    leadingContent = {
+                        if (deletingAccount) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else SettingsIcon(R.drawable.ic_trash, MaterialTheme.colorScheme.error)
+                    },
+                    modifier = Modifier.clickable(enabled = !deletingAccount, role = Role.Button) { confirmingDelete = true })
+            }
         }
     }
     notice.Host(Modifier.align(Alignment.BottomCenter))
@@ -408,6 +549,27 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     if (signingOut) AlertDialog(onDismissRequest = { signingOut = false }, title = { Text(SETTINGS_SIGN_OUT_TITLE) },
         confirmButton = { TextButton(onClick = { signingOut = false; logout() }) { Text("Sign out", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { signingOut = false }) { Text("Cancel") } })
+    if (confirmingDelete && deleteAccount != null) AlertDialog(onDismissRequest = { confirmingDelete = false },
+        title = { Text(DeleteAccountCopy.TITLE) }, text = { Text(DeleteAccountCopy.MESSAGE) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmingDelete = false
+                deletingAccount = true
+                scope.launch {
+                    // Once it is deleted the session ends and Settings leaves the screen; only a refusal comes back here.
+                    deleteFailure = try { deleteAccount(); null }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: ApiError) { e.messages.joinToString("; ").ifBlank { e.message.orEmpty() } }
+                        catch (e: Exception) { e.message ?: "Could not reach the server" }
+                    deletingAccount = false
+                }
+            }) { Text(DeleteAccountCopy.CONFIRM, color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } })
+    deleteFailure?.let { reason ->
+        AlertDialog(onDismissRequest = { deleteFailure = null }, title = { Text(DeleteAccountCopy.FAILED) }, text = { Text(reason) },
+            confirmButton = { TextButton(onClick = { deleteFailure = null }) { Text("OK") } })
+    }
 }
 
 /** iOS's Profile page (ProfileSettingsPage): the email the account signs in with, read-only, and Change password, which opens its page.
@@ -448,6 +610,13 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
         SettingsGroup(null, footer = SESSION_ORCHESTRATION_HINT) {
             SettingsSwitch("Session orchestration", on("enableOrchestration"), record.ready, Modifier.settingRow("enableOrchestration")) { preference("enableOrchestration", JsonPrimitive(it)) }
             SettingChangedLine("enableOrchestration", user, preference)
+        }
+        val cardFreeCount = cardFreeTaskCreates(preferences)
+        SettingsGroup(null, footer = CARD_FREE_TASK_CREATES_HINT) {
+            CardFreeTaskCreatesRow(cardFreeCount, record.ready, Modifier.settingRow("cardFreeTaskCreates")) { next ->
+                if (next != cardFreeCount) preference("cardFreeTaskCreates", JsonPrimitive(next))
+            }
+            SettingChangedLine("cardFreeTaskCreates", user, preference)
         }
         // The engine's guess at the next message after a Claude turn (docs/prompt-suggestions-design.md).
         SettingsGroup(null, footer = SUGGESTED_REPLIES_HINT) {
@@ -538,6 +707,33 @@ internal fun SettingsSwitch(title: String, checked: Boolean, enabled: Boolean, m
     ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), supportingContent = detail?.let { { Text(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = change))
+}
+
+@Composable
+private fun CardFreeTaskCreatesRow(count: Int, enabled: Boolean, modifier: Modifier = Modifier, change: (Int) -> Unit) {
+    ListItem(
+        headlineContent = { Text(CARD_FREE_TASK_CREATES) },
+        colors = settingsRowColors(),
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { change((count - 1).coerceAtLeast(0)) }, enabled = enabled && count > 0,
+                    modifier = Modifier.testTag("card-free-task-creates-decrease")) {
+                    Text("−", Modifier.clearAndSetSemantics { contentDescription = "Decrease $CARD_FREE_TASK_CREATES" },
+                        style = MaterialTheme.typography.titleMedium)
+                }
+                Text("$count", Modifier.widthIn(min = 24.dp).testTag("card-free-task-creates-value"),
+                    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { change((count + 1).coerceAtMost(MAX_CARD_FREE_TASK_CREATES)) },
+                    enabled = enabled && count < MAX_CARD_FREE_TASK_CREATES,
+                    modifier = Modifier.testTag("card-free-task-creates-increase")) {
+                    Text("+", Modifier.clearAndSetSemantics { contentDescription = "Increase $CARD_FREE_TASK_CREATES" },
+                        style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        },
+        modifier = modifier,
+    )
 }
 
 /**

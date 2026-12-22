@@ -16,6 +16,7 @@ import { api } from '../api';
 import { answerRefusedUntranslated } from '../lib/translation';
 import { copyText } from '../lib/clipboard';
 import { rehypeCodeWords } from '../lib/codeWords';
+import { rehypeReferenceGaps } from '../lib/markdownLinks';
 import { decisionReceiptAnchor } from '../lib/decisionReceipt';
 import {
   BROWSER_SIGN_IN_COPY,
@@ -740,7 +741,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
           <div className="owner-request-why md">
             <Markdown
               remarkPlugins={[remarkGfm]}
-              rehypePlugins={[rehypeCodeWords]}
+              rehypePlugins={[rehypeCodeWords, rehypeReferenceGaps]}
               urlTransform={transcriptUrlTransform}
               components={{ a: MarkdownLink, img: MarkdownImage }}
             >

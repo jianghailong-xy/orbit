@@ -180,60 +180,6 @@ func TestAntigravityACPAllowsOrbitMCP(t *testing.T) {
 	}
 }
 
-func newMockAgyACPClient(t *testing.T, handler func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError)) (*agyACPClient, chan agyACPRPCMessage) {
-	t.Helper()
-	writes := make(chan agyACPWrite, 16)
-	done := make(chan struct{})
-	seen := make(chan agyACPRPCMessage, 16)
-	c := &agyACPClient{
-		cancel:     func() {},
-		pending:    map[string]chan agyACPReply{},
-		promptReqs: map[string]bool{},
-		writes:     writes,
-		updates:    make(chan map[string]interface{}, 16),
-		permReqs:   make(chan agyACPPermReq, 16),
-		promptDone: make(chan agyACPPromptSettled, 16),
-		done:       done,
-		exited:     make(chan struct{}),
-	}
-	go func() {
-		defer close(c.exited)
-		for {
-			select {
-			case w := <-writes:
-				if w.ack != nil {
-					w.ack <- nil
-				}
-				var msg agyACPRPCMessage
-				if err := json.Unmarshal(w.wire, &msg); err != nil {
-					continue
-				}
-				seen <- msg
-				if msg.Method != "" && handler != nil {
-					res, rpcErr := handler(msg)
-					key := agyACPIDKey(msg.ID)
-					c.mu.Lock()
-					ch := c.pending[key]
-					delete(c.pending, key)
-					c.mu.Unlock()
-					if ch != nil {
-						if rpcErr != nil {
-							ch <- agyACPReply{Err: &agyACPCallError{Code: rpcErr.Code, Message: rpcErr.Message}}
-						} else {
-							raw, _ := json.Marshal(res)
-							ch <- agyACPReply{Result: raw}
-						}
-					}
-				}
-			case <-done:
-				return
-			}
-		}
-	}()
-	t.Cleanup(func() { c.closeOnce.Do(func() { close(done) }) })
-	return c, seen
-}
-
 func TestAntigravityACPHandlePermissionRequestAutoAllowsOrbitMCP(t *testing.T) {
 	client, seen := newMockAgyACPClient(t, nil)
 	d := &agyACPDriver{

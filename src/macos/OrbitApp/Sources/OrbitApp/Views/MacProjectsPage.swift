@@ -7,8 +7,6 @@ import OrbitKit
 /// and the order inside it are OrbitKit's (`ProjectAttention`), as on the phone.
 struct MacProjectsPage: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let store: ProjectsModel
 
     private enum OpenView: Hashable { case all, running, ready }
@@ -22,7 +20,6 @@ struct MacProjectsPage: View {
     /// Nil is the open projects; otherwise History's Completed or Cancelled.
     @State private var history: ProjectStatus?
     @State private var folded: Set<ProjectAttentionSection> = []
-    @State private var panelWidth: CGFloat = 0
 
     var body: some View {
         // "2m ago" and the quiet-work lanes are relative to now: redraw between fetches.
@@ -41,7 +38,6 @@ struct MacProjectsPage: View {
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
                 .padding(.bottom, 24)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
         }
         .task { await store.load() }
         // A search is over every project: it reads All projects.
@@ -78,16 +74,8 @@ struct MacProjectsPage: View {
     // MARK: header
 
     private var toolbar: some View {
-        let extraLeading = MacChromeLayout.centeredRowExtraLeading(
-            collapsed: macSidebarCollapsed,
-            fullScreen: macWindowFullScreen,
-            containerWidth: panelWidth,
-            maxColumnWidth: 900,
-            horizontalPadding: OrbitTokens.Space.pageSide
-        )
-        return VStack(alignment: .leading, spacing: 12) {
-            // From the web's page top (`MacChromeLayout.webPageTop`), the head 5pt under it as owner ruling E
-            // (2026-12-03) accepted, and the search field 11pt under the head, on the web's line.
+        VStack(alignment: .leading, spacing: 12) {
+            // The pre-bar head starts 30pt into the white panel, with the search field 11pt under it.
             VStack(alignment: .leading, spacing: 11) {
                 HStack(spacing: 4) {
                     Text(AppSection.projects.title)
@@ -107,9 +95,8 @@ struct MacProjectsPage: View {
                 }
                 // The 44pt band, centred on the web's 32pt head row.
                 .frame(height: MacChromeLayout.panelHeaderHeight)
-                .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 32))
-                .padding(.leading, extraLeading)
-                .padding(.top, MacChromeLayout.webPageTop + 5)
+                .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 32) / 2)
+                .padding(.top, 25 + 5)
                 MacSearchField(prompt: "Search projects and goals", text: $query)
             }
             if !showsBrief {

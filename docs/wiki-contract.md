@@ -242,12 +242,12 @@ pg spec 用执行计划钉住了这一点。它声明为 IMMUTABLE（里面的 `
 - **设置**（`settings` jsonb，缺省的键按默认值读）：
   - `push`，默认开（owner 2026-09-25 拍板：推送默认开，每个 space 可以关）；
   - `autoAcceptReinforce`，默认开：非 owner 的 reinforce 立即生效；关掉后进 Review；
-  - `reviewMode`：`manual` / `tiered` / `automatic`（§7.3）。**新建的 space 写成 `tiered`**（判据 7 的默认）；**阶段 1 就有的
+  - `reviewMode`：`manual` / `tiered` / `automatic`（§7.3）。**新建的 space 写成 `automatic`**（默认）；**阶段 1 就有的
     space 设置里没有这个键，读作 `manual`**，不回填——在客户端（判据 8）能显示和切换模式之前，已有的 space 若开始直接
     应用 agent 的提议，就是 owner 看不见、也撤不回的行为变化。只能经 owner 门（JWT）的 `PATCH /api/wiki/spaces/:id` 切换，
     带会话头的请求一律 `WIKI_OWNER_CHANNEL_ONLY`；
-  - `automaticSpotChecks`，默认关：Automatic 是否给 owner 发抽检卡；打开后按每 200 条抽 1 条（§7.4）。和 `reviewMode`
-    一样只能经 owner 门修改，带会话头一律 `WIKI_OWNER_CHANNEL_ONLY`；Tiered 的抽检不看它；
+  - `automaticSpotChecks`（已并入 `reviewMode = automatic`，2026-12-21 废弃）：不再作为独立开关；Automatic
+    总是按每 200 条抽 1 条供维护后台自查，不进 owner 的 Review 队列或 `pendingOps`。请求携带时由白名单丢弃；
   - `reviewModeChangedAt` / `reviewModeChangedBy`（`owner`、`spot_checks` 或 `verification`）：服务端写，记录模式最近一次
     在何时、被谁改——`verification` 是核实拒绝率超阈值把 Automatic 退回 Tiered；
   - `chat`（wiki 聊天，2026-11-06，§28.2）：`{ workspaceId }`，默认 `null`。这个 space 的聊天跑在哪个 workspace：第一次聊天时 owner
@@ -586,9 +586,10 @@ Confirm 时，模式对它生效过、还没人答的 op 变 `accepted`（§7.5�
   写的、owner 确认过的条目（trust 是 owner / confirmed，或有任何一版由 owner 写）一律待审；单个变更集经模式直接改动的条目数
   超过开始时 active 条目的 10% 就熔断，越线的 op 拒 `WIKI_QUOTA`（active 少于 100 条时不熔断，让空 space 能写入第一批）；
   每个变更集最多 30 个 op（`limits.opsPerChangeset`）。
-- **抽检**（按事实，不用时钟）：Tiered 直接生效的 op 每 10 个抽 1 个进 Review；Automatic 默认不抽，owner 打开
-  `automaticSpotChecks` 后按结论生效的 op 每 200 个抽 1 个。位置由 space 与块号的哈希决定，重放抽到同一个。
-  抽检卡记 `pending` + `spot_check`，是 Review 里的卡片，但**不占 30 条待审名额**（判据 7 第 3 版：名额只留给需要 owner
+- **抽检**（按事实，不用时钟）：Tiered 直接生效的 op 每 10 个抽 1 个进 Review；Automatic 并入了抽检（不再有独立
+  `automaticSpotChecks` 开关），按结论生效的 op 每 200 个抽 1 个供维护在后台自查处理，不进 owner 的 Review、不计入 `pendingOps`
+  与 `toReview`。位置由 space 与块号的哈希决定，重放抽到同一个。
+  抽检卡记 `pending` + `spot_check`，在 Tiered 下是 Review 里的卡片，但**不占 30 条待审名额**（判据 7 第 3 版：名额只留给需要 owner
   决定的条目），所以队列满时既不拒绝已生效的 op，也不跳过抽检。最近 10 张已答的抽检卡
   （只算模式最近一次变更之后记录的）里被拒超过 30% 时，同一事务把 space 改回 `manual`（对模式做 compare-and-set），
   提交后给 owner 推一次通知；已经是 Manual 的 space 不会再切、也不会再通知。
@@ -834,7 +835,7 @@ op（owner 自己的、reinforce、审阅模式放行的）和等核实的 op（
 | `WIKI_QUOTA` | 429 | op | 超过每个变更集 30 个；或这个 op 要等 owner、且超过每轮或每会话的待审配额；或审阅模式会直接应用它、但变更集会越过熔断线 |
 | `WIKI_REVIEW_QUEUE_FULL` | 429 | op | 这个 op 要进 Review，而 space 已有 30 个等 owner 决定的待审 op（抽检卡、等核实的不计） |
 | `WIKI_PROBE_REFUSED` | 422 | op | 标题或正文像工具探针（test / probe / TEST_WRITE_CHECK）；消息里说明工具正常、不要重试 |
-| `WIKI_OWNER_CHANNEL_ONLY` | 403 | 请求 | decide、整次撤回、逐条 Reject、切换审阅模式或改 `automaticSpotChecks` 带了会话头，不论会话是什么角色 |
+| `WIKI_OWNER_CHANNEL_ONLY` | 403 | 请求 | decide、整次撤回、逐条 Reject 或切换审阅模式带了会话头，不论会话是什么角色 |
 | `WIKI_SESSION_EXCLUDED` | 403 | 请求 | **本契约补**：调用会话是 verifier、foreman 或判断会话。知识不能当证据，这些会话不读也不提议 |
 | `WIKI_IDEMPOTENCY_KEY_REUSED` | 409 | 请求 | **本契约补**：用过的幂等键配了不同的请求 |
 
@@ -2503,14 +2504,18 @@ worker 在 `src/apiserver/src/wiki-worker/`（入口 `main.ts`、配置 `wiki-sy
 - 用量取流里最后报出的值：有 `message_delta` 的就用它的，否则用 `message_start` 的。
 - 中断：一个 `AbortController` 管三件事——单次调用的预算（各步骤的上限）、空闲断开（`idleTimeoutSeconds` = 300 秒没收到任何字节，
   从发出请求起就开始计）、调用方的取消。
+- 重复循环（`request.repetition`，2026-12-18）：回答陷进循环就当场断开，不等预算。判据是：存在一个不超过 `maxPeriodChars` = 200 字符的周期，
+  回答末尾至少 `minChars` = 1,000 字符、且至少 `minRepeats` = 20 个周期，全是它在重复；每多收到 100 字符查一次。12-18 起本机 vLLM 的抽取回答
+  从头到尾都是「 Rau」，每次占满 900 秒。12-05 到第一次循环之前，1,000 字符以上的回答有 21,601 条，
+  按流式到达的顺序逐段检查，没有一条碰到这个判据；之后的 158 条里 154 条碰到。正常回答里最长的重复段是 704 字符（139 字符的表格行重复 5 次）。每次调用本来就带 `max_tokens`，但 8,192 个 token 的循环在忙的服务上能比预算还长，拦不住它。
 - 部分文本：每个 delta 之后，把目前收到的全文交给 `onPartial`；失败时，错误也带着 `partial`。§25 的队列用它写请求的 partial。
 - 错误分三类（`WikiModelError.kind`）：
 
 | 类 | 包括 |
 |---|---|
-| `retryable` | HTTP 5xx、429；连接被拒、被重置、中途断开、域名解析失败；流在 `message_stop` 之前结束；空闲断开；SSE `error` 的 `overloaded_error`、`api_error`、`rate_limit_error` |
+| `retryable` | HTTP 5xx、429；连接被拒、被重置、中途断开、域名解析失败；流在 `message_stop` 之前结束；空闲断开；单次调用的预算用完；SSE `error` 的 `overloaded_error`、`api_error`、`rate_limit_error` |
 | `unauthorized` | HTTP 401，或 SSE `error` 的 `authentication_error` |
-| `other` | 其余状态码和 SSE 错误、不是事件流的回答、预算用完、调用方取消 |
+| `other` | 其余状态码和 SSE 错误、不是事件流的回答、陷进重复循环的回答、调用方取消 |
 
 - 错误消息里去掉 key、地址和主机名，可以原样存、原样显示。连接错误只写错误码（如 `ECONNREFUSED`），不写 Node 带地址的原文。
 - 连接用 fetch 自带的连接池：keep-alive 复用，每个 origin 不限连接数，所以不会低于并发上限。收到 `message_stop` 之后仍把流读到结束
@@ -2666,7 +2671,7 @@ JSON 里是 `jobs` 一节；设计见 `docs/wiki-server-execution-design.md` §5
   而是结束：`state = 'failed'`、`failure_kind = 'infra'`、`ended_at`，`attempts` 算上这一次，`error` 是「Ended after <n> attempts: <最后一次的错误>」
   （至多 2,000 字），Activity 的 Runs 卡显示它（§24.8）。按上面的退避，大约是 runner 连不上四分钟、System model 不在半小时以上。
   本 build 不认识的错误（断言不成立、类型错误这类）照样先按 infra 重试，以防只是偶发，但第 `unexpectedMaxAttempts` = 3 次时就这样结束，
-  错误里写明是意外的错误：再试只会再碰上它。2026-10-09 之前没有上限，docs_build 作业 79620f23 的写入器断言不成立，空间每空出来一次
+  错误里写明是意外的错误：再试只会再碰上它。有模型调用用完预算的那次尝试也一样，第 `timedOutMaxAttempts` = 3 次时结束（§25.5）。2026-10-09 之前没有上限，docs_build 作业 79620f23 的写入器断言不成立，空间每空出来一次
   就再失败一次。
 - 执行器结束它自己收尾的那次尝试；租约回收或仓库操作的等待把作业放回队列时已经到了上限的，领取不会再拿它（§24.2），worker 的下一轮把它
   结束。两种情况都在同一个事务里收尾等着它的行（`wiki-worker/wiki-jobs.ts` 的 `settleWikiJobRows`；P11 删掉的回退清扫也用过它，§24.9）：它名下排队或
@@ -2901,12 +2906,16 @@ JSON 里是 `modelQueue` 一节；设计见 `docs/wiki-server-execution-design.m
 
 | 情况 | 处理 |
 | --- | --- |
-| `retryable`（5xx、429、连接失败、空闲断开、流提前结束）| 回到 `queued`，`attempts + 1`，`not_before = now + backoffSeconds[attempts]`（0 / 10 / 30 秒；`attempts` 是这次失败之前已有的次数）|
+| `retryable`（5xx、429、连接失败、空闲断开、流提前结束）| 回到 `queued`，`attempts + 1`，`not_before = now + backoffSeconds[attempts]`（0 / 10 / 30 秒；`attempts` 是这次失败之前已有的次数）。流中途报错一共试 `streamServerErrorMaxAttempts`（3）次，最后一次以 `failed` / `retryable` 结束；作业读到后按 infra 处理 |
+| 预算用完，又没有陷进循环（`retry.timedOut`）| 也是平台的（服务太慢），但只调一次：它已经占了一个名额整整一个预算，请求当场以 `failed` / `retryable` 结束；这次尝试不再问别的，作业按 infra 重试，重放换下一个 attempt 再问，到第 `jobs.retry.timedOutMaxAttempts` = 3 次有调用超时的尝试就结束。最坏情况：一个单元占 3 个预算（15 分钟的步骤是 45 分钟），一个作业占 3 × 4 个在途调用 × 预算（3 小时名额时间；按 10 次尝试算是 10 小时）|
 | `unauthorized`（401、authentication_error）| 回到 `queued`（等部署方改 key，不是这条请求的错），并把拒绝报给状态探测：状态转 `auth_failed`，队列停领（§25.6）|
-| `other`（预算用完、不是事件流、其它错误）| 结束：`state = 'failed'`、`error_kind = 'other'`；作业读到后按 content 处理 |
+| `other`（不是事件流、陷进重复循环、其它错误）| 结束：`state = 'failed'`、`error_kind = 'other'`；作业读到后按 content 处理 |
 
-- 等待上限（`waitLimit`，从 `enqueued_at` 起算，重试不重新计时）：`extract*` / `claims*` / `docs*` 180 秒、`import*` 600 秒、`plan*` 1200 秒，
-  其余 900 秒。排队超过它的请求以 `other` 失败，错误文案以「the request waited past its step's limit」开头；作业读到这个前缀就按
+- 等待上限（`waitLimit`，模型让请求等多久）：`extract*` / `claims*` / `docs*` 180 秒、`import*` 600 秒、`plan*` 1200 秒，
+  其余 900 秒。只算两种等待：模型状态不是 `up`（从这个状态开始时算，请求入队更晚就从 `enqueued_at` 算）；状态是 `up` 但调用一再失败
+  （`retryable` 失败满 3 次后，从第一次调用 `started_at` 算到最后一次失败后的 `not_before`）。排在别的调用后面的时间不算：模型在答时每次调用都有预算，
+  队伍总会往前走，所以模型忙只让作业变慢，不让它失败（2026-12-18 四个空间同时跑，三个作业只因排队用完了 10 次尝试）。
+  超过它的请求以 `other` 失败，错误文案以「the request waited past its step's limit」开头；作业读到这个前缀就按
   infra 失败处理（稍后重试），所以模型长时间不在时是以一次失败的作业收场，而不是永远挂着。
 - 单次调用的预算（`callBudget`，设计 §6）：`docs*` 20 分钟、`plan*` 60 分钟，其余 15 分钟；另加合同里的空闲断开。
 
@@ -3416,7 +3425,14 @@ JSON 里是 `maintenance.job.server` 和 `jobs.kindRuns.maintain`；迁移 `0407
   **不计入连续失败**（`consecutive_failures` 不动）；这些故障都整个回滚，重放不会碰到写了一半的东西。2026-10-17 之前，除
   `WikiJobInfraError` 外的错误一律算 content：canary 的 6e62f826（10-16 16:37:35）和 34cadf93（10-17 02:38:31）都是锚点步一个条目的
   事务撞上 Prisma 默认的 5 秒（P2028，分别过了 6674、6002 ms），整轮按 content 失败、连续失败加一。
-- **content**：模型给不出可用的答案、dry run 通过却被服务端拒绝、某一步自己的错误。运行以 failed 结束：
+- **回答陷进重复循环**（`maintenance.job.server.loops`，2026-12-18）：算内容失败，本作业不再问，只结束它自己那一件事，运行继续。抽取：这个
+  session 什么也不取，记日志，id 写进报告的 `looped`；`#retry` 单元：留用第一次的回答；`claims`：这个 session 的笔记记为没有答复；核实：这条
+  op 没有结论，等下次运行；质疑和抽查：记为没有得到答案的调查，以后的运行再问；过期清扫：这个条目计入 `unsettled`，原样留着；文档：这一节失败。
+  只有抽取会因为继续走而丢东西：游标不管有没有取到都会越过 session，之后没有新记录的 session 不会再读。所以一次运行里有
+  `rules.loopedSessionsMax` = 3 个以上 session 陷进循环时，运行在 `extract` 停下，什么都还没记录、游标没动，按 content 失败，下次运行整段重读；
+  连续三次照常通知 owner 并暂停追赶。一次这么多说明是模型服务坏了，不是内容的问题：12-05 到 12-17 的 47,000 次调用一次也没有，12-18 服务重启
+  几分钟后开始出现，占当天的一成，最后几小时过半。
+- **content**：模型给不出可用的答案、三个以上 session 的回答陷进循环、dry run 通过却被服务端拒绝、某一步自己的错误。运行以 failed 结束：
   游标按规则不动，`consecutive_failures` 加一，连续三次通知 owner；作业以 `failure_kind = content` 结束。
 - **worker 停机**：模型请求与仓库等待被中止（`WikiModelWaitCancelled` / `WikiRepoOpWaitCancelled`），运行不结算，
   作业交还（§24.3）：立即回 `queued`，不计次、不退避（owner 2026-10-09 定），下一个进程重放；已经答过的请求直接复用。
@@ -3656,7 +3672,7 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
 - **地址**带 `?chat=<session>`：翻页不关，刷新还在。**输入框**就是 session 页的 composer，同一个组件（效果图 43 ②④⑤）：附件行（页面与选区在前，28.4，
   然后是图片与文件，各带 ×）、输入框、工具栏（`+`、模式、模型与思考强度、用量、发送与 Stop）、斜杠菜单，运行中照 session 页插话或排队。新聊天的模型、
   思考强度、速度与模式随建聊天发出，之后照 session 页改会话配置。换 provider 与账号只在完整会话页。
-- **归属**：一场聊天属于一个 space，换 space 看到的是那个 space 的聊天；它也在 workspace 的会话列表里，页头有来处标签 `From Wiki`。
+- **归属**：一场聊天属于一个 space，换 space 看到的是那个 space 的聊天；它不进 workspace 的会话列表（Open、Completed、All、Trash、侧栏计数都不算它），只在 wiki 旁的聊天列表里；按 id 打开时页头有来处标签 `From Wiki`。
 - **宽度**（设计 §4.1，做面板时按真页面校准）：
 
 | 窗口宽 | 面板 | 目录栏 |

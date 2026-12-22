@@ -12,8 +12,6 @@ import OrbitKit
 struct WikiContentsColumn: View {
     @Environment(AppModel.self) private var model
     #if os(macOS)
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     /// The foot's Share opens the space's link panel, as the web column's Share button does.
     @State private var sharing = false
     /// The space's public link, so the foot shows the green `Shared · Live` pill when one is open.
@@ -27,18 +25,13 @@ struct WikiContentsColumn: View {
             #if os(macOS)
             VStack(spacing: 0) {
                 if wiki.currentSpace != nil {
-                    // The 44pt band centred on the 21pt space switcher, whose frame starts 5 under the web's page top
-                    // (38 down the window, owner ruling E, 2026-12-03); the 7 under it puts the rows on the web's lines (run 48490407608).
+                    // The pre-bar 44pt band centred on the 21pt space switcher; the 7 under it keeps the rows' spacing.
                     columnHead(wiki)
                         .frame(height: MacChromeLayout.panelHeaderHeight)
-                        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 21))
-                        .padding(.leading, MacChromeLayout.headerLeading(
-                            collapsed: macSidebarCollapsed,
-                            fullScreen: macWindowFullScreen,
-                            natural: 16
-                        ))
+                        .padding(.vertical, -(MacChromeLayout.panelHeaderHeight - 21) / 2)
+                        .padding(.leading, 16)
                         .padding(.trailing, 16)
-                        .padding(.top, MacChromeLayout.webPageTop + 5)
+                        .padding(.top, 25 + 5)
                         .padding(.bottom, 7)
                 }
                 ScrollView {
@@ -49,7 +42,7 @@ struct WikiContentsColumn: View {
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
                                          macColumn: true, activityLit: model.nav.wikiActivityOnTop,
                                          activityAlarm: activityAlarm(wiki), activityAlarmHelp: activityAlarmHelp(wiki),
-                                         activityWaiting: wiki.waiting, activeDocSection: wiki.activeDocSection,
+                                         activityWaiting: wiki.currentSpaceWaiting, activeDocSection: wiki.activeDocSection,
                                          openActivity: { open(.wikiActivity) },
                                          pick: select)
                     }
@@ -58,7 +51,7 @@ struct WikiContentsColumn: View {
                 }
                 macFoot
             }
-            .background(OrbitTokens.Palette.bgBase)
+            .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
             .sheet(isPresented: $sharing) {
                 if let baseURL = model.baseURL, let space = wiki.currentSpace {
                     ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) {
@@ -85,7 +78,7 @@ struct WikiContentsColumn: View {
                         WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
                                          at: model.nav.wikiContentsAt, docGroups: docGroups,
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
-                                         macColumn: isMac, activityWaiting: wiki.waiting, openActivity: { open(.wikiActivity) },
+                                         macColumn: isMac, activityWaiting: wiki.currentSpaceWaiting, openActivity: { open(.wikiActivity) },
                                          pick: select)
                     }
                 }
@@ -126,7 +119,7 @@ struct WikiContentsColumn: View {
                             },
                             manage: { open(.wikiSettings) },
                             create: { wiki.creating = true })
-                .padding(.leading, macSidebarCollapsed ? 0 : -6)
+                .padding(.leading, -6)
             #else
             WikiSpacePicker(space: space, spaces: wiki.spaces, title: .title3.weight(.semibold),
                             pick: { slug in

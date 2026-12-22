@@ -68,6 +68,18 @@ describe('a refused SOURCE', () => {
     expect(card.actions).toEqual(['start-again', 'chat-about']);
   });
 
+  it('names the non-git folder, machine and repair without a retry action', () => {
+    const card = facts({ ...REFUSED, sourceRefusalCode: 'SOURCE_WORK_DIR_NOT_GIT',
+      sourceRefusalDetail: { fixAction: 'CLONE_WORKSPACE_REPO', reason: 'The work folder /repo is not a git checkout.' },
+    });
+    const copy = JSON.stringify(card);
+    for (const part of ['/repo', 'longdeMac-mini.local', 'Clone the project repository', 'remove the project’s codebase binding']) {
+      expect(copy).toContain(part);
+    }
+    expect(copy).not.toMatch(/CLONE_WORKSPACE_REPO|credential|retry|again/i);
+    expect(card.actions).toEqual(['chat-about']);
+  });
+
   it('gives the next step the task’s timeline gives, verbatim', () => {
     // The one sentence, from the one function the apiserver writes its comment and the
     // coordinator's message with — a second phrasing here is what this asserts against.
@@ -242,6 +254,21 @@ describe('a session with no SOURCE refusal', () => {
     ).toBeNull();
   });
 
+  it('leaves a retryable startup or checkout inspection error to Transcript’s AutoRetryCard even when retryAt is null', () => {
+    expect(
+      runNeverStarted(
+        input({
+          status: 'FAILED',
+          numTurns: 0,
+          engineStartedAt: null,
+          retryAt: null,
+          error:
+            'cannot safely inspect the checkout\'s .agents configuration: inspect "/home/orbit/orbit/.git": stat /home/orbit/orbit/.git: input/output error',
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it('says nothing at all about a session that is merely waiting to be claimed', () => {
     expect(runNeverStarted(input({ status: 'QUEUED', numTurns: 0, engineStartedAt: null }))).toBeNull();
   });
@@ -362,13 +389,67 @@ describe('the card as it is drawn', () => {
     expect(node.textContent).toContain(NEVER_STARTED_TITLE);
   });
 
-  it('renders a static card for the machine half too', () => {
+  it.each([
+    ['runner.outdated', 'opencode', 'OpenCode requires Orbit runner 0.1.82 or newer; update this runner first', 'add-a-machine'],
+    ['engine.not-installed', 'dsh', 'DSH_NOT_INSTALLED: DeepSeek Harness is not installed on this runner', 'install-or-update-an-engine'],
+    ['provider.key-invalid', 'dsh', 'DSH_CREDENTIAL_INVALID: DeepSeek rejected the key', 'api-keys'],
+  ] as const)('renders %s on the start failure card', (slug, runtime, error, article) => {
+    const never = facts({ status: 'QUEUED', numTurns: 0, engineStartedAt: null, error }, { runtime });
+    const card = paint(never).querySelector('.chat-authfix')!;
+    expect(card.getAttribute('data-help-error')).toBe(slug);
+    expect(card.querySelector('.help-learn-more')?.getAttribute('data-help-article')).toBe(article);
+  });
+
+  it('renders runner.offline on the machine failure card', () => {
     const machine = facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: 'runner offline' });
     const html = renderToStaticMarkup(
       <RunNeverStartedCard never={machine} actions={{ sendAgain: () => {}, openRunner: () => {} }} />,
     );
+    expect(html).toContain('data-help-error="runner.offline"');
+    expect(html).toContain('data-help-article="machine-offline"');
     expect(html).toContain('The runner holding this session went offline');
     expect(html).toContain('Disconnected — runner went offline');
     expect(html).toContain('Send it again');
+  });
+
+  it('leaves a run its Cloud Runner’s memory holds to the queued notice, whatever an earlier run said', () => {
+    expect(
+      runNeverStarted({
+        session: { status: 'PENDING', queuedReason: 'runner_memory_low', error: 'runner offline' },
+        runtime: 'claude',
+      }),
+    ).toBeNull();
+  });
+
+  it('reads a blocked or dropped connection as that, not as a signed-out engine', () => {
+    for (const error of [
+      'Failed to authenticate. API Error: 403 <title>Attention Required! | Cloudflare</title>',
+      'Failed to authenticate: read ECONNRESET',
+    ]) {
+      expect(
+        runNeverStarted({ session: { status: 'FAILED', numTurns: 0, engineStartedAt: null, error }, runtime: 'claude' }),
+      ).toBeNull();
+    }
+  });
+
+  it('flips a signed-out run to ready and promotes Send it again once signed back in', () => {
+    const refused =
+      'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';
+    const before = facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: refused });
+    expect(before.why).toBe('Claude Code needs authentication');
+    expect(before.actions).toEqual(['open-providers', 'send-again']);
+
+    const after = facts(
+      { status: 'FAILED', numTurns: 0, engineStartedAt: null, error: refused },
+      { runnerName: 'Orbit Cloud', signedIn: true },
+    );
+    expect(after.why).toBe('Claude Code is signed in on “Orbit Cloud”');
+    expect(after.body).toBe('This runner is ready. Send your message again to continue.');
+    expect(after.actions).toEqual(['send-again', 'open-providers']);
+
+    // The guide explains the failure while there is one, and not on the ready card.
+    const html = (never: typeof after) => renderToStaticMarkup(<RunNeverStartedCard never={never} actions={{}} />);
+    expect(html(before)).toContain('data-help-error="engine.signed-out"');
+    expect(html(after)).not.toContain('data-help-');
   });
 });

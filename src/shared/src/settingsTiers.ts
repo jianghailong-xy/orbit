@@ -180,14 +180,15 @@ export const SETTING_ROWS: Readonly<Record<TieredSettingKey, SettingRow>> = {
   relaxBlockedPins: row(PERSONAL_SETTINGS.relaxBlockedPins),
   enableOrchestration: row(PERSONAL_SETTINGS.enableOrchestration),
   defaultPermissionMode: row(PERSONAL_SETTINGS.defaultPermissionMode),
-  subagentBlockedProviders: { title: 'SubAgent providers', path: null, anchor: null },
+  subagentBlockedProviders: row(PERSONAL_SETTINGS.subagentBlockedProviders),
   cardFreeTaskCreates: row(PERSONAL_SETTINGS.cardFreeTaskCreates),
   sandboxesEnabled: row(PERSONAL_SETTINGS.sandboxesEnabled),
 };
 
-/** The link a reply puts on a setting's name; clients open Settings on its row (design §6). */
-export function settingLink(key: TieredSettingKey): string {
-  return `orbit-settings:${key}`;
+/** The link a reply puts on a setting's name; clients open Settings on its row (design §6), or null when it has no row. */
+export function settingLink(key: TieredSettingKey): string | null {
+  const entry = SETTING_ROWS[key];
+  return entry.path !== null && entry.anchor !== null ? `orbit-settings:${key}` : null;
 }
 
 /** One refused key in a `403 SETTING_OWNER_ONLY` body (design §6). */
@@ -195,7 +196,7 @@ export interface SettingOwnerOnlyEntry {
   key: TieredSettingKey;
   title: string;
   path: string | null;
-  link: string;
+  link: string | null;
 }
 
 export const SETTING_OWNER_ONLY = 'SETTING_OWNER_ONLY';

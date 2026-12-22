@@ -5,6 +5,7 @@ import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.core.protocol.SessionCapabilities
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.wiki.WikiDate
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -127,6 +128,7 @@ data class DirectorySession(
     val tags: List<Tag> = emptyList(), val capabilities: SessionCapabilities? = null,
     // What SessionLine reads beyond the above (OrbitKit `Session`): null from a server that does not send it.
     val runStatus: String? = null, val endReason: String? = null, val error: String? = null, val retryAt: String? = null,
+    val numTurns: Int? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,
     /** The server's `runnerUnreachable`: a turn running on a runner that is not answering ([SessionMark.RUNNER_UNREACHABLE]); null
@@ -338,11 +340,8 @@ internal fun DirectorySession.listedInstant(): Instant? = runCatching { Instant.
 internal const val NEEDS_YOU_GROUP = "section:needs-you"
 internal const val WORKING_GROUP = "section:working"
 
-/** Pending approvals, or a failure the server is not retrying. */
-internal fun DirectorySession.needsOwner() = pendingApprovals > 0 || (failedForList() && retryAt == null)
-
-/** With the session facts, the state word's own reading ([displayRunState]); from an older server, the legacy status. */
-private fun DirectorySession.failedForList() = if (phase != null && released != null) displayRunState == RunState.FAILED else status == "FAILED"
+/** Pending approvals, questions, or owner decisions waiting on this row. */
+internal fun DirectorySession.needsOwner() = pendingApprovals > 0
 
 
 /** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns; IDLE with
@@ -415,6 +414,23 @@ internal fun recencyBucket(at: Instant?, today: java.time.LocalDate, zone: ZoneI
         days <= 7 -> 3
         days <= 30 -> 4
         else -> 5
+    }
+}
+
+/** A session row's "when", counted the way its [recencyBucket] heading counts: by calendar day, with the same day cuts and zone
+ * (OrbitKit `SessionListTime.listed`). [WikiDate.relative] counts elapsed 24-hour periods, so a row listed at 20:00 two days ago
+ * read "1d ago" at 10:00 under "2–7 days ago". Today and Older keep [WikiDate.relative]'s words; Yesterday is hours under 24 h,
+ * else "1d ago" (never "2d", even across a 25-hour day); 2–7 days ago says "2d ago" … "7d ago"; 8–30 days ago says whole weeks of
+ * calendar days, "1w ago" … "4w ago". */
+internal fun sessionRowTime(iso: String?, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
+    val at = io.orbitd.android.wiki.RelativeTime.parse(iso) ?: return null
+    val today = now.atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(at.atZone(zone).toLocalDate(), today)
+    return when (recencyBucket(at, today, zone)) {
+        2 -> if (io.orbitd.android.wiki.RelativeTime.seconds(at, now) >= 86_400) "1d ago" else WikiDate.relative(iso, now, zone)
+        3 -> "${days}d ago"
+        4 -> "${days / 7}w ago"
+        else -> WikiDate.relative(iso, now, zone)
     }
 }
 

@@ -29,17 +29,14 @@ public enum WikiCopy {
     public static func oldest(_ when: String) -> String { "oldest \(when)" }             // wikiOldest
 
     /// The Activity page and the number waiting on the owner (design §12.3.2–§12.3.4, §12.3.7). The
-    /// number is every space's proposals and the things each plan waits on the owner for
-    /// (`WikiSpaceLogic.waiting`); the drawer's Wiki row and the bar's Activity badge show it, and say it
-    /// as "3 waiting on you".
+    /// drawer's Wiki row counts every space (`WikiSpaceLogic.waiting`), and Activity's badge counts the
+    /// space on screen (`WikiSpaceLogic.waitingIn`), both said as "3 waiting on you".
     public static let activity = "Activity"                                             // WIKI_ACTIVITY
     public static func waitingOnYou(_ count: Int) -> String { "\(count) waiting on you" }   // wikiWaitingOnYou
     /// Beside Recently changed: how many of its rows came after the reader last looked.
     public static func newSinceLastLooked(_ count: Int) -> String {                     // wikiNewSinceLastLooked
         "\(count) new since you last looked"
     }
-    /// After another space's plan banner, which space it is: `Plan draft ready to confirm · in wikova`.
-    public static func inSpace(_ space: String) -> String { "· in \(space)" }           // wikiInSpace
     /// After a space's name in the picker, what waits on the owner in it: `wikova · 2 waiting`.
     public static func spaceWaiting(_ count: Int) -> String { "· \(count) waiting" }    // wikiSpaceWaiting
     /// The native picker's words (design §12.3.4, mock 31 ④): the way into Wiki settings under the spaces,
@@ -212,6 +209,9 @@ public enum WikiCopy {
     public static let challengeNote = "Flags an entry for re-check; changes nothing"
     public static let alwaysAsks = "Always asks you"                        // WIKI_ALWAYS_ASKS
     public static let alwaysAsksNote = "Add, Amend and Retire, and anything a session proposed after reading the web."
+    public static let alwaysAsksNoteAutomatic = "Principles, and anything a session proposed after reading the web. The System model decides every other change, to entries you wrote or confirmed too."  // WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC
+    /// The panel's note for the space's review mode (`wikiAlwaysAsksNote`).
+    public static func alwaysAsksNoteIn(_ mode: WikiReviewMode) -> String { mode == .automatic ? alwaysAsksNoteAutomatic : alwaysAsksNote }
 
     /// The phone's card pager: one card at a time, with its position and two plain buttons.
     public static let previous = "Previous"                                 // WIKI_PREVIOUS
@@ -439,19 +439,19 @@ public enum WikiLogic {
     }
 
     /// Activity's blocks, top to bottom (design §12.3.2, mock 31 ②) — the home's management blocks, moved
-    /// in their order, as the web's `WikiActivityPage.tsx` draws them: the status line, the proposals'
-    /// banner, the space's plan banners, then the other spaces' plan banners that wait on the owner,
-    /// Recent decisions, Recently changed and Agents used the wiki. `WikiActivityPage` lays its sections out
-    /// in this order and `WikiCopyParityTests` holds the web page to it.
+    /// in their order, as the web's `WikiActivityPage.tsx` draws them: the status line, this space's
+    /// proposals' banner, this space's plan banners, the server's runs, Recent decisions, Recently changed
+    /// and Agents used the wiki. `WikiActivityPage` lays its sections out in this order and
+    /// `WikiCopyParityTests` holds the web page to it.
     public enum ActivityBand: String, CaseIterable, Sendable {
         /// `runs` is the server's runs (mock 35 ④, P9): drawn only while the server executes the account's wiki
         /// or has run something for the space — the web's `WikiRunsCard`, after Review and Plan.
-        case status, reviewBanner, planBanners, otherPlanBanners, runs, recentDecisions, recentlyChanged, agentsUsed
+        case status, reviewBanner, planBanners, runs, recentDecisions, recentlyChanged, agentsUsed
 
         /// The band's heading, for the four that have one.
         public var title: String? {
             switch self {
-            case .status, .reviewBanner, .planBanners, .otherPlanBanners: return nil
+            case .status, .reviewBanner, .planBanners: return nil
             case .runs: return WikiRunsCopy.runs
             case .recentDecisions: return WikiCopy.recentDecisions
             case .recentlyChanged: return WikiCopy.recentlyChanged

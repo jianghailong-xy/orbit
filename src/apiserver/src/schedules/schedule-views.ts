@@ -367,6 +367,8 @@ export function scheduleRunView(run: ScheduleRun) {
     links: run.links,
     failureReason: run.failureReason,
     heldReason: run.heldReason,
+    /** The slot an owner's Run now runs early (§8.4): its row reads "in place of 10:00"; null for any other run. */
+    coversSlotAt: run.coversSlotAt?.toISOString() ?? null,
     /** Why the run did not start or ended, in English (an OVER_BUDGET slot says so); null when it has no reason. */
     reasonText: runReasonText(run),
     /** A CONDITION run's requests the approval door refused because they were not its diagnostic commands (§7). */
@@ -383,6 +385,8 @@ export interface ScheduleViewNames {
   conditions?: Map<string, ScheduleConditionReading>;
   /** The runs each schedule has started in all, by the schedule's id (§8.5); absent counts as none. */
   runsStarted?: Map<string, number>;
+  /** The schedules whose next slot an owner's Run now under way or ended well already covers (§8.4). */
+  covered?: Set<string>;
 }
 
 /**
@@ -392,7 +396,7 @@ export interface ScheduleViewNames {
 export async function scheduleViewNames(
   tx: Tx,
   ownerId: string,
-  schedules: readonly Pick<Schedule, 'id' | 'agentId' | 'createdFromSessionId' | 'workspaceId' | 'rule'>[],
+  schedules: readonly Pick<Schedule, 'id' | 'agentId' | 'createdFromSessionId' | 'workspaceId' | 'rule' | 'nextDueAt'>[],
 ): Promise<ScheduleViewNames> {
   const agentIds = [...new Set(schedules.map((s) => s.agentId).filter((id): id is string => !!id))];
   const sessionIds = [...new Set(schedules.map((s) => s.createdFromSessionId).filter((id): id is string => !!id))];
@@ -426,7 +430,26 @@ export async function scheduleViewNames(
         _count: { _all: true },
       })
     : [];
+  // §8.4: a slot an owner's Run now covers, while that run is under way or ended well; a failed one gives it back.
+  const due = schedules.filter((s) => s.nextDueAt);
+  const covering = due.length
+    ? await tx.scheduleRun.findMany({
+        where: {
+          scheduleId: { in: due.map((s) => s.id) },
+          trigger: 'MANUAL',
+          coversSlotAt: { in: due.map((s) => s.nextDueAt!) },
+          state: { in: ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL', 'NO_CHANGE', 'CHANGED'] },
+        },
+        select: { scheduleId: true, coversSlotAt: true },
+      })
+    : [];
+  const covered = new Set(
+    covering
+      .filter((r) => due.some((s) => s.id === r.scheduleId && s.nextDueAt!.getTime() === r.coversSlotAt!.getTime()))
+      .map((r) => r.scheduleId),
+  );
   return {
+    covered,
     agents: new Map(agents.map((a) => [a.id, a.name])),
     engines,
     runsStarted: new Map(started.map((g) => [g.scheduleId, g._count._all])),
@@ -481,7 +504,10 @@ export function scheduleView(s: Schedule, workspaces: Map<string, string>, names
     maxRuns: s.maxRuns,
     runsStarted,
     runsLeft: s.maxRuns === null ? null : Math.max(0, s.maxRuns - runsStarted),
-    nextDueAt: s.nextDueAt?.toISOString() ?? null,
+    // §8.4: a slot an owner's Run now covers is not the next run; the one after it is. The worker reads the column.
+    nextDueAt: (names?.covered?.has(s.id) && s.nextDueAt
+      ? nextDueAt(rule, s.timezone, s.nextDueAt, { startAt: s.startAt, endAt: s.endAt })
+      : s.nextDueAt)?.toISOString() ?? null,
     consecutiveFailures: s.consecutiveFailures,
     createdFromSessionId: s.createdFromSessionId,
     createdAt: s.createdAt.toISOString(),

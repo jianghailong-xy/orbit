@@ -13,6 +13,10 @@ import { machineDraftPath } from './lib/machineSetup';
 import { firstOpenableWorkspace } from './lib/workspaceOrder';
 import { AppShell, BareView, DocView, FlushView } from './components/AppShell';
 import { HelpDrawerProvider } from './lib/helpDrawer';
+import { FirstRunGuide } from './components/FirstRunGuide';
+import { useNewAccount } from './components/WelcomeCard';
+import { useGuideAvailable } from './lib/guideSwitch';
+import { GuideProvider } from './lib/guide';
 import { AdminLayout } from './components/settings/AdminLayout';
 import { SettingsLayout } from './components/settings';
 import { SettingsWorkspacePage } from './components/settings/WorkspaceSettingsPage';
@@ -46,11 +50,15 @@ import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { CliLoginPage } from './pages/CliLoginPage';
+import { GuidePanel } from './components/GuidePanel';
+import { HelpDrawer } from './components/HelpDrawer';
 import { EnrollPage } from './pages/EnrollPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { DownloadPage } from './pages/DownloadPage';
+import { DeleteAccountPage } from './pages/DeleteAccountPage';
+import { DeleteDataPage } from './pages/DeleteDataPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { SetupPage } from './pages/SetupPage';
 import { ProjectDetailPage, ProjectsPage } from './pages/ProjectsPage';
@@ -236,7 +244,9 @@ function LoginRedirect() {
 // yet, open the first machine ready for setup: one online, or the managed runner accepting queued work.
 // Other offline machines open Settings. With no machine, show managed setup when offered, otherwise
 // the registration guide. BootGate pre-warms the workspace and runner lists.
-function DefaultLanding() {
+function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
+  const location = useLocation();
+  const guideAvailable = useGuideAvailable();
   const workspaces = useQuery(workspacesQuery());
   const runners = useQuery(runnersQuery());
   const first =
@@ -246,8 +256,12 @@ function DefaultLanding() {
   const listed = workspaces.isFetched && runners.isFetched;
   const runnerList = runners.data ?? [];
   const managed = useManagedRunner(listed && !first);
+  const cloud = managed.managed;
+  const candidate = guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
+    && workspaces.isSuccess && workspaces.data.length === 0 && !location.state?.skipSetup;
+  const newAccount = useNewAccount(candidate);
   if (first) return <Navigate to={`/workspaces/${encodeId(first.id)}`} replace />;
-  if (!listed || (!first && !managed.settled)) {
+  if (!listed || !managed.settled || newAccount === undefined) {
     return (
       <main className="app-main">
         <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
@@ -256,6 +270,11 @@ function DefaultLanding() {
       </main>
     );
   }
+  if (newAccount && cloud) {
+    if (!guidePage) return <Navigate to="/guide" replace />;
+    return <BareView><FirstRunGuide managed={cloud} runners={runnerList} /></BareView>;
+  }
+  if (guidePage) return <Navigate to="/" replace />;
   if (runnerList.length === 0) {
     return managed.managed ? (
       <ManagedRunnerLanding managed={managed.managed} />
@@ -283,8 +302,9 @@ export function App() {
   );
   return (
     // The help drawer's state spans every signed-in window — the app, Settings, /help — so it stays open from one to
-    // the next. Signed out it opens for nothing.
+    // the next. Signed out it opens for nothing. The guide's panel (lib/guide) shares that span and the slot.
     <HelpDrawerProvider enabled={authed}>
+    <GuideProvider enabled={authed}>
     <Routes>
       {/* Public read-only share link — works signed-out, so it sits outside the auth gate. The root
           page is drawn for what the link opens; a conversation the link opens besides its root (a
@@ -300,6 +320,9 @@ export function App() {
       {/* The privacy policy, which Google's consent screen and the login page link to: public, and the
           same page signed out or in. */}
       <Route path="/privacy" element={<PrivacyPage />} />
+      {/* How to delete an account and its data: Google Play's account deletion URL, public like the policy. */}
+      <Route path="/delete-account" element={<DeleteAccountPage />} />
+      <Route path="/delete-data" element={<DeleteDataPage />} />
       {/* Public native client download page (Mac, iPhone/iPad, Android): works signed out or in. */}
       <Route path="/download" element={<DownloadPage />} />
       {/* The help center (docs/mocks/help-center board 01 §3–4): its own window, drawn as Settings is, and public —
@@ -331,7 +354,11 @@ export function App() {
         path="/enroll"
         element={
           authed ? (
-            <EnrollPage />
+            <div className="panel-row">
+              <div style={{ flex: 1, minWidth: 0 }}><EnrollPage /></div>
+              <GuidePanel />
+              <HelpDrawer />
+            </div>
           ) : (
             <Navigate
               to={`/login?next=${encodeURIComponent('/enroll' + window.location.search)}`}
@@ -432,6 +459,7 @@ export function App() {
           </Route>
           <Route element={<AppShell />}>
             <Route index element={<DefaultLanding />} />
+            <Route path="guide" element={<DefaultLanding guidePage />} />
             {/* One element for all three, so the list is one instance across them (TaskRoute). */}
             <Route path="tasks" element={<TaskRoute />} />
             <Route path="tasks/:id" element={<TaskRoute />} />
@@ -668,6 +696,7 @@ export function App() {
       </Route>
       {!authed && <Route path="*" element={notFound} />}
     </Routes>
+    </GuideProvider>
     </HelpDrawerProvider>
   );
 }

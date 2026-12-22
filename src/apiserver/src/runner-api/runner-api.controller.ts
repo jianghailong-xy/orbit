@@ -1,3 +1,4 @@
+import { addEventImageSizes } from '../attachments/event-image-sizes';
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
 import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -9,7 +10,7 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -166,6 +167,7 @@ import {
   ClaudeHistoryTranscript,
   RunnerClaudeHistoryResult,
   RunnerDirProbeResult,
+  RunnerGuideProbeResult,
   RunnerRegisterRequest,
   RunnerRegisterResponse,
   RunnerRepoCleanupResult,
@@ -238,6 +240,7 @@ import {
   turnStateOfWord,
   type TurnStateFacts,
 } from '../sessions/session-turn-state';
+import { runnerQueuedReasons } from '../sessions/queued-reason-sql';
 import {
   reportsSuccessWithNoEnd,
   RELEASED_SESSION_STATUSES,
@@ -543,7 +546,7 @@ import {
   regionFlipConfirmed,
   regionMachineName,
 } from '../runners/runner-region';
-import { readRunnerLinkHints, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
+import { readRunnerLinkHints, readRunnerPersonWaiting, runnerLinkHintsOf, type RunnerLinkHints } from './runner-link-hints';
 import {
   heartbeatAnswerHandsOut,
   LinkReportUnwritable,
@@ -575,12 +578,14 @@ import {
   TOMBSTONE_EVENT_TYPE,
 } from '../common/system-noise';
 import {
-  FORMER_DEFAULT_KEY, formerDefaultEmail, isInstallEngine, isKimiRegion, isLoginEngine, sanitizeRunnerEngines, usedRunnerEngines,
+  engineSignIn, FORMER_DEFAULT_KEY, formerDefaultEmail, isInstallEngine, isKimiRegion, isLoginEngine, sanitizeRunnerEngines,
+  usedRunnerEngines,
 } from '../common/runner-engines';
 import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../common/antigravity-readiness';
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
 import { readDirProbeResult } from '../runners/dir-probe';
+import { HelpAskProbes } from '../help/help-ask-probes';
 import { readRunnerRepoHealth, sanitizeRunnerRepoHealth, workspacesWithChangedRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
@@ -658,7 +663,7 @@ import {
   storedWorkloadFor,
   type ManagedHeartbeatAnswer,
 } from '../managed-runners/managed-runner-sleep';
-import { readManagedRunnerStorage, type ManagedRunnerStorage } from '../managed-runners/managed-runner-storage';
+import { probesOnBudget, readManagedRunnerStorage, type ManagedRunnerStorage } from '../managed-runners/managed-runner-storage';
 import { markUpdateNowCuts, queueUpdateNowContinuation } from '../managed-runners/managed-runner-update-cut';
 import {
   RUNNER_PRESENCE,
@@ -1870,6 +1875,15 @@ export class RunnerApiController {
   @Inject(CreateRequestReceipts)
   private readonly createReceipts?: CreateRequestReceipts;
 
+  /**
+   * The guide's machine checks (docs/guide-in-ask-design.md §4.4): the heartbeat hands a waiting collection to a
+   * runner that declares guide-probe/v1, and its redacted answer is stored for the person to read. Property-injected
+   * for the same reason; with none, no collection is handed over.
+   */
+  @Optional()
+  @Inject(HelpAskProbes)
+  private readonly guideProbes?: HelpAskProbes;
+
   /** Agent-First Landing §6.4.1: a sandboxed SHELL step's sandbox, per claim. Property-injected for the same reason. */
   @Optional()
   @Inject(SandboxControl)
@@ -2186,6 +2200,28 @@ export class RunnerApiController {
     return answer;
   }
 
+  private async queuedGateSnapshot(runnerId: string): Promise<Map<string, string | null> | undefined> {
+    try {
+      return await runnerQueuedReasons(this.prisma, runnerId);
+    } catch (error) {
+      this.logger.warn(`runner ${runnerId}: queued gates not read around this heartbeat (${(error as Error)?.message ?? error})`);
+      return undefined;
+    }
+  }
+
+  private async publishQueuedGateChanges(
+    runnerId: string,
+    before: ReadonlyMap<string, string | null>,
+  ): Promise<void> {
+    const after = await this.queuedGateSnapshot(runnerId);
+    if (!after) return;
+    for (const sessionId of new Set([...before.keys(), ...after.keys()])) {
+      if ((before.get(sessionId) ?? null) !== (after.get(sessionId) ?? null)) {
+        this.realtime.publishSessionUpdated(sessionId);
+      }
+    }
+  }
+
   // A beat the link gateway forwarded is admitted in the statement that answers it (linkHeartbeat).
   @UseGuards(RunnerAuthGuard)
   @AdmitsLinkCallItself()
@@ -2205,10 +2241,18 @@ export class RunnerApiController {
     /** The headers a process declares, as the link gateway forwards them from its Hello. */
     @Headers() headers?: Record<string, string | string[] | undefined>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
-    if (link?.admission) {
-      return this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
+    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
+    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
+      ? await this.queuedGateSnapshot(runner.id)
+      : undefined;
+    try {
+      if (link?.admission) {
+        return await this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
+      }
+      return await this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
+    } finally {
+      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
     }
-    return this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
   }
 
   /**
@@ -2470,7 +2514,7 @@ export class RunnerApiController {
     // Read the engine health this heartbeat is about to overwrite, but only when the incoming
     // report actually claims a signed-out engine — otherwise there is no transition to find and
     // every beat would pay for the lookup.
-    const priorEngines = signIns?.some((e) => e.installed && e.auth === 'no')
+    const priorEngines = signIns?.some((e) => e.installed && engineSignIn(e) === 'no')
       ? signInsOf(
           (
             await this.prisma.runner.findUnique({
@@ -2783,12 +2827,15 @@ export class RunnerApiController {
     // An engine that was signed in and now isn't: tell the owner while it is still news, rather
     // than letting them find out from the next session that refuses to start. Only the yes -> no
     // edge counts — 'unknown' means the probe couldn't answer, which is not a claim of a sign-out,
-    // and an engine that was already signed out was reported last beat too.
+    // and an engine that was already signed out was reported last beat too. Signed in means any of
+    // its accounts (engineSignIn): Default signing out while another account is still signed in is
+    // no news, and the last account signing out is, once.
     if (priorEngines) {
       for (const current of signIns ?? []) {
-        if (!current.installed || current.auth !== 'no') continue;
+        if (!current.installed || engineSignIn(current) !== 'no') continue;
         if (!isLoginEngine(current.engine)) continue;
-        if (priorEngines.find((was) => was.engine === current.engine)?.auth !== 'yes') continue;
+        const was = priorEngines.find((prior) => prior.engine === current.engine);
+        if (!was || engineSignIn(was) !== 'yes') continue;
         // A runner signing Antigravity into another Google account sets the one it had aside until
         // that attempt ends, so its probe reads `no` mid-sign-in — not news to whoever is signing in.
         if (current.engine === 'antigravity' && antigravitySignInUnderWay(updated)) continue;
@@ -2955,7 +3002,9 @@ export class RunnerApiController {
         // With this runner's machine row of each workspace, in the same statement
         // (docs/workspace-machines-design.md §3.3), as a link beat writes them (writeDirectoryProbes); a probed
         // workspace an N-1 replica wrote around its machine row is folded together after it.
-        const drift = await writeDirectoryProbes(this.prisma, runner.id, dto.agentDirProbes);
+        // A Docker managed instance's statfs sees the host, so its figures are restated against its volume.
+        const probes = probesOnBudget(dto.agentDirProbes, managedStorage?.storageBudget);
+        const drift = await writeDirectoryProbes(this.prisma, runner.id, probes);
         await reconcileMachineDrift(this.prisma, drift);
       } catch {
         // Advisory telemetry — never fail the heartbeat (that would read as offline).
@@ -3002,6 +3051,7 @@ export class RunnerApiController {
     let repoCleanupRequest: RunnerHeartbeatResponse['repoCleanupRequest'];
     let claudeHistoryRequest: RunnerHeartbeatResponse['claudeHistoryRequest'];
     let dirProbeRequest: RunnerHeartbeatResponse['dirProbeRequest'];
+    let guideProbeRequest: RunnerHeartbeatResponse['guideProbeRequest'];
     let refreshModelCatalog: RunnerHeartbeatResponse['refreshModelCatalog'];
     let checkSelfUpdate: RunnerHeartbeatResponse['checkSelfUpdate'];
     let postponeSelfUpdateUntil: RunnerHeartbeatResponse['postponeSelfUpdateUntil'];
@@ -3071,6 +3121,11 @@ export class RunnerApiController {
       repoCleanupRequest = await this.drainRepoCleanupRequest(runner.id);
       claudeHistoryRequest = await this.drainClaudeHistoryRequest(runner.id);
       dirProbeRequest = await this.drainDirProbeRequest(runner.id);
+      // The guide's checks go only to a process that says it runs them and redacts what it collects: an older
+      // runner is never asked, and the person is told it needs an update (HelpAskProbes.offer).
+      if (this.guideProbes && runnerSupportsCapability(capabilities, GUIDE_PROBE_CAPABILITY)) {
+        guideProbeRequest = await this.guideProbes.drain(runner.id);
+      }
       // The directories to stat before the next heartbeat. Sent every cycle rather than on
       // change, so an edited path is picked up without any invalidation to get wrong, and the
       // runner never has to hold a workspace list of its own. After the relays on purpose: it is
@@ -3187,6 +3242,8 @@ export class RunnerApiController {
       ? memoryCeiling?.ceiling
       : Math.min(managedBeat.concurrencyCap, memoryCeiling?.ceiling ?? Infinity);
     const maxConcurrent = Math.min(clampManagedConcurrency(updated.maxConcurrent, memoryCeiling), managedCeiling ?? Infinity);
+    // Read off the link beat's own statement when it has one; an HTTPS beat asks here.
+    const personWaiting = linkBeat?.row.personWaiting ?? await readRunnerPersonWaiting(this.prisma, runner.id);
     // Run now is not capped past maxConcurrent, except by a managed runner's memory or recovery ceiling.
     const answer: RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } = {
       cancelSessionIds,
@@ -3220,6 +3277,8 @@ export class RunnerApiController {
       // return-slot reason runner_full). A word about this server, said on every answer: a runner that has not heard
       // it yet waits with a claim it cannot start instead of giving it back.
       capacityClaims: true,
+      // A person waits on a session queued for this runner: its next free slot goes to a claim, not a queued SubAgent.
+      ...(personWaiting ? { personWaiting: true } : {}),
       // While the operator's switch says every replica serves it (run-release.ts sessionReleaseOffered): a runner may
       // report a failed turn and its release as two reports. Absent, a runner declares nothing.
       ...(sessionReleaseOffered() ? { sessionReleaseV1: true } : {}),
@@ -3236,6 +3295,7 @@ export class RunnerApiController {
       ...(claudeHistoryRequest ? { claudeHistoryRequest } : {}),
       // The same, for the directory probe: only on the beat that hands one over.
       ...(dirProbeRequest ? { dirProbeRequest } : {}),
+      ...(guideProbeRequest ? { guideProbeRequest } : {}),
       // Present only when this beat claimed something, for the same reason.
       ...(integrationJobs ? { integrationJobs } : {}),
       ...(wikiRepoOps ? { wikiRepoOps } : {}),
@@ -3971,6 +4031,23 @@ export class RunnerApiController {
       data: { dirProbeStatus: 'done', dirProbeResult: answer as unknown as Prisma.InputJsonValue },
     });
     return { ok: true, applied: stored.count > 0 };
+  }
+
+  /**
+   * POST /runner/guide-probe-result — what this runner collected for the guide (docs/guide-in-ask-design.md §4.4),
+   * redacted before it left the machine. Stored only for the collection this runner was handed and has not answered,
+   * and only what was asked for: the body is re-read against the request rather than trusted
+   * (HelpAskProbes.store). It is held for the person to read; the model sees none of it until they send it.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('guide-probe-result')
+  @HttpCode(200)
+  async guideProbeResult(
+    @CurrentRunner() runner: { id: string },
+    @Body() body: RunnerGuideProbeResult,
+  ) {
+    if (!this.guideProbes) return { ok: true, applied: false };
+    return this.guideProbes.store(runner.id, body);
   }
 
   /**
@@ -5035,12 +5112,16 @@ export class RunnerApiController {
         }
         return pending;
       })());
+      const poolModelContext = {
+        runtimeDefaultModels: s.assignedRunner?.runtimeDefaultModels,
+        modelCatalog: s.assignedRunner?.modelCatalog,
+      };
       const customRow = declaredIsBuiltin
         ? keyRow
         : (keyRow ??
-          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id))) ??
+          (await this.queue.resolveLoginPool(this.prisma, s, declared!, false, engines.get(s.id), poolModelContext)) ??
           (await this.queue.resolvePoolMember(this.prisma, s, declared!)) ??
-          (await this.queue.resolveSharedPool(this.prisma, s, declared!)));
+          (await this.queue.resolveSharedPool(this.prisma, s, declared!, false, poolModelContext)));
       // As on the claim: a Claude pool of the owner's own that none of its members can run is rebuilt on
       // the Claude default, as the line resolvePoolMember owed says; any other slug no enabled row holds
       // is left out, unavailable.
@@ -8140,6 +8221,7 @@ export class RunnerApiController {
           mergeAfterTurnAt: true,
           // The turn Run now started over the runner's limit, if this session runs one (sessions/run-now.ts).
           overCapacityTurnId: true,
+          runtimeSessionId: true,
         },
       });
       // The word a reply that changes nothing answers, as read here under the lock: a steer's reply reads it from
@@ -8581,6 +8663,18 @@ export class RunnerApiController {
           },
           select: { id: true },
         })) == null;
+      // A failed, unanswered turn that never opened a runtime conversation (no runtimeSessionId
+      // anywhere, nothing billed, and not explicitly marked as a non-admission failure) must not
+      // advance numTurns: older runners or drivers reporting numTurns: 1 on pre-init startup
+      // failure would otherwise leave (numTurns > 0, runtimeSessionId = null), which poisons the
+      // session into MISSING_CONTEXT and blocks every later retry.
+      const neverEstablishedRuntime =
+        failSession
+        && unanswered
+        && !current.runtimeSessionId
+        && !dto.runtimeSessionId
+        && dto.admission !== false
+        && turnCostUsd === 0;
       // ...and a message that is STILL unanswered after that many hand-overs is not owed another:
       // the engine is swallowing it, and putting it back on the queue is the loop this bounds
       // (2026-10-10: one dead turn redelivered 67 times in three minutes, each round starting an
@@ -8980,7 +9074,8 @@ export class RunnerApiController {
       // that counter gates --resume on respawn (queue.buildSession). Counting a shell turn
       // would make a shell-first session (claude never received a message) try to --resume a
       // conversation that was never established, failing with "No conversation found".
-      const turnInc = completedTurn?.kind === 'shell' ? 0 : (dto.numTurns ?? 1);
+      const turnInc =
+        completedTurn?.kind === 'shell' || neverEstablishedRuntime ? 0 : (dto.numTurns ?? 1);
       // Explicit CURRENT_WORK whose exact target won the completion boundary before the engine
       // read it goes back in the queue as an ordinary next turn, exactly like the legacy sweep
       // below does for the no-intent rows it replaced. Nothing read the message, so nothing about
@@ -9270,6 +9365,7 @@ export class RunnerApiController {
         ? await closeUnansweredRequests(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
             lastAssistantText: current.lastAssistantText,
           })
@@ -9281,6 +9377,7 @@ export class RunnerApiController {
         ? await abandonUnansweredReviews(tx, {
             id: sessionId,
             runningBgJobs: current.runningBgJobs,
+            runningSubagents: current.runningSubagents,
             retryAt: retryArmAt ?? current.retryAt,
           })
         : [];
@@ -9390,7 +9487,11 @@ export class RunnerApiController {
         : nextStatus === RunStatus.AWAITING_INPUT
           ? await settleChecksOfEndedRun(tx, { sessionId, taskId: current.taskId },
             `its run stopped without calling ${CRITERION_CHECK_REPORT_TOOL}`,
-            { runningBgJobs: current.runningBgJobs, retryAt: retryArmAt ?? current.retryAt })
+            {
+              runningBgJobs: current.runningBgJobs,
+              runningSubagents: current.runningSubagents,
+              retryAt: retryArmAt ?? current.retryAt,
+            })
           : [];
       // A release owed tells the task at the release (releaseTaskAfterFailedTurn): a task with a session still held is
       // not reclaimed (reclaimStalledTask), and the hold is one.
@@ -10417,6 +10518,9 @@ export class RunnerApiController {
           e.payload.authoredByOrbit = true;
         }
       }
+      // The stored pixel size of each image a message or reply shows (2335), so a client reserves its space before the
+      // bytes arrive (attachments/event-image-sizes.ts). One read, only for a batch naming an attachment.
+      await addEventImageSizes(tx, session.ownerId, durable);
       // A free model's failure from a runner too old to say so (free-model-unavailable.ts).
       markFreeModelFailures(durable, session);
       // A move between account-pool members is said on the first engine start after it — the first
@@ -11351,6 +11455,26 @@ export class RunnerApiController {
             retryAt: signInRetryAt,
           }
         : {};
+      // A transient startup failure that ended the run before any turn was taken from the inbox
+      // (e.g. a filesystem I/O error inspecting `.agents` or an ACP startup exit): its error event
+      // arrived with no turnId, so `retryPlanFor` did not arm at ingestion. Arm the transient
+      // backoff ladder from the terminal message unless a non-retryable failure kind says otherwise.
+      const transientRetryAt =
+        failedRun
+        && !filed
+        && !current.cancelRequestedAt
+        && current.retryAt == null
+        && !quotaRetryAt
+        && !signInRetryAt
+        && !runFailureIs(failure, [
+          RunFailureKind.ACCOUNT_ACTION_REQUIRED,
+          RunFailureKind.ACCESS_DENIED,
+          RunFailureKind.REQUEST_REFUSED,
+          RunFailureKind.CREDENTIAL_REFUSED,
+        ])
+        && isRetryableApiErrorText(dto.error)
+          ? apiErrorRetryAt(current.retryAttempts ?? 0, new Date())
+          : null;
 
       // The runner failed the session with no end asked: released by the engine's failure (design §12.1 W6).
       const engineFailed = !current.cancelRequestedAt && failedRun;
@@ -11436,11 +11560,11 @@ export class RunnerApiController {
           // its own terminal signal (e.g. an async workspace killed with the session), so the list
           // can't stay stuck on "Running Workspace…".
           ...CLEARED_RUNNING_WORK,
-          ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
+          ...((quotaRetryAt ?? transientRetryAt) ? { retryAt: quotaRetryAt ?? transientRetryAt } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the
@@ -11962,13 +12086,46 @@ export class RunnerApiController {
             runtimeSessionId: true,
             assignedRunnerId: true,
             branch: true,
+            openedBy: true,
           },
         })
       : [];
-    const keep = new Set(keepRows.map((r) => r.id));
+    // Detached read-only landing sessions (LANDING_VERIFIER and POLICY_GATE) leave completedAt null
+    // and branch null after submitting their report or verdict. A finished/idle verifier is never
+    // resumed (retries allocate a new session id); an idle policy gate is only resumed while a
+    // candidate in PREPARING/PLANNING/VERIFYING/JUDGING still names it as policySessionId.
+    const isIdleLandingSession = (r: (typeof keepRows)[number]) => {
+      const turn = turnStateOf(r);
+      return turn !== 'QUEUED' && turn !== 'IN_FLIGHT' && (r.startedAt != null || r.finishedAt != null);
+    };
+    const idlePolicyGateIds = keepRows
+      .filter((r) => r.openedBy === 'POLICY_GATE' && isIdleLandingSession(r))
+      .map((r) => r.id);
+    const livePolicyGateIds = new Set(
+      idlePolicyGateIds.length
+        ? (
+            await this.prisma.projectLandingCandidate.findMany({
+              where: {
+                ...(runner.ownerId !== undefined ? { ownerId: runner.ownerId } : {}),
+                policySessionId: { in: idlePolicyGateIds },
+                state: { in: ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING'] },
+              },
+              select: { policySessionId: true },
+            })
+          )
+            .map((c) => c.policySessionId)
+            .filter((id): id is string => id !== null)
+        : [],
+    );
+    const keptRows = keepRows.filter((r) => {
+      if (r.openedBy === 'LANDING_VERIFIER' && isIdleLandingSession(r)) return false;
+      if (r.openedBy === 'POLICY_GATE' && isIdleLandingSession(r) && !livePolicyGateIds.has(r.id)) return false;
+      return true;
+    });
+    const keep = new Set(keptRows.map((r) => r.id));
     return {
       removable: ids.filter((id) => !keep.has(id)),
-      resumable: keepRows.flatMap((r) =>
+      resumable: keptRows.flatMap((r) =>
         r.branch != null && restsResumableOn(runner.id, r) ? [{ id: r.id, branch: r.branch }] : [],
       ),
     };

@@ -198,6 +198,62 @@ describe('the turns not yet taken', () => {
     expect(latest.queued).toEqual([]);
     expect(reads(apiModule.listQueuedTurns, 'S1')).toBe(before);
   });
+
+  it('keeps an un-echoed failed turn visible when a final FAILED event arrives', async () => {
+    vi.mocked(apiModule.getSessionEventPage).mockResolvedValueOnce({ events: [], hasMore: false } as never);
+    const opening = {
+      turnId: 'T-open',
+      kind: 'message',
+      content: 'Optimize file format rendering',
+      placement: 'accepted',
+      opening: true,
+      createdAt: '2026-12-20T13:49:00Z',
+      attachments: [{ id: 'att-1', mimeType: 'image/png', name: 'example.png' }],
+    };
+    vi.mocked(apiModule.listQueuedTurns)
+      .mockResolvedValueOnce([opening] as never)
+      .mockResolvedValueOnce([opening] as never);
+
+    await open('S1');
+    await opens(transcript());
+    await advance(0);
+    expect(latest.transcriptEvents.map((e) => e.payload?.text)).toEqual(['Optimize file format rendering']);
+
+    await emit(transcript(), { seq: 0, type: 'status', payload: { status: 'FAILED', final: true } });
+    await advance(0);
+    expect(latest.transcriptEvents.map((e) => e.payload?.text)).toEqual(['Optimize file format rendering']);
+    expect(latest.transcriptEvents[0].payload?.attachments).toEqual([
+      { id: 'att-1', mime: 'image/png', name: 'example.png' },
+    ]);
+  });
+
+  it('retires stale local accepted turns when final FAILED refresh reports none', async () => {
+    vi.mocked(apiModule.getSessionEventPage).mockResolvedValueOnce({ events: [], hasMore: false } as never);
+    vi.mocked(apiModule.listQueuedTurns)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never);
+
+    await open('S1');
+    await opens(transcript());
+    await act(async () => {
+      latest.setAcceptedUserTurns([
+        {
+          key: 'T-local',
+          sessionId: 'S1',
+          source: 'local',
+          turnId: 'T-local',
+          text: 'stale local message',
+          acceptedAt: '2026-12-20T13:49:00Z',
+          attachments: [],
+        },
+      ]);
+    });
+    expect(latest.transcriptEvents.map((e) => e.payload?.text)).toEqual(['stale local message']);
+
+    await emit(transcript(), { seq: 0, type: 'status', payload: { status: 'FAILED', final: true } });
+    await advance(0);
+    expect(latest.transcriptEvents).toEqual([]);
+  });
 });
 
 describe('the background inventory', () => {

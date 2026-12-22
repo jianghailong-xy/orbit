@@ -267,16 +267,123 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
         openDraft(workspace)
     }
 
+    // MARK: sign-in card (`AuthErrorCard`, iOS `AuthErrorCardView`)
+
+    var loginState by mutableStateOf<JsonObject?>(null); private set
+    private val sawSignedOutScopes = mutableStateMapOf<String, Boolean>()
+
+    /** The provider the next turn will run on: a pending resume pick in the composer, else the session's stored provider. */
+    fun activeProvider(resumeConfig: JsonObject?): String =
+        resumeConfig?.string("provider")?.takeIf { it.isNotEmpty() } ?: provider
+
+    /** The account slot of [engine] this session runs on (or the composer's pending resume pick). */
+    fun authRepairAccount(engine: String, resumeConfig: JsonObject? = null): String? {
+        if (engine !in ProviderEngines.LOGIN_ENGINES) return null
+        val picked = resumeConfig?.string("account")?.takeIf { it.isNotEmpty() && it != EngineAccounts.AUTOMATIC }
+        if (picked != null) return picked
+        val field = when (engine) {
+            "claude" -> "claudeAccount"
+            "antigravity" -> "antigravityAccount"
+            "kimi" -> "kimiAccount"
+            CursorRuntime.ENGINE -> "cursorAccount"
+            "codex" -> "codexAccount"
+            else -> null
+        } ?: return null
+        val workspace = (detail?.get("workspace") as? JsonObject) ?: (detail?.get("agent") as? JsonObject)
+        return detail?.string(field)?.takeIf { it.isNotEmpty() }
+            ?: workspace?.string(field)?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Display label of a non-default account when the runner lists multiple accounts for [engine]. */
+    fun authReadyAccountLabel(engine: String, resumeConfig: JsonObject? = null): String? {
+        val acct = authRepairAccount(engine, resumeConfig)?.takeIf { it != EngineAccounts.DEFAULT } ?: return null
+        val accounts = ((runner?.get("engines") as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.firstOrNull { it.string("engine") == engine }?.get("accounts") as? JsonArray)
+            ?.filterIsInstance<JsonObject>().orEmpty()
+        if (accounts.size < 2) return null
+        return RunnerPage.accountLabel(acct, accounts)
+    }
+
+    fun authFailureAtMs(eventTsMs: Long?): Long? {
+        if (eventTsMs != null) return eventTsMs
+        val iso = detail?.string("finishedAt") ?: detail?.string("lastTurnAt") ?: detail?.string("updatedAt")
+        return iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+    }
+
+    suspend fun reloadAuthContext() {
+        reloadRetryState()
+        reload()
+        val id = runnerId ?: return
+        loginState = runCatching { management.get("runners/$id/login") as? JsonObject }.getOrNull()
+        val current = activeProvider(composer.state.value.draft.resumeConfig)
+        if (current in ProviderEngines.LOGIN_ENGINES) {
+            val slot = EngineAuth.normalizedAccountSlot(authRepairAccount(current, composer.state.value.draft.resumeConfig))
+            if (EngineAuth.probeAuth(runner, current, slot) == "no") {
+                sawSignedOutScopes["$id:$current:$slot"] = true
+            }
+        }
+    }
+
+    /** Where Update the API key / Use an API key opens on the web. */
+    suspend fun providerKeyUrl(): String {
+        val origin = handle.account.server.trimEnd('/')
+        val mine = runCatching { (management.get("providers/mine") as? JsonArray)?.filterIsInstance<JsonObject>() }.getOrNull().orEmpty()
+        return mine.firstOrNull { it.string("slug") == provider }?.string("id")?.let { "$origin/providers/$it" } ?: "$origin/infrastructure#keys"
+    }
+
+    fun isSignInFailureResolved(eventTsMs: Long?, message: String, signedInHere: Boolean, resumeConfig: JsonObject?, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val current = activeProvider(resumeConfig)
+        val currentIsLogin = current in ProviderEngines.LOGIN_ENGINES
+        val failedIsLogin = provider in ProviderEngines.LOGIN_ENGINES
+        val acct = authRepairAccount(current, resumeConfig)
+        val slot = EngineAuth.normalizedAccountSlot(acct)
+        val probe = if (currentIsLogin) EngineAuth.probeAuth(runner, current, acct) else null
+        val id = runnerId
+        if (probe == "no" && id != null && currentIsLogin) {
+            sawSignedOutScopes["$id:$current:$slot"] = true
+        }
+        val flipped = id != null && currentIsLogin && sawSignedOutScopes["$id:$current:$slot"] == true && probe == "yes"
+        val currentRunner = runner
+        val available = if (currentRunner != null) {
+            val catalog = ComposerCatalog(currentRunner, providers)
+            catalog.credentials(engine, detail?.let(catalog::antigravityKeyAvailable) ?: false)
+                .any { it.id == current && it.unavailable == null }
+        } else providers.any { it.string("slug") == current }
+        val switchedAccount = resumeConfig?.string("account")?.isNotEmpty() == true
+        val heartbeatMs = runner?.string("lastHeartbeatAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+        return EngineAuth.isReauthenticated(
+            failedIsLoginEngine = failedIsLogin,
+            currentIsLoginEngine = currentIsLogin,
+            currentEngine = current,
+            currentProviderAvailable = available,
+            targetAccount = acct,
+            signedInHere = signedInHere,
+            flippedToSignedIn = flipped,
+            switchedAccount = switchedAccount,
+            probeAuthState = probe,
+            failureAtMs = authFailureAtMs(eventTsMs),
+            errorMessage = message,
+            loginState = loginState,
+            heartbeatAtMs = heartbeatMs,
+            nowMs = nowMs,
+        )
+    }
+
     // MARK: auto-retry (iOS `AutoRetryCardView`'s reads and presses on `ConsoleModel`)
 
     /** The newest message of a person the window holds, set by the reader as the window moves. */
     var lastUser by mutableStateOf<io.orbitd.android.core.realtime.RunEvent?>(null)
+    /** True when a retryable/auth failure landed after [lastUser]'s `turn_end`, so only the server knows which turn failed. */
+    var failureAfterAnswer by mutableStateOf(false)
+    /** True while the transcript draws the failed message as undelivered: a retry re-sends that one, not [lastUser]'s. */
+    var showsUndelivered by mutableStateOf(false)
     /** What the server would re-send, asked for when the window holds no words of the reader's (`GET …/retry-message`): a run's
-     * message sits thousands of events behind the window. */
-    var serverRetryText by mutableStateOf(""); private set
-    var serverRetrySender by mutableStateOf<JsonObject?>(null); private set
+     * message sits thousands of events behind the window, and pre-echo failures draw it as an undelivered bubble. */
+    var serverRetryMessage by mutableStateOf<RetryMessageData?>(null); private set
+    val serverRetryText get() = serverRetryMessage?.shownPrompt.orEmpty()
+    val serverRetrySender get() = serverRetryMessage?.sessionMessage
     /** The server said there is nothing of anybody's to re-send (`nothingToResend`): the card continues instead. */
-    var serverNothingToResend by mutableStateOf(false); private set
+    val serverNothingToResend get() = serverRetryMessage?.nothingToResend == true
     /** A Retry already pressed, from the press until what it asked for is out: both cards draw theirs disabled meanwhile. */
     var retryInFlight by mutableStateOf(false); private set
     /** The answer a Retry got when another run had the task — shown where the press was. */
@@ -287,20 +394,24 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     val retryAtMs get() = detail?.string("retryAt")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
     /** Attempts spent on the current outage — what separates "never armed" from "gave up". */
     val retryAttempts get() = (detail?.get("retryAttempts") as? JsonPrimitive)?.intOrNull ?: 0
-    /** Whether the window holds words of the reader's own to re-send: theirs, not another Orbit session's. */
-    val retryWordsAreTheReaders get() = lastUser?.let { it.personWords().isNotBlank() && it.fields["sessionMessage"] !is JsonObject } == true
-    /** What a Retry re-sends: the reader's words on screen, else the server's answer. */
-    val retryText get() = if (retryWordsAreTheReaders) lastUser!!.personWords().trim() else serverRetryText
+    /** Whether the window holds words of the reader's own to re-send: theirs, not another Orbit session's, and not already answered. */
+    val retryWordsAreTheReaders get() = !failureAfterAnswer && !showsUndelivered && lastUser?.let { it.personWords().isNotBlank() && it.fields["sessionMessage"] !is JsonObject } == true
+    /** What a Retry re-sends: the reader's words on screen (original untranslated text when present), else the server's answer. */
+    val retryText get() = if (retryWordsAreTheReaders) {
+        (lastUser!!.fields["translation"] as? JsonObject)?.string("original")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: lastUser!!.personWords().trim()
+    } else serverRetryText
     /** The card's continue state: nothing of anybody's to re-send, and no words of the reader's here that their own send would carry. */
     val retryContinues get() = serverNothingToResend && !retryWordsAreTheReaders
 
+    fun clearServerRetryMessage() { serverRetryMessage = null }
+
     suspend fun reloadRetryState() { runCatching { reloadDetail() } }
-    suspend fun loadRetryText() {
-        if (retryWordsAreTheReaders || serverRetryText.isNotEmpty() || serverRetrySender != null) return
+    /** [askedAfterSeq]: the newest person's message the window held when asking ([PreEchoUndelivered.newestEchoSeq]). */
+    suspend fun loadRetryText(force: Boolean = false, askedAfterSeq: Long? = null) {
+        if (!force && (retryWordsAreTheReaders || serverRetryMessage != null)) return
         val answer = runCatching { management.get("sessions/$sessionId/retry-message") as? JsonObject }.getOrNull() ?: return
-        serverRetryText = answer.string("text").orEmpty()
-        serverRetrySender = answer["sessionMessage"] as? JsonObject
-        serverNothingToResend = (answer["nothingToResend"] as? JsonPrimitive)?.booleanOrNull == true
+        serverRetryMessage = RetryMessageData.parse(answer).copy(askedAfterSeq = askedAfterSeq)
     }
 
     /** Turn the armed retry off, or put it back at [atMs]; the card then shows the server's answer, not the press. */

@@ -49,7 +49,7 @@ export function ComposerMachinePicker({ placement, onChange }: {
   ];
   return <span className={`composer-pill composer-machine-pill${placementState === 'refused' ? ' is-warning' : ''}`}
     data-placement={placementState} title={tooltip}>
-    <Select aria-label={ariaLabel} size="small" variant="borderless" side="top" matchTriggerWidth={false}
+    <Select aria-label={ariaLabel} size="small" variant="borderless" showArrow={false} side="top" matchTriggerWidth={false}
       value={override?.id ?? 'auto'} options={options}
       renderValue={() => <span className="composer-machine-value">
         {placementState === 'refused'

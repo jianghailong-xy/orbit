@@ -22,7 +22,6 @@ import {
   wikiPlanWaitingBanners,
   type WikiPlanLook,
 } from '../lib/wikiPlan';
-import { wikiInSpace } from '../lib/wiki';
 import { redraftWikiPlan, useWikiWrite } from '../lib/wikiWrites';
 import { useToast } from '../lib/toast';
 
@@ -46,29 +45,27 @@ function usePlanLook(space: WikiSpace) {
 }
 
 /**
- * Activity's plan banners (design §12.3.3): the plan's banner once for each kind of thing the plan waits
- * on the owner for — how many it is in `data-waiting`, so the page's amber banners add up to the head's
- * badge — and, with nothing waiting, the plan's one banner as it stands. Another space's
- * (`elsewhere`, its name) are only what waits there, each saying which space it is, and a desktop draws
- * them too: its Plan card is this space's alone.
+ * Activity's plan banners (design §12.3.3): the space's plan banner once for each kind of thing the plan waits
+ * on the owner for — how many it is in `data-waiting`, so the page's amber banners add up to this space's
+ * Activity badge — and, with nothing waiting, the plan's one banner as it stands.
  */
-export function WikiPlanBanners({ space, elsewhere = null }: { space: WikiSpace; elsewhere?: string | null }) {
+export function WikiPlanBanners({ space }: { space: WikiSpace }) {
   const { plan, look, counts, maintenance } = usePlanLook(space);
   if (!plan || !look) return null;
   const context = { now: Date.now(), docs: counts, runnerOnline: maintenance.runnerOnline };
   const waiting = wikiPlanWaitingBanners(plan, context);
-  const banners = waiting.length > 0 || elsewhere ? waiting : [{ ...wikiPlanBanner(look, plan, context), look, count: 0 }];
+  const banners = waiting.length > 0 ? waiting : [{ ...wikiPlanBanner(look, plan, context), look, count: 0 }];
   return (
     <>
       {banners.map((banner) => (
         <Link
           key={banner.look}
-          className={`wk-banner wk-plan-banner ${banner.tone}${elsewhere ? ' elsewhere' : ''}`}
+          className={`wk-banner wk-plan-banner ${banner.tone}`}
           data-waiting={banner.tone === 'amber' ? banner.count : undefined}
           to={banner.to === 'settings' ? wikiSettingsPath(space.slug) : wikiPlanPath(space.slug)}
         >
           <WikiDot tone={banner.tone === 'amber' ? 'amber' : 'blue'} />
-          <span className="t">{elsewhere ? `${banner.text} ${wikiInSpace(elsewhere)}` : banner.text}</span>
+          <span className="t">{banner.text}</span>
           <RightOutlined className="ic" />
         </Link>
       ))}
@@ -102,16 +99,17 @@ export function WikiPlanCard({ space }: { space: WikiSpace }) {
       title={WIKI_PLAN_TITLE}
       leading={card.dot ? <WikiDot tone={card.dot === 'amber' ? 'amber' : card.dot === 'blue' ? 'blue' : 'muted'} /> : undefined}
       trailing={card.count !== null ? <span className="tp-count needs-you">{card.count}</span> : undefined}
-      className={`wk-plan-card look-${look}`}
+      className={`wk-plan-card look-${look}${card.dot === 'amber' ? ' has-waiting' : ''}`}
     >
       {card.sub && <div className="project-open-items-hint wk-review-sub">{card.sub}</div>}
       {card.text && <div className="wk-plan-card-text">{card.text}</div>}
       {look === 'changes' &&
         plan.proposals.slice(0, 3).map((proposal, index) => {
           const row = wikiPlanCardRow(proposal, base);
+          const tone = row.op.startsWith('REMOVE') ? 'retire' : row.op.startsWith('CHANGE') ? 'amend' : 'add';
           return (
             <div className={`wk-rv-row${index === 0 ? ' first' : ''}`} key={proposal.id}>
-              <span className="wk-op add plan">{row.op}</span>
+              <span className={`wk-op ${tone} plan`}>{row.op}</span>
               <span className="t">{row.text}</span>
               <span className="a">{relTime(proposal.createdAt)}</span>
             </div>

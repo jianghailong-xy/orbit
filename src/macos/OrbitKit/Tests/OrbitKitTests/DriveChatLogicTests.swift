@@ -156,9 +156,9 @@ final class DriveChatLogicTests: XCTestCase {
         // The top level is a folder too, named Drive.
         state = WikiChatLogic.attach(WikiChatLogic.Attachments(), .follow(.folder(folderId: nil, label: "Drive")))
         XCTAssertEqual(DriveChatLogic.context(state), DriveChatContext(folderId: nil))
-        XCTAssertEqual(DriveChatLogic.scopeLine(state), "In all of Drive")
+        XCTAssertNil(DriveChatLogic.scopeLine(state), "the top level names no folder")
         state = WikiChatLogic.attach(state, .files(WikiChatLogic.Files(ids: ["a", "b", "c"], names: ["a", "b", "c"])))
-        XCTAssertEqual(DriveChatLogic.scopeLine(state), "In all of Drive · 3 files selected")
+        XCTAssertEqual(DriveChatLogic.scopeLine(state), "3 files selected")
         XCTAssertNil(DriveChatLogic.scopeLine(WikiChatLogic.Attachments()), "nothing read yet: no line")
         // A folder is no Wiki page.
         XCTAssertNil(WikiChatLogic.context(state))

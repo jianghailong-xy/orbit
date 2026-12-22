@@ -18,9 +18,10 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { getToken } from '../api';
 import { Button, LinkButton } from '../components/ui/Button';
+import { servesPublicHome } from '../lib/publicHome';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
-import { OrbitAppIcon } from './LoginPage';
+import { OrbitMark } from '../components/OrbitMark';
 import './DownloadPage.css';
 
 export { detectVisitorPlatform, type VisitorPlatform };
@@ -72,6 +73,7 @@ export function DownloadPage() {
   const [data, setData] = useState<LatestClientsResponse>(DEFAULT_CLIENTS);
   const [loaded, setLoaded] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
 
   const visitor = useMemo(
     () =>
@@ -83,8 +85,8 @@ export function DownloadPage() {
   );
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
-  const showSelfHostedNote = Boolean(origin && hostname && hostname !== 'orbitd.io');
+  const showHostedLinks = servesPublicHome();
+  const showSelfHostedNote = Boolean(origin && !showHostedLinks);
   const authed = Boolean(getToken());
 
   useEffect(() => {
@@ -324,12 +326,18 @@ export function DownloadPage() {
   };
 
   return (
-    <div className="download-page">
-      <header className="download-bar">
+    <div
+      className="download-page"
+      onScroll={(e) => {
+        const next = e.currentTarget.scrollTop > 4;
+        setScrolled((prev) => (prev === next ? prev : next));
+      }}
+    >
+      <header className={scrolled ? 'download-bar download-bar--scrolled' : 'download-bar'}>
         <div className="download-wrap">
           <nav className="download-nav" aria-label="Orbit">
             <Link className="download-nav-brand" to="/">
-              <OrbitAppIcon />
+              <OrbitMark />
               Orbit
             </Link>
             <div className="download-nav-links">
@@ -337,7 +345,7 @@ export function DownloadPage() {
                 Download
               </Link>
               <Link to="/help">Docs</Link>
-              <Link to="/#pricing">Pricing</Link>
+              {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
             </div>
             <div className="download-nav-right">
               {authed ? (
@@ -397,20 +405,6 @@ export function DownloadPage() {
           </aside>
         )}
       </main>
-
-      <div className="download-wrap">
-        <footer className="download-footer">
-          <span>Orbit is open source under the MIT licence.</span>
-          <nav aria-label="More">
-            <Link to="/download" aria-current="page">
-              Download
-            </Link>
-            <Link to="/help">Docs</Link>
-            <Link to="/#pricing">Pricing</Link>
-            <Link to="/privacy">Privacy</Link>
-          </nav>
-        </footer>
-      </div>
     </div>
   );
 }

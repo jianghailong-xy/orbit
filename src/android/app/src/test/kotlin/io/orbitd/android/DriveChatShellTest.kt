@@ -134,19 +134,19 @@ class DriveChatShellTest {
         NavShell.routes = DriveChatFake::answer
     }
 
-    @Test fun theRoundButtonStandsOverUploadAndOpensANewChatOnTheFolder() {
+    @Test fun theTopBarChatButtonOpensANewChatOnTheFolder() {
         openDrive()
-        await { exists("chat-fab") }
-        val fab = compose.onNodeWithTag("chat-fab").fetchSemanticsNode().boundsInRoot
+        await { exists("drive-chat-button") }
+        compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
+        val button = compose.onNodeWithTag("drive-chat-button").fetchSemanticsNode().boundsInRoot
         val upload = compose.onNodeWithTag("drive-upload").fetchSemanticsNode().boundsInRoot
-        assertTrue("the chat button stacks above Upload (owner Q1 A)", fab.bottom <= upload.top)
-        assertTrue("both in the bottom-right corner", fab.right >= upload.right - 2f)
-        compose.onNodeWithContentDescription("Chat").assertExists()
-        compose.onNodeWithTag("chat-fab").performClick()
+        assertTrue("the Chat button sits in the top bar above the list, leaving bottom Upload unobstructed", button.bottom < upload.top)
+        // The fixture's sync with a failed file waits on the owner, and counts on the button as on web.
+        compose.onNodeWithContentDescription("Agent, 1 needs you").assertExists()
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") }
         compose.onNodeWithTag("chat-title").assertTextContains("New chat")
-        // Board drive-chat 03 ①: no → to a full session on Drive's sheet; ✕ stays, the one way to close it on a phone.
-        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(0)
+        // Unified sheet head: ✕ closes the sheet; → opens an existing session as a full page (absent on New chat).
         compose.onNodeWithTag("chat-close").assertExists()
         // ②: a new chat is only its three examples, stacked over the box; no "Runs on Orbit Cloud", no hint under the title.
         await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
@@ -166,25 +166,24 @@ class DriveChatShellTest {
         await { exists("composer-send") }
         compose.onNodeWithTag("composer-mode").assertExists()
         compose.onNodeWithTag("composer-model").assertExists()
-        // ④: no chips; one grey line under the box says what a message carries.
+        // ④: no chips; at the top level with nothing selected there is no grey line under the box either.
         compose.onAllNodesWithTag("drive-chat-folder-chip").assertCountEquals(0)
         compose.onAllNodesWithTag("drive-chat-file-chip").assertCountEquals(0)
         compose.onAllNodesWithText("Folder · Drive").assertCountEquals(0)
-        await { exists("drive-chat-scope") }
-        compose.onNodeWithText("In all of Drive").assertExists()
-        assertTrue("the line is under the box", compose.onNodeWithTag("drive-chat-scope").fetchSemanticsNode().boundsInRoot.top >= box.bottom)
-        // Non-modal: the list behind stays there to be pressed, and the button is covered by the sheet.
+        compose.onAllNodesWithTag("drive-chat-scope").assertCountEquals(0)
+        // Non-modal: the list behind stays there to be pressed, and the top-bar button stays mounted as a toggle.
         compose.onNodeWithTag("drive-entry:Datasets").assertExists()
-        compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
-        // ✕ puts the button back.
+        compose.onNodeWithTag("drive-chat-button").assertExists()
+        // ✕ closes the sheet.
         compose.onNodeWithTag("chat-close").performClick()
-        await { exists("chat-fab") }
+        await { !exists("chat-sheet-half") }
+        compose.onNodeWithTag("drive-chat-button").assertExists()
     }
 
     @Test fun anExampleFillsTheBoxAndTheFirstMessageOpensTheChatThroughDrivesDoor() {
         openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
         compose.onAllNodesWithTag("chat-example")[1].performClick()
         val handle = (app().session.state.value as AuthState.SignedIn).handle
@@ -213,8 +212,8 @@ class DriveChatShellTest {
     @Test fun theFirstChatSendsWithNoWorkspaceYet() {
         DriveChatFake.hiddenWorkspace = false
         openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
         compose.onAllNodesWithTag("chat-example")[0].performClick()
         await { compose.onAllNodes(hasTestTag("composer-send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -232,8 +231,8 @@ class DriveChatShellTest {
     @Test fun aNewChatOnTheHiddenWorkspaceDrawsTheSameComposer() {
         DriveChatFake.hiddenWorkspace = true
         openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
         compose.onAllNodesWithTag("drive-chat-runs-in").assertCountEquals(0)
         await { compose.onAllNodes(hasTestTag("composer-send")).fetchSemanticsNodes().isNotEmpty() }
@@ -243,8 +242,8 @@ class DriveChatShellTest {
     @Test fun asleepSaysSendingWakesItAboveTheComposer() {
         DriveChatFake.cloudState = "ASLEEP"
         openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("drive-chat-asleep") }
         compose.onAllNodesWithText("Runs on Orbit Cloud").assertCountEquals(0)
         compose.onNodeWithText("Orbit Cloud is asleep. Sending wakes it.").assertExists()
@@ -256,8 +255,8 @@ class DriveChatShellTest {
         DriveChatFake.chats = DriveChatFake.chats.replace("\"working\":false", "\"working\":true")
         DriveChatFake.cloudState = "ASLEEP"
         openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("drive-chat-waking") }
         compose.onNodeWithText("Waking Orbit Cloud…").assertExists()
         compose.onNodeWithText("Your message runs once it is up.").assertExists()
@@ -266,8 +265,8 @@ class DriveChatShellTest {
     private fun blocked(state: String, reason: String?, title: String, note: String?, action: String?) {
         DriveChatFake.cloudState = state; DriveChatFake.cloudReason = reason
         openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("drive-chat-blocked") }
         compose.onNodeWithTag("drive-chat-blocked-title").assertTextEquals(title)
         if (note != null) compose.onNodeWithTag("drive-chat-blocked-note").assertTextEquals(note) else compose.onAllNodesWithTag("drive-chat-blocked-note").assertCountEquals(0)
@@ -287,9 +286,10 @@ class DriveChatShellTest {
 
     private fun openNewChatModelMenu() {
         openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
-        await { exists("drive-chat-scope") && exists("composer-model") }
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
+        // Drive's top level has no scope line (cfe41182ad): wait for the composer's model chip alone.
+        await { exists("composer-model") }
         pressModelChip()
         await { compose.onAllNodes(hasTestTag("composer-model-menu")).fetchSemanticsNodes().isNotEmpty() }
         await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
@@ -331,20 +331,19 @@ class DriveChatShellTest {
     }
 
     /** An older Drive chat on another workspace keeps its own engine: its composer is the session's, with Codex's models, not Claude Code's.
-     *  The sheet still has no → in the head, ✕ kept, and the scope line under the composer. */
+     *  The sheet still has no → in the head, ✕ kept, and no scope line under the composer at the top level. */
     @Test fun anExistingChatOnAnotherEngineKeepsItsOwnEngineChoices() {
         DriveChatFake.richCatalog = true; NavShell.sessionEngine = "codex"
         DriveChatFake.withAChat()
         openDrive()
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") && exists("composer-model") }
         compose.onNodeWithTag("chat-title").assertTextContains("Sort October receipts")
-        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(0)
+        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(1)
         compose.onNodeWithTag("chat-close").assertExists()
         compose.onNodeWithTag("composer-mode").assertExists()
-        await { exists("drive-chat-scope") }
-        compose.onNodeWithText("In all of Drive").assertExists()
+        compose.onAllNodesWithTag("drive-chat-scope").assertCountEquals(0)
         pressModelChip()
         await { exists("composer-engine-title") }
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
@@ -358,8 +357,8 @@ class DriveChatShellTest {
         val handle = (app().session.state.value as AuthState.SignedIn).handle
         val chats = DriveStore.of(app(), handle).chat
         compose.runOnUiThread { chats.here = io.orbitd.android.drive.DriveChatHere("f-scans", "Scans") }
-        await { exists("chat-fab") }
-        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-button") }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("drive-chat-scope") }
         await { compose.onAllNodesWithText("In Scans").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(io.orbitd.android.core.drive.DriveChatContext("f-scans", emptyList()), chats.context())
@@ -370,7 +369,7 @@ class DriveChatShellTest {
         assertEquals("f-scans", body["folderId"]!!.jsonPrimitive.content)
         assertEquals("e-lease", body["entryIds"]!!.jsonArray.single().jsonPrimitive.content)
         compose.runOnUiThread { chats.here = io.orbitd.android.drive.DriveChatHere(null, "Drive", "e-top", "notes.md") }
-        await { compose.onAllNodesWithText("In all of Drive · 1 file selected").fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodesWithText("1 file selected").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun aChatsCardsUndoAndKeepBothAndItsChangesMarkTheList() {
@@ -379,10 +378,9 @@ class DriveChatShellTest {
         // The marks: a folder the chat made, a file it renamed.
         await { exists("drive-mark:New") }
         compose.onNodeWithTag("drive-mark:Renamed", useUnmergedTree = true).assertExists()
-        // The open question counts on the button.
-        await { exists("chat-fab-count") }
-        compose.onNodeWithContentDescription("1 needs you").assertExists()
-        compose.onNodeWithTag("chat-fab").performClick()
+        // The open question counts on the button, beside the fixture's sync with a failed file.
+        await { compose.onAllNodesWithContentDescription("Agent, 2 need you").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drive-chat-button").performClick()
         await { exists("chat-sheet-half") }
         compose.onNodeWithTag("chat-title").assertTextContains("Sort October receipts")
         compose.onNodeWithTag("chat-sheet-handle").performClick()
@@ -419,14 +417,14 @@ class DriveChatShellTest {
     @Test fun trashAndStorageHaveNoChat() {
         DriveFake.usage = DriveFake.NEAR_FULL
         openDrive()
-        await { exists("chat-fab") }
+        await { exists("drive-chat-button") }
         await { exists("drive-storage-alert") }
         compose.onNodeWithTag("drive-storage-alert").performClick()
         await { exists("drive-storage-total") }
-        compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-button").assertCountEquals(0)
         compose.onNodeWithTag("drive-trash-row").performClick()
         await { exists("drive-trash-row:old-run.zip") }
-        compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-button").assertCountEquals(0)
     }
 
     /** The chip is drawn before the composer has read its session, and greyed until then: a press on it before that is dropped and no

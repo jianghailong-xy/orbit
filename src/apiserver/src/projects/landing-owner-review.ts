@@ -41,15 +41,59 @@ export function ownerReviewHolderOf(raw: string | null | undefined): OwnerReview
 }
 
 /**
- * Prisma filter: AWAITING_OWNER candidates in front of the OWNER (not held by the coordinator).
+ * Prisma filter: AWAITING_OWNER candidates waiting on the OWNER's decision (not held by the
+ * coordinator and not already approved, by the owner or by a PASS that needs no owner press, and
+ * queued behind another landing on the serial line).
  * Spelled with an OR because `{ not: 'COORDINATOR' }` would drop the NULL rows.
  */
 export const OWNER_HELD_CANDIDATE_WHERE = {
   OR: [{ ownerReviewHolder: null }, { ownerReviewHolder: { not: 'COORDINATOR' } }],
+  ownerApprovalQueuedAt: null,
 } satisfies Prisma.ProjectLandingCandidateWhereInput;
 
 /** The same filter for raw SQL over a candidate aliased `plc`. */
-export const OWNER_HELD_CANDIDATE_SQL = Prisma.raw(`plc."owner_review_holder" IS DISTINCT FROM 'COORDINATOR'`);
+export const OWNER_HELD_CANDIDATE_SQL = Prisma.raw(
+  `(plc."owner_review_holder" IS DISTINCT FROM 'COORDINATOR' AND plc."owner_approval_queued_at" IS NULL)`,
+);
+
+/** What queued a candidate behind its serial line (`approval_queued_by`, 2354), other than the owner's press. */
+const QUEUED_BY_PASS = ['AUTOMATIC', 'INHERITED_OWNER_APPROVAL'];
+
+/**
+ * Is this candidate a Policy Gate PASS that needed no owner press, waiting for its serial line (J1)? It is
+ * stored AWAITING_OWNER, since only one candidate per line may be LANDING, but the owner neither approved it
+ * nor is asked to: every reader shows it as LANDING (`shownCandidateState`).
+ */
+export function isQueuedPass(c: {
+  state: string;
+  ownerApprovalQueuedAt?: Date | null;
+  approvalQueuedBy?: string | null;
+}): boolean {
+  return c.state === 'AWAITING_OWNER' && !!c.ownerApprovalQueuedAt && QUEUED_BY_PASS.includes(c.approvalQueuedBy ?? '');
+}
+
+/** The state a person or an agent is shown: the stored one, except that a queued PASS is LANDING. */
+export function shownCandidateState(c: Parameters<typeof isQueuedPass>[0]): string {
+  return isQueuedPass(c) ? 'LANDING' : c.state;
+}
+
+/** `shownCandidateState` for raw SQL over a candidate aliased `plc`. */
+export const SHOWN_CANDIDATE_STATE_SQL = Prisma.raw(
+  `(CASE WHEN plc."state" = 'AWAITING_OWNER' AND plc."owner_approval_queued_at" IS NOT NULL
+          AND plc."approval_queued_by" IN (${QUEUED_BY_PASS.map((by) => `'${by}'`).join(', ')})
+         THEN 'LANDING' ELSE plc."state" END)`,
+);
+
+/** `shownCandidateState(c) === state` as a Prisma filter. */
+export function shownCandidateStateWhere(state: string): Prisma.ProjectLandingCandidateWhereInput {
+  const queuedPass = { state: 'AWAITING_OWNER', ownerApprovalQueuedAt: { not: null }, approvalQueuedBy: { in: QUEUED_BY_PASS } };
+  if (state === 'LANDING') return { OR: [{ state }, queuedPass] };
+  if (state === 'AWAITING_OWNER') {
+    // Spelled out because NOT over a nullable column drops its NULL rows.
+    return { state, OR: [{ ownerApprovalQueuedAt: null }, { approvalQueuedBy: null }, { approvalQueuedBy: 'OWNER' }] };
+  }
+  return { state };
+}
 
 /**
  * Close a candidate's OPEN NEEDS_OWNER coordinator item, with what ended it. A no-op when there is none.

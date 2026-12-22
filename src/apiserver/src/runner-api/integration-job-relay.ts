@@ -43,6 +43,8 @@ import {
 import {
   INTEGRATION_CLAIM_STALE_MS,
   INTEGRATION_JOBS_PER_HEARTBEAT,
+  MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS,
+  SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS,
   INTEGRATION_JOB_CLAIM,
   INTEGRATION_JOB_PHASES,
   INTEGRATION_JOB_STEPS,
@@ -1032,6 +1034,26 @@ async function claimOne(
            SELECT 1 FROM "project_open_item" i
              JOIN "project_integration_job" f ON f."id" = i."integration_job_id"
             WHERE ${baselineHoldSql('c')})
+         -- Cap concurrent RUNNING integration jobs on one runner so parallel LANDING_STEP_SHELL steps
+         -- cannot pile unbounded concurrent worktree checkouts and builds onto a single machine (2 on
+         -- managed Cloud Runners; 2..4 scaled by max_concurrent on self-hosted runners).
+         AND (
+           SELECT count(*)
+             FROM "project_integration_job" active
+            WHERE active."runner_id" = ${runnerId}::uuid
+              AND active."state" = 'RUNNING'
+              AND active."heartbeat_at" >= ${staleBefore}
+         ) < CASE
+           WHEN EXISTS (SELECT 1 FROM "managed_runner" mr WHERE mr."runner_id" = ${runnerId}::uuid)
+             THEN ${MANAGED_RUNNER_MAX_CONCURRENT_INTEGRATION_JOBS}
+           ELSE GREATEST(
+             2,
+             LEAST(
+               COALESCE((SELECT r."max_concurrent" FROM "runner" r WHERE r."id" = ${runnerId}::uuid), ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}),
+               ${SELF_HOSTED_MAX_CONCURRENT_INTEGRATION_JOBS}
+             )
+           )
+         END
          AND (
            -- A queued job whose repository and target ref nobody holds. A QUEUED row somebody asked
            -- to stop is never claimed: J-T8 ends those in the transaction that asks, so one that is

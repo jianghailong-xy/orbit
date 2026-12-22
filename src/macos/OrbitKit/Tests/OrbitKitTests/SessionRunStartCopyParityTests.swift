@@ -20,6 +20,7 @@ import XCTest
 final class SessionRunStartCopyParityTests: XCTestCase {
 
     private static let refusal = "src/shared/src/source-refusal.ts"
+    private static let sourceContract = "src/shared/src/source.ts"
     private static let providerSupport = "src/apiserver/src/runner-api/runner-provider-support.ts"
     private static let workspace = "src/web/src/components/WorkspaceView.tsx"
 
@@ -89,9 +90,10 @@ final class SessionRunStartCopyParityTests: XCTestCase {
                           "the port dropped \(action)'s sentence")
         }
 
-        // Anything else: the server's generic line, with the action's own name in it.
-        assertSays(server, "Fix it as ", in: Self.refusal)
-        assertSays(server, " says, then start it.", in: Self.refusal)
+        assertSays(server, SessionRunStart.nextStep(fixAction: "CLONE_WORKSPACE_REPO", ref: nil), in: Self.refusal)
+
+        // Anything else: a plain-language fallback that never exposes internal action names.
+        assertSays(server, "Check the refusal details above, fix the repository or workspace setup, then start it.", in: Self.refusal)
     }
 
     /// The machine-side sentences the card recognizes, taken from the server's file and handed to
@@ -143,6 +145,24 @@ final class SessionRunStartCopyParityTests: XCTestCase {
         XCTAssertEqual(EngineAuth.antigravityBody(.notInstalled, runnerName: nil, runnerVersion: nil), existing)
         XCTAssertEqual(EngineAuth.antigravityTitle(.updateRunner, runnerName: nil),
                        "Waiting for a newer runner")
+    }
+
+    func testSourceFixActionsMatchSharedTable() throws {
+        let shared = try source(Self.sourceContract)
+        let start = try XCTUnwrap(shared.range(of: "export const SOURCE_FIX_ACTIONS"))
+        let open = try XCTUnwrap(shared.range(of: "= {", range: start.upperBound..<shared.endIndex))
+        let close = try XCTUnwrap(shared.range(of: "};", range: open.upperBound..<shared.endIndex))
+        let body = String(shared[open.upperBound..<close.lowerBound])
+        let regex = try NSRegularExpression(pattern: "([A-Z_]+):\\s*'([A-Z_]+)'")
+        var parsed: [String: String] = [:]
+        for match in regex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+            if let k = Range(match.range(at: 1), in: body),
+               let v = Range(match.range(at: 2), in: body) {
+                parsed[String(body[k])] = String(body[v])
+            }
+        }
+        XCTAssertFalse(parsed.isEmpty)
+        XCTAssertEqual(SessionRunStart.sourceFixActions, parsed)
     }
 
     private func session(error: String?) -> Session {

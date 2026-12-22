@@ -1,6 +1,7 @@
 import { isRunNotifyTurn } from './run-notify';
 import {
   ConflictException,
+  HttpException,
   Inject,
   Injectable,
   Logger,
@@ -16,14 +17,17 @@ import {
   RunEventType,
   isAccountEngine,
   isRetryableApiErrorText,
+  isTranslationLanguage,
   planUsageBlockedUntil,
   RunFailureKind,
   runFailureIs,
   withEnginePlanUsage,
   type PlanUsage,
   type SessionMessageCard,
+  type TranslationLanguage,
 } from '@orbit/shared';
 import { createHash, randomUUID } from 'crypto';
+import { timeLoopTick, type LoopTick } from '../common/background-loop-metrics';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
 import { buildUpdateResumeContinuation } from '../runner-api/resume-continuation';
@@ -138,9 +142,16 @@ const MAX_PER_SWEEP = 50;
 /** What a retry re-sends (`AutoRetryService.messageToResend`). */
 interface ResendMessage {
   content: string;
+  /** The original authored words when an update continuation changes what is re-sent. */
+  displayPrompt?: string;
   attachmentsOf: string | null;
+  /** The opening prompt was never seeded into a turn row, so its uploads still sit turn-less on the session. */
+  unseededOpeningAttachments?: true;
   senderSessionId: string | null;
   turnId: string | null;
+  /** Pre-computed translation on the original turn (`displayPrompt` -> `content`) so re-sends preserve
+   *  what the person actually wrote without running the translator a second time over English. */
+  translated?: { content: string; from: TranslationLanguage };
   /**
    * The control plane wrote these words (orbit-message.ts `orbitMessageOf`, read off the turn they come
    * from): the re-send goes under `auto-retry:orbit:`, so it is Orbit's where the message was — on the
@@ -151,6 +162,12 @@ interface ResendMessage {
   /** The key of a failed confirmation-review or return turn, which is re-sent as itself. */
   confirmationReviewTurn?: string;
   runNotifyTurn?: string;
+}
+
+export interface RetryMessageAttachment {
+  id: string;
+  mime?: string;
+  name?: string;
 }
 
 /**
@@ -319,23 +336,31 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    */
   tick(): Promise<void> {
     if (this.leader && !this.leader.leads()) return Promise.resolve();
+    return timeLoopTick('auto_retry', (tick) => this.sweepOnce(tick));
+  }
+
+  private sweepOnce(tick: LoopTick): Promise<void> {
+    const failed = (what: string) => (e: unknown) => {
+      tick.failed();
+      this.log.error(`${what}: ` + (e as Error).message);
+    };
     // A claim whose re-send was never written — the process stopped between the two, or the
     // backoff after a failed resume could not be written — is given up once its lease has run out,
     // so that what was held for its turn is said by where the session stands then (§8 criterion
     // 24). First, and on its own: a failure there must not cost the due rows their pass.
-    return this.releaseExpiredClaims()
-      .catch((e) => this.log.error('expired retry claims were not given up: ' + (e as Error).message))
-      .then(() => this.releaseHeldRetriesWhenDue())
-      .catch((e) => this.log.error('held retries were not looked at: ' + (e as Error).message))
-      .then(() => this.sweep())
-      .catch((e) => this.log.error('sweep failed: ' + (e as Error).message));
+    return this.releaseExpiredClaims(undefined, tick)
+      .catch(failed('expired retry claims were not given up'))
+      .then(() => this.releaseHeldRetriesWhenDue(tick))
+      .catch(failed('held retries were not looked at'))
+      .then(() => this.sweep(undefined, tick))
+      .catch(failed('sweep failed'));
   }
 
-  private releaseHeldRetriesWhenDue(): Promise<void> {
+  private releaseHeldRetriesWhenDue(tick: LoopTick): Promise<void> {
     const now = new Date();
     if (now.getTime() - this.heldRetriesAt < HELD_RETRY_INTERVAL_MS) return Promise.resolve();
     this.heldRetriesAt = now.getTime();
-    return this.releaseHeldRetries(now);
+    return this.releaseHeldRetries(now, tick);
   }
 
   /**
@@ -349,7 +374,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    * cannot see the one before it, and several released together would land on one free place. An arm under
    * that wait is left to its reset: it is, or may be, one that keeps its cache (waitsForWarmCache).
    */
-  async releaseHeldRetries(now = new Date()): Promise<void> {
+  async releaseHeldRetries(now = new Date(), tick?: LoopTick): Promise<void> {
     const held = await this.prisma.session.findMany({
       where: {
         retryAt: { gt: new Date(now.getTime() + ACCOUNT_RESET_WAIT_MS) },
@@ -401,6 +426,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
+    tick?.handled(held.length);
     const released = new Set<string>();
     for (const session of held) {
       const engine = session.provider;
@@ -440,7 +466,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
-  async sweep(now = new Date()): Promise<void> {
+  async sweep(now = new Date(), tick?: LoopTick): Promise<void> {
     // Parked waiting for someone to say something, and that someone is us. That state has two
     // spellings. AWAITING_INPUT is the session that simply idled, which is where a quota-killed
     // turn stops; FAILED is what a turn killed by a provider error settles as — turn-complete
@@ -539,6 +565,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
+    tick?.handled(due.length);
     if (due.length === 0) return;
 
     // §13.1 AG6's first clause, for this whole batch, in ONE query and in the canonical spelling.
@@ -639,6 +666,32 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         // re-armed for the next sweep with the attempt count untouched, which is what turns
         // this into "waiting for the runner" instead of five backoffs and a give-up.
         const capabilities = deriveSessionCapabilities(session, now.getTime());
+        // Permanent resume blocks (retryPolicy: 'NEVER' in session-recovery.ts, plus TRASHED): no
+        // backoff will ever make this row resumable, so disarm immediately without waking a managed
+        // runner or burning all five retry slots. Claude rows with (numTurns > 0, !runtimeSessionId)
+        // are the one exception: SessionsService.resume repairs them inside its revive transaction.
+        const claudeNeedsRuntimeRepair =
+          capabilities.resumeBlockedReason === 'MISSING_CONTEXT'
+          && session.provider === 'claude'
+          && session.numTurns > 0
+          && !session.runtimeSessionId;
+        if (
+          !claudeNeedsRuntimeRepair
+          && (
+            capabilities.resumeBlockedReason === 'MISSING_CONTEXT'
+            || capabilities.resumeBlockedReason === 'NOT_STARTED'
+            || capabilities.resumeBlockedReason === 'NO_RUNNER'
+            || capabilities.resumeBlockedReason === 'TRASHED'
+          )
+        ) {
+          await this.disarm(
+            session.id,
+            session,
+            session.retryAt,
+            `session cannot be resumed (${capabilities.resumeBlockedReason})`,
+          );
+          continue;
+        }
         // A managed runner that is not READY — asleep, draining, starting, waiting for capacity — is
         // asked to wake, and waited for with nothing spent: no attempt (the run did not fail again),
         // and no give-up clock (it comes back by itself; the mapping's own state and reason say what it
@@ -866,7 +919,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         // the try so a failed copy takes the ordinary backoff instead of escaping the sweep.
         const attachmentIds: string[] = [];
         try {
-          if (attachmentsOf) {
+          if (attachmentsOf || message.unseededOpeningAttachments) {
             attachmentIds.push(...(await this.copyAttachments(session.id, attachmentsOf)));
           }
           await this.sessions.resume(
@@ -886,6 +939,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
             },
             {
               ...this.resendCarrying(session.id, message, resendsReplies),
+              ...(message.translated && content === message.content ? { translated: message.translated } : {}),
               // Written only under the claim it was claimed for (§8 criteria 24 and 25).
               participateSendTransaction: this.whileClaimHeld(session.id, claim),
             },
@@ -1037,6 +1091,22 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         }
         this.log.log(`session ${session.id} resumed (retry ${attempts + 1})`);
       } catch (e) {
+        // A deterministic non-retryable refusal (e.g. SESSION_MISSING_CONTEXT / SESSION_NOT_STARTED
+        // / SESSION_NO_RUNNER raced in after the pre-claim read) will never succeed on a later sweep:
+        // drop the claim and settle the session instead of burning every backoff step.
+        const recoveryPolicy = e instanceof HttpException
+          ? (e.getResponse() as { recovery?: { retryPolicy?: unknown } } | null)?.recovery?.retryPolicy
+          : undefined;
+        if (recoveryPolicy === 'NEVER' && claimedAt) {
+          await this.giveUpClaim(
+            session.id,
+            session,
+            attempts,
+            claimedAt,
+            e instanceof Error ? e.message : String(e),
+          ).catch(() => {});
+          continue;
+        }
         // The resume failed (runner gone, session raced into another state). Back off and
         // try again rather than dropping the retry: the message is still unanswered.
         const spent = attempts + 1;
@@ -1091,26 +1161,61 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
   async retryMessage(
     ownerId: string,
     id: string,
-  ): Promise<{ text: string; sessionMessage?: SessionMessageCard; nothingToResend?: true }> {
+  ): Promise<{
+    text: string;
+    displayPrompt: string;
+    attachments?: RetryMessageAttachment[];
+    turnId: string | null;
+    sessionMessage?: SessionMessageCard;
+    nothingToResend?: true;
+  }> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
-      select: { id: true, prompt: true, numTurns: true },
+      select: { id: true, prompt: true, numTurns: true, retryAt: true },
     });
     if (!session) throw new NotFoundException('session not found');
     const message = await this.messageToResend(session.id, session.prompt, session.numTurns);
-    // Said here rather than left for the card to infer from empty words: an empty text with a reply
-    // or confirmation turn behind it IS re-sent by the sweep, and a card that read the two alike
-    // would put Continue over a session that is about to say something of its own.
+    const attachments = message.attachmentsOf || message.unseededOpeningAttachments
+      ? (await this.prisma.attachment.findMany({
+          where: { sessionId: session.id, turnId: message.attachmentsOf ?? null, expiredAt: null },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, mimeType: true, fileName: true },
+        })).map((a) => ({
+          id: a.id,
+          ...(a.mimeType ? { mime: a.mimeType } : {}),
+          ...(a.fileName ? { name: a.fileName } : {}),
+        }))
+      : [];
+    const withAttachments = attachments.length > 0 ? { attachments } : {};
+    const displayPrompt = message.displayPrompt ?? message.content;
+    // `attachmentsOf` also names a seeded opening turn; keep retry-key selection independent of this read model.
+    const turnId = message.turnId ?? message.attachmentsOf;
+    // Said here rather than left for the card to infer from empty words: while a retry is armed, an
+    // empty text with a reply or confirmation turn behind it IS re-sent by the sweep, and a card that
+    // read the two alike would put Continue over a session that is about to say something of its own.
+    // With nothing armed (a sign-in failure, or a retry that is off or spent), nothing will speak
+    // unless the reader presses Continue — which wakes the session with whatever held replies wait.
     const nothingToResend =
-      !message.content && !message.sessionReplies && !message.confirmationReviewTurn && !message.runNotifyTurn;
+      !message.content && attachments.length === 0 && (
+        session.retryAt == null
+        || (!message.sessionReplies && !message.confirmationReviewTurn && !message.runNotifyTurn)
+      );
     if (!message.content || !message.senderSessionId) {
-      return { text: message.content, ...(nothingToResend ? { nothingToResend: true as const } : {}) };
+      return {
+        text: message.content,
+        displayPrompt,
+        turnId,
+        ...withAttachments,
+        ...(nothingToResend ? { nothingToResend: true as const } : {}),
+      };
     }
     const requestId = message.turnId
       ? (await readTurnRequestIds(this.prisma, session.id, [message.turnId])).get(message.turnId)
       : undefined;
     const card = await readSessionMessageCard(this.prisma, ownerId, message.senderSessionId, requestId, session.id);
-    return card ? { text: message.content, sessionMessage: card } : { text: message.content };
+    return card
+      ? { text: message.content, displayPrompt, turnId, ...withAttachments, sessionMessage: card }
+      : { text: message.content, displayPrompt, turnId, ...withAttachments };
   }
 
   /**
@@ -1158,12 +1263,16 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('this session has no message for a retry to re-send');
     }
     const press = (await this.stoppedOnFailure(this.prisma, session.id))
-      ? { key: manualRetryTurnKey(message), attachmentsOf: message.attachmentsOf }
+      ? {
+          key: manualRetryTurnKey(message),
+          attachmentsOf: message.attachmentsOf,
+          unseededOpeningAttachments: message.unseededOpeningAttachments,
+        }
       : await this.pressAlreadyOut(session.id, message);
     if (!press) throw new ConflictException(NOTHING_FAILED);
-    const attachmentIds = press.attachmentsOf
+    const attachmentIds = press.attachmentsOf || press.unseededOpeningAttachments
       ? (await this.prisma.attachment.findMany({
-          where: { sessionId: session.id, turnId: press.attachmentsOf },
+          where: { sessionId: session.id, turnId: press.attachmentsOf ?? null, expiredAt: null },
           orderBy: { createdAt: 'asc' },
           select: { id: true },
         })).map((attachment) => attachment.id)
@@ -1186,6 +1295,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       },
       {
         ...this.resendCarrying(session.id, message, false),
+        ...(message.translated ? { translated: message.translated } : {}),
         // Reached only by a NEW turn — a replay of a key already written answers with its turn before
         // this — so it is the one question a new re-send has to answer, asked under the lock.
         participateSendTransaction: async (tx: Prisma.TransactionClient) => {
@@ -1250,13 +1360,19 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
   private async pressAlreadyOut(
     sessionId: string,
     message: ResendMessage,
-  ): Promise<{ key: string; attachmentsOf: string | null } | null> {
+  ): Promise<{ key: string; attachmentsOf: string | null; unseededOpeningAttachments?: true } | null> {
     const overIt = manualRetryTurnKey(message);
     const resent = await this.prisma.conversationTurn.findUnique({
       where: { sessionId_clientTurnId: { sessionId, clientTurnId: overIt } },
       select: { id: true },
     });
-    if (resent) return { key: overIt, attachmentsOf: message.attachmentsOf };
+    if (resent) {
+      return {
+        key: overIt,
+        attachmentsOf: message.attachmentsOf,
+        ...(message.unseededOpeningAttachments ? { unseededOpeningAttachments: true as const } : {}),
+      };
+    }
     if (!message.turnId) return null;
     const turn = await this.prisma.conversationTurn.findFirst({
       where: { id: message.turnId, sessionId },
@@ -1367,6 +1483,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
             targetTurnId: true,
             deliveryStatus: true,
             content: true,
+            displayPrompt: true,
+            translationState: true,
+            translationLang: true,
             senderSessionId: true,
             // A CURRENT_WORK USER can be the newest authored event when the executable it joined
             // fails. That adjustment is not a new executable. Follow its durable address back to
@@ -1380,6 +1499,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
                 sendIntent: true,
                 deliveryStatus: true,
                 content: true,
+                displayPrompt: true,
+                translationState: true,
+                translationLang: true,
                 senderSessionId: true,
               },
             },
@@ -1393,6 +1515,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       sendIntent: string | null;
       deliveryStatus: string | null;
       content: string | null;
+      displayPrompt?: string | null;
+      translationState?: string | null;
+      translationLang?: string | null;
       senderSessionId: string | null;
     };
     const durableTurns = new Map<string, RetryTurn>();
@@ -1400,14 +1525,34 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       durableTurns.set(turn.id, turn);
       if (turn.targetTurn) durableTurns.set(turn.targetTurn.id, turn.targetTurn);
     }
+    const turnTranslationFor = (turn: {
+      content: string | null;
+      displayPrompt?: string | null;
+      translationState?: string | null;
+      translationLang?: string | null;
+    }): { content: string; from: TranslationLanguage } | undefined =>
+      turn.translationState === 'DONE'
+      && turn.displayPrompt != null
+      && turn.content != null
+      && isTranslationLanguage(turn.translationLang)
+        ? { content: turn.content, from: turn.translationLang }
+        : undefined;
     // Each turn's own sender beside its words: the one re-sent is the one whose words are re-sent,
-    // which for an addressed steer is the message it joined rather than the steer.
-    const durableContent = new Map([...durableTurns.values()].map((turn) => [turn.id, {
-      id: turn.id,
-      content: turn.content ?? '',
-      senderSessionId: turn.senderSessionId ?? null,
-      clientTurnId: turn.clientTurnId,
-    }]));
+    // which for an addressed steer is the message it joined rather than the steer. When the turn was
+    // translated for the engine (`displayPrompt` holds what the person wrote and `content` the English
+    // delivered), keep the person's original words plus the pre-computed translation so neither the
+    // card's preview nor the re-sent bubble replaces their language with English.
+    const durableContent = new Map([...durableTurns.values()].map((turn) => {
+      const translated = turnTranslationFor(turn);
+      return [turn.id, {
+        id: turn.id,
+        content: (turn.displayPrompt ?? turn.content) ?? '',
+        deliveredContent: turn.content ?? '',
+        translated,
+        senderSessionId: turn.senderSessionId ?? null,
+        clientTurnId: turn.clientTurnId,
+      }];
+    }));
 
     const executableFor = (turnId: string) => {
       const observed = durableTurns.get(turnId);
@@ -1428,7 +1573,14 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     };
 
     let chosen: (typeof events)[number] | undefined;
-    let chosenDurable: { id: string; content: string; senderSessionId: string | null; clientTurnId: string } | undefined;
+    let chosenDurable: {
+      id: string;
+      content: string;
+      deliveredContent: string;
+      translated?: { content: string; from: TranslationLanguage };
+      senderSessionId: string | null;
+      clientTurnId: string;
+    } | undefined;
     let content = '';
     for (let i = events.length - 1; i >= 0; i--) {
       const event = events[i];
@@ -1478,7 +1630,13 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         break;
       }
     }
-    let seeded: { id: string; content: string } | null = null;
+    let seeded: {
+      id: string;
+      content: string;
+      deliveredContent: string;
+      clientTurnId: string;
+      translated?: { content: string; from: TranslationLanguage };
+    } | null = null;
     if (!content && numTurns === 0) {
       seeded = await this.seededTurnForRetry(sessionId);
       const opening = seeded?.content || prompt;
@@ -1491,9 +1649,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     // prompt with no turn row behind it is read under the key it would have been filed under. An echo
     // with no turn row says nothing of who wrote it, and is the owner's, as it always was.
     const source = chosenDurable
-      ? { clientTurnId: chosenDurable.clientTurnId, content: chosenDurable.content }
+      ? { clientTurnId: chosenDurable.clientTurnId, content: chosenDurable.deliveredContent || chosenDurable.content }
       : !chosen
-        ? { clientTurnId: openingTurnKey(sessionId), content }
+        ? { clientTurnId: seeded?.clientTurnId ?? openingTurnKey(sessionId), content: seeded?.deliveredContent || content }
         : null;
     const orbit = source && !senderSessionId && await this.wroteByOrbit(sessionId, source);
     // A turn the owner's Update Now cut (the runner marked it interrupt {reason: runner_update}) whose
@@ -1501,23 +1659,31 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     // its retry once the runner is back. The engine already worked on that message, so it is not
     // re-sent as the person's words — that would run its side effects again — but as the update's
     // continuation, as the reclaim would have handed it back (dequeueTurn, D4). Orbit's words.
+    const displayPrompt = content;
     const updateCut = chosenDurable ? await this.updateCutOf(chosenDurable.id) : undefined;
     if (updateCut !== undefined) {
-      content = buildUpdateResumeContinuation(chosenDurable!.content, updateCut);
+      content = buildUpdateResumeContinuation(chosenDurable!.deliveredContent || chosenDurable!.content, updateCut);
     }
+    const translated = updateCut === undefined
+      ? (chosenDurable?.translated ?? (!chosen ? seeded?.translated : undefined))
+      : undefined;
     // The turn THAT message came from, never merely the session's latest turn: pairing these words
     // with a later turn's images would re-send a message the user never wrote.
+    const attachmentsOf = chosenDurable?.id ?? (chosen ? chosen.turnId : seeded?.id ?? null);
     return {
       content,
+      displayPrompt,
       // No user event means the text above is the opening-prompt fallback, which the runner
       // never got to announce. Its uploads are the compose page's, and the claim parked them
-      // on the seeded first turn.
-      attachmentsOf: chosenDurable?.id ?? (chosen ? chosen.turnId : seeded?.id ?? null),
+      // on the seeded first turn (or left them turn-less on the session if no claim seeded it yet).
+      attachmentsOf,
+      ...(!chosen && !seeded && numTurns === 0 ? { unseededOpeningAttachments: true as const } : {}),
       // Read off the same durable turn as the words. An echo with no turn row behind it, and the
       // opening prompt, are nobody's session's message.
       senderSessionId,
       // ...and so is the request those words were, when they were one: it sits on that turn.
       turnId: chosenDurable?.id ?? null,
+      ...(translated ? { translated } : {}),
       ...(orbit || updateCut !== undefined ? { orbit: true as const } : {}),
     };
   }
@@ -1592,21 +1758,52 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
     return !!answer && !isRetryableApiErrorText(answer) && !runFailureIs({ error: answer }, [RunFailureKind.USAGE_LIMIT]);
   }
 
-  /** The opening turn, found by the fixed seed id. */
+  /** The opening turn, found by the fixed seed id or (for a chat that filed its own opening) seq 1. */
   private async seededTurnForRetry(sessionId: string): Promise<{
     id: string;
     content: string;
+    deliveredContent: string;
+    clientTurnId: string;
+    translated?: { content: string; from: TranslationLanguage };
   } | null> {
-    const seed = await this.prisma.conversationTurn.findUnique({
-      where: {
-        sessionId_clientTurnId: {
-          sessionId,
-          clientTurnId: SessionsService.initialTurnClientId(sessionId),
+    const initialKey = SessionsService.initialTurnClientId(sessionId);
+    const select = {
+      id: true,
+      content: true,
+      clientTurnId: true,
+      displayPrompt: true,
+      translationState: true,
+      translationLang: true,
+    } as const;
+    const seed =
+      (await this.prisma.conversationTurn.findUnique({
+        where: {
+          sessionId_clientTurnId: {
+            sessionId,
+            clientTurnId: initialKey,
+          },
         },
-      },
-      select: { id: true, content: true },
-    });
-    return seed ? { id: seed.id, content: seed.content ?? '' } : null;
+        select,
+      })) ??
+      (await this.prisma.conversationTurn.findFirst({
+        where: { sessionId, seq: 1, kind: 'message', senderSessionId: null },
+        select,
+      }));
+    if (!seed) return null;
+    const translated =
+      seed.translationState === 'DONE'
+      && seed.displayPrompt != null
+      && seed.content != null
+      && isTranslationLanguage(seed.translationLang)
+        ? { content: seed.content, from: seed.translationLang }
+        : undefined;
+    return {
+      id: seed.id,
+      content: (seed.displayPrompt ?? seed.content) ?? '',
+      deliveredContent: seed.content ?? '',
+      clientTurnId: seed.clientTurnId ?? initialKey,
+      ...(translated ? { translated } : {}),
+    };
   }
 
   /**
@@ -1623,7 +1820,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    */
   private async copyAttachments(
     sessionId: string,
-    turnId: string,
+    turnId: string | null,
   ): Promise<string[]> {
     // No expired file: a copy holds the bytes it names, and those are on their way out, or gone.
     const sent = await this.prisma.attachment.findMany({
@@ -1638,7 +1835,10 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           sessionId,
           mimeType: a.mimeType,
           sizeBytes: a.sizeBytes,
+          width: a.width,
+          height: a.height,
           fileName: a.fileName,
+          ...(a.label !== undefined ? { label: a.label } : {}),
           sha256: a.sha256,
           data: a.data,
         },
@@ -2008,7 +2208,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
    * §4.2's reply turn for one that is merely idle — and 0350's closes what was asked of a run that, with
    * no retry left, has ended. A session revived, re-armed or ended in the meantime matches nothing.
    */
-  async releaseExpiredClaims(now: Date = new Date()): Promise<string[]> {
+  async releaseExpiredClaims(now: Date = new Date(), tick?: LoopTick): Promise<string[]> {
     const lapsed = await this.prisma.session.findMany({
       where: {
         retryClaimedAt: { lte: new Date(now.getTime() - RETRY_CLAIM_WINDOW_MS) },
@@ -2024,6 +2224,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       take: MAX_PER_SWEEP,
       select: { id: true, ...RELEASE_FAILURE_SELECT, ...LEGACY_STATUS_SELECT, retryAttempts: true, retryClaimedAt: true },
     });
+    tick?.handled(lapsed.length);
     const released: string[] = [];
     for (const session of lapsed) {
       const { count } = await this.prisma.session.updateMany({
