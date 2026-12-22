@@ -24486,6 +24486,11 @@ a.evidence-decision-receipt-title:hover {
   font-size: 11px;
 }
 
+/* A phone has no keys to name, and no room for them beside the count. */
+@media (max-width: 639px) {
+  .ssearch-keys { display: none; }
+}
+
 /* ---- New Session provider hero (the compose pane's middle area) ----
    Collapsed to one identity: a big brand mark on the first line, the name on the second.
    Deliberately unframed — a card border at this size reads heavy, and the mark is the anchor.
