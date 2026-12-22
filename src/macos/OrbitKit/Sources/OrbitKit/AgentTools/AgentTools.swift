@@ -223,7 +223,7 @@ public enum AgentTools {
                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = report.at else { return nil }
         let ago = RunnerAttention.ago(at, nowMs: Int64((now.timeIntervalSince1970 * 1_000).rounded()), l10n: l10n)
-        return l10n.t(OrbitL10n.Sessions.agentToolsReportedAgo, ["ago": ago])
+        return l10n.t(OrbitL10n.Sessions.agentToolsReportedAgo, ["ago": .string(ago)])
     }
 
     /// The versions row: the agent contract, operation catalogue and primer the session's runner carries.
@@ -379,7 +379,7 @@ public enum AgentTools {
     public static func skillWord(_ skill: AgentToolsReport.Skill, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if !skill.offered {
             if let reason = skill.reason {
-                return l10n.t(OrbitL10n.Sessions.agentToolsSkillNotOfferedReason, ["reason": reason])
+                return l10n.t(OrbitL10n.Sessions.agentToolsSkillNotOfferedReason, ["reason": .string(reason)])
             }
             return l10n.t(OrbitL10n.Sessions.agentToolsSkillNotOffered)
         }
@@ -395,7 +395,7 @@ public enum AgentTools {
         if layer.id == "skill", let skill { line += skillWord(skill, l10n: l10n) }
         line += layer.detail
         if layer.id == "workspace", let chars = workspaceChars, chars > 0 {
-            line += l10n.t(OrbitL10n.Sessions.agentToolsWorkspaceChars, ["count": l10n.formatNumber(chars)])
+            line += l10n.t(OrbitL10n.Sessions.agentToolsWorkspaceChars, ["count": .int(chars)])
         }
         return line
     }
@@ -442,7 +442,7 @@ public enum AgentToolsCopy {
     // MARK: - Localized accessors
     public static func title(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.transcriptAgentTools) }
     public static func workspaceTitle(_ workspace: String, l10n: OrbitL10n) -> String {
-        l10n.t(OrbitL10n.Sessions.agentToolsTitleWorkspace, ["name": workspace])
+        l10n.t(OrbitL10n.Sessions.agentToolsTitleWorkspace, ["name": .string(workspace)])
     }
     public static func sessionLead(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.agentToolsSubSession) }
     public static func workspaceLead(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.agentToolsSubWorkspace) }
@@ -453,26 +453,26 @@ public enum AgentToolsCopy {
     public static func tools(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.agentToolsSecTools) }
     public static func toolsPending(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.agentToolsWaitingReport) }
     public static func instructions(_ engine: String, l10n: OrbitL10n) -> String {
-        "\(l10n.t(OrbitL10n.Sessions.agentToolsSecInstructions)) · \(l10n.t(OrbitL10n.Sessions.agentToolsSecInstructionsMeasured, ["engine": AgentTools.engineName(engine)]))"
+        "\(l10n.t(OrbitL10n.Sessions.agentToolsSecInstructions)) · \(l10n.t(OrbitL10n.Sessions.agentToolsSecInstructionsMeasured, ["engine": .string(AgentTools.engineName(engine))]))"
     }
     public static func instructionsUnmeasured(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.agentToolsSecInstructions) }
     public static func unmeasured(_ engine: String, l10n: OrbitL10n) -> String {
-        l10n.t(OrbitL10n.Sessions.agentToolsInstructionsUnmeasuredBody, ["engine": AgentTools.engineName(engine)])
+        l10n.t(OrbitL10n.Sessions.agentToolsInstructionsUnmeasuredBody, ["engine": .string(AgentTools.engineName(engine))])
     }
     public static func edit(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.edit) }
     public static func howAgentsUseOrbit(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.agentToolsSecHowAgentsUse) }
     public static func tryAsking(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.agentToolsSecTryAsking) }
     public static func symptoms(_ count: Int, l10n: OrbitL10n) -> String {
-        l10n.t(OrbitL10n.Sessions.agentToolsSymptoms, ["count": l10n.formatNumber(count)])
+        l10n.t(OrbitL10n.Sessions.agentToolsSymptoms, ["count": .int(count)])
     }
     public static func examples(_ count: Int, l10n: OrbitL10n) -> String {
-        l10n.t(OrbitL10n.Sessions.agentToolsExamples, ["count": l10n.formatNumber(count)])
+        l10n.t(OrbitL10n.Sessions.agentToolsExamples, ["count": .int(count)])
     }
     public static func asks(_ asks: [String], l10n: OrbitL10n) -> String {
-        l10n.t(OrbitL10n.Sessions.agentToolsTryAskingLine, ["asks": asks.map(quoted).joined(separator: " · ")])
+        l10n.t(OrbitL10n.Sessions.agentToolsTryAskingLine, ["asks": .string(asks.map(quoted).joined(separator: " · "))])
     }
     public static func proof(_ proof: String, l10n: OrbitL10n) -> String {
-        l10n.t(OrbitL10n.Sessions.agentToolsProof, ["proof": proof])
+        l10n.t(OrbitL10n.Sessions.agentToolsProof, ["proof": .string(proof)])
     }
     public static func done(l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.done) }
 }
