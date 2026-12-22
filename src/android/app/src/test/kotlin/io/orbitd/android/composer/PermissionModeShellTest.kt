@@ -12,6 +12,8 @@ import java.io.File
 import java.time.Instant
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -71,6 +73,17 @@ class PermissionModeShellTest : ComposerShellTest() {
                 else -> 2L
             }
             modeMarkerJson(ch, after)
+        }
+    }
+
+    /** The captured session [name] of contracts/permission-mode-refused with its events, and its mode changes' markers where the
+     * server puts them: after the last event stamped at or before the change. */
+    private fun refused(name: String) {
+        ComposerShell.session = RefusedPayloads.session("$name.android")
+        ComposerShell.events = RefusedPayloads.events("$name.events")
+        ComposerShell.markers = PermissionModes.changes(RefusedPayloads.detail("$name.android")).map { change ->
+            val before = ComposerShell.events.filter { !Instant.parse(it.getValue("ts").jsonPrimitive.content).isAfter(Instant.parse(change.at)) }
+            modeMarkerJson(change, before.maxOfOrNull { it.getValue("seq").jsonPrimitive.long } ?: "head")
         }
     }
 
@@ -368,8 +381,7 @@ class PermissionModeShellTest : ComposerShellTest() {
     /** The refused session as the server answered it, on the runner that ran it, with its events as the server paged them. */
     @Test fun aRefusedCorrectionIsAGapThatStandsWithTheCliWordsAndItsLine() {
         ComposerShell.runner = RefusedPayloads.runner("pmcf-runner")
-        ComposerShell.session = RefusedPayloads.session("refused.android")
-        ComposerShell.events = RefusedPayloads.events("refused.events")
+        refused("refused")
         // Read long after: the gap does not wait out a window, and it does not end with one either.
         modeClock = { Instant.parse(PermissionModes.changes(RefusedPayloads.detail("refused.android")).last().at).plusSeconds(600) }
         signIn(); openSession()
@@ -377,7 +389,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         compose.onNodeWithTag("composer-mode-gap", useUnmergedTree = true).assertExists()
         assertFalse(has(hasTestTag("composer-mode-correcting"), unmerged = true))
         await { has(hasText("Claude stays in Default — the runner couldn’t switch it to Auto: $words")) }
-        val report = top("permission-mode:${PermissionModes.changes(RefusedPayloads.detail("refused.android"))[1].let { "${it.at}:${it.cause}:${it.toMode}" }}")
+        val report = top(PermissionModes.changes(RefusedPayloads.detail("refused.android"))[1].key)
         assertTrue("the report goes just before the refusal that answers it", report < top("permission-mode-refused:7"))
         shot("11-refused")
         openModeMenu()
@@ -431,8 +443,7 @@ class PermissionModeShellTest : ComposerShellTest() {
 
     @Test fun theClaimLineIsWordedFromTheServersRequestedModeAndReason() {
         ComposerShell.runner = RefusedPayloads.runner("root-runner")
-        ComposerShell.session = RefusedPayloads.session("root-claim.android")
-        ComposerShell.events = RefusedPayloads.events("root-claim.events")
+        refused("root-claim")
         signIn(); openSession()
         await { has(hasTestTag("composer-mode") and hasText("Auto")) }
         await { has(hasText("Started in Auto, not Bypass — Bypass can’t run on a root runner")) }
