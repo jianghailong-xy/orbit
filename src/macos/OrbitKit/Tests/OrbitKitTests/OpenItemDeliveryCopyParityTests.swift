@@ -208,8 +208,8 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
         let table = try section(web, from: "const KIND_LABEL_KEY", to: "\n};", Self.webCard)
         let pairs = try zip(captures(table, "(?m)^  (\\w+):"),
                             captures(table, "(?m)^  \\w+: '([^']*)',")).map { ($0, $1) }
-        guard pairs.count == 8 else {
-            throw ParityError.notDeclared(what: "the eight kind label keys", file: Self.webCard)
+        guard pairs.count == 7 else {
+            throw ParityError.notDeclared(what: "the seven kind label keys", file: Self.webCard)
         }
         let en = OrbitL10n(.en)
         let zh = OrbitL10n(.zhHans)
@@ -235,7 +235,8 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
             ("GO_TO_ITEM_CARD", OrbitL10n.Sessions.openItemGoToCard, OpenItemDeliveryCard.goToItemCard(en), OpenItemDeliveryCard.goToItemCard(zh)),
             ("ITEM_CARD_NOT_HERE", OrbitL10n.Sessions.openItemCardNotHere, OpenItemDeliveryCard.itemCardNotHere(en), OpenItemDeliveryCard.itemCardNotHere(zh)),
         ] {
-            XCTAssertEqual(key, try capture(web, "export const \(name) = '([^']*)'", name, Self.webCard))
+            XCTAssertEqual(key, try capture(web, "export const \(name) = englishT\\('([^']*)'\\)", name, Self.webCard))
+            XCTAssertTrue(web.contains("t('\(key)')"))
             XCTAssertEqual(mineEn, en.t(key))
             XCTAssertEqual(mineZh, zh.t(key))
         }

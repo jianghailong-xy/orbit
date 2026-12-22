@@ -67,13 +67,13 @@ final class TaskEntryPointsWiringTests: XCTestCase {
 
         let item = code(try source("Views/OpenItemDeliveryCardView.swift"))
         XCTAssertTrue(item.contains("@Environment(\\.opensPagesOverConsole) private var overConsole"))
-        XCTAssertTrue(item.contains("Button(OpenItemDeliveryCard.openTask) { openLink(url) }"))
+        XCTAssertTrue(item.contains("Button(OpenItemDeliveryCard.openTask(l10n)) { openLink(url) }"))
         XCTAssertTrue(item.contains("if app?.openOrbitLink(url, overConsole: overConsole, overPage: opensTasksOverPage) != true { openURL(url) }"),
                       "the open-item delivery card's task, session and landing links")
 
         let delivery = code(try source("Views/CoordinatorDeliveryLineView.swift"))
         XCTAssertTrue(delivery.contains("@Environment(\\.opensPagesOverConsole) private var overConsole"))
-        let itsTask = try slice(delivery, from: "Button(CoordinatorDeliveryCard.itsTask) {",
+        let itsTask = try slice(delivery, from: "Button(l10n.t(OrbitL10n.Sessions.messageItsTask)) {",
                                 to: "}\n                        .buttonStyle")
         XCTAssertTrue(itsTask.contains("dismiss()"), "the sheet goes before the page under it is pushed")
         XCTAssertTrue(itsTask.contains("app?.openOrbitLink(url, overConsole: overConsole, overPage: opensTasksOverPage)"),
