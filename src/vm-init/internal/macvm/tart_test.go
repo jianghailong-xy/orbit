@@ -44,7 +44,8 @@ esac
 
 const fakeFilterScript = `#!/bin/sh
 shift; [ -e "$TART_HOME/filter-fails" ] && exit 99
-"$@" & child=$!; wait $child
+"$@" & child=$!; wait $child; code=$?
+echo "orbit-mac-netfilter: exit status $code" >&2; exit $code
 `
 
 func newFakeTart(t *testing.T) *fakeTart {
@@ -128,7 +129,6 @@ func TestTartLifetime(t *testing.T) {
 		t.Errorf("the clone is still there: %v", err)
 	}
 	for _, want := range []string{
-		"2.43.0 set m1 --random-mac --random-serial\n",
 		"2.43.0 run m1 --no-graphics --suspendable --net-fd 3\n",
 		"2.43.0 ip m1 --resolver agent\n",
 		"2.43.0 stop m1 --timeout 5\n",
@@ -136,6 +136,18 @@ func TestTartLifetime(t *testing.T) {
 		if !strings.Contains(f.calls(), want) {
 			t.Errorf("no %q in\n%s", want, f.calls())
 		}
+	}
+	if strings.Contains(f.calls(), " set ") {
+		t.Errorf("a clone of a saved state got another identity, which its state does not restore under:\n%s", f.calls())
+	}
+	if err := os.Remove(filepath.Join(f.home, "vms/clean/state.vzvmsave")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Clone(ctx, "clean", "m2"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "2.43.0 set m2 --random-mac --random-serial\n"; !strings.Contains(f.calls(), want) {
+		t.Errorf("no %q in\n%s", want, f.calls())
 	}
 	// Neither is an error for a VM that is not there, as after a channel's restart.
 	if err := errors.Join(f.Stop(ctx, "m1"), f.Delete(ctx, "m1")); err != nil {
