@@ -14,7 +14,9 @@
  *   3. O collects from the team's machine and sends it, and a collection a member left unanswered stands in nobody's way;
  *   4. a card about the team's session is approved in the team only, and one about O's settings in O's own account only;
  *      asked in the team, the guide has no setting to change;
- *   5. a failure card about a session O may not see says nothing of it.
+ *   5. a failure card about a session O may not see says nothing of it;
+ *   6. a card to send a message again is made for, and approved by, the one member in charge of its session (§5): not for
+ *      an owner or an admin who sees that session too.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -177,6 +179,7 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
       ['POST', `${path}/checks`, { machineId: pub(runnerId), probes: [{ name: 'runner-log' }] }],
       ['POST', `${path}/checks/${pub(checkId)}/send`],
       ['POST', `${path}/checks/${pub(checkId)}/discard`],
+      ['POST', `${path}/actions/${actionId}/approve`],
       ['POST', `${path}/actions/${actionId}/dismiss`],
     ];
     for (const [name, who] of others) {
@@ -186,10 +189,6 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
       }
       assert.deepEqual((await api(who, 'GET', '/help/ask/conversations')).json.questions, [], name);
     }
-    // Approving is an ADMIN's in a team: A gets as far as the card, which is not theirs, and N not so far.
-    assert.equal((await approve(a, asked.id, asked.card!)).status, 404);
-    const refused = await approve(n, asked.id, asked.card!);
-    assert.deepEqual([refused.status, refused.json?.code], [403, 'TEAM_ROLE_REQUIRED'], refused.text);
 
     // Nor under an Ask of their own.
     const own = await ask(a);
@@ -257,5 +256,29 @@ test("an Ask, its machine checks and its cards are the person's who asked, about
     const told = await settled(ownO, toUuid(outside.json.id));
     assert.equal(told.failure.failureKind, null);
     assert.match(told.messages[1].text, /could not classify/u);
+  });
+
+  await t.test('6. a card to send a message again is the one member in charge\'s, whatever their role', async () => {
+    // N, a MEMBER, shares two sessions with the team.
+    const shared = [await failedSession(n, `ibex ${RUN}`), await failedSession(n, `kudu ${RUN}`)];
+    await db.session.updateMany({ where: { id: { in: shared } }, data: { visibility: 'TEAM' } });
+    for (const [name, who] of [['O, an OWNER', o], ['A, an ADMIN', a]] as const) {
+      const made = await ask(who, resend(shared[0]));
+      assert.ok(promptOf(deepSeek.calls.at(-1)!).includes(`ibex ${RUN}`), `${name} sees the session`);
+      assert.deepEqual([made.card, made.conversation.actions], [undefined, []], `${name} is made no card about it`);
+    }
+    const [first, second] = [await ask(n, resend(shared[0])), await ask(n, resend(shared[1]))];
+    const approved = await approve(n, first.id, first.card!);
+    assert.deepEqual([approved.status, approved.json?.actions?.[0]?.state], [200, 'approved'], approved.text);
+    assert.deepEqual(await turnsOf(shared[0]), [`the message of ibex ${RUN}`]);
+
+    // The other is handed to A before N approves.
+    await db.session.update({ where: { id: shared[1] }, data: { responsibleId: ownA.userId } });
+    const refused = await approve(n, second.id, second.card!);
+    assert.deepEqual([refused.status, refused.json?.code, refused.json?.responsibleId], [403, 'NOT_IN_CHARGE', pub(ownA.userId)], refused.text);
+    const card = await db.ownerRequest.findUniqueOrThrow({ where: { id: toUuid(second.card!.actionId) } });
+    assert.deepEqual([card.state, await turnsOf(shared[1])], ['PENDING', []], 'the card waits on, and nothing was sent');
+    assert.equal((await ask(n, resend(shared[1]))).card, undefined, 'and N is made no other');
+    assert.equal((await ask(a, resend(shared[1]))).card?.kind, 'resend-message', 'A is');
   });
 });

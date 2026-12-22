@@ -149,7 +149,7 @@ export class HelpAskController {
    * decided, 409 GUIDE_ACTION_STALE when what it would change has moved; nothing is written either way.
    */
   @PatForbidden('OWNER_INTERACTIVE')
-  @TeamRole('ADMIN')
+  @TeamRole('MEMBER')
   @Post(':id/actions/:actionId/approve')
   @HttpCode(HttpStatus.OK)
   @Reads('actorId', 'ownerId')

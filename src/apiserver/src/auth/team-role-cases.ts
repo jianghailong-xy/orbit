@@ -15,7 +15,6 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
   ADMIN: [
     'PATCH /account',
     'POST /account-health/:id/check',
-    'POST /help/ask/:id/actions/:actionId/approve',
     'POST /account-secrets',
     'DELETE /account-secrets/:id',
     'PUT /account-secrets/:id',
@@ -173,6 +172,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /help/ask/:id/checks',
     'POST /help/ask/:id/checks/:checkId/send',
     'POST /help/ask/:id/checks/:checkId/discard',
+    'POST /help/ask/:id/actions/:actionId/approve',
     'POST /help/ask/:id/actions/:actionId/dismiss',
     'POST /integrations/feishu/connect-codes',
     'DELETE /integrations/feishu/owner',

@@ -14,6 +14,7 @@ import {
   type GuideCard,
   type GuideCommand,
 } from '@orbit/shared';
+import { assertInCharge } from '../auth/work-decisions';
 import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { SandboxControl } from '../managed-runners/sandbox-control';
@@ -29,6 +30,7 @@ import {
 } from '../owner-requests/settings-change';
 import { PrismaService } from '../prisma/prisma.service';
 import { normalizeDefaultModels } from '../providers/engine-provider';
+import { answerersOf } from '../push/work-recipient';
 import { AutoRetryService } from '../sessions/auto-retry.service';
 import { LOGIN_COMMANDS } from '../sessions/engine-signin-preflight';
 import { proposalReason, type GuideProposal } from './help-ask-proposals';
@@ -44,8 +46,8 @@ import { proposalReason, type GuideProposal } from './help-ask-proposals';
  * `POST /owner-requests/:id/apply-settings` answers 404 for one.
  *
  * A card is the person's, as its Ask is (help-ask.ts), and its `owner_id` is theirs. What it is about is the account's
- * the request acts in: a session of that account the person sees, or a machine of it. The settings are kept with the
- * person, so they are their own account's, and a card made in a team changes none.
+ * the request acts in: a session of that account the person is in charge of (docs/team-design.md §5), or a machine of
+ * it. The settings are kept with the person, so they are their own account's, and a card made in a team changes none.
  *
  * An Ask has one PENDING card: a newer proposal withdraws it. What the person dismissed in an Ask is not proposed in
  * it again.
@@ -223,9 +225,9 @@ export class HelpAskActions {
   }
 
   /**
-   * One of the sessions the person sees that stopped on a failure and has a message of theirs to send again, as the
-   * session's own Retry would choose it (AutoRetryService.retryMessage). Another session's message is not theirs to
-   * re-send from here.
+   * One of the sessions the person is in charge of that stopped on a failure and has a message of theirs to send again,
+   * as the session's own Retry would choose it (AutoRetryService.retryMessage). Another session's message is not theirs
+   * to re-send from here, and in a team neither is another member's session.
    */
   private async resendFiling(account: WorkReader, fields: Readonly<Record<string, unknown>>): Promise<Filing | null> {
     if (!this.autoRetry || typeof fields.sessionId !== 'string') return null;
@@ -240,7 +242,9 @@ export class HelpAskActions {
       select: { title: true, error: true, failureKind: true },
     });
     if (!session || (session.error === null && session.failureKind === null)) return null;
-    const message = await this.autoRetry.retryMessage(viewerFrom(account).ownerId, id);
+    const { ownerId: accountId, people: [personId] } = viewerFrom(account);
+    if (personId !== accountId && (await answerersOf(this.prisma, accountId, [{ sessionId: id }]))[0] !== personId) return null;
+    const message = await this.autoRetry.retryMessage(accountId, id);
     if (!message.text || message.sessionMessage) return null;
     return {
       kind: GUIDE_RESEND,
@@ -305,7 +309,8 @@ export class HelpAskActions {
    * reads `stale`. A message is re-sent through the session's own Retry (`resendRetryMessage`, which sends a failed
    * message at most once however often it is asked), and only while it is still the message the card showed and the
    * person still sees the session. A card about another account than `account`, which the request acts in, is refused
-   * and goes on waiting (409 GUIDE_ACTION_OTHER_ACCOUNT).
+   * and goes on waiting (409 GUIDE_ACTION_OTHER_ACCOUNT), and so is one about a session put in somebody else's charge
+   * since (403 NOT_IN_CHARGE).
    */
   async approve(ownerId: string, askId: string, actionId: string, client: string | null, account: WorkReader): Promise<void> {
     const row = await this.own(ownerId, askId, actionId);
@@ -336,10 +341,11 @@ export class HelpAskActions {
     const { sessionId, text } = row.payload as unknown as ResendPayload;
     const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { ownerId: true } });
     if (session && session.ownerId !== accountId) throw otherAccount();
+    const seen = await this.prisma.session.findFirst({ where: { ...seenWhere(account, 'session'), id: sessionId }, select: { id: true } });
+    if (seen) await assertInCharge(this.prisma, accountId, ownerId, { sessionId });
     const taken = await this.prisma.ownerRequest.updateMany({ where: pending, data: decided(new Date()) });
     if (taken.count !== 1) throw notPending('decided');
     try {
-      const seen = await this.prisma.session.findFirst({ where: { ...seenWhere(account, 'session'), id: sessionId }, select: { id: true } });
       if (!seen) throw new NotFoundException('session not found');
       const now = await this.autoRetry?.retryMessage(accountId, sessionId);
       if (!now || now.text.slice(0, RESEND_TEXT_CHARS) !== text) throw new ConflictException('the session moved on');
