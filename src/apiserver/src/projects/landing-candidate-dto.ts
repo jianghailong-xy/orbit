@@ -11,7 +11,7 @@ import type {
   ProjectLandingPlanDto,
   ProjectLandingPlanStepDto,
 } from '@orbit/shared';
-import { ownerReviewHolderOf } from './landing-owner-review';
+import { isQueuedPass, ownerReviewHolderOf, shownCandidateState } from './landing-owner-review';
 import type { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service';
@@ -55,6 +55,7 @@ export interface LandingCandidateHydrationRow {
   ownerBrief?: string | null;
   planAmendCount?: number;
   ownerApprovalQueuedAt?: Date | null;
+  approvalQueuedBy?: string | null;
   pullRequestId: string | null;
   landedSha: string | null;
   createdAt: Date;
@@ -150,10 +151,12 @@ async function replacementsOf(
 export async function hydrateLandingCandidateDtos(
   prisma: HydrationPrisma,
   ownerId: string,
-  candidates: readonly LandingCandidateHydrationRow[],
+  rows: readonly LandingCandidateHydrationRow[],
   options: HydrateLandingCandidateDtosOptions = {},
 ): Promise<ProjectLandingCandidateDto[]> {
-  if (candidates.length === 0) return [];
+  if (rows.length === 0) return [];
+  // A PASS queued behind its serial line reads as LANDING throughout, never as the owner's to act on.
+  const candidates = rows.map((row) => ({ ...row, state: shownCandidateState(row), landingQueued: isQueuedPass(row) }));
   const now = options.now ?? new Date();
   const candidateIds = candidates.map((c) => c.id);
   const missingLandingIds = candidates
@@ -452,6 +455,7 @@ export async function hydrateLandingCandidateDtos(
       ownerBrief: c.ownerBrief ?? null,
       planAmendCount: c.planAmendCount ?? 0,
       approvalQueued: c.state === 'AWAITING_OWNER' && (c.ownerApprovalQueuedAt ?? null) !== null,
+      ...(c.landingQueued ? { landingQueued: true } : {}),
     };
   });
 }

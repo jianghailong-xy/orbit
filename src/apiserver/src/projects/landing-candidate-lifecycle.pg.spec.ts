@@ -823,7 +823,7 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
     assert.ok(queuedJob1, 'LAND_CANDIDATE job must be queued atomically');
     assert.equal(queuedJob1.confirmedAutomatically, false);
 
-    // Concurrent second candidate on the SAME serialKey across projects hits J1 partial unique index -> 409 LANDING_J1_SERIAL_CONFLICT.
+    // A second candidate on the SAME serialKey across projects is queued behind the one LANDING (J1), not refused.
     const cAuto2 = await seedCandidate({
       state: 'JUDGING',
       projectId: j1PeerProjectId,
@@ -832,20 +832,19 @@ test('Agent-First Landing P1d: land_tree authority, owner doors, PR transport, a
       commitSha: '1'.repeat(39) + 'a',
       treeSha: '2'.repeat(39) + 'a',
     });
-    await assert.rejects(
-      () =>
-        policyGate.recordVerdict({
-          ownerId,
-          projectId: j1PeerProjectId,
-          candidateId: cAuto2.candidateId,
-          actingSessionId: gateSession3,
-          rawVerdict: { verdict: 'PASS', summary: 'Competing landing' },
-        }),
-      (err: { getResponse?: () => { code?: string }; status?: number }) =>
-        err.status === 409 && err.getResponse?.()?.code === 'LANDING_J1_SERIAL_CONFLICT',
-    );
+    const resAuto2 = await policyGate.recordVerdict({
+      ownerId,
+      projectId: j1PeerProjectId,
+      candidateId: cAuto2.candidateId,
+      actingSessionId: gateSession3,
+      rawVerdict: { verdict: 'PASS', summary: 'Competing landing' },
+    });
+    assert.equal(resAuto2.candidateState, 'LANDING');
+    assert.equal(resAuto2.landingQueued, true);
+    assert.equal(resAuto2.landJobId, null);
     const cAuto2After = await prisma.projectLandingCandidate.findUniqueOrThrow({ where: { id: cAuto2.candidateId } });
-    assert.equal(cAuto2After.state, 'JUDGING');
+    assert.equal(cAuto2After.state, 'AWAITING_OWNER');
+    assert.equal(cAuto2After.gateVerdict, 'PASS');
 
     // Defense-in-depth handOut refusal: bump policyRevision while LAND_CANDIDATE is QUEUED.
     await prisma.projectLandingPolicy.update({ where: { projectId }, data: { policyRevision: 2 } });

@@ -10,7 +10,7 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -167,6 +167,7 @@ import {
   ClaudeHistoryTranscript,
   RunnerClaudeHistoryResult,
   RunnerDirProbeResult,
+  RunnerGuideProbeResult,
   RunnerRegisterRequest,
   RunnerRegisterResponse,
   RunnerRepoCleanupResult,
@@ -584,6 +585,7 @@ import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../com
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
 import { readDirProbeResult } from '../runners/dir-probe';
+import { HelpAskProbes } from '../help/help-ask-probes';
 import { readRunnerRepoHealth, sanitizeRunnerRepoHealth, workspacesWithChangedRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
@@ -1124,6 +1126,8 @@ interface HandedTurn {
 // is swallowing the message, and a fourth hand-over asks the same question the last three asked.
 /** The subtype a runner completes a `setconfig` turn with (runner-go claude_setconfig.go subtypeSetConfig). */
 const TURN_COMPLETE_SETCONFIG = 'setconfig';
+const TURN_COMPLETE_DELIVERY_UNCONFIRMED = 'delivery_unconfirmed';
+const TURN_COMPLETE_DELIVERY_FAILED = 'delivery_failed';
 
 // See the delivery count in `turnComplete` for what it bounds and how it is spent.
 const UNANSWERED_DELIVERY_BUDGET = 3;
@@ -1873,6 +1877,15 @@ export class RunnerApiController {
   @Inject(CreateRequestReceipts)
   private readonly createReceipts?: CreateRequestReceipts;
 
+  /**
+   * The guide's machine checks (docs/guide-in-ask-design.md §4.4): the heartbeat hands a waiting collection to a
+   * runner that declares guide-probe/v1, and its redacted answer is stored for the person to read. Property-injected
+   * for the same reason; with none, no collection is handed over.
+   */
+  @Optional()
+  @Inject(HelpAskProbes)
+  private readonly guideProbes?: HelpAskProbes;
+
   /** Agent-First Landing §6.4.1: a sandboxed SHELL step's sandbox, per claim. Property-injected for the same reason. */
   @Optional()
   @Inject(SandboxControl)
@@ -2230,18 +2243,10 @@ export class RunnerApiController {
     /** The headers a process declares, as the link gateway forwards them from its Hello. */
     @Headers() headers?: Record<string, string | string[] | undefined>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
-    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
-    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
-      ? await this.queuedGateSnapshot(runner.id)
-      : undefined;
-    try {
-      if (link?.admission) {
-        return await this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
-      }
-      return await this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
-    } finally {
-      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
+    if (link?.admission) {
+      return this.linkHeartbeat(runner.id, dto, { capabilities, providerHeader, osHeader, all: headers ?? {} }, link, link.admission);
     }
+    return this.reconcileHeartbeat(runner, dto, capabilities, providerHeader, osHeader, managedInstance, link);
   }
 
   /**
@@ -2335,6 +2340,9 @@ export class RunnerApiController {
         // The plan usage it overwrote was read with the beat (planUsageRead): a plan that changed makes trials due.
         if (written.planUsageStored && row.planUsageRead && verdict.reports.includes('planUsage')) {
           await this.makePlanChangeTrialsDue(runnerId, admission.ownerId, row.planUsage, dto?.planUsage);
+        }
+        for (const sessionId of written.diskHoldChangedSessions) {
+          this.realtime.publishSessionUpdated(sessionId);
         }
         if (reposChanged) {
           for (const workspaceId of workspacesWithChangedRepoHealth(priorRepoHealth, sanitizeRunnerRepoHealth(dto.repos) ?? [])) {
@@ -2491,7 +2499,14 @@ export class RunnerApiController {
         ...(dto?.expiredCommitErrors ?? []).map((e) => e?.sessionId),
       ], (runner as { ownerId?: string }).ownerId);
     }
-    // The reports a link beat's full reconcile could not write, which it leaves unrecorded for the next beat to write.
+    // Disk probes and Cloud Runner memory readings can change a hold without touching the Session row.
+    // Quiet/report link beats handle disk-hold flips inside writeLinkBeatReports (and non-managed runners
+    // have no memory gate); full reconciles (HTTPS, managed runners, FULL link beats) snapshot here.
+    const gates = dto?.resources != null || (dto?.agentDirProbes?.length ?? 0) > 0
+      ? await this.queuedGateSnapshot(runner.id)
+      : undefined;
+    try {
+      // The reports a link beat's full reconcile could not write, which it leaves unrecorded for the next beat to write.
     const unwritten = new Set<HeartbeatFactKind>();
     const reportedEngines = dto?.engines == null ? null : (sanitizeRunnerEngines(dto.engines) ?? []);
     // Whether each engine is signed in, as the runner list says it: an engine whose Default the owner
@@ -3040,6 +3055,7 @@ export class RunnerApiController {
     let repoCleanupRequest: RunnerHeartbeatResponse['repoCleanupRequest'];
     let claudeHistoryRequest: RunnerHeartbeatResponse['claudeHistoryRequest'];
     let dirProbeRequest: RunnerHeartbeatResponse['dirProbeRequest'];
+    let guideProbeRequest: RunnerHeartbeatResponse['guideProbeRequest'];
     let refreshModelCatalog: RunnerHeartbeatResponse['refreshModelCatalog'];
     let checkSelfUpdate: RunnerHeartbeatResponse['checkSelfUpdate'];
     let postponeSelfUpdateUntil: RunnerHeartbeatResponse['postponeSelfUpdateUntil'];
@@ -3109,6 +3125,11 @@ export class RunnerApiController {
       repoCleanupRequest = await this.drainRepoCleanupRequest(runner.id);
       claudeHistoryRequest = await this.drainClaudeHistoryRequest(runner.id);
       dirProbeRequest = await this.drainDirProbeRequest(runner.id);
+      // The guide's checks go only to a process that says it runs them and redacts what it collects: an older
+      // runner is never asked, and the person is told it needs an update (HelpAskProbes.offer).
+      if (this.guideProbes && runnerSupportsCapability(capabilities, GUIDE_PROBE_CAPABILITY)) {
+        guideProbeRequest = await this.guideProbes.drain(runner.id);
+      }
       // The directories to stat before the next heartbeat. Sent every cycle rather than on
       // change, so an edited path is picked up without any invalidation to get wrong, and the
       // runner never has to hold a workspace list of its own. After the relays on purpose: it is
@@ -3278,6 +3299,7 @@ export class RunnerApiController {
       ...(claudeHistoryRequest ? { claudeHistoryRequest } : {}),
       // The same, for the directory probe: only on the beat that hands one over.
       ...(dirProbeRequest ? { dirProbeRequest } : {}),
+      ...(guideProbeRequest ? { guideProbeRequest } : {}),
       // Present only when this beat claimed something, for the same reason.
       ...(integrationJobs ? { integrationJobs } : {}),
       ...(wikiRepoOps ? { wikiRepoOps } : {}),
@@ -3303,8 +3325,11 @@ export class RunnerApiController {
       // Only on a link call, which the gateway takes it out of: an HTTPS response keeps its shape.
       ...(linkHints ? { linkHints } : {}),
     };
-    if (linkBeat) await this.recordLinkBeatReconcile(runner.id, linkBeat, answer, unwritten);
-    return answer;
+      if (linkBeat) await this.recordLinkBeatReconcile(runner.id, linkBeat, answer, unwritten);
+      return answer;
+    } finally {
+      if (gates) await this.publishQueuedGateChanges(runner.id, gates);
+    }
   }
 
   /**
@@ -4013,6 +4038,23 @@ export class RunnerApiController {
       data: { dirProbeStatus: 'done', dirProbeResult: answer as unknown as Prisma.InputJsonValue },
     });
     return { ok: true, applied: stored.count > 0 };
+  }
+
+  /**
+   * POST /runner/guide-probe-result — what this runner collected for the guide (docs/guide-in-ask-design.md §4.4),
+   * redacted before it left the machine. Stored only for the collection this runner was handed and has not answered,
+   * and only what was asked for: the body is re-read against the request rather than trusted
+   * (HelpAskProbes.store). It is held for the person to read; the model sees none of it until they send it.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('guide-probe-result')
+  @HttpCode(200)
+  async guideProbeResult(
+    @CurrentRunner() runner: { id: string },
+    @Body() body: RunnerGuideProbeResult,
+  ) {
+    if (!this.guideProbes) return { ok: true, applied: false };
+    return this.guideProbes.store(runner.id, body);
   }
 
   /**
@@ -8542,6 +8584,13 @@ export class RunnerApiController {
       // decision ④, §10). It ran, so it is answered and billed like any turn, and it is not replayed; but the session
       // does not fail: it rests resumable with the stopped sentence, or waits under the hold when messages are queued.
       const regionStopped = dto.subtype === CLAUDE_REGION_STOPPED_SUBTYPE;
+      // An unconfirmed delivery means the runner cannot prove whether the engine received the
+      // message, so auto-retrying or requeuing to PENDING could duplicate side effects. Settle
+      // the turn ANSWERED and leave retrying to the user's explicit manual action.
+      const deliveryUnconfirmed =
+        dto.subtype === TURN_COMPLETE_DELIVERY_UNCONFIRMED
+        || (dto.subtype === TURN_COMPLETE_DELIVERY_FAILED
+          && Boolean(dto.result?.includes('delivery unconfirmed:') || dto.error?.includes('delivery unconfirmed:')));
       // A turn that failed mid-run (e.g. an API/content-filter error the workspace couldn't
       // recover from — the runner reports such turns as FAILED) would otherwise park at
       // AWAITING_INPUT, which is indistinguishable from an ordinary idle session: the list
@@ -8637,6 +8686,7 @@ export class RunnerApiController {
         && await stopOvertookTarget(tx, sessionId, completedTurn.seq);
       const unanswered =
         !regionStopped
+        && !deliveryUnconfirmed
         && !settledByItsRun
         && !stoppedUnrun
         && completedTurn?.kind === 'message'
@@ -8713,6 +8763,7 @@ export class RunnerApiController {
         dto.status === RunStatus.FAILED
         // A region stop is no credential's failure: the session waits under the hold (§10, §11).
         && !regionStopped
+        && !deliveryUnconfirmed
         && completedTurn?.kind === 'message'
         && current.retryAt == null
         // Only a configured provider's slug can name a pool, as in quotaRetryAt.

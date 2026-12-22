@@ -1,3 +1,4 @@
+import { GuideSession } from './help/HelpLearnMore';
 import { useContext, useMemo, type ComponentProps, type ContextType } from 'react';
 import type { SubagentRunView } from '@orbit/shared';
 import { useNavigate } from 'react-router-dom';
@@ -156,6 +157,7 @@ export function SessionConversation({
   const questionTranslations = useQuestionTranslations(sessionId, stream.approvals, translationIsOn);
   return (
     <SessionNavCtx.Provider value={(rawId) => navigate(`/sessions/${encodeId(rawId)}`)}>
+      <GuideSession.Provider value={sessionId}>
       <SessionProjectIdCtx.Provider value={projectId}>
       <LandingCandidateClaimCtx.Provider value={onClaimLandingCandidate}>
       <EventFullCtx.Provider value={stream.fetchEventFull}>
@@ -220,6 +222,7 @@ export function SessionConversation({
       </EventFullCtx.Provider>
       </LandingCandidateClaimCtx.Provider>
       </SessionProjectIdCtx.Provider>
+      </GuideSession.Provider>
     </SessionNavCtx.Provider>
   );
 }
