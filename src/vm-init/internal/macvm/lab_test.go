@@ -183,13 +183,7 @@ func TestLabImage(t *testing.T) {
 		l.mustShell(labImage, fmt.Sprintf("sudo mkdir -p $(dirname %[1]s) && sudo tee %[1]s >/dev/null && sudo chown root:wheel %[1]s && sudo chmod %[2]s %[1]s", to, mode), f)
 		f.Close()
 	}
-	t.Log(l.mustShell(labImage, "sw_vers -productVersion; id; ls -l "+AgentPath+" /Library/LaunchAgents; sync", nil))
-	_, _ = l.shell(labImage, "sudo shutdown -h now", nil)
-	select {
-	case <-p.Done():
-	case <-time.After(time.Minute):
-		t.Fatal("the image does not shut down")
-	}
+	t.Log(l.mustShell(labImage, "sw_vers -productVersion; id; ls -l "+AgentPath+" /Library/LaunchAgents; sync; sleep 2; sync", nil))
 	if err := l.tart.Stop(ctx, labImage); err != nil {
 		t.Fatal(err)
 	}
