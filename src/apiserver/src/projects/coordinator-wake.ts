@@ -969,9 +969,9 @@ export function unmergedLineVersion(work: readonly UnmergedLineWork[]): string {
  * later commit, an acceptance task's own branch, a task that serves no criterion at all. This is
  * the fact about THAT, and it is why it is cut on the project and not on a criterion.
  *
- * The version moves when the leftover MOVES — a second commit, another task joining it — and stands
- * still while anything else is written, so a settled project does not wake its coordinator twice
- * about one situation. It is `null` for no leftover at all, which is the ordinary end of a project
+ * The version moves when the leftover MOVES — a second commit, another task joining it, one of them
+ * landing — and stands still while anything else is written. A leftover that only got shorter is a
+ * new version but no news, and the producer does not deliver it. It is `null` for no leftover at all, which is the ordinary end of a project
  * that merged everything it made, and the whole of the negative half of this rule.
  */
 export function projectSettledUnmergedFact(

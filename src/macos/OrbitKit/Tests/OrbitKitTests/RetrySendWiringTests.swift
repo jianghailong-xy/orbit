@@ -518,6 +518,13 @@ final class RetrySendWiringTests: XCTestCase {
         XCTAssertTrue(uncommented.contains("console.isSignInFailureResolved("))
     }
 
+    /// The sign-in card's `body` records a signed-out probe as it reads it. Observed, that write
+    /// invalidated the cards reading it and spun the main thread until iOS killed the app (0x8BADF00D).
+    func testRecordingASignedOutProbeDoesNotInvalidateTheCardsReadingIt() throws {
+        XCTAssertTrue(try source(Self.consolePath)
+            .contains("@ObservationIgnored private var sawSignedOutScopes: Set<String>"))
+    }
+
     /// `send`'s body, from its signature to the accessor below it. Read through one helper because
     /// the signature is what this work changes, and three copies of it would each have to be
     /// rewritten to say the same thing.

@@ -1,0 +1,71 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Wiki page search</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+html,body{background:#eef0f3!important;height:auto!important;overflow:visible!important;margin:0}
+*{animation:none!important}
+.part{width:1440px;box-sizing:border-box;padding:32px 40px 40px;background:#eef0f3;color:#1f2329;font-size:14px}
+.part>h2{margin:0 0 4px;font-size:22px}.part>p{margin:0 0 20px;color:#646a73;font-size:15px}
+.cap{margin:0 0 10px;font-size:14px;font-weight:600}.cap small{font-weight:400;color:#646a73;font-size:13px;margin-left:6px}
+.ssearch-head-icon{display:inline-flex}svg.i{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.win{position:relative;width:1360px;height:800px;display:flex;overflow:hidden;border:1px solid #d5d8de;border-radius:12px;background:var(--bg-base);box-shadow:0 8px 28px rgba(31,35,41,.10)}
+.app{width:200px;flex:none;border-right:1px solid var(--border-subtle);padding:18px 10px;box-sizing:border-box;font-size:14px}
+.app b{display:block;font-size:17px;margin:0 8px 14px}.app div{display:flex;gap:10px;align-items:center;height:34px;padding:0 8px;border-radius:6px}
+.app .on{background:var(--brand-tint);color:var(--brand)}
+.col{width:264px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--border-subtle);background:var(--bg-raised);padding:16px 0 0 24px;box-sizing:border-box}
+.col .top{padding:0 16px 10px 0}.col h1{margin:2px 0 0;font-size:20px;display:flex;align-items:center;gap:6px}.col h1 svg{font-size:12px;color:var(--text-3)}
+.col .wk-search{margin:10px 0 0}
+.col .wk-toc{flex:1;padding:4px 10px 0 0;overflow:hidden;margin-left:0}
+.foot{display:flex;gap:8px;padding:10px 0 12px;border-top:1px solid var(--border-subtle)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:6px;font-size:13px;box-sizing:border-box}
+.page{flex:1;padding:26px 48px;font-size:15px;line-height:26px;overflow:hidden}.page h3{font-size:26px;line-height:34px;margin:12px 0 4px}.page h4{font-size:18px;margin:22px 0 4px}.page p{margin:0 0 10px}.crumb{font-size:13px;color:var(--text-3)}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.38);display:flex;justify-content:center;align-items:flex-start;padding-top:88px}
+.pal{width:640px;border-radius:10px;overflow:hidden;background:var(--bg-raised);box-shadow:0 12px 40px rgba(0,0,0,.18);color:var(--text-1);font-size:14px;line-height:1.5}
+.pal .ssearch-list{max-height:none}
+.pal .typed{flex:1;font-size:16px}.pal .typed.ph{color:var(--text-4)}.pal .typed:not(.ph)::after,.caret::after{content:'';display:inline-block;width:1.5px;height:19px;margin-left:1px;background:var(--brand);vertical-align:-4px}
+.grp{padding:12px 16px 4px;font-size:12px;font-weight:600;color:var(--text-3)}.grp span{font-weight:400;margin-left:4px}
+.docico{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;color:var(--text-3);font-size:16px}
+.sec{color:var(--text-3);margin:0 5px}.act{display:flex;align-items:center;gap:12px;padding:9px 16px;color:var(--brand)}.act.active{background:var(--brand-tint)}
+.wname{margin-left:auto;flex:none;font-size:12px;color:var(--text-3);display:inline-flex;gap:5px;align-items:center}
+.say{padding:26px 16px 18px;text-align:center;color:var(--text-2)}.say small{display:block;color:var(--text-3);font-size:13px;margin-top:2px}
+.act.mid{justify-content:center;border-top:1px solid var(--border-subtle)}
+.err{color:var(--error)}
+.grid{display:grid;grid-template-columns:640px 640px;gap:28px 80px}.grid .pal{border:1px solid #d5d8de;box-shadow:0 4px 14px rgba(31,35,41,.08)}
+.phones{display:flex;gap:60px}.ph-w{width:390px}.phone{position:relative;width:390px;height:760px;border:1px solid #cfd3da;border-radius:36px;overflow:hidden;background:var(--bg-base);box-sizing:border-box;padding:22px 16px}
+.phone .wk-search{height:40px;margin:14px 0}.ib{display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:8px;font-size:16px;color:var(--text-2)}
+.card{border:1px solid var(--border);border-radius:10px;margin-bottom:12px;padding:4px 14px}.card div{padding:11px 0;border-top:1px solid var(--border-subtle)}.card div:first-child{border:0;font-weight:600}
+.new{outline:2px solid #fa8c16;outline-offset:3px}
+.phone .pal{position:absolute;left:12px;right:12px;top:56px;width:auto}.phone .scrim{padding:0}
+</style></head><body><script>
+const I={search:'<circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/>',book:'<path d="M3 2.5h10v11H4.5A1.5 1.5 0 0 1 3 12zM3 12a1.5 1.5 0 0 1 1.5-1.5H13"/>',doc:'<path d="M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M5.5 8h5M5.5 11h5"/>',x:'<path d="m4 4 8 8M12 4l-8 8"/>',down:'<path d="m3 6 5 5 5-5"/>',left:'<path d="M13 8H3M7 4 3 8l4 4"/>',home:'<path d="M2 8 8 2.5 14 8M4 7v6.5h8V7"/>',grid:'<path d="M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z"/>',list:'<path d="M5.5 4H14M5.5 8H14M5.5 12H14M2.5 4h.1M2.5 8h.1M2.5 12h.1"/>',clock:'<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',warn:'<path d="M8 2 14.5 13.5h-13zM8 6.5v3M8 11.6v.1"/>',fork:'<circle cx="4" cy="3.5" r="1.5"/><circle cx="12" cy="3.5" r="1.5"/><circle cx="8" cy="12.5" r="1.5"/><path d="M4 5c0 3 4 2.500 4 6M12 5c0 3-4 2.500-4 6"/>',tag:'<path d="M2 2h6l6 6-6 6-6-6zM5 5h.1"/>',ok:'<path d="m3 8.500 3.200 3L13 4.500"/>',redo:'<path d="M13 8a5 5 0 1 1-1.500-3.500M13 2v3h-3"/>'};
+const i=n=>`<svg class="i ic" viewBox="0 0 16 16">${I[n]}</svg>`;
+const chip=n=>`<span class="ssearch-scope">${i('book')}<span class="ssearch-scope-name">${n}</span><span class="ssearch-scope-remove">${i('x')}</span></span>`;
+const box=(c='',t='Search the wiki')=>`<div class="wk-search ${c}">${i('search')}<span class="grow">${t}</span></div>`;
+const D=(t,s,sn,w,a)=>`<div class="ssearch-row${a?' active':''}"><span class="docico">${i('doc')}</span><div class="ssearch-body"><div class="ssearch-title-line"><span class="ssearch-title">${t}<span class="sec">›</span>${s}</span>${w?`<span class="wname">${i('book')}${w}</span>`:''}</div><div class="ssearch-snippet">${sn}</div></div></div>`;
+const E=(k,ic,t,tr,tone,top,w)=>`<div class="ssearch-row"><span class="wk-kind">${i(ic)}</span><div class="ssearch-body"><div class="ssearch-title-line"><span class="ssearch-title">${t}</span><span class="tdp-badge tone-${tone}">${tr}</span>${w?`<span class="wname">${i('book')}${w}</span>`:''}</div><div class="ssearch-meta"><span class="ssearch-workspace">${k}</span><span>${top}</span><span class="ok">Verified</span></div></div></div>`;
+const G=(t,n)=>`<div class="grp">${t}<span>${n}</span></div>`;
+const P=(sc,q,body,foot)=>`<div class="pal"><div class="ssearch-head"><span class="ssearch-head-icon">${i('search')}</span>${sc?chip(sc):''}<span class="typed${q?'':' ph'}">${q||'Search all wikis'}</span></div><div class="ssearch-list">${body}</div><div class="ssearch-foot"><span>${foot}</span><span class="ssearch-keys"><kbd>↑↓</kbd> navigate <kbd>↵</kbd> open <kbd>esc</kbd> close</span></div></div>`;
+const m=s=>s.replace(/\[(.+?)\]/g,'<mark>$1</mark>');
+const docs=n=>[D('Session runtime','Recovery',m('The runner renews its [lease] every 20 s; after [expiry] another runner may claim the turn.'),0,1),D('Session runtime','Dequeue order',m('A turn whose [lease] reached [expiry] goes back to the head of the queue.')),D('Wiki maintenance','Jobs and workers',m('Each job holds a [lease], and its [expiry] is what lets a second worker take over.')),D('Cloud sandboxes','Idle stop',m('Waking a sandbox extends the [lease]; [expiry] stops it and keeps its disk.')),D('Runner protocol','Heartbeats',m('A missed heartbeat does not end the [lease] early, only [expiry] does.'))].slice(0,n).join('');
+const ents=n=>[E('Pitfall','warn','Lease expiry is read from the database clock','Confirmed','blue','session-runtime'),E('Decision','fork','One lease per turn, not per session','Owner','owner','session-runtime')].slice(0,n).join('');
+const all=`<div class="act">${i('down')}Show all 12 sections</div>`;
+const side=`<div class="app"><b>Orbit</b><div>${i('grid')}Projects</div><div>${i('ok')}Tasks</div><div class="on">${i('book')}Wiki</div></div>`;
+const T=(ic,l,c='')=>`<div class="wk-toc-item ${c}"><span class="tp-ico">${i(ic)}</span><span class="lb">${l}</span></div>`;
+const N=(n,l,c='')=>`<div class="wk-toc-item ${c}"><span class="no">${n}</span><span class="lb">${l}</span></div>`;
+const col=h=>`<div class="col"><div class="top"><span class="wk-all-wikis-back">${i('left')}All wikis</span><h1>orbit ${i('down')}</h1>${box(h)}</div><div class="wk-toc">${T('home','Home')}${T('grid','Browse by category')}${T('list','A–Z index')}${T('doc','Plan')}${T('clock','Activity')}<div class="wk-toc-sep"></div><div class="wk-toc-cat">Sessions</div>${N('3.1','Session runtime','doc active')}${N('1','Dequeue order','sec')}${N('2','Recovery','sec active')}${N('3','Turn states','sec')}${N('3.2','Live stream and push','doc')}${N('3.3','Message routing','doc')}<div class="wk-toc-cat">Runners</div>${N('4.1','Runner protocol','doc')}${N('4.2','Cloud sandboxes','doc')}</div><div class="foot"><span class="btn">Settings</span><span class="btn">Share</span></div></div>`;
+const text=`<div class="crumb">Sessions</div><h3>Session runtime</h3><p>How a turn is queued, claimed by a runner, and brought back when that runner goes away.</p><h4>Dequeue order</h4><p>Turns of one session run in order. A turn whose lease reached expiry goes back to the head of the queue.</p><h4>Recovery</h4><p>The runner renews its lease every 20 s; after expiry another runner may claim the turn. The new runner reads the transcript before it continues, so nothing already said is said twice.</p><p>A recovered turn keeps its number and its place in the conversation.</p>`;
+const win=(h,o='')=>`<div class="win">${side}${col(h)}<div class="page">${text}</div>${o}</div>`;
+const part=(t,p,b)=>`<section class="part"><h2>${t}</h2><p>${p}</p>${b}</section>`;
+const C=(t,s,b)=>`<div><div class="cap">${t}<small>${s}</small></div>${b}</div>`;
+document.body.innerHTML=
+part('1 · Desktop: search is back in the wiki’s column','It stays under the wiki’s name while the directory and the page scroll. Orange marks what is new.',win('new'))+
+part('2 · Desktop: results','Opens the existing search palette, limited to this wiki. Documents come first and open at the matching section.',win('',`<div class="scrim">${P('orbit','lease expiry',G('Documents',12)+docs(5)+all+G('Entries',2)+ents(2),'12 sections · 2 entries')}</div>`))+
+part('3 · Other states','Blue rows are reached with the arrow keys and run with Enter.',`<div class="grid">${
+C('All wikis','after removing the chip',P('', 'lease expiry',G('Documents',2)+D('Session runtime','Recovery',m('The runner renews its [lease] every 20 s; after [expiry] another runner may claim…'),'orbit',1)+D('Billing service','Seat leases',m('A seat [lease] ends at [expiry] unless the member signs in again.'),'billing')+G('Entries',1)+E('Pitfall','warn','Lease expiry is read from the database clock','Confirmed','blue','session-runtime','orbit'),'2 sections · 1 entry in all wikis'))}${
+C('Two letters, or a file path','only entries can answer',P('orbit','db',G('Entries',2)+E('Convention','tag','DB writes are listed in the inventory','Confirmed','blue','database')+E('Pitfall','warn','DB clock and host clock can differ','Auto','muted','database'),'Entries only. Type 3 characters to search documents.'))}${
+C('No results','',P('orbit','lease renewal cron','<div class="say">No matches in orbit</div><div class="act mid active">'+i('book')+'Search all wikis</div>','0 results'))}${
+C('Search failed','never shown as “no results”',P('orbit','lease expiry','<div class="say"><span class="err">Search failed</span></div><div class="act mid active">'+i('redo')+'Retry</div>','Search failed'))}</div>`)+
+part('4 · Web on a phone','The home keeps its box. Reading pages have no search today and get an icon. The native apps keep the search on their wiki home and gain document rows.',`<div class="phones">${
+C('Home','as today',`<div class="phone"><span class="wk-all-wikis-back">${i('left')}All wikis</span><h1 style="margin:0;font-size:24px">orbit</h1>${box()}<div class="card"><div>Sessions</div><div>Session runtime</div><div>Live stream and push</div><div>Message routing</div></div><div class="card"><div>Runners</div><div>Runner protocol</div><div>Cloud sandboxes</div></div></div>`)}${
+C('Reading a document','new search icon',`<div class="phone"><div style="display:flex;align-items:center;gap:8px"><span class="ib">${i('left')}</span><span style="flex:1" class="crumb">Sessions</span><span class="ib new">${i('search')}</span><span class="ib">${i('list')}</span></div><div class="page" style="padding:8px 0">${text.replace('<div class="crumb">Sessions</div>','')}</div></div>`)}${
+C('Results','same palette',`<div class="phone"><div class="scrim">${P('orbit','lease expiry',G('Documents',12)+docs(5)+all+G('Entries',2)+ents(2),'12 sections · 2 entries').replace(/<span class="ssearch-keys">.*?<\/span>/,'')}</div></div>`)}</div>`);
+</script></body></html>

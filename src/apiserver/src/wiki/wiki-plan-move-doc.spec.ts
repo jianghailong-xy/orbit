@@ -37,7 +37,7 @@ test('a document that keeps its category keeps its place', () => {
   assert.equal(plan.docs[1]!.title, 'renamed');
 });
 
-test('the card numbers a new document as the press will, behind one that moved into its category', () => {
+test('the card numbers its documents as the press will, moved, new and shifted ones alike', () => {
   const input = (slug: string, category: string) => {
     const one = { ...doc(slug, category), length: { min: 1000, max: 5000 } } as Record<string, unknown>;
     delete one.lengthMin;
@@ -45,8 +45,10 @@ test('the card numbers a new document as the press will, behind one that moved i
     delete one.extra;
     return one;
   };
-  // b3 goes after b2; a1 then joins b after b3, so b3 is 2.3. A1 kept at its old place would have made b3 2.4.
-  const change: WikiPlanCardChange = { baseVersion: 4, version: null, categories: [], docs: [input('b3', 'b'), input('a1', 'b')] as unknown as WikiPlanCardChange['docs'] };
+  // b3 goes after b2 and a1 joins b after b3; a2, whose title changes, moves up into the place a1 left.
+  const change: WikiPlanCardChange = { baseVersion: 4, version: null, categories: [], docs: [input('b3', 'b'), input('a1', 'b'), { ...input('a2', 'a'), title: 'renamed' }] as unknown as WikiPlanCardChange['docs'] };
   const view = wikiPlanCardChangeOf({ categories, docs } as unknown as Base, change);
-  assert.deepEqual(view.docs.map((one) => [one.slug, one.number]), [['b3', '2.3'], ['a1', '1.1']]);
+  assert.deepEqual(view.docs.map((one) => [one.slug, one.number]), [['a2', '1.1'], ['b3', '2.3'], ['a1', '2.4']]);
+  const pressed = change.docs.reduce((plan, next) => applyChange(plan, next as unknown as Doc, null), { categories, docs, newFields: [] } as unknown as Content);
+  assert.deepEqual(pressed.docs.map((one) => one.slug), ['a2', 'a3', 'b1', 'b2', 'b3', 'a1']);
 });
