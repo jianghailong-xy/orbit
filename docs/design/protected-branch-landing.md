@@ -126,6 +126,7 @@ answer on the attempt (`land_via`):
    capability (§9): `PUSH`, as today. A GH006 or GH013 refusal then names which of the two to fix.
 4. The workspace's landing mode is `PUSH_AS_ME` and the owner's GitHub connection is live: `PUSH_AS_ME`. This is a direct
    push with the owner's token, and a pull request when GitHub refuses it.
+   In a team "the owner" is the member the landing answers to (docs/team-design.md §8.2).
 5. Otherwise: `PULL_REQUEST`. This is a direct push with today's credentials, and a pull request when GitHub refuses it.
 
 A landing subject that already has an open Orbit pull request finishes through it, whatever the rules above say now.

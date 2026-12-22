@@ -407,7 +407,10 @@ Account.seats  Int                    TEAM only: the seats paid for
 A member is one person in several accounts. These surfaces are per person and have to span accounts:
 
 - **Notifications and badges.** Device tokens are the person's. A push names the account it came from, the app
-  badge adds up the person's accounts, and the switcher shows a count beside each.
+  badge adds up the person's accounts, and the switcher shows a count beside each. Each alert goes to the one
+  person it waits on (§5): a permission prompt to the member whose turn is running, a reply to whoever sent the
+  message, everything else to the one the work answers to. The counts are of the same: another member's work is not
+  counted, shared or not.
 - **Realtime.** The control stream is opened per owner (`realtime/open-list-hints.ts`). A client opens the stream
   of the account it is showing, and the server checks membership at subscribe and closes the stream when the
   membership ends.
@@ -415,10 +418,13 @@ A member is one person in several accounts. These surfaces are per person and ha
   providers and secrets belong to the account. `settings_get` and `settings_propose` need the same split, and an
   account setting can be proposed by a MEMBER but confirmed only by an ADMIN.
 - **GitHub.** The GitHub App installation belongs to the account. A member's own GitHub connection stays theirs and
-  is used only to attribute their landings.
+  is used only to attribute their landings: Push as me pushes with the connection of the member the landing answers
+  to, and opens a pull request when that member has none.
 - **Feishu.** A Feishu app belongs to one account, and its events already carry `openId`, the person who acted. In
   a team account `openId` has to map to a member before the action is taken, and an `openId` that maps to nobody
-  is refused. Today every `openId` acts as the app's owner.
+  is refused. The member reaches there what they see in Orbit (§7.1) and nothing more. Each member connects their own
+  Feishu account to the team's app with a code from Settings (`feishu_member`, docs/feishu-bot-design.md §5.3); a
+  personal account's app still acts as its one owner.
 
 ## 9. Delivery, in order
 

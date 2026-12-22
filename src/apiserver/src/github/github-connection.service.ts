@@ -113,7 +113,8 @@ interface Listing {
 /**
  * Each account's GitHub connection (§4 `github_connection`, §5.2): connecting through the App's code
  * flow, disconnecting, and the lists the setup card picks from — all read with the account's own
- * user-to-server token, refreshed when it expires.
+ * user-to-server token, refreshed when it expires. A connection is a person's, so the account here is always a personal
+ * one; `view` and `disconnect` are asked from a team too, and are told the team and the person apart.
  */
 @Injectable()
 export class GithubConnectionService {
@@ -126,11 +127,12 @@ export class GithubConnectionService {
     private readonly github: GithubClient,
   ) {}
 
-  async view(ownerId: string): Promise<GithubIntegrationView> {
+  /** The person's connection, and the GitHub workspaces of the account they are asking in. */
+  async view(ownerId: string, personId = ownerId): Promise<GithubIntegrationView> {
     const where = { ownerId, githubRepoId: { not: null }, ...VISIBLE_WORKSPACE };
     const [app, row, workspaceCount, workspaces] = await Promise.all([
       this.config.credentials(),
-      this.prisma.githubConnection.findUnique({ where: { ownerId } }),
+      this.prisma.githubConnection.findUnique({ where: { ownerId: personId } }),
       this.prisma.workspace.count({ where }),
       this.prisma.workspace.findMany({
         where,
@@ -163,8 +165,8 @@ export class GithubConnectionService {
     if (!app || !row) return { ...base, installations: row ? null : [] };
     try {
       // Read afresh: this page is where someone comes back to after installing the App somewhere.
-      this.listings.delete(ownerId);
-      const listing = await this.listing(ownerId, app);
+      this.listings.delete(personId);
+      const listing = await this.listing(personId, app);
       return { ...base, installations: listing.installations };
     } catch (error) {
       if (error instanceof ConflictException) return { ...base, needsReconnect: true };
@@ -260,10 +262,10 @@ export class GithubConnectionService {
   }
 
   /** Remove the connection, and revoke its token on GitHub (§5.2). Workspaces stay. */
-  async disconnect(ownerId: string): Promise<GithubIntegrationView> {
-    const row = await this.prisma.githubConnection.findUnique({ where: { ownerId } });
+  async disconnect(ownerId: string, personId = ownerId): Promise<GithubIntegrationView> {
+    const row = await this.prisma.githubConnection.findUnique({ where: { ownerId: personId } });
     if (row) await this.prisma.githubConnection.deleteMany({ where: { id: row.id } });
-    this.listings.delete(ownerId);
+    this.listings.delete(personId);
     const app = await this.config.credentials();
     if (row && app) {
       let accessToken: string | null = null;
@@ -276,7 +278,7 @@ export class GithubConnectionService {
       // about expires in its eight hours.
       if (accessToken) await this.github.revoke({ clientId: app.clientId, clientSecret: app.clientSecret, accessToken }).catch(() => undefined);
     }
-    return this.view(ownerId);
+    return this.view(ownerId, personId);
   }
 
   /** §5.2: the repositories the account can pick, most recently pushed first, `q` matched in the full name. */

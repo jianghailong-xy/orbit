@@ -31,6 +31,10 @@ function bindingsOf(header: string | undefined): string[] {
  * deployment's GitHub App, and the repositories and branches it can pick from. A browser session reaches
  * every route; an access token needs `workspaces:write`, since what it reads here is what a workspace is
  * cloned from.
+ *
+ * In a team the connection is still the person's own, the one of their personal account (docs/team-design.md §8.2): an
+ * ADMIN picks a repository from what they can see, and from then on the team's workspace is reached through the App's
+ * installation (github-workspace.service.ts). Nobody connects GitHub for a team, or disconnects somebody else's.
  */
 @UseGuards(JwtAuthGuard)
 @TeamRole('ADMIN')
@@ -40,9 +44,9 @@ export class GithubController {
 
   @Get()
   @PatScope('workspaces:write', { workspaceConfinable: false })
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   read(@CurrentUser() user: AuthUser) {
-    return this.connections.view(user.ownerId);
+    return this.connections.view(user.ownerId, user.actorId);
   }
 
   /**
@@ -53,33 +57,34 @@ export class GithubController {
    */
   @Get('start')
   @PatScope('workspaces:write', { workspaceConfinable: false })
-  @Reads('ownerId')
+  @Reads('actorId')
   async start(@CurrentUser() user: AuthUser, @Res({ passthrough: true }) res: Response, @Query('return') returnTo?: string) {
-    const started = await this.connections.start(user.ownerId, returnTo);
+    const started = await this.connections.start(user.actorId, returnTo);
     res.setHeader('Set-Cookie', githubBindingCookie(started.binding));
     return { authorizationUrl: started.authorizationUrl };
   }
 
   @Delete()
+  @TeamRole('VIEWER')
   @PatScope('workspaces:write', { workspaceConfinable: false })
-  @Reads('ownerId')
+  @Reads('ownerId', 'actorId')
   disconnect(@CurrentUser() user: AuthUser) {
-    return this.connections.disconnect(user.ownerId);
+    return this.connections.disconnect(user.ownerId, user.actorId);
   }
 
   @Get('repos')
   @PatScope('workspaces:write', { workspaceConfinable: false })
-  @Reads('ownerId')
+  @Reads('actorId')
   repositories(@CurrentUser() user: AuthUser, @Query('q') q?: string, @Query('cursor') cursor?: string) {
-    return this.connections.repositories(user.ownerId, q, cursor);
+    return this.connections.repositories(user.actorId, q, cursor);
   }
 
   /** `:id` is GitHub's repository id, and only one of the account's own listing is answered. */
   @Get('repos/:id/branches')
   @PatScope('workspaces:write', { workspaceConfinable: false })
-  @Reads('ownerId')
+  @Reads('actorId')
   branches(@CurrentUser() user: AuthUser, @Param('id') id: string, @Query('q') q?: string) {
-    return this.connections.branches(user.ownerId, id, q);
+    return this.connections.branches(user.actorId, id, q);
   }
 }
 

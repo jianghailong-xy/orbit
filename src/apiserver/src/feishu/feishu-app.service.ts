@@ -12,6 +12,8 @@ import {
   FEISHU_APP_TAKEN,
   FEISHU_OPEN_WORKSPACE_REQUIRED,
   FEISHU_OPEN_WORKSPACE_REQUIRED_MESSAGE,
+  FEISHU_TEAM_MEMBERS_ONLY,
+  FEISHU_TEAM_MEMBERS_ONLY_MESSAGE,
   type FeishuAccessChange,
   type FeishuAccessMode,
   FEISHU_APP_TAKEN_MESSAGE,
@@ -31,6 +33,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
 import { conflictingUniqueKey } from '../tasks/task-supersession';
+import { feishuOpenIdOf } from './feishu-member';
 import { checkCredentials, type CredentialCheck } from './feishu-open-platform';
 import { feishuTiming } from './feishu-timing';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -56,7 +59,7 @@ function secretIsUnreadable(stored: string): boolean {
 }
 
 /** The app as every route answers it: never the secret, in either form. */
-function settingsOf(row: FeishuApp, connectedReplicas: number): FeishuAppSettings {
+function settingsOf(row: FeishuApp, identity: { openId: string | null; name: string | null }, connectedReplicas: number): FeishuAppSettings {
   return {
     platform: row.platform as FeishuPlatform,
     appId: row.appId,
@@ -68,8 +71,8 @@ function settingsOf(row: FeishuApp, connectedReplicas: number): FeishuAppSetting
     showOrbit: row.showOrbit,
     alertsInFeishu: row.alertsInFeishu,
     defaultWorkspaceId: row.defaultWorkspaceId,
-    ownerOpenId: row.ownerOpenId,
-    ownerName: row.ownerName,
+    ownerOpenId: identity.openId,
+    ownerName: identity.name,
     botName: row.botName,
     lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
     lastEventAt: row.lastEventAt?.toISOString() ?? null,
@@ -129,10 +132,18 @@ export class FeishuAppService {
     return row?.allowed ?? true;
   }
 
-  /** `GET /integrations/feishu`: the switch, and the account's app, null while it has none. */
-  async integration(ownerId: string): Promise<FeishuIntegration> {
+  /**
+   * `GET /integrations/feishu`: the switch, and the account's app, null while it has none. The Feishu identity it names is
+   * the app's owner's, and in a team the one `userId` connected themselves (docs/team-design.md §8.2), never another
+   * member's.
+   */
+  async integration(ownerId: string, userId = ownerId): Promise<FeishuIntegration> {
     const [allowed, app] = await Promise.all([this.allowed(), this.prisma.feishuApp.findUnique({ where: { ownerId } })]);
-    return { allowed, app: app ? settingsOf(app, await this.connectedReplicas(app.appId)) : null };
+    if (!app) return { allowed, app: null };
+    const identity = userId === ownerId
+      ? { openId: app.ownerOpenId, name: app.ownerName }
+      : (await feishuOpenIdOf(this.prisma, app, userId)) ?? { openId: null, name: null };
+    return { allowed, app: settingsOf(app, identity, await this.connectedReplicas(app.appId)) };
   }
 
   /**
@@ -152,7 +163,7 @@ export class FeishuAppService {
    * carrying Feishu's code and message, with nothing written. Only then is the app saved (`save`), and an App ID
    * another account holds is refused 409.
    */
-  async connect(ownerId: string, input: FeishuAppConnect): Promise<FeishuIntegration> {
+  async connect(ownerId: string, input: FeishuAppConnect, userId = ownerId): Promise<FeishuIntegration> {
     if (!(await this.allowed())) throw new ForbiddenException({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE });
     const platform = input.platform;
     const appId = input.appId.trim();
@@ -174,7 +185,7 @@ export class FeishuAppService {
       throw error;
     }
     this.logger.log(`account ${ownerId} connected Feishu app ${appId} on ${platform}`);
-    return this.integration(ownerId);
+    return this.integration(ownerId, userId);
   }
 
   /**
@@ -224,7 +235,7 @@ export class FeishuAppService {
    * and for a workspace that is not the account's own (another account's is answered as one that does not exist);
    * nothing asked, nothing written.
    */
-  async change(ownerId: string, change: FeishuAppChange): Promise<FeishuIntegration> {
+  async change(ownerId: string, change: FeishuAppChange, userId = ownerId): Promise<FeishuIntegration> {
     if (change.defaultWorkspaceId) {
       // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
       const workspace = await this.prisma.workspace.findFirst({
@@ -244,9 +255,9 @@ export class FeishuAppService {
     if (Object.keys(data).length > 0) {
       const { count } = await this.prisma.feishuApp.updateMany({ where: { ownerId }, data });
       if (count === 0) throw new NotFoundException('No Feishu app is connected to this account.');
-      return this.integration(ownerId);
+      return this.integration(ownerId, userId);
     }
-    const integration = await this.integration(ownerId);
+    const integration = await this.integration(ownerId, userId);
     if (!integration.app) throw new NotFoundException('No Feishu app is connected to this account.');
     return integration;
   }
@@ -255,9 +266,13 @@ export class FeishuAppService {
    * `PUT /integrations/feishu/access` (owner channel, §14.1): who can use the bot, and the workspace, permission mode and
    * four limits of the sessions other people start. A field left out keeps what is saved. 404 while the account has no
    * app, and for a workspace that is not the account's own (another account's is answered as one that does not exist);
-   * 400 FEISHU_OPEN_WORKSPACE_REQUIRED for opening the bot with no workspace given or saved. Nothing is written then.
+   * 400 FEISHU_OPEN_WORKSPACE_REQUIRED for opening the bot with no workspace given or saved, and 400
+   * FEISHU_TEAM_MEMBERS_ONLY for opening a team's: its bot serves the team's members. Nothing is written then.
    */
-  async saveAccess(ownerId: string, change: FeishuAccessChange): Promise<FeishuIntegration> {
+  async saveAccess(ownerId: string, change: FeishuAccessChange, userId = ownerId): Promise<FeishuIntegration> {
+    if (userId !== ownerId && change.mode === 'AVAILABILITY_SCOPE') {
+      throw new BadRequestException({ code: FEISHU_TEAM_MEMBERS_ONLY, message: FEISHU_TEAM_MEMBERS_ONLY_MESSAGE });
+    }
     const live = async (id: string) =>
       (await this.prisma.workspace.count({ where: { id, ownerId, ...VISIBLE_WORKSPACE } })) > 0;
     if (change.workspaceId && !(await live(change.workspaceId))) throw new NotFoundException('workspace not found');
@@ -281,14 +296,14 @@ export class FeishuAppService {
     });
     if (count === 0) throw new NotFoundException('No Feishu app is connected to this account.');
     this.logger.log(`account ${ownerId} set who can use its Feishu bot: ${change.mode}`);
-    return this.integration(ownerId);
+    return this.integration(ownerId, userId);
   }
 
   /** `DELETE /integrations/feishu`: remove the account's app (§4.1). Removing none answers the same. */
-  async remove(ownerId: string): Promise<FeishuIntegration> {
+  async remove(ownerId: string, userId = ownerId): Promise<FeishuIntegration> {
     const { count } = await this.prisma.feishuApp.deleteMany({ where: { ownerId } });
     if (count > 0) this.logger.log(`account ${ownerId} removed its Feishu app`);
-    return this.integration(ownerId);
+    return this.integration(ownerId, userId);
   }
 
   /** `GET /admin/integrations/feishu`: the switch, and how many apps accounts connected, how many of them on. */

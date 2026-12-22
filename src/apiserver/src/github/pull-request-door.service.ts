@@ -25,6 +25,7 @@ import { followWikiDocsAfterSessionMerge } from '../wiki/wiki-docs-follow';
 import { GithubCallError, GithubClient, type GithubPullRequestCheck, type GithubPullRequestReading } from './github-api.client';
 import { type GithubAppCredentials, GithubAppConfigService } from './github-app-config.service';
 import { GithubInstallationGrants } from './github-installation-grants';
+import { githubConnected, landingPerson } from './landing-person';
 import { landingCommandFields, landingModeOf } from '../projects/pull-request-landing';
 import { decidePullRequest, mergeMethodFor, mergeMethodRefused, mergeRefusedForMovedBase, type PullRequestSubject } from './pull-request-door';
 import { githubCheckResult } from '../projects/pull-request-landing';
@@ -127,7 +128,8 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
    * `session-merge-pull-request/v1`. The landing branch is `orbit/land/<session id>`; a session whose pull request into
    * this target is open updates it. A merge recovery's operation keeps its own path, and so does every command handed
    * to a runner without the capability. A workspace whose owner chose Push as me lands as the owner (§3 rule 4) on a
-   * runner that declared `push-as-me/v1`, while the owner's GitHub connection is live.
+   * runner that declared `push-as-me/v1`, while the owner's GitHub connection is live; in a team that is
+   * the member the session answers to (landing-person.ts).
    */
   async withMergeLanding(commands: MergeCommand[], runnerDeclares: boolean, pushAsMeDeclared = false): Promise<MergeCommand[]> {
     if (!runnerDeclares || commands.length === 0) return commands;
@@ -146,11 +148,6 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         select: { sessionId: true, headSha: true, baseRef: true },
       }),
     ]);
-    const pushAsMeOwners = pushAsMeDeclared
-      ? await this.liveConnections([...new Set(sessions
-        .filter((session) => session.workspace?.landingMode === 'PUSH_AS_ME')
-        .map((session) => session.ownerId))])
-      : new Set<string>();
     return Promise.all(commands.map(async (command) => {
       if (command.recoveryAction) return command;
       const session = sessions.find((row) => row.id === command.sessionId) ?? null;
@@ -167,20 +164,11 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         permissionsGranted: granted,
         landingKey: command.sessionId,
         openPullRequest: pr ? { headSha: pr.headSha } : null,
-        pushAsMe: workspace?.landingMode === 'PUSH_AS_ME' && !!session && pushAsMeOwners.has(session.ownerId),
+        pushAsMe: pushAsMeDeclared && !!session && workspace?.landingMode === 'PUSH_AS_ME'
+          && await githubConnected(this.prisma, await landingPerson(this.prisma, session.ownerId, { sessionId: session.id })),
       });
       return { ...command, ...landingCommandFields(mode, runnerDeclares) };
     }));
-  }
-
-  /** The owners among `ownerIds` whose GitHub connection is one GitHub still takes (§3 rule 4). */
-  private async liveConnections(ownerIds: string[]): Promise<Set<string>> {
-    if (ownerIds.length === 0) return new Set();
-    const rows = await this.prisma.githubConnection.findMany({
-      where: { ownerId: { in: ownerIds }, refreshExpiresAt: { gt: new Date() } },
-      select: { ownerId: true },
-    });
-    return new Set(rows.map((row) => row.ownerId));
   }
 
   /** After the commit that left these pull requests waiting (J-T14, a session's `pull_request`): open and read them. */
@@ -492,8 +480,16 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       message: `Pull request #${reading.number} is waiting for review`,
       priority: 'normal',
       url: reading.url,
-    }).catch((error) => this.logger.warn(`review notice for pull request #${reading.number} not sent: ${describe(error)}`));
+    }, await this.personOf(row)).catch((error) => this.logger.warn(`review notice for pull request #${reading.number} not sent: ${describe(error)}`));
     this.announce(row);
+  }
+
+  /** Whose landing the pull request is of. */
+  private async personOf(row: GithubPullRequest): Promise<string> {
+    const landing = row.landingId
+      ? await this.prisma.projectLanding.findUnique({ where: { id: row.landingId }, select: { projectId: true } })
+      : null;
+    return landingPerson(this.prisma, row.ownerId, landing ?? { sessionId: row.sessionId });
   }
 
   /**

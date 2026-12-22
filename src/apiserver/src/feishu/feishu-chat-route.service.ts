@@ -22,7 +22,9 @@ import { renderConnectGroupCard } from './cards/feishu-cards';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
 import type { FeishuGroupRoute } from './feishu-group.service';
 import { FEISHU_OPEN_REPLIES } from './feishu-open-limits';
+import { feishuOpenIdOf } from './feishu-member';
 import { credentialsOf, type FeishuOwnerApp } from './feishu-owner.service';
+import { roleCovers } from '../auth/team-role';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
@@ -34,6 +36,8 @@ export const FEISHU_GROUP_REPLIES = {
   connectSent: "I've sent you a link in our direct chat to finish connecting this group.",
   /** `connect` from anyone but the owner. */
   strangerConnect: 'Only the owner of this bot can connect this group.',
+  /** `connect` from a member of a team who is not an ADMIN of it, as in Settings. */
+  memberConnect: 'Only an admin of the team this bot belongs to can connect this group.',
   /** `connect` in a group with people from another organization. */
   external: 'This bot works only in groups inside your organization. This group has members from other organizations.',
   /** `connect` when Feishu would not say what the group is. */
@@ -169,7 +173,7 @@ export class FeishuChatRouteService {
     message: FeishuGroupMessage,
     route: { ownerId: string; chatId: string; chatName: string | null; enabled: boolean; source: string } | null,
   ): Promise<FeishuGroupRoute | null> {
-    const open = await this.openSettings(app);
+    const open = app.member ? null : await this.openSettings(app);
     if (!open) {
       this.logger.log(`feishu app ${app.appId}: a mention in a group that is not connected; nothing started`);
       await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.notConnected(app.botName ?? 'bot'));
@@ -217,6 +221,11 @@ export class FeishuChatRouteService {
     if (!app.ownerOpenId || message.openId !== app.ownerOpenId) {
       this.logger.log(`feishu app ${app.appId}: connect sent in a group by someone other than the owner, refused`);
       await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.strangerConnect);
+      return;
+    }
+    if (app.member && !roleCovers(app.member.role, 'ADMIN')) {
+      this.logger.log(`feishu app ${app.appId}: connect sent in a group by a member below ADMIN, refused`);
+      await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.memberConnect);
       return;
     }
     const credentials = credentialsOf(app);
@@ -281,7 +290,7 @@ export class FeishuChatRouteService {
    * `GET /integrations/feishu/chats`: the confirmed groups, then those using the app's settings (§14.2), each with the
    * sessions started from it since midnight UTC; and the group a live ticket names, when given one.
    */
-  async list(ownerId: string, ticket?: string): Promise<FeishuChatRoutes> {
+  async list(ownerId: string, ticket?: string, userId = ownerId): Promise<FeishuChatRoutes> {
     const rows = await this.prisma.feishuChatRoute.findMany({
       where: LISTED(ownerId),
       orderBy: [{ confirmedAt: { sort: 'desc', nulls: 'last' } }, { firstUsedAt: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }],
@@ -294,7 +303,8 @@ export class FeishuChatRouteService {
         include: { app: { select: { platform: true, appId: true, appSecretEnc: true, ownerOpenId: true } } },
       });
       if (row?.ticketExpiresAt) {
-        // Who is in the group, read from Feishu now, for the allowed-senders picker; the owner is always allowed.
+        // Who is in the group, read from Feishu now, for the allowed-senders picker; the owner is always allowed. In a
+        // team nobody is, so everyone is offered.
         const credentials = credentialsOf(row.app);
         const members = credentials ? await this.outbound.chatMembers(credentials, row.chatId) : null;
         pending = {
@@ -302,7 +312,7 @@ export class FeishuChatRouteService {
           chatName: row.chatName,
           expiresAt: row.ticketExpiresAt.toISOString(),
           connected: row.confirmedAt !== null,
-          members: members?.filter((m) => m.openId !== row.app.ownerOpenId) ?? null,
+          members: members?.filter((m) => userId !== ownerId || m.openId !== row.app.ownerOpenId) ?? null,
         };
       }
     }
@@ -325,15 +335,18 @@ export class FeishuChatRouteService {
   /**
    * `POST /integrations/feishu/chats/confirm` (owner channel): connect the ticket's group with the owner's choices. 404
    * for a workspace that is not the account's; 409 FEISHU_CHAT_TICKET_INVALID for a ticket that is unknown, used,
-   * expired, another account's, or issued to an open_id that is no longer the app's owner.
+   * expired, another account's, or issued to an open_id that is no longer the app's owner — in a team, not the caller's.
    */
-  async confirm(ownerId: string, dto: FeishuChatConfirm): Promise<FeishuChatRoute> {
+  async confirm(ownerId: string, dto: FeishuChatConfirm, userId = ownerId): Promise<FeishuChatRoute> {
     const workspace = await this.prisma.workspace.findFirst({ where: { id: dto.workspaceId, ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
     if (!workspace) throw new NotFoundException('No such workspace.');
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { appId: true, ownerOpenId: true } });
     const ticketHash = hashChatTicket(dto.ticket);
-    const live = app?.ownerOpenId
-      ? { ownerId, appId: app.appId, ticketHash, ticketOpenId: app.ownerOpenId, ticketExpiresAt: { gt: new Date() } }
+    const openId = !app || userId === ownerId
+      ? app?.ownerOpenId
+      : (await feishuOpenIdOf(this.prisma, { appId: app.appId, ownerId }, userId))?.openId;
+    const live = app && openId
+      ? { ownerId, appId: app.appId, ticketHash, ticketOpenId: openId, ticketExpiresAt: { gt: new Date() } }
       : null;
     const target = live ? await this.prisma.feishuChatRoute.findFirst({ where: live, select: { id: true } }) : null;
     // The UPDATE is the claim: of two confirms with one ticket, one matches and the other is answered as a used ticket.

@@ -97,7 +97,7 @@ test('a Feishu event acts in the account its app belongs to, as that account', a
       },
     },
   });
-  assert.ok(decision);
+  assert.ok(decision?.actor);
   assert.equal(decision.actor.credential.kind, 'FEISHU');
   assert.equal(decision.actor.ownerId, USER);
   assert.equal(decision.actor.actorId, USER);

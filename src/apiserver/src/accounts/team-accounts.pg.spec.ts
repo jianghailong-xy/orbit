@@ -185,14 +185,17 @@ test('a team: made, its people invited by email, and each role held to what it m
     }
   });
 
-  await t.test('the list of accounts has each one\'s role, size and what waits there that they see', async () => {
+  await t.test('the list of accounts has each one\'s role, size and what waits there on them', async () => {
     const runnerId = await runner(teamId, 'waiting-runner');
     const workspaceId = await workspace(teamId, runnerId, 'waiting-workspace');
     teamSession = await session(teamId, workspaceId, runnerId, 'waits', alex.userId);
-    await db.session.update({ where: { id: teamSession }, data: { visibility: 'TEAM' } });
+    await db.session.update({ where: { id: teamSession }, data: { visibility: 'TEAM', requestedById: alex.userId, responsibleId: alex.userId } });
+    // Blair's own: what waits on Alex is not counted for Blair, in the open or not.
+    const blairsSession = await session(teamId, workspaceId, runnerId, 'waits on blair', blair.userId);
+    await db.session.update({ where: { id: blairsSession }, data: { visibility: 'TEAM', requestedById: blair.userId, responsibleId: blair.userId } });
     const privateSession = await session(teamId, workspaceId, runnerId, 'waits in private', alex.userId);
     await db.session.update({ where: { id: privateSession }, data: { requestedById: alex.userId, responsibleId: alex.userId } });
-    for (const sessionId of [teamSession, privateSession]) {
+    for (const sessionId of [teamSession, privateSession, blairsSession]) {
       await db.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
       await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'true' } } });
     }
