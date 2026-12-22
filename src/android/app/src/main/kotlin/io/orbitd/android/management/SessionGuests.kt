@@ -27,7 +27,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.orbitd.android.core.i18n.LocalOrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.i18n.OrbitL10n
 import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.i18n.formatDate
@@ -70,12 +70,12 @@ internal object SessionGuestsCopy {
 
     /** The session's permission mode as the consequence line says it. */
     fun modeWords(mode: String, l10n: OrbitL10n = en) = when (mode) {
-        "default" -> l10n.t(Sessions.permissionModeDefault)
-        "plan" -> l10n.t(Sessions.permissionModePlan)
-        "acceptEdits" -> l10n.t(Sessions.permissionModeAcceptEdits)
-        "auto" -> l10n.t(Sessions.permissionModeAuto)
-        "dontAsk" -> l10n.t(Sessions.permissionModeDontAsk)
-        "bypassPermissions" -> l10n.t(Sessions.permissionModeBypass)
+        "default" -> l10n.t(Sessions.pickerModeDefault)
+        "plan" -> l10n.t(Sessions.pickerModePlan)
+        "acceptEdits" -> l10n.t(Sessions.pickerModeAcceptEdits)
+        "auto" -> l10n.t(Sessions.pickerModeAuto)
+        "dontAsk" -> l10n.t(Sessions.pickerModeDontAsk)
+        "bypassPermissions" -> l10n.t(Sessions.pickerModeBypass)
         else -> mode
     }
 
