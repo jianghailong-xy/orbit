@@ -457,6 +457,21 @@ test('abandonIntegrationJob abandons in the runner owner scope, as the acting se
   assert.equal(seen.length, 1, 'a blank reason never reached the service');
 });
 
+test('abandonIntegrationJob hands the committed abandon to its aftermath, which retires the owner token', async () => {
+  const applied = {
+    abandoned: { jobId: 'job-1', kind: 'LAND_CANDIDATE', state: 'ERROR', errorCode: 'PUSH_OUTCOME_UNKNOWN', openItemId: null },
+    after: null,
+  };
+  const delivered: unknown[] = [];
+  const doors: unknown[] = [{}, acceptanceDouble(), {}, orchestrationDouble()];
+  doors[6] = { abandon: async () => applied };
+  // The door's last dependency, whatever is added before it.
+  doors[RunnerProjectsController.length - 1] = { deliver: async (input: unknown) => { delivered.push(input); } };
+  const controller = Reflect.construct(RunnerProjectsController, doors) as RunnerProjectsController;
+  await controller.abandonIntegrationJob(RUNNER, SESSION_ID, 'project-1', 'job-1', { reason: 'its runner is gone' });
+  assert.deepEqual(delivered, [applied]);
+});
+
 test('observeIntegration is exposed as POST projects/:id/integration/observe', () => {
   const handler = RunnerProjectsController.prototype.observeIntegration;
   assert.equal(Reflect.getMetadata(PATH_METADATA, handler), 'projects/:id/integration/observe');
