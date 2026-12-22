@@ -675,7 +675,8 @@ the checkout's files named in step 4. Stop and report at the first step that fai
    git update-ref --no-deref HEAD <commit> && git reset -q && git update-index -q --refresh
    The files the release shipped (RELEASE_FILES in deploy/two-stage/release.sh) must already be the commit's:
    git status --porcelain --untracked-files=no -- docker-compose.yml gateway scripts/pg-archive-wal.sh \
-     scripts/pg-backup.sh src/link-gateway/nats.conf deploy/runner-link deploy/postgres-pinned.yml deploy/db-proxy.yml deploy/db-proxy
+     scripts/pg-backup.sh src/link-gateway/nats.conf deploy/runner-link deploy/postgres-pinned.yml deploy/db-proxy.yml deploy/db-proxy \
+     deploy/monitoring scripts/pg-monitor-role.sh
    must print nothing; if it prints anything, stop: the deployed files are not the commit's. Any other file it lists
    without that pathspec only lags behind the commit (a CI script, client sources), and is no reason to stop.
    Bring the rest up to the commit:

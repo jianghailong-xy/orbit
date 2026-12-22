@@ -1750,17 +1750,19 @@ export const wikiEntryQuery = (entryId: string | null) =>
  * `SessionSearchHit` would fail on the whole answer), and every session hit's click goes to
  * `/sessions/:id`, which is not where an entry lives.
  *
+ * `spaceId` narrows it to one wiki; null searches every wiki this owner has.
+ *
  * `include=space,topics` because this caller OPENS what it finds: an entry's page is
  * `/wiki/<space>/e/<id>`, a space AND an id (`WikiSearchRowAdditions`). The last anchor check its row
  * marks comes on every hit.
  */
-export const wikiSearchQuery = (q: string) =>
+export const wikiSearchQuery = (q: string, spaceId: string | null) =>
   queryOptions({
-    queryKey: ['wiki', 'search', q] as const,
+    queryKey: ['wiki', 'search', q, spaceId] as const,
     meta: { entities: ['wiki'] },
     queryFn: () =>
       api<{ q: string; semantic: boolean; hits: WikiSearchRow[] }>(
-        `/wiki/search?q=${encodeURIComponent(q)}&include=space,topics`,
+        `/wiki/search?q=${encodeURIComponent(q)}${spaceId ? `&space=${encodeURIComponent(spaceId)}` : ''}&include=space,topics`,
       ),
     // The same minute the session search keeps: a result set is a snapshot of a corpus that moves
     // when somebody writes, and one palette session is not a reason to re-read it per keystroke.

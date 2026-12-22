@@ -282,8 +282,8 @@ final class ShareEntriesWiringTests: XCTestCase {
         let presented = try slice(agents, from: ".sheet(item: $sharingSession)",
                                   to: "ShareSheet(kind: .session, rootID: s.id, baseURL: baseURL, tokenStore: app.tokenStore,")
         XCTAssertEqual(presented.components(separatedBy: ".sheet(").count, 2, "one sheet, the list's own")
-        XCTAssertEqual(agents.components(separatedBy: "onShare: { sharingSession = $0 }").count - 1, 2,
-                       "the list's entries and its tag groups hand their session over")
-        XCTAssertEqual(agents.components(separatedBy: "onShare:").count - 1, 2, "and nothing else does")
+        XCTAssertEqual(agents.components(separatedBy: "onShare: { sharingSession = $0 }").count - 1, 3,
+                       "the list's entries, the Mac's open folders and its tag groups hand their session over")
+        XCTAssertEqual(agents.components(separatedBy: "onShare:").count - 1, 3, "and nothing else does")
     }
 }

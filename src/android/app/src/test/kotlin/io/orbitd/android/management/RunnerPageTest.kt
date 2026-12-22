@@ -63,6 +63,23 @@ class RunnerPageTest {
         }
     }
 
+    /** A workspace whose primary machine is another is on this one too, with this machine's folder and disk. */
+    @Test fun aWorkspaceIsOnEveryMachineItIsAttachedTo() {
+        val workspaces = Json.parseToJsonElement("""[
+            {"id":"shared","name":"shared","runnerId":"hpc","workDir":"/srv/primary","workDirFreeBytes":"1","workDirTotalBytes":"100",
+             "repoHealth":{"state":"MERGING"},"machines":[
+              {"runnerId":"hpc","workDir":"/srv/primary","workDirFreeBytes":"1","workDirTotalBytes":"100"},
+              {"runnerId":"cloud","workDir":"/srv/attached","workDirFreeBytes":"60","workDirTotalBytes":"100"}]},
+            {"id":"other","name":"other","runnerId":"hpc","workDir":"/srv/other"}]""").jsonArray.map { it.jsonObject }
+        val cloud = RunnerPage.workspacesOnRunner("cloud", workspaces)
+        assertEquals(listOf("shared"), cloud.map { it.text("id") })
+        assertEquals("/srv/attached", RunnerPage.workspaceLine(cloud.single()))
+        assertEquals(RunnerDisk(60, 100, 40), RunnerPage.runnerDisk(cloud))
+        assertNull(cloud.single().obj("repoHealth"))
+        assertEquals(workspaces, RunnerPage.workspacesOnRunner("hpc", workspaces))
+        assertEquals(emptyList<JsonObject>(), RunnerPage.workspacesOnRunner("mac", workspaces))
+    }
+
     /** machines-list-quiet-attention: red only for a machine nothing can run on; an engine signed out beside others that still run is
      * amber in the list (OrbitKit RunnerPageFormatTests.testTheListLineIsRedOnlyWhenNothingCanRun). */
     @Test fun theListLineIsRedOnlyWhenNothingCanRun() {
