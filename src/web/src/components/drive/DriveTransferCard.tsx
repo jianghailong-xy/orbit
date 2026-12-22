@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type R
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { driveEntryQuery, formatSize, type DriveEntry } from '../../lib/drive';
+import { useLocale, type Translator } from '../../lib/locale';
 import {
   durationText,
   filesText,
@@ -23,10 +24,25 @@ const ROWS_SHOWN = 8;
 /** How long with no new byte before the card says the transfer is not moving. */
 const STALL_MS = 20_000;
 
-const WORDS = {
-  put: { going: 'Uploading', went: 'Uploaded', title: 'Uploading to Drive', arrow: '↑', couldnt: "Couldn't upload" },
-  get: { going: 'Downloading', went: 'Downloaded', title: 'Downloading from Drive', arrow: '↓', couldnt: "Couldn't download" },
-} as const;
+function transferWords(kind: DriveTransferKind, t: Translator['t']) {
+  return kind === 'put'
+    ? {
+        going: t('drive.transferUploading'),
+        went: t('drive.transferUploaded'),
+        past: t('drive.transferUploadedLower'),
+        title: t('drive.transferUploadingToDrive'),
+        arrow: '↑',
+        couldnt: t('drive.transferCouldntUpload'),
+      }
+    : {
+        going: t('drive.transferDownloading'),
+        went: t('drive.transferDownloaded'),
+        past: t('drive.transferDownloadedLower'),
+        title: t('drive.transferDownloadingFromDrive'),
+        arrow: '↓',
+        couldnt: t('drive.transferCouldntDownload'),
+      };
+}
 
 const baseName = (p: string) => p.split('/').pop() || p;
 
@@ -122,18 +138,20 @@ function Bar({ fraction, tone, label }: { fraction: number; tone?: 'ok' | 'warn'
 }
 
 function FileRow({ file, kind, folder }: { file: DriveTransferFile; kind: DriveTransferKind; folder: string }) {
+  const { t } = useLocale();
+  const words = transferWords(kind, t);
   const name = baseName(file.path);
-  const mark = { done: '✓', failed: '✕', running: WORDS[kind].arrow, waiting: '·', stopped: '–' }[file.status];
+  const mark = { done: '✓', failed: '✕', running: words.arrow, waiting: '·', stopped: '–' }[file.status];
   const size =
     file.status === 'done'
       ? file.size !== null && formatSize(file.size)
       : file.status === 'running' && file.size !== null
-        ? `${formatSize(file.sent)} of ${formatSize(file.size)}`
+        ? t('drive.bytesOf', { sent: formatSize(file.sent), total: formatSize(file.size) })
         : file.status === 'waiting'
-          ? 'Waiting'
+          ? t('drive.transferWaiting')
           : file.status === 'stopped'
-            ? 'Stopped'
-            : 'Failed';
+            ? t('drive.transferStopped')
+            : t('drive.transferFailed');
   return (
     <Tooltip content={file.path.slice(folder.length - 1)} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
       <li className={`drive-xfer-row is-${file.status}`}>
@@ -145,7 +163,7 @@ function FileRow({ file, kind, folder }: { file: DriveTransferFile; kind: DriveT
         </span>
         <span className="drive-xfer-size">{size}</span>
         {file.status === 'running' && file.size !== null && (
-          <Bar fraction={file.sent / file.size} label={`${name} ${WORDS[kind].went.toLowerCase()}`} />
+          <Bar fraction={file.sent / file.size} label={`${name} ${words.past}`} />
         )}
         {file.status === 'failed' && file.error && <span className="drive-xfer-error">{file.error}</span>}
       </li>
@@ -166,6 +184,7 @@ function shownRows(files: DriveTransferFile[], all: boolean): DriveTransferFile[
 }
 
 function FileList({ files, kind, folder }: { files: DriveTransferFile[]; kind: DriveTransferKind; folder: string }) {
+  const { t } = useLocale();
   const [all, setAll] = useState(false);
   const rows = shownRows(files, all);
   const hidden = files.length - rows.length;
@@ -186,7 +205,7 @@ function FileList({ files, kind, folder }: { files: DriveTransferFile[]; kind: D
       {hidden > 0 && (
         <li className="drive-xfer-more">
           <button type="button" onClick={() => setAll(true)}>
-            Show all {files.length}
+            {t('drive.syncShowAllCount', { count: files.length })}
           </button>
         </li>
       )}
@@ -208,7 +227,8 @@ export function DriveTransferCard({
   files: DriveTransferFile[];
   live: boolean;
 }) {
-  const words = WORDS[kind];
+  const { t, resolved } = useLocale();
+  const words = transferWords(kind, t);
   const summary = summarizeDriveTransfer(kind, files);
   const moving = live && !summary.finished;
   const { rate, stalledMs } = useTransferPace(summary.sentBytes, moving);
@@ -219,7 +239,7 @@ export function DriveTransferCard({
 
   if (files.length === 1) return <DriveTransferLine kind={kind} file={files[0]} rate={moving ? rate : null} />;
 
-  const timing = summary.elapsedMs !== null ? ` in ${durationText(summary.elapsedMs)}` : '';
+  const timing = summary.elapsedMs !== null ? t('drive.syncInDuration', { duration: durationText(summary.elapsedMs, t) }) : '';
   const average =
     summary.elapsedMs && summary.elapsedMs >= 1000 ? rateText(summary.sentBytes / (summary.elapsedMs / 1000)) : null;
 
@@ -227,33 +247,33 @@ export function DriveTransferCard({
   const title = !summary.finished
     ? words.title
     : clean
-      ? `${words.went} ${filesText(summary.done)}`
-      : `${words.went} ${summary.done} of ${filesText(summary.total)}`;
+      ? t('drive.transferDoneCount', { went: words.went, files: filesText(summary.done, t, resolved) })
+      : t('drive.transferDoneOfCount', { went: words.went, done: summary.done, files: filesText(summary.total, t, resolved) });
   const position = summary.done + summary.failed + 1;
   const counting = summary.finished
     ? [
-        `${summary.done} ${kind === 'put' ? 'uploaded' : 'downloaded'}`,
-        summary.failed ? `${summary.failed} failed` : null,
-        summary.stopped ? `${summary.stopped} stopped` : null,
+        t('drive.transferCountPast', { count: summary.done, past: words.past }),
+        summary.failed ? t('drive.transferCountFailed', { count: summary.failed }) : null,
+        summary.stopped ? t('drive.transferCountStopped', { count: summary.stopped }) : null,
       ]
         .filter(Boolean)
         .join(', ')
     : summary.waiting > 0
-      ? `${words.going} ${position} of ${summary.total}`
-      : `${words.going} file ${position}`;
+      ? t('drive.transferGoingOf', { going: words.going, position, total: summary.total })
+      : t('drive.transferGoingFile', { going: words.going, position });
   const bytes = summary.finished
     ? `${formatSize(summary.sentBytes)}${timing}`
     : summary.leftBytes !== null && summary.waiting === 0
-      ? `${formatSize(summary.sentBytes)} of ${formatSize(summary.sentBytes + summary.leftBytes)}`
-      : `${formatSize(summary.sentBytes)} so far`;
+      ? t('drive.bytesOf', { sent: formatSize(summary.sentBytes), total: formatSize(summary.sentBytes + summary.leftBytes) })
+      : t('drive.transferSoFar', { sent: formatSize(summary.sentBytes) });
   const pace = summary.finished
-    ? average && `average ${average}`
+    ? average && t('drive.transferAverage', { rate: average })
     : stalled
-      ? `No progress for ${Math.floor(stalledMs / 1000)} s`
+      ? t('drive.transferNoProgress', { seconds: Math.floor(stalledMs / 1000) })
       : rate
         ? [
             rateText(rate),
-            summary.waiting === 0 && summary.leftBytes !== null ? timeLeftText(summary.leftBytes, rate) : null,
+            summary.waiting === 0 && summary.leftBytes !== null ? timeLeftText(summary.leftBytes, rate, t) : null,
           ]
             .filter(Boolean)
             .join(' · ')
@@ -270,10 +290,10 @@ export function DriveTransferCard({
         <span className="drive-xfer-folder">{summary.folder}</span>
         <span className="drive-xfer-actions">
           {summary.finished && kind === 'put' && firstLink && (
-            <DriveEntryLink link={firstLink} preview={false}>Show in Drive</DriveEntryLink>
+            <DriveEntryLink link={firstLink} preview={false}>{t('drive.showInDrive')}</DriveEntryLink>
           )}
           <button type="button" aria-expanded={showFiles} onClick={() => setShowFiles((v) => !v)}>
-            {showFiles ? 'Hide files' : 'Show files'}
+            {showFiles ? t('drive.transferHideFiles') : t('drive.transferShowFiles')}
           </button>
         </span>
       </header>
@@ -293,14 +313,15 @@ export function DriveTransferCard({
 
 /** One file is a line, not a card: going, done, or what stopped it. */
 function DriveTransferLine({ kind, file, rate }: { kind: DriveTransferKind; file: DriveTransferFile; rate: number | null }) {
-  const words = WORDS[kind];
+  const { t } = useLocale();
+  const words = transferWords(kind, t);
   const name = baseName(file.path);
   if (file.status === 'failed') {
     return (
       <div className="drive-xfer-fold is-failed">
         <span aria-hidden="true">✕</span>
         <span>
-          {words.couldnt} {name}: {file.error}
+          {t('drive.transferLineCouldnt', { couldnt: words.couldnt, name, error: file.error ?? '' })}
         </span>
       </div>
     );
@@ -317,7 +338,7 @@ function DriveTransferLine({ kind, file, rate }: { kind: DriveTransferKind; file
         </span>
         <span className="drive-xfer-muted">
           {file.size !== null && ` · ${formatSize(file.size)}`}
-          {took !== null && took >= 0 && ` · ${durationText(took)}`}
+          {took !== null && took >= 0 && ` · ${durationText(took, t)}`}
         </span>
       </div>
     );
@@ -326,8 +347,9 @@ function DriveTransferLine({ kind, file, rate }: { kind: DriveTransferKind; file
     return (
       <div className="drive-xfer-fold">
         <span className="drive-xfer-muted">
-          {words.going} {name} stopped
-          {file.size !== null && ` at ${formatSize(file.sent)} of ${formatSize(file.size)}`}
+          {file.size !== null
+            ? t('drive.transferLineStoppedAt', { going: words.going, name, sent: formatSize(file.sent), size: formatSize(file.size) })
+            : t('drive.transferLineStopped', { going: words.going, name })}
         </span>
       </div>
     );
@@ -338,15 +360,15 @@ function DriveTransferLine({ kind, file, rate }: { kind: DriveTransferKind; file
         {words.arrow}
       </span>
       <span>
-        {words.going} {name}
+        {t('drive.transferLineGoing', { going: words.going, name })}
       </span>
       {file.size !== null && (
         <>
           <span className="drive-xfer-muted">
-            · {formatSize(file.sent)} of {formatSize(file.size)}
+            · {t('drive.bytesOf', { sent: formatSize(file.sent), total: formatSize(file.size) })}
             {rate ? ` · ${rateText(rate)}` : ''}
           </span>
-          <Bar fraction={file.sent / file.size} label={`${name} ${words.went.toLowerCase()}`} />
+          <Bar fraction={file.sent / file.size} label={`${name} ${words.past}`} />
         </>
       )}
     </div>

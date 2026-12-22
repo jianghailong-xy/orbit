@@ -132,7 +132,8 @@ export function sessionOriginTag(
   t: ReturnType<typeof createTranslator>['t'] = englishT,
 ): string | null {
   if (origin === 'SCHEDULE_CHAT') return t(SCHEDULE_PAGE_CHAT_COPY.fromScheduled);
-  return origin === 'WIKI_CHAT' || origin === 'DRIVE_CHAT' ? SESSION_ORIGIN_TAGS[origin] : null;
+  if (origin === 'DRIVE_CHAT') return t('drive.chatFromDrive');
+  return origin === 'WIKI_CHAT' ? SESSION_ORIGIN_TAGS[origin] : null;
 }
 
 /**

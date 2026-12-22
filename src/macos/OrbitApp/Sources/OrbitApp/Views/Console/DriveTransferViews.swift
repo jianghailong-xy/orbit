@@ -7,6 +7,7 @@ import OrbitKit
 /// card, its bar green, with its totals and its files. One file is a line, not a card. The words are OrbitKit's
 /// `DriveTransfer`.
 struct DriveTransferCardView: View {
+    @Environment(\.l10n) private var l10n
     let kind: DriveTransfer.Kind
     let cards: [ToolCard]
     /// Whether the session's turn is at work: a call with no answer in one that is not was cut off.
@@ -72,7 +73,7 @@ struct DriveTransferCardView: View {
 
     private func card(_ files: [DriveTransfer.File], _ summary: DriveTransfer.Summary, rate: Double?,
                       stalledFor: TimeInterval?) -> some View {
-        let words = DriveTransfer.words(kind)
+        let words = DriveTransfer.words(kind, l10n: l10n)
         let firstEntry = files.first { $0.entryID != nil }?.entryID
         // A run that ended with a failure shows the share that went, green; one cut off is grey.
         let tint: Color = summary.finished ? (summary.clean || summary.failed > 0 ? .green : .secondary)
@@ -87,24 +88,24 @@ struct DriveTransferCardView: View {
                     .background((summary.finished ? (summary.clean ? Color.green : Color.red)
                                  : kind == .get ? Color.green : Color.accentColor).opacity(0.14),
                                 in: RoundedRectangle(cornerRadius: 5))
-                Text(DriveTransfer.title(summary)).font(.orbitLabel.weight(.semibold))
+                Text(DriveTransfer.title(summary, l10n: l10n)).font(.orbitLabel.weight(.semibold))
                 Text(summary.folder).font(.orbitMono).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
                 if summary.finished, kind == .put, let firstEntry, let showInDrive {
-                    Button("Show in Drive") { showInDrive(firstEntry) }
+                    Button(l10n.t(OrbitL10n.Drive.showInDrive)) { showInDrive(firstEntry) }
                         .transferLinkStyle().font(.orbitLabel)
                 }
-                Button(showFiles ? "Hide files" : "Show files") { showFiles.toggle() }
+                Button(showFiles ? l10n.t(OrbitL10n.Drive.transferHideFiles) : l10n.t(OrbitL10n.Drive.transferShowFiles)) { showFiles.toggle() }
                     .transferLinkStyle().font(.orbitLabel)
             }
             VStack(alignment: .leading, spacing: 5) {
                 TransferBar(fraction: summary.finished && summary.clean ? 1 : summary.fraction, tint: tint, height: 6)
                     .accessibilityLabel(words.title)
                 HStack(spacing: 6) {
-                    Text(DriveTransfer.counting(summary)).fontWeight(.semibold)
-                        + Text(" · \(DriveTransfer.bytes(summary))").foregroundColor(.secondary)
+                    Text(DriveTransfer.counting(summary, l10n: l10n)).fontWeight(.semibold)
+                        + Text(" · \(DriveTransfer.bytes(summary, l10n: l10n))").foregroundColor(.secondary)
                     Spacer(minLength: 8)
-                    if let pace = DriveTransfer.pace(summary, rate: rate, stalledFor: stalledFor) {
+                    if let pace = DriveTransfer.pace(summary, rate: rate, stalledFor: stalledFor, l10n: l10n) {
                         Text(pace).foregroundStyle(stalledFor != nil ? Color.orange : Color.secondary)
                     }
                 }
@@ -139,7 +140,7 @@ struct DriveTransferCardView: View {
                 row(file)
             }
             if rows.count < files.count {
-                Button("Show all \(files.count)") { allRows = true }
+                Button(l10n.t(OrbitL10n.Drive.syncShowAllCount, ["count": .number(files.count)])) { allRows = true }
                     .transferLinkStyle().font(.orbitLabel)
                     .padding(.leading, 24).padding(.vertical, 4)
             }
@@ -163,13 +164,13 @@ struct DriveTransferCardView: View {
                     Button(file.name) { showInDrive(entry) }
                         .buttonStyle(.plain)
                         .lineLimit(1).truncationMode(.middle)
-                        .help("Show in Drive")
+                        .help(l10n.t(OrbitL10n.Drive.showInDrive))
                 } else {
                     Text(file.name).lineLimit(1).truncationMode(.middle)
                         .foregroundStyle(file.status == .waiting || file.status == .stopped ? Color.secondary : Color.primary)
                 }
                 Spacer(minLength: 8)
-                Text(DriveTransfer.rowSize(file))
+                Text(DriveTransfer.rowSize(file, l10n: l10n))
                     .font(.orbitMeta).monospacedDigit()
                     .foregroundStyle(file.status == .failed ? Color.red : Color.secondary)
             }
@@ -204,12 +205,16 @@ struct DriveTransferCardView: View {
 
     @ViewBuilder
     private func line(_ file: DriveTransfer.File, rate: Double?) -> some View {
-        let words = DriveTransfer.words(kind)
+        let words = DriveTransfer.words(kind, l10n: l10n)
         HStack(spacing: 6) {
             switch file.status {
             case .failed:
                 Image(systemName: "xmark").foregroundStyle(.red)
-                Text("\(words.couldnt) \(file.name): \(file.error ?? "")").foregroundStyle(.red)
+                Text(l10n.t(OrbitL10n.Drive.transferLineCouldnt, [
+                    "couldnt": .text(words.couldnt),
+                    "name": .text(file.name),
+                    "error": .text(file.error ?? ""),
+                ])).foregroundStyle(.red)
             case .done:
                 Image(systemName: "checkmark").foregroundStyle(.green)
                 Text(words.went)
@@ -218,17 +223,29 @@ struct DriveTransferCardView: View {
                 } else {
                     Text(file.name)
                 }
-                Text(Self.doneTail(file)).foregroundStyle(.secondary)
+                Text(doneTail(file)).foregroundStyle(.secondary)
             case .stopped:
-                Text("\(words.going) \(file.name) stopped"
-                     + (file.size.map { " at \(DriveLogic.formatSize(file.sent)) of \(DriveLogic.formatSize($0))" } ?? ""))
-                    .foregroundStyle(.secondary)
+                Text(file.size.map {
+                    l10n.t(OrbitL10n.Drive.transferLineStoppedAt, [
+                        "going": .text(words.going),
+                        "name": .text(file.name),
+                        "sent": .text(DriveLogic.formatSize(file.sent)),
+                        "size": .text(DriveLogic.formatSize($0)),
+                    ])
+                } ?? l10n.t(OrbitL10n.Drive.transferLineStopped, [
+                    "going": .text(words.going),
+                    "name": .text(file.name),
+                ]))
+                .foregroundStyle(.secondary)
             case .running, .waiting:
                 Image(systemName: words.symbol).foregroundStyle(Color.accentColor)
-                Text("\(words.going) \(file.name)")
+                Text(l10n.t(OrbitL10n.Drive.transferLineGoing, ["going": .text(words.going), "name": .text(file.name)]))
                 if let size = file.size {
-                    Text("· \(DriveLogic.formatSize(file.sent)) of \(DriveLogic.formatSize(size))"
-                         + (rate.flatMap { $0 > 0 ? " · \(DriveLogic.rate($0))" : nil } ?? ""))
+                    let bytes = l10n.t(OrbitL10n.Drive.bytesOf, [
+                        "sent": .text(DriveLogic.formatSize(file.sent)),
+                        "total": .text(DriveLogic.formatSize(size)),
+                    ])
+                    Text("· \(bytes)" + (rate.flatMap { $0 > 0 ? " · \(DriveLogic.rate($0))" : nil } ?? ""))
                         .foregroundStyle(.secondary)
                     TransferBar(fraction: Double(file.sent) / Double(max(size, 1)), tint: .accentColor, height: 4)
                         .frame(width: 96)
@@ -242,11 +259,11 @@ struct DriveTransferCardView: View {
     }
 
     /// "· 4.1 MB · 1 s" after a finished file's name.
-    private static func doneTail(_ file: DriveTransfer.File) -> String {
+    private func doneTail(_ file: DriveTransfer.File) -> String {
         var parts: [String] = []
         if let size = file.size { parts.append(DriveLogic.formatSize(size)) }
         if let start = file.startedAt, let end = file.endedAt, end >= start {
-            parts.append(DriveTransfer.duration(end.timeIntervalSince(start)))
+            parts.append(DriveTransfer.duration(end.timeIntervalSince(start), l10n: l10n))
         }
         return parts.isEmpty ? "" : "· " + parts.joined(separator: " · ")
     }
@@ -268,6 +285,7 @@ private extension View {
 /// The card's bar: drawn, not a `ProgressView`, so it keeps its colour whether or not its window is the key one (an
 /// inactive window's progress bar is grey), as the web's bar does.
 private struct TransferBar: View {
+    @Environment(\.l10n) private var l10n
     let fraction: Double
     let tint: Color
     let height: CGFloat
@@ -283,6 +301,6 @@ private struct TransferBar: View {
         }
         .frame(height: height)
         .accessibilityElement()
-        .accessibilityValue("\(Int((min(1, max(0, fraction)) * 100).rounded())) percent")
+        .accessibilityValue(l10n.t(OrbitL10n.Drive.percentAria, ["percent": .number(Int((min(1, max(0, fraction)) * 100).rounded()))]))
     }
 }

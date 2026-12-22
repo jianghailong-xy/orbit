@@ -17,6 +17,12 @@ export { UI_LANGUAGE_STORAGE_KEY, resolveUiLanguage } from './uiLanguage';
 export type Translator = ReturnType<typeof createTranslator>;
 export const englishTranslator: Translator = createTranslator('en', englishMessages);
 
+let activeTranslator: Translator = englishTranslator;
+/** The currently loaded UI translator, for non-React stores such as resumable upload errors. */
+export function currentTranslator(): Translator {
+  return activeTranslator;
+}
+
 /** Render parsed catalog rich-text segments with renderer-owned indexed tag components. */
 export function renderSegments(
   segments: readonly Segment[],
@@ -95,6 +101,10 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+
+  useEffect(() => {
+    activeTranslator = translatorState.translator;
+  }, [translatorState.translator]);
 
   // Load the resolved catalog lazily (English is synchronous; zh-Hans loads its code-split chunk).
   useEffect(() => {

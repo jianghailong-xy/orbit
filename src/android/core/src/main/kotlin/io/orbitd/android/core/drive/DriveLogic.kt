@@ -1,6 +1,7 @@
 package io.orbitd.android.core.drive
 
 import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Drive
 import io.orbitd.android.core.i18n.generated.Notifications
 import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.i18n.OrbitL10n
@@ -47,15 +48,16 @@ object DriveLogic {
     const val UNCHECKED_AGENT = "An agent on Orbit Cloud"
     const val YOU = "You"
 
-    private fun count(n: Long): String = String.format(Locale.US, "%,d", n)
+    private fun count(n: Long, l10n: OrbitL10n = enL10n): String = l10n.formatNumber(n)
 
     /** "1 item", "18 items". */
-    fun items(n: Int): String = "${count(n.toLong())} ${if (n == 1) "item" else "items"}"
+    fun items(n: Int, l10n: OrbitL10n = enL10n): String = l10n.t(Drive.itemCount, mapOf("count" to n, "formatted" to count(n.toLong(), l10n)))
 
     /** "1 file", "30 files". */
-    fun files(n: Int): String = "${count(n.toLong())} ${if (n == 1) "file" else "files"}"
+    fun files(n: Int, l10n: OrbitL10n = enL10n): String = l10n.t(Drive.fileCount, mapOf("count" to n, "formatted" to count(n.toLong(), l10n)))
 
-    private fun plural(n: Int, one: String, many: String) = "${count(n.toLong())} ${if (n == 1) one else many}"
+    /** "1 folder", "3 folders". */
+    fun folders(n: Int, l10n: OrbitL10n = enL10n): String = l10n.t(Drive.folderCount, mapOf("count" to n, "formatted" to count(n.toLong(), l10n)))
 
     // ---- sizes and dates
 
@@ -106,26 +108,30 @@ object DriveLogic {
 
     private fun fmt(pattern: String, at: Instant, zone: ZoneId) = DateTimeFormatter.ofPattern(pattern, Locale.US).format(at.atZone(zone))
 
+    private fun fmtDay(at: Instant, sameYear: Boolean, zone: ZoneId, l10n: OrbitL10n): String =
+        if (l10n.language == UiLanguage.EN) fmt(if (sameYear) "MMM d" else "MMM d, yyyy", at, zone)
+        else l10n.formatDate(Date.from(at), TimeZone.getTimeZone(zone))
+
     /** A file row's time: "14:02" today, "yesterday", "Nov 16" this year, "Nov 16, 2025" before. */
-    fun formatWhen(iso: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun formatWhen(iso: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = enL10n): String {
         val at = instant(iso) ?: return ""
         return when (day(at, now, zone)) {
             Day.TODAY -> fmt("HH:mm", at, zone)
-            Day.YESTERDAY -> "yesterday"
-            Day.THIS_YEAR -> fmt("MMM d", at, zone)
-            Day.EARLIER -> fmt("MMM d, yyyy", at, zone)
+            Day.YESTERDAY -> l10n.t(Drive.yesterdayLower)
+            Day.THIS_YEAR -> fmtDay(at, true, zone, l10n)
+            Day.EARLIER -> fmtDay(at, false, zone, l10n)
         }
     }
 
     /** A folder row's and a Trash group's time: "today 14:02", "yesterday 09:12", "Nov 16", "Nov 16, 2025". */
-    fun formatWhenLong(iso: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun formatWhenLong(iso: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = enL10n): String {
         val at = instant(iso) ?: return ""
         val clock = fmt("HH:mm", at, zone)
         return when (day(at, now, zone)) {
-            Day.TODAY -> "today $clock"
-            Day.YESTERDAY -> "yesterday $clock"
-            Day.THIS_YEAR -> fmt("MMM d", at, zone)
-            Day.EARLIER -> fmt("MMM d, yyyy", at, zone)
+            Day.TODAY -> l10n.t(Drive.todayAtLower, mapOf("time" to clock))
+            Day.YESTERDAY -> l10n.t(Drive.yesterdayAtLower, mapOf("time" to clock))
+            Day.THIS_YEAR -> fmtDay(at, true, zone, l10n)
+            Day.EARLIER -> fmtDay(at, false, zone, l10n)
         }
     }
 
@@ -165,8 +171,13 @@ object DriveLogic {
     // ---- the list's order, its end and what goes on in a folder (docs/mocks/drive-mac-android-files-native ⑤-⑦)
 
     /** What ⋮ → Sort by orders a folder by; folders stay above files whatever the key. */
-    enum class SortKey(val title: String, val startsAscending: Boolean) {
-        NAME("Name", true), TYPE("Type", true), MODIFIED("Modified", false), SIZE("Size", false)
+    enum class SortKey(val title: String, val key: String, val startsAscending: Boolean) {
+        NAME("Name", Drive.colName, true),
+        TYPE("Type", Drive.sortType, true),
+        MODIFIED("Modified", Drive.colModified, false),
+        SIZE("Size", Drive.colSize, false);
+
+        fun title(l10n: OrbitL10n = enL10n): String = l10n.t(key)
     }
 
     /** A sort and its direction; [raw] ("modified.desc") is how the choice is kept between launches. */
@@ -209,27 +220,27 @@ object DriveLogic {
     const val REFRESH = "Refresh"
 
     /** The selection bar's title: "2 selected". */
-    fun selectedCount(n: Int) = "${count(n.toLong())} selected"
+    fun selectedCount(n: Int, l10n: OrbitL10n = enL10n) = l10n.t(Drive.selectedCount, mapOf("count" to count(n.toLong(), l10n)))
 
     const val DRIVE_FOOT = "Agents on Orbit Cloud see this drive as ~/Drive. What is here is kept until someone deletes it."
 
     /** The grey line that ends a folder's list: "22 folders", "3 files", "25 items", and on the top level what the account uses,
      * "22 folders · 2.6 TiB used". The iPhone's words. */
-    fun folderSummary(entries: List<DriveEntry>, usage: DriveUsage? = null): String {
-        val folders = entries.count { it.isFolder }
+    fun folderSummary(entries: List<DriveEntry>, usage: DriveUsage? = null, l10n: OrbitL10n = enL10n): String {
+        val folderCount = entries.count { it.isFolder }
         val counted = when {
-            folders == entries.size -> plural(folders, "folder", "folders")
-            folders == 0 -> files(entries.size)
-            else -> items(entries.size)
+            folderCount == entries.size -> folders(folderCount, l10n)
+            folderCount == 0 -> files(entries.size, l10n)
+            else -> items(entries.size, l10n)
         }
-        return if (usage == null) counted else "$counted · ${storageSize(usage.totalBytes)} used"
+        return if (usage == null) counted else l10n.t(Drive.folderSummaryUsed, mapOf("count" to counted, "size" to storageSize(usage.totalBytes)))
     }
 
     /** What takes the summary's place from 90% of a limit, as the web's storage pill: amber near the Drive's quota or the store's, red
      * ([full]) at either; null with room to spare. It opens Settings → Storage. */
     data class StorageAlert(val text: String, val full: Boolean)
 
-    fun storageAlert(usage: DriveUsage?): StorageAlert? {
+    fun storageAlert(usage: DriveUsage?, l10n: OrbitL10n = enL10n): StorageAlert? {
         if (usage == null) return null
         val quota = usage.quotaBytes?.takeIf { it > 0 }
         val quotaPercent = quota?.let { usage.driveBytes * 100 / it }
@@ -238,9 +249,9 @@ object DriveLogic {
         val used = usage.storeUsedBytes
         val storePercent = if (store != null && used != null) used * 100 / store else null
         val storeFull = store != null && used != null && used >= store
-        if (quotaFull || storeFull) return StorageAlert("Drive full · uploads stopped", true)
-        if (quotaPercent != null && quotaPercent >= 90) return StorageAlert("Drive $quotaPercent% full", false)
-        if (usage.nearQuota == true || (storePercent ?: 0) >= 90) return StorageAlert("Drive storage ${storePercent ?: 90}% full", false)
+        if (quotaFull || storeFull) return StorageAlert(l10n.t(Drive.storageFullPill), true)
+        if (quotaPercent != null && quotaPercent >= 90) return StorageAlert(l10n.t(Drive.storageQuotaPercentPill, mapOf("percent" to quotaPercent)), false)
+        if (usage.nearQuota == true || (storePercent ?: 0) >= 90) return StorageAlert(l10n.t(Drive.storageStorePercentPill, mapOf("percent" to (storePercent ?: 90))), false)
         return null
     }
 
@@ -261,7 +272,7 @@ object DriveLogic {
 
     /** The activity of the folder at [folderPath]: the syncs whose destination is in it, and the uploads, each with the folder path it
      * goes into. Running work wins over a failure; with nothing running and nothing failed, null. */
-    fun folderActivity(folderPath: String, syncs: List<DriveSync>, uploads: List<Pair<String, DriveUploadItem>>): FolderActivity? {
+    fun folderActivity(folderPath: String, syncs: List<DriveSync>, uploads: List<Pair<String, DriveUploadItem>>, l10n: OrbitL10n = enL10n): FolderActivity? {
         val here = syncs.filter { isIn(it.destPath, folderPath) }
         val running = here.filter { it.running }
         val sending = uploads.filter { (path, item) -> isIn(path, folderPath) && item.state != DriveUploadState.DONE &&
@@ -270,57 +281,64 @@ object DriveLogic {
             val total = running.sumOf { it.bytesTotal ?: 0 } + sending.sumOf { it.size }
             val sent = running.sumOf { it.bytesSent } + sending.sumOf { it.sentBytes }
             val known = running.all { it.bytesTotal != null }
-            return FolderActivity.Running(runningLine(running, sending), if (known && total > 0) minOf(1.0, sent.toDouble() / total) else null)
+            return FolderActivity.Running(runningLine(running, sending, l10n), if (known && total > 0) minOf(1.0, sent.toDouble() / total) else null)
         }
         val failed = here.filter { it.needsHandling }
         if (failed.isEmpty()) return null
         val failedFiles = failed.sumOf { it.failedCount }
-        return FolderActivity.Failed(if (failedFiles > 0) "${files(failedFiles)} didn't sync" else "Sync failed")
+        return FolderActivity.Failed(
+            if (failedFiles > 0) l10n.t(Drive.folderActivityFailedFiles, mapOf("files" to files(failedFiles, l10n)))
+            else l10n.t(Drive.folderActivitySyncFailed)
+        )
     }
 
-    private fun runningLine(syncs: List<DriveSync>, uploads: List<DriveUploadItem>): String {
+    private fun runningLine(syncs: List<DriveSync>, uploads: List<DriveUploadItem>, l10n: OrbitL10n): String {
         if (uploads.isEmpty() && syncs.size == 1) {
             val sync = syncs.single()
             val total = sync.filesTotal
-            if (sync.status != "UPLOADING" || total == null) return "Syncing · checking files"
-            return "Syncing · ${count(sync.filesDone.toLong())} of ${files(total)}"
+            if (sync.status != "UPLOADING" || total == null) return l10n.t(Drive.folderActivityChecking)
+            return l10n.t(Drive.folderActivitySyncingOf, mapOf("done" to count(sync.filesDone.toLong(), l10n), "total" to files(total, l10n)))
         }
-        if (syncs.isEmpty()) return "Uploading ${files(uploads.size)}"
-        val folders = plural(syncs.size, "folder", "folders")
-        return if (uploads.isEmpty()) "Syncing $folders" else "Syncing $folders · uploading ${files(uploads.size)}"
+        if (syncs.isEmpty()) return l10n.t(Drive.folderActivityUploading, mapOf("files" to files(uploads.size, l10n)))
+        val folderCount = folders(syncs.size, l10n)
+        return if (uploads.isEmpty()) l10n.t(Drive.folderActivitySyncingFolders, mapOf("folders" to folderCount))
+        else l10n.t(Drive.folderActivitySyncingAndUploading, mapOf("folders" to folderCount, "files" to files(uploads.size, l10n)))
     }
 
     /** A folder's name in the bar: the drive's root is "Drive". */
-    fun folderTitle(folder: DriveEntry?): String = if (folder == null || folder.parentId == null) TITLE else folder.name
+    fun folderTitle(folder: DriveEntry?, l10n: OrbitL10n = enL10n): String =
+        if (folder == null || folder.parentId == null) l10n.t(Drive.title) else folder.name
 
     /** "Orbit UI migration": the folder a path ends in; the drive's root (`/`) is "Drive". */
-    fun folderLabel(path: String): String = path.split("/").lastOrNull { it.isNotEmpty() } ?: TITLE
+    fun folderLabel(path: String, l10n: OrbitL10n = enL10n): String = path.split("/").lastOrNull { it.isNotEmpty() } ?: l10n.t(Drive.title)
 
     /** The trail under the bar: "Drive › Orbit UI migration". */
-    fun crumb(names: List<String>): String = (listOf(TITLE) + names).joinToString(" › ")
+    fun crumb(names: List<String>, l10n: OrbitL10n = enL10n): String = (listOf(l10n.t(Drive.title)) + names).joinToString(" › ")
 
     /** A search result's folder: "Drive", "Drive/a/b". */
-    fun searchFolder(folderPath: String?): String =
-        if (folderPath.isNullOrEmpty() || folderPath == "/") TITLE else "Drive" + (if (folderPath.startsWith("/")) folderPath else "/$folderPath")
+    fun searchFolder(folderPath: String?, l10n: OrbitL10n = enL10n): String {
+        val root = l10n.t(Drive.title)
+        return if (folderPath.isNullOrEmpty() || folderPath == "/") root else root + (if (folderPath.startsWith("/")) folderPath else "/$folderPath")
+    }
 
     /** A folder row's line: "14 items · today 14:02", or the time alone until its count is read. */
-    fun folderLine(entry: DriveEntry, count: Int?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
-        listOfNotNull(count?.let(::items), formatWhenLong(entry.updatedAt.ifEmpty { entry.mtime }, now, zone).takeIf { it.isNotEmpty() })
+    fun folderLine(entry: DriveEntry, count: Int?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = enL10n): String =
+        listOfNotNull(count?.let { items(it, l10n) }, formatWhenLong(entry.updatedAt.ifEmpty { entry.mtime }, now, zone, l10n).takeIf { it.isNotEmpty() })
             .joinToString(" · ")
 
     /** A file row's line: "Agent in Redesign the sign-in page · 14:02", "You · Nov 16". */
-    fun fileLine(writer: String, entry: DriveEntry, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
-        listOf(writer, formatWhen(entry.lastWriter.at ?: entry.updatedAt.ifEmpty { entry.mtime }, now, zone)).filter { it.isNotEmpty() }
+    fun fileLine(writer: String, entry: DriveEntry, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = enL10n): String =
+        listOf(writer, formatWhen(entry.lastWriter.at ?: entry.updatedAt.ifEmpty { entry.mtime }, now, zone, l10n)).filter { it.isNotEmpty() }
             .joinToString(" · ")
 
     // ---- who wrote it (§3.6, rule 6)
 
     /** Who last wrote a file: "You"; "Agent in <session title>" where the session was checked (the row links to it); otherwise "An agent
      * on Orbit Cloud". [sessionTitle] is the session's title once read, null before. */
-    fun writerText(writer: DriveWriter, sessionTitle: String? = null): String {
-        if (writer.isOwner) return YOU
-        if (writer.sessionId == null) return UNCHECKED_AGENT
-        return sessionTitle?.let(::firstLine)?.let { "Agent in $it" } ?: "Agent in a session"
+    fun writerText(writer: DriveWriter, sessionTitle: String? = null, l10n: OrbitL10n = enL10n): String {
+        if (writer.isOwner) return l10n.t(Drive.you)
+        if (writer.sessionId == null) return l10n.t(Drive.uncheckedAgent)
+        return sessionTitle?.let(::firstLine)?.let { l10n.t(Drive.agentInSession, mapOf("title" to it)) } ?: l10n.t(Drive.agentInASession)
     }
 
     /** The session a writer's name opens, or null where there is none to follow. */
@@ -445,13 +463,14 @@ object DriveLogic {
     }
 
     /** The preview's writer card: "Last written today 14:02". */
-    fun lastWritten(entry: DriveEntry, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
-        "Last written ${formatWhenLong(entry.lastWriter.at ?: entry.updatedAt, now, zone)}"
+    fun lastWritten(entry: DriveEntry, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = enL10n): String =
+        l10n.t(Drive.lastWritten, mapOf("when" to formatWhenLong(entry.lastWriter.at ?: entry.updatedAt, now, zone, l10n)))
 
     const val EARLIER_VERSIONS = "Earlier versions"
 
     /** The Earlier versions row's count: "None", "1 in Trash", "2 in Trash". */
-    fun earlierVersions(count: Int): String = if (count == 0) "None" else "${count(count.toLong())} in Trash"
+    fun earlierVersions(count: Int, l10n: OrbitL10n = enL10n): String =
+        if (count == 0) l10n.t(Drive.earlierVersionsNone) else l10n.t(Drive.earlierVersionsInTrash, mapOf("count" to count(count.toLong(), l10n)))
 
     const val RESTORED_AS_CURRENT = "Restored as the current version"
     const val RESTORED_AS_COPY = "Restored as a copy"
@@ -471,17 +490,17 @@ object DriveLogic {
     const val MOVE = "Move"
     const val MOVE_TO_TRASH = "Move to Trash"
     /** Only the start of a long text is shown. */
-    fun previewCut(bytes: Int) = "Showing the first ${formatSize(bytes.toLong())}. Download the file to read all of it."
+    fun previewCut(bytes: Int, l10n: OrbitL10n = enL10n) = l10n.t(Drive.viewerCutNoteShort, mapOf("shown" to formatSize(bytes.toLong())))
 
     // ---- rename, new folder, move
 
     /** A name the server will take: not empty, no slash, not "." or "..". Null when it is fine, else why not. */
-    fun nameProblem(name: String): String? {
+    fun nameProblem(name: String, l10n: OrbitL10n = enL10n): String? {
         val trimmed = name.trim()
         return when {
-            trimmed.isEmpty() -> "A name can't be empty."
-            "/" in trimmed -> "A name can't contain “/”."
-            trimmed == "." || trimmed == ".." -> "That name is taken by the system."
+            trimmed.isEmpty() -> l10n.t(Drive.nameEmpty)
+            "/" in trimmed -> l10n.t(Drive.nameSlash)
+            trimmed == "." || trimmed == ".." -> l10n.t(Drive.nameSystem)
             else -> null
         }
     }
@@ -495,29 +514,30 @@ object DriveLogic {
     }
 
     /** The Move dialog's title: Move "migration-notes.md". */
-    fun moveTitle(name: String) = "Move “$name”"
+    fun moveTitle(name: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.moveSingleTitle, mapOf("name" to name))
 
     /** The same for a selection: Move "notes.md", or Move 3 items. */
-    fun moveTitle(names: List<String>) = if (names.size == 1) moveTitle(names[0]) else "Move ${items(names.size)}"
+    fun moveTitle(names: List<String>, l10n: OrbitL10n = enL10n) =
+        if (names.size == 1) moveTitle(names[0], l10n) else l10n.t(Drive.moveMultipleTitle, mapOf("items" to items(names.size, l10n)))
     /** Its button: "Move to Notes", "Move here" at the folder the file already sits in. */
-    fun moveButton(folder: String) = "Move to $folder"
+    fun moveButton(folder: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.moveToFolder, mapOf("folder" to folder))
 
     /** The snackbar after a move. */
-    fun moved(name: String, folder: String) = "Moved $name to $folder"
+    fun moved(name: String, folder: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.movedNameTo, mapOf("name" to name, "folder" to folder))
 
     /** The snackbar after Move to Trash, with Undo (D6). */
-    fun movedToTrash(name: String) = "Moved $name to Trash"
+    fun movedToTrash(name: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.movedNameToTrash, mapOf("name" to name))
     const val UNDO = "Undo"
-    fun renamed(name: String) = "Renamed to $name"
-    fun downloading(name: String) = "Downloading $name"
-    fun failedTo(what: String) = "Couldn't $what"
+    fun renamed(name: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.renamedTo, mapOf("name" to name))
+    fun downloading(name: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.downloadingName, mapOf("name" to name))
+    fun failedTo(what: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.failedActionPrefix, mapOf("what" to what))
 
     // ---- share (D18, §9)
 
     /** "an AWS access key id" → "An AWS access key id". */
     fun shapeLabel(kind: String): String = kind.replaceFirstChar { it.uppercase() }
 
-    fun shareTitle(name: String) = "Share a link to “$name”?"
+    fun shareTitle(name: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.shareDialogTitleQuestion, mapOf("name" to name))
     const val SHARE_DESCRIPTION = "Anyone with the link can view and download this one file without signing in."
     const val SECRETS_HEADING = "This file looks like it holds secrets"
     const val SECRETS_FOOT = "Anyone with the link could read them. You can still share it."
@@ -532,10 +552,12 @@ object DriveLogic {
     const val LINK_STOPPED = "The link no longer works."
 
     /** "line 14". */
-    fun warningLine(warning: DriveShareWarning) = if (warning.line > 0) "line ${warning.line}" else ""
+    fun warningLine(warning: DriveShareWarning, l10n: OrbitL10n = enL10n) =
+        if (warning.line > 0) l10n.t(Drive.shareWarningLine, mapOf("line" to warning.line)) else ""
 
     /** Said whenever the scan stopped before the end of the file (25 MiB or 20 s). */
-    fun partialNote(checkedBytes: Long) = "Only the first ${formatSize(checkedBytes)} of this file was checked for secrets."
+    fun partialNote(checkedBytes: Long, l10n: OrbitL10n = enL10n) =
+        l10n.t(Drive.sharePartialNote, mapOf("size" to formatSize(checkedBytes)))
 
     /** `<server>/s/<token>`, the address a visitor opens. */
     fun publicUrl(link: DriveShareLink, base: String): String = base.trimEnd('/') + "/s/" + link.token
@@ -543,27 +565,39 @@ object DriveLogic {
     // ---- Trash (D6, D11, D17, rule 3)
 
     /** A group's heading: "Orbit UI migration · today 14:20". */
-    fun groupHeading(group: DriveTrashGroup, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
-        "${folderLabel(group.folderPath)} · ${formatWhenLong(group.createdAt, now, zone)}"
+    fun groupHeading(group: DriveTrashGroup, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = enL10n): String =
+        "${folderLabel(group.folderPath, l10n)} · ${formatWhenLong(group.createdAt, now, zone, l10n)}"
 
-    private fun lowerWho(writer: String) = if (writer == YOU) "you" else if (writer == UNCHECKED_AGENT) "an agent on Orbit Cloud" else writer
+    private fun lowerWho(writer: String, l10n: OrbitL10n) = when (writer) {
+        l10n.t(Drive.you) -> l10n.t(Drive.youLower)
+        l10n.t(Drive.uncheckedAgent) -> l10n.t(Drive.uncheckedAgentLower)
+        else -> writer
+    }
 
     /** A Trash row's line: "Folder · 18 items · 46 MB · by an agent on Orbit Cloud", "Deleted by you". [writer] is the actor's name as
      * [writerText] says it. A group's counts take in everything it marked, the folder itself too: a folder deleted alone reads them as
      * its own. */
-    fun trashLine(entry: DriveEntry, group: DriveTrashGroup, writer: String): String {
-        if (!entry.isFolder) return "Deleted by ${lowerWho(writer)}"
+    fun trashLine(entry: DriveEntry, group: DriveTrashGroup, writer: String, l10n: OrbitL10n = enL10n): String {
+        val who = lowerWho(writer, l10n)
+        if (!entry.isFolder) return l10n.t(Drive.trashDeletedBy, mapOf("who" to who))
         val alone = group.items.size == 1
-        return listOfNotNull("Folder", if (alone) items(maxOf(0, group.itemCount - 1)) else null,
-            if (alone && group.sizeBytes > 0) formatSize(group.sizeBytes) else null, "by ${lowerWho(writer)}").joinToString(" · ")
+        return listOfNotNull(
+            l10n.t(Drive.folder),
+            if (alone) items(maxOf(0, group.itemCount - 1), l10n) else null,
+            if (alone && group.sizeBytes > 0) formatSize(group.sizeBytes) else null,
+            l10n.t(Drive.trashBy, mapOf("who" to who)),
+        ).joinToString(" · ")
     }
 
-    fun versionLine(group: DriveTrashGroup, writer: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String =
-        "Earlier version · replaced ${formatWhen(group.createdAt, now, zone)} by ${lowerWho(writer)}"
+    fun versionLine(group: DriveTrashGroup, writer: String, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = enL10n): String =
+        l10n.t(Drive.trashVersionReplaced, mapOf("when" to formatWhen(group.createdAt, now, zone, l10n), "who" to lowerWho(writer, l10n)))
 
     /** The Trash header: "23 items · 2.6 GB · kept until you empty it". */
-    fun trashSummary(groups: List<DriveTrashGroup>): String =
-        "${items(groups.sumOf { it.itemCount })} · ${formatSize(groups.sumOf { it.sizeBytes })} · kept until you empty it"
+    fun trashSummary(groups: List<DriveTrashGroup>, l10n: OrbitL10n = enL10n): String =
+        l10n.t(Drive.trashSummaryAndroid, mapOf(
+            "items" to items(groups.sumOf { it.itemCount }, l10n),
+            "size" to formatSize(groups.sumOf { it.sizeBytes }),
+        ))
 
     const val EMPTY = "Empty"
     const val EMPTY_TRASH = "Empty Trash"
@@ -577,20 +611,27 @@ object DriveLogic {
     const val ENDS_A_SHARE_LINK = "This ends a share link."
 
     /** The question before deleting a group for good. */
-    fun deleteForGoodMessage(group: DriveTrashGroup): String {
-        val what = group.version?.let { "This earlier version of ${it.entry.name} is deleted for good." }
-            ?: "${items(group.itemCount)} from ${folderLabel(group.folderPath)} ${if (group.itemCount == 1) "is" else "are"} deleted for good."
-        return "$what This can't be undone."
+    fun deleteForGoodMessage(group: DriveTrashGroup, l10n: OrbitL10n = enL10n): String {
+        val what = group.version?.let { l10n.t(Drive.deleteVersionMessage, mapOf("name" to it.entry.name)) }
+            ?: l10n.t(
+                if (group.itemCount == 1) Drive.deleteGroupMessageSingle else Drive.deleteGroupMessage,
+                mapOf("items" to items(group.itemCount, l10n), "folder" to folderLabel(group.folderPath, l10n)),
+            )
+        return "$what ${l10n.t(Drive.cantBeUndone)}"
     }
 
     /** The question before Empty Trash. */
-    fun emptyTrashMessage(groups: List<DriveTrashGroup>): String {
+    fun emptyTrashMessage(groups: List<DriveTrashGroup>, l10n: OrbitL10n = enL10n): String {
         val n = groups.sumOf { it.itemCount }
-        return "${items(n)} (${formatSize(groups.sumOf { it.sizeBytes })}) ${if (n == 1) "is" else "are"} deleted for good. This can't be undone."
+        return l10n.t(
+            if (n == 1) Drive.emptyTrashMessageSingle else Drive.emptyTrashMessage,
+            mapOf("items" to items(n, l10n), "size" to formatSize(groups.sumOf { it.sizeBytes })),
+        )
     }
 
     /** The snackbar after a restore: "Restored 18 items to Orbit UI migration", "Restored brief.md to Drive". */
-    fun restored(what: String, group: DriveTrashGroup) = "Restored $what to ${folderLabel(group.folderPath)}"
+    fun restored(what: String, group: DriveTrashGroup, l10n: OrbitL10n = enL10n) =
+        l10n.t(Drive.restoredWhatTo, mapOf("what" to what, "folder" to folderLabel(group.folderPath, l10n)))
 
     /** Whether deleting a group for good ends a file's link (§9). */
     fun groupEndsALink(group: DriveTrashGroup, links: List<DriveShareLink>, same: (String?, String?) -> Boolean = { a, b -> a == b }): Boolean {
@@ -713,9 +754,12 @@ object DriveLogic {
     }
 
     /** "Week of Nov 16" from the week's Monday, `YYYY-MM-DD`, read as a day (no zone shift). */
-    fun weekLabel(weekStart: String): String = runCatching {
-        "Week of " + DateTimeFormatter.ofPattern("MMM d", Locale.US).format(LocalDate.parse(weekStart))
-    }.getOrDefault("Week of $weekStart")
+    fun weekLabel(weekStart: String, l10n: OrbitL10n = enL10n): String = runCatching {
+        val date = LocalDate.parse(weekStart)
+        val formatted = if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern("MMM d", Locale.US).format(date)
+        else l10n.formatDate(Date.from(date.atStartOfDay(ZoneId.of("UTC")).toInstant()), TimeZone.getTimeZone("UTC"))
+        l10n.t(Drive.weekOf, mapOf("date" to formatted))
+    }.getOrDefault(l10n.t(Drive.weekOf, mapOf("date" to weekStart)))
 
     // ---- uploads (board 04-android frames 6, 7 and 13; 01-ios frames 16-18)
 
@@ -737,17 +781,17 @@ object DriveLogic {
 
     /** The folder card's words: "Uploading 2 of 3" with "410 MB of 1.7 GB" after it, or once all are in "Uploaded 3 files", "Synced 1
      * folder", "Finished 3 of 3" with nothing after. */
-    fun trayTitle(uploads: List<DriveUploadItem>, syncs: List<DriveSync>): Pair<String, String?> {
+    fun trayTitle(uploads: List<DriveUploadItem>, syncs: List<DriveSync>, l10n: OrbitL10n = enL10n): Pair<String, String?> {
         val totals = trayTotals(uploads, syncs)
         if (totals.allFinished) {
             return when {
-                uploads.isEmpty() -> "Synced ${plural(syncs.size, "folder", "folders")}"
-                syncs.isEmpty() -> "Uploaded ${files(totals.finished)}"
-                else -> "Finished ${totals.finished} of ${totals.count}"
+                uploads.isEmpty() -> l10n.t(Drive.traySyncedFolders, mapOf("folders" to folders(syncs.size, l10n)))
+                syncs.isEmpty() -> l10n.t(Drive.trayUploadedFiles, mapOf("files" to files(totals.finished, l10n)))
+                else -> l10n.t(Drive.trayFinishedOf, mapOf("done" to totals.finished, "total" to totals.count))
             } to null
         }
-        val position = "Uploading ${minOf(totals.finished + 1, totals.count)} of ${totals.count}"
-        return position to (if (totals.totalBytes > 0) "${formatSize(totals.sentBytes)} of ${formatSize(totals.totalBytes)}" else null)
+        val position = l10n.t(Drive.trayUploadingOf, mapOf("current" to minOf(totals.finished + 1, totals.count), "total" to totals.count))
+        return position to (if (totals.totalBytes > 0) l10n.t(Drive.bytesOf, mapOf("sent" to formatSize(totals.sentBytes), "total" to formatSize(totals.totalBytes))) else null)
     }
 
     const val CLEAR_FINISHED = "Clear finished"
@@ -768,24 +812,25 @@ object DriveLogic {
     fun uploadTitle(upload: DriveUploadItem) = "${upload.name} → ${uploadDestination(upload)}"
 
     /** The line under an upload's bar: what it is doing. */
-    fun uploadStatus(upload: DriveUploadItem): String {
-        val sent = "${formatSize(upload.sentBytes)} of ${formatSize(upload.size)}"
+    fun uploadStatus(upload: DriveUploadItem, l10n: OrbitL10n = enL10n): String {
+        val sent = l10n.t(Drive.bytesOf, mapOf("sent" to formatSize(upload.sentBytes), "total" to formatSize(upload.size)))
         return when (upload.state) {
-            DriveUploadState.QUEUED -> "Waiting · ${formatSize(upload.size)}"
-            DriveUploadState.UPLOADING -> listOfNotNull(sent, upload.rate?.let(::rate), timeLeft(upload.size - upload.sentBytes, upload.rate))
+            DriveUploadState.QUEUED -> l10n.t(Drive.uploadStatusWaiting, mapOf("size" to formatSize(upload.size)))
+            DriveUploadState.UPLOADING -> listOfNotNull(sent, upload.rate?.let(::rate), timeLeft(upload.size - upload.sentBytes, upload.rate, l10n))
                 .joinToString(" · ")
-            DriveUploadState.PAUSED -> if (upload.error != null) "Connection lost. $sent is kept; it goes on from there." else "Paused · ${upload.percent}%"
-            DriveUploadState.FAILED -> upload.error ?: "Couldn't upload"
-            DriveUploadState.DONE -> "Uploaded · ${formatSize(upload.size)}"
+            DriveUploadState.PAUSED -> if (upload.error != null) l10n.t(Drive.uploadStatusConnectionLostKept, mapOf("sent" to formatSize(upload.sentBytes), "total" to formatSize(upload.size)))
+                else l10n.t(Drive.uploadStatusPaused, mapOf("percent" to upload.percent))
+            DriveUploadState.FAILED -> upload.error ?: l10n.t(Drive.uploadStatusFailed)
+            DriveUploadState.DONE -> l10n.t(Drive.uploadStatusUploadedSize, mapOf("size" to formatSize(upload.size)))
         }
     }
 
     /** A row still going up in its folder (board frame 13): "Uploading · 63%". */
-    fun uploadingInFolder(upload: DriveUploadItem): String = when (upload.state) {
-        DriveUploadState.QUEUED -> "Waiting to upload"
-        DriveUploadState.PAUSED -> "Paused · ${upload.percent}%"
-        DriveUploadState.FAILED -> upload.error ?: "Couldn't upload"
-        else -> "Uploading · ${upload.percent}%"
+    fun uploadingInFolder(upload: DriveUploadItem, l10n: OrbitL10n = enL10n): String = when (upload.state) {
+        DriveUploadState.QUEUED -> l10n.t(Drive.uploadStatusWaitingInFolder)
+        DriveUploadState.PAUSED -> l10n.t(Drive.uploadStatusPaused, mapOf("percent" to upload.percent))
+        DriveUploadState.FAILED -> upload.error ?: l10n.t(Drive.uploadStatusFailed)
+        else -> l10n.t(Drive.uploadStatusUploading, mapOf("percent" to upload.percent))
     }
 
     /** A sync's row: "out/ → Reports/out". */
@@ -805,23 +850,24 @@ object DriveLogic {
     fun syncHasFailures(sync: DriveSync): Boolean = sync.status == "FAILED" || (sync.status == "DONE" && sync.failedCount > 0)
 
     /** The line under a sync's bar, or its whole outcome once it ended. [rate] is the bytes a second between the last two reads. */
-    fun syncStatus(sync: DriveSync, rate: Double? = null): String = when (sync.status) {
-        "CHECKING" -> "Checking files… ${count(sync.filesSeen.toLong())} so far"
+    fun syncStatus(sync: DriveSync, rate: Double? = null, l10n: OrbitL10n = enL10n): String = when (sync.status) {
+        "CHECKING" -> l10n.t(Drive.syncChecking, mapOf("seen" to count(sync.filesSeen.toLong(), l10n)))
         "UPLOADING" -> {
-            val left = sync.bytesTotal?.let { timeLeft(it - sync.bytesSent, rate) }
-            listOfNotNull("${count(sync.filesDone.toLong())} of ${count((sync.filesTotal ?: 0).toLong())} files · " +
-                "${formatSize(sync.bytesSent)} of ${formatSize(sync.bytesTotal ?: 0)}", rate?.let(::rate), left).joinToString(" · ")
+            val left = sync.bytesTotal?.let { timeLeft(it - sync.bytesSent, rate, l10n) }
+            val filesPart = l10n.t(Drive.syncFilesOf, mapOf("done" to count(sync.filesDone.toLong(), l10n), "total" to count((sync.filesTotal ?: 0).toLong(), l10n)))
+            val bytesPart = l10n.t(Drive.bytesOf, mapOf("sent" to formatSize(sync.bytesSent), "total" to formatSize(sync.bytesTotal ?: 0)))
+            listOfNotNull("$filesPart · $bytesPart", rate?.let(::rate), left).joinToString(" · ")
         }
         "DONE" -> {
-            val trashed = if (sync.filesDeleted > 0) " · ${count(sync.filesDeleted.toLong())} moved to Trash" else ""
+            val trashed = if (sync.filesDeleted > 0) " · ${l10n.t(Drive.syncMovedToTrash, mapOf("count" to count(sync.filesDeleted.toLong(), l10n)))}" else ""
             when {
-                sync.failedCount > 0 -> "Synced ${files(sync.filesDone)} · ${count(sync.failedCount.toLong())} failed$trashed"
-                sync.filesDone == 0 -> "Already up to date · ${files(sync.filesSame)}$trashed"
-                else -> "Synced ${files(sync.filesDone)} · ${formatSize(sync.bytesSent)}$trashed"
+                sync.failedCount > 0 -> "${l10n.t(Drive.syncSyncedFiles, mapOf("files" to files(sync.filesDone, l10n)))} · ${l10n.t(Drive.syncFailedCount, mapOf("count" to count(sync.failedCount.toLong(), l10n)))}$trashed"
+                sync.filesDone == 0 -> "${l10n.t(Drive.syncAlreadyUpToDate)} · ${files(sync.filesSame, l10n)}$trashed"
+                else -> "${l10n.t(Drive.syncSyncedFiles, mapOf("files" to files(sync.filesDone, l10n)))} · ${formatSize(sync.bytesSent)}$trashed"
             }
         }
-        "FAILED" -> sync.error ?: "Couldn't sync"
-        "STOPPED" -> "Stopped · ${count(sync.filesDone.toLong())} of ${sync.filesTotal?.let { count(it.toLong()) } ?: "?"} files synced"
+        "FAILED" -> sync.error ?: l10n.t(Drive.syncCouldntSync)
+        "STOPPED" -> l10n.t(Drive.syncStoppedSummary, mapOf("done" to count(sync.filesDone.toLong(), l10n), "total" to (sync.filesTotal?.let { count(it.toLong(), l10n) } ?: "?")))
         else -> sync.status.lowercase().replaceFirstChar { it.uppercase() }
     }
 
@@ -836,35 +882,42 @@ object DriveLogic {
     }
 
     /** The Details dialog's heading: "data/ → Datasets". */
-    fun syncDetailsTitle(sync: DriveSync) = "${sync.sourceName}/ → ${folderLabel(sync.destPath)}"
+    fun syncDetailsTitle(sync: DriveSync, l10n: OrbitL10n = enL10n) = "${sync.sourceName}/ → ${folderLabel(sync.destPath, l10n)}"
 
     /** Its summary; the session's title is the part that links. */
-    fun syncDetailsSummary(sync: DriveSync, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun syncDetailsSummary(sync: DriveSync, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = enL10n): String {
         val at = instant(sync.endedAt ?: sync.updatedAt)?.let { fmt("HH:mm", it, zone) }
-        val sb = StringBuilder("Synced ${files(sync.filesDone)}")
-        sync.session?.let { sb.append(" from ${it.title}") }
-        at?.let { sb.append(" at $it") }
-        sb.append(". ")
-        if (sync.failedCount > 0) sb.append("${if (sync.failedCount == 1) "1 file" else files(sync.failedCount)} didn't upload. ")
-        if (sync.failedCount > 0) sb.append("The other files are in ${folderLabel(sync.destPath)}. ")
-        return sb.append("Ask the agent to run the sync again; it only sends what's still missing.").toString()
+        val filesText = files(sync.filesDone, l10n)
+        val sb = StringBuilder(
+            when {
+                sync.session != null && at != null -> l10n.t(Drive.syncDetailsFromSession, mapOf("files" to filesText, "session" to sync.session.title, "time" to at))
+                sync.session != null -> l10n.t(Drive.syncDetailsFromSessionNoTime, mapOf("files" to filesText, "session" to sync.session.title))
+                at != null -> l10n.t(Drive.syncDetailsBase, mapOf("files" to filesText, "time" to at))
+                else -> l10n.t(Drive.syncDetailsNoTime, mapOf("files" to filesText))
+            }
+        )
+        if (sync.failedCount > 0) {
+            sb.append(" ").append(l10n.t(Drive.syncDetailsFailed, mapOf("files" to files(sync.failedCount, l10n))))
+            sb.append(" ").append(l10n.t(Drive.syncDetailsOtherFiles, mapOf("folder" to folderLabel(sync.destPath, l10n))))
+        }
+        return sb.append(" ").append(l10n.t(Drive.syncDetailsRetryAdvice)).toString()
     }
 
     const val DIDNT_UPLOAD = "Didn't upload"
     const val DONE = "Done"
 
     /** "and 12 more", when the server listed fewer failures than it counted. */
-    fun syncMoreFailures(sync: DriveSync): String? {
+    fun syncMoreFailures(sync: DriveSync, l10n: OrbitL10n = enL10n): String? {
         val more = sync.failedCount - sync.failed.size
-        return if (more > 0) "and ${count(more.toLong())} more" else null
+        return if (more > 0) l10n.t(Drive.syncMoreFailures, mapOf("count" to count(more.toLong(), l10n))) else null
     }
 
     /** "Open Datasets": the button that opens the folder a sync wrote to. */
-    fun openFolder(sync: DriveSync) = "Open ${folderLabel(sync.destPath)}"
+    fun openFolder(sync: DriveSync, l10n: OrbitL10n = enL10n) = l10n.t(Drive.syncOpenNamedFolder, mapOf("folder" to folderLabel(sync.destPath, l10n)))
 
     // ---- the Upload sheet (board frame 5)
 
-    fun uploadTo(folder: String) = "Upload to $folder"
+    fun uploadTo(folder: String, l10n: OrbitL10n = enL10n) = l10n.t(Drive.uploadTo, mapOf("folder" to folder))
     const val PICK_FILES = "Files"
     const val PICK_PHOTOS = "Photos and videos"
     const val PICK_FOLDER = "A folder"

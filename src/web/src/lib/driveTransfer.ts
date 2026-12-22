@@ -7,7 +7,9 @@
  * count: "Uploaded 3355443 of 11954323 bytes" (runner-go drive_progress.go, driveProgressLine). The durable
  * tool_result replaces it when the call ends, so a finished card is drawn from results alone.
  */
+import { formatUiNumber, type UiLanguage } from '@orbit/shared';
 import { formatSize } from './drive';
+import { englishTranslator, type Translator } from './locale';
 
 export type DriveTransferKind = 'put' | 'get';
 
@@ -118,8 +120,8 @@ function timeOf(ts?: string): number | undefined {
   return Number.isFinite(at) ? at : undefined;
 }
 
-function firstLine(text: string): string {
-  return text.trim().split('\n')[0]?.trim() || "Couldn't transfer this file";
+function firstLine(text: string, t: Translator['t'] = englishTranslator.t): string {
+  return text.trim().split('\n')[0]?.trim() || t('drive.transferCouldntTransfer');
 }
 
 function parseAnswer(text: string): Record<string, unknown> {
@@ -209,22 +211,22 @@ export function transferRate(samples: ReadonlyArray<{ at: number; bytes: number 
 }
 
 /** As the Drive page's upload tray says it (DriveUploadTray). */
-export function timeLeftText(leftBytes: number, rate: number): string | null {
+export function timeLeftText(leftBytes: number, rate: number, t: Translator['t'] = englishTranslator.t): string | null {
   if (!rate) return null;
   const seconds = leftBytes / rate;
-  if (seconds < 60) return 'under a minute left';
-  return `about ${Math.round(seconds / 60)} min left`;
+  if (seconds < 60) return t('drive.timeLeftUnderMinute');
+  return t('drive.timeLeftMinutes', { minutes: Math.round(seconds / 60) });
 }
 
-export function durationText(ms: number): string {
+export function durationText(ms: number, t: Translator['t'] = englishTranslator.t): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 60) return t('drive.durationSeconds', { seconds });
   const minutes = Math.floor(seconds / 60);
-  return `${minutes} min ${seconds % 60} s`;
+  return t('drive.durationMinutesSeconds', { minutes, seconds: seconds % 60 });
 }
 
 export const rateText = (rate: number) => `${formatSize(rate)}/s`;
 
-export function filesText(n: number): string {
-  return `${n} ${n === 1 ? 'file' : 'files'}`;
+export function filesText(n: number, t: Translator['t'] = englishTranslator.t, locale: UiLanguage = 'en'): string {
+  return t('drive.fileCount', { count: n, formatted: formatUiNumber(n, locale) });
 }

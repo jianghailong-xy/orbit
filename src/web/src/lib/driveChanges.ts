@@ -10,38 +10,46 @@ import type {
   DriveChatHeldItem,
   DriveChatQuestion,
   DriveChatQuestionFile,
+  UiLanguage,
 } from '@orbit/shared';
+import { formatUiNumber } from '@orbit/shared';
 import { api } from '../api';
 import { formatSize, formatWhen } from './drive';
+import { englishTranslator, type Translator } from './locale';
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-export const DRIVE_CHANGES_TITLE = 'Drive changes';
-export const DRIVE_CHANGES_NEEDS_YOU = 'Needs you';
-export const DRIVE_CHANGES_UNDONE = 'Undone';
-export const DRIVE_CHANGES_APPLYING = 'Applying…';
-export const DRIVE_CHANGES_UNDOING = 'Undoing…';
-export const DRIVE_CHANGES_SHOW_ALL = 'Show all';
-export const DRIVE_CHANGES_SHOW_LESS = 'Show less';
-export const DRIVE_CHANGES_UNDO = 'Undo';
-export const DRIVE_CHANGES_APPLY = 'Apply';
-export const DRIVE_REPLACE_TITLE = 'Replace a file?';
-export const DRIVE_REPLACE_KEEP_BOTH = 'Keep both';
-export const DRIVE_REPLACE_REPLACE = 'Replace';
+export const DRIVE_CHANGES_TITLE = englishTranslator.t('drive.changesTitle');
+export const DRIVE_CHANGES_NEEDS_YOU = englishTranslator.t('drive.changesNeedsYou');
+export const DRIVE_CHANGES_UNDONE = englishTranslator.t('drive.changesUndone');
+export const DRIVE_CHANGES_APPLYING = englishTranslator.t('drive.changesApplying');
+export const DRIVE_CHANGES_UNDOING = englishTranslator.t('drive.changesUndoing');
+export const DRIVE_CHANGES_SHOW_ALL = englishTranslator.t('drive.changesShowAll');
+export const DRIVE_CHANGES_SHOW_LESS = englishTranslator.t('drive.changesShowLess');
+export const DRIVE_CHANGES_UNDO = englishTranslator.t('drive.changesUndo');
+export const DRIVE_CHANGES_APPLY = englishTranslator.t('drive.changesApply');
+export const DRIVE_REPLACE_TITLE = englishTranslator.t('drive.replaceTitle');
+export const DRIVE_REPLACE_KEEP_BOTH = englishTranslator.t('drive.replaceKeepBoth');
+export const DRIVE_REPLACE_REPLACE = englishTranslator.t('drive.replaceReplace');
 
 /** How many items a card lists before "and N more". */
 export const DRIVE_CHANGES_PREVIEW = 4;
 
-const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
-
-export const driveChangesDone = (n: number): string => `Done · ${plural(n, 'change', 'changes')}`;
-export const driveChangesPending = (n: number): string => `${plural(n, 'change', 'changes')} waiting for Apply`;
-export const driveChangesMore = (n: number): string => `and ${n} more`;
-export const driveChangesSkipped = (n: number): string => `${n} left as ${n === 1 ? 'it is' : 'they are'}`;
+export const driveChangesDone = (n: number, t: Translator['t'] = englishTranslator.t): string =>
+  t('drive.changesDone', { count: n });
+export const driveChangesPending = (n: number, t: Translator['t'] = englishTranslator.t): string =>
+  t('drive.changesPending', { count: n });
+export const driveChangesMore = (n: number, t: Translator['t'] = englishTranslator.t): string =>
+  t('drive.changesMore', { count: n });
+export const driveChangesSkipped = (n: number, t: Translator['t'] = englishTranslator.t): string =>
+  t('drive.changesSkipped', { count: n });
 
 /** The chip of a selection in the composer: `12 files`; one name when there is one. */
-export const driveSelectionLabel = (names: readonly string[]): string =>
-  names.length === 1 ? names[0]! : plural(names.length, 'file', 'files');
+export const driveSelectionLabel = (
+  names: readonly string[],
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string => (names.length === 1 ? names[0]! : t('drive.fileCount', { count: names.length, formatted: formatUiNumber(names.length, locale) }));
 
 // ── The reads ───────────────────────────────────────────────────────────────────────────────────
 
@@ -74,13 +82,18 @@ export const answerDriveChatQuestion = (sessionId: string, questionId: string, c
 
 // ── The cards ───────────────────────────────────────────────────────────────────────────────────
 
-const KIND_LABEL: Record<string, string> = {
-  NEW_FOLDER: 'New folder',
-  NEW_FILE: 'New file',
-  MOVE: 'Moved',
-  RENAME: 'Renamed',
-  TRASH: 'To Trash',
-  EDIT: 'Edited',
+const KIND_LABEL_KEY = {
+  NEW_FOLDER: 'drive.kindNewFolder',
+  NEW_FILE: 'drive.kindNewFile',
+  MOVE: 'drive.kindMoved',
+  RENAME: 'drive.kindRenamed',
+  TRASH: 'drive.kindToTrash',
+  EDIT: 'drive.kindEdited',
+} as const;
+
+const kindLabel = (kind: string, t: Translator['t']): string => {
+  const key = KIND_LABEL_KEY[kind as keyof typeof KIND_LABEL_KEY];
+  return key ? t(key) : kind;
 };
 
 export interface DriveChangeLine {
@@ -93,25 +106,25 @@ export interface DriveChangeLine {
 
 const placeName = (place: { name: string | null }): string => place.name ?? '';
 
-function itemLine(item: DriveChatChangeItem): DriveChangeLine {
-  const kind = KIND_LABEL[item.kind] ?? item.kind;
+function itemLine(item: DriveChatChangeItem, t: Translator['t']): DriveChangeLine {
+  const kind = kindLabel(item.kind, t);
   if (item.kind === 'RENAME') return { id: item.id, kind, detail: `${placeName(item.before)} → ${placeName(item.after)}` };
   if (item.kind === 'MOVE') {
-    return { id: item.id, kind, detail: `${placeName(item.after)} → ${item.after.parentPath ?? 'Drive'}` };
+    return { id: item.id, kind, detail: `${placeName(item.after)} → ${item.after.parentPath ?? t('drive.title')}` };
   }
   if (item.kind === 'TRASH') return { id: item.id, kind, detail: placeName(item.before) };
   return { id: item.id, kind, detail: placeName(item.after) };
 }
 
-function heldLine(item: DriveChatHeldItem): DriveChangeLine {
-  const kind = KIND_LABEL[item.kind] ?? item.kind;
+function heldLine(item: DriveChatHeldItem, t: Translator['t']): DriveChangeLine {
+  const kind = kindLabel(item.kind, t);
   if (item.kind === 'MOVE' || item.kind === 'RENAME') return { id: item.id, kind, detail: `${item.fromPath ?? item.name} → ${item.toPath ?? ''}` };
   return { id: item.id, kind, detail: item.name };
 }
 
 /** What a group's card lists: what was made, or for a group held for Apply what is held. */
-export function driveGroupLines(group: DriveChatChangeGroup): DriveChangeLine[] {
-  return group.status === 'PENDING' ? group.heldItems.map(heldLine) : group.items.map(itemLine);
+export function driveGroupLines(group: DriveChatChangeGroup, t: Translator['t'] = englishTranslator.t): DriveChangeLine[] {
+  return group.status === 'PENDING' ? group.heldItems.map((item) => heldLine(item, t)) : group.items.map((item) => itemLine(item, t));
 }
 
 /** A group that waits for the owner's Apply. */
@@ -122,10 +135,21 @@ export const driveQuestionNeedsYou = (question: DriveChatQuestion): boolean =>
   question.status === 'OPEN' || question.status === 'ANSWERING';
 
 /** One side of an overwrite card: `/Receipts/may.pdf`, `1.2 MB`, who last wrote it, when. */
-export function driveQuestionFacts(file: DriveChatQuestionFile): { path: string; size: string; writer: string; when: string } {
+export function driveQuestionFacts(
+  file: DriveChatQuestionFile,
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): { path: string; size: string; writer: string; when: string } {
   const { kind, sessionTitle } = file.lastWriter;
-  const writer = kind === 'OWNER' ? 'You' : sessionTitle ? `Agent in ${sessionTitle}` : kind === 'AGENT' ? 'An agent' : 'Another machine';
-  return { path: file.path, size: formatSize(file.sizeBytes), writer, when: formatWhen(file.modifiedAt) };
+  const writer =
+    kind === 'OWNER'
+      ? t('drive.you')
+      : sessionTitle
+        ? t('drive.agentInSession', { title: sessionTitle })
+        : kind === 'AGENT'
+          ? t('drive.anAgent')
+          : t('drive.anotherMachine');
+  return { path: file.path, size: formatSize(file.sizeBytes), writer, when: formatWhen(file.modifiedAt, new Date(), t, locale) };
 }
 
 // ── The round button ────────────────────────────────────────────────────────────────────────────
@@ -138,6 +162,17 @@ export function driveChangesNeedYou(groups: readonly DriveChatChangeGroup[], que
 // ── The marks ───────────────────────────────────────────────────────────────────────────────────
 
 export type DriveMark = 'New' | 'Moved' | 'Renamed';
+
+export function driveMarkLabel(mark: DriveMark, t: Translator['t'] = englishTranslator.t): string {
+  switch (mark) {
+    case 'New':
+      return t('drive.markNew');
+    case 'Moved':
+      return t('drive.markMoved');
+    case 'Renamed':
+      return t('drive.markRenamed');
+  }
+}
 
 const MARK_OF: Partial<Record<string, DriveMark>> = { NEW_FOLDER: 'New', NEW_FILE: 'New', MOVE: 'Moved', RENAME: 'Renamed' };
 

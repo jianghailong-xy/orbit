@@ -907,6 +907,7 @@ final class AppModel {
         wiki = WikiModel(baseURL: url, tokenStore: tokenStore)
         scheduled = ScheduledModel(baseURL: url, tokenStore: tokenStore)
         let driveModel = DriveModel(baseURL: url, tokenStore: tokenStore)
+        driveModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
         driveModel.onToast = { [weak self] message, subtitle, tone, undo in
             self?.showToast(message, subtitle: subtitle, tone: tone, undo: undo)
         }
