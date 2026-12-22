@@ -497,6 +497,10 @@ test('a team: made, its people invited by email, and each role held to what it m
   await t.test('leaving hands private work to the owners', async () => {
     const leaving = await joined('leaving', 'MEMBER', owner);
     const id = idOf(await api(leaving, 'POST', '/api/tasks', newTask('private work before leaving')), 'task');
+    const projectId = idOf(await api(leaving, 'POST', '/api/projects', {
+      title: 'Project before leaving', acceptanceCriteriaItems: [{ text: 'it holds', verificationMethod: 'read it' }],
+    }), 'project');
+    const inside = idOf(await api(leaving, 'POST', '/api/tasks', { ...newTask('task inside'), projectId }), 'project task');
     assert.equal((await api(owner, 'GET', `/api/tasks/${id}`)).status, 404);
     ok(await leave(leaving), 'leave');
     const task = await db.task.findUniqueOrThrow({ where: { id } });
@@ -505,6 +509,17 @@ test('a team: made, its people invited by email, and each role held to what it m
     assert.equal(task.handedOverToOwners, true);
     assert.equal((await api(admin, 'GET', `/api/tasks/${id}`)).status, 200);
     assert.equal((await api(owner, 'GET', `/api/tasks/${id}`)).status, 200);
+    const project = await db.project.findUniqueOrThrow({ where: { id: projectId } });
+    assert.equal(project.handedOverToOwners, true);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: inside } })).handedOverToOwners, true);
+    const otherOwner = project.responsibleId === owner.userId ? admin : owner;
+    const change = (visibility: 'PRIVATE' | 'TEAM') => api(otherOwner, 'PATCH', `/api/account/work/project/${projectId}/visibility`, { visibility });
+    ok(await change('TEAM'), 'the other OWNER shares the inherited project');
+    ok(await change('PRIVATE'), 'the other OWNER makes the inherited project private again');
+    for (const who of [owner, admin]) assert.equal((await api(who, 'GET', `/api/tasks/${inside}`)).status, 200);
+    ok(await change('TEAM'), 'share again');
+    idOf(await api(member, 'POST', '/api/tasks', { ...newTask('task of a current member'), projectId }), 'member task');
+    assert.equal((await change('PRIVATE')).status, 409, 'a task still belonging to another member prevents making private');
   });
 
   await t.test('a VIEWER leaves; nobody leaves or manages their own account', async () => {

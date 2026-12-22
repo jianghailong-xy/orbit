@@ -277,7 +277,10 @@ export class AccountsService {
       if (work.follows) throw new ConflictException('This work follows its parent. Change visibility on the parent.');
       if (visibility === 'PRIVATE' && kind === 'project') {
         const another = await tx.task.findFirst({
-          where: { ownerId: accountId, projectId: id, responsibleId: { not: actorId } },
+          where: {
+            ownerId: accountId, projectId: id, responsibleId: { not: actorId },
+            ...(work.handedOver && team.role === 'OWNER' ? { handedOverToOwners: false } : {}),
+          },
           select: { id: true },
         });
         if (another) throw new ConflictException('Another member is responsible for a task in this project');
