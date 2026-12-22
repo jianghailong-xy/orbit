@@ -7,7 +7,7 @@ import { roleCovers, teamRoleRefusal } from './team-role';
 /**
  * Who may decide in a team (docs/team-design.md §5). What Orbit asks about a piece of work is answered by the one member
  * it answers to, and by nobody in their place, an admin included: an admin who wants another answer puts someone else in
- * charge first (accounts/work-handover.service.ts). What is about the team's own resources is its admins' to answer.
+ * charge first (accounts/accounts.service.ts, handOver). What is about the team's own resources is its admins' to answer.
  *
  * The services ask here before they write, with the person they then store as having decided, so the rule holds at every
  * door a decision comes in by: the app, a token, a Feishu card. In their own account a person is the one everything

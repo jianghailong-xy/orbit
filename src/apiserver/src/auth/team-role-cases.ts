@@ -120,6 +120,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /access-tokens',
     'DELETE /access-tokens/:id',
     'POST /access-tokens/device/:userCode/approve',
+    'PATCH /account/work/:kind/:id/responsible',
     'POST /attachments',
     'DELETE /attachments/:id',
     'DELETE /attachments/:id/everywhere',

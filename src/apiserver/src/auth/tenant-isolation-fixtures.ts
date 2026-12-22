@@ -935,6 +935,7 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
 
     const made: Tenant = {
       userId: ownerId,
+      personId,
       runnerId,
       runnerAccount: { engine: 'codex', account: 'c0ffee01' },
       codexAccount: 'c0ffee01',

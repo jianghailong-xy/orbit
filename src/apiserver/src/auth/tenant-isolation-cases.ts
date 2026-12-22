@@ -50,7 +50,10 @@ export const ACCOUNT_STREAMS: readonly string[] = ['GET /events', 'GET /sessions
 
 /** One account's objects, as a case names them. Each is that account's own, made for the census. */
 export interface Tenant {
+  /** The account: a person's own by their id, or a team. */
   userId: string;
+  /** Whose the set is: in a team, the member who made it and is in charge of its work. */
+  personId: string;
   runnerId: string;
   /** Accounts on the runner (its `engines` snapshot), as the account routes address them. */
   runnerAccount: { engine: string; account: string };
@@ -697,6 +700,10 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /account/invites/:id': { request: (of) => ({ params: { id: of.teamInviteId } }) },
   'PATCH /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId }, body: { role: 'VIEWER' } }) },
   'DELETE /account/members/:userId': { request: (of) => ({ params: { userId: of.teamMemberId } }) },
+  // To the one in charge of it already, which changes nothing a later case asks for.
+  'PATCH /account/work/:kind/:id/responsible': {
+    request: (of) => ({ params: { kind: 'task', id: of.taskId }, body: { userId: of.personId } }),
+  },
 
   // ── runners ──────────────────────────────────────────────────────────────────────────────────
   'GET /runners/device/:userCode': { request: (of) => ({ params: { userCode: of.deviceUserCode } }) },
@@ -1578,6 +1585,11 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   // session, and no conversation is opened.
   'POST /schedules/:id/change body attachmentIds[]': {
     request: (of, mine) => ({ params: { id: mine.scheduleId }, body: { text: 'from the census', attachmentIds: [of.attachmentId] } }),
+  },
+
+  // B's task put in A's charge: nobody of that id is in B's account.
+  'PATCH /account/work/:kind/:id/responsible body userId': {
+    request: (of, mine) => ({ params: { kind: 'task', id: mine.taskId }, body: { userId: of.personId } }),
   },
 
   // ── providers, phones, runners ───────────────────────────────────────────────────────────────
