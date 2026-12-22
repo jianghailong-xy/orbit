@@ -244,7 +244,7 @@ export class FeishuDirectService {
       const held = await withTransactionRetry(this.prisma, async (tx) => {
         const answer = await reserveOpenSlot(tx, { ...slot, ownerId: app.ownerId, openId });
         if (!answer.ok && answer.limit !== 'NOT_OPEN') {
-          await this.recordActivityOnce(tx, app.ownerId, actor, 'feishu.open.refused', { chatId: message.chatId, limit: answer.limit, max: answer.max });
+          await this.recordActivityOnce(tx, actor, 'feishu.open.refused', { chatId: message.chatId, limit: answer.limit, max: answer.max });
         }
         return answer;
       }, loggedRetry(this.logger, 'feishuDirect.openStart'));
@@ -277,7 +277,7 @@ export class FeishuDirectService {
     const opened = session;
     await withTransactionRetry(this.prisma, async (tx) => {
       if (await openSlotStarted(tx, slot)) {
-        await this.recordActivity(tx, app.ownerId, actor, 'feishu.open.session.created', { sessionId: opened.id, workspaceId, chatId: message.chatId });
+        await this.recordActivity(tx, actor, 'feishu.open.session.created', { sessionId: opened.id, workspaceId, chatId: message.chatId });
       }
     }, loggedRetry(this.logger, 'feishuDirect.openStarted'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from someone else's direct message`);
@@ -311,7 +311,7 @@ export class FeishuDirectService {
         // was held on, stamped as spoken in; no other chain is written for the session.
         onTurnWritten: async (tx, turn) => {
           await this.registerChain(tx, app, message.chatId, rootMessageId, sessionId);
-          await this.recordActivity(tx, app.ownerId, actor, 'feishu.open.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
+          await this.recordActivity(tx, actor, 'feishu.open.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
         },
       });
     } catch (error) {
@@ -330,7 +330,7 @@ export class FeishuDirectService {
   }
 
   /**
-   * The owner's click on a card this branch sent: a default-workspace button. The answer Feishu shows at once; null
+   * The owner's click on a card this branch sent: a default-workspace button, the app's default or, in a team, the member's own. The answer Feishu shows at once; null
    * for a click that is not this branch's.
    */
   async handleCardAction(app: FeishuDirectApp, payload: unknown): Promise<unknown | null> {
@@ -342,7 +342,11 @@ export class FeishuDirectService {
       ? await this.prisma.workspace.findFirst({ where: { id: workspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } })
       : null;
     if (!workspace) return { toast: { type: 'error', content: FEISHU_DIRECT_REPLIES.workspaceGone } };
-    await this.prisma.feishuApp.updateMany({ where: { appId: app.appId, ownerId: app.ownerId }, data: { defaultWorkspaceId: workspace.id } });
+    if (app.member) {
+      await this.prisma.feishuMember.updateMany({ where: { appId: app.appId, userId: app.member.userId }, data: { defaultWorkspaceId: workspace.id } });
+    } else {
+      await this.prisma.feishuApp.updateMany({ where: { appId: app.appId, ownerId: app.ownerId }, data: { defaultWorkspaceId: workspace.id } });
+    }
     this.logger.log(`the owner of Feishu app ${app.appId} chose workspace ${workspace.id} as the default`);
     return {
       toast: { type: 'success', content: FEISHU_DIRECT_REPLIES.workspaceChosen(workspace.name) },
@@ -361,7 +365,7 @@ export class FeishuDirectService {
     try {
       // Settings › Translation: the owner's reply reaches the session in the agent language. One that cannot be
       // translated is refused (422 TRANSLATION_FAILED, answered below in the chat) and nothing is written.
-      const langs = await translationLanguages(this.prisma, app.ownerId);
+      const langs = await translationLanguages(this.prisma, actor.actorId);
       const translation = isSlashCommand(text) ? null : await ownerWordsForAgent(text, langs);
       await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text }, {
         ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
@@ -371,7 +375,7 @@ export class FeishuDirectService {
         // Written with the turn, so a second handling — a replay of this clientTurnId — records nothing again.
         onTurnWritten: async (tx, turn) => {
           await this.registerChain(tx, app, message.chatId, root, sessionId);
-          await this.recordActivity(tx, app.ownerId, actor, 'feishu.session.turn', { sessionId, turnId: turn.id });
+          await this.recordActivity(tx, actor, 'feishu.session.turn', { sessionId, turnId: turn.id });
         },
       });
     } catch (error) {
@@ -385,7 +389,8 @@ export class FeishuDirectService {
 
   /**
    * The session a reply's chain belongs to: the chain's root first, then the message replied to — a chain in
-   * feishu_thread, or an alert card in feishu_message — always of this app's own account.
+   * feishu_thread, or an alert card in feishu_message — always of this app's own account, and in a team a card sent to
+   * this very member.
    */
   private async sessionOfChain(app: FeishuDirectApp, message: DirectMessage): Promise<string | null> {
     for (const id of [message.rootId, message.parentId]) {
@@ -396,7 +401,7 @@ export class FeishuDirectService {
       });
       if (thread) return thread.sessionId;
       const card = await this.prisma.feishuMessage.findFirst({
-        where: { appId: app.appId, ownerId: app.ownerId, messageId: id, sessionId: { not: null } },
+        where: { appId: app.appId, ownerId: app.ownerId, messageId: id, sessionId: { not: null }, ...(app.member ? { receiveId: app.ownerOpenId! } : {}) },
         select: { sessionId: true },
       });
       if (card?.sessionId) return card.sessionId;
@@ -436,7 +441,7 @@ export class FeishuDirectService {
     const opened = session;
     await withTransactionRetry(this.prisma, async (tx) => {
       if (await this.registerChain(tx, app, message.chatId, message.messageId, opened.id)) {
-        await this.recordActivity(tx, app.ownerId, actor, 'feishu.session.created', { sessionId: opened.id, workspaceId: workspace.id });
+        await this.recordActivity(tx, actor, 'feishu.session.created', { sessionId: opened.id, workspaceId: workspace.id });
       }
     }, loggedRetry(this.logger, 'feishuDirect.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a direct message`);
@@ -495,10 +500,10 @@ export class FeishuDirectService {
   }
 
   /** The record that this was done from Feishu, by whom, on which message (§7.2). */
-  private async recordActivity(tx: Prisma.TransactionClient, ownerId: string, actor: FeishuActor, type: string, payload: Json): Promise<void> {
+  private async recordActivity(tx: Prisma.TransactionClient, actor: FeishuActor, type: string, payload: Json): Promise<void> {
     const { appId, openId, messageId } = actor.credential;
     await tx.activity.create({
-      data: { actorId: ownerId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU' },
+      data: { actorId: actor.actorId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU' },
     });
   }
 
@@ -506,12 +511,12 @@ export class FeishuDirectService {
    * The same record for an act that leaves nothing else behind (a request refused for a limit): its id is derived from
    * the app and the message, so the same event handled again records it once.
    */
-  private async recordActivityOnce(tx: Prisma.TransactionClient, ownerId: string, actor: FeishuActor, type: string, payload: Json): Promise<void> {
+  private async recordActivityOnce(tx: Prisma.TransactionClient, actor: FeishuActor, type: string, payload: Json): Promise<void> {
     const { appId, openId, messageId } = actor.credential;
     await tx.activity.createMany({
       data: [{
         id: feishuDerivedUuid('feishu-activity', type, appId, messageId ?? ''),
-        actorId: ownerId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU',
+        actorId: actor.actorId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU',
       }],
       skipDuplicates: true,
     });

@@ -1,0 +1,315 @@
+/**
+ * A team's Feishu app (docs/team-design.md §8.2): an open_id is mapped to a member before anything is done for it, and
+ * one that maps to nobody is refused. Against a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty, the
+ * production apiserver (`build/main.js`), and the fake open platform its long connection reaches
+ * (feishu/test-support/fake-open-platform.ts); every event is pushed down that connection as Feishu would push it. What
+ * it is held to:
+ *
+ *   (1) each member connects their own Feishu account: the code one of them generated makes whoever sends it that
+ *       member, and nobody becomes the app's owner; each is shown only their own identity; a VIEWER gets no code;
+ *   (2) an open_id that maps to nobody is refused — a direct message, a reply, a mention in a group, `connect`, a click
+ *       on an approval card and on the workspace picker — and nothing is written;
+ *   (3) a mapped open_id acts as that member: the approval is recorded as decided by them, the Activity row is theirs;
+ *       a card that was sent to one member is not another's to answer;
+ *   (4) the default workspace chosen in Feishu is the member's own, and the app's stays the admins';
+ *   (5) `connect` in a group is an ADMIN's, and its ticket works only for the admin who asked; the group takes requests
+ *       from the members its list names;
+ *   (6) someone removed from the team, or made a VIEWER, is nobody from their next message on, and their code is dead;
+ *   (7) disconnecting, from Settings or from Feishu, disconnects one member and leaves the others;
+ *   (8) the bot cannot be opened to people outside the team.
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/feishu/feishu-team.pg.spec.ts
+ */
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { JwtService } from '@nestjs/jwt';
+import { type AccountRole, type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { Client } from 'pg';
+
+import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
+import { WRITE_TRAP } from '../auth/tenant-isolation-fixtures';
+import { hashPassword } from '../common/crypto.util';
+import { prismaClientFor } from '../prisma/prisma-client';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { encryptSecret } from '../providers/provider-crypto';
+import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
+import { FakeOpenPlatform, type FakeConnection } from './test-support/fake-open-platform';
+
+const URL_ = process.env.COORDINATOR_PG_URL;
+process.env.PROVIDER_SECRET_KEY = `feishu-team-${randomUUID()}`;
+const RUN = randomBytes(4).toString('hex');
+const JWT_SECRET = `feishu-team-${randomUUID()}`;
+const X = { platform: 'FEISHU' as const, appId: `cli_${randomBytes(8).toString('hex')}`, appSecret: `secret-${randomUUID()}`, botName: 'Harbor bot' };
+const GROUP = `oc_harbor_${RUN}`;
+const STRANGER = 'ou_nobody';
+
+/** The words the bot answers with, spelled out here so the spec pins the words themselves. */
+const UNMAPPED = "This bot doesn't know who you are, so nothing was done. Ask whoever runs it how to connect your Feishu account.";
+const UNMAPPED_CARD = "Your Feishu account isn't connected to this bot, so this card was not answered.";
+const CONNECTED = "Your Feishu account is connected. What you send this bot is done as you, in your team's Orbit account.";
+
+type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+async function until<T>(what: string, probe: () => Promise<T> | T, ms = 30_000): Promise<NonNullable<T>> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await probe();
+    if (value) return value as NonNullable<T>;
+    if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`);
+    await sleep(50);
+  }
+}
+
+test('Feishu in a team: an open_id acts as the member it maps to, and as nobody when it maps to none', {
+  skip: !URL_, concurrency: 1, timeout: 300_000,
+}, async (t) => {
+  const url = URL_!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  const db: PrismaClient = prismaClientFor(url);
+  const fake = new FakeOpenPlatform();
+  let server: Apiserver | undefined;
+  t.after(async () => {
+    await server?.stop();
+    await fake.stop();
+    await db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+  await verifyCoordinatorPgIdentity(sql);
+  fake.addApp(X);
+  fake.chats.set(GROUP, { name: 'Harbor', external: false });
+  const fakeUrl = await fake.start();
+
+  // ── the team, its members, its app, a runner and two workspaces ───────────────────────────────────────────────────
+  const teamId = randomUUID();
+  await db.account.create({ data: { id: teamId, kind: 'TEAM', plan: 'TEAM', name: 'Harbor', slug: `harbor-${RUN}` } });
+  const jwt = new JwtService({ secret: JWT_SECRET });
+  const member = async (name: string, role: AccountRole) => {
+    const id = randomUUID();
+    const email = `${name}-${RUN}@feishu-team.invalid`;
+    await db.user.create({ data: { id, email, name, passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' } });
+    await db.accountMember.create({ data: { accountId: teamId, userId: id, role } });
+    return { id, openId: `ou_${name}`, bearer: await jwt.signAsync({ sub: id, email }) };
+  };
+  const olive = await member('olive', 'OWNER');
+  const adam = await member('adam', 'ADMIN');
+  const mina = await member('mina', 'MEMBER');
+  const max = await member('max', 'MEMBER');
+  const vera = await member('vera', 'VIEWER');
+  type Member = typeof olive;
+  await db.feishuApp.create({
+    data: { ownerId: teamId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), botName: X.botName, alertsInFeishu: true },
+  });
+  const runnerId = randomUUID();
+  await db.runner.create({
+    data: {
+      id: runnerId, ownerId: teamId, name: 'team runner', tokenHash: `feishu-team-${runnerId}`, status: RunnerStatus.ONLINE,
+      capabilities: [], capabilitiesReportedAt: new Date(), lastHeartbeatAt: new Date(Date.now() + 2 * 3_600_000),
+    },
+  });
+  const workspace = (name: string) => db.workspace.create({ data: { ownerId: teamId, runnerId, name, enabled: true } });
+  const main = await workspace(`main ${RUN}`);
+  const docs = await workspace(`docs ${RUN}`);
+
+  server = await startApiserver(url, JWT_SECRET, { [FEISHU_TEST_OPEN_PLATFORM_ENV]: fakeUrl });
+  const connection: FakeConnection = await until('the app connected', () => fake.openConnections(X.appId)[0]).catch((error) => {
+    throw new Error(`${(error as Error).message}; the apiserver said:\n${server!.output().slice(-4000)}`);
+  });
+  const api = (who: Member, method: string, path: string, body?: unknown) =>
+    call(server!, method, `/api${path}`, who.bearer, body, { 'x-orbit-account': teamId });
+  const settings = async (who: Member): Promise<Json> => {
+    const reply = await api(who, 'GET', '/integrations/feishu');
+    assert.equal(reply.status, 200, reply.text);
+    return reply.json.app;
+  };
+
+  // ── what Feishu pushes ────────────────────────────────────────────────────────────────────────────────────────────
+  let seq = 0;
+  const push = async (type: string, event: Json, name: string) => {
+    const eventId = `ev-team-${name}-${RUN}-${++seq}`;
+    const ack = await fake.push(connection, {
+      schema: '2.0', header: { event_id: eventId, event_type: type, app_id: X.appId, create_time: String(Date.now()), token: '' }, event,
+    });
+    assert.equal(ack.code, 200);
+    await until(`${eventId} processed`, async () => (await sql.query(
+      `SELECT 1 FROM feishu_inbound_event WHERE app_id = $1 AND event_id = $2 AND processed_at IS NOT NULL`, [X.appId, eventId],
+    )).rowCount).catch((error) => { throw new Error(`${(error as Error).message}; the apiserver said:\n${server!.output().slice(-4000)}`); });
+    return ack.data as Json;
+  };
+  const p2p = (openId: string) => `oc_p2p_${openId}`;
+  /** One text message; answers with the texts and cards the bot replied to it. */
+  const say = async (openId: string, text: string, { group = false, root }: { group?: boolean; root?: string } = {}) => {
+    const messageId = `om_${RUN}_${++seq}`;
+    await push('im.message.receive_v1', {
+      sender: { sender_id: { open_id: openId }, sender_type: 'user' },
+      message: {
+        message_id: messageId, chat_id: group ? GROUP : p2p(openId), chat_type: group ? 'group' : 'p2p', message_type: 'text',
+        ...(root ? { root_id: root, parent_id: root } : {}),
+        content: JSON.stringify({ text: group ? `@_user_1 ${text}` : text }),
+      },
+    }, 'say');
+    const replies = () => fake.messages.filter((m) => m.path === `/open-apis/im/v1/messages/${messageId}/reply`);
+    await until(`a reply to "${text}"`, () => replies().length > 0);
+    return { messageId, replies: replies().map((m) => JSON.parse((m.body as { content: string }).content) as Json) };
+  };
+  const textOf = (said: { replies: Json[] }) => said.replies.map((r) => r.text);
+  const click = (openId: string, messageId: string, value: Json) => push('card.action.trigger', {
+    operator: { open_id: openId }, token: fake.cardToken(), action: { tag: 'button', value },
+    context: { open_message_id: messageId, open_chat_id: p2p(openId) },
+  }, 'click');
+  const codeOf = async (who: Member): Promise<string> => {
+    const reply = await api(who, 'POST', '/integrations/feishu/connect-codes');
+    assert.equal(reply.status, 201, reply.text);
+    return reply.json.code;
+  };
+  const connect = async (who: Member) => assert.deepEqual(textOf(await say(who.openId, await codeOf(who))), [CONNECTED]);
+  const mapping = async () => Object.fromEntries((await db.feishuMember.findMany({ where: { appId: X.appId } })).map((m) => [m.openId, m.userId]));
+
+  /** A running session of the team that asks for a permission, and the card `to` was sent about it. */
+  const asking = async (to: Member) => {
+    const session = await db.session.create({
+      data: {
+        ownerId: teamId, creatorId: to.id, workspaceId: main.id, assignedRunnerId: runnerId, title: 'Deploy the docs', prompt: 'the work',
+        provider: 'claude', turnState: 'IN_FLIGHT', engineTurnActive: true, dispatchOrigin: SessionDispatchOrigin.USER, startedAt: new Date(),
+        runtimeSessionId: randomUUID(),
+      },
+    });
+    const approval = await db.approval.create({ data: { sessionId: session.id, toolName: 'Bash', input: { command: 'ls' } } });
+    const messageId = `om_card_${RUN}_${++seq}`;
+    await db.feishuMessage.create({
+      data: {
+        ownerId: teamId, appId: X.appId, collapseKey: `approval-${approval.id}:${to.id}`, kind: 'approval', receiveId: to.openId, chatId: p2p(to.openId),
+        messageId, sessionId: session.id, approvalId: approval.id, status: 'SENT', sentAt: new Date(), renderedRevision: 1,
+        alert: { kind: 'approval', sessionTitle: 'Deploy the docs', approvals: [{ id: approval.id, toolName: 'Bash', input: { command: 'ls' } }] },
+      },
+    });
+    return { sessionId: session.id, approvalId: approval.id, messageId, allow: { action: 'approval.allow', approvalId: approval.id } };
+  };
+  const decisionOf = (id: string) => db.approval.findUniqueOrThrow({ where: { id }, select: { status: true, decidedById: true, decidedFeishuOpenId: true } });
+  const PENDING = { status: 'PENDING', decidedById: null, decidedFeishuOpenId: null };
+
+  // ── the write trap: what a refused event left behind, beyond the inbox's own record of it ─────────────────────────
+  await sql.query(WRITE_TRAP);
+  const writesOf = async (act: () => Promise<unknown>): Promise<string[]> => {
+    const at = (await sql.query(`SELECT coalesce(max("seq"), 0)::text AS seq FROM "tenant_census_write"`)).rows[0].seq;
+    await act();
+    return (await sql.query(
+      `SELECT DISTINCT tbl || ' ' || op AS what FROM "tenant_census_write" WHERE "seq" > $1
+         AND tbl NOT IN ('feishu_inbound_event', 'feishu_link', 'feishu_app')`, [at],
+    )).rows.map((r) => r.what);
+  };
+
+  await t.test('(1) each member connects their own account, and nobody becomes the app\'s owner', async () => {
+    await connect(mina);
+    await connect(adam);
+    await connect(max);
+    assert.deepEqual(await mapping(), { [mina.openId]: mina.id, [adam.openId]: adam.id, [max.openId]: max.id });
+    assert.equal((await db.feishuApp.findUniqueOrThrow({ where: { appId: X.appId } })).ownerOpenId, null);
+    assert.equal((await settings(mina)).ownerOpenId, mina.openId, 'their own');
+    assert.equal((await settings(olive)).ownerOpenId, null, "nobody else's");
+    assert.equal((await api(vera, 'POST', '/integrations/feishu/connect-codes')).json.code, 'TEAM_ROLE_REQUIRED');
+    const sent = await api(mina, 'POST', '/integrations/feishu/test');
+    assert.equal(sent.status, 200, sent.text);
+    assert.equal((fake.messages.at(-1)!.body as { receive_id: string }).receive_id, mina.openId, 'the test message goes to who asked for it');
+    assert.equal((await api(olive, 'POST', '/integrations/feishu/test')).status, 409);
+  });
+
+  await t.test('(2) an open_id that maps to nobody is refused, and nothing is written', async () => {
+    const asked = await asking(mina);
+    assert.deepEqual(await writesOf(async () => {
+      assert.deepEqual(textOf(await say(STRANGER, 'Fix the export bug')), [UNMAPPED]);
+      assert.deepEqual(textOf(await say(STRANGER, 'status')), [UNMAPPED]);
+      assert.deepEqual(textOf(await say(STRANGER, 'and this too', { root: asked.messageId })), [UNMAPPED]);
+      assert.deepEqual(textOf(await say(STRANGER, 'Fix it', { group: true })), [UNMAPPED]);
+      assert.deepEqual(textOf(await say(STRANGER, 'connect', { group: true })), [UNMAPPED]);
+      const refused = { toast: { type: 'error', content: UNMAPPED_CARD } };
+      assert.deepEqual(await click(STRANGER, asked.messageId, asked.allow), refused);
+      assert.deepEqual(await click('', asked.messageId, asked.allow), refused);
+      assert.deepEqual(await click(STRANGER, asked.messageId, { kind: 'default-workspace', workspaceId: docs.id }), refused);
+    }), []);
+    assert.deepEqual(await decisionOf(asked.approvalId), PENDING);
+    assert.equal(await db.session.count({ where: { ownerId: teamId } }), 1, 'no session was started');
+  });
+
+  await t.test('(3) a mapped open_id acts as that member, on the cards sent to them', async () => {
+    const asked = await asking(mina);
+    const others = await click(max.openId, asked.messageId, asked.allow);
+    assert.deepEqual(others, { toast: { type: 'error', content: 'This card was sent to someone else, so it was not answered.' } });
+    assert.deepEqual(await decisionOf(asked.approvalId), PENDING);
+
+    const own = await click(mina.openId, asked.messageId, asked.allow);
+    assert.deepEqual(own.toast, { type: 'success', content: 'Allowed.' });
+    assert.equal(own.card?.type, 'raw', 'the card is drawn as its outcome');
+    assert.deepEqual(await decisionOf(asked.approvalId), { status: 'ALLOWED', decidedById: mina.id, decidedFeishuOpenId: mina.openId });
+    const activity = await db.activity.findMany({ where: { type: 'feishu.approval.decided' } });
+    assert.deepEqual(activity.map((a) => a.actorId), [mina.id]);
+  });
+
+  await t.test('(4) the default workspace chosen in Feishu is the member\'s own', async () => {
+    const [picker] = (await say(mina.openId, 'Fix the export bug')).replies;
+    assert.match(JSON.stringify(picker), new RegExp(docs.name), 'no default yet: the team\'s workspaces to choose from');
+    await click(mina.openId, 'om_picker', { kind: 'default-workspace', workspaceId: docs.id });
+    assert.equal((await db.feishuMember.findFirstOrThrow({ where: { userId: mina.id } })).defaultWorkspaceId, docs.id);
+    assert.equal((await db.feishuMember.findFirstOrThrow({ where: { userId: max.id } })).defaultWorkspaceId, null);
+    assert.equal((await db.feishuApp.findUniqueOrThrow({ where: { appId: X.appId } })).defaultWorkspaceId, null);
+  });
+
+  await t.test('(5) a group is an ADMIN\'s to connect, and takes requests from the members its list names', async () => {
+    assert.deepEqual(textOf(await say(mina.openId, 'connect', { group: true })), ['Only an admin of the team this bot belongs to can connect this group.']);
+    assert.equal(await db.feishuChatRoute.count({ where: { appId: X.appId } }), 0);
+
+    const asked = await say(adam.openId, 'connect', { group: true });
+    assert.deepEqual(textOf(asked), ["I've sent you a link in our direct chat to finish connecting this group."]);
+    const card = fake.messages.filter((m) => m.path === '/open-apis/im/v1/messages').at(-1)!;
+    assert.equal((card.body as { receive_id: string }).receive_id, adam.openId);
+    const ticket = decodeURIComponent(/ticket=([\w%-]+)/.exec((card.body as { content: string }).content)![1]!);
+    const choices = { ticket, workspaceId: main.id, permissionMode: 'plan', allowedOpenIds: [max.openId], maxConcurrentSessions: 1, sessionsPerDay: 5 };
+    assert.equal((await api(mina, 'POST', '/integrations/feishu/chats/confirm', choices)).status, 403);
+    assert.equal((await api(olive, 'POST', '/integrations/feishu/chats/confirm', choices)).status, 409, "another admin's ticket");
+    const confirmed = await api(adam, 'POST', '/integrations/feishu/chats/confirm', choices);
+    assert.equal(confirmed.status, 201, confirmed.text);
+
+    const refused = await say(mina.openId, 'Fix it', { group: true });
+    assert.match(textOf(refused)[0], /^This group's connection doesn't take requests from you/);
+    assert.match(textOf(await say(adam.openId, 'Fix it', { group: true }))[0], /^This group's connection doesn't take requests from you/, 'nobody is above the list');
+  });
+
+  await t.test('(6) someone who left the team or became a VIEWER is nobody from their next message on', async () => {
+    const code = await codeOf(max);
+    const asked = await asking(max);
+    await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: max.id } }, data: { removedAt: new Date() } });
+    assert.deepEqual(textOf(await say(max.openId, 'status')), [UNMAPPED]);
+    assert.deepEqual(await click(max.openId, asked.messageId, asked.allow), { toast: { type: 'error', content: UNMAPPED_CARD } });
+    assert.deepEqual(await decisionOf(asked.approvalId), PENDING);
+    assert.match(textOf(await say('ou_new', code))[0], /^This code isn't valid/, 'a code of somebody who left maps nobody');
+    assert.equal((await mapping()).ou_new, undefined);
+
+    await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: max.id } }, data: { removedAt: null, role: 'VIEWER' } });
+    assert.deepEqual(textOf(await say(max.openId, 'status')), [UNMAPPED]);
+    await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: max.id } }, data: { role: 'MEMBER' } });
+    assert.notDeepEqual(textOf(await say(max.openId, 'help')), [UNMAPPED], 'and is themselves again once back');
+  });
+
+  await t.test('(7) disconnecting is one member\'s own', async () => {
+    assert.match(textOf(await say(max.openId, 'disconnect'))[0], /^Your Feishu account is no longer connected/);
+    assert.equal((await api(mina, 'DELETE', '/integrations/feishu/owner')).json.app.ownerOpenId, null);
+    assert.deepEqual(await mapping(), { [adam.openId]: adam.id });
+    assert.deepEqual(textOf(await say(mina.openId, 'status')), [UNMAPPED]);
+
+    // An open_id is one member: sending another member's code makes it that member, and no longer the first.
+    assert.deepEqual(textOf(await say(adam.openId, await codeOf(olive))), [CONNECTED]);
+    assert.deepEqual(await mapping(), { [adam.openId]: olive.id });
+  });
+
+  await t.test('(8) the bot is not opened to people outside the team', async () => {
+    const open = await api(adam, 'PUT', '/integrations/feishu/access', { mode: 'AVAILABILITY_SCOPE', workspaceId: main.id });
+    assert.deepEqual([open.status, open.json.code], [400, 'FEISHU_TEAM_MEMBERS_ONLY']);
+    // Nor by a row that says so.
+    await db.feishuApp.update({ where: { appId: X.appId }, data: { accessMode: 'AVAILABILITY_SCOPE', openWorkspaceId: main.id } });
+    assert.deepEqual(textOf(await say(STRANGER, 'Fix the export bug')), [UNMAPPED]);
+  });
+});

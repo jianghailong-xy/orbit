@@ -11942,6 +11942,8 @@ export class SessionsService {
     approvalId: string,
     dto: ApprovalDecisionRequest,
     credential?: AuthCredential,
+    /** Who a Feishu card's decision is by: in a team, the member its open_id maps to (docs/team-design.md §8.2). */
+    actorId = ownerId,
   ): Promise<ApprovalInfo> {
     const feishu = credential?.kind === 'FEISHU' ? credential : null;
     if (feishu && (dto.rememberRules !== undefined || dto.startAfterCreate !== undefined)) {
@@ -12056,7 +12058,7 @@ export class SessionsService {
           dto.behavior === 'allow' && !checkOnlyRules && rememberRules?.length
             ? (rememberRules as unknown as Prisma.InputJsonValue)
             : Prisma.DbNull,
-        decidedById: ownerId,
+        decidedById: actorId,
         decidedCredentialKind: credential?.kind ?? null,
         decidedFeishuOpenId: feishu?.openId ?? null,
         decidedFeishuMessageId: feishu?.messageId ?? null,
@@ -12066,7 +12068,7 @@ export class SessionsService {
       if (feishu && landed.count > 0) {
         await db.activity.create({
           data: {
-            actorId: ownerId,
+            actorId,
             type: 'feishu.approval.decided',
             credentialKind: 'FEISHU',
             payload: {

@@ -391,7 +391,8 @@ A member is one person in several accounts. These surfaces are per person and ha
   is used only to attribute their landings.
 - **Feishu.** A Feishu app belongs to one account, and its events already carry `openId`, the person who acted. In
   a team account `openId` has to map to a member before the action is taken, and an `openId` that maps to nobody
-  is refused. Today every `openId` acts as the app's owner.
+  is refused. Each member connects their own Feishu account to the team's app with a code from Settings
+  (`feishu_member`, docs/feishu-bot-design.md §5.3); a personal account's app still acts as its one owner.
 
 ## 9. Delivery, in order
 

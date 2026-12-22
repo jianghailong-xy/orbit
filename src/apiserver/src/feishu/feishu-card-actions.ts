@@ -5,7 +5,8 @@ import { SessionsService } from '../sessions/sessions.service';
 import type { QuestionAnswers } from '@orbit/shared';
 import { approvalClass, FEISHU_CARD_ACTIONS, parseQuestionField, questionsOf, type FeishuCard } from './cards/feishu-cards';
 import { FeishuOutbound } from './feishu-outbound';
-import { FeishuRouter, type FeishuActor, type InboundEvent } from './feishu-router';
+import { feishuMemberOf } from './feishu-member';
+import { classify, FeishuRouter, type FeishuActor, type InboundEvent } from './feishu-router';
 
 /** What a click is answered with in Feishu (§7.4). English, as every word the bot sends (CLAUDE.md §5). */
 export const FEISHU_CARD_REPLIES = {
@@ -23,6 +24,8 @@ export const FEISHU_CARD_REPLIES = {
   off: 'Answering approvals in Feishu is turned off. Open it in Orbit to answer.',
   /** "Always allow" widens a standing grant, which stays in the app (§7.2, decision 1). */
   remember: '"Always allow" is not available in Feishu. Open it in Orbit to choose it.',
+  /** In a team, a click on a card sent to another member (docs/team-design.md §8.2): forwarded, or in a group. */
+  notYours: 'This card was sent to someone else, so it was not answered.',
   /** Anything else on a card: Orbit's own confirmation cards, owner items (§7.2). */
   openInOrbit: 'Answer this in Orbit.',
 } as const;
@@ -92,10 +95,11 @@ function asksToRemember(click: { value: Json; formValue: Json }): boolean {
 
 /**
  * The owner's clicks on alert cards (docs/feishu-bot-design.md §7.2, §7.4; decision 1). FeishuRouter has already
- * checked that the clicker is the app's owner; this answers Allow once and Deny on a tool-permission approval, and the
+ * checked that the clicker is the app's owner, or in a team a member of it, who is then the actor; this answers Allow once and Deny on a tool-permission approval, and the
  * answer form of the agent's question (AskUserQuestion, F2-2), with `SessionsService.decideApproval`, acting as the
  * app's account with the FEISHU credential (who clicked, on which card), and nothing else:
  *
+ *   - in a team, a card that was not sent to the member clicking it: refused, nothing written;
  *   - `approvalsInFeishu` off: refused, nothing written; the card is answered in Orbit;
  *   - a click that carries "always allow" (`rememberRules`): refused, nothing written — a standing grant stays in the app;
  *   - Orbit's own confirmation cards and owner items: no button for them is drawn (cards/feishu-cards.ts), and a click
@@ -148,6 +152,12 @@ export class FeishuCardActions implements OnModuleInit {
       select: { approvalsInFeishu: true, messageDetail: true },
     });
     if (!app?.approvalsInFeishu) return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.off } };
+    if (actor.actorId !== actor.ownerId) {
+      const sent = await this.prisma.feishuMessage.count({
+        where: { appId: event.appId, ownerId: actor.ownerId, messageId: messageId ?? '', receiveId: actor.credential.openId },
+      });
+      if (sent === 0) return { toast: { type: 'error', content: FEISHU_CARD_REPLIES.notYours } };
+    }
     // The question is on the card only in FULL (§6.4), so only there is it answered on the card (§7.2).
     if (answering && app.messageDetail !== 'FULL') return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.questionHidden } };
 
@@ -168,7 +178,7 @@ export class FeishuCardActions implements OnModuleInit {
       const answerable = await this.sessions.listApprovals(actor.ownerId, approval.sessionId, 'PENDING');
       if (answerable.some((a) => a.id === approval.id)) {
         await this.sessions.decideApproval(
-          actor.ownerId, approval.sessionId, approval.id, answers ? { behavior, answers } : { behavior }, actor.credential,
+          actor.ownerId, approval.sessionId, approval.id, answers ? { behavior, answers } : { behavior }, actor.credential, actor.actorId,
         );
       }
       // Whether the decision on the row is this click's: it landed now, or when this same event was handled before.
@@ -189,13 +199,13 @@ export class FeishuCardActions implements OnModuleInit {
     const toast: FeishuCardAnswer['toast'] = decided
       ? { type: 'success', content: done }
       : { type: 'info', content: FEISHU_CARD_REPLIES.stale };
-    const card = messageId ? await this.drawCard(actor.ownerId, messageId, approval?.sessionId ?? null) : null;
+    const card = messageId ? await this.drawCard(actor, messageId, approval?.sessionId ?? null) : null;
     return card ? { toast, card: { type: 'raw', data: card } } : { toast };
   }
 
   /** The clicked card as it stands now: what is still pending on it, or its outcome. Null when it is not ours to draw. */
-  private async drawCard(ownerId: string, messageId: string, sessionId: string | null): Promise<FeishuCard | null> {
-    const target = await this.transport.target(ownerId);
+  private async drawCard({ ownerId, actorId }: FeishuActor, messageId: string, sessionId: string | null): Promise<FeishuCard | null> {
+    const target = await this.transport.target(ownerId, actorId);
     if (!target) return null;
     const row = await this.prisma.feishuMessage.findFirst({
       where: { appId: target.appId, ownerId, messageId, kind: 'approval' },
@@ -215,8 +225,9 @@ export class FeishuCardActions implements OnModuleInit {
     const card = (answer as FeishuCardAnswer | undefined)?.card?.data;
     const { token } = clickOf(event.payload);
     if (!card || !token || Date.now() - clickedAt > DELAYED_UPDATE_WINDOW_MS) return;
-    const owner = await this.prisma.feishuApp.findUnique({ where: { appId: event.appId }, select: { ownerId: true } });
-    const target = owner ? await this.transport.target(owner.ownerId) : null;
+    const app = await this.prisma.feishuApp.findUnique({ where: { appId: event.appId }, select: { ownerId: true, appId: true } });
+    const member = app ? await feishuMemberOf(this.prisma, app, classify(event.eventType, event.payload).openId) : null;
+    const target = app ? await this.transport.target(app.ownerId, member?.userId) : null;
     if (!target) return;
     const result = await this.outbound.delayedUpdateCard(target.credentials, token, card);
     if (!result.ok) {

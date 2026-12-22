@@ -89,7 +89,7 @@ export interface FeishuGroupMention {
  * Work sent from a connected group (docs/feishu-bot-design.md §8.2, decision 4: one topic per request). The router hands
  * here every mention of the bot in a group whose route is confirmed and switched on, other than `connect`.
  *
- *   - A sender who is neither the bot's owner nor on the route's allowed list (when it has one) is answered with one
+ *   - A sender who is neither the bot's owner (in a team, where every sender is a member, nobody is) nor on the route's allowed list (when it has one) is answered with one
  *     sentence and nothing is written.
  *   - A top-level mention opens a session through `SessionsService.create` in the route's workspace, in the route's
  *     permission mode, owned by the route's account. The bot answers in a topic on that message (`reply_in_thread`)
@@ -117,7 +117,8 @@ export class FeishuGroupService {
 
   async handleMention(app: FeishuOwnerApp & { botName: string | null }, actor: FeishuActor, route: FeishuGroupRoute, message: FeishuGroupMention): Promise<void> {
     const inTopic = message.rootId !== undefined && message.rootId !== message.messageId;
-    const allowed = (app.ownerOpenId !== null && message.openId === app.ownerOpenId)
+    // In a team every sender here is a member: the list alone says which of them this group takes requests from.
+    const allowed = (!app.member && app.ownerOpenId !== null && message.openId === app.ownerOpenId)
       || route.allowedOpenIds.length === 0 || route.allowedOpenIds.includes(message.openId);
     if (!allowed) {
       this.logger.log(`feishu app ${app.appId}: a group request from someone the route does not allow; nothing started`);
@@ -195,7 +196,7 @@ export class FeishuGroupService {
     await withTransactionRetry(this.prisma, async (tx) => {
       if ((open ? await openSlotStarted(tx, slot) : await this.openReserved(tx, app, message.chatId, message.messageId, opened.id))
         || await this.registerTopic(tx, app, route, message.chatId, message.messageId, opened.id)) {
-        await this.recordActivity(tx, route.ownerId, actor, 'feishu.group.session.created', {
+        await this.recordActivity(tx, actor, 'feishu.group.session.created', {
           sessionId: opened.id, workspaceId: route.workspaceId, chatId: message.chatId,
         });
       }
@@ -228,7 +229,7 @@ export class FeishuGroupService {
         // Written with the turn, so a replay of this clientTurnId records nothing again.
         onTurnWritten: async (tx, turn) => {
           await this.registerTopic(tx, app, route, message.chatId, root, sessionId);
-          await this.recordActivity(tx, route.ownerId, actor, 'feishu.group.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
+          await this.recordActivity(tx, actor, 'feishu.group.session.turn', { sessionId, turnId: turn.id, chatId: message.chatId });
         },
       });
     } catch (error) {
@@ -357,10 +358,10 @@ export class FeishuGroupService {
   }
 
   /** The record that this was done from Feishu, by whom, on which message (§7.2). */
-  private async recordActivity(tx: Prisma.TransactionClient, ownerId: string, actor: FeishuActor, type: string, payload: Record<string, unknown>): Promise<void> {
+  private async recordActivity(tx: Prisma.TransactionClient, actor: FeishuActor, type: string, payload: Record<string, unknown>): Promise<void> {
     const { appId, openId, messageId } = actor.credential;
     await tx.activity.create({
-      data: { actorId: ownerId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU' },
+      data: { actorId: actor.actorId, type, payload: { ...payload, appId, openId, messageId: messageId ?? null } as Prisma.InputJsonValue, credentialKind: 'FEISHU' },
     });
   }
 

@@ -6,12 +6,13 @@ import { directMessageOf, FeishuDirectService } from './feishu-direct.service';
 import { FeishuGroupService } from './feishu-group.service';
 import { FEISHU_OPEN_REPLIES } from './feishu-open-limits';
 import { FeishuOutbound } from './feishu-outbound';
+import { feishuMemberOf } from './feishu-member';
 import { credentialsOf, FEISHU_OWNER_REPLIES, FeishuOwnerService, type FeishuTextMessage } from './feishu-owner.service';
 
 /**
- * Who a Feishu event acts as (docs/feishu-bot-design.md §7.2): always the account its app belongs to. Its `ownerId`
- * and `actorId` are AuthUser's (docs/team-design.md §3.1); both are that account until an `openId` maps to a
- * member (§8.2).
+ * Who a Feishu event acts as (docs/feishu-bot-design.md §7.2): in the account its app belongs to. Its `ownerId` and
+ * `actorId` are AuthUser's (docs/team-design.md §3.1): both are a personal account's, and in a team the actor is the
+ * member the event's `openId` maps to (§8.2).
  */
 export interface FeishuActor {
   ownerId: string;
@@ -53,7 +54,8 @@ export interface InboundEvent {
 /** What routing one event decided: the branch, and who it acts as; null when its app is gone. */
 export interface RouteDecision {
   route: FeishuRoute;
-  actor: FeishuActor;
+  /** Null for an event of a team's app that maps to no member: it acts as nobody. */
+  actor: FeishuActor | null;
   /** The synchronous answer to a card callback (a toast or a card), returned within Feishu's 3 seconds. */
   answer?: unknown;
 }
@@ -128,6 +130,12 @@ export function textMessageOf(payload: unknown): FeishuTextMessage | null {
  * FeishuDirectService.handleOpenMessage (§14.2, task O3): a session in the open settings' workspace and mode, owned by
  * the account, within the limits of §14.4.
  *
+ * In a team's app the event's open_id is mapped to a member first of all (docs/team-design.md §8.2; feishu-member.ts).
+ * One that maps to nobody — never connected, removed from the team, a VIEWER — is refused with one sentence or a toast
+ * and writes nothing, except that a member's own code is taken from it (§5.1): that is how it comes to map. A mapped one
+ * is served as the owner of a personal app is, acting as that member. AVAILABILITY_SCOPE is not offered in a team: whom
+ * the bot serves is who is in the team.
+ *
  * Otherwise only the owner is served (§7.3, §7.4). Any other direct message is answered with one English sentence — that the bot
  * takes direct messages only from its owner, or, while nobody is the owner, how to become it — and writes nothing. A
  * card click is checked first of all: a clicker whose open_id is not the app's ownerOpenId (a forwarded card) is
@@ -172,24 +180,34 @@ export class FeishuRouter {
   }
 
   async route(event: InboundEvent): Promise<RouteDecision | null> {
-    const app = await this.prisma.feishuApp.findUnique({
+    const row = await this.prisma.feishuApp.findUnique({
       where: { appId: event.appId },
       select: {
         ownerId: true, appId: true, platform: true, appSecretEnc: true, ownerOpenId: true, botName: true, defaultWorkspaceId: true, accessMode: true,
-        showOrbit: true, openWorkspaceId: true, openPermissionMode: true,
+        showOrbit: true, openWorkspaceId: true, openPermissionMode: true, owner: { select: { kind: true } },
       },
     });
-    if (!app) {
+    if (!row) {
       this.logger.log(`feishu event ${event.eventId} of app ${event.appId} dropped: the app is no longer connected`);
       return null;
     }
     const { route, openId, messageId } = classify(event.eventType, event.payload);
+    this.logger.log(`feishu event ${event.eventId} of app ${event.appId} routed as ${route} for account ${row.ownerId}`);
+    const team = row.owner?.kind === 'TEAM';
+    const member = team ? await feishuMemberOf(this.prisma, row, openId) : null;
+    if (team && !member) return this.refuseUnmapped(event, route, row, messageId);
+    // What the branches below ask of the app — who its owner is, where their sessions open — is the member's in a team.
+    const app = member
+      ? {
+        ...row, ownerOpenId: openId, accessMode: 'OWNER_ONLY', defaultWorkspaceId: member.defaultWorkspaceId ?? row.defaultWorkspaceId,
+        member: { userId: member.userId, role: member.role },
+      }
+      : row;
     const actor: FeishuActor = {
       ownerId: app.ownerId,
-      actorId: app.ownerId,
+      actorId: member?.userId ?? app.ownerId,
       credential: { kind: 'FEISHU', appId: event.appId, openId, ...(messageId ? { messageId } : {}) },
     };
-    this.logger.log(`feishu event ${event.eventId} of app ${event.appId} routed as ${route} for account ${app.ownerId}`);
     if (route === 'CARD_ACTION') {
       if (!app.ownerOpenId || openId !== app.ownerOpenId) {
         this.logger.log(`feishu event ${event.eventId} of app ${event.appId}: a card click by someone other than the owner, refused`);
@@ -238,5 +256,28 @@ export class FeishuRouter {
     }
     if (route === 'BOT_REMOVED_FROM_CHAT') await this.chats.botRemoved(event.appId, chatIdOf(event.payload) ?? '');
     return { route, actor };
+  }
+
+  /**
+   * An event of a team's app from an open_id that maps to no member: only a member's code is taken from it, and anything
+   * else that asks for something is refused. The bot's removal from a group is Feishu's news, whoever did it.
+   */
+  private async refuseUnmapped(
+    event: InboundEvent, route: FeishuRoute, app: Parameters<FeishuOwnerService['handleMessage']>[0], messageId: string | undefined,
+  ): Promise<RouteDecision> {
+    if (route === 'BOT_REMOVED_FROM_CHAT') await this.chats.botRemoved(event.appId, chatIdOf(event.payload) ?? '');
+    if (route === 'CARD_ACTION') {
+      this.logger.log(`feishu event ${event.eventId} of app ${event.appId}: a card click by nobody in the team, refused`);
+      return { route, actor: null, answer: { toast: { type: 'error', content: FEISHU_OWNER_REPLIES.unmappedCard } } };
+    }
+    if ((route === 'DIRECT_MESSAGE' || route === 'GROUP_MENTION') && messageId) {
+      const unmapped = { ...app, ownerOpenId: null };
+      const message = textMessageOf(event.payload);
+      if (!message || !(await this.owner.handleMessage(unmapped, message))) {
+        this.logger.log(`feishu event ${event.eventId} of app ${event.appId}: a message from nobody in the team, refused`);
+        await this.owner.replyTo(unmapped, messageId, FEISHU_OWNER_REPLIES.unmapped);
+      }
+    }
+    return { route, actor: null };
   }
 }

@@ -4091,7 +4091,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2353_owner_account_drive_activity',
       // 2356 creates `account_invite` and gives `email_outbox` an invitation and a third kind. Neither table names a task,
       // a judgment, a verification or an acceptance object, and it adds no trigger.
-      '2356_account_invite'],
+      '2356_account_invite',
+      // 2370 creates `feishu_member`, which member of a team a Feishu open_id is, and gives `feishu_connect_code` the
+      // person who generated it. Neither table names a task, a judgment, a verification or an acceptance object, and it
+      // adds no trigger and writes no row.
+      '2370_feishu_member'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
