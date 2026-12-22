@@ -330,7 +330,8 @@ public struct UserBubble: Equatable, Sendable, Codable {
              taskFailure: TaskFailureCard?, sessionOpening: SessionOpeningCard?,
              scheduledRun: ScheduledRunCard?, shell: Bool, receipt: Bool,
              deliveryCode: String?, deliveryReason: String?,
-             opensTurn: TurnOpening?, translation: TurnTranslation?) {
+             opensTurn: TurnOpening?, translation: TurnTranslation?,
+             seq: Int? = nil) {
             self.id = id
             self.text = text
             self.attachments = attachments
@@ -369,6 +370,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
             self.deliveryReason = deliveryReason
             self.opensTurn = opensTurn
             self.translation = translation
+            self.seq = seq
         }
 
         init(from decoder: Decoder) throws {
@@ -728,7 +730,8 @@ public struct UserBubble: Equatable, Sendable, Codable {
                 scheduledRun: ScheduledRunCard? = nil,
                 shell: Bool = false, receipt: Bool = false,
                 deliveryCode: String? = nil, deliveryReason: String? = nil,
-                opensTurn: TurnOpening? = nil, translation: TurnTranslation? = nil) {
+                opensTurn: TurnOpening? = nil, translation: TurnTranslation? = nil,
+                seq: Int? = nil) {
         self.storage = Storage(Fields(
             id: id, text: text, attachments: attachments, ts: ts,
             clientTurnId: clientTurnId, turnId: turnId, pending: pending, queued: queued,
@@ -743,7 +746,8 @@ public struct UserBubble: Equatable, Sendable, Codable {
             runQuestion: runQuestion, runNotice: runNotice, taskFailure: taskFailure,
             sessionOpening: sessionOpening, scheduledRun: scheduledRun,
             shell: shell, receipt: receipt, deliveryCode: deliveryCode,
-            deliveryReason: deliveryReason, opensTurn: opensTurn, translation: translation
+            deliveryReason: deliveryReason, opensTurn: opensTurn, translation: translation,
+            seq: seq
         ))
     }
 
