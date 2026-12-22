@@ -368,3 +368,71 @@ test('a DONE written while its work session was in a turn is answered by that tu
       await s.db.$disconnect();
     }
   });
+
+test('a follow-up turn on a DONE task that delegates a background SubAgent is kept open until its wake is filed',
+  { skip, timeout: 120_000 }, async () => {
+    const s = connect();
+    try {
+      const w = await world(s.db, 'done-subagent');
+      const taskId = randomUUID();
+      await s.db.task.create({
+        data: {
+          id: taskId, ownerId: w.ownerId, projectId: w.projectId, assigneeId: w.workspaceId, title: 'revived with subagent',
+          creatorType: CreatorType.USER, creatorId: w.ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
+          status: TaskStatus.DONE, autoRunWhenReady: false,
+        },
+      });
+      const { sessionId } = await workSession(s.db, w, taskId, RunStatus.RUNNING);
+      const turnId = await messageInFlight(s.db, sessionId, 1);
+
+      // The revived follow-up turn delegated a background SubAgent and parked waiting for its wake.
+      const run = await s.db.subagentRun.create({
+        data: {
+          ownerId: w.ownerId,
+          sessionId,
+          toolUseId: `toolu_${randomUUID()}`,
+          type: 'explore',
+          definitionSource: 'builtin',
+          background: true,
+          status: 'RUNNING',
+          wakeOwed: true,
+          decision: { model: 'gpt-6.3-astra', engine: 'codex' },
+        },
+      });
+
+      assert.deepEqual(
+        await s.api.turnComplete({ id: w.runnerId }, sessionId, { turnId, status: SharedRunStatus.SUCCEEDED }),
+        { ok: true, status: RunStatus.AWAITING_INPUT },
+      );
+      const whileRunning = await s.db.session.findUniqueOrThrow({
+        where: { id: sessionId }, select: { cancelRequestedAt: true, endReason: true },
+      });
+      assert.equal(whileRunning.cancelRequestedAt, null, 'a running background SubAgent keeps the parked DONE session open');
+      assert.deepEqual(await endTurns(s.db, sessionId), []);
+
+      // Even after the SubAgent ends, an unfiled owed wake keeps the session open so the wake is not dropped.
+      await s.db.subagentRun.update({
+        where: { id: run.id },
+        data: { status: 'DONE', endedAt: new Date() },
+      });
+      await s.tasks.dispatchDependentsAfterCompletion(w.ownerId, taskId);
+      const whileWakeOwed = await s.db.session.findUniqueOrThrow({
+        where: { id: sessionId }, select: { cancelRequestedAt: true },
+      });
+      assert.equal(whileWakeOwed.cancelRequestedAt, null, 'an unfiled SubAgent wake keeps the session open');
+
+      // Once the wake has been filed (and no further SubAgent is running), the DONE edge ends the idle session.
+      await s.db.subagentRun.update({
+        where: { id: run.id },
+        data: { wakeFiledAt: new Date() },
+      });
+      await s.tasks.dispatchDependentsAfterCompletion(w.ownerId, taskId);
+      const afterFiled = await s.db.session.findUniqueOrThrow({
+        where: { id: sessionId }, select: { cancelRequestedAt: true, endReason: true },
+      });
+      assert.ok(afterFiled.cancelRequestedAt, 'once the SubAgent wake is settled, the idle DONE session ends');
+      assert.equal(afterFiled.endReason, 'task_done');
+    } finally {
+      await s.db.$disconnect();
+    }
+  });

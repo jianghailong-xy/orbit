@@ -48,6 +48,7 @@ function world() {
   const sessions = new Map<string, { taskId: string | null }>();
   /** Wake sources of a parked run: an ACTIVE watch is enough to say it goes on. */
   const watchedSessions = new Set<string>();
+  const subagentSessions = new Set<string>();
   let clock = 0;
   let tasksFiled = 0;
   const tick = () => new Date(T0.getTime() + (clock += 1) * 60_000);
@@ -92,6 +93,8 @@ function world() {
     attachment: { count: async () => 0 },
     // hasPendingWakeSource's reads.
     watch: { findFirst: async ({ where }: any) => (watchedSessions.has(where.observerSessionId) ? { id: 'w' } : null) },
+    subagentRun: { findFirst: async ({ where }: any) => (subagentSessions.has(where.sessionId) ? { id: 'sa' } : null) },
+    subagentWorkflowRun: { findFirst: async () => null },
     sessionScheduledWakeup: { findFirst: async () => null },
     managedSandbox: { findFirst: async () => null },
     sessionRequest: { findMany: async () => [], findFirst: async () => null },
@@ -121,7 +124,7 @@ function world() {
     }]);
     return answer;
   }
-  return { service, confirmations, sessions, watchedSessions, tx, start, standing };
+  return { service, confirmations, sessions, watchedSessions, subagentSessions, tx, start, standing };
 }
 
 /** Each way a run ends, spelled as the door that ends it calls the settlement. */
@@ -208,12 +211,16 @@ test('a reported PASS or FAIL is untouched by the end that follows it', async ()
 });
 
 test('a parked run something will still wake has not ended: its check keeps running', async () => {
-  const { confirmations, watchedSessions, tx, start, standing } = world();
+  const { confirmations, watchedSessions, subagentSessions, tx, start, standing } = world();
   const check = await start();
   const run = { sessionId: check.sessionId, taskId: check.checkTaskId };
   const ending = `its run stopped without calling ${CRITERION_CHECK_REPORT_TOOL}`;
-  // A background job it started, an armed retry, a watch it waits on: each wakes it again.
+  // A background job it started, a SubAgent it delegated, an armed retry, a watch it waits on: each wakes it again.
   assert.deepEqual(await settleChecksOfEndedRun(tx, run, ending, { runningBgJobs: ['bgj_1'], retryAt: null }), []);
+  assert.deepEqual(await settleChecksOfEndedRun(tx, run, ending, { runningBgJobs: [], runningSubagents: ['toolu_sa'], retryAt: null }), []);
+  subagentSessions.add(check.sessionId);
+  assert.deepEqual(await settleChecksOfEndedRun(tx, run, ending, { runningBgJobs: [], retryAt: null }), []);
+  subagentSessions.delete(check.sessionId);
   assert.deepEqual(await settleChecksOfEndedRun(tx, run, ending, { runningBgJobs: [], retryAt: new Date() }), []);
   watchedSessions.add(check.sessionId);
   assert.deepEqual(await settleChecksOfEndedRun(tx, run, ending, { runningBgJobs: [], retryAt: null }), []);

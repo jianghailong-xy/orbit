@@ -78,7 +78,8 @@ class TaskAccountHoldTest {
         compose.onNodeWithTag("task-account-hold:reason").assertTextContains("Add a payment method", substring = true)
         compose.onNodeWithTag("task-account-hold-elsewhere").assertExists().performClick()
         assertEquals(Destination.SETTINGS, opened.single().destination)
-        assertEquals("sessions", opened.single().id)
+        assertEquals("model-routing", opened.single().id)
+        assertEquals("relaxBlockedPins", opened.single().recordId)
         compose.onNodeWithTag("relaxed-run").assertTextContains("runs on codex instead", substring = true)
     }
 

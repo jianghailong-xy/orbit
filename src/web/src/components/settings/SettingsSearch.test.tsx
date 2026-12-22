@@ -329,6 +329,11 @@ describe('Settings search', () => {
     }
     await type('optimize for');
     expect(results()).toEqual({ Providers: [['[Optimize For]', 'Model routing']] });
+    await type('subagent providers');
+    expect(results()).toEqual({ Providers: [['[SubAgent providers]', 'Model routing']] });
+    await press('Enter');
+    expect(addressBar()).toBe('/settings/providers/routing');
+    expect(litRow()).toBe('subagentBlockedProviders');
     await type('routing report');
     await press('Enter');
     expect(addressBar()).toBe('/settings/providers/routing');

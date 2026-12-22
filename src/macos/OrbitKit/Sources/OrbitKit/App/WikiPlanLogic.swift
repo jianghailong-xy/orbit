@@ -439,7 +439,8 @@ public enum WikiPlanLogic {
     public static func meta(_ shown: Shown, job: WikiPlanJob?, docs: (written: Int, total: Int)?, timeZone: TimeZone = .current) -> [String] {
         switch shown.status {
         case .confirmed:
-            var parts = ["Confirmed \(shown.confirmedAt.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone) } ?? "") by you"
+            let by = shown.origin == .maintenance && shown.proposalId != nil ? "maintenance" : "you"
+            var parts = ["Confirmed \(shown.confirmedAt.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone) } ?? "") by \(by)"
                 .replacingOccurrences(of: "  ", with: " "), counts(shown)]
             if let docs, docs.written < docs.total {
                 parts.append("\(WikiArticleCopy.count(docs.written)) written, \(WikiArticleCopy.count(docs.total - docs.written)) to write")
@@ -476,9 +477,12 @@ public enum WikiPlanLogic {
     public static func versionRows(_ versions: [WikiPlanVersionSummary], timeZone: TimeZone = .current) -> [VersionRow] {
         let rows = versions.map { row -> VersionRow in
             let at = WikiDocCopy.monthDayTime(row.confirmedAt ?? row.createdAt, timeZone: timeZone) ?? ""
-            let made = row.origin == .owner ? (row.proposalId != nil ? "Accepted change" : "Your edit") : row.baseVersion != nil ? "Redraft" : "First draft"
+            // A version an Automatic space's maintenance made from a proposal and confirmed itself (`wikiPlanByMaintenance`).
+            let byMaintenance = row.origin == .maintenance && row.proposalId != nil
+            let made = byMaintenance ? "Change maintenance accepted"
+                : row.origin == .owner ? (row.proposalId != nil ? "Accepted change" : "Your edit") : row.baseVersion != nil ? "Redraft" : "First draft"
             let status = shownStatus(row.status)
-            let note = status == .confirmed ? "\(at) · confirmed by you" : status == .draft ? "\(made) · \(at) · waiting for you" : "\(made) · \(at)"
+            let note = status == .confirmed ? "\(at) · confirmed by \(byMaintenance ? "maintenance" : "you")" : status == .draft ? "\(made) · \(at) · waiting for you" : "\(made) · \(at)"
             return VersionRow(version: row.version, status: status, note: note)
         }
         return rows.sorted { $0.version > $1.version }

@@ -83,6 +83,11 @@ install -m 644 gateway/internal-listener/orbit-gateway-internal-firewall.service
 systemctl daemon-reload && systemctl enable --now orbit-gateway-internal-firewall.service
 ```
 
+Name every k3s node that may run a managed runner: on a node left out, a runner's volume mount and its own connection are
+refused, and it never comes online. When the cluster gains a node, add its address to `ExecStart`, then
+`systemctl daemon-reload && systemctl restart orbit-gateway-internal-firewall.service`: the chain is replaced in one
+transaction, so the nodes already allowed in see no gap.
+
 Connections from the host itself and from its own containers do not arrive on that interface and are not limited.
 
 ### 5. Check
