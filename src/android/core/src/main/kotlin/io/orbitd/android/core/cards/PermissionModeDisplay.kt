@@ -249,6 +249,8 @@ object PermissionModeDisplay {
             list.sortedWith { a, b ->
                 val ma = a.first; val mb = b.first
                 when {
+                    // One batch shares a moment: its lines stay in the order they were recorded, not their ids' ("100" before "99").
+                    ma != null && mb != null && ma.afterSeq == mb.afterSeq && ma.at == mb.at -> 0
                     ma != null && mb != null -> io.orbitd.android.core.realtime.TimelineMarker.compare(ma, mb)
                     ma != null -> -1
                     mb != null -> 1

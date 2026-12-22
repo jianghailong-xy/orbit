@@ -246,6 +246,18 @@ class PermissionModeDisplayTest {
         assertEquals(together, PermissionModeDisplay.place(listOf(6, 7, 8), listOf(reportMarker), said))
     }
 
+    /** A whole batch shares a moment: its lines keep the order they were recorded in, across a digit more in the number too. */
+    @Test fun changesOfOneMomentStayInTheOrderTheyWereRecorded() {
+        val at = "2026-11-22T12:00:00.000Z"
+        val lines = (98..101).map { ModeLine("permission-mode:seq-$it", at, "Mode set to ", "Auto", "", false) }
+        val markers = (98..101).map {
+            io.orbitd.android.core.realtime.TimelineMarker(id = "permission_mode_change:$it",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_CHANGE, refId = "$it", at = at,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(1L))
+        }
+        assertEquals(mapOf(0 to lines), PermissionModeDisplay.place(listOf(1L), markers, lines))
+    }
+
     // A correction Claude refused (permission_mode_correction_failed): a gap that stands at once, in the CLI's words.
 
     private val words = "Cannot set permission mode to auto: auto mode unavailable for this model"
