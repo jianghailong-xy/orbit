@@ -248,4 +248,14 @@ class ModelRoutingPageTest {
         assertEquals(0, count("Price / M out"))
         assertEquals(0, compose.onAllNodesWithTag("model-routing-loading").fetchSemanticsNodes().size)
     }
+
+    @Test fun relaxBlockedPinsAndSubagentProvidersSitInTheRoutingGroup() {
+        open()
+        await("deepseek-chat")
+        compose.onNode(hasText("Run pinned tasks elsewhere") and isToggleable()).assertIsOff().performScrollTo().performClick()
+        compose.waitUntil(60_000) { preferenceWrites().any { it["relaxBlockedPins"] == JsonPrimitive(true) } }
+        compose.onNodeWithTag("model-routing-subagent-providers", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Done", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Done").performClick()
+    }
 }

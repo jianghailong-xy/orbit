@@ -28,9 +28,10 @@ var settingsTierThreeKeys = []string{"enableOrchestration", "defaultPermissionMo
 
 const settingsGetDescription = "Read the account owner's own Settings that this conversation can propose a change to: " +
 	"every key with its value in force, its tier, and the title, page (path) and orbit-settings: link of its Settings " +
-	"row. Tier 1 is personal (theme, translation, notifications and the like); tier 2 is defaults for new work, which " +
-	"apply to new sessions only; tier 3 is agent reach, of which only the direction that gives agents less reach can " +
-	"be proposed. Reads only. Call it before settings_propose, to see what is already set and what the key is called."
+	"row (link is null for keys without a Settings row; do not invent a link when null). Tier 1 is personal (theme, " +
+	"translation, notifications and the like); tier 2 is defaults for new work, which apply to new sessions only; " +
+	"tier 3 is agent reach, of which only the direction that gives agents less reach can be proposed. Reads only. " +
+	"Call it before settings_propose, to see what is already set and what the key is called."
 
 func settingsProposeDescription() string {
 	return "When a person's problem is one of their own Settings, propose the change here instead of describing where " +
@@ -42,8 +43,9 @@ func settingsProposeDescription() string {
 		"tier): 1 personal and 2 defaults for new work (applies to new sessions only) can be proposed in either " +
 		"direction; 3 agent reach (" + strings.Join(settingsTierThreeKeys, ", ") + ") only in the direction that " +
 		"gives agents less reach. Each refusal files nothing: SETTING_OWNER_ONLY (403) when a change would give " +
-		"agents more reach, which only the owner makes, so put the link it returns in your reply as " +
-		"[title](orbit-settings:key) for them to open; SETTINGS_ALREADY_SET (409) when every change is already in " +
+		"agents more reach, which only the owner makes, so when the returned row has a non-null link put " +
+		"[title](orbit-settings:key) on its own line in your reply for them to open (do not invent a link when null); " +
+		"SETTINGS_ALREADY_SET (409) when every change is already in " +
 		"force; SETTINGS_CHANGE_DECLINED (409) when the owner declined this same change from this session. A declined " +
 		"card is a refusal: do not file it again, ask the person instead."
 }
@@ -176,9 +178,9 @@ Usage:
   orbit settings get [--json]
 
 Lists every key with its value in force, its tier, and the title, page and orbit-settings:
-link of its Settings row. Tier 1 is personal; tier 2 is defaults for new work, which apply
-to new sessions only; tier 3 is agent reach, of which only the direction that gives agents
-less reach can be proposed. Reads only.
+link of its Settings row (null when the key has no Settings row; do not invent a link when null).
+Tier 1 is personal; tier 2 is defaults for new work, which apply to new sessions only; tier 3 is
+agent reach, of which only the direction that gives agents less reach can be proposed. Reads only.
 `,
 	"propose": `orbit settings propose — ask the owner to change their Settings
 
@@ -196,7 +198,8 @@ Files a card in front of the account owner and returns at once with the request,
 PENDING; their answer arrives later as a turn in this session. A new proposal from this
 session withdraws its card still waiting. Each refusal files nothing:
   SETTING_OWNER_ONLY        a change gives agents more reach (tier 3); only the owner makes
-                            it, so link the row it names, [title](orbit-settings:key)
+                            it, so when link is non-null put [title](orbit-settings:key) on its
+                            own line in your reply (do not invent a link when null)
   SETTINGS_ALREADY_SET      every change is already in force
   SETTINGS_CHANGE_DECLINED  the owner declined this same change from this session. A declined
                             card is a refusal: do not file it again, ask the person instead
