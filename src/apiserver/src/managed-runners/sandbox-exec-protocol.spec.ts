@@ -246,7 +246,7 @@ test('what runs in a Windows Pod is orbit-win-init ctl, with the command in the 
   assert.throws(() => ctlCommand({ op: 'mount', mountId: 'a'.repeat(32), readOnly: false }, none, 'WINDOWS'), /no mount/);
   assert.throws(() => ctlCommand({ op: 'adb', id: 'a'.repeat(32), resume: false, offset: 0 }, none, 'WINDOWS'), /no adb/);
 
-  // The run record: one kind-3 frame, as src/win-init/internal/wire.RunRequest reads it.
+  // The run record: one kind-3 frame, as src/vm-init/internal/wire.RunRequest reads it.
   const frames = new FrameReader().push(windowsRunRecord(run as Extract<ExecRequest, { op: 'run' }>, ['A=1']));
   assert.equal(frames.length, 1);
   assert.equal(frames[0].kind, 3);

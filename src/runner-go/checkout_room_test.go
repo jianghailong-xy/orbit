@@ -27,6 +27,12 @@ import (
 //   - the room made for a checkout does not wait out a look that found nothing (*DuringTheWait);
 //   - a branch deleted while its checkout is away comes back with the checkout (TestABranchDeleted*).
 
+// freezeSweepClock stops the pool's clock, so that a sweep never spends resumableSweepBudget however slowly a loaded
+// host takes each checkout: for tests of what a sweep takes, not of how long it may go on.
+func freezeSweepClock(f *resumableFixture) {
+	f.pool.clock = newFakePoolClock()
+}
+
 // withPayload commits a tracked file of a MiB to main and pushes it, so that a checkout made from then on is a size a
 // budget counted in MiB notices.
 func withPayload(t *testing.T, f *resumableFixture) {
@@ -151,6 +157,7 @@ func TestUnderAStorageBudgetACheckoutThatWouldCrossTheFloorReclaimsFirst(t *test
 // After that a checkout is still made, and the log says how far short of the floor it leaves the budget.
 func TestUnderAStorageBudgetABurstOfCheckoutsStaysOverTheFloorWhileAnythingCanGo(t *testing.T) {
 	f := newResumableFixture(t)
+	freezeSweepClock(f)
 	withPayload(t, f)
 	endedA := f.checkout(t, "sess-ended-a")
 	endedB := f.checkout(t, "sess-ended-b")
@@ -170,7 +177,6 @@ func TestUnderAStorageBudgetABurstOfCheckoutsStaysOverTheFloorWhileAnythingCanGo
 
 	reclaimable := map[string]string{"ended a": endedA, "ended b": endedB, "resting, older": restingOlder, "resting, newer": restingNewer}
 	wentAt := map[string]int{}
-	began := time.Now()
 	short := false
 	for i := 1; i <= 12 && !short; i++ {
 		session := fmt.Sprintf("sess-burst-%02d", i)
@@ -198,8 +204,8 @@ func TestUnderAStorageBudgetABurstOfCheckoutsStaysOverTheFloorWhileAnythingCanGo
 	if !short {
 		t.Fatal("the burst never ran out of checkouts to reclaim, so it shows nothing of what happens then")
 	}
-	if storage.budget.Load().MeasuredAt != measuredAt || time.Since(began) >= worktreeGCInterval {
-		t.Fatal("the burst must run within one sweep interval, on one measurement")
+	if storage.budget.Load().MeasuredAt != measuredAt {
+		t.Fatal("the burst must run on one measurement")
 	}
 	if wentAt["ended a"] != wentAt["ended b"] || wentAt["ended a"] >= wentAt["resting, older"] || wentAt["resting, older"] >= wentAt["resting, newer"] {
 		t.Fatalf("every ended session's checkout goes first, then the resting ones, oldest first; they went at checkouts %v", wentAt)
@@ -317,6 +323,7 @@ func TestACheckoutEstimateIsWhatTheCheckoutHolds(t *testing.T) {
 // out. It comes back on the session's next claim, on its branch as it was, and counts as used again.
 func TestUnderAStorageBudgetsFloorARestingCheckoutGoesWithoutTheTwoWeeks(t *testing.T) {
 	f := newResumableFixture(t)
+	freezeSweepClock(f)
 	oldest := withIgnoredBytes(t, f.checkout(t, "sess-oldest"), 3*oneMiB, 6)
 	middle := withIgnoredBytes(t, f.checkout(t, "sess-middle"), 3*oneMiB, 3)
 	newest := withIgnoredBytes(t, f.checkout(t, "sess-newest"), 3*oneMiB, 0)
@@ -389,6 +396,7 @@ func TestUnderEveryFloorARestingCheckoutGoesHoweverRecentlyWritten(t *testing.T)
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newResumableFixture(t)
+			freezeSweepClock(f)
 			thirteen := withIgnoredBytes(t, f.checkout(t, "sess-thirteen-days"), 3*oneMiB, 13)
 			fresh := withIgnoredBytes(t, f.checkout(t, "sess-fresh"), 3*oneMiB, 0)
 			old := withIgnoredBytes(t, f.checkout(t, "sess-old"), 3*oneMiB, 20)
@@ -419,6 +427,7 @@ func TestUnderAStorageBudgetsFloorACheckoutWhoseWorkIsOnlyOnItsBranchGoesAndCome
 		}
 		t.Run(name, func(t *testing.T) {
 			f := newResumableFixture(t)
+			freezeSweepClock(f)
 			const session = "sess-parked"
 			branch := "orbit/" + session
 			path := f.checkout(t, session)
@@ -715,6 +724,7 @@ func TestUnderAStatfsFloorMakeRoomForReclaimsAgainstHighWatermark(t *testing.T) 
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newResumableFixture(t)
+			freezeSweepClock(f)
 			withPayload(t, f)
 			ended := withIgnoredBytes(t, f.checkout(t, "sess-ended"), 3*oneMiB, 10)
 			f.set(func() { delete(f.answers, "sess-ended") })
@@ -766,6 +776,7 @@ func TestUnderAStatfsFloorMakeRoomForReclaimsAgainstHighWatermark(t *testing.T) 
 
 	t.Run("reclaims resumable checkouts until projected space with async-drain bytes clears watermark", func(t *testing.T) {
 		f := newResumableFixture(t)
+		freezeSweepClock(f)
 		withPayload(t, f)
 		oldest := withIgnoredBytes(t, f.checkout(t, "sess-oldest"), 3*oneMiB, 10)
 		middle := withIgnoredBytes(t, f.checkout(t, "sess-middle"), 3*oneMiB, 5)

@@ -148,8 +148,11 @@ const EMPTY_ROWS: readonly SubagentRunView[] = [];
 /** Each session's newest answer, so a return to it draws its Agents row at once instead of after the re-read. */
 const lastRows = new Map<string, readonly SubagentRunView[]>();
 
-/** Whether the session's SubAgent runs have been read since the page loaded. */
-export const subagentRunsKnown = (sessionId: string): boolean => lastRows.has(sessionId);
+/** Sessions whose newest read failed with nothing held: there is no answer to wait for. */
+const failedReads = new Set<string>();
+
+/** Whether the session's SubAgent runs have been read since the page loaded, or could not be. */
+export const subagentRunsKnown = (sessionId: string): boolean => lastRows.has(sessionId) || failedReads.has(sessionId);
 
 /**
  * Key each SubAgent run by its transcript `delegate` call id. A run recorded with a fallback `delegate_*`
@@ -207,9 +210,13 @@ export function useSubagentRuns(
     readSessionSubagents(sessionId)
       .then((read) => {
         lastRows.set(sessionId, Array.isArray(read) ? read : EMPTY_ROWS);
+        failedReads.delete(sessionId);
         answered();
       })
-      .catch(() => undefined);
+      .catch(() => {
+        failedReads.add(sessionId);
+        answered();
+      });
   }, [sessionId, signature, refreshTick]);
   return useMemo(
     () => indexSubagentRuns(rows, events),
