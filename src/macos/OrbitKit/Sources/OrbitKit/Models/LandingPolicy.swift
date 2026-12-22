@@ -1026,7 +1026,8 @@ public struct ApproveLandingCandidateBody: Encodable, Equatable, Sendable {
 public struct ApproveLandingCandidateResponse: Codable, Equatable, Sendable {
     public let candidateId: String
     public let state: String
-    public let landJobId: String
+    /// Null while the approval is queued: no landing job exists until the line frees.
+    public let landJobId: String?
     public let candidateTreeSha: String
     public let policyRevision: Int
     /// Set when another landing holds the line: the approval is recorded and lands when it frees.
@@ -1035,7 +1036,7 @@ public struct ApproveLandingCandidateResponse: Codable, Equatable, Sendable {
     public let queuePosition: Int?
     public let queueLength: Int?
 
-    public init(candidateId: String, state: String = "LANDING", landJobId: String = "",
+    public init(candidateId: String, state: String = "LANDING", landJobId: String? = nil,
                 candidateTreeSha: String = "", policyRevision: Int = 1, approvalQueued: Bool? = nil,
                 queuedToLandAt: String? = nil, queuePosition: Int? = nil, queueLength: Int? = nil) {
         self.candidateId = candidateId

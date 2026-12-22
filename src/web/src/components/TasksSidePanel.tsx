@@ -1442,7 +1442,10 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             className={`tp-guide${guideOpen ? ' active' : ''}`}
             aria-label="Guide"
             aria-pressed={guideOpen}
-            onClick={toggleGuide}
+            onClick={() => {
+              toggleGuide();
+              onNavigate?.();
+            }}
           >
             <span aria-hidden>✦</span>
           </button>

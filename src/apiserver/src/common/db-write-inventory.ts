@@ -3674,26 +3674,25 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'wiki/wiki.service.ts#reopenVerifications',
     shape: 'TX_RETRIED',
-    locks: 'Per op, in a transaction of its own and wiki rows alone. A rejected op: its add\'s lineage (wiki_entry, 60) by plain UPDATE whose WHERE is the rejection still standing, then the op (60) by one UPDATE predicated on the same, then its changeset (60) by one UPDATE when it had settled. A tainted op: the op (60) by one UPDATE predicated on it still waiting for the owner. Reads of the space, the op, its sources and an amend\'s entry are unlocked and come first.',
-    identity: 'Each op and its decision: a rejected op is reopened by an UPDATE predicated on `decision = rejected` with its unsupported verdict, and a tainted op moved by one predicated on `decision = pending`, so of two calls racing only one moves it — the other matches no row, its transaction rolls back, and the op is named in `skipped`. A second call finds nothing left to move.',
+    locks: 'Per op, in a transaction of its own and wiki rows alone. A rejected op: its add\'s lineage (wiki_entry, 60) by plain UPDATE whose WHERE is the rejection still standing, then the op (60) by one UPDATE predicated on the same, then its changeset (60) by one UPDATE when it had settled. An op waiting for the owner: the op (60) by one UPDATE predicated on it still waiting. Reads of the space, the op, its sources and the entry it names are unlocked and come first.',
+    identity: 'Each op and its decision: a rejected op is reopened by an UPDATE predicated on `decision = rejected` with its unsupported verdict, and a waiting op moved by one predicated on `decision = pending`, so of two calls racing only one moves it — the other matches no row, its transaction rolls back, and the op is named in `skipped`. A second call finds nothing left to move.',
     isolation: '',
     attempts: 4,
-    replay: 'The op, whether it still stands as it did, the space\'s settings and an amend\'s entry are re-read inside each closure, so a retried attempt decides against the committed world and the first attempt\'s writes roll back with it.',
+    replay: 'The op, whether it still stands as it did, the space\'s settings and the entry it names are re-read inside each closure, so a retried attempt decides against the committed world and the first attempt\'s writes roll back with it.',
     effects: 'After the last commit and outside every closure: one `wiki.changed` for the space when anything moved (nothing depends on it).',
     answer: 'Typed 503 from the global boundary; the caller calls again, and what already moved is not found a second time.',
   },
-  // What an automatic space's ops still wait for the owner for that Automatic would verify today: the maintain
-  // job hands them to their verification before it verifies (contract `maintenance.job.run.steps` verify).
+  // The same move for a maintenance run of an automatic space, over the ops that still wait for the owner.
   {
     at: 'wiki/wiki.service.ts#verifyWaitingOpsForMaintenance',
     shape: 'TX_RETRIED',
-    locks: 'Per op, in a transaction of its own: the op, wiki_changeset_op (rank 60), by one UPDATE predicated on it still waiting for the owner (#verifyWaitingOp). Reads of the space, the op and the entry it names are unlocked and come first.',
-    identity: 'Each op and its decision: the UPDATE matches only `decision = pending`, so of two calls racing only one moves it, and the other matches no row and writes nothing. A second call finds nothing left to move.',
+    locks: 'Per op, in a transaction of its own (#verifyWaitingOp): the op (wiki_changeset_op, 60) by one UPDATE predicated on it still waiting for the owner. Reads of the op, the space and the entry the op names are unlocked and come first.',
+    identity: 'Each op and its decision: the UPDATE matches only an op still `decision = pending` and no spot check, so of two calls racing only one moves it, and the other matches no row and writes nothing. A second call finds nothing left to move.',
     isolation: '',
     attempts: 4,
-    replay: 'The op, the space\'s settings and the entry are re-read inside each closure, so a retried attempt decides against the committed world.',
+    replay: 'The op, the space\'s settings and the entry the op names are re-read inside each closure, so a retried attempt decides against the committed world: an op decided meanwhile, or a space no longer automatic, is left as it is.',
     effects: 'None inside. After the last commit and outside every closure: one `wiki.changed` for the space when anything moved (nothing depends on it).',
-    answer: 'The error reaches the maintain job, whose run is tried again; what already moved is not found a second time.',
+    answer: 'Thrown to the maintenance run\'s verify step; the ops already moved stay moved, and the next call finds the rest still waiting.',
   },
   // The Wiki maintenance run (contracts/wiki.contract.json `maintenance`, migration 0315): the owner's
   // maintenance settings, and what a dossier page records it handed out.
@@ -3914,18 +3913,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside. After the commit and outside the closure: one `wiki.changed` for the space (nothing depends on it).',
     answer: 'Typed 503 from the global boundary; the owner answers again.',
   },
-  // An Automatic space's maintenance accepting and confirming the plan's proposals itself (contract
-  // `plan.proposals.automatic`): `store`'s writes, the settling and `confirm`'s, one proposal a transaction.
+  // An Automatic space's maintenance run taking the plan's pending proposals itself (contract `plan.proposals.automatic`).
   {
     at: 'wiki/wiki-plan.ts#acceptPendingInAutomatic',
     shape: 'TX_RETRIED',
-    locks: 'Per proposal, in a transaction of its own: the space\'s wiki_space row (rank 60) by SELECT … FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404 and nothing is written); then wiki.storePlanVersion\'s writes (#storeIn), one UPDATE of the wiki_plan_proposal row by id and status pending (60), and wiki.confirmPlan\'s (#confirmIn). The proposal, the newest version and the references the gate checks are read under that lock.',
-    identity: 'The proposal and its status: read pending under the space lock and settled by an UPDATE that matches only a pending one, so one already decided, or a plan whose newest version is a draft, writes nothing. A second call finds no proposal pending.',
+    locks: 'Per pending proposal, in a transaction of its own: the space\'s wiki_space row (rank 60) by SELECT … FOR NO KEY UPDATE, only while it is in use (#lockSpaceInUse: one moved to Trash is the 404 and the closure writes nothing); under it the proposal and the newest version read, unlocked; then exactly wiki.storePlanVersion\'s writes (#storeIn: its wiki_plan, wiki_plan_doc and wiki_plan_section rows, 60), one UPDATE of the wiki_plan_proposal row by id and status pending (60), then wiki.confirmPlan\'s (#confirmIn: the confirmed version UPDATEd to superseded and the new one to confirmed). #storeIn and #confirmIn take the space row again, already held.',
+    identity: 'The proposal and its status, and the version it is built on. Under the space lock a proposal no longer pending, a newest version that is not the confirmed one, or a change the gate refuses ends the closure with nothing written; the proposal is settled by an UPDATE that matches only a pending one, and one that matched none throws WIKI_PLAN_STALE and takes the version stored before it back.',
     isolation: '',
     attempts: 4,
-    replay: 'The proposal, the version it is applied to and the gate are read and run again inside the closure, so a re-run stores the same version once, or finds the proposal settled.',
-    effects: 'None inside. After each commit and outside the closure: the build of the version\'s documents is asked for, as a confirmation\'s is, never failing it; after the last, one `wiki.changed` for the space.',
-    answer: 'The error reaches the maintain job\'s documents step, which logs it and leaves the proposal pending: the next run takes it up again.',
+    replay: 'The proposal, the newest version, the gate\'s answer and the next version number are all read or computed again under the space lock inside the closure, so a re-run stores and confirms the same change once, or finds the proposal decided and writes nothing. The space\'s review mode and the list of pending proposals are read once, before the first transaction.',
+    effects: 'None inside. After each commit and outside the closure: the build of the confirmed version asked for (#buildAfterConfirmation: logged, never thrown). After the last: one `wiki.changed` for the space when any was confirmed (nothing depends on it).',
+    answer: 'Thrown to the maintenance run, which logs it and goes on: the versions already confirmed stand, and the next run takes up the proposals left pending.',
   },
   // The documents (contracts/wiki.contract.json `docs`, migration 0326): sections of one document written
   // by a maintenance run of the space, or the server's own import, and the whole document classified again —
@@ -4893,7 +4891,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // Revision 4's reopening (0314): one op at a time, each inside `reopenVerifications`' own
   // per-op transaction and in the order it states.
   { at: 'wiki/wiki.service.ts#reopenRejectedOp', under: 'wiki.reopenVerifications — an add\'s lineage proposed again through applyOp, then the op\'s verdict moved into its history by one UPDATE predicated on the rejection still standing, then its changeset opened again' },
-  { at: 'wiki/wiki.service.ts#verifyWaitingOp', under: 'wiki.reopenVerifications and wiki.verifyWaitingOps (#verifyWaitingOpsForMaintenance) — the op by one UPDATE predicated on it still waiting for the owner, after the unlocked reads of the space and an amend\'s entry that decide whether Automatic takes it' },
+  { at: 'wiki/wiki.service.ts#verifyWaitingOp', under: 'wiki.reopenVerifications and wiki.verifyWaitingOps (#verifyWaitingOpsForMaintenance) — the op by one UPDATE predicated on it still waiting for the owner, after the unlocked reads of the op, the space and the entry the op names that decide whether Automatic takes it' },
   // The follow job's facts (migration 0477): joined under the space's lock, and a press's sections marked stale.
   { at: 'wiki/wiki-docs-follow.ts#joinFact', under: 'wiki.followDocs, and a chat\'s press (C6, contract `docs.follow.triggers.press`) after the documents it marked — the wiki_space row (rank 60) FOR NO KEY UPDATE, then the space\'s newest queued docs_follow wiki_job (60) FOR UPDATE and one UPDATE of it, or one INSERT of a new one; it takes no lock above rank 60 and none its caller did not state' },
   { at: 'wiki/wiki-docs-follow.ts#markWikiDocSectionsStale', under: 'wiki.followDocsMarkStale, and a chat\'s press after the entries it wrote (entries first, documents after) — the sections\' wiki_doc rows (rank 60) FOR NO KEY UPDATE in id order, then their wiki_doc_section rows (60) by one UPDATE of stale_at where it is NULL, the order wiki.writeDoc and the entry withdrawal take them in; it takes no lock above rank 60 and none its caller did not state' },

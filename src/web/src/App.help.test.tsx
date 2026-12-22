@@ -606,7 +606,10 @@ describe('the /help home', () => {
     const shell = container.querySelector('.help-shell')!;
     expect(guide()).not.toBeNull();
     expect(shell.lastElementChild).toBe(guide());
-    expect(guide()!.previousElementSibling?.classList.contains('help-main')).toBe(true);
+    // Only the panel's drag handle stands between them.
+    const handle = guide()!.previousElementSibling;
+    expect(handle?.getAttribute('aria-label')).toBe('Resize Guide');
+    expect(handle?.previousElementSibling?.classList.contains('help-main')).toBe(true);
     expect(guide()!.querySelector('[data-help-pane]')?.getAttribute('data-help-pane')).toBe('ask');
 
     await act(async () => {

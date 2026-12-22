@@ -702,9 +702,10 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertEqual(OwnerReviewLanding.treeSeal(older), "verified tree 4fa1906")
         XCTAssertEqual(LandingPlanStepStatus(rawValue: "PREEXISTING"), .preexisting)
         let response = try JSONDecoder().decode(ApproveLandingCandidateResponse.self, from: Data("""
-        {"candidateId":"c1","state":"AWAITING_OWNER","landJobId":"","candidateTreeSha":"t","policyRevision":1,"approvalQueued":true}
+        {"candidateId":"c1","state":"AWAITING_OWNER","landJobId":null,"candidateTreeSha":"t","policyRevision":1,"approvalQueued":true}
         """.utf8))
         XCTAssertEqual(response.approvalQueued, true)
+        XCTAssertNil(response.landJobId)
     }
 
     /// The conversation's capsule counts a landing card only while it waits on the owner's own press.
