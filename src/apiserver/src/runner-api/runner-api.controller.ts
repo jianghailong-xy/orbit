@@ -195,6 +195,9 @@ import {
   type WikiRepoOpResultResponse,
   WorktreesRemovableRequest,
   WorktreesRemovableResponse,
+  WORKTREE_RECLAIM_CAPABILITY,
+  type WorktreeReclaimCommand,
+  type WorktreeReclaimResult,
   gracefulEndStatus,
   supportsMidTurnSteer,
   supportsSteerWithdraw,
@@ -583,6 +586,7 @@ import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../com
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
 import { readDirProbeResult } from '../runners/dir-probe';
+import { readWorktreeReclaimResult, WORKTREE_RECLAIM_TIMEOUT_MS, worktreeReclaimTimeoutResult } from '../runners/worktree-reclaim';
 import { readRunnerRepoHealth, sanitizeRunnerRepoHealth, workspacesWithChangedRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
@@ -3007,6 +3011,7 @@ export class RunnerApiController {
     let agentDirs: RunnerHeartbeatResponse['agentDirs'] = [];
     let conditionProbes: RunnerHeartbeatResponse['conditionProbes'];
     let repoCleanupRequest: RunnerHeartbeatResponse['repoCleanupRequest'];
+    let worktreeReclaimRequest: RunnerHeartbeatResponse['worktreeReclaimRequest'];
     let claudeHistoryRequest: RunnerHeartbeatResponse['claudeHistoryRequest'];
     let dirProbeRequest: RunnerHeartbeatResponse['dirProbeRequest'];
     let refreshModelCatalog: RunnerHeartbeatResponse['refreshModelCatalog'];
@@ -3076,6 +3081,7 @@ export class RunnerApiController {
       claudeAccountSwapRequest = await this.drainClaudeAccountSwapRequest(runner.id, capabilities);
       installRequest = await this.drainInstallRequest(runner.id);
       repoCleanupRequest = await this.drainRepoCleanupRequest(runner.id);
+      worktreeReclaimRequest = await this.drainWorktreeReclaimRequest(runner.id, capabilities);
       claudeHistoryRequest = await this.drainClaudeHistoryRequest(runner.id);
       dirProbeRequest = await this.drainDirProbeRequest(runner.id);
       // The directories to stat before the next heartbeat. Sent every cycle rather than on
@@ -3220,6 +3226,7 @@ export class RunnerApiController {
       agentDirs,
       ...(conditionProbes ? { conditionProbes } : {}),
       repoCleanupRequest,
+      worktreeReclaimRequest,
       refreshModelCatalog,
       checkSelfUpdate,
       // To a draining beat: this server takes a claim scoped to named sessions (GET sessions/claim?drainScope=),
@@ -3750,6 +3757,38 @@ export class RunnerApiController {
     return regionCheckRequestOf(r?.regionCheckRequestedAt, new Date());
   }
 
+  /** The on-demand reclaim this runner should perform. Redelivery is deduplicated by operationId. */
+  private async drainWorktreeReclaimRequest(
+    runnerId: string,
+    capabilities: string | string[] | undefined,
+  ): Promise<WorktreeReclaimCommand | undefined> {
+    if (!runnerSupportsCapability(capabilities, WORKTREE_RECLAIM_CAPABILITY)) return undefined;
+    const row = await this.prisma.runner.findUnique({
+      where: { id: runnerId },
+      select: {
+        worktreeReclaimId: true, worktreeReclaimStatus: true,
+        worktreeReclaimIncludeIdle: true, worktreeReclaimAt: true,
+      },
+    });
+    if (row?.worktreeReclaimStatus !== 'pending' || !row.worktreeReclaimId) return undefined;
+    const requestedAt = row.worktreeReclaimAt;
+    if (requestedAt && Date.now() - requestedAt.getTime() > WORKTREE_RECLAIM_TIMEOUT_MS) {
+      await this.prisma.runner.updateMany({
+        where: { id: runnerId, worktreeReclaimId: row.worktreeReclaimId, worktreeReclaimStatus: 'pending' },
+        data: {
+          worktreeReclaimStatus: 'failed',
+          worktreeReclaimResult: worktreeReclaimTimeoutResult(row.worktreeReclaimId) as unknown as Prisma.InputJsonValue,
+        },
+      });
+      return undefined;
+    }
+    return {
+      operationId: row.worktreeReclaimId,
+      includeIdle: row.worktreeReclaimIncludeIdle === true,
+      ...(requestedAt ? { requestedAt: requestedAt.toISOString() } : {}),
+    };
+  }
+
   /**
    * The checkout repair this runner should run, if one is in flight.
    *
@@ -3864,6 +3903,37 @@ export class RunnerApiController {
       },
     });
     return { ok: true };
+  }
+
+  /** Runner → control plane: the structured outcome of an on-demand reclaim. */
+  @UseGuards(RunnerAuthGuard)
+  @Post('worktree-reclaim-result')
+  @HttpCode(200)
+  async worktreeReclaimResult(
+    @CurrentRunner() runner: { id: string },
+    @Body() body: WorktreeReclaimResult,
+  ): Promise<{ accepted: boolean }> {
+    const result = readWorktreeReclaimResult(body);
+    if (!result) throw new BadRequestException('Malformed worktree reclaim result');
+    const stored = await this.prisma.runner.updateMany({
+      where: {
+        id: runner.id,
+        worktreeReclaimId: result.operationId,
+        worktreeReclaimStatus: 'pending',
+      },
+      data: {
+        worktreeReclaimStatus: result.status,
+        worktreeReclaimResult: result as unknown as Prisma.InputJsonValue,
+      },
+    });
+    if (stored.count === 0) {
+      const current = await this.prisma.runner.findFirst({
+        where: { id: runner.id, worktreeReclaimId: result.operationId },
+        select: { id: true },
+      });
+      if (!current) throw new NotFoundException('worktree reclaim operation not found');
+    }
+    return { accepted: stored.count === 1 };
   }
 
   /** The main checkout relay, or the reason an answer to it cannot be taken without it. */
@@ -11608,7 +11678,8 @@ export class RunnerApiController {
         // on the task beside it — the generic note says to run the task again, which is the one
         // thing that cannot help (tasks/task-dispatch-refusal.ts). The project's own exception item
         // for the refusal is opened here too (SR50: a checkout refusal names an unresolved code line
-        // exactly as a resolution refusal does, and the project is where "work has stopped" is read).
+        // exactly as a resolution refusal does — except CHECKOUT_FAILED, a machine's own problem
+        // with no line to fix, which `raiseSourceUnresolvedBlocker` records on the task alone).
         if (effectiveStatus === RunStatus.FAILED) {
           const refused = readDispatchRefusal(dto.error, current);
           if (refused) {

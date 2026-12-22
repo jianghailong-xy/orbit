@@ -391,6 +391,31 @@ export class RunnersController {
     return this.runners.getDirProbe(user.userId, id, path);
   }
 
+  // Reclaim this runner's idle checkouts inside its own fenced worktree sweep. Owner-scoped like
+  // the other machine controls; no path or shell command is accepted from the caller.
+  @PatForbidden('RUNNER_CONTROL')
+  @Post(':id/worktree-reclaim')
+  requestWorktreeReclaim(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: { includeIdle?: boolean },
+  ) {
+    if (dto?.includeIdle !== undefined && typeof dto.includeIdle !== 'boolean') {
+      throw new BadRequestException('includeIdle must be a boolean');
+    }
+    return this.runners.requestWorktreeReclaim(user.userId, id, dto?.includeIdle === true);
+  }
+
+  @PatForbidden('RUNNER_CONTROL')
+  @Get(':id/worktree-reclaim')
+  worktreeReclaim(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Query('operationId') operationId?: string,
+  ) {
+    return this.runners.getWorktreeReclaim(user.userId, id, operationId);
+  }
+
   @PatForbidden('RUNNER_CREDENTIALS')
   @Post(':id/rotate-token')
   rotateToken(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {

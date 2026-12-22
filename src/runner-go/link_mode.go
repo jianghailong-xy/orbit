@@ -510,6 +510,7 @@ var linkDaemonRoutes = []string{
 	"POST /runner/main-checkout/:id/snapshot",
 	"POST /runner/main-checkout/:id/result",
 	"POST /runner/repo-cleanup-result",
+	"POST /runner/worktree-reclaim-result",
 	"POST /runner/claude-history-result",
 	"POST /runner/dir-probe-result",
 	"POST /runner/install-result",

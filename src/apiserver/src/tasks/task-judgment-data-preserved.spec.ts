@@ -4056,6 +4056,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
       '2320_source_work_dir_not_git',
+      // Catalog-only widening of the same constraint with CHECKOUT_FAILED. Written as 2319, renumbered above
+      // main's 2320 when the project line synced main in.
+      '2321_checkout_failed_refusal_code',
+      // Adds nullable runner.worktree_reclaim_* columns with no judgment or ledger change.
+      '2322_runner_worktree_reclaim',
       // 2331 replaces session_project_capacity_serialize() (1421) and session_admission_lock_order() (1422) with their
       // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
       // preserved relation or DONE fence changes, and no row is written.

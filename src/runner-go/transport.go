@@ -160,6 +160,7 @@ func init() {
 		wikiRepoOpGrepCapabilityV1,
 		cursorKeyCheckCapabilityV1,
 		dirProbeCapabilityV1,
+		worktreeReclaimCapabilityV1,
 		createWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV2,
@@ -1428,6 +1429,10 @@ func (t *Transport) installResult(b InstallResultRequest) error {
 // content it was holding was saved.
 func (t *Transport) repoCleanupResult(b RepoCleanupResultRequest) error {
 	return t.do(nil, "POST", "/runner/repo-cleanup-result", b, nil, 15*time.Second)
+}
+
+func (t *Transport) worktreeReclaimResult(b WorktreeReclaimResult) error {
+	return t.do(nil, "POST", "/runner/worktree-reclaim-result", b, nil, 30*time.Second)
 }
 
 // mainCheckoutSnapshot answers a heartbeat-delivered main checkout read (contract §10.2).
@@ -3633,6 +3638,29 @@ func (t *Transport) engineInstallState(sessionID, orchestrationToken, runnerID s
 	}
 	var out json.RawMessage
 	err := t.doOrchestration("GET", "/runner/runners/"+url.PathEscape(runnerID)+"/engine-install", nil, &out, sessionID, orchestrationToken)
+	return out, err
+}
+
+func (t *Transport) requestWorktreeReclaim(sessionID, orchestrationToken, runnerID string, includeIdle bool) (json.RawMessage, error) {
+	if err := validatePathSegmentID(runnerID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doOrchestration("POST", "/runner/runners/"+url.PathEscape(runnerID)+"/worktree-reclaim",
+		map[string]bool{"includeIdle": includeIdle}, &out, sessionID, orchestrationToken)
+	return out, err
+}
+
+func (t *Transport) worktreeReclaimState(sessionID, orchestrationToken, runnerID, operationID string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(runnerID); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegmentID(operationID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	path := "/runner/runners/" + url.PathEscape(runnerID) + "/worktree-reclaim?operationId=" + url.QueryEscape(operationID)
+	err := t.doOrchestration("GET", path, nil, &out, sessionID, orchestrationToken)
 	return out, err
 }
 

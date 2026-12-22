@@ -32,7 +32,7 @@ import (
 // of the canonical catalogue and is emitted with `orbit capabilities --json`, so a client can tell
 // which catalogue answered it.
 
-const operationCatalogVersion = "1.13.0"
+const operationCatalogVersion = "1.14.0"
 
 // sessionStateFieldsNote is how an agent reads the session-state fields session_list and session_get
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
@@ -3227,6 +3227,21 @@ func buildOperationCatalog() []*operation {
 				}, "runnerId"),
 			},
 			map[string]interface{}{
+				"name": "runner_worktree_reclaim",
+				"description": "Safely reclaim session checkouts inside the owning live runner, without shelling out to rm or git worktree remove. " +
+					"Every eligible ended checkout is considered; includeIdle=true also considers idle resumable checkouts, including merged conversations, even above the free-space floor. " +
+					"Active, dirty, unpushed, occupied, and otherwise unsafe checkouts are always kept and reported with their skip reasons. " +
+					"The runner coordinates its checkout holds and takeover fences, marks resumable checkouts absent, atomically renames each checkout aside, and drains it asynchronously. " +
+					"Returns reclaimed ids and count, every skipped id and reason, free bytes before and after, and bytes queued for asynchronous deletion. " +
+					"With wait=true, polls until the result is available; otherwise returns the pending operation, which a later identical request reads again. " +
+					"Only available in a session with orchestration enabled, and reaches every runner of the account.",
+				"inputSchema": obj(map[string]interface{}{
+					"runnerId":    map[string]interface{}{"type": "string", "description": "The runner whose checkouts to reclaim. Use runner_list to look up a runner's id."},
+					"includeIdle": map[string]interface{}{"type": "boolean", "description": "Also reclaim clean, fully pushed, idle resumable checkouts. Default false."},
+					"wait":        map[string]interface{}{"type": "boolean", "description": "Wait until the runner reports the structured result. Default false."},
+				}, "runnerId"),
+			},
+			map[string]interface{}{
 				"name": "runner_delete",
 				"description": "Delete one of this owner's runners — a machine runner_list shows — with every agent/workspace bound to it, as Delete on that runner's page in the Orbit app does. " +
 					"The machine itself is untouched: it can no longer reach Orbit, and registering it again adds it back; a rented machine still has to be released where it was rented. " +
@@ -4424,6 +4439,7 @@ var runnerCLICapabilities = []cliCapabilitySpec{
 	{Tool: "runner_list", Argv: []string{"orbit", "runner", "list"}, Usage: "orbit runner list [--json]", Arguments: []string{"--json"}},
 	{Tool: "runner_engine_install", Argv: []string{"orbit", "runner", "install"}, Usage: "orbit runner install --runner-id ID --engine ENGINE [--update] [--wait] [--json]", Arguments: []string{"--runner-id <id> (required)", engineArgument() + " (required)", "--update (every engine CLI on the runner, instead of installing --engine)", "--wait (until the runner reports the outcome)", "--json"}, Mutates: true},
 	{Tool: "runner_engine_install_status", Argv: []string{"orbit", "runner", "install-status"}, Usage: "orbit runner install-status --runner-id ID [--json]", Arguments: []string{"--runner-id <id> (required)", "--json"}},
+	{Tool: "runner_worktree_reclaim", Argv: []string{"orbit", "runner", "worktree-reclaim"}, Usage: "orbit runner worktree-reclaim --runner-id ID [--include-idle] [--wait] [--json]", Arguments: []string{"--runner-id <id> (required)", "--include-idle (also reclaim clean, fully pushed idle resumable checkouts)", "--wait (until the runner reports the outcome)", "--json"}, Mutates: true},
 	{Tool: "runner_delete", Argv: []string{"orbit", "runner", "delete"}, Usage: "orbit runner delete --runner-id ID [--json]", Arguments: []string{"--runner-id <id> (required)", "--json"}, Mutates: true},
 }
 
@@ -5579,6 +5595,13 @@ var catalogMetadata = map[string]operationMeta{
 	"runner_engine_install_status": {
 		Object: objectRunner,
 		Intent: "Read where an engine install or update stands.",
+	},
+	"runner_worktree_reclaim": {
+		Object:      objectRunner,
+		Intent:      "Reclaim safe session checkouts inside the owning runner and report every skip.",
+		Risk:        riskHigh,
+		Destructive: true,
+		Returns:     "The operation and, when finished, reclaimed ids, skipped ids with reasons, free bytes before/after, and queued deletion bytes.",
 	},
 	"runner_delete": {
 		Object:      objectRunner,

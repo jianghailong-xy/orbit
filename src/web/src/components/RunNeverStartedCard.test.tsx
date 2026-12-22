@@ -415,3 +415,93 @@ describe('the card as it is drawn', () => {
     expect(after.actions).toEqual(['send-again', 'open-providers']);
   });
 });
+
+describe('a checkout refusal the run’s last words carry', () => {
+  const CHECKOUT_ERROR =
+    'CHECKOUT_FAILED: `git worktree add` failed: fatal: could not create directory: No space left on device';
+
+  it('reads a PINNED run’s CHECKOUT_FAILED as the refusal it is, with the checkout fix', () => {
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'PINNED',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: REF,
+      error: CHECKOUT_ERROR,
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.subject).toBe(`CHECKOUT_FAILED · ${REF}`);
+    expect(card.detail).toBe('`git worktree add` failed: fatal: could not create directory: No space left on device');
+    expect(card.why).toContain('could not create or restore');
+    expect(card.next).toBe(dispatchRefusalNextStep({ fixAction: 'FIX_RUNNER_CHECKOUT', ref: REF }));
+    expect(card.next).not.toContain('isolation');
+  });
+
+  it('reads an UNBOUND Turn 1 as the checkout failure it is, never as ENGINE_DIED', () => {
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'UNBOUND',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: null,
+      error: CHECKOUT_ERROR,
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.cause).not.toBe('ENGINE_DIED');
+    expect(card.subject).toBe('CHECKOUT_FAILED');
+    expect(card.detail).toContain('No space left on device');
+    expect(card.next).toBe(dispatchRefusalNextStep({ fixAction: 'FIX_RUNNER_CHECKOUT', ref: null }));
+    expect(card.actions).toEqual(['start-again', 'chat-about']);
+  });
+
+  it('keeps the actual reason and recovery on an UNBOUND Turn 2+, which used to draw nothing', () => {
+    // The second turn's start died at the checkout: the first turn's engine did speak, so
+    // `engineStartedAt` still holds its moment (only a claim clears it) — the gate that reads
+    // "no engine ever ran" must not hide the refusal behind that.
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'UNBOUND',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: null,
+      numTurns: 1,
+      engineStartedAt: '2026-12-19T10:00:00.000Z',
+      error: CHECKOUT_ERROR,
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.detail).toContain('No space left on device');
+    expect(card.why).toContain('could not create or restore');
+  });
+
+  it('classifies an old runner’s WORKTREE_REQUIRED on UNBOUND as the checkout failure it is', () => {
+    // A Legacy session has no isolation gate to trip (its path degrades to shared instead), so
+    // this code in its error line is only ever an older runner spelling CHECKOUT_FAILED — the
+    // advice is the checkout fix, never "enable isolation".
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'UNBOUND',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: null,
+      error: 'WORKTREE_REQUIRED: `git worktree add` failed: fatal: already exists',
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.subject).toBe('WORKTREE_REQUIRED');
+    expect(card.why).toContain('could not create or restore');
+    expect(card.next).toBe(dispatchRefusalNextStep({ fixAction: 'FIX_RUNNER_CHECKOUT', ref: null }));
+    expect(card.next).not.toContain('isolation');
+  });
+
+  it('keeps WORKTREE_REQUIRED’s own pairing on a resolved SOURCE', () => {
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'PINNED',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: REF,
+      error: 'WORKTREE_REQUIRED: the session has no branch to isolate on, and a pinned run may not run in the workDir itself',
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.next).toBe(dispatchRefusalNextStep({ fixAction: 'ENABLE_ISOLATION', ref: REF }));
+  });
+});

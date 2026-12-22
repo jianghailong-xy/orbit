@@ -8,10 +8,10 @@
 #   cd src/web && npx vitest run
 #
 # It needs no container. Compatible installs need no network; otherwise npm ci uses its cache or
-# registry to install this tree's lockfile privately. It is idempotent (a second run re-links what
-# moved, skips the ~75MB copy and the generate, and costs a `tsc -p src/shared`). Apart from npm's
-# normal download cache/logs, everything it writes is under this tree's `node_modules/` or `dist/`
-# and therefore gitignored. Leave what it lays down in place: an EXECUTABLE acceptance command runs
+# registry to install this tree's lockfile once per machine, in the shared cache described below. It
+# is idempotent (a second run re-links what moved, skips the ~75MB copy and the generate, and costs
+# a `tsc -p src/shared`). Apart from that cache and npm's normal download cache/logs, everything it
+# writes is under this tree's `node_modules/` or `dist/` and therefore gitignored. Leave what it lays down in place: an EXECUTABLE acceptance command runs
 # in this same worktree after the session's turn, and deleting the overlay is how that goes red.
 #
 # THE RED IT EXISTS TO PREVENT
@@ -50,7 +50,7 @@
 # WHAT IT LAYS DOWN, AND WHY EACH PIECE IS THERE
 # ==============================================
 #   * node_modules, borrowed only when the actual installation satisfies this tree's lockfile.
-#     Otherwise an isolated npm ci replaces the borrowed links before anything writes dependencies.
+#     The main checkout's is asked first, then the cached installation of this exact lockfile.
 #   * `src/node_modules/@orbit/shared` -> this tree's src/shared, with this tree's dist built. That
 #     link sits closer to `src/apiserver/build/**` than the borrowed root does, so it is the one
 #     node finds, and the dist beside it is the one the child process reads. This is the pair that
@@ -71,6 +71,26 @@
 #     which ~150 worktrees would otherwise share one of. `@types/react-dom` is why the link loop
 #     copies EVERY entry rather than the ones that look interesting: it is installed only here, the
 #     root's `@types` does not carry it, and `tsc -b` goes red without it.
+#
+# THE SHARED INSTALLATIONS
+# ========================
+# When the main checkout lags this tree's lockfile, the packages come from
+#
+#   ${ORBIT_NPM_OVERLAY_CACHE:-${ORBIT_HOME:-$HOME/.orbit}/caches/npm-overlays}/<lock-hash>
+#
+# so that N worktrees on one lockfile cost one ~2GB install and not N. Beside each <lock-hash>:
+#
+#   <lock-hash>.lock     held (by the kernel, so a killed run releases it) while an entry is checked,
+#                        installed, or pruned; runs on one lockfile serialize here, others do not wait
+#   <lock-hash>.staging  where npm ci runs; renamed to <lock-hash> only once it satisfies the lockfile,
+#                        so a partial install is never at the path a worktree links to
+#   <lock-hash>.users/   one symlink per worktree that borrowed the entry; its mtime is the last use
+#
+# An entry is borrowed like the main checkout's node_modules: this script does not write into a
+# published one, and a tool that caches under the root node_modules shares that cache, as it does there.
+# Before a new install, entries nobody used for a day are removed, unless a worktree in .users still
+# links to them. Deleting the whole directory by hand is safe only when no worktree links into it.
+# Where the cache cannot be written (a file sandbox), npm ci installs privately in this tree.
 #
 # WHAT IT DOES NOT DO
 # ===================
@@ -102,36 +122,138 @@ clear_dependencies() {
 }
 MAIN="$(dirname "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
 DEPENDENCIES="$MAIN"
-OVERLAY_KEY="$MAIN:$(git -C "$REPO" hash-object package-lock.json)"
+LOCK_HASH="$(git -C "$REPO" hash-object package-lock.json)"
 OVERLAY_MARKER="$REPO/src/node_modules/.worktree-overlay-lock"
+satisfied_by() { node "$REPO/scripts/worktree-dependencies.mjs" "$REPO" "$1"; }
+# ci leaves manifests/lockfiles intact; ignoring lifecycle scripts also prevents workspace hooks from
+# changing tracked sources. Prisma generation and shared compilation follow below.
+install_in() {
+  ( cd "$1" && npm ci --ignore-scripts --include=dev --include=optional --no-audit --no-fund )
+}
+
+# Lock the file open on descriptor 9. macOS has no flock(1), but its perl takes the same kernel lock
+# on the same open file, which this shell then keeps until it closes the descriptor or dies.
+lock_fd9() { # wait | try
+  if command -v flock >/dev/null 2>&1; then
+    if [ "$1" = try ]; then flock -n 9; else flock 9; fi
+  else
+    perl -e 'use Fcntl ":flock"; open(my $f, ">&=", 9) or die "fd 9: $!\n";
+             exit(flock($f, $ARGV[0] eq "try" ? LOCK_EX | LOCK_NB : LOCK_EX) ? 0 : 1)' "$1"
+  fi
+}
+
+# What npm ci reads from a checkout, and nothing else: the root manifests, each linked workspace's
+# package.json, and any tarball the lockfile names by path.
+stage_manifests() { # destination
+  node - "$REPO" "$1" <<'JS'
+const fs = require('node:fs');
+const path = require('node:path');
+const [repo, stage] = process.argv.slice(2);
+const files = ['package.json', 'package-lock.json'];
+if (fs.existsSync(path.join(repo, '.npmrc'))) files.push('.npmrc');
+const { packages } = JSON.parse(fs.readFileSync(path.join(repo, 'package-lock.json'), 'utf8'));
+for (const { link, resolved } of Object.values(packages)) {
+  if (link) files.push(path.join(resolved, 'package.json'));
+  else if (resolved?.startsWith('file:')) files.push(resolved.slice('file:'.length));
+}
+for (const file of files) {
+  fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true });
+  fs.copyFileSync(path.join(repo, file), path.join(stage, file));
+}
+JS
+}
+
+# Remove what a killed run left behind, and entries no worktree uses. Each is taken under its own
+# lock, and one that is being installed or borrowed right now is skipped rather than waited for.
+prune_shared_installs() {
+  local lock entry user
+  for lock in "$CACHE"/*.lock; do
+    entry="${lock%.lock}"
+    [ -e "$lock" ] && [ "$entry" != "$ENTRY" ] || continue
+    (
+      exec 9>"$lock" && lock_fd9 try || exit 0
+      rm -rf "$entry.staging" "$entry.old"
+      [ -d "$entry" ] || exit 0
+      [ -z "$(find "$entry.users" -maxdepth 0 -mtime -1)" ] || exit 0
+      for user in "$entry.users"/*; do
+        [ "$(readlink "$user/node_modules")" != "$entry/node_modules" ] || exit 0
+      done
+      echo "==> removing unused shared installation $entry"
+      mv "$entry" "$entry.old" && rm -rf "$entry.old" "$entry.users"
+    ) || true
+  done
+}
+
+# Make $ENTRY satisfy this tree's lockfile and record this tree as its user. Called with the entry's
+# lock held, so the check, the install and the record are one step to every other run.
+prepare_shared_install() {
+  local stage="$ENTRY.staging"
+  if [ -d "$ENTRY" ] && satisfied_by "$ENTRY"; then
+    echo "==> reusing the shared installation of this lockfile"
+  else
+    prune_shared_installs
+    echo "==> installing this worktree's lockfile in $ENTRY"
+    rm -rf "$stage" "$ENTRY.old"
+    mkdir "$stage" && stage_manifests "$stage" || die "could not stage this tree's manifests in $stage"
+    install_in "$stage" || { rm -rf "$stage"; die "shared npm ci failed"; }
+    satisfied_by "$stage" || { rm -rf "$stage"; die "shared npm ci did not satisfy this tree's lockfile"; }
+    # The one lifecycle script worth running: it downloads Prisma's schema engine into the package.
+    # Left out, the first `prisma generate` does it, which here is several worktrees writing one file.
+    if [ -d "$stage/node_modules/@prisma/engines" ]; then
+      ( cd "$stage" && npm rebuild @prisma/engines --no-audit --no-fund ) ||
+        echo "==> could not fetch Prisma's engine now; prisma will fetch it on first use"
+    fi
+    # npm makes these only for packages it could not hoist; the links below need all three.
+    mkdir -p "$stage/src/apiserver/node_modules" "$stage/src/shared/node_modules" "$stage/src/web/node_modules"
+    # An entry that stopped satisfying its own lockfile is moved aside, not emptied in place.
+    [ ! -e "$ENTRY" ] || mv "$ENTRY" "$ENTRY.old" || die "could not replace $ENTRY"
+    mv "$stage" "$ENTRY" || die "could not publish $ENTRY"
+    rm -rf "$ENTRY.old"
+  fi
+  mkdir -p "$ENTRY.users" &&
+    ln -sfn "$REPO" "$ENTRY.users/$(printf '%s' "$REPO" | git hash-object --stdin)" &&
+    touch "$ENTRY.users" || die "could not record this worktree as a user of $ENTRY"
+}
+
 if [ "$MAIN" != "$REPO" ]; then
-  if [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ] &&
-     node "$REPO/scripts/worktree-dependencies.mjs" "$REPO" "$REPO"; then
+  if [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ] && satisfied_by "$REPO"; then
     DEPENDENCIES="$REPO"
     echo "==> reusing this worktree's lockfile-compatible installation"
-  elif node "$REPO/scripts/worktree-dependencies.mjs" "$REPO" "$MAIN"; then
-    echo "==> overlaying lockfile-compatible node_modules from $MAIN"
-    # An incompatible private install or an overlay from a different lock must not shadow the
-    # borrowed graph. Only a completed overlay below records its source/lock for repeat runs.
-    if { [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ]; } ||
-       [ "$(cat "$OVERLAY_MARKER" 2>/dev/null || true)" != "$OVERLAY_KEY" ]; then
+  elif ! satisfied_by "$MAIN"; then
+    CACHE="${ORBIT_NPM_OVERLAY_CACHE:-${ORBIT_HOME:-$HOME/.orbit}/caches/npm-overlays}"
+    if mkdir -p "$CACHE" 2>/dev/null && CACHE="$(cd "$CACHE" && pwd -P)" &&
+       { : >>"$CACHE/$LOCK_HASH.lock"; } 2>/dev/null; then
+      ENTRY="$CACHE/$LOCK_HASH"
+      exec 9>>"$ENTRY.lock"
+      if ! lock_fd9 try; then
+        echo "==> waiting for another worktree to finish with $ENTRY"
+        lock_fd9 wait || die "could not lock $ENTRY.lock"
+      fi
+      prepare_shared_install
+      exec 9>&-
+      DEPENDENCIES="$ENTRY"
+    else
+      echo "==> $CACHE is not writable; installing this worktree's lockfile in isolated node_modules"
+      # Remove every old overlay before npm can traverse one, including the shared override.
       clear_dependencies
+      install_in "$REPO" || die "isolated npm ci failed"
+      satisfied_by "$REPO" || die "isolated npm ci did not satisfy this tree's lockfile"
+      DEPENDENCIES="$REPO"
     fi
-    link "$MAIN/node_modules"                "$REPO/node_modules"
-    link "$MAIN/src/apiserver/node_modules"  "$API/node_modules"
-    link "$MAIN/src/shared/node_modules"     "$REPO/src/shared/node_modules"
-  else
-    echo "==> installing this worktree's lockfile in isolated node_modules"
-    # Remove every old overlay before npm can traverse one, including the shared override.
-    clear_dependencies
-    # ci leaves manifests/lockfiles intact; ignoring lifecycle scripts also prevents workspace
-    # hooks from changing tracked sources. Prisma generation and shared compilation follow below.
-    ( cd "$REPO" && npm ci --ignore-scripts --include=dev --include=optional --no-audit --no-fund ) ||
-      die "isolated npm ci failed"
-    node "$REPO/scripts/worktree-dependencies.mjs" "$REPO" "$REPO" ||
-      die "isolated npm ci did not satisfy this tree's lockfile"
-    DEPENDENCIES="$REPO"
   fi
+fi
+OVERLAY_KEY="$DEPENDENCIES:$LOCK_HASH"
+if [ "$MAIN" != "$REPO" ] && [ "$DEPENDENCIES" != "$REPO" ]; then
+  echo "==> overlaying lockfile-compatible node_modules from $DEPENDENCIES"
+  # An incompatible private install or an overlay from a different lock must not shadow the
+  # borrowed graph. Only a completed overlay below records its source/lock for repeat runs.
+  if { [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ]; } ||
+     [ "$(cat "$OVERLAY_MARKER" 2>/dev/null || true)" != "$OVERLAY_KEY" ]; then
+    clear_dependencies
+  fi
+  link "$DEPENDENCIES/node_modules"                "$REPO/node_modules"
+  link "$DEPENDENCIES/src/apiserver/node_modules"  "$API/node_modules"
+  link "$DEPENDENCIES/src/shared/node_modules"     "$REPO/src/shared/node_modules"
 fi
 
 # TypeScript 7 and Prisma 7 were installed per workspace, beside a root that hoisted the 5.9.3 that
